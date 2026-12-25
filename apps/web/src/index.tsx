@@ -83,6 +83,7 @@ const CronometerImport = lazyPage(
   'CronometerImport',
 )
 const LastFmSource = lazyPage(() => import('./pages/DataSources/LastFmSource.jsx'), 'LastFmSource')
+const NextcloudSource = lazyPage(() => import('./pages/DataSources/NextcloudSource.jsx'), 'NextcloudSource')
 const OuraSource = lazyPage(() => import('./pages/DataSources/OuraSource.jsx'), 'OuraSource')
 const OwnTracksSource = lazyPage(() => import('./pages/DataSources/OwnTracksSource.jsx'), 'OwnTracksSource')
 const WeatherSource = lazyPage(() => import('./pages/DataSources/WeatherSource.jsx'), 'WeatherSource')
@@ -290,6 +291,7 @@ function AppShell() {
             <Route path="/data-sources/home-assistant" component={HomeAssistantSource} />
             <Route path="/data-sources/weather" component={WeatherSource} />
             <Route path="/data-sources/calendars" component={CalendarsSource} />
+            <Route path="/data-sources/nextcloud" component={NextcloudSource} />
             <Route path="/data-sources/import" component={ImportIndex} />
             <Route path="/data-sources/import/cronometer" component={CronometerImport} />
             <Route path="/data-sources/import/:source" component={ArchiveImport} />

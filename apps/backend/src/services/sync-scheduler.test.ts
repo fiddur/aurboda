@@ -18,6 +18,7 @@ const makeSync = (overrides: Partial<SyncProvider> = {}): SyncProvider => ({
   syncRescueTimeIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncWeatherIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncDropboxIfNeeded: vi.fn().mockResolvedValue(undefined),
+  syncNextcloudIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncWithingsIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncWahooIfNeeded: vi.fn().mockResolvedValue(undefined),
   ...overrides,
@@ -54,6 +55,8 @@ describe('runScheduledSyncs', () => {
     expect(sync.syncWeatherIfNeeded).toHaveBeenCalledTimes(2)
     expect(sync.syncDropboxIfNeeded).toHaveBeenCalledWith('bob')
     expect(sync.syncDropboxIfNeeded).toHaveBeenCalledTimes(2)
+    expect(sync.syncNextcloudIfNeeded).toHaveBeenCalledWith('bob')
+    expect(sync.syncNextcloudIfNeeded).toHaveBeenCalledTimes(2)
     expect(sync.syncWithingsIfNeeded).toHaveBeenCalledWith('bob')
     expect(sync.syncWahooIfNeeded).toHaveBeenCalledWith('bob')
     expect(sync.syncWahooIfNeeded).toHaveBeenCalledTimes(2)

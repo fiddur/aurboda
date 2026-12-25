@@ -1,12 +1,17 @@
-import type { DropboxSyncStart, UserSettingsResponse, WahooSyncStart } from '@aurboda/api-spec'
+import type {
+  DropboxSyncStart,
+  NextcloudSyncStart,
+  UserSettingsResponse,
+  WahooSyncStart,
+} from '@aurboda/api-spec'
 
-import type { OAuthProvider } from '../../state/api'
+import type { OAuthProvider, SyncProvider } from '../../state/api'
 
-export const syncStatusQueryKey = (provider: OAuthProvider) => [`${provider}SyncStatus`]
+export const syncStatusQueryKey = (provider: OAuthProvider | SyncProvider) => [`${provider}SyncStatus`]
 
 /** The line shown after "Sync now", or null while the pass runs and the status bar says so. */
 export const syncStartText = (
-  status: DropboxSyncStart | WahooSyncStart | undefined,
+  status: DropboxSyncStart | NextcloudSyncStart | WahooSyncStart | undefined,
   providerName: string,
 ): string | null => {
   if (status === 'already_syncing') return 'A sync is already running.'

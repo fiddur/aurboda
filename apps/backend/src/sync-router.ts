@@ -93,6 +93,9 @@ import {
   type DropboxSyncResponse,
   type DropboxSyncStart,
   type DropboxSyncStatusResponse,
+  type NextcloudSyncResponse,
+  type NextcloudSyncStart,
+  type NextcloudSyncStatusResponse,
   type WahooSyncResponse,
   type WahooSyncStart,
   type WahooSyncStatusResponse,
@@ -309,6 +312,10 @@ export interface SyncRouterDeps {
   startDropboxSync?: (user: string) => Promise<DropboxSyncStart>
   getDropboxSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetDropboxSyncState?: (user: string) => Promise<void>
+  /** Absent when the Nextcloud integration is not wired (tests). */
+  startNextcloudSync?: (user: string) => Promise<NextcloudSyncStart>
+  getNextcloudSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
+  resetNextcloudSyncState?: (user: string) => Promise<void>
   /** Absent when the Wahoo integration is not wired (tests). */
   startWahooSync?: (user: string) => Promise<WahooSyncStart>
   getWahooSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
@@ -1038,6 +1045,23 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
           : { body: { error: 'Dropbox integration is not available', success: false }, code: 400 },
       status: async (user) => ({
         states: deps.getDropboxSyncStates ? await deps.getDropboxSyncStates(user) : [],
+        success: true,
+      }),
+    },
+  )
+
+  mountProviderSyncRoutes<unknown, NextcloudSyncResponse, NextcloudSyncStatusResponse>(
+    router,
+    authMiddleware,
+    'nextcloud',
+    {
+      reset: async (user) => deps.resetNextcloudSyncState?.(user),
+      start: async (user) =>
+        deps.startNextcloudSync
+          ? { body: { status: await deps.startNextcloudSync(user), success: true }, code: 202 }
+          : { body: { error: 'Nextcloud integration is not available', success: false }, code: 400 },
+      status: async (user) => ({
+        states: deps.getNextcloudSyncStates ? await deps.getNextcloudSyncStates(user) : [],
         success: true,
       }),
     },

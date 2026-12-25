@@ -29,6 +29,7 @@ export type SyncAlertSettings = Pick<
   | 'home_assistant_url'
   | 'lastfm_configured'
   | 'lastfm_username'
+  | 'nextcloud_connected'
   | 'oura_connected'
   | 'rescue_time_key'
   | 'strava_connected'
@@ -87,6 +88,7 @@ export const connectedPulledSources = (
     ['rescuetime', !!settings.rescue_time_key],
     ['home_assistant', homeAssistantConfigured(settings)],
     ['calendars', (settings.calendars?.length ?? 0) > 0],
+    ['nextcloud', settings.nextcloud_connected],
     ['health_bridge', healthBridgeDevices > 0],
   ]
   return new Set(checks.filter(([, connected]) => connected).map(([source]) => source))
@@ -115,6 +117,7 @@ const syncStateSources: Record<string, StaleAlertSourceId> = {
   gravl: 'gravl',
   home_assistant: 'home_assistant',
   lastfm: 'lastfm',
+  nextcloud: 'nextcloud',
   rescuetime: 'rescuetime',
   withings: 'withings',
 }

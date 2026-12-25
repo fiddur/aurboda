@@ -12,7 +12,7 @@ import {
 } from '../../state/api'
 import { auth } from '../../state/auth'
 import { callbackErrorText, useOAuthCompletion } from './oauthReturn'
-import { oauthConnectionState, syncStatusQueryKey } from './oauthSource'
+import { type FlaggedOAuthProvider, oauthConnectionState, syncStatusQueryKey } from './oauthSource'
 import { invalidateSourceQueries } from './sourceQueries'
 import { refetchWhileSyncing } from './syncPolling'
 
@@ -20,7 +20,7 @@ import { refetchWhileSyncing } from './syncPolling'
  * The page-level state of an OAuth source: the user settings, the connection flags, the sync status
  * (polled while a pass runs) and a refresh for after connecting or disconnecting.
  */
-export function useOAuthSource<P extends SyncProvider>(provider: P) {
+export function useOAuthSource<P extends SyncProvider & FlaggedOAuthProvider>(provider: P) {
   const isLoggedIn = !!auth.value.token
   const queryClient = useQueryClient()
 

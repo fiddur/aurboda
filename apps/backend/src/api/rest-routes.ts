@@ -40,6 +40,7 @@ import type { LiveHub } from '../services/live-hub.ts'
 import type { NamedLocationsChanged } from '../services/locations.ts'
 import type { LoginMethodCounter } from '../services/login-methods.ts'
 import type { LoginNext } from '../services/login-next.ts'
+import type { NextcloudService } from '../services/nextcloud.ts'
 import type { RunNotificationAction } from '../services/notification-actions.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
@@ -121,6 +122,7 @@ import { createMealsRouter } from '../routes/meals-router.ts'
 import { createMediaRouter } from '../routes/media-router.ts'
 import { createMetricCatalogRouter } from '../routes/metric-catalog-router.ts'
 import { createMetricsRouter } from '../routes/metrics-router.ts'
+import { createNextcloudRouter } from '../routes/nextcloud-router.ts'
 import { createNoteAttachmentsRouter } from '../routes/note-attachments-router.ts'
 import { createNoteTemplatesRouter } from '../routes/note-templates-router.ts'
 import { createNotesRouter } from '../routes/notes-router.ts'
@@ -230,6 +232,7 @@ interface RestRoutesDeps {
   homeAssistant: HomeAssistantClient
   /** The Dropbox import behind `GET/PUT /dropbox/folder`. */
   dropbox: DropboxService
+  nextcloud: NextcloudService
   /** Fire-and-forget: re-federate the shares of an activity whose detail was (re)synced. */
   onActivityDetailSynced: DetailSyncedCallback
   /** Fire-and-forget: queue post-processing for an activity whose GPS track was written. */
@@ -336,6 +339,7 @@ export const mountRestRouters = ({
   garmin,
   homeAssistant,
   dropbox,
+  nextcloud,
   onActivityDetailSynced,
   onTrackWritten,
   syncProvider,
@@ -437,6 +441,7 @@ export const mountRestRouters = ({
     createHomeAssistantRouter(authMiddleware, { client: homeAssistant, getSettings }),
   )
   httpd.use('/dropbox', createDropboxRouter(authMiddleware, dropbox))
+  httpd.use('/nextcloud', createNextcloudRouter(authMiddleware, nextcloud))
   httpd.use('/weather', createWeatherRouter(authMiddleware))
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))

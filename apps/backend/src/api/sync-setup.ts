@@ -15,6 +15,7 @@ import type { CalorieQueue } from '../services/calorie-queue.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 import type { DropboxService } from '../services/dropbox.ts'
+import type { NextcloudService } from '../services/nextcloud.ts'
 import type { SourceEnrichQueue } from '../services/source-enrich-queue.ts'
 import type { StravaQueue } from '../services/strava-queue.ts'
 import type { WahooService } from '../services/wahoo.ts'
@@ -81,6 +82,7 @@ interface SyncSetupDeps {
   reprocessGarminPushes: (user: string, since?: Date) => Promise<number>
   dropbox: DropboxService
   wahoo: WahooService
+  nextcloud: NextcloudService
 }
 
 export const mountSyncRouter = ({
@@ -101,6 +103,7 @@ export const mountSyncRouter = ({
   reprocessGarminPushes,
   dropbox,
   wahoo,
+  nextcloud,
 }: SyncSetupDeps): void => {
   const transformSyncStates = async (user: string, provider: string) => {
     const states = await getVisibleSyncStates(user, provider)
@@ -220,6 +223,9 @@ export const mountSyncRouter = ({
         getWahooSyncStates: (user) => transformSyncStates(user, 'wahoo'),
         getWahooHistory: (user) => getWahooHistory(user),
         resetWahooSyncState: (user) => resetProviderSyncState(user, 'wahoo'),
+        startNextcloudSync: (user) => nextcloud.startSync(user),
+        getNextcloudSyncStates: (user) => transformSyncStates(user, 'nextcloud'),
+        resetNextcloudSyncState: (user) => resetProviderSyncState(user, 'nextcloud'),
         onSourceArrivals: sourceEnrichQueue
           ? (user, arrivals) => void sourceEnrichQueue.enqueue(user, arrivals)
           : undefined,

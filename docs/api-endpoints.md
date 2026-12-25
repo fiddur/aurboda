@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 20         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 497        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 506        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 29         |
 
 ## How URLs map
@@ -627,6 +627,12 @@ Which endpoints each client calls, found in its source.
 | PATCH  | `/api/metrics/custom/{name}`                                | `user`   | Update custom metric                         |
 | DELETE | `/api/metrics/{metric}`                                     | `user`   | Delete metric measurement                    |
 | GET    | `/api/metrics/{metric}`                                     | `user`   | Query time series metrics                    |
+| DELETE | `/api/nextcloud`                                            | `user`   | Disconnect Nextcloud                         |
+| GET    | `/api/nextcloud`                                            | `user`   | Get the Nextcloud connection                 |
+| GET    | `/api/nextcloud/calendars`                                  | `user`   | List the Nextcloud calendars                 |
+| PUT    | `/api/nextcloud/calendars`                                  | `user`   | Choose the Nextcloud calendars to sync       |
+| POST   | `/api/nextcloud/login`                                      | `user`   | Start signing in to Nextcloud                |
+| POST   | `/api/nextcloud/login/poll`                                 | `user`   | Check a Nextcloud sign-in                    |
 | GET    | `/api/note-templates`                                       | `user`   | List entry templates                         |
 | POST   | `/api/note-templates`                                       | `user`   | Add an entry template                        |
 | DELETE | `/api/note-templates/{id}`                                  | `user`   | Delete an entry template                     |
@@ -776,6 +782,8 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/sync/gravl/status`                                    | `user`   | Get Gravl sync status                        |
 | POST   | `/api/sync/home-assistant`                                  | `user`   | Sync Home Assistant locations                |
 | GET    | `/api/sync/home-assistant/status`                           | `user`   | Get Home Assistant sync status               |
+| POST   | `/api/sync/nextcloud`                                       | `user`   | Sync Nextcloud calendars                     |
+| GET    | `/api/sync/nextcloud/status`                                | `user`   | Get Nextcloud sync status                    |
 | POST   | `/api/sync/oura`                                            | `user`   | Sync Oura data                               |
 | GET    | `/api/sync/oura/status`                                     | `user`   | Get Oura sync status                         |
 | POST   | `/api/sync/strava`                                          | `user`   | Sync Strava activities                       |
@@ -962,6 +970,7 @@ bearer token, so a proxy sees only that path.
 | `delete_strength_plan`              | DELETE | `/api/strength-plans/{id}`                                  | Delete strength plan                         |
 | `delete_test_run`                   | DELETE | `/api/test-runs/{id}`                                       | Delete a test run                            |
 | `delete_user`                       | DELETE | `/api/admin/users/{username}`                               | Delete a user                                |
+| `disconnect_nextcloud`              | DELETE | `/api/nextcloud`                                            | Disconnect Nextcloud                         |
 | `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow     |
 | `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                    |
 | `dismiss_suggested_segment`         | POST   | `/api/segments/suggested/{id}/dismiss`                      | Dismiss suggested segment                    |
@@ -1026,6 +1035,7 @@ bearer token, so a proxy sees only that path.
 | `get_my_email`                      | GET    | `/api/account/email`                                        | Get my email                                 |
 | `get_my_plan`                       | GET    | `/api/account/plan`                                         | Get my plan                                  |
 | `get_named_locations`               | GET    | `/api/locations/named`                                      | Get named locations                          |
+| `get_nextcloud_connection`          | GET    | `/api/nextcloud`                                            | Get the Nextcloud connection                 |
 | `get_note`                          | GET    | `/api/notes/{id}`                                           | Get a comment                                |
 | `get_note_attachment`               | GET    | `/api/notes/{id}/attachments/{attachment_id}`               | Get an entry attachment                      |
 | `get_note_link_suggestions`         | GET    | `/api/notes/{id}/link-suggestions`                          | Get link suggestions for a journal entry     |
@@ -1105,6 +1115,7 @@ bearer token, so a proxy sees only that path.
 | `list_media_artist_kinds`           | GET    | `/api/media/artist-kinds`                                   | List artist kinds                            |
 | `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue               |
 | `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                           |
+| `list_nextcloud_calendars`          | GET    | `/api/nextcloud/calendars`                                  | List the Nextcloud calendars                 |
 | `list_note_link_suggestions`        | GET    | `/api/notes/link-suggestions`                               | List link suggestions over journal entries   |
 | `list_note_revisions`               | GET    | `/api/notes/{id}/revisions`                                 | List comment revisions                       |
 | `list_note_tags`                    | GET    | `/api/notes/tags`                                           | List journal tags                            |
@@ -1145,6 +1156,7 @@ bearer token, so a proxy sees only that path.
 | `merge_note_tags`                   | POST   | `/api/notes/tags/merge`                                     | Merge journal tags                           |
 | `merge_people`                      | POST   | `/api/people/{id}/merge`                                    | Merge two people                             |
 | `merge_routes`                      | POST   | `/api/routes/{id}/merge`                                    | Merge routes                                 |
+| `poll_nextcloud_login`              | POST   | `/api/nextcloud/login/poll`                                 | Check a Nextcloud sign-in                    |
 | `preview_activity_share`            | POST   | `/api/feed/activities/{id}/preview`                         | Preview sharing an activity                  |
 | `preview_article`                   | POST   | `/api/feed/articles/preview`                                | Preview an article                           |
 | `preview_autoshare_rule`            | POST   | `/api/autoshare-rules/preview`                              | Preview an auto-share rule                   |
@@ -1201,6 +1213,7 @@ bearer token, so a proxy sees only that path.
 | `reset_sync_state`                  | DELETE | `/api/sync/gravl/state`                                     | Reset Gravl sync state                       |
 | `reset_sync_state`                  | DELETE | `/api/sync/home-assistant/state`                            | Reset Home Assistant sync state              |
 | `reset_sync_state`                  | DELETE | `/api/sync/lastfm/state`                                    | Reset Last.fm sync state                     |
+| `reset_sync_state`                  | DELETE | `/api/sync/nextcloud/state`                                 | Reset Nextcloud sync state                   |
 | `reset_sync_state`                  | DELETE | `/api/sync/oura/state`                                      | Reset Oura sync state                        |
 | `reset_sync_state`                  | DELETE | `/api/sync/rescuetime/state`                                | Reset RescueTime sync state                  |
 | `reset_sync_state`                  | DELETE | `/api/sync/strava/state`                                    | Reset Strava sync state                      |
@@ -1241,6 +1254,7 @@ bearer token, so a proxy sees only that path.
 | `set_item_value_identity`           | PUT    | `/api/activity-types/{name}/item-values/identity`           | Set item value identity                      |
 | `set_media_artist_kind`             | PUT    | `/api/media/artist-kinds`                                   | Set an artist kind                           |
 | `set_my_email`                      | PUT    | `/api/account/email`                                        | Set my email                                 |
+| `set_nextcloud_calendars`           | PUT    | `/api/nextcloud/calendars`                                  | Choose the Nextcloud calendars to sync       |
 | `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                |
 | `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                  |
 | `set_scorecard`                     | PUT    | `/api/scorecard`                                            | Set fitness scorecard                        |
@@ -1256,6 +1270,7 @@ bearer token, so a proxy sees only that path.
 | `start_activity`                    | POST   | `/api/activities/start`                                     | Start activity timer                         |
 | `start_archive_import`              | POST   | `/api/archive-imports`                                      | Start archive import                         |
 | `start_livsmedelsverket_import`     | POST   | `/api/admin/imports/livsmedelsverket`                       | Start a Livsmedelsverket import              |
+| `start_nextcloud_login`             | POST   | `/api/nextcloud/login`                                      | Start signing in to Nextcloud                |
 | `stop_activity`                     | POST   | `/api/activities/{id}/stop`                                 | Stop activity timer                          |
 | `submit_check_in`                   | POST   | `/api/check-ins`                                            | Submit a check-in                            |
 | `subscribe_withings_push`           | POST   | `/api/auth/withings/subscribe`                              | Retry the Withings push subscription         |
@@ -1265,6 +1280,7 @@ bearer token, so a proxy sees only that path.
 | `sync_gravl`                        | POST   | `/api/sync/gravl`                                           | Sync Gravl workouts                          |
 | `sync_home_assistant`               | POST   | `/api/sync/home-assistant`                                  | Sync Home Assistant locations                |
 | `sync_lastfm`                       | POST   | `/api/sync/lastfm`                                          | Sync Last.fm scrobbles                       |
+| `sync_nextcloud`                    | POST   | `/api/sync/nextcloud`                                       | Sync Nextcloud calendars                     |
 | `sync_oura`                         | POST   | `/api/sync/oura`                                            | Sync Oura data                               |
 | `sync_rescuetime`                   | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                         |
 | `sync_strava`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                       |

@@ -14,6 +14,7 @@ const store = vi.hoisted(() => ({
 vi.mock('../db/index.ts', () => ({
   getAllSyncStates: async () => [],
   getGoals: async () => [],
+  getNextcloudConnection: async () => null,
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
   replaceGoals: async () => {},
