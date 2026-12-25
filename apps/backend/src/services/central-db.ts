@@ -184,8 +184,16 @@ export interface OAuthClient {
   client_name: string
   redirect_uris: string[]
   token_endpoint_auth_method: string
+  /** SHA-256 hex of an app's secret; null for an MCP client, which has none. */
+  client_secret_hash: string | null
+  /** An app's registered scopes, space separated; null for an MCP client, which gets the whole account. */
+  scopes: string | null
+  website: string | null
   created_at: Date
 }
+
+export type NewOAuthClient = Omit<OAuthClient, 'client_secret_hash' | 'created_at' | 'scopes' | 'website'> &
+  Partial<Pick<OAuthClient, 'client_secret_hash' | 'scopes' | 'website'>>
 
 export interface OAuthAuthorizationCode {
   code: string
@@ -194,19 +202,35 @@ export interface OAuthAuthorizationCode {
   redirect_uri: string
   code_challenge: string
   code_challenge_method: string
+  /** What an app's token will open; null for an MCP client. */
+  scope: string | null
   expires_at: Date
   used: boolean
 }
 
 export interface OAuthToken {
+  /** The SHA-256 hex of the token, or the token itself when it was issued before tokens were hashed. */
   token: string
   token_type: 'access' | 'refresh'
   client_id: string
   username: string
-  expires_at: Date
+  /** What an app's token opens; null for an MCP client's, which has the whole account. */
+  scope: string | null
+  /** Null for a token that lasts until it is revoked. */
+  expires_at: Date | null
   revoked: boolean
+  /** The access token a refresh token belongs to, as `token` stores it. */
   parent_token: string | null
   created_at: Date
+}
+
+export interface OAuthConnection {
+  client_id: string
+  client_name: string
+  website: string | null
+  /** The scopes of the user's live tokens, space separated and possibly repeated; null for an MCP client. */
+  scopes: string | null
+  connected_at: Date
 }
 
 export interface CentralDbDeps {
@@ -279,13 +303,18 @@ export interface CentralDb
   getUsernameByWahooUserId: (wahooUserId: string) => Promise<string | null>
   getWahooUserIdByUsername: (username: string) => Promise<string | null>
   deleteWahooUserMappingByUsername: (username: string) => Promise<boolean>
-  createOAuthClient: (client: Omit<OAuthClient, 'created_at'>) => Promise<void>
+  createOAuthClient: (client: NewOAuthClient) => Promise<void>
   getOAuthClient: (clientId: string) => Promise<OAuthClient | null>
   saveAuthorizationCode: (code: Omit<OAuthAuthorizationCode, 'used'>) => Promise<void>
   consumeAuthorizationCode: (code: string) => Promise<OAuthAuthorizationCode | null>
   saveOAuthToken: (token: OAuthToken) => Promise<void>
-  getOAuthToken: (token: string) => Promise<OAuthToken | null>
-  revokeOAuthToken: (token: string) => Promise<boolean>
+  /** The live token stored as one of `stored`; never a token without a scope that an app holds. */
+  getOAuthToken: (stored: readonly string[]) => Promise<OAuthToken | null>
+  revokeOAuthToken: (stored: readonly string[]) => Promise<boolean>
+  /** Every client holding a live token of the user, newest first. */
+  listOAuthConnections: (username: string) => Promise<OAuthConnection[]>
+  /** Revokes the user's live tokens of one client and voids its unused codes; resolves how many tokens there were. */
+  disconnectOAuthClient: (username: string, clientId: string) => Promise<number>
   cleanupExpiredOAuth: () => Promise<void>
   /**
    * Get or create a stable random WebAuthn user handle for the given username.
@@ -452,6 +481,29 @@ const CREATE_OAUTH_TOKENS_TABLE = `
     created_at TIMESTAMPTZ DEFAULT NOW()
   )
 `
+
+const ALTER_OAUTH_TABLES = `
+  ALTER TABLE oauth_clients ADD COLUMN IF NOT EXISTS client_secret_hash TEXT;
+  ALTER TABLE oauth_clients ADD COLUMN IF NOT EXISTS scopes TEXT;
+  ALTER TABLE oauth_clients ADD COLUMN IF NOT EXISTS website TEXT;
+  ALTER TABLE oauth_authorization_codes ADD COLUMN IF NOT EXISTS scope TEXT;
+  ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS scope TEXT;
+  ALTER TABLE oauth_tokens ALTER COLUMN expires_at DROP NOT NULL;
+`
+
+const LIVE_OAUTH_TOKEN = 'revoked = FALSE AND (expires_at IS NULL OR expires_at > NOW())'
+
+/**
+ * A token without a scope opens the whole account, so one held by an app is never found. This
+ * version issues none, but a version from before apps can, to an app registered here, while a
+ * deploy or a rollback has it running.
+ */
+const NOT_AN_APPS_UNSCOPED_TOKEN = `(
+  oauth_tokens.scope IS NOT NULL
+  OR NOT EXISTS (
+    SELECT 1 FROM oauth_clients c WHERE c.client_id = oauth_tokens.client_id AND c.scopes IS NOT NULL
+  )
+)`
 
 const CREATE_WEBAUTHN_USER_HANDLES_TABLE = `
   CREATE TABLE IF NOT EXISTS webauthn_user_handles (
@@ -631,6 +683,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_OAUTH_CLIENTS_TABLE)
       await client.query(CREATE_OAUTH_AUTHORIZATION_CODES_TABLE)
       await client.query(CREATE_OAUTH_TOKENS_TABLE)
+      await client.query(ALTER_OAUTH_TABLES)
       await client.query(CREATE_WEBAUTHN_USER_HANDLES_TABLE)
       await client.query(CREATE_API_TOKENS_TABLE)
       await client.query(CREATE_API_TOKENS_INDEX)
@@ -907,16 +960,19 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       )
     },
 
-    createOAuthClient: async (client_data: Omit<OAuthClient, 'created_at'>): Promise<void> => {
+    createOAuthClient: async (client_data: NewOAuthClient): Promise<void> => {
       const client = await getClient()
       await client.query(
-        `INSERT INTO oauth_clients (client_id, client_name, redirect_uris, token_endpoint_auth_method)
-         VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO oauth_clients (client_id, client_name, redirect_uris, token_endpoint_auth_method, client_secret_hash, scopes, website)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           client_data.client_id,
           client_data.client_name,
           JSON.stringify(client_data.redirect_uris),
           client_data.token_endpoint_auth_method,
+          client_data.client_secret_hash ?? null,
+          client_data.scopes ?? null,
+          client_data.website ?? null,
         ],
       )
     },
@@ -924,7 +980,9 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     getOAuthClient: async (clientId: string): Promise<OAuthClient | null> => {
       const client = await getClient()
       const result = await client.query(
-        'SELECT client_id, client_name, redirect_uris, token_endpoint_auth_method, created_at FROM oauth_clients WHERE client_id = $1',
+        `SELECT client_id, client_name, redirect_uris, token_endpoint_auth_method, client_secret_hash, scopes, website, created_at
+         FROM oauth_clients
+         WHERE client_id = $1`,
         [clientId],
       )
       if (result.rows.length === 0) return null
@@ -934,8 +992,8 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     saveAuthorizationCode: async (code: Omit<OAuthAuthorizationCode, 'used'>): Promise<void> => {
       const client = await getClient()
       await client.query(
-        `INSERT INTO oauth_authorization_codes (code, client_id, username, redirect_uri, code_challenge, code_challenge_method, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `INSERT INTO oauth_authorization_codes (code, client_id, username, redirect_uri, code_challenge, code_challenge_method, expires_at, scope)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           code.code,
           code.client_id,
@@ -944,6 +1002,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
           code.code_challenge,
           code.code_challenge_method,
           code.expires_at,
+          code.scope,
         ],
       )
     },
@@ -954,7 +1013,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
         `UPDATE oauth_authorization_codes
          SET used = TRUE
          WHERE code = $1 AND used = FALSE AND expires_at > NOW()
-         RETURNING code, client_id, username, redirect_uri, code_challenge, code_challenge_method, expires_at, used`,
+         RETURNING code, client_id, username, redirect_uri, code_challenge, code_challenge_method, scope, expires_at, used`,
         [code],
       )
       if (result.rows.length === 0) return null
@@ -964,8 +1023,8 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     saveOAuthToken: async (token: OAuthToken): Promise<void> => {
       const client = await getClient()
       await client.query(
-        `INSERT INTO oauth_tokens (token, token_type, client_id, username, expires_at, revoked, parent_token)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `INSERT INTO oauth_tokens (token, token_type, client_id, username, expires_at, revoked, parent_token, scope)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           token.token,
           token.token_type,
@@ -974,26 +1033,62 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
           token.expires_at,
           token.revoked,
           token.parent_token,
+          token.scope,
         ],
       )
     },
 
-    getOAuthToken: async (token: string): Promise<OAuthToken | null> => {
+    getOAuthToken: async (stored: readonly string[]): Promise<OAuthToken | null> => {
       const client = await getClient()
       const result = await client.query(
-        `SELECT token, token_type, client_id, username, expires_at, revoked, parent_token, created_at
+        `SELECT token, token_type, client_id, username, scope, expires_at, revoked, parent_token, created_at
          FROM oauth_tokens
-         WHERE token = $1 AND revoked = FALSE AND expires_at > NOW()`,
-        [token],
+         WHERE token = ANY($1) AND ${LIVE_OAUTH_TOKEN} AND ${NOT_AN_APPS_UNSCOPED_TOKEN}`,
+        [stored],
       )
       if (result.rows.length === 0) return null
       return result.rows[0]
     },
 
-    revokeOAuthToken: async (token: string): Promise<boolean> => {
+    revokeOAuthToken: async (stored: readonly string[]): Promise<boolean> => {
       const client = await getClient()
-      const result = await client.query('UPDATE oauth_tokens SET revoked = TRUE WHERE token = $1', [token])
+      const result = await client.query('UPDATE oauth_tokens SET revoked = TRUE WHERE token = ANY($1)', [
+        stored,
+      ])
       return (result.rowCount ?? 0) > 0
+    },
+
+    listOAuthConnections: async (username: string): Promise<OAuthConnection[]> => {
+      const client = await getClient()
+      const result = await client.query<OAuthConnection>(
+        `SELECT c.client_id, c.client_name, c.website, t.scopes, t.connected_at
+         FROM (
+           SELECT client_id,
+                  MIN(created_at) AS connected_at,
+                  STRING_AGG(scope, ' ') FILTER (WHERE ${LIVE_OAUTH_TOKEN}) AS scopes
+           FROM oauth_tokens
+           WHERE username = $1
+           GROUP BY client_id
+           HAVING BOOL_OR(${LIVE_OAUTH_TOKEN})
+         ) t
+         JOIN oauth_clients c ON c.client_id = t.client_id
+         ORDER BY t.connected_at DESC, c.client_id`,
+        [username],
+      )
+      return result.rows
+    },
+
+    disconnectOAuthClient: async (username: string, clientId: string): Promise<number> => {
+      const client = await getClient()
+      await client.query(
+        'UPDATE oauth_authorization_codes SET used = TRUE WHERE username = $1 AND client_id = $2 AND used = FALSE',
+        [username, clientId],
+      )
+      const result = await client.query(
+        `UPDATE oauth_tokens SET revoked = TRUE WHERE username = $1 AND client_id = $2 AND ${LIVE_OAUTH_TOKEN}`,
+        [username, clientId],
+      )
+      return result.rowCount ?? 0
     },
 
     cleanupExpiredOAuth: async (): Promise<void> => {

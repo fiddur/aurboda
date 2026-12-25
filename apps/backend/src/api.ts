@@ -180,6 +180,7 @@ import {
   createSignedActorOf,
 } from './routes/challenge-thread-federation-router.ts'
 import { createFeedTombstoneRouter } from './routes/feed-tombstone-router.ts'
+import { createOAuthAppsRouter } from './routes/oauth-apps-router.ts'
 import { createOAuthRouter } from './routes/oauth-router.ts'
 import { createUploadRouter } from './routes/uploads-router.ts'
 import {
@@ -1174,6 +1175,7 @@ const main = async () => {
 
   // Mount OAuth endpoints BEFORE body-parser (uses its own parsers)
   httpd.use(createOAuthRouter({ centralDb, webHost }))
+  httpd.use(createOAuthAppsRouter({ centralDb }))
 
   const liveHub = createLiveHub({ emit: emitLiveNotify, openChannel: openLiveChannel })
   const onNewTimelineEntry = (user: string) => {

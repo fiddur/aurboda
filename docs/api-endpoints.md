@@ -11,11 +11,11 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 33         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 36         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 20         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 507        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 509        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 29         |
 
 ## How URLs map
@@ -118,12 +118,15 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/login`                                | Login                                       |
 | POST   | `/api/signup`                               | Sign up                                     |
 | GET    | `/api/status`                               | Server status                               |
+| POST   | `/api/v1/apps`                              | Register an app                             |
 | GET    | `/api/version`                              | Server version                              |
 | POST   | `/api/webauthn/auth/options`                | Get authentication options                  |
 | POST   | `/api/webauthn/auth/verify`                 | Verify authentication assertion             |
 | POST   | `/api/webauthn/signup/options`              | Begin passkey-only signup                   |
 | POST   | `/api/webauthn/signup/verify`               | Complete passkey-only signup                |
 | GET    | `/authorize`                                | Start an OAuth authorization                |
+| POST   | `/oauth/revoke`                             | Revoke an app's token                       |
+| POST   | `/oauth/token`                              | Get an app's access token                   |
 | POST   | `/register`                                 | Register an OAuth client                    |
 | POST   | `/token`                                    | Get an OAuth access token                   |
 
@@ -670,8 +673,10 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/nutrient-recommendations`                             | `user`   | List nutrient recommendations                |
 | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Clear nutrient recommendation                |
 | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Set nutrient recommendation                  |
-| POST   | `/api/oauth/authorizations`                                 | `user`   | Allow an MCP client                          |
+| POST   | `/api/oauth/authorizations`                                 | `user`   | Allow an MCP client or an app                |
 | GET    | `/api/oauth/clients/{client_id}`                            | `user`   | Get an OAuth client                          |
+| GET    | `/api/oauth/connections`                                    | `user`   | List connected apps                          |
+| DELETE | `/api/oauth/connections/{client_id}`                        | `user`   | Disconnect an app                            |
 | GET    | `/api/people`                                               | `user`   | List people                                  |
 | POST   | `/api/people`                                               | `user`   | Add a person                                 |
 | GET    | `/api/people/dates`                                         | `user`   | List important dates                         |
@@ -971,6 +976,7 @@ bearer token, so a proxy sees only that path.
 | `delete_strength_plan`              | DELETE | `/api/strength-plans/{id}`                                  | Delete strength plan                         |
 | `delete_test_run`                   | DELETE | `/api/test-runs/{id}`                                       | Delete a test run                            |
 | `delete_user`                       | DELETE | `/api/admin/users/{username}`                               | Delete a user                                |
+| `disconnect_app`                    | DELETE | `/api/oauth/connections/{client_id}`                        | Disconnect an app                            |
 | `disconnect_nextcloud`              | DELETE | `/api/nextcloud`                                            | Disconnect Nextcloud                         |
 | `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow     |
 | `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                    |
@@ -1091,6 +1097,7 @@ bearer token, so a proxy sees only that path.
 | `list_challenges`                   | GET    | `/api/challenges`                                           | List my challenges                           |
 | `list_check_in_forms`               | GET    | `/api/check-in-forms`                                       | List check-in forms                          |
 | `list_check_in_templates`           | GET    | `/api/check-in-templates`                                   | List check-in templates                      |
+| `list_connected_apps`               | GET    | `/api/oauth/connections`                                    | List connected apps                          |
 | `list_correlation_selectors`        | GET    | `/api/correlations/selectors`                               | List correlation selectors                   |
 | `list_custom_metrics`               | GET    | `/api/metrics/custom`                                       | List custom metrics                          |
 | `list_deduction_rules`              | GET    | `/api/deduction-rules`                                      | List deduction rules                         |
@@ -1340,7 +1347,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
 ```
 
 ### `federation`

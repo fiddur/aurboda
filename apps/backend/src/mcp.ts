@@ -86,6 +86,7 @@ import { registerAutoshareRuleTools } from './mcp/autoshare-rule-tools.ts'
 import { registerChallengeTools } from './mcp/challenge-tools.ts'
 import { registerChartTools } from './mcp/chart-tools.ts'
 import { registerCheckInTools } from './mcp/check-in-tools.ts'
+import { registerConnectedAppTools } from './mcp/connected-app-tools.ts'
 import { registerCorrelationTools } from './mcp/correlation-tools.ts'
 import { registerDataSourceTools } from './mcp/data-source-tools.ts'
 import { registerDebugTools } from './mcp/debug-tools.ts'
@@ -344,6 +345,10 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
         isDeletedUser: deps.isDeletedUser ?? (() => false),
         now: () => new Date(),
       },
+    })
+    registerConnectedAppTools(server, user, {
+      audit: (username, message, details) => auditInfo(username, 'auth', message, details),
+      centralDb: deps.centralDb,
     })
     if (deps.accountDeleter) registerAccountDeletionTools(server, user, deps.centralDb, deps.accountDeleter)
     if (deps.accountPlans) registerAccountPlanTools(server, user, deps.centralDb, deps.accountPlans)

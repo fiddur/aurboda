@@ -216,8 +216,9 @@ data · October 2026`), the note, then **one line per figure widget** in config 
   Blank lines separate paragraphs, single line breaks are kept, and `http(s)` addresses become
   links. A typed `@user@host` that resolves to an account (at most ten) becomes a mention: stored in `mentions`,
   linked, tagged on the `Note`, addressed in `cc` and delivered to that account; one that does
-  not resolve stays plain text. Typed `#tags` are its only [hashtags](#hashtags). A handle or a
-  tag inside backticks, angle brackets or a `[text](address)` pair is left as text.
+  not resolve stays plain text. Typed `#tags` are its only [hashtags](#hashtags). A handle
+  inside backticks, angle brackets or a `[text](address)` pair is left as text; a tag is left as
+  text only inside backticks or inside an address.
   Published via `POST /feed/texts` (and the `create_text_post` MCP tool), `public` unless
   another `visibility` is given; edited via `PATCH /feed/:postId` (`update_feed_post`), which
   takes only `message` and `visibility` for a text post (any other field is ignored), resolves

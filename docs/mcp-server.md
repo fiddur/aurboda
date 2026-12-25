@@ -434,6 +434,12 @@ The server implements OAuth 2.1 with PKCE (S256) for clients that support it, su
 
 Clients register dynamically as public clients: `/register` always answers `token_endpoint_auth_method: none` and issues no client secret, whatever method the client asks for.
 
+**Two kinds of client** share these endpoints and tables. The **MCP client** described here has no secret
+and no scope, and its token opens the whole account at `/mcp`. An **app** (`POST /api/v1/apps`, see
+[Signing in with Aurboda](mastodon-api.md)) has a secret and named scopes, and its token lasts until it is
+revoked and opens only what those scopes name: `/mcp` answers it `401`, and so does the REST API. A `scope`
+parameter from an MCP client is ignored.
+
 **OAuth endpoints:**
 
 | Endpoint     | Method | Description                                                                 |
@@ -443,18 +449,18 @@ Clients register dynamically as public clients: `/register` always answers `toke
 | `/token`     | POST   | Exchanges auth code or refresh token                                        |
 
 `/authorize` signs no one in itself: it answers `302` to the web app's `/oauth/authorize` page
-carrying `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method`. That
+carrying `client_id`, `redirect_uri`, `state`, `code_challenge`, `code_challenge_method` and `scope`. That
 page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
 provider), or through sign-up for a visitor without an account, and back, then asks the user to
 **Allow** or **Cancel** the connection, naming the client and the host it will return to. It uses
 two bearer-authenticated endpoints:
 
-- `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, for the
-  consent screen (`404` for an unknown client).
-- `POST /api/oauth/authorizations` — the five OAuth params; issues the authorization code for the
+- `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, and an
+  app's website and scopes, for the consent screen (`404` for an unknown client).
+- `POST /api/oauth/authorizations` — the OAuth params; issues the authorization code for the
   signed-in user and answers `{ success, redirect_url }`, the client's `redirect_uri` carrying `code`
-  and `state`. `400` for an unknown client, a redirect URI the client did not register, or a method
-  other than `S256`. Allowed for a read-only account.
+  and `state`. `400` for an unknown client, a redirect URI the client did not register, a scope an
+  app did not register, or a method other than `S256`. Allowed for a read-only account.
 
 **Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
 page refuses to show its buttons inside a frame, and nginx sends `frame-ancestors 'self'` and
@@ -463,7 +469,16 @@ site in the first place.
 
 **Supported grants:** `authorization_code` (with PKCE S256), `refresh_token`
 
-**Token lifetimes:** Access tokens expire after 1 hour, refresh tokens after 30 days.
+**Token lifetimes:** Access tokens expire after 1 hour, refresh tokens after 30 days. An app's token does
+not expire.
+
+**Token storage:** the central `oauth_tokens` table holds the SHA-256 of a token, never the token. Those
+issued before that was so are stored as they are, and keep working until they expire.
+
+**Disconnecting:** **Settings → Connected apps** lists the MCP clients and apps that hold a live token,
+and **Disconnect** ends every token one holds at once, with any code it has not exchanged yet. The same is `GET /api/oauth/connections` and
+`DELETE /api/oauth/connections/{client_id}`, and the `list_connected_apps` and `disconnect_app` tools.
+Disconnecting is allowed for a read-only account.
 
 **Connecting Claude.ai:**
 
