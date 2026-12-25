@@ -241,7 +241,7 @@ export const registerSyncTools = (
 
   server.tool(
     'sync_calendars',
-    'Sync events from configured calendar ICS URLs. Fetches ICS data and stores events as tags for correlation analysis.',
+    'Sync events from configured calendar ICS URLs. Fetches ICS data and stores events as tags for correlation analysis. A recurring event is expanded into one event per occurrence, and events that were cancelled or are gone from the calendar are removed.',
     { ...syncCalendarsBodySchema.shape },
     async () => {
       const settings = await getSettings(user)
@@ -256,6 +256,7 @@ export const registerSyncTools = (
           calendar: r.calendar,
           error: r.error,
           events_processed: r.events_processed,
+          events_removed: r.events_removed,
           status: r.status,
         }))
 

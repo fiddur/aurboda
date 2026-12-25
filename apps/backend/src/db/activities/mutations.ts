@@ -540,6 +540,44 @@ export const softDeleteActivitiesByExternalIds = async (
 }
 
 /**
+ * Soft-delete the live calendar events with these external ids, marked so that
+ * `restoreCalendarEventsBackInFeed` can tell them from events the user deleted. Answers how many.
+ */
+export const softDeleteCalendarEventsRemovedFromFeed = async (
+  user: string,
+  externalIds: string[],
+): Promise<number> => {
+  if (externalIds.length === 0) return 0
+  const result = await query(
+    user,
+    `UPDATE activities
+        SET deleted_at = NOW(), data = COALESCE(data, '{}'::jsonb) || '{"removed_from_feed": true}'::jsonb
+      WHERE source = 'calendar' AND external_id = ANY($1::text[]) AND deleted_at IS NULL`,
+    [externalIds],
+  )
+  return result.rowCount ?? 0
+}
+
+/**
+ * Undo `softDeleteCalendarEventsRemovedFromFeed` for the events with these external ids. An event deleted any
+ * other way stays deleted. Answers how many came back.
+ */
+export const restoreCalendarEventsBackInFeed = async (
+  user: string,
+  externalIds: string[],
+): Promise<number> => {
+  if (externalIds.length === 0) return 0
+  const result = await query(
+    user,
+    `UPDATE activities SET deleted_at = NULL, data = data - 'removed_from_feed'
+      WHERE source = 'calendar' AND external_id = ANY($1::text[])
+        AND deleted_at IS NOT NULL AND data ? 'removed_from_feed'`,
+    [externalIds],
+  )
+  return result.rowCount ?? 0
+}
+
+/**
  * Soft-delete the live sleeps of `source` whose external id starts with `externalIdPrefix`, whose start lies in
  * `[start, end]` and whose raw record of `rawRecord.record_type` carries `rawRecord.installation_hash` as
  * `data.installation_hash` (or, having none, `rawRecord.device_id` as `data.device_id`), except those in `keep`;
