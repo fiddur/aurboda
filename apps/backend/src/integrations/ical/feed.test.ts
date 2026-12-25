@@ -206,7 +206,7 @@ SUMMARY:Walk${extra}`
     expect(feed.events).toEqual([])
     expect(feed.raw_events).toEqual([])
     expect(feed.uids.get('daily')).toEqual({ complete_from: undefined, recurring: true })
-    expect(feed.covered_from).toEqual(new Date('2025-03-01T10:00:00Z'))
+    expect(feed.covered_from).toBeUndefined()
   })
 
   test('an override without a title takes the one of its series', () => {
@@ -577,6 +577,17 @@ describe('removedExternalIds', () => {
         feed,
       ),
     ).toEqual(['gone'])
+  })
+
+  test('a feed of series alone removes nothing it does not mention', () => {
+    const feed = parse('UID:daily\nDTSTART:20250301T100000Z\nRRULE:FREQ=DAILY;COUNT=3\nSUMMARY:Standup')
+    expect(feed.covered_from).toBeUndefined()
+    expect(
+      removedExternalIds(
+        [stored('one-off', '2025-03-02'), stored('other-series/2025-03-02T10:00:00.000Z', '2025-03-02')],
+        feed,
+      ),
+    ).toEqual([])
   })
 
   test('an empty feed removes nothing', () => {
