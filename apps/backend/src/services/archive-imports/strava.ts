@@ -230,7 +230,7 @@ const addSamples = async (
 
 interface ArchiveFile {
   path: string
-  read: () => ParsedActivityFile | null
+  read: () => Promise<ParsedActivityFile | null>
 }
 
 /**
@@ -244,7 +244,7 @@ const upgrade = async (
   file: ArchiveFile,
 ): Promise<FileOutcome> => {
   try {
-    const parsed = file.read()
+    const parsed = await file.read()
     const streams = parsed ? stravaStreamsFromSamples(state.start_time, parsed.samples) : null
     const outcome = !parsed
       ? noActivity(file.path)
@@ -292,7 +292,7 @@ const importRow = async (
   const known = existingOutcome(liveness(state))
   if (known) return known
   try {
-    const parsed = file ? file.read() : null
+    const parsed = file ? await file.read() : null
     if (file && !parsed) return noActivity(file.path)
     return await store(ctx, row, parsed)
   } catch (error) {

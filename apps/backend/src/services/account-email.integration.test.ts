@@ -381,7 +381,7 @@ describe('user_accounts.sessions_valid_from', () => {
       userExists: async () => true,
     })
 
-    const result = await signOutEverywhere('alice')
+    const result = await signOutEverywhere('alice', () => true)
     if (!result.ok) throw new Error(`sign out failed: ${result.error}`)
     expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
 

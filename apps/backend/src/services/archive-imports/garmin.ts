@@ -431,7 +431,7 @@ const importActivityFile = async (
 ): Promise<FileOutcome> => {
   let file: ParsedActivityFile | null
   try {
-    file = parseActivityFileBytes(bytes, path)
+    file = await parseActivityFileBytes(bytes, path)
   } catch (error) {
     return settle(ctx, path, { message: errorMessage(error), outcome: 'failed' })
   }

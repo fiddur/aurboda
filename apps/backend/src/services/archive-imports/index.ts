@@ -85,6 +85,7 @@ import { lastfmAdapter } from './lastfm.ts'
 import { ouraAdapter } from './oura.ts'
 import { polarAdapter } from './polar.ts'
 import { stravaAdapter } from './strava.ts'
+import { createUserTurns } from './user-turns.ts'
 import { withingsAdapter } from './withings.ts'
 import { zeroAdapter } from './zero.ts'
 
@@ -117,6 +118,13 @@ export const ARCHIVE_IMPORT_STILL_WORKING =
 export const ARCHIVE_IMPORT_ANSWER_WITHIN_MS = 25_000
 export const ARCHIVE_IMPORT_RETRY_AFTER_SECONDS = 5
 export const ARCHIVE_IMPORT_KEEP_OUTCOME_MS = 10 * 60_000
+
+const stillWorking: ArchiveImportResult<never> = {
+  error: ARCHIVE_IMPORT_STILL_WORKING,
+  ok: false,
+  retry_after_seconds: ARCHIVE_IMPORT_RETRY_AFTER_SECONDS,
+  status: 503,
+}
 
 export const serializeArchiveImportRun = (run: ArchiveImportRunRecord): ArchiveImportRun => ({
   completed_at: run.completed_at?.toISOString(),
@@ -223,15 +231,30 @@ export const checkArchiveImportPaths = async (
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 
-const decodeContent = (body: ImportArchiveFileBody): Uint8Array | null => {
-  const base64 = body.content_base64.replaceAll(/\s/g, '')
-  if (base64.length % 4 !== 0 || !BASE64.test(base64)) return null
+const compactBase64 = (content: string): string | null => {
+  const base64 = content.replaceAll(/\s/g, '')
+  return base64.length % 4 === 0 && BASE64.test(base64) ? base64 : null
+}
+
+const invalidContent = (encoding: ImportArchiveFileBody['encoding']) =>
+  fail<never>(
+    400,
+    encoding === 'gzip'
+      ? 'content_base64 is not valid base64 of gzip within the size limit'
+      : 'content_base64 is not valid base64',
+  )
+
+const decodeContent = async (
+  base64: string,
+  encoding: ImportArchiveFileBody['encoding'],
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<Uint8Array>> => {
   const bytes = new Uint8Array(Buffer.from(base64, 'base64'))
-  if (body.encoding !== 'gzip') return bytes
+  if (encoding !== 'gzip') return ok(bytes)
   try {
-    return gunzipCapped(bytes, MAX_ACTIVITY_FILE_BYTES)
+    return ok(await deps.gunzip(bytes, MAX_ACTIVITY_FILE_BYTES))
   } catch {
-    return null
+    return invalidContent(encoding)
   }
 }
 
@@ -249,48 +272,50 @@ const importFile = async (ctx: ArchiveImportContext, path: string, bytes: Uint8A
 
 /**
  * A resend of a file still being imported joins that import rather than starting it again; a call the import
- * outlasts answers 503 and the import goes on, its outcome kept for the next send.
+ * outlasts answers 503 and the import goes on, its outcome kept for the next send. `read` runs only in the
+ * account's turn, so at most one file per account is inflated at a time; a file that finds too many of the
+ * account's waiting is not queued but answered 503 at once.
  */
-export const importArchiveBytes = async (
+const importContent = async (
+  user: string,
+  id: string,
+  path: string,
+  read: () => Promise<ArchiveImportResult<Uint8Array>>,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportFileResult>> => {
+  const found = await findOpenRun(user, id, deps)
+  if (!found.ok) return found
+  const joined = await deps.inFlight.join(
+    `${user}\n${id}\n${path}`,
+    async () =>
+      (await deps.inUserTurn(user, async () => {
+        const content = await read()
+        return content.ok ? importFile(found.value, path, content.value) : content
+      })) ?? stillWorking,
+  )
+  if (!joined.done) return stillWorking
+  if (!joined.value.ok) return joined.value
+  return ok({ ...joined.value.value, path, run: await currentRun(user, id, deps) })
+}
+
+export const importArchiveBytes = (
   user: string,
   id: string,
   path: string,
   bytes: Uint8Array,
   deps: ArchiveImportDeps,
-): Promise<ArchiveImportResult<ArchiveImportFileResult>> => {
-  const found = await findOpenRun(user, id, deps)
-  if (!found.ok) return found
-  const joined = await deps.inFlight.join(`${user}\n${id}\n${path}`, () =>
-    importFile(found.value, path, bytes),
-  )
-  if (!joined.done) {
-    return {
-      error: ARCHIVE_IMPORT_STILL_WORKING,
-      ok: false,
-      retry_after_seconds: ARCHIVE_IMPORT_RETRY_AFTER_SECONDS,
-      status: 503,
-    }
-  }
-  if (!joined.value.ok) return joined.value
-  return ok({ ...joined.value.value, path, run: await currentRun(user, id, deps) })
-}
+): Promise<ArchiveImportResult<ArchiveImportFileResult>> =>
+  importContent(user, id, path, async () => ok(bytes), deps)
 
 export const importArchiveFile = async (
   user: string,
   id: string,
-  body: ImportArchiveFileBody,
+  { content_base64, encoding, path }: ImportArchiveFileBody,
   deps: ArchiveImportDeps,
 ): Promise<ArchiveImportResult<ArchiveImportFileResult>> => {
-  const bytes = decodeContent(body)
-  if (!bytes) {
-    return fail(
-      400,
-      body.encoding === 'gzip'
-        ? 'content_base64 is not valid base64 of gzip within the size limit'
-        : 'content_base64 is not valid base64',
-    )
-  }
-  return importArchiveBytes(user, id, body.path, bytes, deps)
+  const base64 = compactBase64(content_base64)
+  if (base64 === null) return invalidContent(encoding)
+  return importContent(user, id, path, () => decodeContent(base64, encoding, deps), deps)
 }
 
 /**
@@ -315,6 +340,8 @@ const archiveImportsInFlight = createInFlightWork<ArchiveImportResult<FileOutcom
   answerWithinMs: ARCHIVE_IMPORT_ANSWER_WITHIN_MS,
   keepMs: ARCHIVE_IMPORT_KEEP_OUTCOME_MS,
 })
+
+const archiveImportTurns = createUserTurns()
 
 /** The real database behind an import, with the callbacks the syncs use for what they store. */
 export const defaultArchiveImportDeps = ({
@@ -404,7 +431,9 @@ export const defaultArchiveImportDeps = ({
       rebuildActivityTrack: (...args) => rebuildActivityTrackFromLocations(...args),
       writeCumulativeImport: (...args) => writeCumulativeImport(...args),
     },
+    gunzip: gunzipCapped,
     inFlight: archiveImportsInFlight,
+    inUserTurn: archiveImportTurns,
     lastfm: {
       findRawRecordExternalIds: (...args) => findRawRecordExternalIds(...args),
       storeScrobbles: (user, scrobbles) => storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),

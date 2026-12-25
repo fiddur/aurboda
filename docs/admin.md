@@ -76,7 +76,9 @@ app does; there is no admin setting for them.
 A client IP is an IPv4 address or, for IPv6, the whole /64 network, which is usually one customer
 line. The ceiling on accounts created by all clients together, about 700 a day, is there because
 each one creates a database; an instance that expects more should raise it in the code
-(`signups_total`).
+(`signups_total` in `apps/backend/src/services/rate-limit.ts`). An admin who sees "Signups are
+temporarily limited" is looking at that ceiling: about six addresses each creating their five
+accounts use it up, after which one account can be created every two minutes.
 
 **Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
 the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are
