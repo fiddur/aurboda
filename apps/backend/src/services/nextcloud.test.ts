@@ -8,6 +8,7 @@ import type {
   NextcloudLogin,
 } from '../db/index.ts'
 import type { ListedCalendar } from '../integrations/nextcloud/calendar-home.ts'
+import type { NextcloudSyncResult } from '../integrations/nextcloud/sync.ts'
 
 import { chooseCalendars, createNextcloudService, type NextcloudServiceDeps } from './nextcloud.ts'
 
@@ -78,7 +79,7 @@ const setup = ({
     getVisibleSyncStates: async () => [],
     now: () => now,
     resetSyncState: vi.fn(async () => {}),
-    runPass: vi.fn(),
+    runPass: vi.fn(async () => ({}) as NextcloudSyncResult),
     setCalendars: vi.fn(async (_user: string, chosen: ChosenNextcloudCalendar[]) => {
       stored.calendars = chosen.map(
         ({ color, display_name, href, name }) =>
@@ -165,6 +166,7 @@ describe('signing in', () => {
     })
     expect(stored.login).toBeNull()
     expect(deps.clearAuthFailures).toHaveBeenCalledWith('alice')
+    expect(deps.runPass).toHaveBeenCalledExactlyOnceWith('alice')
     expect(client.revokeAppPassword).not.toHaveBeenCalled()
 
     expect(await service.pollLogin('alice')).toMatchObject({ connected: true, status: 'not_started' })
@@ -324,7 +326,6 @@ describe('the calendars', () => {
 test('a sync starts only while connected', async () => {
   expect(await setup().service.startSync('alice')).toBe('not_connected')
   const { deps, service } = setup({ connected: connection })
-  deps.runPass.mockResolvedValue({})
   expect(await service.startSync('alice')).toBe('syncing')
   expect(deps.runPass).toHaveBeenCalledWith('alice')
 })

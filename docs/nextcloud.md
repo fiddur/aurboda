@@ -31,7 +31,12 @@ private and loopback addresses, and plain `http`. It is the same setting as for 
    minutes; after that, start again.
 3. Tick the calendars to import and press **Save**, which also starts a sync.
 
-A calendar you untick is no longer synced. Its events stay in Aurboda.
+A calendar you untick is no longer synced. Its events stay in Aurboda, under its name: a calendar chosen
+later that gets the same name (another account's `Personal` after a disconnect, say) takes them over, and
+removes the ones it does not have within the period it covers.
+
+A calendar that is also added [with a link](./calendars.md) is read twice: both write the same events, which
+carry the name of whichever synced last. Remove the link once the calendar is chosen here.
 
 **Sign in again** makes a new connection without losing your choice of calendars, as long as it is the same
 user at the same address. Signing in as another user or at another address starts with none chosen.

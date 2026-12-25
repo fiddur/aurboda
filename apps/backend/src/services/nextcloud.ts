@@ -32,7 +32,6 @@ const MAX_NAME_LENGTH = 200
 
 export interface NextcloudServiceDeps {
   client: NextcloudClient
-  /** One pass over the chosen calendars (`syncNextcloudCalendars` with its deps). */
   runPass: (user: string) => Promise<NextcloudSyncResult>
   getConnection: (user: string) => Promise<NextcloudConnection | null>
   setConnection: (user: string, connection: NextcloudConnection) => Promise<void>
@@ -45,7 +44,6 @@ export interface NextcloudServiceDeps {
   /** The names of the ICS calendars in the settings, which a Nextcloud calendar may not share. */
   getIcsCalendarNames: (user: string) => Promise<string[]>
   clearAuthFailures: (user: string) => Promise<void>
-  /** `resetProviderSyncState(user, 'nextcloud')`. */
   resetSyncState: (user: string) => Promise<void>
   /** The sync states as the status routes show them, a stale `syncing` already read as idle. */
   getVisibleSyncStates: (user: string, provider: string) => Promise<SyncState[]>
@@ -195,6 +193,8 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
 
     async pollLogin(user: string): Promise<NextcloudLoginPollResponse> {
       const status = await pollStatus(user)
+      // A pass right away replaces what the sync state says of the sign-in that was refused.
+      if (status === 'connected') await sync.startSync(user)
       return { ...connectionFields(await deps.getConnection(user)), status, success: true }
     },
 

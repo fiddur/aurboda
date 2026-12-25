@@ -140,7 +140,6 @@ export const setNextcloudCalendarError = async (user: string, href: string, erro
   await query(user, `UPDATE nextcloud_calendars SET error = $2 WHERE href = $1`, [href, error])
 }
 
-/** Forgets what was read of every chosen calendar, so the next sync reads them all. */
 export const resetNextcloudCalendarSync = async (user: string): Promise<void> => {
   await query(user, `UPDATE nextcloud_calendars SET ctag = NULL, last_synced_at = NULL`)
 }

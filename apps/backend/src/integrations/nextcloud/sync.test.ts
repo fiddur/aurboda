@@ -127,12 +127,6 @@ describe('syncNextcloudCalendars', () => {
     expect(lastState()).toMatchObject({ last_sync_time: NOW, status: 'idle' })
   })
 
-  test('a full resync reads the unchanged ones too', async () => {
-    const { deps } = setup({ calendars: [row('Home', { ctag: 'c2', last_synced_at: NOW })] })
-    const result = await syncNextcloudCalendars('alice', deps, { fullResync: true })
-    expect(result).toMatchObject({ calendars_synced: 1, calendars_unchanged: 0 })
-  })
-
   test('a failing calendar keeps its error and does not stop the others', async () => {
     const { deps, lastState } = setup({
       fetchIcs: async (url) => {
@@ -155,6 +149,7 @@ describe('syncNextcloudCalendars', () => {
       auth_failed_at: undefined,
       data_type: 'calendars',
       error_message: '1 of 2 Nextcloud calendars failed: Home: Failed to fetch ICS: 503',
+      last_sync_time: NOW,
       provider: 'nextcloud',
       status: 'error',
     })

@@ -391,7 +391,6 @@ export const systemTables: Record<string, string> = {
     )
   `,
 
-  // The Login Flow v2 the user has started and not finished yet.
   nextcloud_login: `
     CREATE TABLE IF NOT EXISTS nextcloud_login (
       singleton      BOOLEAN PRIMARY KEY DEFAULT true,
@@ -404,7 +403,6 @@ export const systemTables: Record<string, string> = {
     )
   `,
 
-  // The chosen calendars only. `name` is the calendar name their events carry in Aurboda.
   nextcloud_calendars: `
     CREATE TABLE IF NOT EXISTS nextcloud_calendars (
       href            TEXT PRIMARY KEY,

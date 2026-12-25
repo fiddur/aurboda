@@ -91,12 +91,11 @@ const syncOne = async (
   chosen: NextcloudCalendarRow,
   listed: ListedCalendar | undefined,
   deps: NextcloudSyncDeps,
-  fullResync: boolean,
 ): Promise<Outcome> => {
   try {
     if (!listed) throw new NextcloudApiError('The calendar is no longer on Nextcloud')
     const now = deps.now()
-    if (!fullResync && isUnchanged(chosen, listed, now)) return { status: 'unchanged' }
+    if (isUnchanged(chosen, listed, now)) return { status: 'unchanged' }
     await deps.upsertSyncState(user, syncState('syncing'))
     const ics = await deps.fetchIcs(calendarExportUrl(connection.server_url, chosen.href), {
       password: connection.app_password,
@@ -128,15 +127,22 @@ const counted = (outcomes: Outcome[]): NextcloudSyncResult =>
 export const syncNextcloudCalendars = async (
   user: string,
   deps: NextcloudSyncDeps,
-  { fullResync = false }: { fullResync?: boolean } = {},
 ): Promise<NextcloudSyncResult> => {
   const connection = await deps.getConnection(user)
   if (!connection) return NOTHING
 
-  const fail = async (message: string, refused: boolean): Promise<void> => {
+  /**
+   * A pass that got as far as reading calendars counts as a sync time, so that one lastingly failing
+   * calendar is tried again at the sync interval and not at every scheduler tick.
+   */
+  const fail = async (message: string, refused: boolean, readCalendars: boolean): Promise<void> => {
     await deps.upsertSyncState(
       user,
-      syncState('error', { auth_failed_at: refused ? deps.now() : undefined, error_message: message }),
+      syncState('error', {
+        auth_failed_at: refused ? deps.now() : undefined,
+        error_message: message,
+        ...(readCalendars && { last_sync_time: deps.now() }),
+      }),
     )
     deps.auditWarn(user, 'sync', 'Nextcloud sync failed', { error: message })
   }
@@ -152,13 +158,13 @@ export const syncNextcloudCalendars = async (
   try {
     listed = new Map((await deps.listCalendars(connection)).map((calendar) => [calendar.href, calendar]))
   } catch (error) {
-    await fail(errorText(error), isRefusedSignIn(error))
+    await fail(errorText(error), isRefusedSignIn(error), false)
     return { ...NOTHING, calendars_failed: chosen.length }
   }
 
   const outcomes: Outcome[] = []
   for (const calendar of chosen) {
-    outcomes.push(await syncOne(user, connection, calendar, listed.get(calendar.href), deps, fullResync))
+    outcomes.push(await syncOne(user, connection, calendar, listed.get(calendar.href), deps))
   }
 
   const failures = outcomes.filter((outcome) => outcome.status === 'failed')
@@ -167,6 +173,7 @@ export const syncNextcloudCalendars = async (
     await fail(
       `${failures.length} of ${chosen.length} Nextcloud calendars failed: ${first.name}: ${first.message}`,
       failures.some(({ refused }) => refused),
+      true,
     )
   } else {
     await deps.upsertSyncState(user, syncState('idle', { last_sync_time: deps.now() }))
