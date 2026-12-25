@@ -207,6 +207,22 @@ describe('validateAndUpdateSettings (integration)', () => {
     expect(all.sync_stale_days.lastfm).toBe(3)
     expect((await getUserSettings(user))?.sync_stale_days).toBeUndefined()
   })
+
+  test('a calendar password is stored, kept by a list sent back without it, and never returned', async () => {
+    const user = getTestUser()
+    const home = { name: 'Home', url: 'https://cloud.example.org/home.ics', username: 'alice' }
+    await validateAndUpdateSettings(user, { calendars: [{ ...home, password: 's3cret' }] })
+
+    const work = { name: 'Work', url: 'https://cal.example.org/work.ics' }
+    const result = await validateAndUpdateSettings(user, { calendars: [home, work] })
+
+    expect((await getUserSettings(user))?.calendars).toEqual([{ ...home, password: 's3cret' }, work])
+    expect(result.calendars).toEqual([
+      { ...home, password_set: true },
+      { ...work, password_set: false },
+    ])
+  })
+
   test("a new source key clears that source's stored sync refusal", async () => {
     const user = getTestUser()
     const refused = new Date('2026-11-01T10:00:00Z')

@@ -8,6 +8,7 @@ import type { AxiosRequestConfig } from 'axios'
 import axios, { isAxiosError } from 'axios'
 
 import { assertPublicUrl, publicOnlyAgents, SafeFetchError } from '../../services/safe-fetch.ts'
+import { basicAuthorization, type CalendarCredentials, splitUserinfo } from './credentials.ts'
 
 export type IcsHttp = (
   url: string,
@@ -26,6 +27,9 @@ const MAX_REDIRECTS = 5
 
 export const PRIVATE_CALENDAR_ADDRESS_MESSAGE =
   'The calendar address is private (local network or loopback); the server admin can allow it with CALENDAR_ALLOW_PRIVATE_ADDRESSES=true'
+
+export const INSECURE_CREDENTIALS_MESSAGE =
+  'The calendar has a user name and password, which are only sent over https'
 
 /** `webcal:` only says "open this in a calendar app": the feed is served over HTTP, and https is the safe reading. */
 export const webcalAsHttps = (raw: string): string => raw.trim().replace(/^webcals?:/i, 'https:')
@@ -54,10 +58,16 @@ export class IcsFetchError extends Error {
   }
 }
 
+const isRefusal = (status: number | undefined): boolean => status === 401 || status === 403
+
+/** The calendar's server answered that it will not serve this request (401 or 403). */
+export const isCalendarRefusal = (error: unknown): boolean =>
+  error instanceof IcsFetchError && isRefusal(error.status)
+
 /**
  * Messages come from the status or the error code only: an ICS URL usually
- * carries the calendar's secret token, an axios error carries the URL, and
- * these messages are stored as the calendar's sync error.
+ * carries the calendar's secret token, an axios error carries the URL and the
+ * `Authorization` header, and these messages are stored as the calendar's sync error.
  */
 const toFetchError = (error: unknown): Error => {
   if (error instanceof SafeFetchError) {
@@ -69,10 +79,11 @@ const toFetchError = (error: unknown): Error => {
     if (error.code === 'private_address') return new Error(PRIVATE_CALENDAR_ADDRESS_MESSAGE)
     const response = error.response
     if (response) {
-      return new IcsFetchError(
-        `Failed to fetch ICS: ${response.status} ${response.statusText}`.trim(),
-        response.status,
-      )
+      const status = `${response.status} ${response.statusText}`.trim()
+      const message = isRefusal(response.status)
+        ? `The calendar refused the request (${status}). Check its user name and password; Nextcloud wants an app password.`
+        : `Failed to fetch ICS: ${status}`
+      return new IcsFetchError(message, response.status)
     }
     return new Error(`Failed to fetch ICS (${error.code ?? 'no response'})`)
   }
@@ -85,19 +96,27 @@ const redirectTarget = (response: { headers: Record<string, unknown>; status: nu
   if (typeof location !== 'string' || location === '') {
     throw new Error(`Failed to fetch ICS: ${response.status} without a Location`)
   }
-  return new URL(location, from).toString()
+  const target = URL.parse(location, from)
+  if (!target) throw new Error(`Failed to fetch ICS: ${response.status} with an invalid Location`)
+  return target.toString()
 }
 
 export const createFetchIcs = (deps: FetchIcsDeps) => {
   const request: IcsHttp = deps.http ?? ((url, config) => axios.get(url, config))
   const assertPublic = deps.assertPublic ?? assertPublicUrl
 
-  const fetchHop = async (raw: string): Promise<{ body: string } | { redirect: string }> => {
-    const url = httpUrl(raw)
+  const fetchHop = async (
+    raw: string,
+    signIn: { authorization: string; origin: string } | undefined,
+  ): Promise<{ body: string } | { redirect: string }> => {
+    const url = httpUrl(splitUserinfo(raw).url)
     if (!deps.allowPrivate) await assertPublic(url.toString())
     const response = await request(url.toString(), {
       ...(deps.allowPrivate ? {} : publicOnlyAgents),
-      headers: { Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.5' },
+      headers: {
+        Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.5',
+        ...(signIn?.origin === url.origin && { Authorization: signIn.authorization }),
+      },
       maxBodyLength: MAX_RESPONSE_BYTES,
       maxContentLength: MAX_RESPONSE_BYTES,
       maxRedirects: 0,
@@ -111,11 +130,23 @@ export const createFetchIcs = (deps: FetchIcsDeps) => {
     return { body: typeof response.data === 'string' ? response.data : String(response.data ?? '') }
   }
 
-  return async (url: string): Promise<string> => {
+  const signInFor = (first: URL, credentials: CalendarCredentials | undefined) => {
+    if (!credentials) return undefined
+    if (first.protocol !== 'https:' && !deps.allowPrivate) throw new Error(INSECURE_CREDENTIALS_MESSAGE)
+    return { authorization: basicAuthorization(credentials), origin: first.origin }
+  }
+
+  /**
+   * The credentials go only to the origin they were given for, so never to another host, port or scheme a
+   * redirect leads to. Without the argument, a user name and password in the URL are the credentials.
+   */
+  return async (rawUrl: string, credentials?: CalendarCredentials): Promise<string> => {
     try {
-      let next = webcalAsHttps(url)
+      const { url, username, password = '' } = splitUserinfo(webcalAsHttps(rawUrl))
+      const signIn = signInFor(httpUrl(url), credentials ?? (username ? { password, username } : undefined))
+      let next = url
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        const result = await fetchHop(next)
+        const result = await fetchHop(next, signIn)
         if ('body' in result) return result.body
         next = result.redirect
       }

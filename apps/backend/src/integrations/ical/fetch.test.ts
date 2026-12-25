@@ -1,19 +1,24 @@
 import type { AxiosRequestConfig } from 'axios'
 
 import { AxiosError, AxiosHeaders } from 'axios'
+import { inspect } from 'node:util'
 import { describe, expect, test } from 'vitest'
 
 import { SafeFetchError } from '../../services/safe-fetch.ts'
+import { basicAuthorization } from './credentials.ts'
 import {
   calendarAllowsPrivateAddresses,
   createFetchIcs,
   IcsFetchError,
   type IcsHttp,
+  INSECURE_CREDENTIALS_MESSAGE,
   PRIVATE_CALENDAR_ADDRESS_MESSAGE,
   webcalAsHttps,
 } from './fetch.ts'
 
 const SECRET_URL = 'https://calendar.example.org/ical/secret-token-abc123/basic.ics'
+const REFUSED_401 =
+  'The calendar refused the request (401 Unauthorized). Check its user name and password; Nextcloud wants an app password.'
 const ICS = 'BEGIN:VCALENDAR\nEND:VCALENDAR'
 
 type Reply = { status: number; data?: unknown; location?: string }
@@ -218,7 +223,7 @@ describe('createFetchIcs', () => {
       SECRET_URL,
     ).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(IcsFetchError)
-    expect(error).toMatchObject({ message: 'Failed to fetch ICS: 401 Unauthorized', status: 401 })
+    expect(error).toMatchObject({ message: REFUSED_401, status: 401 })
   })
 
   test('a network failure is reported by its code, without the URL', async () => {
@@ -239,6 +244,140 @@ describe('createFetchIcs', () => {
       createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http: failing })(SECRET_URL),
     )
     expect(message).toBe(PRIVATE_CALENDAR_ADDRESS_MESSAGE)
+  })
+})
+
+describe('createFetchIcs with a user name and password', () => {
+  const credentials = { password: 's3cret', username: 'alice' }
+  const header = basicAuthorization(credentials)
+  const feed = 'https://cloud.example.org/home.ics'
+  const sent = (calls: { url: string; config: AxiosRequestConfig }[]) =>
+    calls.map(({ config, url }) => [url, config.headers?.Authorization])
+
+  test('sends them to the calendar, and nothing without them', async () => {
+    const { calls, http } = scripted({ [feed]: { data: ICS, status: 200 } })
+    const fetchIcs = createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http })
+    expect(await fetchIcs(feed, credentials)).toBe(ICS)
+    await fetchIcs(feed.replace('https:', 'webcal:'), credentials)
+    await fetchIcs(feed)
+    expect(sent(calls)).toEqual([
+      [feed, header],
+      [feed, header],
+      [feed, undefined],
+    ])
+    expect(calls[2].config.headers).not.toHaveProperty('Authorization')
+  })
+
+  test('keeps them on a redirect within the origin, and off any other origin', async () => {
+    const { calls, http } = scripted({
+      [feed]: { location: '/v2/home.ics', status: 302 },
+      'https://cloud.example.org/v2/home.ics': { location: 'https://cloud.example.org:8443/a', status: 302 },
+      'https://cloud.example.org:8443/a': { location: 'https://cdn.example.net/b', status: 302 },
+      'https://cdn.example.net/b': { data: ICS, status: 200 },
+    })
+    await createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http })(feed, credentials)
+    expect(sent(calls)).toEqual([
+      [feed, header],
+      ['https://cloud.example.org/v2/home.ics', header],
+      ['https://cloud.example.org:8443/a', undefined],
+      ['https://cdn.example.net/b', undefined],
+    ])
+  })
+
+  test.each([false, true])(
+    'a redirect from https to http loses them (allowPrivate %s)',
+    async (allowPrivate) => {
+      const insecure = feed.replace('https:', 'http:')
+      const { calls, http } = scripted({
+        [feed]: { location: insecure, status: 302 },
+        [insecure]: { data: ICS, status: 200 },
+      })
+      await createFetchIcs({ allowPrivate, assertPublic: publicOnly, http })(feed, credentials)
+      expect(sent(calls)).toEqual([
+        [feed, header],
+        [insecure, undefined],
+      ])
+    },
+  )
+
+  test('sends them over http only where private addresses are allowed', async () => {
+    const lan = 'http://nextcloud.lan/home.ics'
+    const { calls, http } = scripted({ [lan]: { data: ICS, status: 200 } })
+    const strict = createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http })
+    expect(await messageOf(strict(lan, credentials))).toBe(INSECURE_CREDENTIALS_MESSAGE)
+    expect(await messageOf(strict('http://alice:s3cret@nextcloud.lan/home.ics'))).toBe(
+      INSECURE_CREDENTIALS_MESSAGE,
+    )
+    expect(calls).toEqual([])
+
+    expect(await createFetchIcs({ allowPrivate: true, http })(lan, credentials)).toBe(ICS)
+    expect(sent(calls)).toEqual([[lan, header]])
+  })
+
+  test('userinfo in the URL is used as the credentials, given ones win, and it is never requested', async () => {
+    const { calls, http } = scripted({ [feed]: { data: ICS, status: 200 } })
+    const fetchIcs = createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http })
+    await fetchIcs('https://alice:s3cret@cloud.example.org/home.ics')
+    await fetchIcs('webcal://alice:s3cret@cloud.example.org/home.ics')
+    await fetchIcs('https://bob:other@cloud.example.org/home.ics', credentials)
+    expect(sent(calls)).toEqual([
+      [feed, header],
+      [feed, header],
+      [feed, header],
+    ])
+  })
+
+  test('userinfo in a redirect is dropped, not used', async () => {
+    const { calls, http } = scripted({
+      [feed]: { location: 'https://eve:planted@cdn.example.net/b', status: 302 },
+      'https://cdn.example.net/b': { data: ICS, status: 200 },
+    })
+    await createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http })(feed)
+    expect(sent(calls)).toEqual([
+      [feed, undefined],
+      ['https://cdn.example.net/b', undefined],
+    ])
+  })
+
+  test.each([
+    [401, 'Unauthorized', REFUSED_401],
+    [
+      403,
+      'Forbidden',
+      'The calendar refused the request (403 Forbidden). Check its user name and password; Nextcloud wants an app password.',
+    ],
+    [500, 'Server Error', 'Failed to fetch ICS: 500 Server Error'],
+  ])('a %i carries neither the credentials nor the request', async (status, statusText, message) => {
+    const failing: IcsHttp = async (url, config) => {
+      const internal = { ...config, headers: new AxiosHeaders({ Authorization: header }), url }
+      throw new AxiosError(
+        `Request to ${url} with ${header}`,
+        'ERR',
+        internal,
+        {},
+        {
+          config: internal,
+          data: '',
+          headers: {},
+          status,
+          statusText,
+        },
+      )
+    }
+    const fetchIcs = createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http: failing })
+    const error = await fetchIcs(feed, credentials).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(IcsFetchError)
+    expect(error).toMatchObject({ message, status })
+    expect(inspect(error, { depth: 10 })).not.toMatch(/alice|s3cret|Basic |cloud\.example\.org/)
+  })
+
+  test('a redirect that does not parse is reported without it', async () => {
+    const { http } = scripted({ [feed]: { location: 'https://alice:s3cret@:bad', status: 302 } })
+    const error = await createFetchIcs({ allowPrivate: true, http })(feed, credentials).catch(
+      (caught: unknown) => caught,
+    )
+    expect((error as Error).message).toBe('Failed to fetch ICS: 302 with an invalid Location')
+    expect(inspect(error, { depth: 10 })).not.toMatch(/s3cret/)
   })
 })
 

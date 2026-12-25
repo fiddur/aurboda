@@ -213,6 +213,39 @@ END:VCALENDAR`
     expect(vi.mocked(db.upsertSyncState).mock.lastCall?.[1].auth_failed_at).toBeUndefined()
   })
 
+  test('fetches with the sign-in of the calendar, stored in fields or in the URL', async () => {
+    const fetchIcs = vi.fn().mockResolvedValue(emptyIcs)
+    const url = 'https://cloud.example.org/home.ics'
+
+    await syncCalendar(user, { name: 'Home', password: 's3cret', url, username: 'alice' }, { fetchIcs })
+    await syncCalendar(
+      user,
+      { name: 'Home', url: 'https://alice:s3cret@cloud.example.org/home.ics' },
+      { fetchIcs },
+    )
+    await syncCalendar(user, { name: 'Home', url, username: 'token' }, { fetchIcs })
+    await syncCalendar(user, { name: 'Home', url }, { fetchIcs })
+
+    expect(fetchIcs.mock.calls).toEqual([
+      [url, { password: 's3cret', username: 'alice' }],
+      [url, { password: 's3cret', username: 'alice' }],
+      [url, { password: '', username: 'token' }],
+      [url, undefined],
+    ])
+  })
+
+  test('a refused sign-in is recorded as a refusal', async () => {
+    await syncCalendar(
+      user,
+      { ...calendar, password: 'wrong', username: 'alice' },
+      { fetchIcs: vi.fn().mockRejectedValue(new IcsFetchError('The calendar refused the request', 401)) },
+    )
+    expect(db.upsertSyncState).toHaveBeenLastCalledWith(
+      user,
+      expect.objectContaining({ auth_failed_at: expect.any(Date), status: 'error' }),
+    )
+  })
+
   test('handles empty calendar', async () => {
     const fetchIcs = vi.fn().mockResolvedValue(emptyIcs)
 

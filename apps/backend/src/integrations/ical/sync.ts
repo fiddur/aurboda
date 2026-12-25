@@ -1,6 +1,6 @@
 import type { CalendarSyncResult } from '@aurboda/api-spec'
 
-import type { Activity, RawRecord } from '../../db/types.ts'
+import type { Activity, CalendarConfig, RawRecord } from '../../db/types.ts'
 
 import {
   getLiveCalendarEvents,
@@ -10,16 +10,12 @@ import {
   softDeleteCalendarEventsRemovedFromFeed,
   upsertSyncState,
 } from '../../db/index.ts'
+import { type CalendarCredentials, storedCalendarSignIn } from './credentials.ts'
 import { type CalendarEvent, type CalendarRawEvent, parseCalendarFeed, removedExternalIds } from './feed.ts'
-import { calendarAllowsPrivateAddresses, createFetchIcs, IcsFetchError } from './fetch.ts'
-
-export interface CalendarConfig {
-  name: string
-  url: string
-}
+import { calendarAllowsPrivateAddresses, createFetchIcs, isCalendarRefusal } from './fetch.ts'
 
 export interface SyncCalendarOptions {
-  fetchIcs?: (url: string) => Promise<string>
+  fetchIcs?: (url: string, credentials?: CalendarCredentials) => Promise<string>
   now?: Date
   /** Leaves the stored events the feed no longer has. */
   skipRemoval?: boolean
@@ -27,8 +23,8 @@ export interface SyncCalendarOptions {
 
 const WRITE_CHUNK = 500
 
-const defaultFetchIcs = (url: string): Promise<string> =>
-  createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url)
+const defaultFetchIcs = (url: string, credentials?: CalendarCredentials): Promise<string> =>
+  createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url, credentials)
 
 const chunked = async <T>(items: T[], write: (chunk: T[]) => Promise<unknown>): Promise<void> => {
   for (let i = 0; i < items.length; i += WRITE_CHUNK) await write(items.slice(i, i + WRITE_CHUNK))
@@ -66,7 +62,9 @@ export const syncCalendar = async (
   const fetchIcs = options?.fetchIcs ?? defaultFetchIcs
 
   try {
-    const feed = parseCalendarFeed(await fetchIcs(calendar.url), options?.now ?? new Date())
+    const { password = '', url, username } = storedCalendarSignIn(calendar)
+    const ics = await fetchIcs(url, username ? { password, username } : undefined)
+    const feed = parseCalendarFeed(ics, options?.now ?? new Date())
 
     await restoreCalendarEventsBackInFeed(
       user,
@@ -107,9 +105,8 @@ export const syncCalendar = async (
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
 
-    const refused = error instanceof IcsFetchError && (error.status === 401 || error.status === 403)
     await upsertSyncState(user, {
-      auth_failed_at: refused ? new Date() : undefined,
+      auth_failed_at: isCalendarRefusal(error) ? new Date() : undefined,
       data_type: calendar.name,
       error_message: message,
       provider: 'calendar',

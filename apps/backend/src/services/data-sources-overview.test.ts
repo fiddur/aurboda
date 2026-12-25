@@ -264,8 +264,8 @@ describe('buildDataSourcesOverview', () => {
     const overview = buildDataSourcesOverview(
       signals({
         calendars: [
-          { name: 'Work', url: 'https://example.org/a.ics' },
-          { name: 'Home', url: 'https://example.org/b.ics' },
+          { name: 'Work', password_set: false, url: 'https://example.org/a.ics' },
+          { name: 'Home', password_set: false, url: 'https://example.org/b.ics' },
         ],
         dropbox_connected: true,
         gravl_connection: 'token',

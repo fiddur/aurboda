@@ -478,6 +478,8 @@ export interface DailyAggregate {
 export interface CalendarConfig {
   name: string
   url: string
+  username?: string
+  password?: string // HTTP Basic Auth password (write-only)
 }
 
 export interface UserSettings {
