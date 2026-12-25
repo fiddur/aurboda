@@ -62,6 +62,15 @@ describe('toolAnnotations', () => {
     expect(toolAnnotations('sync_garmin')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
   })
 
+  test('disconnecting is destructive', () => {
+    expect(toolAnnotations('disconnect_nextcloud')).toEqual({
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+      readOnlyHint: false,
+    })
+  })
+
   test('matching routes writes', () => {
     expect(toolAnnotations('match_routes')).toMatchObject({ readOnlyHint: false })
   })

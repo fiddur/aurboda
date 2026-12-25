@@ -26,6 +26,8 @@ import {
   getActivityTypeDefinitions,
   getAllSyncStates,
   getGoals,
+  getNextcloudCalendars,
+  getNextcloudConnection,
   getOAuthToken,
   getScreentimeCategories,
   getUserSettings,
@@ -340,6 +342,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     withingsConfigured,
     wahooToken,
     wahooConfigured,
+    nextcloudConnection,
   ] = await Promise.all([
     getSettings(user),
     getOAuthToken(user, 'oura'),
@@ -367,6 +370,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     isOAuthAppConfigured(centralDb, 'withings'),
     getOAuthToken(user, 'wahoo'),
     isOAuthAppConfigured(centralDb, 'wahoo'),
+    getNextcloudConnection(user),
   ])
   const { zones, source } = hrZonesFromSettings(settings)
   // Mirrors the client's credential order: an OAuth grant wins over a pasted token.
@@ -408,6 +412,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     hr_zone_start_source: source,
     is_admin: isAdmin,
     lastfm_configured: !!lastFmApiKey,
+    nextcloud_connected: nextcloudConnection !== null,
     oura_configured: !!ouraClientId && !!ouraClientSecret,
     oura_connected: ouraToken !== null,
     strava_configured: !!stravaClientId && !!stravaClientSecret,
@@ -468,6 +473,7 @@ const buildErrorSettingsResponse = async (errorMessage: string): Promise<Setting
       refused: false,
     },
     garmin_session_connected: false,
+    nextcloud_connected: false,
     oura_connected: false,
     strava_configured: false,
     withings_configured: false,
@@ -710,7 +716,8 @@ const sendsSignInInClear = ({ url, username }: CalendarConfig): boolean =>
 
 /**
  * Why an update the schema accepts is still refused: a broken dashboard, Garmin zones chosen while none are
- * stored, or a calendar sign-in that would be sent without https.
+ * stored, a calendar sign-in that would be sent without https, or a calendar named like a synced
+ * Nextcloud one, whose events would mix with its own.
  */
 const updateRefusal = async (user: string, data: ResolvedUpdate): Promise<string | undefined> => {
   const configError = data.dashboard && dashboardConfigError(data.dashboard)
@@ -720,6 +727,11 @@ const updateRefusal = async (user: string, data: ResolvedUpdate): Promise<string
   }
   const inClear = !calendarAllowsPrivateAddresses() && data.calendars?.find(sendsSignInInClear)
   if (inClear) return `The calendar ${inClear.name} has a sign-in, so its URL must use https`
+  if (data.calendars?.length) {
+    const nextcloudNames = new Set((await getNextcloudCalendars(user)).map(({ name }) => name))
+    const clash = data.calendars.find(({ name }) => nextcloudNames.has(name))
+    if (clash) return `Calendar names must be unique: ${clash.name} is a Nextcloud calendar`
+  }
   return undefined
 }
 

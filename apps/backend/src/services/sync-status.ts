@@ -25,6 +25,7 @@ export const syncStatusProviders = [
   'dropbox',
   'withings',
   'wahoo',
+  'nextcloud',
 ] as const satisfies readonly Exclude<SyncProviderType, 'all'>[]
 
 export interface SyncStatus {

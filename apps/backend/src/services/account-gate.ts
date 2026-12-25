@@ -140,6 +140,7 @@ export const gateSyncProvider = (
     syncGravlIfNeeded: gated(sync.syncGravlIfNeeded),
     syncHomeAssistantIfNeeded: gated(sync.syncHomeAssistantIfNeeded),
     syncLastFmIfNeeded: gated(sync.syncLastFmIfNeeded),
+    syncNextcloudIfNeeded: gated(sync.syncNextcloudIfNeeded),
     syncOuraHistoryIfNeeded: gated(sync.syncOuraHistoryIfNeeded),
     syncOuraIfNeeded: gated(sync.syncOuraIfNeeded),
     syncRescueTimeIfNeeded: gated(sync.syncRescueTimeIfNeeded),

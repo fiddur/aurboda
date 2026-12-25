@@ -54,6 +54,43 @@ const toRawRecord = (event: CalendarRawEvent, calendarName: string): RawRecord =
   source: 'calendar',
 })
 
+/**
+ * Stores a feed's events under the calendar name, and removes the stored ones the feed no longer has.
+ * Events are told apart by that name only, so no two calendars may share one.
+ */
+export const storeCalendarFeed = async (
+  user: string,
+  calendarName: string,
+  ics: string,
+  options?: Pick<SyncCalendarOptions, 'now' | 'skipRemoval'>,
+): Promise<{ events_processed: number; events_removed: number }> => {
+  const feed = parseCalendarFeed(ics, options?.now ?? new Date())
+
+  await restoreCalendarEventsBackInFeed(
+    user,
+    feed.events.map(({ external_id }) => external_id),
+  )
+  await chunked(feed.events, (events) =>
+    insertActivities(
+      user,
+      events.map((event) => toActivity(event, calendarName)),
+    ),
+  )
+  await chunked(feed.raw_events, (events) =>
+    insertRawRecords(
+      user,
+      events.map((event) => toRawRecord(event, calendarName)),
+    ),
+  )
+  const eventsRemoved = options?.skipRemoval
+    ? 0
+    : await softDeleteCalendarEventsRemovedFromFeed(
+        user,
+        removedExternalIds(await getLiveCalendarEvents(user, calendarName), feed),
+      )
+  return { events_processed: feed.events.length, events_removed: eventsRemoved }
+}
+
 export const syncCalendar = async (
   user: string,
   calendar: CalendarConfig,
@@ -64,30 +101,7 @@ export const syncCalendar = async (
   try {
     const { password = '', url, username } = storedCalendarSignIn(calendar)
     const ics = await fetchIcs(url, username ? { password, username } : undefined)
-    const feed = parseCalendarFeed(ics, options?.now ?? new Date())
-
-    await restoreCalendarEventsBackInFeed(
-      user,
-      feed.events.map(({ external_id }) => external_id),
-    )
-    await chunked(feed.events, (events) =>
-      insertActivities(
-        user,
-        events.map((event) => toActivity(event, calendar.name)),
-      ),
-    )
-    await chunked(feed.raw_events, (events) =>
-      insertRawRecords(
-        user,
-        events.map((event) => toRawRecord(event, calendar.name)),
-      ),
-    )
-    const eventsRemoved = options?.skipRemoval
-      ? 0
-      : await softDeleteCalendarEventsRemovedFromFeed(
-          user,
-          removedExternalIds(await getLiveCalendarEvents(user, calendar.name), feed),
-        )
+    const stored = await storeCalendarFeed(user, calendar.name, ics, options)
 
     await upsertSyncState(user, {
       data_type: calendar.name,
@@ -98,8 +112,7 @@ export const syncCalendar = async (
 
     return {
       calendar: calendar.name,
-      events_processed: feed.events.length,
-      events_removed: eventsRemoved,
+      ...stored,
       status: 'success',
     }
   } catch (error) {

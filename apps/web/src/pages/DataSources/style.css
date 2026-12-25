@@ -828,6 +828,14 @@ a.garmin-data-type-label:hover {
   color: var(--white);
 }
 
+.data-sources-page .nextcloud-calendar-color {
+  width: 0.75rem;
+  height: 0.75rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--neutral-l40);
+}
+
 .data-sources-page .add-calendar-form {
   margin-bottom: 0.5rem;
 }

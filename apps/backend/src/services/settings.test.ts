@@ -29,6 +29,8 @@ vi.mock('../db', () => ({
   getActivityTypeDefinitions: vi.fn().mockResolvedValue([]),
   getAllSyncStates: vi.fn().mockResolvedValue([]),
   getGoals: vi.fn().mockResolvedValue([]),
+  getNextcloudCalendars: vi.fn().mockResolvedValue([]),
+  getNextcloudConnection: vi.fn().mockResolvedValue(null),
   getOAuthToken: vi.fn(),
   getScreentimeCategories: vi.fn().mockResolvedValue([]),
   getUserSettings: vi.fn(),
@@ -361,6 +363,12 @@ describe('getSettingsResponse derived fields', () => {
       wahoo: { access_token: 'w', provider: 'wahoo' },
     }
     vi.mocked(db.getOAuthToken).mockImplementation(async (_user, provider) => tokens[provider] as never)
+    vi.mocked(db.getNextcloudConnection).mockResolvedValueOnce({
+      app_password: 'nc-app-password',
+      login_name: 'alice',
+      server_url: 'https://cloud.example.org',
+      user_id: 'alice',
+    })
 
     const result = await getSettingsResponse('testuser')
 
@@ -376,6 +384,7 @@ describe('getSettingsResponse derived fields', () => {
       hr_zone_start: calculateDefaultHrZones('1985-03-15'),
       hr_zone_start_source: 'age_based',
       lastfm_configured: true,
+      nextcloud_connected: true,
       oura_configured: false,
       oura_connected: true,
       strava_configured: true,
@@ -387,7 +396,7 @@ describe('getSettingsResponse derived fields', () => {
       wahoo_connected: true,
     })
     expect(JSON.stringify(result)).not.toMatch(
-      /d-key|d-secret|d-token|w-secret|wahoo-secret|wahoo-hook-token/,
+      /d-key|d-secret|d-token|w-secret|wahoo-secret|wahoo-hook-token|nc-app-password/,
     )
   })
 
@@ -2117,6 +2126,33 @@ describe('calendar sign-ins', () => {
     const result = await validateAndUpdateSettings('testuser', { calendars: [home, { name: 'Home ', url }] })
     expect(result).toMatchObject({ error: 'Calendar names must be unique: Home', success: false })
     expect(db.upsertUserSettings).not.toHaveBeenCalled()
+  })
+
+  test('the name of a chosen Nextcloud calendar is refused', async () => {
+    const chosen = {
+      color: null,
+      ctag: null,
+      display_name: 'Home',
+      error: null,
+      href: '/remote.php/dav/calendars/alice/home/',
+      last_synced_at: null,
+      name: 'Home',
+    }
+    vi.mocked(db.getNextcloudCalendars).mockResolvedValueOnce([chosen])
+    const result = await validateAndUpdateSettings('testuser', { calendars: [home] })
+    expect(result).toMatchObject({
+      error: 'Calendar names must be unique: Home is a Nextcloud calendar',
+      success: false,
+    })
+    expect(db.upsertUserSettings).not.toHaveBeenCalled()
+
+    vi.mocked(db.getNextcloudCalendars).mockResolvedValueOnce([{ ...chosen, name: 'Home (Nextcloud)' }])
+    expect((await validateAndUpdateSettings('testuser', { calendars: [home] })).success).toBe(true)
+  })
+
+  test('the Nextcloud calendars are only read when the calendars change', async () => {
+    await validateAndUpdateSettings('testuser', { lastfm_username: 'me' })
+    expect(db.getNextcloudCalendars).not.toHaveBeenCalled()
   })
 })
 

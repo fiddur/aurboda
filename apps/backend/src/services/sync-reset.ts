@@ -1,4 +1,4 @@
-import { clearDropboxCursor, resetSyncState } from '../db/index.ts'
+import { clearDropboxCursor, resetNextcloudCalendarSync, resetSyncState } from '../db/index.ts'
 import { resetGravlSyncState } from '../integrations/gravl/sync.ts'
 import { resetHomeAssistantSyncState } from '../integrations/home-assistant/sync.ts'
 import { resetWeatherSyncState } from '../integrations/open-meteo/sync.ts'
@@ -18,6 +18,7 @@ export const resettableSyncProviders = [
   'dropbox',
   'withings',
   'wahoo',
+  'nextcloud',
 ] as const
 
 export type ResettableSyncProvider = (typeof resettableSyncProviders)[number]
@@ -27,7 +28,7 @@ type Reset = (user: string, dataType?: string) => Promise<void>
 /**
  * Strava, Gravl and Withings set their state idle and keep the last sync time, so the next sync
  * continues from it; the others forget it, so the next sync is a first sync (Dropbox also forgets
- * its listing position, so it lists the whole folder again). Wahoo keeps which workouts it settled,
+ * its listing position, so it lists the whole folder again, and Nextcloud what it read of each calendar). Wahoo keeps which workouts it settled,
  * so a reset does not fetch them again.
  */
 const resets: Record<ResettableSyncProvider, Reset> = {
@@ -40,6 +41,10 @@ const resets: Record<ResettableSyncProvider, Reset> = {
   gravl: (user) => resetGravlSyncState(user),
   home_assistant: (user) => resetHomeAssistantSyncState(user),
   lastfm: (user, dataType) => resetSyncState(user, 'lastfm', dataType),
+  nextcloud: async (user) => {
+    await resetSyncState(user, 'nextcloud')
+    await resetNextcloudCalendarSync(user)
+  },
   oura: (user, dataType) => resetSyncState(user, 'oura', dataType),
   rescuetime: (user, dataType) => resetSyncState(user, 'rescuetime', dataType),
   strava: (user, dataType) => resetStravaSyncState(user, dataType),

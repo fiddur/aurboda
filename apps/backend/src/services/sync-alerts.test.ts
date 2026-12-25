@@ -32,6 +32,7 @@ const disconnected: SyncAlertSettings = {
   },
   garmin_personal_key: { available: true, connected: false, expires_at: null, refused: false },
   garmin_session_connected: false,
+  nextcloud_connected: false,
   gravl_connection: null,
   home_assistant_entity_id: null,
   home_assistant_token_set: false,
@@ -169,6 +170,18 @@ describe('authFailureStarts', () => {
       }),
     ).toEqual({ dropbox: t1 })
     expect(authFailureStarts({ refusedGrants, settings: disconnected, syncAuthFailures: [] })).toEqual({})
+  })
+
+  it('maps a refused Nextcloud sync to nextcloud while Nextcloud is connected', () => {
+    const syncAuthFailures = [{ auth_failed_at: t1, data_type: 'calendars', provider: 'nextcloud' }]
+    expect(
+      authFailureStarts({
+        refusedGrants: [],
+        settings: settingsWith({ nextcloud_connected: true }),
+        syncAuthFailures,
+      }),
+    ).toEqual({ nextcloud: t1 })
+    expect(authFailureStarts({ refusedGrants: [], settings: disconnected, syncAuthFailures })).toEqual({})
   })
 
   it('maps a refused Wahoo grant to wahoo while Wahoo is connected', () => {

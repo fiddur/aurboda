@@ -12,7 +12,7 @@ Calendar events are stored as **tags** with:
 
 A **recurring event** becomes one event per occurrence, from the first one up to a year ahead (at most the latest 5,000 per event). An event whose rule cannot be expanded is skipped. Excluded dates are left out, and an occurrence that was moved, renamed or cancelled on its own is stored that way.
 
-Events that are **cancelled or removed** from the calendar are removed from Aurboda at the next sync, and come back if the calendar has them again. The removal is a soft delete. A published calendar that only covers a recent window keeps its older events in Aurboda: an event the calendar no longer mentions is only removed when it ends within or after the period the calendar still covers, which begins where the earliest of its non-recurring events ends. A calendar that has no non-recurring event at all removes just what it names: a cancelled or changed occurrence, never an event it no longer mentions. An event you deleted in Aurboda stays deleted. Calendar names must differ: settings refuse a repeated name, and two calendars that already share one do not remove events until one is renamed.
+Events that are **cancelled or removed** from the calendar are removed from Aurboda at the next sync, and come back if the calendar has them again. The removal is a soft delete. A published calendar that only covers a recent window keeps its older events in Aurboda: an event the calendar no longer mentions is only removed when it ends within or after the period the calendar still covers, which begins where the earliest of its non-recurring events ends. A calendar that has no non-recurring event at all removes just what it names: a cancelled or changed occurrence, never an event it no longer mentions. An event you deleted in Aurboda stays deleted. Calendar names must differ: settings refuse a repeated name, also that of a calendar chosen from a connected [Nextcloud](./nextcloud.md), and two calendars that already share one do not remove events until one is renamed.
 
 A calendar may expand to at most 50,000 events, and may take at most about 5 seconds to expand. Past either limit its sync fails, and nothing is stored or removed.
 
@@ -47,11 +47,13 @@ Most calendar providers offer ICS export URLs:
 - **Google Calendar:** Calendar Settings > "Secret address in iCal format"
 - **Outlook/Office 365:** Calendar Settings > Shared calendars > Publish a calendar
 - **Apple iCloud:** Calendar sharing > Public Calendar link (a `webcal://` link)
-- **Nextcloud:** Calendar > sharing icon > copy link with `.ics` extension, or without sharing it as below
+- **Nextcloud:** [connect your account](./nextcloud.md) and pick calendars, or copy a link: Calendar > sharing icon > copy link with `.ics` extension, or without sharing it as below
 
 ### Nextcloud (private calendar)
 
-A calendar that is not shared with a public link is fetched with a user name and an app password:
+The easy way is to [connect Nextcloud](./nextcloud.md) under **Data sources → Nextcloud**: you sign in at your Nextcloud and tick the calendars, with no links or app passwords to copy.
+
+To add a single calendar by its address instead, one that is not shared with a public link is fetched with a user name and an app password:
 
 1. In Nextcloud, go to **Settings > Security > Devices & sessions** and choose **Create new app password**
 2. In Aurboda, add the calendar with the export URL `https://<host>/remote.php/dav/calendars/<user>/<calendar>/?export`, your Nextcloud user name and the app password

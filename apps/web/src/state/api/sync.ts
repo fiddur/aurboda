@@ -18,7 +18,16 @@ import type {
   HomeAssistantEntitiesResponse,
   HomeAssistantSyncResponse,
   HomeAssistantSyncStatusResponse,
+  NextcloudCalendarsResponse,
+  NextcloudConnectionResponse,
+  NextcloudDisconnectResponse,
+  NextcloudLoginPollResponse,
+  NextcloudLoginResponse,
+  NextcloudSyncResponse,
+  NextcloudSyncStatusResponse,
   SetDropboxFolderBody,
+  SetNextcloudCalendarsBody,
+  StartNextcloudLoginBody,
   SyncWeatherBody,
   WahooSyncResponse,
   WahooSyncStatusResponse,
@@ -365,14 +374,68 @@ export const updateDropboxFolder = async (folderPath: string): Promise<DropboxFo
   return response.data
 }
 
+export const fetchNextcloudConnection = async (): Promise<NextcloudConnectionResponse> => {
+  const { token } = auth.value
+  const response = await axios.get<NextcloudConnectionResponse>(`${API_URL}/nextcloud`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const startNextcloudLogin = async (serverUrl: string): Promise<NextcloudLoginResponse> => {
+  const { token } = auth.value
+  const body: StartNextcloudLoginBody = { server_url: serverUrl }
+  const response = await axios.post<NextcloudLoginResponse>(`${API_URL}/nextcloud/login`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const pollNextcloudLogin = async (): Promise<NextcloudLoginPollResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<NextcloudLoginPollResponse>(
+    `${API_URL}/nextcloud/login/poll`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  return response.data
+}
+
+export const disconnectNextcloud = async (): Promise<NextcloudDisconnectResponse> => {
+  const { token } = auth.value
+  const response = await axios.delete<NextcloudDisconnectResponse>(`${API_URL}/nextcloud`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const fetchNextcloudCalendars = async (): Promise<NextcloudCalendarsResponse> => {
+  const { token } = auth.value
+  const response = await axios.get<NextcloudCalendarsResponse>(`${API_URL}/nextcloud/calendars`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const updateNextcloudCalendars = async (hrefs: string[]): Promise<NextcloudCalendarsResponse> => {
+  const { token } = auth.value
+  const body: SetNextcloudCalendarsBody = { hrefs }
+  const response = await axios.put<NextcloudCalendarsResponse>(`${API_URL}/nextcloud/calendars`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
 interface ProviderSyncResponses {
   dropbox: DropboxSyncResponse
+  nextcloud: NextcloudSyncResponse
   wahoo: WahooSyncResponse
   withings: WithingsSyncResponse
 }
 
 interface ProviderSyncStatusResponses {
   dropbox: DropboxSyncStatusResponse
+  nextcloud: NextcloudSyncStatusResponse
   wahoo: WahooSyncStatusResponse
   withings: WithingsSyncStatusResponse
 }

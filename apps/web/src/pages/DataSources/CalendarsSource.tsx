@@ -281,6 +281,10 @@ export function CalendarsSource() {
                   ))}
                 </div>
               )}
+              <p class="field-description">
+                Have a Nextcloud?{' '}
+                <a href="/data-sources/nextcloud">Connect it to pick calendars without copying links</a>.
+              </p>
 
               <div class="add-calendar-form">
                 <div class="form-field">
