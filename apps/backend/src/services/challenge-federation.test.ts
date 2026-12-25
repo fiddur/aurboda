@@ -51,8 +51,45 @@ const {
   leaveChallenge,
   parsePublicChallenge,
   previewChallenge,
+  sameEndpointOwner,
   specFromChallengeDocument,
 } = await import('./challenge-federation.ts')
+
+describe('sameEndpointOwner', () => {
+  const registered = 'https://peer.example/api/challenge-data/bob/tok'
+
+  test.each([
+    ['the same URL', registered],
+    ['another token', 'https://peer.example/api/challenge-data/bob/tok2'],
+    ['a trailing slash', 'https://peer.example/api/challenge-data/bob/tok2/'],
+    ['the default port spelled out', 'https://peer.example:443/api/challenge-data/bob/tok2'],
+  ])('accepts %s', (_label, posted) => {
+    expect(sameEndpointOwner(registered, posted)).toBe(true)
+    expect(sameEndpointOwner(posted, registered)).toBe(true)
+  })
+
+  test.each([
+    ['another user', 'https://peer.example/api/challenge-data/mallory/tok'],
+    ['another user through ..', 'https://peer.example/api/challenge-data/bob/../mallory/tok'],
+    ['an encoded slash in the token', 'https://peer.example/api/challenge-data/bob/..%2Fmallory%2Ftok'],
+    ['an encoded backslash in the token', 'https://peer.example/api/challenge-data/bob/..%5Cmallory%5ctok'],
+    ['another host', 'https://evil.example/api/challenge-data/bob/tok'],
+    ['another host behind userinfo', 'https://peer.example@evil.example/api/challenge-data/bob/tok'],
+    ['another scheme', 'http://peer.example/api/challenge-data/bob/tok'],
+    ['another port', 'https://peer.example:8443/api/challenge-data/bob/tok'],
+    ['a query', 'https://peer.example/api/challenge-data/bob/tok?user=mallory'],
+    ['the QuantPub shape', 'https://peer.example/api/public/bob/challenge-entries/tok'],
+    ['a bare origin', 'https://peer.example'],
+    ['no URL', 'not a url'],
+  ])('refuses %s', (_label, posted) => {
+    expect(sameEndpointOwner(registered, posted)).toBe(false)
+  })
+
+  test('refuses anything when nothing usable is registered', () => {
+    expect(sameEndpointOwner(null, registered)).toBe(false)
+    expect(sameEndpointOwner('not a url', 'not a url')).toBe(false)
+  })
+})
 
 describe('canonicalChallengeUrl', () => {
   test('drops the query, the fragment, trailing slashes and a default port', () => {

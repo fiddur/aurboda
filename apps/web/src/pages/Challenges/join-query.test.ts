@@ -3,19 +3,14 @@ import { describe, expect, test } from 'vitest'
 import { confirmedJoinTarget, hostProfileUrl, joinPagePath, parseJoinQuery, safeHttpUrl } from './join-query'
 
 describe('parseJoinQuery', () => {
-  test('joins on load unless confirm=1 asks for a click first', () => {
+  test('reads the challenge, and an old confirm=1 link the same', () => {
     const url = 'https://peer.example/u/alice/abc'
-    expect(parseJoinQuery({ challenge: url })).toEqual({
-      challengeUrl: url,
-      confirm: false,
-      safeChallengeUrl: url,
-    })
-    expect(parseJoinQuery({ challenge: url, confirm: '1' }).confirm).toBe(true)
-    expect(parseJoinQuery({ challenge: url, confirm: 'yes' }).confirm).toBe(false)
+    expect(parseJoinQuery({ challenge: url })).toEqual({ challengeUrl: url, safeChallengeUrl: url })
+    expect(parseJoinQuery({ challenge: url, confirm: '1' })).toEqual(parseJoinQuery({ challenge: url }))
   })
 
   test('no challenge is an empty URL', () => {
-    expect(parseJoinQuery({})).toEqual({ challengeUrl: '', confirm: false, safeChallengeUrl: null })
+    expect(parseJoinQuery({})).toEqual({ challengeUrl: '', safeChallengeUrl: null })
   })
 
   test('never offers a non-http(s) challenge as a link', () => {
@@ -33,15 +28,14 @@ describe('safeHttpUrl', () => {
 })
 
 describe('joinPagePath', () => {
-  test('round-trips through parseJoinQuery, confirm included', () => {
+  test('round-trips through parseJoinQuery', () => {
     const url = 'https://peer.example/u/alice/abc?embed=1&x=y'
-    const path = joinPagePath(url, true)
+    const path = joinPagePath(url)
     expect(path).toBe(
-      '/challenges/join?challenge=https%3A%2F%2Fpeer.example%2Fu%2Falice%2Fabc%3Fembed%3D1%26x%3Dy&confirm=1',
+      '/challenges/join?challenge=https%3A%2F%2Fpeer.example%2Fu%2Falice%2Fabc%3Fembed%3D1%26x%3Dy',
     )
     const query = Object.fromEntries(new URL(path, 'https://home.example').searchParams)
-    expect(parseJoinQuery(query)).toMatchObject({ challengeUrl: url, confirm: true })
-    expect(joinPagePath(url, false)).not.toContain('confirm')
+    expect(parseJoinQuery(query)).toMatchObject({ challengeUrl: url })
   })
 })
 

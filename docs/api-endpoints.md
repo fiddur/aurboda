@@ -192,8 +192,8 @@ Data providers and devices pushing data. Blocking it refuses the data Garmin, Ou
 | POST   | `/api/webhooks/garmin/{token}`                      | Receive a Garmin push                     |
 | GET    | `/api/webhooks/oura`                                | Verify the Oura webhook subscription      |
 | POST   | `/api/webhooks/oura`                                | Receive an Oura webhook event             |
-| GET    | `/api/webhooks/strava`                              | Verify the Strava webhook subscription    |
-| POST   | `/api/webhooks/strava`                              | Receive a Strava webhook event            |
+| GET    | `/api/webhooks/strava/{token}`                      | Verify the Strava webhook subscription    |
+| POST   | `/api/webhooks/strava/{token}`                      | Receive a Strava webhook event            |
 | POST   | `/api/webhooks/wahoo`                               | Receive a Wahoo webhook event             |
 | GET    | `/api/webhooks/withings`                            | Check the Withings notify URL             |
 | POST   | `/api/webhooks/withings`                            | Receive a Withings notification           |
@@ -1331,7 +1331,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/wahoo|/api/webhooks/withings)/?$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava/[^/]+|/api/webhooks/wahoo|/api/webhooks/withings)/?$
 ```
 
 ### `token_url`
