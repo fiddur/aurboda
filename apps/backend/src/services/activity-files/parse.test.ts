@@ -19,8 +19,8 @@ const withoutFit = <T extends { fit?: unknown }>(parsed: T | null) => {
 }
 
 describe('parseActivityFileBytes', () => {
-  test('reads a Strava GPX with heart rate and cadence', () => {
-    const parsed = parseActivityFileBytes(fixture('strava-run.gpx'), 'activities/1.gpx')
+  test('reads a Strava GPX with heart rate and cadence', async () => {
+    const parsed = await parseActivityFileBytes(fixture('strava-run.gpx'), 'activities/1.gpx')
 
     expect(parsed).toMatchObject({
       end_time: new Date('2025-05-12T08:54:10Z'),
@@ -42,8 +42,8 @@ describe('parseActivityFileBytes', () => {
     })
   })
 
-  test('reads a GPX named .bin, on one line, with offsets without a colon and undeclared prefixes', () => {
-    const parsed = parseActivityFileBytes(fixture('oura.bin'), 'activities/2.bin')
+  test('reads a GPX named .bin, on one line, with offsets without a colon and undeclared prefixes', async () => {
+    const parsed = await parseActivityFileBytes(fixture('oura.bin'), 'activities/2.bin')
 
     expect(parsed).toMatchObject({
       end_time: new Date('2023-10-16T10:43:25.160Z'),
@@ -57,8 +57,8 @@ describe('parseActivityFileBytes', () => {
     expect(parsed?.samples[2]).toMatchObject({ altitude: undefined, lat: 59.3102, lon: 18.0704 })
   })
 
-  test('reads a TCX with leading whitespace, speed, watts and cadence; laps add up', () => {
-    const parsed = parseActivityFileBytes(fixture('ride.tcx'), 'activities/3.tcx')
+  test('reads a TCX with leading whitespace, speed, watts and cadence; laps add up', async () => {
+    const parsed = await parseActivityFileBytes(fixture('ride.tcx'), 'activities/3.tcx')
 
     expect(parsed).toMatchObject({
       calories: 180,
@@ -81,8 +81,8 @@ describe('parseActivityFileBytes', () => {
     })
   })
 
-  test('reads a TCX of a session without positions (heart rate only)', () => {
-    const parsed = parseActivityFileBytes(fixture('weight-training.tcx'), 'activities/4.tcx')
+  test('reads a TCX of a session without positions (heart rate only)', async () => {
+    const parsed = await parseActivityFileBytes(fixture('weight-training.tcx'), 'activities/4.tcx')
 
     expect(parsed).toMatchObject({
       calories: 608,
@@ -96,8 +96,8 @@ describe('parseActivityFileBytes', () => {
     expect(parsed?.samples.every((s) => s.lat === undefined)).toBe(true)
   })
 
-  test('reads a FIT file with its session', () => {
-    const parsed = parseActivityFileBytes(sampleFit(), 'activities/5.fit')
+  test('reads a FIT file with its session', async () => {
+    const parsed = await parseActivityFileBytes(sampleFit(), 'activities/5.fit')
 
     expect(withoutFit(parsed)).toMatchObject({
       calories: 76,
@@ -117,14 +117,14 @@ describe('parseActivityFileBytes', () => {
     ['ride.tcx', fixture],
     ['weight-training.tcx', fixture],
     ['sample.fit', () => sampleFit()],
-  ])('reads %s gzipped the same as plain', (name, load) => {
+  ])('reads %s gzipped the same as plain', async (name, load) => {
     const plain = load(name)
-    expect(withoutFit(parseActivityFileBytes(new Uint8Array(gzipSync(plain)), `${name}.gz`))).toEqual(
-      withoutFit(parseActivityFileBytes(plain, name)),
+    expect(withoutFit(await parseActivityFileBytes(new Uint8Array(gzipSync(plain)), `${name}.gz`))).toEqual(
+      withoutFit(await parseActivityFileBytes(plain, name)),
     )
   })
 
-  test('drops track points without a time and sorts by time', () => {
+  test('drops track points without a time and sorts by time', async () => {
     const gpx = `<gpx><trk><trkseg>
       <trkpt lat="1" lon="2"><time>2024-01-01T00:00:10Z</time></trkpt>
       <trkpt lat="1" lon="2"></trkpt>
@@ -132,7 +132,7 @@ describe('parseActivityFileBytes', () => {
       <trkpt lat="1" lon="2"><time>2024-01-01T00:00:05Z</time></trkpt>
     </trkseg></trk></gpx>`
 
-    const parsed = parseActivityFileBytes(bytesOf(gpx), 'x.gpx')
+    const parsed = await parseActivityFileBytes(bytesOf(gpx), 'x.gpx')
 
     expect(parsed?.samples.map((s) => s.time.toISOString())).toEqual([
       '2024-01-01T00:00:05.000Z',
@@ -147,15 +147,17 @@ describe('parseActivityFileBytes', () => {
     ['a TCX without activities', bytesOf('<TrainingCenterDatabase><Activities/></TrainingCenterDatabase>')],
     ['a broken FIT header', new Uint8Array([14, 16, 0, 0, 0, 0, 0, 0, 0x2e, 0x46, 0x49, 0x54, 0, 0])],
     ['gzipped plain text', new Uint8Array(gzipSync(bytesOf('hello')))],
-  ])('%s is no activity', (_name, bytes) => {
-    expect(parseActivityFileBytes(bytes, 'x')).toBeNull()
+  ])('%s is no activity', async (_name, bytes) => {
+    expect(await parseActivityFileBytes(bytes, 'x')).toBeNull()
   })
 
-  test('throws when gzip inflates past the cap, or the input is over it', () => {
+  test('rejects when gzip inflates past the cap, or the input is over it', async () => {
     const big = new Uint8Array(gzipSync(Buffer.alloc(10_000, 'a')))
 
-    expect(() => parseActivityFileBytes(big, 'x.gz', 5_000)).toThrow(/inflates to more than 5000 bytes/)
-    expect(() => parseActivityFileBytes(fixture('ride.tcx'), 'ride.tcx', 100)).toThrow(
+    await expect(parseActivityFileBytes(big, 'x.gz', 5_000)).rejects.toThrow(
+      /inflates to more than 5000 bytes/,
+    )
+    await expect(parseActivityFileBytes(fixture('ride.tcx'), 'ride.tcx', 100)).rejects.toThrow(
       /larger than 100 bytes/,
     )
   })

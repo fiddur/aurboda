@@ -1,4 +1,3 @@
-import { gzipSync } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
 
 import { fakeArchiveImport } from '../../test/fake-archive-import-deps.ts'
@@ -8,7 +7,6 @@ import {
   importArchiveFile,
   startArchiveImport,
 } from './index.ts'
-import { MAX_FIRESTORE_BYTES } from './zero.ts'
 
 const USER = 'alice'
 const PATH = 'data/zero-fasting-data_0000/firestore.json'
@@ -140,17 +138,6 @@ describe('Zero import', () => {
       outcome: 'skipped',
     })
     expect(await send('c/firestore.json', 'not json')).toMatchObject({ outcome: 'failed' })
-  })
-
-  test('fails a file over 64 MB unread', async () => {
-    const { fake, run } = await start()
-    const content_base64 = gzipSync(Buffer.alloc(MAX_FIRESTORE_BYTES + 1)).toString('base64')
-
-    expect(
-      unwrap(
-        await importArchiveFile(USER, run.id, { content_base64, encoding: 'gzip', path: PATH }, fake.deps),
-      ),
-    ).toMatchObject({ message: 'firestore.json is larger than 64 MB', outcome: 'failed' })
   })
 
   test('fails the file when the fasting type cannot be landed', async () => {

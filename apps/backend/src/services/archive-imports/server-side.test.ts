@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { ArchiveImportDeps } from './types.ts'
 
 import { serverSideActivityFileImports } from './server-side.ts'
+import { createUserTurns } from './user-turns.ts'
 
 const NOW = new Date('2026-06-01T12:00:00Z')
 
@@ -31,6 +32,7 @@ describe('serverSideActivityFileImports', () => {
           value: await work(),
         })),
       },
+      inUserTurn: createUserTurns(),
     }) as unknown as ArchiveImportDeps
 
   test('start opens an activity_files run of its origin', async () => {

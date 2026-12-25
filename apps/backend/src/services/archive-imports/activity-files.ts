@@ -169,7 +169,7 @@ const importFile = async (
   content: Uint8Array,
   hash: string,
 ): Promise<FileOutcome> => {
-  const file = parseActivityFileBytes(content, fileNameOf(path))
+  const file = await parseActivityFileBytes(content, fileNameOf(path))
   if (!file) return { message: 'No activity in the file', outcome: 'skipped' }
   const activity = activityOfFile(file, hash)
   const states = await ctx.deps.db.findActivityStates(ctx.user, SOURCE, [activity.external_id])
@@ -202,7 +202,7 @@ export const activityFilesAdapter: ArchiveImportAdapter = {
   importItem: async (ctx, path, bytes) => {
     let content: Uint8Array
     try {
-      content = isGzip(bytes) ? gunzipCapped(bytes) : bytes
+      content = isGzip(bytes) ? await gunzipCapped(bytes) : bytes
     } catch (error) {
       const key = contentKey(sha256(bytes))
       return settle(ctx, key, naming(path, { message: errorMessage(error), outcome: 'failed' }))

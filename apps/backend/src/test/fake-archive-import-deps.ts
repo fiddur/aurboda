@@ -7,7 +7,9 @@ import type { InFlightWork } from '../services/archive-imports/in-flight.ts'
 import type { ArchiveImportDeps } from '../services/archive-imports/types.ts'
 
 import { ouraWebhookDataTypeMap } from '../integrations/oura/webhook-api.ts'
+import { gunzipCapped } from '../services/activity-files/parse.ts'
 import { definedOnly } from '../services/archive-imports/outcomes.ts'
+import { createUserTurns } from '../services/archive-imports/user-turns.ts'
 import { type Scrobble, storeScrobbles } from '../services/scrobbles.ts'
 
 export interface FakeArchiveImport {
@@ -543,7 +545,9 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       },
       writeCumulativeImport: writeCumulative,
     },
+    gunzip: gunzipCapped,
     inFlight: inFlightAtOnce(),
+    inUserTurn: createUserTurns(),
     lastfm: {
       findRawRecordExternalIds: findRawIds,
       storeScrobbles: async (user, scrobbles) => {

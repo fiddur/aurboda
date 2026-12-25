@@ -698,13 +698,13 @@ describe('Strava archive import over activities imported without their file', ()
 })
 
 describe('stravaActivityFromArchive', () => {
-  const gpx = () =>
-    parseActivityFileBytes(read('..', 'activity-files', '__fixtures__', 'strava-run.gpx'), 'x')!
+  const gpx = async () =>
+    (await parseActivityFileBytes(read('..', 'activity-files', '__fixtures__', 'strava-run.gpx'), 'x'))!
 
-  test('takes the row first, the file for the start and what the row lacks', () => {
+  test('takes the row first, the file for the start and what the row lacks', async () => {
     const activity = stravaActivityFromArchive(
       { activity_id: '9', elapsed_time: 30, start_time: '2025-05-12T08:53:00.000Z', type: 'Trail Run' },
-      gpx(),
+      await gpx(),
     )
 
     expect(activity).toMatchObject({
