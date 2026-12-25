@@ -175,6 +175,25 @@ describe('the actor read at query time', () => {
   })
 })
 
+test('getPersonDetail carries the contact link of a linked person only', async () => {
+  const fake = setup()
+  const person = value(await addPerson(fake.deps, USER, { name: 'Anna' }))
+  const link = {
+    addressbook_name: 'Contacts',
+    kept: [],
+    last_synced_at: null,
+    linked_at: '2026-06-01T00:00:00.000Z',
+    missing: false,
+    name: 'Anna Lind',
+    source: 'nextcloud' as const,
+  }
+  const detail = (getContactLink: typeof fake.deps.getContactLink) =>
+    getPersonDetail({ ...fake.deps, getContactLink }, USER, person.id)
+  expect((await detail(async () => link))?.contact_link).toEqual(link)
+  expect(await detail(async () => null)).not.toHaveProperty('contact_link')
+  expect(await detail(undefined)).not.toHaveProperty('contact_link')
+})
+
 describe('getPersonDetail journal entries', () => {
   test('carries the journal entries related to the person, [] when none', async () => {
     const fake = setup()

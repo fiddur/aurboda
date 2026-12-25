@@ -62,6 +62,7 @@ import {
   WITHINGS_MIN_INTERVAL_MINUTES,
 } from '../integrations/withings/sync.ts'
 import { auditError, auditInfo, auditWarn } from './audit-log.ts'
+import { NEXTCLOUD_CONTACTS_DATA_TYPE } from './nextcloud-contacts.ts'
 import { getSettings } from './settings.ts'
 import { isRateLimited } from './sync-hold.ts'
 import { syncWithingsForUser } from './withings-sync.ts'
@@ -137,7 +138,7 @@ export interface SyncProviderConfig {
   dropbox?: Pick<DropboxService, 'isConnected' | 'syncNow'>
   /** Wahoo workout import (optional - if not provided, it is disabled). Its pass fires deduction itself. */
   wahoo?: Pick<WahooService, 'isConnected' | 'syncNow'>
-  /** Nextcloud calendar sync (optional - if not provided, it is disabled). */
+  /** Nextcloud calendar and contact sync (optional - if not provided, it is disabled). */
   nextcloud?: Pick<NextcloudService, 'isConnected' | 'syncNow'>
   /** Weather pull from Open-Meteo (optional - if not provided, it is disabled). */
   syncWeather?: (user: string) => Promise<WeatherSyncResult>
@@ -200,8 +201,8 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
       dataType: string
       label: string
       what: string
-      /** Waits for a new sign-in once one was refused, instead of trying again at every tick. */
-      stopsWhenRefused?: boolean
+      /** Data types whose refused sign-in holds the pass until a new one, instead of a try at every tick. */
+      stopsWhenRefused?: readonly string[]
     },
   ): Promise<void> => {
     if (!service) return
@@ -210,7 +211,11 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
       const settings = await getSettings(user)
       const syncState = await getSyncState(user, source.provider, source.dataType)
       if (isRateLimited(syncState)) return
-      if (source.stopsWhenRefused && syncState?.auth_failed_at) return
+      for (const dataType of source.stopsWhenRefused ?? []) {
+        const state =
+          dataType === source.dataType ? syncState : await getSyncState(user, source.provider, dataType)
+        if (state?.auth_failed_at) return
+      }
       const thresholdTime = subMinutes(new Date(), thresholdFor(settings.sync_intervals, source.provider))
       if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) return
 
@@ -284,8 +289,8 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         label: 'Nextcloud',
         provider: 'nextcloud',
         // Nextcloud slows down every request from an address that keeps failing to sign in.
-        stopsWhenRefused: true,
-        what: 'Nextcloud calendars',
+        stopsWhenRefused: [NEXTCLOUD_CALENDARS_DATA_TYPE, NEXTCLOUD_CONTACTS_DATA_TYPE],
+        what: 'Nextcloud calendars and contacts',
       }),
     ),
 

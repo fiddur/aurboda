@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 509        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 512        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 29         |
 
 ## How URLs map
@@ -641,6 +641,9 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/nextcloud`                                            | `user`   | Get the Nextcloud connection                 |
 | GET    | `/api/nextcloud/calendars`                                  | `user`   | List the Nextcloud calendars                 |
 | PUT    | `/api/nextcloud/calendars`                                  | `user`   | Choose the Nextcloud calendars to sync       |
+| GET    | `/api/nextcloud/contacts`                                   | `user`   | List the Nextcloud contacts                  |
+| POST   | `/api/nextcloud/contacts/links`                             | `user`   | Link Nextcloud contacts to people            |
+| DELETE | `/api/nextcloud/contacts/links/{person_id}`                 | `user`   | Unlink a person from their Nextcloud contact |
 | POST   | `/api/nextcloud/login`                                      | `user`   | Start signing in to Nextcloud                |
 | POST   | `/api/nextcloud/login/poll`                                 | `user`   | Check a Nextcloud sign-in                    |
 | GET    | `/api/note-templates`                                       | `user`   | List entry templates                         |
@@ -794,7 +797,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/sync/gravl/status`                                    | `user`   | Get Gravl sync status                        |
 | POST   | `/api/sync/home-assistant`                                  | `user`   | Sync Home Assistant locations                |
 | GET    | `/api/sync/home-assistant/status`                           | `user`   | Get Home Assistant sync status               |
-| POST   | `/api/sync/nextcloud`                                       | `user`   | Sync Nextcloud calendars                     |
+| POST   | `/api/sync/nextcloud`                                       | `user`   | Sync Nextcloud calendars and contacts        |
 | GET    | `/api/sync/nextcloud/status`                                | `user`   | Get Nextcloud sync status                    |
 | POST   | `/api/sync/oura`                                            | `user`   | Sync Oura data                               |
 | GET    | `/api/sync/oura/status`                                     | `user`   | Get Oura sync status                         |
@@ -1093,6 +1096,7 @@ bearer token, so a proxy sees only that path.
 | `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                      |
 | `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                            |
 | `like_timeline_post`                | POST   | `/api/feed/timeline/{id}/like`                              | Like a timeline post                         |
+| `link_nextcloud_contacts`           | POST   | `/api/nextcloud/contacts/links`                             | Link Nextcloud contacts to people            |
 | `list_activity_field_values`        | GET    | `/api/activity-types/{name}/field-values`                   | List activity field values                   |
 | `list_activity_type_catalog`        | GET    | `/api/activity-type-catalog`                                | List built-in activity type catalogue        |
 | `list_activity_types`               | GET    | `/api/activity-types`                                       | List activity types                          |
@@ -1131,6 +1135,7 @@ bearer token, so a proxy sees only that path.
 | `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue               |
 | `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                           |
 | `list_nextcloud_calendars`          | GET    | `/api/nextcloud/calendars`                                  | List the Nextcloud calendars                 |
+| `list_nextcloud_contacts`           | GET    | `/api/nextcloud/contacts`                                   | List the Nextcloud contacts                  |
 | `list_note_link_suggestions`        | GET    | `/api/notes/link-suggestions`                               | List link suggestions over journal entries   |
 | `list_note_revisions`               | GET    | `/api/notes/{id}/revisions`                                 | List comment revisions                       |
 | `list_note_tags`                    | GET    | `/api/notes/tags`                                           | List journal tags                            |
@@ -1295,7 +1300,7 @@ bearer token, so a proxy sees only that path.
 | `sync_gravl`                        | POST   | `/api/sync/gravl`                                           | Sync Gravl workouts                          |
 | `sync_home_assistant`               | POST   | `/api/sync/home-assistant`                                  | Sync Home Assistant locations                |
 | `sync_lastfm`                       | POST   | `/api/sync/lastfm`                                          | Sync Last.fm scrobbles                       |
-| `sync_nextcloud`                    | POST   | `/api/sync/nextcloud`                                       | Sync Nextcloud calendars                     |
+| `sync_nextcloud`                    | POST   | `/api/sync/nextcloud`                                       | Sync Nextcloud calendars and contacts        |
 | `sync_oura`                         | POST   | `/api/sync/oura`                                            | Sync Oura data                               |
 | `sync_rescuetime`                   | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                         |
 | `sync_strava`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                       |
@@ -1308,6 +1313,7 @@ bearer token, so a proxy sees only that path.
 | `unhide_challenge_comment`          | DELETE | `/api/challenges/thread/entries/{entryId}/hidden`           | Unhide a thread entry                        |
 | `unhide_public_tag_post`            | DELETE | `/api/admin/public-tag-hidden/{id}`                         | Unhide a tag page post                       |
 | `unlike_timeline_post`              | DELETE | `/api/feed/timeline/{id}/like`                              | Unlike a timeline post                       |
+| `unlink_nextcloud_contact`          | DELETE | `/api/nextcloud/contacts/links/{person_id}`                 | Unlink a person from their Nextcloud contact |
 | `update_activity`                   | PATCH  | `/api/activities/{id}`                                      | Update activity                              |
 | `update_activity_type`              | PATCH  | `/api/activity-types/{name}`                                | Update activity type                         |
 | `update_article`                    | PATCH  | `/api/feed/articles/{postId}`                               | Update an article                            |

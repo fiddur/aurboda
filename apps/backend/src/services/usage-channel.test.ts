@@ -63,6 +63,8 @@ describe('isMutatingMcpTool', () => {
     'scan_suggested_segments',
     'disconnect_nextcloud',
     'poll_nextcloud_login',
+    'link_nextcloud_contacts',
+    'unlink_nextcloud_contact',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -84,6 +86,7 @@ describe('isMutatingMcpTool', () => {
     'get_dashboard_layout',
     'list_running_activities',
     'list_health_bridge_devices',
+    'list_nextcloud_contacts',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
   })

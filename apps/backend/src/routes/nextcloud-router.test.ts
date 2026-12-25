@@ -1,3 +1,5 @@
+import type { LinkNextcloudContactsBody } from '@aurboda/api-spec'
+
 import express from 'express'
 import supertest from 'supertest'
 import { describe, expect, test, vi } from 'vitest'
@@ -10,11 +12,28 @@ const calendars = {
   success: true,
 }
 
+const PERSON_ID = '00000000-0000-4000-8000-000000000001'
+const HREF = '/dav/contacts/'
+
+const contacts = {
+  addressbooks: [{ display_name: 'Contacts', href: HREF }],
+  data: [{ addressbook_href: HREF, addressbook_name: 'Contacts', dates: [], name: 'Anna', uid: 'u1' }],
+  success: true,
+}
+
+const linked = {
+  data: [{ addressbook_href: HREF, created: true, person: { id: PERSON_ID, name: 'Anna' }, uid: 'u1' }],
+  failed: [],
+  success: true,
+}
+
 const buildApp = () => {
   const nextcloud = {
     disconnect: vi.fn(async () => ({ revoked: true, success: true })),
     getConnection: vi.fn(async () => ({ connected: false, success: true })),
+    linkContacts: vi.fn(async (_user: string, _body: LinkNextcloudContactsBody) => linked),
     listCalendars: vi.fn(async () => calendars),
+    listContacts: vi.fn(async () => contacts),
     pollLogin: vi.fn(async () => ({ connected: false, status: 'pending' as const, success: true })),
     setCalendars: vi.fn(async (_user: string, _hrefs: string[]) => calendars),
     startLogin: vi.fn(async (_user: string, _address: string) => ({
@@ -22,6 +41,7 @@ const buildApp = () => {
       login_url: 'https://cloud.example.org/login/v2/flow/a',
       success: true,
     })),
+    unlinkContact: vi.fn(async (_user: string, _personId: string) => true),
   }
   const app = express()
   app.use(express.json())
@@ -60,10 +80,38 @@ describe('/nextcloud', () => {
     expect(nextcloud.setCalendars).toHaveBeenCalledWith('tester', ['/dav/home/'])
   })
 
+  test('lists and links the contacts', async () => {
+    const { app, nextcloud } = buildApp()
+    expect((await supertest(app).get('/nextcloud/contacts')).body).toEqual(contacts)
+    const body = {
+      contacts: [{ addressbook_href: HREF, uid: 'u1' }],
+      notify_days_before: 3,
+    }
+    const post = await supertest(app).post('/nextcloud/contacts/links').send(body)
+    expect(post.status).toBe(200)
+    expect(post.body).toEqual(linked)
+    expect(nextcloud.linkContacts).toHaveBeenCalledWith('tester', body)
+  })
+
+  test('unlinks a person, and answers 404 for one without a link or a malformed id', async () => {
+    const { app, nextcloud } = buildApp()
+    const unlink = (id: string) => supertest(app).delete(`/nextcloud/contacts/links/${id}`)
+    expect((await unlink(PERSON_ID)).body).toEqual({ success: true })
+    expect(nextcloud.unlinkContact).toHaveBeenCalledExactlyOnceWith('tester', PERSON_ID)
+
+    const missing = { error: 'This person is not linked to a contact', success: false }
+    expect(await unlink('nobody')).toMatchObject({ body: missing, status: 404 })
+    expect(nextcloud.unlinkContact).toHaveBeenCalledTimes(1)
+    nextcloud.unlinkContact.mockResolvedValue(false)
+    expect(await unlink(PERSON_ID)).toMatchObject({ body: missing, status: 404 })
+  })
+
   test('refuses a body that is not valid', async () => {
     const { app, nextcloud } = buildApp()
     expect((await supertest(app).post('/nextcloud/login').send({ server_url: ' ' })).status).toBe(400)
     expect((await supertest(app).put('/nextcloud/calendars').send({})).status).toBe(400)
+    expect((await supertest(app).post('/nextcloud/contacts/links').send({ contacts: [] })).status).toBe(400)
+    expect(nextcloud.linkContacts).not.toHaveBeenCalled()
     expect(nextcloud.startLogin).not.toHaveBeenCalled()
     expect(nextcloud.setCalendars).not.toHaveBeenCalled()
   })
@@ -77,11 +125,17 @@ describe('/nextcloud', () => {
     nextcloud.pollLogin.mockRejectedValue(error)
     nextcloud.listCalendars.mockRejectedValue(error)
     nextcloud.setCalendars.mockRejectedValue(error)
+    nextcloud.listContacts.mockRejectedValue(error)
+    nextcloud.linkContacts.mockRejectedValue(error)
     const responses = [
       await supertest(app).post('/nextcloud/login').send({ server_url: 'x' }),
       await supertest(app).post('/nextcloud/login/poll'),
       await supertest(app).get('/nextcloud/calendars'),
       await supertest(app).put('/nextcloud/calendars').send({ hrefs: [] }),
+      await supertest(app).get('/nextcloud/contacts'),
+      await supertest(app)
+        .post('/nextcloud/contacts/links')
+        .send({ contacts: [{ addressbook_href: HREF, uid: 'u1' }] }),
     ]
     for (const response of responses) {
       expect(response.status).toBe(status)

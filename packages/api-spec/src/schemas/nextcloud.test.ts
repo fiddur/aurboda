@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { setNextcloudCalendarsBodySchema, startNextcloudLoginBodySchema } from './nextcloud.ts'
+import {
+  linkNextcloudContactsBodySchema,
+  setNextcloudCalendarsBodySchema,
+  startNextcloudLoginBodySchema,
+} from './nextcloud.ts'
 
 describe('startNextcloudLoginBodySchema', () => {
   const parse = (server_url: unknown) => startNextcloudLoginBodySchema.safeParse({ server_url })
@@ -30,5 +34,24 @@ describe('setNextcloudCalendarsBodySchema', () => {
     assert.equal(parse(['']), false)
     assert.equal(parse(['a'.repeat(2001)]), false)
     assert.equal(parse(undefined), false)
+  })
+})
+
+describe('linkNextcloudContactsBodySchema', () => {
+  const contact = { addressbook_href: '/remote.php/dav/addressbooks/users/alice/contacts/', uid: 'u1' }
+  const parse = (body: unknown) => linkNextcloudContactsBodySchema.safeParse(body).success
+
+  it('takes contacts with and without a person, and an optional reminder', () => {
+    const person_id = '3f2b8c1e-5d4a-4b6c-8d7e-9f0a1b2c3d4e'
+    assert.equal(parse({ contacts: [contact, { ...contact, person_id }] }), true)
+    assert.equal(parse({ contacts: [contact], notify_days_before: null }), true)
+    assert.equal(parse({ contacts: [contact], notify_days_before: 60 }), true)
+  })
+
+  it('refuses none, too many, a malformed person and a reminder out of range', () => {
+    assert.equal(parse({ contacts: [] }), false)
+    assert.equal(parse({ contacts: Array.from({ length: 201 }, () => contact) }), false)
+    assert.equal(parse({ contacts: [{ ...contact, person_id: 'anna' }] }), false)
+    assert.equal(parse({ contacts: [contact], notify_days_before: 61 }), false)
   })
 })

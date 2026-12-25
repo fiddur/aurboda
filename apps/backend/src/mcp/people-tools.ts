@@ -58,7 +58,7 @@ export const registerPeopleTools = (server: McpServer, user: string, deps: Peopl
 
   server.tool(
     'get_person',
-    'One person by ID with their dates, the 20 latest activities they were with, how many there are in all (activity_count) and by type (activity_types, most frequent first), and the journal entries related to them (journal_entries, newest first). All their activities are read with list_person_activities; their notes with get_notes (entity_type person).',
+    'One person by ID with their dates, the 20 latest activities they were with, how many there are in all (activity_count) and by type (activity_types, most frequent first), and the journal entries related to them (journal_entries, newest first), and for a person linked to a Nextcloud contact, contact_link: the contact and the dates changed here that no longer follow it. All their activities are read with list_person_activities; their notes with get_notes (entity_type person).',
     { id: personId },
     async ({ id }) => {
       const person = await getPersonDetail(deps, user, id)

@@ -3,6 +3,7 @@ import type { AxiosRequestConfig } from 'axios'
 import { describe, expect, test, vi } from 'vitest'
 
 import { publicOnlyAgents, SafeFetchError } from '../../services/safe-fetch.ts'
+import { ADDRESSBOOK_CARDS_XML, ADDRESSBOOK_HOME_XML, BOOK_PATH } from '../carddav/addressbook.fixtures.ts'
 import { CALENDAR_HOME_XML } from './calendar-home.fixtures.ts'
 import { createNextcloudClient, normalizeServerUrl } from './client.ts'
 
@@ -211,6 +212,71 @@ describe('listCalendars', () => {
   })
 })
 
+describe('listAddressBooks', () => {
+  test('asks for the address book home of the user id', async () => {
+    const { client, sent } = setup({ body: ADDRESSBOOK_HOME_XML, status: 207 })
+    const books = await client.listAddressBooks(connection)
+    expect(books.map(({ display_name }) => display_name)).toEqual([
+      'Contacts',
+      'Accounts',
+      'Recently contacted',
+    ])
+    expect(sent()).toMatchObject({
+      headers: { Authorization: basic, 'Content-Type': 'application/xml; charset=utf-8', Depth: '1' },
+      maxContentLength: 5 * 1024 * 1024,
+      method: 'PROPFIND',
+      url: `${BASE}/remote.php/dav/addressbooks/users/alice/`,
+    })
+  })
+
+  test('the user id is encoded, and the path of the instance is kept', async () => {
+    const { client, sent } = setup({ body: ADDRESSBOOK_HOME_XML, status: 207 })
+    await client.listAddressBooks({ ...connection, server_url: 'https://example.org/nc', user_id: 'a b@c/d' })
+    expect(sent()?.url).toBe('https://example.org/nc/remote.php/dav/addressbooks/users/a%20b%40c%2Fd/')
+  })
+
+  test('a refused sign-in and another document are errors', async () => {
+    await expect(setup({ status: 401 }).client.listAddressBooks(connection)).rejects.toMatchObject({
+      status: 401,
+    })
+    await expect(setup({ body: '<html/>', status: 207 }).client.listAddressBooks(connection)).rejects.toThrow(
+      'Nextcloud did not answer with a list of address books',
+    )
+  })
+})
+
+describe('listContacts', () => {
+  test('reports on the address book, with room for photos nobody asked for', async () => {
+    const { client, sent } = setup({ body: ADDRESSBOOK_CARDS_XML, status: 207 })
+    const contacts = await client.listContacts(
+      { ...connection, server_url: 'https://cloud.example.org/nc' },
+      BOOK_PATH,
+    )
+    expect(contacts.map(({ name, uid }) => [name, uid])).toEqual([
+      ['Anna Lind', 'uid-anna-1'],
+      ['Omit Year', 'uid-apple-3'],
+      ['Érik Åström', 'uid-erik-2'],
+    ])
+    expect(sent()).toMatchObject({
+      headers: { Authorization: basic, Depth: '1' },
+      maxContentLength: 20 * 1024 * 1024,
+      method: 'REPORT',
+      url: `${BASE}${BOOK_PATH}`,
+    })
+    expect(sent()?.data).toContain('<card:prop name="X-ABLABEL"/>')
+    expect(sent()?.data).not.toContain('PHOTO')
+  })
+
+  test('another status and another document are errors', async () => {
+    await expect(setup({ status: 404 }).client.listContacts(connection, BOOK_PATH)).rejects.toMatchObject({
+      status: 404,
+    })
+    await expect(
+      setup({ body: 'x', status: 207 }).client.listContacts(connection, BOOK_PATH),
+    ).rejects.toThrow('Nextcloud did not answer with a list of contacts')
+  })
+})
+
 describe('what may be reached', () => {
   test('without the flag only https, on agents that stay off private addresses', async () => {
     const { assertPublic, client, http, sent } = setup({ body: started() })
@@ -261,6 +327,8 @@ test('no error message carries a credential or the URL', async () => {
     const messages = await Promise.all([
       messageOf(client.startLogin(BASE)),
       messageOf(client.listCalendars(connection)),
+      messageOf(client.listAddressBooks(connection)),
+      messageOf(client.listContacts(connection, BOOK_PATH)),
       ...('status' in answer && answer.status === 404 ? [] : [messageOf(client.pollLogin(login))]),
     ])
     for (const message of messages) {

@@ -23,11 +23,13 @@ import { auth } from '../../state/auth'
 import {
   differingName,
   loginPollInterval,
+  NEXTCLOUD_CONNECTION_KEY,
   selectionChanged,
   storedSelection,
   waitingLogin,
   withToggled,
 } from './nextcloud'
+import { NEXTCLOUD_CONTACTS_KEY, NextcloudContactsSection } from './NextcloudContacts'
 import { syncStartText, syncStatusQueryKey } from './oauthSource'
 import {
   type DataTypeItem,
@@ -47,9 +49,9 @@ import { refetchWhileSyncing } from './syncPolling'
 const DATA_TYPES: DataTypeItem[] = [
   { label: 'Calendar events (imported as tags)' },
   { label: 'Event titles and times' },
+  { label: 'Birthdays and anniversaries of contacts (added to People)' },
 ]
 
-const CONNECTION_KEY = ['nextcloudConnection']
 const CALENDARS_KEY = ['nextcloudCalendars']
 
 const errorText = (error: unknown, fallback: string): string =>
@@ -369,10 +371,13 @@ function NextcloudCalendarsSection({ onSaved }: { onSaved: () => Promise<void> }
 /** Reads the calendars again when a sync has ended, for their new times and errors. */
 const useCalendarsAfterSync = (states: ProviderSyncStatus[] | undefined) => {
   const queryClient = useQueryClient()
-  const state = states?.[0]
   const ended =
-    state && state.status !== 'syncing'
-      ? `${state.status} ${state.last_sync_time ?? ''} ${state.error_message ?? ''}`
+    states?.length && states.every(({ status }) => status !== 'syncing')
+      ? states
+          .map(({ error_message, last_sync_time, status }) =>
+            [status, last_sync_time ?? '', error_message ?? ''].join(' '),
+          )
+          .join('\n')
       : null
   const seen = useRef<string | null>(null)
   useEffect(() => {
@@ -399,16 +404,21 @@ function ConnectedSections() {
     await queryClient.invalidateQueries({ queryKey: syncStatusQueryKey('nextcloud') })
   }, [queryClient])
 
-  const failure = syncStatus?.states?.find(({ status }) => status === 'error')?.error_message
+  const failures = syncStatus?.states?.filter(({ status }) => status === 'error') ?? []
 
   return (
     <>
       <section class="settings-section">
         <SyncStatusBar states={syncStatus?.states} isLoading={isLoading} onSyncNow={syncNow} />
         {message && <p class="garmin-sync-message">{message}</p>}
-        {failure && <p class="garmin-sync-message error">{failure}</p>}
+        {failures.map(({ error_message }) => (
+          <p key={error_message} class="garmin-sync-message error">
+            {error_message}
+          </p>
+        ))}
       </section>
       <NextcloudCalendarsSection onSaved={syncNow} />
+      <NextcloudContactsSection />
       <SyncIntervalField provider="nextcloud" />
     </>
   )
@@ -425,14 +435,14 @@ export function NextcloudSource() {
   } = useQuery({
     enabled: isLoggedIn,
     queryFn: fetchNextcloudConnection,
-    queryKey: CONNECTION_KEY,
+    queryKey: NEXTCLOUD_CONNECTION_KEY,
   })
 
   const refresh = useCallback(async () => {
     await invalidateSourceQueries(queryClient)
     await Promise.all(
-      [CONNECTION_KEY, CALENDARS_KEY, syncStatusQueryKey('nextcloud')].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }),
+      [NEXTCLOUD_CONNECTION_KEY, CALENDARS_KEY, NEXTCLOUD_CONTACTS_KEY, syncStatusQueryKey('nextcloud')].map(
+        (queryKey) => queryClient.invalidateQueries({ queryKey }),
       ),
     )
   }, [queryClient])
@@ -454,8 +464,9 @@ export function NextcloudSource() {
             Nextcloud
           </a>{' '}
           and choose which of its calendars to import. Their events appear in trends and correlation analysis,
-          just like those of <a href="/data-sources/calendars">calendars added with a link</a>. Aurboda only
-          reads your calendars.
+          just like those of <a href="/data-sources/calendars">calendars added with a link</a>. The birthdays
+          and anniversaries of the contacts you pick go into <a href="/people">People</a>. Aurboda only reads
+          from your Nextcloud.
         </p>
 
         <DataTypesList types={DATA_TYPES} />

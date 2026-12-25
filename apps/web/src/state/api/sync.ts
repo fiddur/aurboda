@@ -1,4 +1,7 @@
 import type {
+  BaseResponse,
+  LinkNextcloudContactsBody,
+  LinkNextcloudContactsResponse,
   AuthActionResponse,
   CompleteOAuthBody,
   ConnectGarminPersonalKeyBody,
@@ -20,6 +23,7 @@ import type {
   HomeAssistantSyncStatusResponse,
   NextcloudCalendarsResponse,
   NextcloudConnectionResponse,
+  NextcloudContactsResponse,
   NextcloudDisconnectResponse,
   NextcloudLoginPollResponse,
   NextcloudLoginResponse,
@@ -424,6 +428,33 @@ export const updateNextcloudCalendars = async (hrefs: string[]): Promise<Nextclo
     headers: { Authorization: `Bearer ${token}` },
   })
   return response.data
+}
+
+export const fetchNextcloudContacts = async (): Promise<NextcloudContactsResponse> => {
+  const { token } = auth.value
+  const response = await axios.get<NextcloudContactsResponse>(`${API_URL}/nextcloud/contacts`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const linkNextcloudContacts = async (
+  body: LinkNextcloudContactsBody,
+): Promise<LinkNextcloudContactsResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<LinkNextcloudContactsResponse>(
+    `${API_URL}/nextcloud/contacts/links`,
+    body,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  return response.data
+}
+
+export const unlinkNextcloudContact = async (personId: string): Promise<void> => {
+  const { token } = auth.value
+  await axios.delete<BaseResponse>(`${API_URL}/nextcloud/contacts/links/${encodeURIComponent(personId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
 }
 
 interface ProviderSyncResponses {

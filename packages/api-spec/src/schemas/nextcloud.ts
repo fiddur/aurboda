@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { baseResponseSchema } from './common.ts'
+import { notifyDaysSchema, PERSON_NOTIFY_DAYS_MAX, personDateKindSchema } from './people.ts'
 import { providerSyncStatusSchema } from './sync.ts'
 
 const serverUrlSchema = z.string().meta({
@@ -129,6 +130,134 @@ export const setNextcloudCalendarsBodySchema = z
   .meta({ description: 'The Nextcloud calendars to sync', id: 'SetNextcloudCalendarsBody' })
 
 export type SetNextcloudCalendarsBody = z.infer<typeof setNextcloudCalendarsBodySchema>
+
+export const contactDateSchema = z
+  .object({
+    date: z.string().meta({
+      description: '`YYYY-MM-DD`, or `--MM-DD` when the contact has no year',
+      example: '1990-04-12',
+    }),
+    key: z.string().meta({
+      description: 'What tells the date from the others of the contact: `birthday`, or `date:` and its label',
+      example: 'date:anniversary',
+    }),
+    kind: personDateKindSchema,
+    label: z.string().meta({ description: '`Birthday` for the birthday', example: 'Anniversary' }),
+  })
+  .meta({ description: 'A yearly date of a contact', id: 'ContactDate' })
+
+export type ContactDate = z.infer<typeof contactDateSchema>
+
+const personRefSchema = z
+  .object({ id: z.string().uuid(), name: z.string() })
+  .meta({ id: 'ContactPersonRef', description: 'A person, by id and name' })
+
+const addressbookHrefSchema = z.string().meta({
+  description: 'The path of its address book on the Nextcloud server',
+  example: '/remote.php/dav/addressbooks/users/alice/contacts/',
+})
+
+const contactUidSchema = z.string().meta({
+  description: 'The `UID` of the contact, which identifies it within its address book',
+})
+
+export const nextcloudContactSchema = z
+  .object({
+    addressbook_href: addressbookHrefSchema,
+    addressbook_name: z.string().meta({ description: 'The name of its address book' }),
+    dates: z.array(contactDateSchema).meta({
+      description:
+        'Its birthday, anniversaries and other labelled dates; one that is no whole date is left out',
+    }),
+    name: z.string(),
+    person: personRefSchema.optional().meta({ description: 'The person it is linked to' }),
+    suggested_person: personRefSchema.optional().meta({
+      description: 'The only person without a link who has the same name, ignoring case and accents',
+    }),
+    uid: contactUidSchema,
+  })
+  .meta({ description: 'A contact of the connected Nextcloud account', id: 'NextcloudContact' })
+
+export type NextcloudContact = z.infer<typeof nextcloudContactSchema>
+
+export const nextcloudAddressbookSchema = z
+  .object({
+    display_name: z.string().meta({ description: 'Its name in Nextcloud' }),
+    error: z.string().optional().meta({
+      description: 'Why it could not be read; none of its contacts are listed then',
+    }),
+    href: addressbookHrefSchema,
+  })
+  .meta({ description: 'An address book of the connected Nextcloud account', id: 'NextcloudAddressbook' })
+
+export type NextcloudAddressbook = z.infer<typeof nextcloudAddressbookSchema>
+
+export const nextcloudContactsResponseSchema = baseResponseSchema
+  .extend({
+    addressbooks: z.array(nextcloudAddressbookSchema),
+    data: z.array(nextcloudContactSchema).meta({ description: 'The contacts, by name' }),
+  })
+  .meta({ description: 'The contacts of the Nextcloud account', id: 'NextcloudContactsResponse' })
+
+export type NextcloudContactsResponse = z.infer<typeof nextcloudContactsResponseSchema>
+
+export const linkNextcloudContactSchema = z
+  .object({
+    addressbook_href: addressbookHrefSchema.min(1).max(2000),
+    person_id: z.string().uuid().optional().meta({
+      description: 'The person to link it to; absent to add a new person with its name',
+    }),
+    uid: contactUidSchema.min(1).max(2000),
+  })
+  .meta({ description: 'A contact to link', id: 'LinkNextcloudContact' })
+
+export type LinkNextcloudContact = z.infer<typeof linkNextcloudContactSchema>
+
+export const linkNextcloudContactsBodySchema = z
+  .object({
+    contacts: z.array(linkNextcloudContactSchema).min(1).max(200),
+    notify_days_before: notifyDaysSchema
+      .nullable()
+      .optional()
+      .meta({
+        description: `Days before each date to raise an \`important_date\` notification (0 = on the day, at most ${PERSON_NOTIFY_DAYS_MAX}), for the birthdays and dates this adds; null or absent for none. One that was there already keeps its own`,
+      }),
+  })
+  .meta({ description: 'The Nextcloud contacts to link to people', id: 'LinkNextcloudContactsBody' })
+
+export type LinkNextcloudContactsBody = z.infer<typeof linkNextcloudContactsBodySchema>
+
+export const linkedNextcloudContactSchema = z
+  .object({
+    addressbook_href: addressbookHrefSchema,
+    created: z.boolean().meta({ description: 'Whether the person was added for the contact' }),
+    person: personRefSchema,
+    uid: contactUidSchema,
+  })
+  .meta({ description: 'A contact that is now linked', id: 'LinkedNextcloudContact' })
+
+export type LinkedNextcloudContact = z.infer<typeof linkedNextcloudContactSchema>
+
+export const failedNextcloudContactSchema = z
+  .object({
+    addressbook_href: addressbookHrefSchema,
+    error: z.string().meta({ description: 'Why it could not be linked' }),
+    uid: contactUidSchema,
+  })
+  .meta({ description: 'A contact that could not be linked', id: 'FailedNextcloudContact' })
+
+export type FailedNextcloudContact = z.infer<typeof failedNextcloudContactSchema>
+
+export const linkNextcloudContactsResponseSchema = baseResponseSchema
+  .extend({
+    data: z.array(linkedNextcloudContactSchema).meta({ description: 'The contacts that were linked' }),
+    failed: z.array(failedNextcloudContactSchema).meta({
+      description: 'The contacts that could not be linked, which does not stop the others',
+    }),
+  })
+  .meta({ description: 'The outcome of linking contacts', id: 'LinkNextcloudContactsResponse' })
+
+export type LinkNextcloudContactsResponse = z.infer<typeof linkNextcloudContactsResponseSchema>
 
 export const nextcloudSyncStartSchema = z.enum(['syncing', 'not_connected', 'already_syncing']).meta({
   description:

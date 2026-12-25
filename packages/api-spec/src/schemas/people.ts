@@ -109,7 +109,7 @@ const birthDateSchema = z
     example: '1990-04-12',
   })
 
-const notifyDaysSchema = z.number().int().min(0).max(PERSON_NOTIFY_DAYS_MAX)
+export const notifyDaysSchema = z.number().int().min(0).max(PERSON_NOTIFY_DAYS_MAX)
 
 const birthdayNotifySchema = notifyDaysSchema.meta({
   description: `Days before the birthday to raise an \`important_date\` notification (0 = on the day, at most ${PERSON_NOTIFY_DAYS_MAX}); null for none`,
@@ -200,6 +200,50 @@ export const personActivityTypeCountSchema = z
 
 export type PersonActivityTypeCount = z.infer<typeof personActivityTypeCountSchema>
 
+export const contactSources = ['nextcloud'] as const
+
+export type ContactSource = (typeof contactSources)[number]
+
+export const keptContactDateSchema = z
+  .object({
+    contact_date: z.string().nullable().meta({
+      description: 'What the contact says: `YYYY-MM-DD`, or `--MM-DD` without a year',
+    }),
+    label: z.string().meta({ description: "The contact's name for the date, `Birthday` for the birthday" }),
+    own_date: z.string().nullable().meta({
+      description: "The person's own value, in the same form; null when it was cleared or deleted here",
+    }),
+  })
+  .meta({
+    description: "A date where the person's own value stands against a different one in the contact",
+    id: 'KeptContactDate',
+  })
+
+export type KeptContactDate = z.infer<typeof keptContactDateSchema>
+
+export const personContactLinkSchema = z
+  .object({
+    addressbook_name: z.string().nullable().meta({ description: 'The address book the contact is in' }),
+    kept: z.array(keptContactDateSchema).meta({
+      description:
+        "The dates that were changed here, so the sync leaves them alone. One set back to the contact's value follows the contact again",
+    }),
+    last_synced_at: iso8601DateTimeSchema.nullable().meta({ description: 'When the contact was last read' }),
+    linked_at: iso8601DateTimeSchema,
+    missing: z.boolean().meta({
+      description: 'True when the contact was not in its address book at the last sync',
+    }),
+    name: z.string().meta({ description: "The contact's name, as last seen" }),
+    source: z.enum(contactSources).meta({ description: 'Where the contact is' }),
+  })
+  .meta({
+    description:
+      "The contact a person is linked to. The contact's birthday and dates are carried to the person, never the other way",
+    id: 'PersonContactLink',
+  })
+
+export type PersonContactLink = z.infer<typeof personContactLinkSchema>
+
 export const personDetailSchema = personSchema
   .extend({
     activity_count: z.number().int().meta({
@@ -208,6 +252,9 @@ export const personDetailSchema = personSchema
     activity_types: z.array(personActivityTypeCountSchema).meta({
       description:
         "The types of those activities with their counts, most frequent first; a type's count includes its subtypes",
+    }),
+    contact_link: personContactLinkSchema.optional().meta({
+      description: 'The contact the person is linked to; absent without one',
     }),
     dates: z.array(personDateSchema).meta({ description: "The person's dates, by month and day" }),
     journal_entries: journalEntryRefsSchema.optional(),
