@@ -2592,6 +2592,7 @@ describe('Activities Integration Tests', () => {
       const user = getTestUser()
       await insertActivities(user, [
         event('work-1'),
+        event('work-open', { end_time: undefined }),
         event('work-deleted'),
         event('home-1', { data: { calendar_name: 'Home' } }),
         event('oura-1', { source: 'oura' }),
@@ -2601,8 +2602,14 @@ describe('Activities Integration Tests', () => {
       ])
       await softDeleteActivityByExternalId(user, 'calendar', 'work-deleted')
 
-      expect(await getLiveCalendarEvents(user, 'Work')).toEqual([
-        { external_id: 'work-1', start_time: new Date('2026-05-01T09:00:00Z') },
+      const live = await getLiveCalendarEvents(user, 'Work')
+      expect(live.toSorted((a, b) => a.external_id.localeCompare(b.external_id))).toEqual([
+        {
+          end_time: new Date('2026-05-01T10:00:00Z'),
+          external_id: 'work-1',
+          start_time: new Date('2026-05-01T09:00:00Z'),
+        },
+        { end_time: null, external_id: 'work-open', start_time: new Date('2026-05-01T09:00:00Z') },
       ])
     })
 
@@ -2650,6 +2657,25 @@ describe('Activities Integration Tests', () => {
       await insertActivities(user, [event('removed', { title: 'Standup, moved' })])
       expect((await findActivityByExternalId(user, 'calendar', 'removed'))?.title).toBe('Standup, moved')
     })
+  })
+
+  test('an event the user restored by hand and deleted again stays deleted when the feed has it', async () => {
+    const user = getTestUser()
+    const id = randomUUID()
+    await insertActivity(user, {
+      activity_type: 'calendar_event',
+      data: { calendar_name: 'Work' },
+      external_id: 'by-hand',
+      id,
+      source: 'calendar',
+      start_time: new Date('2026-05-01T09:00:00Z'),
+    })
+    expect(await softDeleteCalendarEventsRemovedFromFeed(user, ['by-hand'])).toBe(1)
+    expect(await restoreActivity(user, id)).toBe(true)
+    expect((await getActivityById(user, id))?.data).toEqual({ calendar_name: 'Work' })
+    expect(await deleteActivity(user, id)).toBe(true)
+
+    expect(await restoreCalendarEventsBackInFeed(user, ['by-hand'])).toBe(0)
   })
 
   describe('findEquivalentActivity', () => {

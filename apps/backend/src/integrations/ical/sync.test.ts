@@ -112,8 +112,8 @@ END:VCALENDAR`
 
   test('restores events back in the feed before writing them, and removes the ones that are gone last', async () => {
     vi.mocked(db.getLiveCalendarEvents).mockResolvedValueOnce([
-      { external_id: 'event-1@example.com', start_time: new Date('2025-01-15T10:00:00Z') },
-      { external_id: 'gone@example.com', start_time: new Date('2025-01-17T10:00:00Z') },
+      { end_time: null, external_id: 'event-1@example.com', start_time: new Date('2025-01-15T10:00:00Z') },
+      { end_time: null, external_id: 'gone@example.com', start_time: new Date('2025-01-17T10:00:00Z') },
     ])
 
     const result = await syncCalendar(user, calendar, { fetchIcs: async () => sampleIcs })
@@ -146,6 +146,30 @@ END:VCALENDAR`
       status: 'error',
     })
     expect(db.insertActivities).not.toHaveBeenCalled()
+    expect(db.softDeleteCalendarEventsRemovedFromFeed).not.toHaveBeenCalled()
+  })
+
+  test('a calendar that expands to too many events is an error, and writes and removes nothing', async () => {
+    const hourly = Array.from(
+      { length: 11 },
+      (_, i) =>
+        `BEGIN:VEVENT\nUID:h${i}\nDTSTART:20250101T000000Z\nRRULE:FREQ=HOURLY\nSUMMARY:Tick\nEND:VEVENT\n`,
+    )
+    const result = await syncCalendar(user, calendar, {
+      fetchIcs: async () => `BEGIN:VCALENDAR\n${hourly.join('')}END:VCALENDAR`,
+      now: new Date('2025-06-01T00:00:00Z'),
+    })
+
+    expect(result).toEqual({
+      calendar: 'Work',
+      error: 'The calendar expands to more than 50,000 events',
+      events_processed: 0,
+      events_removed: 0,
+      status: 'error',
+    })
+    expect(db.restoreCalendarEventsBackInFeed).not.toHaveBeenCalled()
+    expect(db.insertActivities).not.toHaveBeenCalled()
+    expect(db.insertRawRecords).not.toHaveBeenCalled()
     expect(db.softDeleteCalendarEventsRemovedFromFeed).not.toHaveBeenCalled()
   })
 
@@ -220,6 +244,28 @@ describe('syncAllCalendars', () => {
     expect(results[0].calendar).toBe('Work')
     expect(results[1].calendar).toBe('Personal')
     expect(fetchIcs).toHaveBeenCalledTimes(2)
+  })
+
+  test('removes nothing for calendars that share a name', async () => {
+    const stored = [{ end_time: null, external_id: 'gone', start_time: new Date('2025-01-17T10:00:00Z') }]
+    vi.mocked(db.getLiveCalendarEvents).mockResolvedValueOnce(stored)
+
+    const results = await syncAllCalendars(
+      user,
+      [
+        { name: 'Calendar', url: 'https://example.com/a.ics' },
+        { name: 'Personal', url: 'https://example.com/personal.ics' },
+        { name: 'Calendar', url: 'https://example.com/b.ics' },
+      ],
+      { fetchIcs: async () => sampleIcs },
+    )
+
+    expect(results.map((r) => [r.calendar, r.status, r.events_removed])).toEqual([
+      ['Calendar', 'success', 0],
+      ['Personal', 'success', 1],
+      ['Calendar', 'success', 0],
+    ])
+    expect(vi.mocked(db.softDeleteCalendarEventsRemovedFromFeed).mock.calls).toEqual([[user, ['gone']]])
   })
 
   test('returns empty array when no calendars configured', async () => {

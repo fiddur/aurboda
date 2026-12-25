@@ -43,7 +43,7 @@ describe('parseCalendarFeed, by provider', () => {
       uid,
     })
     expect(eventIn(feed, `${uid}/2025-03-31T07:00:00.000Z`)).toMatchObject({ location: 'Big room' })
-    expect(feed.feed_start).toEqual(new Date('2025-03-05T12:00:00Z'))
+    expect(feed.covered_from).toEqual(new Date('2025-03-05T13:00:00Z'))
     expect([...feed.uids]).toEqual(
       expect.arrayContaining([
         [uid, { complete_from: undefined, recurring: true }],
@@ -146,11 +146,11 @@ LOCATION:Room A`)
     expect(ids(feed)).toEqual(['kept'])
     expect(feed.raw_events.map(({ external_id }) => external_id)).toEqual(['kept'])
     expect(feed.uids.has('cancelled')).toBe(true)
-    expect(feed.feed_start).toEqual(new Date('2025-01-10T10:00:00Z'))
+    expect(feed.covered_from).toEqual(new Date('2025-01-10T10:00:00Z'))
   })
 
   test('an empty calendar has no events, and anything but a calendar throws', () => {
-    expect(parse()).toEqual({ events: [], feed_start: undefined, raw_events: [], uids: new Map() })
+    expect(parse()).toEqual({ covered_from: undefined, events: [], raw_events: [], uids: new Map() })
     expect(() => parseCalendarFeed('<html>Sign in</html>', NOW)).toThrow(
       'The URL did not return a calendar (no VCALENDAR found)',
     )
@@ -182,6 +182,22 @@ SUMMARY:Walk${extra}`
     expect(ids(feed)).toEqual(['daily/2025-03-01T10:00:00.000Z', 'daily/2025-03-03T10:00:00.000Z'])
   })
 
+  test('an override listed first is moved in a feed with CRLF lines, and in one that is cut off', () => {
+    const feed = calendarOf(
+      'UID:daily\nRECURRENCE-ID:20250302T100000Z\nDTSTART:20250302T100000Z\nSUMMARY:Walk\nSTATUS:CANCELLED',
+      daily(),
+    )
+    const kept = ['daily/2025-03-01T10:00:00.000Z', 'daily/2025-03-03T10:00:00.000Z']
+    expect(ids(parseCalendarFeed(feed.replaceAll('\n', '\r\n'), NOW))).toEqual(kept)
+    expect(ids(parseCalendarFeed(feed.replace('\nEND:VCALENDAR', ''), NOW))).toEqual(kept)
+  })
+
+  test.each(['BEGIN:VCALENDAR', 'BEGIN:VEVENT'])('thousands of unterminated %s lines parse fast', (line) => {
+    const started = performance.now()
+    parseCalendarFeed(`BEGIN:VCALENDAR\n${`${line}\n`.repeat(20_000)}`, NOW)
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
   test('a cancelled series is empty, overrides included, but in the feed', () => {
     const feed = parse(
       daily('\nSTATUS:CANCELLED'),
@@ -190,7 +206,7 @@ SUMMARY:Walk${extra}`
     expect(feed.events).toEqual([])
     expect(feed.raw_events).toEqual([])
     expect(feed.uids.get('daily')).toEqual({ complete_from: undefined, recurring: true })
-    expect(feed.feed_start).toEqual(new Date('2025-03-01T10:00:00Z'))
+    expect(feed.covered_from).toEqual(new Date('2025-03-01T10:00:00Z'))
   })
 
   test('an override without a title takes the one of its series', () => {
@@ -277,6 +293,38 @@ SUMMARY:Cleaning`,
       'cleaning/2025-03-20 2025-03-20T00:00:00.000Z 2025-03-22T00:00:00.000Z Cleaning',
       'cleaning/2025-04-03 2025-04-05T00:00:00.000Z 2025-04-06T00:00:00.000Z Moved',
       'cleaning/2025-04-10 2025-04-10T00:00:00.000Z 2025-04-12T00:00:00.000Z Cleaning',
+    ])
+  })
+
+  test('an all-day series honours exceptions given as midnight in a zone, as Exchange writes them', () => {
+    const series = `
+UID:oof
+DTSTART;VALUE=DATE:20250325
+RRULE:FREQ=DAILY;COUNT=5
+EXDATE;TZID=W. Europe Standard Time:20250327T000000
+SUMMARY:Away`
+    const moved = `
+UID:oof
+RECURRENCE-ID;TZID=W. Europe Standard Time:20250328T000000
+DTSTART;VALUE=DATE:20250402
+SUMMARY:Moved`
+    const beyond = `
+UID:oof
+RECURRENCE-ID;TZID=W. Europe Standard Time:20250410T000000
+DTSTART;VALUE=DATE:20250411
+SUMMARY:Extra`
+    const feed = parse(series, moved, beyond)
+    expect(times(feed)).toEqual([
+      'oof/2025-03-25 2025-03-25T00:00:00.000Z 2025-03-26T00:00:00.000Z Away',
+      'oof/2025-03-26 2025-03-26T00:00:00.000Z 2025-03-27T00:00:00.000Z Away',
+      'oof/2025-03-28 2025-04-02T00:00:00.000Z 2025-04-03T00:00:00.000Z Moved',
+      'oof/2025-03-29 2025-03-29T00:00:00.000Z 2025-03-30T00:00:00.000Z Away',
+      'oof/2025-04-10 2025-04-11T00:00:00.000Z 2025-04-12T00:00:00.000Z Extra',
+    ])
+    expect(feed.raw_events.map(({ external_id }) => external_id)).toEqual([
+      'oof',
+      'oof/2025-03-28',
+      'oof/2025-04-10',
     ])
   })
 
@@ -382,13 +430,69 @@ ${extra}`
   })
 })
 
+describe('parseCalendarFeed, limits', () => {
+  const hourly = (uid: string) => `UID:${uid}\nDTSTART:20250101T000000Z\nRRULE:FREQ=HOURLY\nSUMMARY:Tick`
+  const everySecond = `UID:dense\nDTSTART:20250101T000000Z\nSUMMARY:Dense
+RRULE:FREQ=DAILY;BYHOUR=${[...Array(24).keys()]};BYMINUTE=${[...Array(60).keys()]};BYSECOND=${[...Array(60).keys()]}`
+
+  test.each([
+    ['is not valid', 'UID:odd\nDTSTART:20250101T100000Z\nRRULE:FREQ=FOO\nSUMMARY:Odd', 'odd'],
+    ['lists every second of the day', everySecond, 'dense'],
+  ])('a rule that %s skips only its own series', (_name, series, uid) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const feed = parse(series, 'UID:kept\nDTSTART:20250116T100000Z\nSUMMARY:Kept')
+    expect(ids(feed)).toEqual(['kept'])
+    expect(feed.uids.get(uid)).toEqual({ complete_from: new Date('2026-06-02T00:00:00Z'), recurring: true })
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain(uid)
+    warn.mockRestore()
+  })
+
+  test('a feed of more than 50,000 events throws', () => {
+    const series = Array.from({ length: 12 }, (_, i) => hourly(`h${i}`))
+    expect(parse(...series.slice(0, 10)).events).toHaveLength(50_000)
+    expect(() => parse(...series)).toThrow('The calendar expands to more than 50,000 events')
+  })
+
+  test('more than 50,000 RDATE values throw before they are expanded', () => {
+    const rdates = Array(50_001).fill('20250117T100000Z').join(',')
+    expect(() => parse(`UID:r\nDTSTART:20250101T000000Z\nRDATE:${rdates}\nSUMMARY:R`)).toThrow(
+      'The calendar expands to more than 50,000 events',
+    )
+  })
+
+  describe('time', () => {
+    const parseAt = (readings: number[], ...vevents: string[]) => {
+      let reading = 0
+      return parseCalendarFeed(
+        calendarOf(...vevents),
+        NOW,
+        () => readings[Math.min(reading++, readings.length - 1)],
+      )
+    }
+    const tooLong = 'The calendar takes too long to expand'
+
+    test('is checked before each series', () => {
+      expect(parseAt([0, 5000, 5000], hourly('a'), hourly('b')).events).toHaveLength(10_000)
+      expect(() => parseAt([0, 5000, 5001], hourly('a'), hourly('b'))).toThrow(tooLong)
+    })
+
+    test('is checked before a rule is searched again', () => {
+      const old = 'UID:old\nDTSTART:19000101T000000Z\nRRULE:FREQ=HOURLY;INTERVAL=12\nSUMMARY:Pill'
+      expect(parseAt([0, 5000, 5000], old).events.length).toBeGreaterThan(0)
+      expect(() => parseAt([0, 5000, 5001], old)).toThrow(tooLong)
+    })
+  })
+})
+
 describe('removedExternalIds', () => {
   const at = (iso: string) => new Date(`${iso}T10:00:00Z`)
   const feedOf = (
     present: string[],
     uids: [string, Partial<FeedUid>][],
-    feed_start?: Date,
+    covered_from?: Date,
   ): CalendarFeed => ({
+    covered_from,
     events: present.map((external_id) => ({
       description: undefined,
       end: undefined,
@@ -398,11 +502,14 @@ describe('removedExternalIds', () => {
       summary: 'x',
       uid: external_id,
     })),
-    feed_start,
     raw_events: [],
     uids: new Map(uids.map(([uid, info]) => [uid, { complete_from: undefined, recurring: true, ...info }])),
   })
-  const stored = (external_id: string, day = '2025-03-01') => ({ external_id, start_time: at(day) })
+  const stored = (external_id: string, day = '2025-03-01', endDay?: string) => ({
+    end_time: endDay === undefined ? null : at(endDay),
+    external_id,
+    start_time: at(day),
+  })
 
   test('keeps what the feed has; drops a cancelled one-off and the old single row of a series', () => {
     const feed = feedOf(
@@ -440,20 +547,36 @@ describe('removedExternalIds', () => {
     ).toEqual(['s/2025-03-02', 's/2025-03-03T10:00:00.000Z'])
   })
 
-  test('drops an event the feed does not mention only from where the feed starts', () => {
+  test('drops an event the feed does not mention only when it reaches into what the feed covers', () => {
     const feed = feedOf([], [['other', {}]], at('2025-03-10'))
     expect(
       removedExternalIds(
         [
           stored('old', '2025-03-09'),
           stored('gone', '2025-03-10'),
+          stored('old-days', '2025-03-05', '2025-03-08'),
+          stored('gone-days', '2025-03-05', '2025-03-11'),
           stored('gone-series/2025-03-08', '2025-03-08'),
           stored('gone-series/2025-03-15', '2025-03-15'),
           stored('https://example.com/not-a-key', '2025-03-15'),
         ],
         feed,
       ),
-    ).toEqual(['gone', 'gone-series/2025-03-15', 'https://example.com/not-a-key'])
+    ).toEqual(['gone', 'gone-days', 'gone-series/2025-03-15', 'https://example.com/not-a-key'])
+  })
+
+  test('a long event that still reaches into the window does not make older events count as gone', () => {
+    const feed = parse(
+      'UID:leave\nDTSTART;VALUE=DATE:20250101\nDTEND;VALUE=DATE:20250601\nSUMMARY:Leave',
+      'UID:recent\nDTSTART:20250505T100000Z\nDTEND:20250505T110000Z\nSUMMARY:Recent',
+    )
+    expect(feed.covered_from).toEqual(new Date('2025-05-05T11:00:00Z'))
+    expect(
+      removedExternalIds(
+        [stored('aged-out', '2025-03-01', '2025-03-01'), stored('gone', '2025-05-10', '2025-05-10')],
+        feed,
+      ),
+    ).toEqual(['gone'])
   })
 
   test('an empty feed removes nothing', () => {
@@ -462,7 +585,11 @@ describe('removedExternalIds', () => {
 
   test('syncing the same feed again removes nothing', () => {
     const feed = parseCalendarFeed(nextcloudIcs, NOW)
-    const rows = feed.events.map(({ external_id, start }) => ({ external_id, start_time: start }))
+    const rows = feed.events.map(({ external_id, start, end }) => ({
+      end_time: end ?? null,
+      external_id,
+      start_time: start,
+    }))
     expect(removedExternalIds(rows, feed)).toEqual([])
   })
 })

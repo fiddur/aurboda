@@ -715,11 +715,15 @@ export const restoreSetlessTombstone = async (
   return result.rows.length > 0
 }
 
+/** Also clears the mark of `softDeleteCalendarEventsRemovedFromFeed`, or a later delete by the user would not stick. */
 export const restoreActivity = async (user: string, id: string): Promise<boolean> => {
   if (!UUID_RE.test(id)) return false
   const result = await query(
     user,
-    `UPDATE activities SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL`,
+    `UPDATE activities
+        SET deleted_at = NULL,
+            data = CASE WHEN data ? 'removed_from_feed' THEN data - 'removed_from_feed' ELSE data END
+      WHERE id = $1 AND deleted_at IS NOT NULL`,
     [id],
   )
 

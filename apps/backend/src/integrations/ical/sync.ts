@@ -21,6 +21,8 @@ export interface CalendarConfig {
 export interface SyncCalendarOptions {
   fetchIcs?: (url: string) => Promise<string>
   now?: Date
+  /** Leaves the stored events the feed no longer has. */
+  skipRemoval?: boolean
 }
 
 const WRITE_CHUNK = 500
@@ -82,10 +84,12 @@ export const syncCalendar = async (
         events.map((event) => toRawRecord(event, calendar.name)),
       ),
     )
-    const eventsRemoved = await softDeleteCalendarEventsRemovedFromFeed(
-      user,
-      removedExternalIds(await getLiveCalendarEvents(user, calendar.name), feed),
-    )
+    const eventsRemoved = options?.skipRemoval
+      ? 0
+      : await softDeleteCalendarEventsRemovedFromFeed(
+          user,
+          removedExternalIds(await getLiveCalendarEvents(user, calendar.name), feed),
+        )
 
     await upsertSyncState(user, {
       data_type: calendar.name,
@@ -122,6 +126,7 @@ export const syncCalendar = async (
   }
 }
 
+/** Stored events are told apart by calendar name only, so calendars sharing one would remove each other's. */
 export const syncAllCalendars = async (
   user: string,
   calendars: CalendarConfig[],
@@ -130,7 +135,11 @@ export const syncAllCalendars = async (
   const results: CalendarSyncResult[] = []
 
   for (const calendar of calendars) {
-    const result = await syncCalendar(user, calendar, options)
+    const isNameShared = calendars.filter(({ name }) => name === calendar.name).length > 1
+    const result = await syncCalendar(user, calendar, {
+      ...options,
+      skipRemoval: options?.skipRemoval || isNameShared,
+    })
     results.push(result)
   }
 
