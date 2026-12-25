@@ -7,8 +7,10 @@ const srcDir = fileURLToPath(new URL('.', import.meta.url))
 
 const LINK_ROLE = /role="link"|'role', 'link'/
 const NAVIGATES = /\broute\(|\blocation\./
-const NAVIGATION = /^\(?(?:void |return )?(?:route\(|(?:window\.)?location\.(?:href\s*=|assign\(|replace\())/
+const NAVIGATION =
+  /^\(?(?:void |return )?(?:route\(|(?:window\.)?location(?:(?:\.href)?\s*=(?!=)|\.assign\(|\.replace\())/
 const EVENT_HOUSEKEEPING = /^\w+\.(?:preventDefault|stopPropagation)\(\)$/
+const COMMENT = /^(?:\/\/.*|\/\*[\s\S]*\*\/)$/
 const OPENERS = '([{'
 const CLOSERS = ')]}'
 const QUOTES = '\'"`'
@@ -38,6 +40,21 @@ const closingIndex = (source: string, start: number): number => {
   return source.length
 }
 
+/** The source with every string literal emptied, so that only code is left to match. */
+const withoutStrings = (source: string): string => {
+  let out = ''
+  let i = 0
+  while (i < source.length) {
+    if (QUOTES.includes(source[i])) {
+      out += source[i].repeat(2)
+      i = skipString(source, i)
+    } else {
+      out += source[i++]
+    }
+  }
+  return out
+}
+
 /** A block's statements: split on `;` and line ends outside any bracket or string. */
 const statements = (block: string): string[] => {
   const out: string[] = []
@@ -65,7 +82,7 @@ const onlyNavigates = (handler: string): boolean => {
   const body = /^(?:async\s+)?(?:\([^)]*\)|\w+)\s*=>\s*([\s\S]*)$/.exec(handler.trim())?.[1]
   if (body == null) return false
   const steps = (body.startsWith('{') ? statements(body.slice(1, -1)) : [body]).filter(
-    (step) => !EVENT_HOUSEKEEPING.test(step),
+    (step) => !EVENT_HOUSEKEEPING.test(step) && !COMMENT.test(step),
   )
   return steps.length === 1 && NAVIGATION.test(steps[0])
 }
@@ -79,7 +96,7 @@ const fakeLinkLines = (source: string): number[] => {
     const start = match.index + match[0].length
     const handler = source.slice(start, closingIndex(source, start))
     const tag = /<([A-Za-z][\w.]*)[^<]*$/.exec(source.slice(0, match.index))?.[1]
-    if (onlyNavigates(handler) || (tag === 'tr' && NAVIGATES.test(handler))) {
+    if (onlyNavigates(handler) || (tag === 'tr' && NAVIGATES.test(withoutStrings(handler)))) {
       lines.push(lineOf(source, match.index))
     }
   }
@@ -110,6 +127,9 @@ describe('fakeLinkLines', () => {
       `<div onClick={(e) => {\n  e.preventDefault()\n  route(\`/x/\${id}\`)\n}}>Go</div>`,
     ],
     ['one that sets the location', `<span onClick={() => (window.location.href = '/x')}>Go</span>`],
+    ['one that replaces the location', `<span onClick={() => (window.location = '/x')}>Go</span>`],
+    ['one whose address holds a bracket', `<button onClick={() => route('/a}b')}>Go</button>`],
+    ['one in a block under a comment', `<div onClick={() => {\n  // off we go\n  route('/x')\n}}>Go</div>`],
     ['one that assigns the location in a block', `<span onClick={() => { location.assign('/x') }}>Go</span>`],
     ['a link role', `<span role="link">Go</span>`],
     ['a table row that routes after other work', `<tr onClick={() => { select(id); route('/x') }}>`],
@@ -129,6 +149,11 @@ describe('fakeLinkLines', () => {
       `<button onClick={async () => {\n  await save()\n  route('/x')\n}}>Save</button>`,
     ],
     ['a named handler', `<button onClick={onSave}>Save</button>`],
+    ['a table row naming a route in a string', `<tr onClick={() => track('route(')}>`],
+    [
+      'a handler that compares the location',
+      `<button onClick={() => location.href === x && close()}>Close</button>`,
+    ],
     ['a handler naming a route in a string', `<button onClick={() => track('route(')}>Go</button>`],
   ])('passes %s', (_name, source) => {
     expect(fakeLinkLines(source)).toEqual([])
