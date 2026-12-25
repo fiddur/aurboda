@@ -770,7 +770,13 @@ export const calendarSyncResultSchema = z
   .object({
     calendar: z.string().meta({ description: 'Calendar name' }),
     error: z.string().optional().meta({ description: 'Error message if status is error' }),
-    events_processed: z.number().int().meta({ description: 'Number of events processed' }),
+    events_processed: z.number().int().meta({
+      description: 'Number of events stored, counting each occurrence of a recurring event',
+    }),
+    events_removed: z.number().int().meta({
+      description:
+        'Number of stored events removed because the feed no longer has them or they were cancelled',
+    }),
     status: syncResultStatusSchema,
   })
   .meta({ id: 'CalendarSyncResult' })

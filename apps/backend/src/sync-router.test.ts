@@ -1111,11 +1111,16 @@ describe('sync router', () => {
       vi.mocked(mockDeps.getSettings).mockResolvedValueOnce({
         calendars: [{ name: 'Work', url: 'https://example.com/cal.ics' }],
       })
+      const results = [
+        { calendar: 'Work', events_processed: 12, events_removed: 3, status: 'success' as const },
+      ]
+      vi.mocked(mockDeps.syncCalendars).mockResolvedValueOnce(results)
 
       const app = createTestApp()
       const response = await request(app).post('/sync/calendars').send({ full_resync: true })
 
       expect(response.status).toBe(200)
+      expect(response.body.results).toEqual(results)
       expect(mockDeps.syncCalendars).toHaveBeenCalledWith(
         'testuser',
         [{ name: 'Work', url: 'https://example.com/cal.ics' }],

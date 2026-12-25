@@ -338,6 +338,20 @@ export const findActivityByExternalId = async (
   return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
 }
 
+export const getLiveCalendarEvents = async (
+  user: string,
+  calendarName: string,
+): Promise<{ external_id: string; start_time: Date; end_time: Date | null }[]> => {
+  const result = await query<{ external_id: string; start_time: Date; end_time: Date | null }>(
+    user,
+    `SELECT external_id, start_time, end_time FROM activities
+      WHERE source = 'calendar' AND deleted_at IS NULL AND external_id IS NOT NULL
+        AND data->>'calendar_name' = $1`,
+    [calendarName],
+  )
+  return result.rows
+}
+
 /**
  * Callers use it to tell "we deliberately removed this" from "we have never seen
  * this" — `findActivityByExternalId` returns null for both.

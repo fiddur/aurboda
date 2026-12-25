@@ -1,18 +1,17 @@
 import type { CalendarSyncResult } from '@aurboda/api-spec'
 
-import ical from 'node-ical'
+import type { Activity, RawRecord } from '../../db/types.ts'
 
-import { insertActivity, insertRawRecord, upsertSyncState } from '../../db/index.ts'
+import {
+  getLiveCalendarEvents,
+  insertActivities,
+  insertRawRecords,
+  restoreCalendarEventsBackInFeed,
+  softDeleteCalendarEventsRemovedFromFeed,
+  upsertSyncState,
+} from '../../db/index.ts'
+import { type CalendarEvent, type CalendarRawEvent, parseCalendarFeed, removedExternalIds } from './feed.ts'
 import { calendarAllowsPrivateAddresses, createFetchIcs, IcsFetchError } from './fetch.ts'
-
-export interface CalendarEvent {
-  uid: string
-  summary: string
-  start: Date
-  end: Date | undefined
-  description: string | undefined
-  location: string | undefined
-}
 
 export interface CalendarConfig {
   name: string
@@ -21,41 +20,43 @@ export interface CalendarConfig {
 
 export interface SyncCalendarOptions {
   fetchIcs?: (url: string) => Promise<string>
+  now?: Date
+  /** Leaves the stored events the feed no longer has. */
+  skipRemoval?: boolean
 }
+
+const WRITE_CHUNK = 500
 
 const defaultFetchIcs = (url: string): Promise<string> =>
   createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url)
 
-export const parseICalEvents = (icsText: string): CalendarEvent[] => {
-  const parsed = ical.sync.parseICS(icsText)
-  const events: CalendarEvent[] = []
-
-  for (const key of Object.keys(parsed)) {
-    const component = parsed[key]
-    if (!component || component.type !== 'VEVENT') continue
-
-    const vevent = component as ical.VEvent
-    if (!vevent.uid || !vevent.summary) continue
-
-    const start = vevent.start instanceof Date ? vevent.start : new Date(String(vevent.start))
-    const end = vevent.end
-      ? vevent.end instanceof Date
-        ? vevent.end
-        : new Date(String(vevent.end))
-      : undefined
-
-    events.push({
-      description: typeof vevent.description === 'string' ? vevent.description : undefined,
-      end,
-      location: typeof vevent.location === 'string' ? vevent.location : undefined,
-      start,
-      summary: String(vevent.summary),
-      uid: String(vevent.uid),
-    })
-  }
-
-  return events
+const chunked = async <T>(items: T[], write: (chunk: T[]) => Promise<unknown>): Promise<void> => {
+  for (let i = 0; i < items.length; i += WRITE_CHUNK) await write(items.slice(i, i + WRITE_CHUNK))
 }
+
+const toActivity = (event: CalendarEvent, calendarName: string): Activity => ({
+  activity_type: 'calendar_event',
+  data: { calendar_name: calendarName },
+  end_time: event.end,
+  external_id: event.external_id,
+  source: 'calendar',
+  start_time: event.start,
+  title: event.summary,
+})
+
+const toRawRecord = (event: CalendarRawEvent, calendarName: string): RawRecord => ({
+  data: {
+    calendarName,
+    description: event.description,
+    location: event.location,
+    rrule: event.rrule,
+    summary: event.summary,
+  },
+  external_id: event.external_id,
+  record_type: 'calendar_event',
+  recorded_at: event.recorded_at,
+  source: 'calendar',
+})
 
 export const syncCalendar = async (
   user: string,
@@ -65,33 +66,30 @@ export const syncCalendar = async (
   const fetchIcs = options?.fetchIcs ?? defaultFetchIcs
 
   try {
-    const icsText = await fetchIcs(calendar.url)
-    const events = parseICalEvents(icsText)
+    const feed = parseCalendarFeed(await fetchIcs(calendar.url), options?.now ?? new Date())
 
-    for (const event of events) {
-      await insertActivity(user, {
-        activity_type: 'calendar_event',
-        data: { calendar_name: calendar.name },
-        end_time: event.end,
-        external_id: event.uid,
-        source: 'calendar',
-        start_time: event.start,
-        title: event.summary,
-      })
-
-      await insertRawRecord(user, {
-        data: {
-          calendarName: calendar.name,
-          description: event.description,
-          location: event.location,
-          summary: event.summary,
-        },
-        external_id: event.uid,
-        record_type: 'calendar_event',
-        recorded_at: event.start,
-        source: 'calendar',
-      })
-    }
+    await restoreCalendarEventsBackInFeed(
+      user,
+      feed.events.map(({ external_id }) => external_id),
+    )
+    await chunked(feed.events, (events) =>
+      insertActivities(
+        user,
+        events.map((event) => toActivity(event, calendar.name)),
+      ),
+    )
+    await chunked(feed.raw_events, (events) =>
+      insertRawRecords(
+        user,
+        events.map((event) => toRawRecord(event, calendar.name)),
+      ),
+    )
+    const eventsRemoved = options?.skipRemoval
+      ? 0
+      : await softDeleteCalendarEventsRemovedFromFeed(
+          user,
+          removedExternalIds(await getLiveCalendarEvents(user, calendar.name), feed),
+        )
 
     await upsertSyncState(user, {
       data_type: calendar.name,
@@ -102,7 +100,8 @@ export const syncCalendar = async (
 
     return {
       calendar: calendar.name,
-      events_processed: events.length,
+      events_processed: feed.events.length,
+      events_removed: eventsRemoved,
       status: 'success',
     }
   } catch (error) {
@@ -121,11 +120,13 @@ export const syncCalendar = async (
       calendar: calendar.name,
       error: message,
       events_processed: 0,
+      events_removed: 0,
       status: 'error',
     }
   }
 }
 
+/** Stored events are told apart by calendar name only, so calendars sharing one would remove each other's. */
 export const syncAllCalendars = async (
   user: string,
   calendars: CalendarConfig[],
@@ -134,7 +135,11 @@ export const syncAllCalendars = async (
   const results: CalendarSyncResult[] = []
 
   for (const calendar of calendars) {
-    const result = await syncCalendar(user, calendar, options)
+    const isNameShared = calendars.filter(({ name }) => name === calendar.name).length > 1
+    const result = await syncCalendar(user, calendar, {
+      ...options,
+      skipRemoval: options?.skipRemoval || isNameShared,
+    })
     results.push(result)
   }
 
