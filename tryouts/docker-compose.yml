@@ -28,6 +28,8 @@ services:
       - WEB_HOST=${TRYOUT_WEB_HOST:-http://localhost:${TRYOUT_PORT:-8080}}
       - API_BASE_URL=http://localhost:${TRYOUT_PORT:-8080}/api
       - NODE_ENV=production
+      # Stubs, sinks and the app's own origin are all on private addresses here.
+      - FEDERATION_ALLOW_PRIVATE_ADDRESSES=true
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     depends_on:

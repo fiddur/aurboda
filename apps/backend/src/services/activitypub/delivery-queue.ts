@@ -14,6 +14,7 @@ import { STATUS_CODES } from 'node:http'
 import type { DeliveryAdmission, FederationDeliveryFailuresApi } from '../central-federation-delivery.ts'
 import type { PgBoss } from '../pg-boss.ts'
 
+import { createRecentKeys } from '../recent-keys.ts'
 import { createPgBossMessageQueue, type PgBossMessageQueueOptions } from './pg-boss-message-queue.ts'
 
 export const OUTBOX_QUEUE = 'fedify-outbox'
@@ -40,12 +41,12 @@ const ERROR_LINE_MAX = 200
 const truncate = (text: string): string =>
   text.length > ERROR_LINE_MAX ? `${text.slice(0, ERROR_LINE_MAX - 1)}…` : text
 
+/** Fedify wraps the `TypeError` of a failed fetch, whose own cause has the code. */
 const causeCode = (error: Error): string | null => {
-  const cause = (error as { cause?: unknown }).cause
-  if (cause != null && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string') {
-    return cause.code
-  }
-  return null
+  const { cause } = error
+  if (cause == null || typeof cause !== 'object') return null
+  if ('code' in cause && typeof cause.code === 'string') return cause.code
+  return cause instanceof Error ? causeCode(cause) : null
 }
 
 /** A status line for an admin: status code and reason, never a payload or a response body. */
@@ -61,6 +62,11 @@ export const deliveryErrorLine = (error: Error): { status: number | null; line: 
   const firstLine = (error.message.split('\n')[0] ?? '').trim()
   return { line: truncate(`${error.name}: ${code ?? firstLine}`), status: null }
 }
+
+/** Fedify refused the inbox, or a redirect from it; a failed DNS lookup is a `FetchError` instead. */
+const isRefusedAddress = (error: Error): boolean => error.name === 'UrlError'
+
+const REFUSAL_WARNING_EVERY_MS = 60 * 60 * 1000
 
 const hostOf = (inbox: string): string | null => {
   try {
@@ -82,6 +88,8 @@ export interface DeliveryObserverDeps {
     'admitDelivery' | 'recordDeliveryFailure' | 'recordDeliverySuccess'
   >
   logError?: (message: string, error: unknown) => void
+  logWarning?: (message: string) => void
+  now?: () => number
 }
 
 export interface DeliveryObserver {
@@ -104,10 +112,25 @@ const isOutboxMessage = (message: unknown): message is { type: 'outbox'; inbox: 
  * queue (a circuit-breaker hold) clears it. A host failing for a week gets one attempt a day, judged
  * from the database so every process and every deploy agrees, and the other deliveries to it are
  * dropped rather than held.
+ *
+ * A refused private address is only logged: the record is for servers that are down, and a host in it
+ * for a month loses its followers.
  */
 export const createDeliveryObserver = (deps: DeliveryObserverDeps): DeliveryObserver => {
   const attempts = new AsyncLocalStorage<AttemptState>()
   const logError = deps.logError ?? ((message, error) => console.error(message, error))
+  const logWarning = deps.logWarning ?? ((message) => console.warn(message))
+  const warnedHosts = createRecentKeys({ now: deps.now, ttlMs: REFUSAL_WARNING_EVERY_MS })
+
+  const warnOfRefusal = (inbox: string, error: Error) => {
+    const host = hostOf(inbox)
+    if (host == null || warnedHosts.has(host)) return
+    warnedHosts.add(host)
+    logWarning(
+      `⚠️ Delivery to ${host} refused (${error.message}): ` +
+        'private addresses are refused unless FEDERATION_ALLOW_PRIVATE_ADDRESSES=true',
+    )
+  }
 
   const admit = async (host: string): Promise<DeliveryAdmission> => {
     try {
@@ -161,6 +184,7 @@ export const createDeliveryObserver = (deps: DeliveryObserverDeps): DeliveryObse
       if (state != null) state.failed = true
       const inbox = error instanceof SendActivityError ? error.inbox.href : state?.inbox
       if (inbox == null) return
+      if (isRefusedAddress(error)) return warnOfRefusal(inbox, error)
       const { line, status } = deliveryErrorLine(error)
       await recordFailure(inbox, status, line)
     },

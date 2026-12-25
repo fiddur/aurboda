@@ -590,7 +590,8 @@ kept in pg-boss (`fedify-outbox`, with `fedify-fanout` for sends to many followe
 overlapping deploy both processes may. A failed inbox is retried by Fedify's policy: the first
 retry after one to two minutes, each wait four times the last, capped at 12 hours, ten attempts
 in all; `404` and `410` are given up on at once, and a server failing repeatedly within minutes
-has its deliveries held by Fedify's circuit breaker (dropped after three days). pg-boss never
+has its deliveries held by Fedify's circuit breaker (dropped after three days). An inbox at a private
+address is refused before any request, retried the same way, and logged instead of recorded as a failure. pg-boss never
 retries a job itself. A job is deleted the moment it is handled, because it carries the sender's
 signing key; one that a dying process left behind is gone within the hour. Deliveries from one
 account to one server go one at a time, in the order they were queued, so an edit does not
@@ -782,8 +783,10 @@ secure mode, GoToSocial) answer instead of refusing with a 401.
 
 When the followee's server answers with an `Accept`, the inbox marks the follow
 **accepted**; a `Reject` drops it. Unfollowing sends an `Undo{Follow}` to the cached inbox
-and removes the row. Local follows use the exact same path (delivered to the local inbox
-over loopback), so there is no special-casing. The `Follow` and `Undo{Follow}` go through the
+and removes the row. Local follows use the exact same path: the actor is looked up and
+the activity delivered over the server's own address (`WEB_HOST`), so there is no special-casing, and a
+server whose own name leads to a private address needs `FEDERATION_ALLOW_PRIVATE_ADDRESSES`
+([admin docs](../admin.md#federation)). The `Follow` and `Undo{Follow}` go through the
 delivery queue like the rest of the feed, so a server that is down gets them on a retry; the
 follow stays pending until the followee answers, and following again re-sends it.
 
@@ -985,7 +988,8 @@ only opened before is fetched afresh, so it shows its author's edits.
 
 Any site can link to the page, so opening it sends nothing on the reader's behalf: only pressing a
 button does. The lookup accepts `https:` URLs and handles only, refuses this server's own URLs,
-never reaches a private address, is time-boxed, and accepts a post only from the host that was
+never reaches a private address, redirects included (unless the admin set
+`FEDERATION_ALLOW_PRIVATE_ADDRESSES`), is time-boxed, and accepts a post only from the host that was
 asked, with an author on that same host read from their own actor document. Its fetches are signed
 as the instance actor, never as the reader: a reader's signature would tell the server behind the
 link which account opened it. A handle opens an account only.

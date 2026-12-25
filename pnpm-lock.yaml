@@ -36,11 +36,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/api-spec
       '@fedify/express':
-        specifier: 2.3.1
-        version: 2.3.1(@fedify/fedify@2.3.1)(express@5.3.0)
+        specifier: 2.4.7
+        version: 2.4.7(@fedify/fedify@2.4.7)(express@5.3.0)
       '@fedify/fedify':
-        specifier: 2.3.1
-        version: 2.3.1
+        specifier: 2.4.7
+        version: 2.4.7
       '@fiddur/garmin-connect':
         specifier: ^1.7.0
         version: 1.7.0(undici@7.30.5)
@@ -808,34 +808,34 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fedify/express@2.3.1':
-    resolution: {integrity: sha512-M397VEMkVjl6ckjrr8QxBp/kNvhVFt9Rg4N2el51tWHTG+L/0t0vEoAD+IovLaz+Kcvsq7qPEy95mKjlPgszKQ==}
+  '@fedify/express@2.4.7':
+    resolution: {integrity: sha512-hD68r9i3hGlirp0qLhi/jNKmmUNf8tVYazO/WsguAM6sCS9eCuM6H+0zgAc5qDTLMz72vnwY157FWy1ecMXjbA==}
     peerDependencies:
-      '@fedify/fedify': ^2.3.1
+      '@fedify/fedify': ^2.4.7
       express: '>=4.0.0'
 
-  '@fedify/fedify@2.3.1':
-    resolution: {integrity: sha512-0VO/ANR4b74XptLNZ4wA9QOH3Z/8npuZ26OOdaC2Pt2Y0bqLb2cQmPYyht54FMLrg3cxhrHcI4soGMxrIpjG8g==}
+  '@fedify/fedify@2.4.7':
+    resolution: {integrity: sha512-NKMvvQ5AY66YYtcj+UIQbEwEtZPtbhbZZnIZjjZCcOgs+vCXyOLMIrYLjauS0jGCabFl5YLUbOoZ9+fueSP/Ig==}
     engines: {bun: '>=1.1.0', deno: '>=2.0.0', node: '>=22.0.0'}
 
-  '@fedify/uri-template@2.3.1':
-    resolution: {integrity: sha512-322xch1WhasP/vjH4yDPA1RnYwI6tlG72aH7fCpdFge8IC845urKEMET9LzJ2G5HfeCKAXPAcaZZEx9FXnTNrg==}
+  '@fedify/uri-template@2.4.7':
+    resolution: {integrity: sha512-LtAPWRcCXWdBJ/reZYebCR/CaJIFRgqz4iAYYGNrZy0q//2h5v4pyO/Ay28wExhU02WxwBAERMcP9Qbb1K8iGw==}
     engines: {bun: '>=1.1.0', deno: '>=2.0.0', node: '>=22.0.0'}
 
-  '@fedify/vocab-runtime@2.3.1':
-    resolution: {integrity: sha512-Uu1Onk/UPP6+Xwahy3C+n3uYrmAkMvvH2jS8W1qjszyRxUeQVe846DLf9saM2c0PJfEqrG11MwdVmHEt5/YUww==}
+  '@fedify/vocab-runtime@2.4.7':
+    resolution: {integrity: sha512-OUyuDWJfWaggLKPe0TtFZmxzbdJatcOoloY8QNQ76a4ZGrCIZrDhLmd1hZhobDGN2kmDL+XBjUN/uhm2Cngi7g==}
     engines: {bun: '>=1.1.0', deno: '>=2.0.0', node: '>=22.0.0'}
 
-  '@fedify/vocab-tools@2.3.1':
-    resolution: {integrity: sha512-0xHLzP+eG/gkadyw/IH3GL4rCEbT5glWQcTUviOwk+ayCXJvsh/AbpUIjdSOvRKN3kcZQk1FCQVBrkZPI2Qd5A==}
+  '@fedify/vocab-tools@2.4.7':
+    resolution: {integrity: sha512-oDmbb1h9YPs6wbaJoQXG3pv8oG30eWjfNZnDv+Pa7qPZq8wFvpUUDPeStU3DB7damEArflP+Ha+XikHAoaWORw==}
     engines: {bun: '>=1.1.0', deno: '>=2.0.0', node: '>=22.0.0'}
 
-  '@fedify/vocab@2.3.1':
-    resolution: {integrity: sha512-uy2y9kP7eHLeiLXCeauAHb+Bn2Um2NqU8gj6JRA1n91+/pYmrEqEq+a0T9siL6zn1Q5L/Cu6qkTm6mVnH7xBiA==}
+  '@fedify/vocab@2.4.7':
+    resolution: {integrity: sha512-UVEzfJHvhIuSJcic4Z2t4zG9sQKu4BCIzUqzdETVfycUkelvaY5qioIEc8o0IjEcgX05HbvdEAQemFVXp6Qwmw==}
     engines: {bun: '>=1.1.0', deno: '>=2.0.0', node: '>=22.0.0'}
 
-  '@fedify/webfinger@2.3.1':
-    resolution: {integrity: sha512-AXO7xN6Kzpuv71NH3TpAxwVC3adi7XF+413vfuzRV1it5RCdGfTzRtOvjzhjkjuPIl/0OamddOwKr5uoxNkjmg==}
+  '@fedify/webfinger@2.4.7':
+    resolution: {integrity: sha512-epTqyYZivtiq8KtTbEfeEtDuUoIgCa+F2TO9fHghe4BM6rJgw/09t1ulbMGsU0HMe1Ikq9RatIFWHyPxrCx7Nw==}
     engines: {bun: '>=1.1.0', deno: '>=2.0.0', node: '>=22.0.0'}
 
   '@fiddur/garmin-connect@1.7.0':
@@ -3343,6 +3343,9 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
+  devalue@5.9.4:
+    resolution: {integrity: sha512-sPAT4pztbu6586/hrhOnMKS17IJrvg12mXiSPSS3W5qDeN2RGgvZ0diZCm31dBbnevfVmujNO3IM2wrS4Y2Rhg==}
+
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
 
@@ -5315,8 +5318,14 @@ packages:
   teex@1.0.1:
     resolution: {integrity: sha512-eYE6iEI62Ni1H8oIa7KlDU6uQBtqr4Eajni3wX7rpfXD8ysFx8z0+dri+KWEPWpBsxXfxu58x/0jvTVT1ekOSg==}
 
+  temporal-polyfill@1.0.9:
+    resolution: {integrity: sha512-DPZZyb4Q8fwVUtWCN0Ugj4ZEHC0BfNHJxqRkNKpCSC9A0m7KowVRBz6mq8SjVvafMG+f7y8uioOICCNmj+j84Q==}
+
   temporal-spec@1.0.1:
     resolution: {integrity: sha512-wxVoanmDeavXie1vu2JaQ3WIc3JZnWAOYFBsJyATaVsXsycKYUflGsyBmrRSnoCpZJpwPyr38VpgSUlQ8CbFxg==}
+
+  temporal-utils@1.0.5:
+    resolution: {integrity: sha512-8gRTzLbYDO3e4riWZ+wbKQ70Q8A5j8EI7fpSPgni151f/dDg26mPwfin1d/xk0TssDGuPE3hNfUwWsZf9DZi3A==}
 
   testcontainers@11.14.0:
     resolution: {integrity: sha512-r9pniwv/iwzyHaI7gwAvAm4Y+IvjJg3vBWdjrUCaDMc2AXIr4jKbq7jJO18Mw2ybs73pZy1Aj7p/4RVBGMRWjg==}
@@ -6347,34 +6356,36 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fedify/express@2.3.1(@fedify/fedify@2.3.1)(express@5.3.0)':
+  '@fedify/express@2.4.7(@fedify/fedify@2.4.7)(express@5.3.0)':
     dependencies:
-      '@fedify/fedify': 2.3.1
+      '@fedify/fedify': 2.4.7
       express: 5.3.0
 
-  '@fedify/fedify@2.3.1':
+  '@fedify/fedify@2.4.7':
     dependencies:
-      '@fedify/uri-template': 2.3.1
-      '@fedify/vocab': 2.3.1
-      '@fedify/vocab-runtime': 2.3.1
-      '@fedify/webfinger': 2.3.1
-      '@js-temporal/polyfill': 0.5.1
+      '@fedify/uri-template': 2.4.7
+      '@fedify/vocab': 2.4.7
+      '@fedify/vocab-runtime': 2.4.7
+      '@fedify/webfinger': 2.4.7
       '@logtape/logtape': 2.4.3
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.9.1)
       '@opentelemetry/sdk-metrics': 2.7.1(@opentelemetry/api@1.9.1)
       '@opentelemetry/sdk-trace-base': 2.12.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/semantic-conventions': 1.45.0
+      '@standard-schema/spec': 1.1.0
       byte-encodings: 1.0.11
+      devalue: 5.9.4
       es-toolkit: 1.54.0
       json-canon: 1.0.1
       jsonld: 9.0.0
       structured-field-values: 2.0.4
+      temporal-polyfill: 1.0.9
       urlpattern-polyfill: 10.1.0
 
-  '@fedify/uri-template@2.3.1': {}
+  '@fedify/uri-template@2.4.7': {}
 
-  '@fedify/vocab-runtime@2.3.1':
+  '@fedify/vocab-runtime@2.4.7':
     dependencies:
       '@js-temporal/polyfill': 0.5.1
       '@logtape/logtape': 2.4.3
@@ -6384,20 +6395,20 @@ snapshots:
       byte-encodings: 1.0.11
       jsonld: 9.0.0
       pkijs: 3.4.3
+      undici: 7.30.5
 
-  '@fedify/vocab-tools@2.3.1':
+  '@fedify/vocab-tools@2.4.7':
     dependencies:
       '@cfworker/json-schema': 4.1.9
       byte-encodings: 1.0.11
       es-toolkit: 1.54.0
       yaml: 2.9.1
 
-  '@fedify/vocab@2.3.1':
+  '@fedify/vocab@2.4.7':
     dependencies:
-      '@fedify/vocab-runtime': 2.3.1
-      '@fedify/vocab-tools': 2.3.1
-      '@fedify/webfinger': 2.3.1
-      '@js-temporal/polyfill': 0.5.1
+      '@fedify/vocab-runtime': 2.4.7
+      '@fedify/vocab-tools': 2.4.7
+      '@fedify/webfinger': 2.4.7
       '@logtape/logtape': 2.4.3
       '@multiformats/base-x': 4.0.1
       '@opentelemetry/api': 1.9.1
@@ -6405,10 +6416,11 @@ snapshots:
       es-toolkit: 1.54.0
       jsonld: 9.0.0
       pkijs: 3.4.3
+      temporal-polyfill: 1.0.9
 
-  '@fedify/webfinger@2.3.1':
+  '@fedify/webfinger@2.4.7':
     dependencies:
-      '@fedify/vocab-runtime': 2.3.1
+      '@fedify/vocab-runtime': 2.4.7
       '@logtape/logtape': 2.4.3
       '@opentelemetry/api': 1.9.1
       es-toolkit: 1.54.0
@@ -9131,6 +9143,8 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
+  devalue@5.9.4: {}
+
   devlop@1.1.0:
     dependencies:
       dequal: 2.0.3
@@ -11599,7 +11613,14 @@ snapshots:
       - bare-abort-controller
       - react-native-b4a
 
+  temporal-polyfill@1.0.9:
+    dependencies:
+      temporal-spec: 1.0.1
+      temporal-utils: 1.0.5
+
   temporal-spec@1.0.1: {}
+
+  temporal-utils@1.0.5: {}
 
   testcontainers@11.14.0(bare-buffer@3.7.4):
     dependencies:

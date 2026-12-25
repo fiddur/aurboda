@@ -1,11 +1,11 @@
-import type { Federation, SendActivityOptions } from '@fedify/fedify'
+import type { SendActivityOptions } from '@fedify/fedify'
 import type { AddressInfo } from 'node:net'
 
 import { Follow } from '@fedify/fedify/vocab'
 import { generateKeyPairSync } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import * as PgBossModule from 'pg-boss'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import type { PgBoss } from '../pg-boss.ts'
 
@@ -84,95 +84,113 @@ const waitFor = async <T>(probe: () => Promise<T | null>, timeoutMs = 15_000): P
   }
 }
 
-describe('queued federation delivery', () => {
-  let boss: PgBoss
-  let federation: Federation<void>
+let boss: PgBoss
+
+const failureRow = async (host: string): Promise<FederationDeliveryFailureRecord | null> => {
+  const result = await getTestDbClient().query<FederationDeliveryFailureRecord>(
+    'SELECT * FROM federation_delivery_failures WHERE inbox_host = $1',
+    [host],
+  )
+  return result.rows[0] ?? null
+}
+
+const pendingOutboxJobs = async (): Promise<number> => {
+  const result = await getTestDbClient().query<{ n: string }>(
+    `SELECT count(*) AS n FROM pgboss.job WHERE name = $1 AND state IN ('created', 'retry', 'active')`,
+    [OUTBOX_QUEUE],
+  )
+  return Number(result.rows[0].n)
+}
+
+const jobsFor = async (inbox: string): Promise<number> => {
+  const result = await getTestDbClient().query<{ n: string }>(
+    `SELECT count(*) AS n FROM pgboss.job WHERE name = $1 AND data->>'inbox' = $2`,
+    [OUTBOX_QUEUE, inbox],
+  )
+  return Number(result.rows[0].n)
+}
+
+const noJobsLeftFor = (inbox: string) => waitFor(async () => ((await jobsFor(inbox)) === 0 ? true : null))
+
+const pauseHost = async (host: string, inbox: string) => {
+  await getTestDbClient().query(
+    `INSERT INTO federation_delivery_failures
+       (inbox_host, last_inbox, last_status, last_error, failures, first_failed_at, last_failed_at)
+     VALUES ($1, $2, 503, 'HTTP 503 Service Unavailable', 30, NOW() - interval '8 days', NOW() - interval '1 hour')`,
+    [host, inbox],
+  )
+}
+
+const startFederation = async (allowPrivateAddress: boolean, logWarning?: (message: string) => void) => {
   const abort = new AbortController()
-
-  const failureRow = async (host: string): Promise<FederationDeliveryFailureRecord | null> => {
-    const result = await getTestDbClient().query<FederationDeliveryFailureRecord>(
-      'SELECT * FROM federation_delivery_failures WHERE inbox_host = $1',
-      [host],
-    )
-    return result.rows[0] ?? null
+  const delivery = await createQueuedDelivery({
+    boss,
+    logWarning,
+    queueOptions: { pollingIntervalSeconds: 0.5 },
+    retryPolicy: ({ attempts }) => (attempts < 3 ? Temporal.Duration.from({ milliseconds: 300 }) : null),
+    store: createFederationDeliveryFailuresApi(async () => getTestDbClient()),
+  })
+  const federation = createFeedFederation(
+    ORIGIN,
+    `${ORIGIN}/api`,
+    undefined,
+    undefined,
+    'dev',
+    undefined,
+    undefined,
+    undefined,
+    {
+      instanceKeys: async () => ({ private_key_pem: privateKey, public_key_pem: publicKey }),
+      relays: { isRelayActor: async () => false, onAccept: async () => false, onReject: async () => false },
+    },
+    delivery,
+    undefined,
+    { allowPrivateAddress },
+  )
+  const stopped = federation.startQueue(undefined, { signal: abort.signal })
+  return {
+    send: async (inbox: string, n: number, options?: SendActivityOptions) => {
+      const ctx = federation.createContext(new URL(ORIGIN))
+      await ctx.sendActivity(
+        { identifier: INSTANCE_ACTOR_ID },
+        { id: new URL(inbox.replace('/inbox', '/actor')), inboxId: new URL(inbox) },
+        new Follow({
+          actor: ctx.getActorUri(INSTANCE_ACTOR_ID),
+          id: new URL(`${ORIGIN}/actor/follows/${n}`),
+          object: new URL(inbox.replace('/inbox', '/actor')),
+        }),
+        options,
+      )
+    },
+    stop: async () => {
+      abort.abort()
+      await stopped
+    },
   }
+}
 
-  const pendingOutboxJobs = async (): Promise<number> => {
-    const result = await getTestDbClient().query<{ n: string }>(
-      `SELECT count(*) AS n FROM pgboss.job WHERE name = $1 AND state IN ('created', 'retry', 'active')`,
-      [OUTBOX_QUEUE],
-    )
-    return Number(result.rows[0].n)
-  }
+beforeAll(async () => {
+  await startTestDb()
+  await getTestDbClient().query(CREATE_FEDERATION_DELIVERY_FAILURES_TABLE)
+  for (const stmt of ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS) await getTestDbClient().query(stmt)
+  boss = new PgBossModule.PgBoss(getTestConnectionUri())
+  await boss.start()
+}, SETUP_TIMEOUT)
 
-  const jobsFor = async (inbox: string): Promise<number> => {
-    const result = await getTestDbClient().query<{ n: string }>(
-      `SELECT count(*) AS n FROM pgboss.job WHERE name = $1 AND data->>'inbox' = $2`,
-      [OUTBOX_QUEUE, inbox],
-    )
-    return Number(result.rows[0].n)
-  }
+afterAll(async () => {
+  await boss?.stop({ graceful: false })
+  await stopTestDb()
+})
 
-  const noJobsLeftFor = (inbox: string) => waitFor(async () => ((await jobsFor(inbox)) === 0 ? true : null))
-
-  const pauseHost = async (host: string, inbox: string) => {
-    await getTestDbClient().query(
-      `INSERT INTO federation_delivery_failures
-         (inbox_host, last_inbox, last_status, last_error, failures, first_failed_at, last_failed_at)
-       VALUES ($1, $2, 503, 'HTTP 503 Service Unavailable', 30, NOW() - interval '8 days', NOW() - interval '1 hour')`,
-      [host, inbox],
-    )
-  }
-
-  const send = async (inbox: string, n: number, options?: SendActivityOptions) => {
-    const ctx = federation.createContext(new URL(ORIGIN))
-    await ctx.sendActivity(
-      { identifier: INSTANCE_ACTOR_ID },
-      { id: new URL(inbox.replace('/inbox', '/actor')), inboxId: new URL(inbox) },
-      new Follow({
-        actor: ctx.getActorUri(INSTANCE_ACTOR_ID),
-        id: new URL(`${ORIGIN}/actor/follows/${n}`),
-        object: new URL(inbox.replace('/inbox', '/actor')),
-      }),
-      options,
-    )
-  }
+describe('queued federation delivery', () => {
+  let started: Awaited<ReturnType<typeof startFederation>>
+  const send: typeof started.send = (...args) => started.send(...args)
 
   beforeAll(async () => {
-    await startTestDb()
-    await getTestDbClient().query(CREATE_FEDERATION_DELIVERY_FAILURES_TABLE)
-    for (const stmt of ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS) await getTestDbClient().query(stmt)
-    boss = new PgBossModule.PgBoss(getTestConnectionUri())
-    await boss.start()
-    const delivery = await createQueuedDelivery({
-      boss,
-      queueOptions: { pollingIntervalSeconds: 0.5 },
-      retryPolicy: ({ attempts }) => (attempts < 3 ? Temporal.Duration.from({ milliseconds: 300 }) : null),
-      store: createFederationDeliveryFailuresApi(async () => getTestDbClient()),
-    })
-    federation = createFeedFederation(
-      ORIGIN,
-      `${ORIGIN}/api`,
-      undefined,
-      undefined,
-      'dev',
-      undefined,
-      undefined,
-      undefined,
-      {
-        instanceKeys: async () => ({ private_key_pem: privateKey, public_key_pem: publicKey }),
-        relays: { isRelayActor: async () => false, onAccept: async () => false, onReject: async () => false },
-      },
-      delivery,
-    )
-    void federation.startQueue(undefined, { signal: abort.signal })
-  }, SETUP_TIMEOUT)
-
-  afterAll(async () => {
-    abort.abort()
-    await boss?.stop({ graceful: false })
-    await stopTestDb()
+    started = await startFederation(true)
   })
+
+  afterAll(() => started?.stop())
 
   test('an inbox that fails once gets the activity on the retry, and its failure is cleared', async () => {
     const inbox = await scriptedInbox([503, 503, 202])
@@ -326,6 +344,32 @@ describe('queued federation delivery', () => {
         `${ORIGIN}/actor/follows/12`,
         `${ORIGIN}/actor/follows/13`,
       ])
+    } finally {
+      await inbox.close()
+    }
+  }, 30_000)
+})
+
+describe('a delivery to a private address, not allowed', () => {
+  let started: Awaited<ReturnType<typeof startFederation>>
+  const logWarning = vi.fn()
+
+  beforeAll(async () => {
+    started = await startFederation(false, logWarning)
+  })
+
+  afterAll(() => started?.stop())
+
+  test('is refused before any request, logged, and never held against the server', async () => {
+    const inbox = await scriptedInbox([202])
+    try {
+      await started.send(inbox.inbox, 30)
+      await waitFor(async () => (logWarning.mock.calls.length > 0 ? true : null))
+      await noJobsLeftFor(inbox.inbox)
+      expect(logWarning).toHaveBeenCalledOnce()
+      expect(logWarning).toHaveBeenCalledWith(expect.stringContaining(inbox.host))
+      expect(inbox.received).toEqual([])
+      expect(await failureRow(inbox.host)).toBeNull()
     } finally {
       await inbox.close()
     }

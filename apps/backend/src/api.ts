@@ -234,6 +234,10 @@ import {
 import { createLocalBoostCardHolders } from './services/activitypub/local-card-holders.ts'
 import { configureFederationLogging } from './services/activitypub/logging.ts'
 import { createPostUpdateResender, deliverPostUpdate } from './services/activitypub/post-update-resend.ts'
+import {
+  federationAllowsPrivateAddresses,
+  warnOfRefusedOwnOrigin,
+} from './services/activitypub/private-addresses.ts'
 import { createTimelineBackfiller } from './services/activitypub/timeline-backfill.ts'
 import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enrich.ts'
 import { createAdminAudit } from './services/admin-audit.ts'
@@ -1192,6 +1196,7 @@ const main = async () => {
   const federationQueueAbort = new AbortController()
   const queuedDelivery = await federationDelivery(boss, centralDb)
   const tagActorHost = () => readTagActorHost(centralDb)
+  const federationAllowPrivate = federationAllowsPrivateAddresses()
   // ActivityPub federation object (one instance, shared by the actor mount, the
   // MCP feed tools, and the REST feed router). `feedDeliver` fans a shared post
   // out to followers, fire-and-forget, so it's identical whether a post is
@@ -1217,6 +1222,10 @@ const main = async () => {
     },
     queuedDelivery ?? undefined,
     tagActorHost,
+    { allowPrivateAddress: federationAllowPrivate },
+  )
+  postListenCallbacks.push(() =>
+    warnOfRefusedOwnOrigin({ allowPrivateAddress: federationAllowPrivate, origin: webHost }),
   )
   // Resolves once every delivery in flight has ended; boss.stop must wait for it, since these
   // workers are not pg-boss's own and a closed pool would leave their jobs active.
@@ -1982,10 +1991,7 @@ const main = async () => {
 
   // ActivityPub federation (actor + WebFinger). Mounted BEFORE the JSON body
   // parser so Fedify owns the raw body of signed inbox POSTs. `gateFederation`
-  // restricts it to federation-owned paths: `integrateFederation` otherwise
-  // wraps EVERY non-GET body with `Readable.toWeb(req)` and next()s without
-  // consuming it, hanging `express.json()` on any large non-federation POST
-  // (e.g. a Health Connect batch > ~64 KB). `trust proxy` lets Fedify
+  // restricts it to federation-owned paths. `trust proxy` lets Fedify
   // reconstruct the external https URL from nginx's X-Forwarded-* headers, and
   // gives the rate limits the client's address. The default, `loopback`, trusts
   // the bundled nginx alone (proxy_pass http://127.0.0.1:3000): a direct remote

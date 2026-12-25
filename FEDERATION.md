@@ -56,6 +56,12 @@ shared still gets it later:
   attempts, ten attempts in all (roughly two to three days). A server that keeps
   failing within minutes has its deliveries held for a while (Fedify's circuit
   breaker) instead of hammered; a held delivery is dropped after three days.
+- Deliveries, and the documents fetched from other servers, go to **public addresses only**. The
+  address is checked before connecting and the connection is made to the address that was checked;
+  each redirect is checked the same way. A delivery is cut off after 30 seconds and a document
+  fetch after 10. They connect directly, never through `HTTP_PROXY` / `HTTPS_PROXY`.
+  `FEDERATION_ALLOW_PRIVATE_ADDRESSES=true` ([`docs/docker.md`](docs/docker.md)) lifts the address
+  check. A refused address is retried like any failure, and does not count as the server being down.
 - An inbox answering `404 Not Found` or `410 Gone` is given up on at once.
 - Only outgoing activities are queued; incoming ones are processed as they
   arrive.

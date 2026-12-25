@@ -29,7 +29,7 @@ the API there), the bare origin (`http://localhost:3000`, say) for a backend sta
 `node src/api.ts`.
 
 Everything goes through the REST API except the social graph. Users on one instance cannot follow
-each other over federation (the lookup refuses loopback hosts), so with `DEMO_COMPOSE_PROJECT` set
+each other over federation (the image's own origin, `http://localhost:8080`, answers nothing inside its container), so with `DEMO_COMPOSE_PROJECT` set
 the seed writes follows, friends' posts, likes and comments straight into the users' databases
 with `docker compose -p <project> exec postgres psql`. Leave it unset and the feed only shows
 Maja's own posts. All users share the password `demo-password-2026` (`DEMO_PASSWORD` overrides it).

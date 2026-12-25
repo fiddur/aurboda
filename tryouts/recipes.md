@@ -55,8 +55,8 @@ yourself and diff `toJsonLd()` before and after.
 
 ### Capturing a delivered activity (#854, #864, #928, #967, #1027, #1107)
 
-`sendActivity` is a plain fetch with **no** private-address guard (unlike the document loader), so
-a listener on the host works. Run a node server on the host and address it from the container as
+Fedify refuses private addresses for deliveries and lookups alike, and the compose file turns that off
+with `FEDERATION_ALLOW_PRIVATE_ADDRESSES=true`, so a listener on the host works for both. Run a node server on the host and address it from the container as
 `http://host.docker.internal:<port>/inbox`, then seed a follower row:
 
 ```sh
@@ -118,21 +118,24 @@ Use node's `http.request` with an explicit `host` header — undici's `fetch` dr
 `createFederation({origin})` and `@fedify/express` builds the Request URL from `req.protocol` +
 `req.host`, so signing `localhost:3000` 401s too. Success is **202 "Activity is enqueued."**;
 unsigned is `401 "Failed to verify the request signature."`. The two failure modes are
-distinguishable in the log: `Failed to fetch key` is the SSRF guard refusing the keyId,
+distinguishable in the log: `Failed to fetch key` is a keyId that could not be fetched,
 `Failed to verify the request's HTTP Signatures` is a real mismatch.
 
 Draft-cavage form that verified:
 `Signature: keyId="<actorurl>#main-key",algorithm="rsa-sha256",headers="(request-target) host date digest content-type",signature=…`
 with `Digest: SHA-256=<b64(sha256(body))>`.
 
-**The sender actor must be genuinely public.** `createFeedFederation` does not set
-`allowPrivateAddress`, so Fedify's default loader refuses loopback and private keyIds — and
-`ipaddr.js` calls TEST-NET-3 (`203.0.113.0/24`) reserved too, so even a fake-peer subnet is
-refused for _lookups_ while still working for _delivery_. The old rig hosted the actor document
-on a gist (bare `gist.githubusercontent.com/<user>/<id>/raw/<file>` serves 200 `text/plain` with
-no redirect, which Fedify and `safeFetchGet` both accept). **There is no gist tool in the cloud**
-— if a check needs a public-https AS2 document, say it could not be driven rather than
-improvising (`AGENTS.md` → _What this rig cannot do_).
+**The sender actor can live on the host.** With the compose file's
+`FEDERATION_ALLOW_PRIVATE_ADDRESSES=true` Fedify fetches private keyIds and actor documents, so serve
+them from a listener at `http://host.docker.internal:<port>/…`, each with that URL as its `id`
+**(untested here)**. An in-container probe must ask for it too: `createFeedFederation` refuses private
+addresses unless its last argument is `{ allowPrivateAddress: true }`. `safeFetchGet` (relays,
+enrichment, challenges on other servers) still refuses private addresses whatever the switch says; the
+old rig hosted those documents on a gist (bare `gist.githubusercontent.com/<user>/<id>/raw/<file>`
+serves 200 `text/plain` with no redirect). **There is no gist tool in the cloud** — if a check needs a
+public document, say it could not be driven rather than improvising (`AGENTS.md` → _What this rig
+cannot do_). To see a refusal itself, boot with the switch off: a delivery to a private inbox then logs
+`⚠️ Delivery to <host> refused …`, and nothing lands in `federation_delivery_failures`.
 
 Gist traps worth keeping for whoever finds a replacement host: raw URLs are **cached hard** after
 the first fetch, so a self-referential id cannot be fixed by editing the same filename — write
@@ -178,11 +181,11 @@ What has been driven this way:
   image ships `apps/backend/src/test/inbox-context.ts`: `createFeedFederation('http://localhost:8080', …)`
   so `parseUri` resolves own-post URIs, then `handleInboundFollow` / `handleInboundCreate` with
   `inboxContext(fed, ORIGIN, '<user>', docs)`.
-- **Delivery to a _local_ actor** (#1087): `ctx.lookupObject` is a plain HTTP fetch with
-  `allowPrivateAddress: false`, so a `localhost` mention resolves to null and the app logs
-  `⚠️ … delivery to @x@localhost:8080 skipped: actor not resolvable`. Wrap `createContext` so
-  `ctx.lookupObject(id, { documentLoader: getDocumentLoader({ allowPrivateAddress: true }), … })`
-  and the real `deliverFeedDelete(deps, user, post)` then reaches the local winner's inbox.
+- **Delivery to a _local_ actor** (#1087): `ctx.lookupObject` is a plain HTTP fetch of the app's own
+  origin, where nothing listens inside the container, so a `localhost` mention resolves to null and the
+  app logs `⚠️ … delivery to @x@localhost:8080 skipped: actor not resolvable`. With the sink of the next
+  section running it resolves (the address itself is allowed here), and the real
+  `deliverFeedDelete(deps, user, post)` reaches the local winner's inbox **(untested here)**.
 - **`processGarminData`, `processActivityDetail`, `syncGravlWorkouts`** — see _Sync and
   integrations_.
 
@@ -250,10 +253,11 @@ display_name, handle, id}` and **never** leak `inbox_uri`/`shared_inbox_uri`/
   then advertises `manuallyApprovesFollowers: true`. It is a **user setting**:
   `GET`/`PATCH /api/user/settings`. There is no `PUT /api/settings` (that 404s "Cannot PUT").
 - Switching the setting off does **not** retroactively accept pending rows.
-- **Self-follow guard** (#922) returns 422 `{error:"You can't follow yourself."}` but cannot be
-  reached here: the check runs after `lookupObject`, the loopback URL is SSRF-blocked, and a
-  hosted document merely _claiming_ the local id fails Fedify's id-vs-fetch-URL check (404
-  "Could not resolve"). Correct by construction; do not file it.
+- **Self-follow guard** (#922) returns 422 `{error:"You can’t follow yourself."}`. The check runs after
+  `lookupObject`, which gets no answer from the app's own origin inside the container (404 "Could not
+  resolve"); follow the actor URL `http://localhost:8080/users/<user>` with the in-container sink of
+  _Nothing listens on the app's own origin_ running to reach it **(untested here)**. A hosted document
+  merely _claiming_ the local id fails Fedify's id-vs-fetch-URL check.
 - **Unfollow purges the timeline** and _is_ drivable: seed a `feed_following` row (accepted, any
   dead `inbox_uri` such as `http://192.0.2.1/inbox`) plus some `timeline_entry` rows for that
   actor, then unfollow — only that actor's entries go, and the Undo delivery failure is swallowed
@@ -862,9 +866,9 @@ challenges with `end_ts` inside `(now − 3 d, now − 6 h]` and poll `GET /api/
 non-null `result_published_at`. **Pre-existing challenges that ended inside that window get swept
 too** — plan around them.
 
-Winner-inbox delivery is not observable without the wrapped-`lookupObject` probe (see _In-container
-probes_): `lookupObject` refuses private addresses, so the app logs
-`⚠️ … delivery to @x@localhost:8080 skipped: actor not resolvable`. Worse, a dead `feed_follower`
+Winner-inbox delivery is not observable without the in-container sink (see _Nothing listens on the
+app's own origin_): the local actor's document is fetched from an origin nothing answers on, so the app
+logs `⚠️ … delivery to @x@localhost:8080 skipped: actor not resolvable`. Worse, a dead `feed_follower`
 row makes the followers `sendActivity` throw **before** `deliverToMentioned` runs (#1079) — park
 that row with `accepted=false` for a clean control run.
 
@@ -877,8 +881,9 @@ shared_inbox_uri, handle, display_name, avatar_url, accepted, created_at, notify
 - **A fake remote peer**: `safe-fetch` refuses RFC1918 and loopback but **not** `203.0.113.0/24`
   (TEST-NET-3), so a sink container on a dedicated docker network at `203.0.113.10:8080` serving
   `/.well-known/aurboda`, `/api/public/<user>/dashboards`, `/api/public/<user>/<slug>` and
-  `POST …/<slug>/members` is a working peer for **discovery and joining**. It is _not_ usable for
-  anything Fedify must `lookupObject`, which refuses TEST-NET-3 as reserved (#1104). The app
+  `POST …/<slug>/members` is a working peer for **discovery and joining**. Fedify counts TEST-NET-3
+  as reserved (#1104), so `lookupObject` reaches it only because the compose file sets
+  `FEDERATION_ALLOW_PRIVATE_ADDRESSES=true`. The app
   container drops off an extra network on every compose re-up — `docker network connect <net>
 <app container>` again (it survives a plain `docker restart`). **(untested here: the network and
   container names differ under this project.)**
