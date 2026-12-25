@@ -35,6 +35,12 @@ export interface OAuthRouterDeps {
   webHost: string
 }
 
+const INVALID_CLIENT_METADATA: OAuthError = {
+  error: 'invalid_client_metadata',
+  error_description:
+    'client_name (at most 200 characters) and redirect_uris (1 to 10 web or app-scheme URIs of at most 2000 characters each) are required',
+}
+
 const AUTHORIZE_PARAMS = [
   'client_id',
   'redirect_uri',
@@ -164,13 +170,10 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
     Record<string, never>,
     OAuthClientRegistrationResponse | OAuthError,
     OAuthClientRegistrationBody
-  >('/register', express.json(), async (req, res) => {
+  >('/register', express.json({ limit: '16kb' }), async (req, res) => {
     const parsed = oauthClientRegistrationBodySchema.safeParse(req.body)
     if (!parsed.success) {
-      res.status(400).json({
-        error: 'invalid_client_metadata',
-        error_description: 'client_name and redirect_uris are required',
-      })
+      res.status(400).json(INVALID_CLIENT_METADATA)
       return
     }
 
@@ -180,8 +183,10 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
 
       res.status(201).json(result)
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Registration failed'
-      res.status(400).json({ error: 'invalid_client_metadata', error_description: message })
+      console.error('OAuth client registration failed:', error)
+      res
+        .status(400)
+        .json({ error: 'invalid_client_metadata', error_description: 'The client could not be registered' })
     }
   })
 

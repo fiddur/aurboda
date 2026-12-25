@@ -35,6 +35,7 @@ const createMockCentralDb = () =>
     saveOAuthToken: vi.fn(),
     getOAuthToken: vi.fn(),
     revokeOAuthToken: vi.fn(),
+    rotateOAuthRefreshToken: vi.fn(),
     cleanupExpiredOAuth: vi.fn(),
   }) as unknown as CentralDb & {
     createOAuthClient: ReturnType<typeof vi.fn>
@@ -44,6 +45,7 @@ const createMockCentralDb = () =>
     saveOAuthToken: ReturnType<typeof vi.fn>
     getOAuthToken: ReturnType<typeof vi.fn>
     revokeOAuthToken: ReturnType<typeof vi.fn>
+    rotateOAuthRefreshToken: ReturnType<typeof vi.fn>
     cleanupExpiredOAuth: ReturnType<typeof vi.fn>
   }
 
@@ -290,6 +292,7 @@ describe('oauth service', () => {
         created_at: new Date(),
       }
       mockDb.getOAuthToken.mockResolvedValue(oldRefresh)
+      mockDb.rotateOAuthRefreshToken.mockResolvedValue(true)
 
       const result = await refreshAccessToken(deps, {
         refresh_token: 'aur_rt_old',
@@ -298,9 +301,23 @@ describe('oauth service', () => {
 
       expect(result.access_token).toMatch(/^aur_at_/)
       expect(result.refresh_token).toMatch(/^aur_rt_/)
-      expect(mockDb.revokeOAuthToken).toHaveBeenCalledWith(['aur_rt_old'])
-      expect(mockDb.revokeOAuthToken).toHaveBeenCalledWith(['aur_at_old'])
-      expect(mockDb.saveOAuthToken).toHaveBeenCalledTimes(2)
+      const owner = { client_id: 'aur_test', revoked: false, scope: null, username: 'testuser' }
+      const access = storedToken(result.access_token)
+      expect(mockDb.rotateOAuthRefreshToken.mock.calls).toEqual([
+        [
+          oldRefresh,
+          [
+            expect.objectContaining({ ...owner, parent_token: null, token: access, token_type: 'access' }),
+            expect.objectContaining({
+              ...owner,
+              parent_token: access,
+              token: storedToken(result.refresh_token),
+              token_type: 'refresh',
+            }),
+          ],
+        ],
+      ])
+      expect(mockDb.saveOAuthToken).not.toHaveBeenCalled()
     })
 
     test('rejects invalid refresh token', async () => {
@@ -720,6 +737,28 @@ describe('apps and stored tokens', () => {
       expect(await validateAccessToken(deps, next.access_token)).toBe('alice')
       expect(await validateAccessToken(deps, pair.access_token)).toBeNull()
       await expect(refreshAccessToken(deps, refresh)).rejects.toThrow('Invalid or expired refresh token')
+    })
+
+    test('a refresh whose sign-in is disconnected after its token was read issues nothing', async () => {
+      const { connectMcp, deps, tokens } = setup()
+      const { client, pair } = await connectMcp()
+      const { client_id } = client
+      const centralDb: CentralDb = {
+        ...deps.centralDb,
+        getOAuthToken: async (stored) => {
+          const found = await deps.centralDb.getOAuthToken(stored)
+          await disconnectClient(deps, 'alice', client_id)
+          return found
+        },
+      }
+
+      await expect(
+        refreshAccessToken({ centralDb }, { client_id, refresh_token: pair.refresh_token }),
+      ).rejects.toMatchObject({
+        message: 'Invalid or expired refresh token',
+        oauth_error: 'invalid_grant',
+      })
+      expect(tokens.map(({ revoked }) => revoked)).toEqual([true, true])
     })
 
     test('ones issued before they were hashed still work, refresh and are revoked', async () => {

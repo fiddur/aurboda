@@ -432,7 +432,12 @@ The server implements OAuth 2.1 with PKCE (S256) for clients that support it, su
 2. `GET /.well-known/oauth-protected-resource` (and `/mcp` under it) returns the protected resource metadata (RFC 9728), naming the host as the authorization server.
 3. `GET /.well-known/oauth-authorization-server` returns the authorization server metadata (RFC 8414). Clients that predate step 2 go straight here.
 
-Clients register dynamically as public clients: `/register` always answers `token_endpoint_auth_method: none` and issues no client secret, whatever method the client asks for.
+Clients register dynamically as public clients: `/register` always answers `token_endpoint_auth_method: none` and issues no client secret, whatever method the client asks for. A registration holds a `client_name` of at most 200
+characters and 1 to 10 `redirect_uris` of at most 2,000 characters each. Loopback addresses and an app's own
+scheme are fine; a scheme a browser runs or resolves locally (`javascript:`, `data:`, `file:` and the like)
+is refused. Other metadata is ignored. A refused registration answers `400` with `invalid_client_metadata`, a
+body over 16 kB `413`. Registering is [rate limited](admin.md#rate-limits), and a client nobody has signed in
+with is removed after 7 days.
 
 **Two kinds of client** share these endpoints and tables. The **MCP client** described here has no secret
 and no scope, and its token opens the whole account at `/mcp`. An **app** (`POST /api/v1/apps`, see
@@ -470,7 +475,8 @@ site in the first place.
 **Supported grants:** `authorization_code` (with PKCE S256), `refresh_token`
 
 **Token lifetimes:** Access tokens expire after 1 hour, refresh tokens after 30 days. An app's token does
-not expire.
+not expire. A refresh token works once: refreshing ends it and its access token, and a second refresh with
+it, or one after the client was disconnected, answers `400` with `invalid_grant`.
 
 **Token storage:** the central `oauth_tokens` table holds the SHA-256 of a token, never the token. Those
 issued before that was so are stored as they are, and keep working until they expire.
@@ -479,6 +485,9 @@ issued before that was so are stored as they are, and keep working until they ex
 and **Disconnect** ends every token one holds at once, with any code it has not exchanged yet. The same is `GET /api/oauth/connections` and
 `DELETE /api/oauth/connections/{client_id}`, and the `list_connected_apps` and `disconnect_app` tools.
 Disconnecting is allowed for a read-only account.
+
+**Cleanup:** the daily prune job (03:17 server time) deletes expired codes and tokens and the clients nobody
+used; see [data storage](data-storage.md) for what it keeps.
 
 **Connecting Claude.ai:**
 

@@ -626,6 +626,14 @@ issued before that are stored raw until they expire).
 | `oauth_tokens.scope`                              | The scopes the token opens; `NULL` for the whole account at `/mcp`           |
 | `oauth_tokens.expires_at`                         | When it stops working; `NULL` for until it is revoked                        |
 
+Refreshing revokes the old pair and stores the new one in one transaction, so of two refreshes with one
+refresh token only the first succeeds, and one that races a disconnect leaves no live token.
+
+The daily prune job deletes codes and tokens past their `expires_at`, except the oldest token of each user
+and client: **Settings → Connected apps** reads "connected since" from it. It also deletes clients registered
+more than 7 days ago that have no token and no code. Since the oldest token stays, a client somebody signed
+in with stays too, however long ago that was, until every account that did is deleted. Tokens without an expiry are never deleted by it.
+
 See [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors) and
 [Signing in with Aurboda](mastodon-api.md).
 
