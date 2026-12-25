@@ -21,7 +21,8 @@ describe('oura-webhook-router', () => {
   const createDeps = (): OuraWebhookRouterDeps => ({
     getClientSecret: vi.fn().mockResolvedValue(CLIENT_SECRET),
     getUsernameByOuraUserId: vi.fn().mockResolvedValue('testuser'),
-    now: () => NOW_MS,
+    // The tests that turn fake timers off, to use a real socket, still sign with NOW_MS.
+    now: () => (vi.isFakeTimers() ? Date.now() : NOW_MS),
     syncOuraDataTypeForUser: vi.fn().mockResolvedValue(undefined),
     verificationToken: 'test-verification-token',
   })
@@ -46,6 +47,7 @@ describe('oura-webhook-router', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.setSystemTime(NOW_MS)
   })
 
   afterEach(() => {
@@ -424,6 +426,22 @@ describe('oura-webhook-router', () => {
       }
 
       expect(deps.syncOuraDataTypeForUser).toHaveBeenCalled()
+    })
+
+    test('the one-minute cap follows the injected clock, not the system one', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let clock = NOW_MS
+      const deps = { ...createDeps(), now: () => clock }
+      const app = createApp(deps)
+      const body = { data_type: 'daily_sleep', event_type: 'create', user_id: 'oura-user-123' }
+
+      for (let elapsed = 0; elapsed < 60_000; elapsed += 4000) {
+        await postEvent(app, body)
+        clock += 4000
+        await vi.advanceTimersByTimeAsync(4000)
+      }
+
+      expect(deps.syncOuraDataTypeForUser).toHaveBeenCalledTimes(1)
     })
 
     test('maps all known Oura data types correctly', async () => {

@@ -13,8 +13,6 @@ const { GarminConnect } = garminConnectPkg
 import { getOAuthToken, markOAuthTokenRefused, upsertOAuthToken } from '../../db/index.ts'
 import { auditError, auditInfo } from '../../services/audit-log.ts'
 
-export { redactSecret } from '../../services/redact.ts'
-
 const errorStatus = (error: unknown): number | undefined => {
   if (error === null || typeof error !== 'object') return undefined
   const { response, status } = error as { response?: { status?: unknown }; status?: unknown }
