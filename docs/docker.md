@@ -512,3 +512,12 @@ also carry `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Option
 no other site can frame them and have a click land on a button underneath, such as **Allow** on the
 MCP consent page. Nothing in the app is meant to be embedded on another site. A reverse proxy should
 pass these through too.
+
+Every response also carries `X-Content-Type-Options: nosniff`, so a browser never runs or renders a
+file as another type than the one it was sent with. The backend sets it as well, for requests that
+reach it without this nginx.
+
+The web app's pages also carry a full policy in `Content-Security-Policy-Report-Only`. It blocks nothing: a
+browser only writes what it would have blocked to its console, and nothing is sent anywhere. Turning
+it on means moving that policy into `Content-Security-Policy`, next to `frame-ancestors`, once every
+part of the app runs with a clean console.
