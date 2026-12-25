@@ -67,6 +67,18 @@ describe('ownReplyAuthor', () => {
 })
 
 describe('ownReplyToTimelineReply', () => {
+  test('shows an app’s reply as the plain text it federates', () => {
+    const own = ownReplyToTimelineReply(
+      replyPost('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-09-05T09:00:00.000Z', {
+        app_client_id: 'aur_app',
+        message: 'a **plain** reply',
+      }),
+      PREFIX,
+      ownReplyAuthor(ORIGIN, 'fiddur'),
+    )
+    expect(own.content).toBe('<p>a **plain** reply</p>')
+  })
+
   test('renders the same mention + prose HTML the reply federates, marked mine', () => {
     const own = ownReplyToTimelineReply(
       replyPost('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '2026-09-05T09:00:00.000Z'),

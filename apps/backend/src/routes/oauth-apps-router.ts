@@ -1,3 +1,5 @@
+import type { Response } from 'express'
+
 /**
  * The part of Mastodon's API an app signs people in with: it registers, exchanges the code of a
  * user who allowed it for a token of its scopes, and revokes that token.
@@ -15,9 +17,7 @@ import {
   type OAuthRevokeResponse,
   type PlainError,
 } from '@aurboda/api-spec'
-import express, { type RequestHandler, type Response } from 'express'
 
-import { isHttpError } from '../http-error.ts'
 import {
   exchangeAppCode,
   isOAuthRefusal,
@@ -26,32 +26,8 @@ import {
   revokeAppToken,
   verifyApp,
 } from '../services/oauth.ts'
-import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
-
-const parsers: RequestHandler[] = [express.json(), express.urlencoded({ extended: false })]
-
-/**
- * Reads a JSON or form body. A parser's own error message quotes the body, which holds the client
- * secret, so an unreadable body is answered here rather than passed on.
- */
-const readBody =
-  (error: string): AnyMiddleware =>
-  (req, res, next) => {
-    const parse = ([parser, ...rest]: RequestHandler[]): void => {
-      if (!parser) return next()
-      void parser(req, res, (err?: unknown) => {
-        if (!err) return parse(rest)
-        if (!isHttpError(err) || err.status >= 500) return next(err)
-        res.status(err.status).json({ error })
-      })
-    }
-    parse(parsers)
-  }
-
-const noStore: AnyMiddleware = (_req, res, next) => {
-  res.set('Cache-Control', 'no-store')
-  next()
-}
+import { type TypedRouter, typedRouter } from '../typed-router.ts'
+import { noStore, readBody } from './app-request.ts'
 
 const redirectUriList = (uris: string | string[]): string[] =>
   typeof uris === 'string' ? uris.split(/\s+/).filter((uri) => uri !== '') : uris

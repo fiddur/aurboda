@@ -1598,6 +1598,8 @@ export interface DeliverableReply {
   tags?: readonly string[]
   /** The challenge object whose thread the reply belongs to, federated as `context`. */
   challenge_uri?: string | null
+  /** Set when a connected app made the reply: its message is then plain text. */
+  app_client_id?: string | null
   /** The actors a challenge comment is pushed to; a participants-only one is addressed to them alone. */
   thread_recipients?: readonly string[]
 }
@@ -1605,6 +1607,7 @@ export interface DeliverableReply {
 export const toDeliverableReply = (post: FeedPostRecord): DeliverableReply | null =>
   post.kind === 'reply' && post.in_reply_to_uri != null && post.in_reply_to_actor_uri != null
     ? {
+        app_client_id: post.app_client_id,
         challenge_uri: post.challenge_uri,
         created_at: post.created_at,
         id: post.id,
@@ -1669,7 +1672,7 @@ const replyAddressing = (
 
 /**
  * Build the Fedify `Note` for a reply: `inReplyTo` the answered object, the
- * mention link + the author's markdown as `content`, addressed per visibility,
+ * mention link + the author's markdown as `content` (an app's plain text as sent), addressed per visibility,
  * at the post's canonical Note id, with the target author as a `Mention` tag.
  * Synchronous — nothing to resolve.
  */

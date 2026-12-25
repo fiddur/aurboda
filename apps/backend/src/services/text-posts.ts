@@ -1,6 +1,6 @@
 import type { FeedVisibility, PostMention, UpdateFeedPostBody } from '@aurboda/api-spec'
 
-import { createTextPost, type FeedPostRecord } from '../db/index.ts'
+import { createTextPost, type FeedPostRecord, type TextPostInput } from '../db/index.ts'
 import { type ArticleMentionDeps, resolveTextMentions } from './article-mentions.ts'
 import { computePostTags } from './post-tags.ts'
 
@@ -12,21 +12,27 @@ export const textPostFields = (body: UpdateFeedPostBody): UpdateFeedPostBody => 
   visibility: body.visibility,
 })
 
-/** Publish a text post: only the hashtags typed in it, and the typed handles that resolve as mentions. */
+/** What a text post stores: only the hashtags typed in it, and the typed handles that resolve as mentions. */
+export const textPostInput = async (
+  mentionDeps: ArticleMentionDeps | undefined,
+  user: string,
+  body: { message: string; visibility: FeedVisibility },
+): Promise<TextPostInput> => {
+  const message = body.message.trim()
+  return {
+    mentions: await resolveTextMentions(mentionDeps, user, [message]),
+    message,
+    tags: computePostTags({ auto: [], texts: [message] }),
+    visibility: body.visibility,
+  }
+}
+
 export const createTextPostFor = async (
   mentionDeps: ArticleMentionDeps | undefined,
   user: string,
   body: { message: string; visibility: FeedVisibility },
   create: typeof createTextPost = createTextPost,
-): Promise<FeedPostRecord> => {
-  const message = body.message.trim()
-  return create(user, {
-    mentions: await resolveTextMentions(mentionDeps, user, [message]),
-    message,
-    tags: computePostTags({ auto: [], texts: [message] }),
-    visibility: body.visibility,
-  })
-}
+): Promise<FeedPostRecord> => create(user, await textPostInput(mentionDeps, user, body))
 
 /**
  * What an edit of a text post's normalised `message` does to its mentions: undefined leaves them,

@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 import type { FeedPost } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
-import { bodyShowsContentHtml, postTagLine } from './post-tag-line'
+import { bodyShowsContentHtml, postTagLine, replyHtml } from './post-tag-line'
 
 const base = {
   content: '<p>Run <a class="mention hashtag">#<span>aurboda</span></a></p>',
@@ -22,7 +23,15 @@ describe('postTagLine', () => {
   test('a native body lists the tags', () => {
     const withMetrics = { ...base, metrics: {} } as unknown as FeedPost
     expect(postTagLine(withMetrics, false)).toEqual(['aurboda', 'running'])
-    expect(postTagLine({ ...base, kind: 'reply' } as FeedPost, true)).toEqual(['aurboda', 'running'])
+    const reply = { ...base, content: undefined, kind: 'reply', message: '**Hi**' } as unknown as FeedPost
+    expect(postTagLine(reply, true)).toEqual(['aurboda', 'running'])
+    expect(replyHtml(reply)).toContain('<strong>Hi</strong>')
+  })
+
+  test('a reply a connected app made shows its content HTML, not its message as markdown', () => {
+    const reply = { ...base, kind: 'reply', message: '**Hi** #aurboda' } as FeedPost
+    expect(replyHtml(reply)).toBe(base.content)
+    expect(postTagLine(reply, true)).toEqual([])
   })
 
   test('an exercise post without structure or exercise falls back to content', () => {

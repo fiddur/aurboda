@@ -1,4 +1,4 @@
-import { Document, Hashtag, Image, Link, Mention, Note } from '@fedify/fedify/vocab'
+import { Document, Hashtag, Image, Link, Mention, Note, PUBLIC_COLLECTION } from '@fedify/fedify/vocab'
 import { describe, expect, test, vi } from 'vitest'
 
 import type { FeedFollowingRecord } from '../../db/index.ts'
@@ -87,6 +87,38 @@ describe('noteToTimelineInput', () => {
     expect(input?.content).not.toContain('<script')
     expect(input?.published_at.toISOString()).toBe('2026-07-02T08:30:00.000Z')
     expect(input?.url).toBe('https://mastodon.example/@alice/1')
+  })
+
+  test.each([
+    ['public', { ccs: [`${author.actor_uri}/followers`], tos: [PUBLIC_COLLECTION.href] }],
+    ['unlisted', { ccs: [PUBLIC_COLLECTION.href], tos: [`${author.actor_uri}/followers`] }],
+    ['private', { ccs: [], tos: [`${author.actor_uri}/followers`] }],
+    ['private', { ccs: [], tos: ['https://aurboda.example/users/fiddur'] }],
+  ])('is %s when addressed %j', (visibility, { ccs, tos }) => {
+    const note = new Note({
+      attribution: new URL(author.actor_uri),
+      ccs: ccs.map((uri) => new URL(uri)),
+      content: '<p>x</p>',
+      id: new URL('https://mastodon.example/notes/2'),
+      published: published('2026-07-02T09:00:00Z'),
+      tos: tos.map((uri) => new URL(uri)),
+    })
+    expect(noteToTimelineInput(note, author)?.visibility).toBe(visibility)
+  })
+
+  test.each([
+    ['2026-07-02T09:30:00Z', new Date('2026-07-02T09:30:00Z')],
+    ['2026-07-02T09:00:00Z', null],
+    [null, null],
+  ])('with `updated` %s is edited at %s', (updated, edited_at) => {
+    const note = new Note({
+      attribution: new URL(author.actor_uri),
+      content: '<p>x</p>',
+      id: new URL('https://mastodon.example/notes/2'),
+      published: published('2026-07-02T09:00:00Z'),
+      updated: updated == null ? null : published(updated),
+    })
+    expect(noteToTimelineInput(note, author)?.edited_at).toEqual(edited_at)
   })
 
   test('falls back to the object id when the Note has no url', () => {

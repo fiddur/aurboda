@@ -54,6 +54,14 @@ describe('renderReplyContent', () => {
     message: 'Nice **run**!',
   }
 
+  test('an app’s reply is its text as sent, the answered handle linked where it is typed', () => {
+    const app = { ...post, app_client_id: 'aur_app' }
+    expect(renderReplyContent({ ...app, message: 'Nice **run**!' })).toBe('<p>Nice **run**!</p>')
+    const html = renderReplyContent({ ...app, message: 'Hi @alice@mastodon.example, <b>nice</b>' })
+    expect(html.match(/href="https:\/\/mastodon\.example\/users\/alice"/g)).toHaveLength(1)
+    expect(html).toContain('&lt;b&gt;nice')
+  })
+
   test('leads with the mention link, then the rendered markdown', () => {
     const html = renderReplyContent(post)
     expect(html).toContain(

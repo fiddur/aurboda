@@ -40,6 +40,7 @@ import { renderExerciseShareHtml } from './activitypub/exercise-object.ts'
 import { resolveActivityScalars } from './activitypub/feed-activity.ts'
 import { type HashtagLinks, hashtagLinks, linkifyHashtags } from './activitypub/hashtag-html.ts'
 import { feedPostContent, formatActivityWindow } from './activitypub/object.ts'
+import { renderReplyContent } from './activitypub/reply-object.ts'
 import { renderTextPostHtml } from './activitypub/text-object.ts'
 import { resolveInChallenge } from './challenge-thread.ts'
 import {
@@ -288,6 +289,16 @@ const textPresentation = (
   ),
 })
 
+/** Only an app's reply has a `content`: any other is shown from its markdown `message`. */
+const replyPresentation = (
+  user: string,
+  record: FeedPostRecord,
+  opts: SerializeFeedPostOpts,
+): Pick<FeedPost, 'content'> =>
+  record.app_client_id == null
+    ? {}
+    : { content: linkifyHashtags(renderReplyContent(record), postHashtags(user, record, opts)) }
+
 /** The `content` and `structured` of a post kind that shares no activity; none for the rest. */
 const resolveSharePresentation = (
   user: string,
@@ -298,7 +309,13 @@ const resolveSharePresentation = (
     ? resolveExercisePresentation(user, record, opts)
     : record.kind === 'dashboard'
       ? resolveDashboardPresentation(user, record, opts)
-      : Promise.resolve(record.kind === 'text' ? textPresentation(user, record, opts) : {})
+      : Promise.resolve(
+          record.kind === 'text'
+            ? textPresentation(user, record, opts)
+            : record.kind === 'reply'
+              ? replyPresentation(user, record, opts)
+              : {},
+        )
 
 /**
  * What a `reply` post answers — the target object, its author, and the handle

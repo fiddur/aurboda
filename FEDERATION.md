@@ -82,6 +82,12 @@ A text post (the owner's plain text, nothing else) is a `Note` **without a `name
   `Update` that removes a mention also goes to the account it no longer names.
 - A typed `#tag` is a `Hashtag` in `tag` and a link in `content`. No other hashtags are added.
 
+An app the owner connected can publish text posts and replies for them, through the few endpoints of
+Mastodon's client API in [`docs/mastodon-api.md`](docs/mastodon-api.md). They federate like the ones
+written in Aurboda, with one difference: the `content` of such a reply is its plain text, built as
+above, without the leading paragraph that mentions the answered author. The `Mention` in `tag` and the
+entry in `cc` are there all the same.
+
 ## Planned (tracked in #831)
 
 - **Inbound:** verify HTTP Signatures; handle `Follow` → `Accept`; store

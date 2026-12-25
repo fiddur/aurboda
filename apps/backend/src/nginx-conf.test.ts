@@ -42,6 +42,17 @@ describe('nginx.conf', () => {
     expect(body).toContain(NOSNIFF)
   })
 
+  test('the token endpoints of connected apps reach the backend as `/token` does, and nothing else of /oauth', () => {
+    const bodyOf = (path: string) => locations.find(({ name }) => name === `= ${path}`)?.body
+    for (const path of ['/oauth/token', '/oauth/revoke']) {
+      expect(bodyOf(path)).toBe(bodyOf('/token')?.replace('http://backend/token;', `http://backend${path};`))
+    }
+    expect(locations.filter(({ name }) => name.includes('oauth/')).map(({ name }) => name)).toEqual([
+      '= /oauth/token',
+      '= /oauth/revoke',
+    ])
+  })
+
   test('every page location sends the one report-only policy', () => {
     const pages = locations.filter(({ body }) => body.includes(FRAME_ANCESTORS))
     expect(pages.length).toBeGreaterThan(0)

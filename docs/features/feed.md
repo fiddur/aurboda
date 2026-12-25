@@ -1158,6 +1158,13 @@ so a comment can be favourited, boosted or replied to without leaving the post. 
 on the owner's own feed renders with a `↩ replying to <handle>` line (linked to the author) and
 the message through the shared markdown renderer.
 
+**From a connected app.** An app the owner allowed to publish ([Mastodon API](../mastodon-api.md)) makes
+`text` posts, and `reply` posts to a public or unlisted post of this server. Such a reply is plain text: its
+`content` is built like a text post's, with the answered author's handle linked where it is typed and no
+mention paragraph in front, in the Note, in the feed (which gets the `content` for it, where any other reply
+has only its `message`) and in a thread. The app can edit and delete only the posts it made; the owner can
+edit and delete them all here.
+
 ### Native charts from Aurboda peers (structured enrichment)
 
 A delivered `Note` carries the QuantPub scalar summary in-band (see above), but not the
@@ -1877,7 +1884,9 @@ columns hold what it answers — `in_reply_to_uri` (the AS2 object id), `in_repl
 taken at reply time like `timeline_entry.handle`) — with the reply text in `message`. All
 three are resolved server-side from the timeline entry being replied to, never client-supplied.
 A partial index on `(in_reply_to_uri, created_at)` backs the own-replies merge into a thread
-snapshot. A nullable `message` column holds the author's
+snapshot. A post a [connected app](../mastodon-api.md) made holds the app's client id in `app_client_id`, and
+in `idempotency_key` the key it sent, unique per app, so that a repeated request finds the first post; both are
+NULL for any other post and never in an answer. A nullable `message` column holds the author's
 personal message (plain text; NULL when none was shared), and is all a **text** post has besides its
 tags and mentions. `activity_id` is a
 **soft reference** (no foreign key): activities are soft-deleted and the series lookup
@@ -1914,6 +1923,9 @@ the fallback when a post has no native structured chart. Four nullable columns
 a row into a **boost card** — see "Likes and boosts" above; they are NULL on a direct entry.
 A `tags` `TEXT[]` column (GIN-indexed) holds the post's hashtags for the `?tag=` filter. `looked_up`
 marks a post the user [opened by URL](#interacting-from-another-server), left out of the home timeline.
+`visibility` (`public`, `unlisted` or `private`, by where the Note's `to` and `cc` name the public collection)
+and `edited_at` (the Note's `updated`, when it differs from `published`) are for the replies a
+[connected app](../mastodon-api.md) reads; a row from before they were kept has NULL and is not among those.
 A partial index on `(in_reply_to_uri, published_at, id)` backs the **own-post comments**
 listing and the batched per-page `reply_count`, so reading a feed page never scans the whole
 timeline. An index on `actor_uri` backs every lookup of a remote actor's cached copy (the

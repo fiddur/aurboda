@@ -15,6 +15,9 @@ import type { CachedActorPresentation } from './types.ts'
 
 import { query, withUserTransaction } from './connection.ts'
 
+/** Who a received Note was addressed to: the public collection in `to`, in `cc`, or in neither. */
+export type TimelineEntryVisibility = 'private' | 'public' | 'unlisted'
+
 export interface TimelineEntryRecord {
   id: string
   object_uri: string
@@ -47,6 +50,10 @@ export interface TimelineEntryRecord {
   tags: string[]
   /** Stored only because the user opened it by URL: not in the home timeline. */
   looked_up: boolean
+  /** Null or absent when unknown: a row stored before it was kept. */
+  visibility?: TimelineEntryVisibility | null
+  /** When the author last edited it, or null; absent in hand-built records. */
+  edited_at?: Date | null
 }
 
 export interface TimelineEntryInput {
@@ -59,6 +66,8 @@ export interface TimelineEntryInput {
   content: string
   url?: string | null
   published_at: Date
+  visibility?: TimelineEntryVisibility | null
+  edited_at?: Date | null
   in_reply_to_uri?: string | null
   /** Whether the post carries a Mention tag for the timeline owner. */
   mentions_me?: boolean
@@ -104,7 +113,7 @@ const KEEP_STRUCTURED_SQL = (incoming: string, current: string): string =>
         ELSE ${current} END`
 
 const TIMELINE_COLUMNS =
-  'id, object_uri, actor_uri, handle, display_name, avatar_url, content, url, published_at, received_at, in_reply_to_uri, mentions_me, structured, images, boost_of_uri, boosted_by_actor_uri, boosted_by_handle, boosted_by_display_name, tags, looked_up'
+  'id, object_uri, actor_uri, handle, display_name, avatar_url, content, url, published_at, received_at, in_reply_to_uri, mentions_me, structured, images, boost_of_uri, boosted_by_actor_uri, boosted_by_handle, boosted_by_display_name, tags, looked_up, visibility, edited_at'
 
 /**
  * Insert or update a received post by `object_uri`. A re-delivered or edited post
@@ -124,8 +133,8 @@ export const upsertTimelineEntry = async (
     user,
     `INSERT INTO timeline_entry
        (object_uri, actor_uri, handle, display_name, avatar_url, content, url, published_at, in_reply_to_uri, mentions_me, reply_checked_at, structured, images,
-        boost_of_uri, boosted_by_actor_uri, boosted_by_handle, boosted_by_display_name, tags, looked_up)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, $14, $15, $16, $17, $18)
+        boost_of_uri, boosted_by_actor_uri, boosted_by_handle, boosted_by_display_name, tags, looked_up, visibility, edited_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
      ON CONFLICT (object_uri)
      DO UPDATE SET actor_uri = EXCLUDED.actor_uri,
                    handle = EXCLUDED.handle,
@@ -155,6 +164,8 @@ export const upsertTimelineEntry = async (
                    boosted_by_handle = EXCLUDED.boosted_by_handle,
                    boosted_by_display_name = EXCLUDED.boosted_by_display_name,
                    tags = EXCLUDED.tags,
+                   visibility = EXCLUDED.visibility,
+                   edited_at = EXCLUDED.edited_at,
                    -- A lookup never hides a delivered post; a delivery always
                    -- reveals a looked-up one.
                    looked_up = timeline_entry.looked_up AND EXCLUDED.looked_up
@@ -178,6 +189,8 @@ export const upsertTimelineEntry = async (
       input.boosted_by_display_name ?? null,
       input.tags ?? [],
       input.looked_up ?? false,
+      input.visibility,
+      input.edited_at,
     ],
   )
   return result.rows[0]
@@ -491,6 +504,32 @@ export const listTimelineRepliesTo = async (
      ) latest
      ORDER BY published_at ASC, id ASC`,
     [objectUri, limit],
+  )
+  return result.rows
+}
+
+/**
+ * The replies held under any of the objects that anyone may read, oldest first; the latest `limit`
+ * when there are more, so a busy post keeps showing new answers. A row whose visibility is unknown
+ * (stored before it was kept) is left out, and so are boost cards.
+ */
+export const listPublicTimelineRepliesUnder = async (
+  user: string,
+  objectUris: string[],
+  limit: number,
+): Promise<TimelineEntryRecord[]> => {
+  if (objectUris.length === 0) return []
+  const result = await query<TimelineEntryRecord>(
+    user,
+    `SELECT * FROM (
+       SELECT ${TIMELINE_COLUMNS} FROM timeline_entry
+       WHERE in_reply_to_uri = ANY($1::text[]) AND boost_of_uri IS NULL
+         AND visibility IN ('public', 'unlisted')
+       ORDER BY published_at DESC, id DESC
+       LIMIT $2
+     ) latest
+     ORDER BY published_at ASC, id ASC`,
+    [objectUris, limit],
   )
   return result.rows
 }

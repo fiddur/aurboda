@@ -667,7 +667,7 @@ export const feedPostSchema = z
     // when an activity post has no resolvable activity.
     content: z.string().optional().meta({
       description:
-        'Rendered AS2 `content` HTML for the post (as federated); for a `text` post its text with web addresses, mentions and hashtags linked',
+        'Rendered AS2 `content` HTML for the post (as federated); for a `text` post, and a `reply` made by a connected app, its text with web addresses, mentions and hashtags linked. A `reply` written in Aurboda has none: show its `message`.',
     }),
     created_at: z.string().meta({ description: 'Creation timestamp (ISO 8601)' }),
     id: z.string().uuid().meta({ description: 'Feed post ID' }),
