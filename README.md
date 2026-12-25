@@ -199,7 +199,8 @@ Example queries an AI can answer:
 - "Show me days where I hit my Zone 2 cardio goals"
 - "What's the probability of a headache the day after poor sleep?"
 
-More in the [MCP server docs](docs/mcp-server.md).
+More in the [MCP server docs](docs/mcp-server.md). Other apps can sign people in with their Aurboda account:
+see [Signing in with Aurboda](docs/mastodon-api.md).
 
 ## Correlation Analysis
 

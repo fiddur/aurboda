@@ -33,9 +33,15 @@ export const unknownPeopleErrorResponse = (description: string): ZodOpenApiRespo
 })
 
 /** Relative, so the spec an instance serves points these paths at its own host. */
-export const SITE_ROOT_SERVERS = [
+export const siteRootServers = () => [
   {
     description: 'Site root: nginx forwards this path to the backend unprefixed',
     url: '/',
   },
 ]
+
+/**
+ * Every use of this one object is a YAML alias in the generated spec, and the Kotlin generator reads
+ * at most 50 of them: a new path takes `siteRootServers()`.
+ */
+export const SITE_ROOT_SERVERS = siteRootServers()

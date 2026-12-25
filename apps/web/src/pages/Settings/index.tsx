@@ -11,6 +11,7 @@ import type {
 
 import { ApiTokensSettings } from '../../components/ApiTokensSettings'
 import { AvatarSettings } from '../../components/AvatarSettings'
+import { ConnectedAppsSettings } from '../../components/ConnectedAppsSettings'
 import { DataExportSettings } from '../../components/DataExportSettings'
 import { DeleteAccountSettings } from '../../components/DeleteAccountSettings'
 import { JournalSettings } from '../../components/JournalSettings'
@@ -416,6 +417,8 @@ export function Settings() {
       />
 
       <ApiTokensSettings />
+
+      <ConnectedAppsSettings />
 
       <LinkedProvidersSettings
         linked={query.oidc === 'linked'}

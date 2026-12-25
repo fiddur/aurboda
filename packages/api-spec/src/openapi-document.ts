@@ -1671,7 +1671,7 @@ export const openApiDocument = createDocument({
         },
         patch: {
           description:
-            'Change a post: its metric selection, attachments, visibility, message, hashtags or mentioned people. Fields left out keep their value. The edit is federated as an update.',
+            'Change a post: its metric selection, attachments, visibility, message, hashtags or mentioned people. Fields left out keep their value. A text post takes only `message` and `visibility`: any other field is ignored. The edit is federated as an update.',
           requestBody: { content: { 'application/json': { schema: updateFeedPostBodySchema } } },
           requestParams: { path: feedPostIdPathSchema },
           responses: {

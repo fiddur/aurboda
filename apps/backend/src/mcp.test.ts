@@ -357,8 +357,8 @@ describe('MCP Server', () => {
               sendVerification: async () => 'sent',
             },
             centralDb: {
-              getOAuthToken: async (token: string) =>
-                token === 'aur_at_alice' ? { token_type: 'access', username: 'alice' } : null,
+              getOAuthToken: async (stored: readonly string[]) =>
+                stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
             } as unknown as CentralDb,
             resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
           }),
