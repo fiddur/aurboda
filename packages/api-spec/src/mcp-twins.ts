@@ -336,6 +336,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
     'DELETE /sync/withings/state',
   ],
   resnapshot_meals_for_food_item: ['POST /food-items/{id}/resnapshot-meals'],
+  resolve_fediverse_url: ['POST /feed/resolve'],
   restore_activity: ['POST /activities/{id}/restore'],
   restore_check_in: ['POST /check-ins/{id}/restore'],
   restore_check_in_form: ['POST /check-in-forms/{id}/restore'],

@@ -1,0 +1,10 @@
+.authorize-interaction h1 {
+  margin: 0 0 1rem;
+  font-size: 1.4rem;
+}
+
+.authorize-interaction-state {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--gray-500);
+}

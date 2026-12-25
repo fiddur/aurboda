@@ -32,6 +32,7 @@ import type { Mailer } from '../services/email.ts'
 import type { DumpExporter, DumpLinkIssuer } from '../services/export-dump.ts'
 import type { ExportTokens } from '../services/export-token.ts'
 import type { ReactionActions } from '../services/feed-reactions.ts'
+import type { ResolveFediverse } from '../services/feed-resolve.ts'
 import type { FollowerActions } from '../services/followers.ts'
 import type { FollowActions } from '../services/following.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
@@ -107,6 +108,7 @@ import { createFeedFollowingRouter } from '../routes/feed-following-router.ts'
 import { createFeedImageRouter } from '../routes/feed-image-router.ts'
 import { createFeedImagesRouter } from '../routes/feed-images-router.ts'
 import { createFeedPublicRouter } from '../routes/feed-public-router.ts'
+import { createFeedResolveRouter } from '../routes/feed-resolve-router.ts'
 import { createFeedRouter, type FeedDeliver } from '../routes/feed-router.ts'
 import { createFoodItemsRouter } from '../routes/food-items-router.ts'
 import { createHomeAssistantRouter } from '../routes/home-assistant-router.ts'
@@ -257,6 +259,8 @@ interface RestRoutesDeps {
   /** How challenge comments are pushed and threads on other servers pulled. */
   threadFederation: ThreadFederation
   followActions: FollowActions
+  /** Looks up a post or account on another server. */
+  resolveFediverse: ResolveFediverse
   followerActions: FollowerActions
   relayActions: RelayActions
   publicTagActions: PublicTagActions
@@ -343,6 +347,7 @@ export const mountRestRouters = ({
   feedDeliver,
   threadFederation,
   followActions,
+  resolveFediverse,
   followerActions,
   relayActions,
   publicTagActions,
@@ -459,10 +464,11 @@ export const mountRestRouters = ({
   httpd.use('/metric-catalog', createMetricCatalogRouter(authMiddleware))
   httpd.use('/changelog', createChangelogRouter(changelog))
   httpd.use('/profile', createProfileRouter(authMiddleware, webHost, onProfileChanged))
-  // Mount the following, followers and images routers before `/feed` so `/feed/following/*`,
-  // `/feed/followers/*` and `/feed/images/*` resolve here and never touch the
+  // Mount the following, followers, resolve and images routers before `/feed` so `/feed/following/*`,
+  // `/feed/followers/*`, `/feed/resolve` and `/feed/images/*` resolve here and never touch the
   // feed router's `/:postId`.
   httpd.use('/feed/following', createFeedFollowingRouter(authMiddleware, followActions))
+  httpd.use('/feed/resolve', createFeedResolveRouter(authMiddleware, resolveFediverse))
   httpd.use('/feed/followed-tags', createFeedFollowedTagsRouter(authMiddleware, followActions))
   httpd.use('/feed/followers', createFeedFollowersRouter(authMiddleware, followerActions))
   httpd.use('/feed/images', createFeedImagesRouter(authMiddleware, apiBaseUrl))

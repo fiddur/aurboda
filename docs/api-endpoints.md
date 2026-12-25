@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 20         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 494        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 495        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 28         |
 
 ## How URLs map
@@ -543,6 +543,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/feed/images`                                          | `user`   | List my pictures                             |
 | POST   | `/api/feed/images`                                          | `user`   | Add a picture                                |
 | DELETE | `/api/feed/images/{id}`                                     | `user`   | Delete a picture                             |
+| POST   | `/api/feed/resolve`                                         | `user`   | Open a remote post or account                |
 | GET    | `/api/feed/timeline`                                        | `user`   | List the home timeline                       |
 | DELETE | `/api/feed/timeline/{id}/boost`                             | `user`   | Unboost a timeline post                      |
 | POST   | `/api/feed/timeline/{id}/boost`                             | `user`   | Boost a timeline post                        |
@@ -1204,6 +1205,7 @@ bearer token, so a proxy sees only that path.
 | `reset_sync_state`                  | DELETE | `/api/sync/weather/state`                                   | Reset weather sync state                     |
 | `reset_sync_state`                  | DELETE | `/api/sync/withings/state`                                  | Reset Withings sync state                    |
 | `resnapshot_meals_for_food_item`    | POST   | `/api/food-items/{id}/resnapshot-meals`                     | Re-snapshot meals for food item              |
+| `resolve_fediverse_url`             | POST   | `/api/feed/resolve`                                         | Open a remote post or account                |
 | `restore_activity`                  | POST   | `/api/activities/{id}/restore`                              | Restore activity                             |
 | `restore_check_in`                  | POST   | `/api/check-ins/{id}/restore`                               | Restore a check-in                           |
 | `restore_check_in_form`             | POST   | `/api/check-in-forms/{id}/restore`                          | Restore a check-in form                      |

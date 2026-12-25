@@ -16,6 +16,7 @@ import {
   previewArticleBodySchema,
   publishArticleDraftBodySchema,
   replyToPostBodySchema,
+  resolveFediverseBodySchema,
   shareActivityBodySchema,
   timelineQuerySchema,
   updateArticleBodySchema,
@@ -29,6 +30,7 @@ import type { FeedDeliver } from '../routes/feed-router.ts'
 import type { ArticleMentionDeps } from '../services/article-mentions.ts'
 import type { ArticlePreviewer } from '../services/article-preview.ts'
 import type { ReactionActions, ReactionResult, ReplyResult } from '../services/feed-reactions.ts'
+import type { ResolveFediverse } from '../services/feed-resolve.ts'
 import type { FollowerActions } from '../services/followers.ts'
 import type { FollowActions } from '../services/following.ts'
 import type { PublicTagActions } from '../services/public-tags.ts'
@@ -130,6 +132,8 @@ export interface FeedToolsOptions {
   followerActions?: FollowerActions
   /** Outbound like ⭐ / boost 🔄 / reply 🗨 actions; absent → those tools report unavailable. */
   reactionActions?: ReactionActions
+  /** Looks up a remote post or account by URL; absent, `resolve_fediverse_url` reports unavailable. */
+  resolveFediverse?: ResolveFediverse
   apiBaseUrl?: string
   retroEnrichTimeline?: RetroEnrichTrigger
   /** Canonical web origin, to build a shared challenge's public URL (#994). */
@@ -156,6 +160,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     previewArticle,
     publicTagActions,
     reactionActions,
+    resolveFediverse,
     retroEnrichTimeline,
     tagActorHost = async () => DEFAULT_TAG_ACTOR_HOST,
     threadFederation,
@@ -692,6 +697,22 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     async ({ id }) => {
       if ((await getFeedPostById(user, id)) == null) return errorResponse('Feed post not found')
       return jsonResponse(await listPostReactions(user, id, await tagActorHost()))
+    },
+  )
+
+  server.tool(
+    'resolve_fediverse_url',
+    "Open a post or account on another server by its URL, or an account by its handle. Only looks it up, and stores a post (outside your home timeline) so it can be acted on: nothing is followed, liked or sent. `kind` is `account` (then `follow_actor` with the account's `actor_uri` follows it) or `post` (then `like_timeline_post`, `boost_timeline_post` and `reply_to_timeline_post` take the entry's `id`).",
+    { ...resolveFediverseBodySchema.shape },
+    async ({ uri }) => {
+      if (!resolveFediverse) return errorResponse('Looking up remote posts is not available')
+      const result = await resolveFediverse(user, uri)
+      if (!result.ok) return errorResponse(result.error)
+      return jsonResponse(
+        result.kind === 'account'
+          ? { account: result.account, kind: result.kind }
+          : { entry: result.entry, kind: result.kind },
+      )
     },
   )
 

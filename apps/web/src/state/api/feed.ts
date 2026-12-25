@@ -27,6 +27,8 @@ import type {
   FollowTagResponse,
   PreviewArticleBody,
   ReplyToPostBody,
+  ResolveFediverseBody,
+  ResolveFediverseResponse,
   ShareActivityBody,
   ShareChallengeBody,
   ShareDashboardPeriodBody,
@@ -301,6 +303,19 @@ export const followActor = async (handle: string): Promise<FollowingActor> => {
   }
   if (!response.data.actor) throw new Error('Follow failed: no actor returned')
   return response.data.actor
+}
+
+/** Look up a post or account on another server by its URL or handle; following and reacting are separate calls. */
+export const resolveFediverseUrl = async (uri: string): Promise<ResolveFediverseResponse> => {
+  const body: ResolveFediverseBody = { uri }
+  try {
+    const response = await axios.post<ResolveFediverseResponse>(`${API_URL}/feed/resolve`, body, {
+      headers: authHeaders(),
+    })
+    return response.data
+  } catch (error) {
+    throw new Error(apiErrorMessage(error, 'Couldn’t open that address. Please try again.'))
+  }
 }
 
 /** Unfollow an actor by its local follow id. */

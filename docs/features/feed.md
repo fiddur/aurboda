@@ -937,6 +937,38 @@ blocks the follow), capped at the latest ~20 posts, and time-boxed. Backfilled p
 historical, so they don't trigger the live **"N new posts"** pill — they simply appear in the
 timeline on the next load, in their published order.
 
+### Interacting from another server
+
+Mastodon's "interact from your own server" flow asks where a visitor's account lives and sends them
+there. Every user's WebFinger document names the address, as a
+`http://ostatus.org/schema/1.0/subscribe` link with the template
+`https://<host>/authorize_interaction?uri={uri}`.
+
+The web page at `/authorize_interaction?uri=…` signs the reader in first if needed, then looks the
+address up and shows either the account with a **Follow** button (or that it is requested, followed or
+the reader's own) or the post as an ordinary timeline card to like, boost and reply to. Without a
+`uri`, or when nothing can be shown, it says so and links to the original (an `https:` URL only) and
+to the feed. An Android phone opens the link in the browser, as the app claims no `https://` links.
+
+Behind it, `POST /feed/resolve` (MCP `resolve_fediverse_url`) takes `{ uri }`, the URL of a post or
+account or a handle, and answers `kind: "account"` with `account`, or `kind: "post"` with `entry`.
+Following and reacting stay the separate actions they are elsewhere.
+
+**A looked-up post stays out of the home timeline**, as on Mastodon. It is stored as a
+`timeline_entry`, since every action addresses one by its local id, with `looked_up` set: the timeline
+listing leaves it out, and it is not a post "in the timeline" when deciding whether a reply to it
+shows, or whether a boost of it gets a card. When the same post arrives from someone followed, the
+flag is cleared; a post that was delivered is never hidden by a later lookup. A post the timeline
+already shows, directly or as a boost card, is answered with that entry and not stored again; one
+only opened before is fetched afresh, so it shows its author's edits.
+
+Any site can link to the page, so opening it sends nothing on the reader's behalf: only pressing a
+button does. The lookup accepts `https:` URLs and handles only, refuses this server's own URLs,
+never reaches a private address, is time-boxed, and accepts a post only from the host that was
+asked, with an author on that same host read from their own actor document. Its fetches are signed
+as the instance actor, never as the reader: a reader's signature would tell the server behind the
+link which account opened it. A handle opens an account only.
+
 ### Likes and boosts
 
 Two Mastodon-style interactions, both over open ActivityPub vocabulary and both directions:
@@ -1719,6 +1751,7 @@ Owner-facing (authenticated, scoped to the caller):
 | `GET /feed/following`                             | List the actors I follow (accepted + pending)                                                                                                                                                                |
 | `POST /feed/following`                            | Follow an actor by handle (`@user@host` or actor URL)                                                                                                                                                        |
 | `DELETE /feed/following/:id`                      | Unfollow (sends `Undo{Follow}`)                                                                                                                                                                              |
+| `POST /feed/resolve`                              | Look up a post or account on another server by URL or handle; a post is stored outside the home timeline                                                                                                     |
 | `GET /feed/followed-tags`                         | List the [hashtags I follow](#hashtags) (accepted + pending), by tag                                                                                                                                         |
 | `POST /feed/followed-tags`                        | Follow a hashtag (`{ tag }`): follows its tag actor `<tag>@<tag_actor_host>`                                                                                                                                 |
 | `PATCH /feed/followed-tags/:tag`                  | Set a followed hashtag's notification bell (`{ notify_on_post }`)                                                                                                                                            |
@@ -1797,7 +1830,7 @@ email is never part of the actor or any public response.
 
 The owner-facing capability is also available over MCP as `list_feed`, `get_feed_post`, `share_activity`,
 `preview_activity_share`, `share_challenge`, `share_exercise`, `preview_exercise_share`, `share_dashboard_period`, `preview_dashboard_period_share`, `create_article`, `update_article`, `preview_article`, the [article draft](#article-drafts) tools, `export_article_markdown`, `update_feed_post`,
-`delete_feed_post`, `list_following`, `follow_actor`, `unfollow_actor`, `list_followed_tags`,
+`delete_feed_post`, `list_following`, `follow_actor`, `unfollow_actor`, `resolve_fediverse_url`, `list_followed_tags`,
 `follow_tag`, `set_followed_tag_notify`, `unfollow_tag`, `list_followers`,
 `approve_follower`, `reject_follower`, `list_timeline`, `like_timeline_post`,
 `unlike_timeline_post`, `boost_timeline_post`, `unboost_timeline_post`,
@@ -1861,7 +1894,8 @@ image attachments (`TimelineImage[]`: url + optional media type / alt / size), r
 the fallback when a post has no native structured chart. Four nullable columns
 (`boost_of_uri`, `boosted_by_actor_uri`, `boosted_by_handle`, `boosted_by_display_name`) turn
 a row into a **boost card** — see "Likes and boosts" above; they are NULL on a direct entry.
-A `tags` `TEXT[]` column (GIN-indexed) holds the post's hashtags for the `?tag=` filter.
+A `tags` `TEXT[]` column (GIN-indexed) holds the post's hashtags for the `?tag=` filter. `looked_up`
+marks a post the user [opened by URL](#interacting-from-another-server), left out of the home timeline.
 A partial index on `(in_reply_to_uri, published_at, id)` backs the **own-post comments**
 listing and the batched per-page `reply_count`, so reading a feed page never scans the whole
 timeline. An index on `actor_uri` backs every lookup of a remote actor's cached copy (the
