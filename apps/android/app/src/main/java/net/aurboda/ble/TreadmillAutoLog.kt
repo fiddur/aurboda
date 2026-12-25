@@ -50,6 +50,12 @@ data class AutoLogStep(
   val finished: FinishedTreadmillSession? = null,
 )
 
+/** The open sessions by the treadmill's device address, and those the step ended. */
+data class AutoLogSteps(
+  val sessions: Map<String, TreadmillSession>,
+  val finished: List<FinishedTreadmillSession> = emptyList(),
+)
+
 private fun TreadmillSession.finish() =
   FinishedTreadmillSession(
     start_millis = start_millis,
@@ -115,6 +121,41 @@ fun onTreadmillTick(
 
 fun onTreadmillGone(session: TreadmillSession?): AutoLogStep = AutoLogStep(null, session?.finish())
 
+private fun Map<String, TreadmillSession>.after(
+  address: String,
+  step: AutoLogStep,
+) = AutoLogSteps(
+  sessions = if (step.session == null) this - address else this + (address to step.session),
+  finished = listOfNotNull(step.finished),
+)
+
+private fun Map<String, TreadmillSession>.eachAfter(step: (TreadmillSession) -> AutoLogStep): AutoLogSteps =
+  entries.fold(AutoLogSteps(this)) { steps, (address, session) ->
+    val next = steps.sessions.after(address, step(session))
+    next.copy(finished = steps.finished + next.finished)
+  }
+
+fun onTreadmillSpeed(
+  sessions: Map<String, TreadmillSession>,
+  address: String,
+  timestampMillis: Long,
+  kmh: Float,
+): AutoLogSteps = sessions.after(address, onTreadmillSpeed(sessions[address], timestampMillis, kmh))
+
+fun onTreadmillsTick(
+  sessions: Map<String, TreadmillSession>,
+  nowMillis: Long,
+): AutoLogSteps = sessions.eachAfter { onTreadmillTick(it, nowMillis) }
+
+fun onTreadmillGone(
+  sessions: Map<String, TreadmillSession>,
+  address: String,
+): AutoLogSteps = sessions.after(address, onTreadmillGone(sessions[address]))
+
+fun onTreadmillsGone(sessions: Map<String, TreadmillSession>): AutoLogSteps = sessions.eachAfter { onTreadmillGone(it) }
+
+fun earliestStart(sessions: Map<String, TreadmillSession>): Long? = sessions.values.minOfOrNull { it.start_millis }
+
 fun treadmillActivityType(finished: FinishedTreadmillSession): String =
   if (finished.moving_millis > 0 && finished.fast_millis >= finished.moving_millis * AUTO_LOG_RUNNING_SHARE) {
     TREADMILL_RUN_TYPE
@@ -145,7 +186,10 @@ fun autoLogCaption(
 
 private const val PREFS_NAME = "treadmill_auto_log"
 private const val KEY_ENABLED = "enabled"
-private const val KEY_OPEN_SESSION = "open_session"
+private const val KEY_OPEN_SESSIONS = "open_sessions"
+
+/** Where versions with one session for all treadmills kept it, without an address. */
+private const val KEY_LEGACY_OPEN_SESSION = "open_session"
 private const val AUTO_LOG_TAG = "TreadmillAutoLogPrefs"
 
 object TreadmillAutoLogPrefs {
@@ -160,25 +204,32 @@ object TreadmillAutoLogPrefs {
     prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
   }
 
-  fun openSession(context: Context): TreadmillSession? {
-    val raw = prefs(context).getString(KEY_OPEN_SESSION, null) ?: return null
+  /** A session stored by an older version comes back under the address "", which no treadmill feeds, so the tick ends it. */
+  fun openSessions(context: Context): Map<String, TreadmillSession> {
+    val prefs = prefs(context)
+    val raw = prefs.getString(KEY_OPEN_SESSIONS, null)
+    val legacy = prefs.getString(KEY_LEGACY_OPEN_SESSION, null)
     return try {
-      json.decodeFromString<TreadmillSession>(raw)
+      when {
+        raw != null -> json.decodeFromString<Map<String, TreadmillSession>>(raw)
+        legacy != null -> mapOf("" to json.decodeFromString<TreadmillSession>(legacy))
+        else -> emptyMap()
+      }
     } catch (e: Exception) {
-      Log.e(AUTO_LOG_TAG, "Failed to parse the open treadmill session", e)
-      null
+      Log.e(AUTO_LOG_TAG, "Failed to parse the open treadmill sessions", e)
+      emptyMap()
     }
   }
 
-  fun saveOpenSession(
+  fun saveOpenSessions(
     context: Context,
-    session: TreadmillSession?,
+    sessions: Map<String, TreadmillSession>,
   ) {
-    val editor = prefs(context).edit()
-    if (session == null) {
-      editor.remove(KEY_OPEN_SESSION)
+    val editor = prefs(context).edit().remove(KEY_LEGACY_OPEN_SESSION)
+    if (sessions.isEmpty()) {
+      editor.remove(KEY_OPEN_SESSIONS)
     } else {
-      editor.putString(KEY_OPEN_SESSION, json.encodeToString(session))
+      editor.putString(KEY_OPEN_SESSIONS, json.encodeToString(sessions))
     }
     editor.apply()
   }

@@ -91,6 +91,7 @@ import net.aurboda.catalogMetricsToOffer
 import net.aurboda.catalogTypesToOffer
 import net.aurboda.commentRefusalMessage
 import net.aurboda.defaultMetricUnit
+import net.aurboda.editPendingEntry
 import net.aurboda.fetchActivityTypeCatalog
 import net.aurboda.fetchActivityTypes
 import net.aurboda.fetchCustomMetrics
@@ -113,10 +114,11 @@ import net.aurboda.postEntityComment
 import net.aurboda.postMetric
 import net.aurboda.recordCreatedActivity
 import net.aurboda.refreshInUseLists
+import net.aurboda.releasePendingEntry
 import net.aurboda.removePendingEntry
 import net.aurboda.resolveActivityType
 import net.aurboda.sendPendingActivity
-import net.aurboda.updatePendingEntry
+import net.aurboda.sendingPendingEntry
 import net.aurboda.withInProgress
 import java.time.Instant
 import java.time.LocalDate
@@ -883,57 +885,60 @@ private fun PendingEntriesSection(
                 }
                 OutlinedButton(onClick = {
                     scope.launch {
-                        var created = false
-                        val error: DataResult.Error? = when (val data = entry.data) {
-                            is PendingPayload.Activity -> {
-                                val outcome = sendPendingActivity(
-                                    payload = data.payload,
-                                    types = getCachedActivityTypes(context),
-                                    sendActivity = { body -> postActivity(httpClient, apiUrl, authToken, body) },
-                                    sendComment = { activityId, content ->
-                                        postEntityComment(httpClient, apiUrl, authToken, "activity", activityId, content)
-                                    },
-                                    saveActivityId = { activityId ->
-                                        recordCreatedActivity(context, entry.id, activityId)
-                                    },
-                                )
-                                created = outcome.activityCreated()
-                                when (outcome) {
-                                    PendingActivityOutcome.Sent -> null
-                                    is PendingActivityOutcome.ActivityFailed -> outcome.error
-                                    is PendingActivityOutcome.CommentFailed -> outcome.error
+                        sendingPendingEntry(context, entry.id) { current ->
+                            var created = false
+                            val error: DataResult.Error? = when (val data = current.data) {
+                                is PendingPayload.Activity -> {
+                                    val outcome = sendPendingActivity(
+                                        id = current.id,
+                                        payload = data.payload,
+                                        types = getCachedActivityTypes(context),
+                                        sendActivity = { body -> postActivity(httpClient, apiUrl, authToken, body) },
+                                        sendComment = { activityId, content ->
+                                            postEntityComment(httpClient, apiUrl, authToken, "activity", activityId, content)
+                                        },
+                                        saveActivityId = { activityId ->
+                                            recordCreatedActivity(context, current.id, activityId)
+                                        },
+                                    )
+                                    created = outcome.activityCreated()
+                                    when (outcome) {
+                                        PendingActivityOutcome.Sent -> null
+                                        is PendingActivityOutcome.ActivityFailed -> outcome.error
+                                        is PendingActivityOutcome.CommentFailed -> outcome.error
+                                    }
+                                }
+                                is PendingPayload.Metric -> {
+                                    val body = AddMetricBody(
+                                        metric = data.payload.metric,
+                                        value = data.payload.value,
+                                        time = data.payload.time,
+                                        unit = data.payload.unit,
+                                    )
+                                    when (val posted = postMetric(httpClient, apiUrl, authToken, body)) {
+                                        is DataResult.Success -> null
+                                        is DataResult.Error -> posted
+                                    }
                                 }
                             }
-                            is PendingPayload.Metric -> {
-                                val body = AddMetricBody(
-                                    metric = data.payload.metric,
-                                    value = data.payload.value,
-                                    time = data.payload.time,
-                                    unit = data.payload.unit,
-                                )
-                                when (val posted = postMetric(httpClient, apiUrl, authToken, body)) {
-                                    is DataResult.Success -> null
-                                    is DataResult.Error -> posted
-                                }
+                            if (error == null) {
+                                removePendingEntry(context, current.id)
+                            } else {
+                                markPendingEntryFailed(context, current.id, error.message, error.statusCode)
                             }
-                        }
-                        if (error == null) {
-                            removePendingEntry(context, entry.id)
-                        } else {
-                            markPendingEntryFailed(context, entry.id, error.message, error.statusCode)
-                        }
-                        if (
-                            (error == null || created) &&
-                            refreshInUseLists(
-                                context,
-                                httpClient,
-                                apiUrl,
-                                authToken,
-                                listOf(entry.data),
-                                getCachedActivityTypes(context),
-                            )
-                        ) {
-                            onInUseListsChanged()
+                            if (
+                                (error == null || created) &&
+                                refreshInUseLists(
+                                    context,
+                                    httpClient,
+                                    apiUrl,
+                                    authToken,
+                                    listOf(current.data),
+                                    getCachedActivityTypes(context),
+                                )
+                            ) {
+                                onInUseListsChanged()
+                            }
                         }
                         entries = getPendingEntries(context)
                     }
@@ -959,25 +964,26 @@ private fun PendingEntriesSection(
             confirmButton = {
                 TextButton(onClick = {
                     val newIso = epochMillisToIso(editingTimeMillis)
-                    val updated = when (val data = currentEditing.data) {
-                        is PendingPayload.Activity -> currentEditing.copy(
-                            data = PendingPayload.Activity(
-                                data.payload.copy(start_time = newIso)
-                            ),
-                            fail_count = 0,
-                            last_error = null,
-                            refused = false,
-                        )
-                        is PendingPayload.Metric -> currentEditing.copy(
-                            data = PendingPayload.Metric(
-                                data.payload.copy(time = newIso)
-                            ),
-                            fail_count = 0,
-                            last_error = null,
-                            refused = false,
-                        )
+                    editPendingEntry(context, currentEditing.id) { queued ->
+                        when (val data = queued.data) {
+                            is PendingPayload.Activity -> queued.copy(
+                                data = PendingPayload.Activity(
+                                    data.payload.copy(start_time = newIso)
+                                ),
+                                fail_count = 0,
+                                last_error = null,
+                                refused = false,
+                            )
+                            is PendingPayload.Metric -> queued.copy(
+                                data = PendingPayload.Metric(
+                                    data.payload.copy(time = newIso)
+                                ),
+                                fail_count = 0,
+                                last_error = null,
+                                refused = false,
+                            )
+                        }
                     }
-                    updatePendingEntry(context, updated)
                     entries = getPendingEntries(context)
                     editingEntry = null
                 }) { Text("Save") }
@@ -1299,12 +1305,13 @@ private fun AddActivityTab(
                     data = PendingPayload.Activity(payload),
                     created_at = epochMillisToIso(nowEpochMillis()),
                 )
-                addPendingEntry(context, pendingEntry)
+                addPendingEntry(context, pendingEntry, claim = true)
                 val adoptsCatalogType = activityTypes.none { it.name == selectedType } &&
                     activityTypeCatalog.any { it.name == selectedType }
 
                 scope.launch {
                     val outcome = sendPendingActivity(
+                        id = pendingEntry.id,
                         payload = payload,
                         types = activityTypes,
                         sendActivity = { body -> postActivity(httpClient, apiUrl, authToken, body) },
@@ -1357,7 +1364,7 @@ private fun AddActivityTab(
                             structuredData = emptyMap()
                         }
                     }
-                }
+                }.invokeOnCompletion { releasePendingEntry(pendingEntry.id) }
             },
             enabled = !submitting,
             modifier = Modifier.fillMaxWidth(),
@@ -1535,7 +1542,7 @@ private fun AddMetricTab(
                     ),
                     created_at = epochMillisToIso(nowEpochMillis()),
                 )
-                addPendingEntry(context, pendingEntry)
+                addPendingEntry(context, pendingEntry, claim = true)
                 val adoptsCatalogMetric = catalogEntry?.inUse == false
 
                 scope.launch {
@@ -1556,7 +1563,7 @@ private fun AddMetricTab(
                             isError = true
                         }
                     }
-                }
+                }.invokeOnCompletion { releasePendingEntry(pendingEntry.id) }
             },
             enabled = !submitting && selectedMetric.isNotBlank() && value.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),

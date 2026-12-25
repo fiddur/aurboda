@@ -170,6 +170,81 @@ class TreadmillAutoLogTest {
     assertEquals(AutoLogStep(null), onTreadmillGone(null))
   }
 
+  /** Feeds (address, seconds after start, km/h) readings that are expected not to end a session. */
+  private fun sessionsAfter(vararg readings: Triple<String, Int, Float>): Map<String, TreadmillSession> =
+    readings.fold(emptyMap()) { sessions, (address, seconds, kmh) ->
+      val steps = onTreadmillSpeed(sessions, address, start + seconds * 1_000L, kmh)
+      assertEquals(emptyList<FinishedTreadmillSession>(), steps.finished)
+      steps.sessions
+    }
+
+  @Test
+  fun `readings from two treadmills build two sessions`() {
+    val sessions =
+      sessionsAfter(
+        Triple("a", 0, 10.8f),
+        Triple("b", 1, 3.6f),
+        Triple("a", 2, 10.8f),
+        Triple("b", 5, 3.6f),
+      )
+
+    assertEquals(setOf("a", "b"), sessions.keys)
+    assertEquals(sessionAfter(0 to 10.8f, 2 to 10.8f), sessions["a"])
+    assertEquals(sessionAfter(1 to 3.6f, 5 to 3.6f), sessions["b"])
+    assertEquals(start, earliestStart(sessions))
+    assertNull(earliestStart(emptyMap()))
+  }
+
+  @Test
+  fun `a standing belt opens no session next to a moving one`() {
+    assertEquals(setOf("a"), sessionsAfter(Triple("a", 0, 5f), Triple("b", 1, 0f)).keys)
+  }
+
+  @Test
+  fun `a reading ends a paused session of its own treadmill only`() {
+    val sessions = sessionsAfter(Triple("a", 0, 5f), Triple("b", 1, 5f))
+    val late = start + 1_000 + AUTO_LOG_PAUSE_LIMIT_MS + 1
+
+    val steps = onTreadmillSpeed(sessions, "b", late, 5f)
+
+    assertEquals(listOf(start + 1_000), steps.finished.map { it.start_millis })
+    assertSame(sessions["a"], steps.sessions["a"])
+    assertEquals(late, steps.sessions["b"]!!.start_millis)
+  }
+
+  @Test
+  fun `one treadmill gone ends its own session and leaves the other open`() {
+    val sessions = sessionsAfter(Triple("a", 0, 5f), Triple("b", 1, 5f))
+
+    val steps = onTreadmillGone(sessions, "b")
+
+    assertEquals(mapOf("a" to sessions["a"]), steps.sessions)
+    assertEquals(listOf(start + 1_000), steps.finished.map { it.start_millis })
+    assertEquals(AutoLogSteps(sessions), onTreadmillGone(sessions, "c"))
+  }
+
+  @Test
+  fun `the tick ends each session on its own pause`() {
+    val sessions = sessionsAfter(Triple("a", 0, 5f), Triple("b", 0, 5f), Triple("b", 60, 5f))
+
+    val first = onTreadmillsTick(sessions, start + AUTO_LOG_PAUSE_LIMIT_MS + 1)
+    assertEquals(setOf("b"), first.sessions.keys)
+    assertEquals(listOf(start), first.finished.map { it.end_millis })
+
+    val second = onTreadmillsTick(first.sessions, start + 60_000 + AUTO_LOG_PAUSE_LIMIT_MS + 1)
+    assertEquals(emptyMap<String, TreadmillSession>(), second.sessions)
+    assertEquals(listOf(start + 60_000), second.finished.map { it.end_millis })
+  }
+
+  @Test
+  fun `all treadmills gone ends every session`() {
+    val steps = onTreadmillsGone(sessionsAfter(Triple("a", 0, 5f), Triple("b", 1, 5f)))
+
+    assertEquals(emptyMap<String, TreadmillSession>(), steps.sessions)
+    assertEquals(listOf(start, start + 1_000), steps.finished.map { it.start_millis })
+    assertEquals(AutoLogSteps(emptyMap()), onTreadmillsGone(emptyMap()))
+  }
+
   @Test
   fun `a fifth of the moving time at running speed makes it a run`() {
     assertEquals("walking", treadmillActivityType(finished(movingMillis = 100_000, fastMillis = 0)))

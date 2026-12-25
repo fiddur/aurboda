@@ -135,7 +135,7 @@ class ActivityDataTest {
       ActivityTypeDefinition(name = "run", displayName = "Run", dataSchema = DataSchemaDefinition(fields)),
     )
 
-    val body = payload.toAddActivityBody(types)
+    val body = payload.toAddActivityBody(types, "e1")
 
     val json = appJson.encodeToString(AddActivityBody.serializer(), body)
     assertTrue(json, Regex(""""distance":\s*5\.2""").containsMatchIn(json))
@@ -147,12 +147,12 @@ class ActivityDataTest {
   @Test
   fun `a pending entry's people are sent, and an empty list is left out`() {
     val payload = PendingActivityPayload(activity_type = "walk", start_time = "2026-11-01T08:00:00Z", people = listOf("p1", "p2"))
-    val json = appJson.encodeToString(AddActivityBody.serializer(), payload.toAddActivityBody(emptyList()))
+    val json = appJson.encodeToString(AddActivityBody.serializer(), payload.toAddActivityBody(emptyList(), "e1"))
     assertTrue(json, Regex(""""people":\s*\[\s*"p1",\s*"p2"\s*]""").containsMatchIn(json))
 
     val alone = appJson.encodeToString(
       AddActivityBody.serializer(),
-      payload.copy(people = emptyList()).toAddActivityBody(emptyList()),
+      payload.copy(people = emptyList()).toAddActivityBody(emptyList(), "e1"),
     )
     assertFalse(alone, alone.contains("\"people\""))
   }
@@ -161,7 +161,7 @@ class ActivityDataTest {
   fun `a pending entry for a type with no cached schema is sent as queued`() {
     val queued = buildJsonObject { put("distance", "5") }
     val payload = PendingActivityPayload(activity_type = "run", start_time = "2026-11-01T08:00:00Z", data = queued)
-    assertEquals(queued, payload.toAddActivityBody(emptyList()).data)
+    assertEquals(queued, payload.toAddActivityBody(emptyList(), "e1").data)
   }
 
   @Test
