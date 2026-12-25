@@ -129,7 +129,8 @@ rebuild the activity. `rememberAppState` then restores the saved tab and More de
 place wins over the deep link the app was started with), and the embedded page reloads at the URL it was
 showing. Only a page of the signed-in server comes back this way, and never a sign-in or one-time page
 (`restorablePageUrl`); otherwise the destination's own page loads. The page's back history is not kept:
-back on a restored page first goes to the destination's own page, and the next back leaves it. Signed
+back on a restored page other than the destination's own first goes to the destination's page, and the
+next back leaves it. Signed
 out, the saved place is dropped and the login screen shows.
 
 `uiMode` is left out of `configChanges` on purpose: an embedded page's `prefers-color-scheme` follows

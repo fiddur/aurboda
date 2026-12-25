@@ -82,6 +82,35 @@ class WebLinkTest {
     }
 
     @Test
+    fun `the same page has the same origin and path, whatever its query and fragment`() {
+        for (url in listOf(
+            "https://aurboda.net/strength",
+            "https://aurboda.net/strength/",
+            "https://aurboda.net/strength?embed=1",
+            "https://aurboda.net/strength?period=2026-11#top",
+            "https://Aurboda.NET/strength?embed=1",
+        )) {
+            assertTrue(url, isSamePage(url, "https://aurboda.net/strength?embed=1"))
+        }
+        assertTrue(isSamePage("https://aurboda.net/?embed=1", "https://Aurboda.NET?embed=1"))
+    }
+
+    @Test
+    fun `another path, origin or an unreadable URL is another page`() {
+        for (url in listOf(
+            "https://aurboda.net/strength/sessions/7",
+            "https://aurboda.net/",
+            "https://other.example/strength",
+            "http://aurboda.net/strength",
+            "https://aurboda.net:8443/strength",
+            "not a url",
+            "about:blank",
+        )) {
+            assertFalse(url, isSamePage(url, "https://aurboda.net/strength?embed=1"))
+        }
+    }
+
+    @Test
     fun `a page of another origin is not restorable`() {
         for (url in listOf(
             null,

@@ -4,6 +4,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.webkit.WebSettingsCompat
@@ -33,6 +36,7 @@ class EmbeddedWebScreenRestoreTest {
 
     private val restoration = StateRestorationTester(composeTestRule)
     private val start = "https://aurboda.net/strength?embed=1"
+    private var reselect: () -> Unit = {}
 
     @Before
     fun showStrength() {
@@ -40,7 +44,12 @@ class EmbeddedWebScreenRestoreTest {
         mockkStatic(WebSettingsCompat::class)
         every { WebSettingsCompat.setAlgorithmicDarkeningAllowed(any(), any()) } just runs
         restoration.setContent {
-            EmbeddedWebScreen(url = start, baseUrl = "https://aurboda.net", username = "anna", authToken = "t")
+            // Not saved, as the tab's reselection count is not: a rebuilt activity starts it at 0 again.
+            val reselections = remember { mutableIntStateOf(0) }
+            reselect = { reselections.intValue++ }
+            key(reselections.intValue) {
+                EmbeddedWebScreen(url = start, baseUrl = "https://aurboda.net", username = "anna", authToken = "t")
+            }
         }
     }
 
@@ -77,6 +86,23 @@ class EmbeddedWebScreenRestoreTest {
         val restored = rebuiltAfterVisiting("https://aurboda.net/strength/sessions/7")
 
         assertEquals("https://aurboda.net/strength/sessions/7?embed=1", shadowOf(restored).lastLoadedUrl)
+    }
+
+    @Test
+    fun `the page comes back when the group around the screen differs in the rebuilt activity`() {
+        composeTestRule.runOnIdle { reselect() }
+
+        val restored = rebuiltAfterVisiting("https://aurboda.net/strength/sessions/7")
+
+        assertEquals("https://aurboda.net/strength/sessions/7?embed=1", shadowOf(restored).lastLoadedUrl)
+    }
+
+    @Test
+    fun `the destination's own page with its state in the query comes back, and back leaves as before`() {
+        val restored = rebuiltAfterVisiting("https://aurboda.net/strength?period=2026-11")
+
+        assertEquals("https://aurboda.net/strength?period=2026-11&embed=1", shadowOf(restored).lastLoadedUrl)
+        assertFalse(handlesBack())
     }
 
     @Test

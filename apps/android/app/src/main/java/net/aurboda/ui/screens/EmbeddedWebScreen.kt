@@ -194,8 +194,8 @@ private fun startDownload(
  * ask the app to create a passkey ([installNativePasskey]).
  *
  * When the activity is rebuilt, the page comes back at the URL it was showing where
- * [restorablePageUrl] allows it, else at [url]. Its history is not kept: back on such a restored
- * page first goes to [url], and the next back leaves the screen.
+ * [restorablePageUrl] allows it, else at [url]. Its history is not kept: back on a restored page
+ * other than [url]'s own ([isSamePage]) first goes to [url], and the next back leaves the screen.
  *
  * @param url the web page to load (already carrying `?embed=1`)
  * @param baseUrl the server origin, used to decide which links are external and
@@ -225,7 +225,7 @@ fun EmbeddedWebScreen(
     // The explicit key holds in a rebuilt activity, where the `key` groups around this screen differ.
     var pageUrl by rememberSaveable(key = "embedded-page:$url") { mutableStateOf<String?>(null) }
     val startUrl = remember { restorablePageUrl(pageUrl, baseUrl)?.let { embeddedPageUrl(baseUrl, it) } ?: url }
-    var backToStart by remember { mutableStateOf(startUrl != url) }
+    var backToStart by remember { mutableStateOf(!isSamePage(startUrl, url)) }
     var clearHistoryOnLoad by remember { mutableStateOf(false) }
     val showFileChooser = rememberWebFileChooser()
     val cameraPermission = rememberWebCameraPermission(baseUrl)
@@ -374,7 +374,7 @@ fun EmbeddedWebScreen(
                             loading = false
                             if (url != null) pageUrl = url
                             // Not when the restored page's own load ends, cut short by the back that set this.
-                            if (clearHistoryOnLoad && url != startUrl) {
+                            if (clearHistoryOnLoad && (url == null || !isSamePage(url, startUrl))) {
                                 // Else the next back returns to the restored page instead of leaving.
                                 view.clearHistory()
                                 clearHistoryOnLoad = false

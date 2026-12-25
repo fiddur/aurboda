@@ -60,3 +60,15 @@ fun restorablePageUrl(current: String?, baseUrl: String): String? {
     val parameters = uri.rawQuery.orEmpty().split('&').map { it.substringBefore('=') }
     return current.takeIf { parameters.none { it in ONE_TIME_PARAMETERS } }
 }
+
+/**
+ * Whether [first] and [second] are the same page of a server: the origin, compared without case as
+ * a server URL is kept the way it was typed, and the path. The query and fragment are the page's own state.
+ */
+fun isSamePage(first: String, second: String): Boolean {
+    val firstPath = runCatching { URI(first) }.getOrNull()?.path ?: return false
+    val secondPath = runCatching { URI(second) }.getOrNull()?.path ?: return false
+    val firstOrigin = originOf(first) ?: return false
+    return firstOrigin.equals(originOf(second), ignoreCase = true) &&
+        firstPath.removeSuffix("/") == secondPath.removeSuffix("/")
+}
