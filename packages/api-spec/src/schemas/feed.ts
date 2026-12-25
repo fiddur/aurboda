@@ -28,7 +28,12 @@ import {
   iso8601DateTimeSchema,
   metricTypeSchema,
 } from './common.ts'
-import { activityImpactTypeSchema, selectorSchema } from './correlations.ts'
+import {
+  activityImpactTypeSchema,
+  hasMatchPatternWithinLimit,
+  MATCH_PATTERN_TOO_LONG,
+  selectorSchema,
+} from './correlations.ts'
 import { dashboardConfigSchema, periodKeySchema } from './dashboard.ts'
 import {
   feedStructuredDashboardShareSchema,
@@ -905,9 +910,22 @@ export const dashboardSharePreviewResponseSchema = baseResponseSchema
 
 export type DashboardSharePreviewResponse = z.infer<typeof dashboardSharePreviewResponseSchema>
 
+/** Limits what stored articles may exceed; publishing a draft goes through `createArticleBodySchema`. */
+const articleBlocksInputSchema = z
+  .array(articleBlockSchema)
+  .max(100)
+  .refine(
+    (blocks) =>
+      blocks.every(
+        (block) =>
+          block.type !== 'correlation' || [block.trigger, block.outcome].every(hasMatchPatternWithinLimit),
+      ),
+    { message: MATCH_PATTERN_TOO_LONG },
+  )
+
 export const createArticleBodySchema = z
   .object({
-    blocks: z.array(articleBlockSchema).max(100).default([]).meta({
+    blocks: articleBlocksInputSchema.default([]).meta({
       description: 'Ordered content blocks (prose, charts, correlations, challenges, impact charts)',
     }),
     default_end: iso8601DateTimeSchema.optional().meta({
@@ -929,11 +947,7 @@ export type CreateArticleBody = z.infer<typeof createArticleBodySchema>
 
 export const updateArticleBodySchema = z
   .object({
-    blocks: z
-      .array(articleBlockSchema)
-      .max(100)
-      .optional()
-      .meta({ description: 'Replacement ordered content blocks' }),
+    blocks: articleBlocksInputSchema.optional().meta({ description: 'Replacement ordered content blocks' }),
     default_end: iso8601DateTimeSchema.optional().meta({ description: 'Default window end (ISO 8601)' }),
     default_start: iso8601DateTimeSchema.optional().meta({ description: 'Default window start (ISO 8601)' }),
     tags: postTagsInputSchema.optional().meta({

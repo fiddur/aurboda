@@ -15,6 +15,7 @@ import {
   supersedeClippedProductivity,
 } from '../db/index.ts'
 import { syncProductivitySegments } from '../services/productivity-segments.ts'
+import { categoryResolver } from '../services/screentime-rules.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { withUserTransaction } from './connection.ts'
 
@@ -605,7 +606,7 @@ describe('Productivity Integration Tests', () => {
         syncProductivitySegments(
           tx,
           (await getAllProductivityForCategorization(user)).map((r) => r.id),
-          [],
+          categoryResolver(user, []),
         ),
       )
 

@@ -2,6 +2,8 @@ import type { SyncProvider } from '../queries/index.ts'
 import type { EventProbabilityResult, LagWindowResult } from './types.ts'
 
 import { getEffectiveActivitiesInRange } from '../../db/index.ts'
+import { userRegex, type UserRegexRunner } from '../user-regex.ts'
+import { buildPatternMatcher } from './pattern-matcher.ts'
 import { chiSquaredTest } from './utils.ts'
 
 // eslint-disable-next-line complexity -- TODO: refactor
@@ -12,6 +14,7 @@ export async function getEventProbability(
   lagWindows: string[] = ['12h', '24h', '36h', '48h'],
   periodDays: number = 365,
   sync?: SyncProvider,
+  runner: UserRegexRunner = userRegex,
 ): Promise<EventProbabilityResult> {
   const end = new Date()
   end.setHours(23, 59, 59, 999)
@@ -27,8 +30,6 @@ export async function getEventProbability(
     ])
   }
 
-  const outcomeRegex = new RegExp(outcome.pattern, 'i')
-
   let triggerEvents: Date[] = []
 
   const allActivities = await getEffectiveActivitiesInRange(user, start, end)
@@ -39,8 +40,14 @@ export async function getEventProbability(
       .map((a) => a.start_time)
   }
 
+  const matches = await buildPatternMatcher(
+    user,
+    [outcome.pattern],
+    allActivities.map((a) => a.activity_type),
+    runner,
+  )
   const outcomeEvents = allActivities
-    .filter((a) => outcomeRegex.test(a.activity_type))
+    .filter((a) => matches(outcome.pattern, a.activity_type))
     .map((a) => a.start_time)
 
   // Calculate baseline probability (outcome on any given day)

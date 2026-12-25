@@ -8,6 +8,8 @@ import {
   type OutputMediaField,
 } from '@aurboda/api-spec'
 
+import { userRegex, type UserRegexRunner } from './user-regex.ts'
+
 const LASTFM_DUPLICATE_WINDOW_MS = 5 * 60 * 1000
 const POINT_PLAY_MS = 60 * 1000
 
@@ -245,9 +247,28 @@ export const matchesMediaCondition = (play: MediaPlay, condition: MediaCondition
 export const mediaConditionsOf = (conditions: Condition[]): MediaCondition[] =>
   conditions.filter((c): c is MediaCondition => c.kind === 'media')
 
-export const stripTitle = (title: string, stripPattern?: string): string => {
-  const stripped = stripPattern ? title.replaceAll(new RegExp(stripPattern, 'giu'), '') : title
-  return stripped.replaceAll(/\s+/gu, ' ').trim()
+const collapseWhitespace = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim()
+
+/** Each title with every match of the pattern removed and its whitespace collapsed; throws when the pattern fails. */
+export const stripTitles = async (
+  user: string,
+  titles: readonly string[],
+  stripPattern: string | undefined,
+  runner: UserRegexRunner = userRegex,
+): Promise<Map<string, string>> => {
+  const distinct = [...new Set(titles)]
+  if (!stripPattern) return new Map(distinct.map((title) => [title, collapseWhitespace(title)]))
+  const { failed, strings } = await runner.stripMatches(
+    user,
+    { flags: 'giu', source: stripPattern },
+    distinct,
+  )
+  if (failed) {
+    throw new Error(
+      failed === 'timeout' ? 'strip_pattern took too long on the play titles' : 'Invalid strip_pattern',
+    )
+  }
+  return new Map(distinct.map((title, i) => [title, collapseWhitespace(strings[i])]))
 }
 
 const overlapMs = (a: PlayRange, b: PlayRange): number =>

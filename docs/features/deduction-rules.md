@@ -69,7 +69,9 @@ In enrich mode, a rule with at least one `media` condition can copy the title of
   considered, and the one with the most `played_secs` wins (ties: the earliest). Several videos in one session
   therefore give the longest one's title.
 - `strip_pattern` is a JavaScript regular expression (flags `giu`, at most 200 characters); every match is
-  removed, then whitespace is collapsed and trimmed. An empty result writes nothing.
+  removed, then whitespace is collapsed and trimmed. An empty result writes nothing. An invalid pattern is
+  refused when the rule is saved; one that takes too long on a play title makes the rule fail for that
+  evaluation, with an entry in the audit log, and writes nothing; it is not tried again for ten minutes.
 - The field is filled when missing, and **overwritten only while it still holds the value this rule wrote**
   (`_enriched_by` is this rule and `_enriched_values` records what it wrote), so re-evaluating after editing the
   pattern updates old values. A value set by anyone else, or edited by hand after the rule wrote it, is never

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
+import { inProcessUserRegex } from '../../test/in-process-user-regex.ts'
 import { getEventProbability } from './event-probability.ts'
 
 vi.mock('../../db', () => ({
@@ -86,5 +87,24 @@ describe('getEventProbability', () => {
 
     expect(result.sample_size.outcome_events).toBe(0)
     expect(result.baseline.probability).toBe(0)
+  })
+
+  test('searches for an outcome pattern that is no valid regular expression as plain text', async () => {
+    vi.mocked(db.getEffectiveActivitiesInRange).mockResolvedValue([
+      { activity_type: 'Pain (left knee)', source: 'manual', start_time: new Date('2024-01-01T10:00:00Z') },
+      { activity_type: 'pain', source: 'manual', start_time: new Date('2024-01-02T10:00:00Z') },
+    ])
+
+    const result = await getEventProbability(
+      'testuser',
+      { type: 'tag', value: 'gym' },
+      { pattern: 'pain (', type: 'tag' },
+      ['24h'],
+      365,
+      undefined,
+      inProcessUserRegex,
+    )
+
+    expect(result.sample_size.outcome_events).toBe(1)
   })
 })

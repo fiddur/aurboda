@@ -2,6 +2,9 @@ import type { MediaCondition, MediaKind, MediaPlay } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
+import type { UserRegexRunner } from './user-regex.ts'
+
+import { inProcessUserRegex } from '../test/in-process-user-regex.ts'
 import {
   dedupeAgainstLastfm,
   deriveMediaKind,
@@ -16,7 +19,7 @@ import {
   playsInWindow,
   scrobbleRecordToPlay,
   selectMediaPlays,
-  stripTitle,
+  stripTitles,
   validateOutputMediaField,
   validateRuleShape,
 } from './media-plays.ts'
@@ -388,17 +391,37 @@ describe('matchesMediaCondition', () => {
   })
 })
 
-describe('stripTitle', () => {
-  test('removes the site suffix from the issue example', () => {
-    expect(stripTitle(yogaTitle, '\\s*—\\s*True Naked Yoga$')).toBe('Yin Yoga for Healthy Hips with Meagan')
+describe('stripTitles', () => {
+  const strip = async (title: string, pattern?: string) =>
+    (await stripTitles('user', [title], pattern, inProcessUserRegex)).get(title)
+
+  test('removes the site suffix from the issue example', async () => {
+    expect(await strip(yogaTitle, '\\s*—\\s*True Naked Yoga$')).toBe('Yin Yoga for Healthy Hips with Meagan')
   })
 
-  test('removes every match and collapses whitespace', () => {
-    expect(stripTitle('  a [HD]  b [hd] ', '\\[hd\\]')).toBe('a b')
+  test('removes every match and collapses whitespace', async () => {
+    expect(await strip('  a [HD]  b [hd] ', '\\[hd\\]')).toBe('a b')
   })
 
-  test('without a pattern only trims', () => {
-    expect(stripTitle('  Roads ')).toBe('Roads')
+  test('trims without a pattern', async () => {
+    expect(await strip('  Roads ')).toBe('Roads')
+  })
+
+  test('answers every title, given twice or not', async () => {
+    expect(await stripTitles('user', ['a!', 'b!', 'a!'], '!', inProcessUserRegex)).toEqual(
+      new Map([
+        ['a!', 'a'],
+        ['b!', 'b'],
+      ]),
+    )
+  })
+
+  test('throws when the pattern takes too long', async () => {
+    const slow: UserRegexRunner = {
+      ...inProcessUserRegex,
+      stripMatches: async (_user, _pattern, strings) => ({ failed: 'timeout', strings: [...strings] }),
+    }
+    await expect(stripTitles('user', ['a'], 'a', slow)).rejects.toThrow('strip_pattern took too long')
   })
 })
 

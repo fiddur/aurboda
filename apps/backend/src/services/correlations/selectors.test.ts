@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
+import { inProcessUserRegex } from '../../test/in-process-user-regex.ts'
 import { getUserTimezone } from '../settings.ts'
 import { computeContinuous } from './continuous.ts'
 import { resolveSelector, unionMinutesPerDay } from './selectors.ts'
@@ -53,6 +54,37 @@ describe('resolveSelector - tag', () => {
     expect(resolved.eventDays.sort()).toEqual(['2024-01-02', '2024-01-04'])
     // Daily count: one sauna on the 2nd, one on the 4th.
     expect(resolved.daily.get('2024-01-04')).toBe(1)
+  })
+})
+
+describe('resolveSelector - a pattern that is no valid regular expression', () => {
+  test('is searched for as plain text in activities and productivity', async () => {
+    vi.mocked(db.getEffectiveActivitiesInRange).mockResolvedValue([
+      { activity_type: 'Tea (green)', source: 'manual', start_time: new Date('2024-01-02T10:00:00Z') },
+      { activity_type: 'tea', source: 'manual', start_time: new Date('2024-01-03T10:00:00Z') },
+    ])
+    vi.mocked(db.getProductivity).mockResolvedValue([
+      { activity: 'c++ (ide)', duration_sec: 60, start_time: new Date('2024-01-04T10:00:00Z') },
+      { activity: 'c', duration_sec: 60, start_time: new Date('2024-01-05T10:00:00Z') },
+    ] as unknown as Awaited<ReturnType<typeof db.getProductivity>>)
+
+    const tag = await resolveSelector(
+      'user',
+      { kind: 'tag', pattern: 'tea (' },
+      start,
+      end,
+      inProcessUserRegex,
+    )
+    const app = await resolveSelector(
+      'user',
+      { kind: 'productivity_app', pattern: 'C++ (' },
+      start,
+      end,
+      inProcessUserRegex,
+    )
+
+    expect(tag.eventDays).toEqual(['2024-01-02'])
+    expect(app.eventDays).toEqual(['2024-01-04'])
   })
 })
 

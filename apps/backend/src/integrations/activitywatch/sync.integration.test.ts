@@ -46,6 +46,30 @@ describe('ActivityWatch imports', () => {
       )
     ).rows
 
+  test('a stored rule that is no valid regular expression is skipped with one warning', async () => {
+    const user = getTestUser()
+    await insertScreentimeCategory(user, { name: ['Broken'], rule_regex: '(', rule_type: 'regex' })
+    const tab = { duration_sec: 60, hostname: 'editor.example', offset_sec: 0 }
+
+    const result = await processActivityWatchEvents(
+      user,
+      [{ ...event(1, 60), browser_segments: [tab] }],
+      'desktop',
+    )
+
+    expect(result).toMatchObject({ records_stored: 1, status: 'success' })
+    expect((await query(user, 'SELECT resolved_category FROM productivity')).rows).toEqual([
+      { resolved_category: ['Work'] },
+    ])
+    const { rows } = await query(
+      user,
+      "SELECT message FROM audit_log WHERE level = 'warn' AND category = 'sync'",
+    )
+    expect(rows).toEqual([
+      { message: 'Screen time category rules skipped: Broken (not a valid regular expression)' },
+    ])
+  })
+
   test('folds duplicate heartbeats, joins batches in either order, and isolates simultaneous devices', async () => {
     await push('desktop', [event(1, 30), event(1, 60), event(1, 40)])
     const [original] = await spans()
