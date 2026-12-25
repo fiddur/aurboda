@@ -490,7 +490,7 @@ describe('POST /signup', () => {
 
     expect(response.status).toBe(200)
     expect(db.upsertUserSettings).toHaveBeenCalledWith('ada', { display_name: 'Ada' })
-    expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com')
+    expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com', expect.any(Date))
   })
 
   test('stores neither without them', async () => {

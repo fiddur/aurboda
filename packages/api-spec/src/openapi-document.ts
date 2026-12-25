@@ -6792,7 +6792,7 @@ export const openApiDocument = createDocument({
         },
         put: {
           description:
-            "Set or clear the authenticated user's email address (null or an empty string clears it). Private: only the user and the server's admins see it. A changed address is unverified; when the server sends email, a verification link goes to it (at most 3 a hour). Allowed for a read-only account.",
+            "Set or clear the authenticated user's email address (null or an empty string clears it). Private: only the user and the server's admins see it. A changed address is unverified; when the server sends email, a verification link goes to it (at most 3 a hour). Replacing or clearing a verified address mails a notice to that address and holds account recovery by email for three days (`recovery_available_at`). Allowed for a read-only account.",
           requestBody: { content: { 'application/json': { schema: updateAccountEmailBodySchema } } },
           responses: {
             200: {

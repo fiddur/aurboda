@@ -3,6 +3,7 @@ import { blankToNull, type SignupProfile } from '@aurboda/api-spec'
 import type { CentralDb } from './central-db.ts'
 
 import { upsertUserSettings } from '../db/index.ts'
+import { emailRecoveryHoldEnd } from './account-email.ts'
 
 export interface SignupProfileDeps {
   setDisplayName: (username: string, displayName: string) => Promise<unknown>
@@ -16,7 +17,7 @@ export const defaultSignupProfileDeps = (
 ): SignupProfileDeps => ({
   setDisplayName: (username, displayName) => upsertUserSettings(username, { display_name: displayName }),
   setEmail: async (username, email) => {
-    if (!(await centralDb.setUserEmail(username, email))) {
+    if (!(await centralDb.setUserEmail(username, email, emailRecoveryHoldEnd(new Date())))) {
       throw new Error('the account has no user_accounts row')
     }
     startEmailVerification?.(username)

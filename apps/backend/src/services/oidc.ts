@@ -22,6 +22,7 @@ import type { InvitationAuth } from './invitation.ts'
 import type { LoginMethodCounter } from './login-methods.ts'
 import type { OidcIdentity, OidcProviderClient } from './oidc-client.ts'
 
+import { emailRecoveryHoldEnd } from './account-email.ts'
 import { isValidUsername, signupGateRefusal } from './account-signup.ts'
 import { LAST_LOGIN_METHOD_ERROR } from './login-methods.ts'
 import { isOidcClientRefusedError } from './oidc-client.ts'
@@ -511,7 +512,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       if (record.email) {
         const email = record.email
         await (async () => {
-          if (!(await store.setUserEmail(username, email))) return
+          if (!(await store.setUserEmail(username, email, emailRecoveryHoldEnd(now())))) return
           if (record.email_verified) await store.markEmailVerified(username, email)
           else deps.startEmailVerification?.(username)
         })().catch(logFailure('saving the email'))

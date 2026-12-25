@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
-import { canResendVerification, emailStatus, linkToken, newPasswordProblem } from './accountRecovery'
+import {
+  canResendVerification,
+  emailStatus,
+  linkToken,
+  newPasswordProblem,
+  recoveryHoldText,
+} from './accountRecovery'
 
 describe('linkToken', () => {
   test('reads the trimmed token, or null without one', () => {
@@ -15,6 +21,28 @@ describe('newPasswordProblem', () => {
     expect(newPasswordProblem('', '')).toBe('Enter a new password')
     expect(newPasswordProblem('secret', 'secrет')).toBe('The passwords do not match')
     expect(newPasswordProblem('secret', 'secret')).toBeNull()
+  })
+})
+
+describe('recoveryHoldText', () => {
+  const at = '2026-12-28T12:00:00.000Z'
+  const local = new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+  test('says from when, in local time', () => {
+    expect(recoveryHoldText({ email: 'a@example.test', recovery_available_at: at })).toBe(
+      `Can be used to recover the account from ${local}.`,
+    )
+  })
+
+  test('speaks of a future address when there is none', () => {
+    expect(recoveryHoldText({ email: null, recovery_available_at: at })).toBe(
+      `An address added now can be used to recover the account from ${local}.`,
+    )
+  })
+
+  test('says nothing without a hold', () => {
+    expect(recoveryHoldText({ email: 'a@example.test', recovery_available_at: null })).toBeNull()
+    expect(recoveryHoldText(undefined)).toBeNull()
   })
 })
 
