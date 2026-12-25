@@ -1,16 +1,14 @@
 /**
- * ChallengeJoin - /challenges/join?challenge=<url>[&confirm=1]. Runs join-by-URL on
- * this (the user's own) instance, then redirects to the challenge. This is where the
- * "join from another instance" flow lands after redirecting from a host, joining on
- * load; with `confirm=1` (the Android widget's suggestion) it shows the challenge
- * first, joins on the Join click and stays on this instance (see `confirmedJoinTarget`).
+ * ChallengeJoin - /challenges/join?challenge=<url>. Shows the challenge, joins it on this (the
+ * user's own) instance on the Join click, and stays here (see `confirmedJoinTarget`). Both "Join
+ * from another instance" on a host's page and the Android widget's suggestion land here. Never
+ * joins on load: any site can link here.
  */
 import type { ChallengePreview } from '@aurboda/api-spec'
 import type { ComponentChildren } from 'preact'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
-import { useEffect, useRef } from 'preact/hooks'
 
 import { apiErrorMessage, joinChallengeByUrl, previewChallenge } from '../../state/api'
 import { auth } from '../../state/auth'
@@ -24,12 +22,11 @@ const errorText = (error: unknown, fallback: string): string =>
 
 export function ChallengeJoin() {
   const { query } = useLocation()
-  const { challengeUrl, confirm, safeChallengeUrl } = parseJoinQuery(query)
+  const { challengeUrl, safeChallengeUrl } = parseJoinQuery(query)
   const isLoggedIn = Boolean(auth.value.token)
-  const started = useRef(false)
 
   const previewQuery = useQuery({
-    enabled: isLoggedIn && confirm && Boolean(challengeUrl),
+    enabled: isLoggedIn && Boolean(challengeUrl),
     queryFn: () => previewChallenge(challengeUrl),
     queryKey: ['challengePreview', challengeUrl],
     retry: false,
@@ -38,18 +35,12 @@ export function ChallengeJoin() {
   const joinMutation = useMutation({
     mutationFn: () => joinChallengeByUrl(challengeUrl),
     onSuccess: () => {
-      window.location.href = confirm
-        ? confirmedJoinTarget(previewQuery.data?.share_url ?? challengeUrl, window.location.origin)
-        : (safeChallengeUrl ?? '/challenges')
+      window.location.href = confirmedJoinTarget(
+        previewQuery.data?.share_url ?? challengeUrl,
+        window.location.origin,
+      )
     },
   })
-
-  useEffect(() => {
-    if (isLoggedIn && challengeUrl && !confirm && !started.current) {
-      started.current = true
-      joinMutation.mutate()
-    }
-  }, [isLoggedIn, challengeUrl, confirm])
 
   if (!challengeUrl) {
     return (
@@ -65,8 +56,8 @@ export function ChallengeJoin() {
       <div class="page challenges-page">
         <h1>Join a challenge</h1>
         <p>
-          Please <a href={`/login?next=${encodeURIComponent(joinPagePath(challengeUrl, confirm))}`}>log in</a>{' '}
-          to join this challenge on your instance.
+          Please <a href={`/login?next=${encodeURIComponent(joinPagePath(challengeUrl))}`}>log in</a> to join
+          this challenge on your instance.
         </p>
       </div>
     )
@@ -78,18 +69,6 @@ export function ChallengeJoin() {
       {safeChallengeUrl && <a href={safeChallengeUrl}>Open the challenge</a>}
     </p>
   )
-
-  if (!confirm) {
-    return (
-      <div class="page challenges-page">
-        <h1>Joining challenge…</h1>
-        {joinError}
-        {!joinMutation.isError && (
-          <p class="public-muted">Setting things up, you’ll be redirected shortly…</p>
-        )}
-      </div>
-    )
-  }
 
   if (!previewQuery.data) {
     return (

@@ -79,7 +79,7 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/pages/Feed/FeedPostCard.tsx',
-    line: 66,
+    line: 67,
     operations: [
       'GET /public/{username}/feed/{postId}/chart.png',
       'GET /public/{username}/feed/{postId}/route.png',

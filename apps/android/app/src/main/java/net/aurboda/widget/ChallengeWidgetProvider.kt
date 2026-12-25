@@ -259,7 +259,8 @@ fun challengeDeepLinkPath(serverUrl: String?, challengeUrl: String): String {
  * Where a tap on a suggested challenge goes: the join page on the user's own
  * instance, which shows the challenge and joins it on a Join click. The host's
  * own page would only offer "Join from another instance" there, since the user
- * is not logged in on the host.
+ * is not logged in on the host. `confirm=1` is for servers from before the page
+ * always waited for that click: without it they join on load.
  */
 fun challengeJoinConfirmPath(shareUrl: String): String = "/challenges/join?challenge=${urlEncode(shareUrl)}&confirm=1"
 

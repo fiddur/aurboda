@@ -6,20 +6,30 @@ import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { ServerSideActivityFileImports } from '../services/archive-imports/server-side.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { KeyedDebouncerOptions } from '../services/keyed-debouncer.ts'
+import type { StravaQueue } from '../services/strava-queue.ts'
 
 vi.mock('../services/keyed-debouncer.ts', () => ({
   keyedDebouncer: <T>({ run }: KeyedDebouncerOptions<T>) => ({ clear: () => {}, schedule: run }),
 }))
 vi.mock('../services/withings-sync.ts', () => ({ syncWithingsForUser: vi.fn(async () => null) }))
+const stravaManager = vi.hoisted(() => ({
+  ensureSubscription: vi.fn(async () => {}),
+  subscriptionId: vi.fn((): number | undefined => undefined),
+}))
+vi.mock('../services/strava-webhook-manager.ts', () => ({
+  createStravaWebhookManager: vi.fn(() => stravaManager),
+}))
 vi.mock('../services/audit-log.ts', () => ({
   auditError: vi.fn(async () => {}),
   auditInfo: vi.fn(async () => {}),
   auditWarn: vi.fn(async () => {}),
 }))
 
+import { stravaWebhookPathToken, stravaWebhookVerifyToken } from '../integrations/strava/webhook-secrets.ts'
 import { auditInfo } from '../services/audit-log.ts'
+import { createStravaWebhookManager } from '../services/strava-webhook-manager.ts'
 import { syncWithingsForUser } from '../services/withings-sync.ts'
-import { setupWahooWebhook, setupWithingsWebhook } from './webhooks-setup.ts'
+import { setupStravaWebhook, setupWahooWebhook, setupWithingsWebhook } from './webhooks-setup.ts'
 
 const setup = (readOnly: boolean) => {
   const httpd = express()
@@ -125,5 +135,62 @@ describe('setupWahooWebhook', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(downloadFile).not.toHaveBeenCalled()
     expect(setWorkoutOutcome).not.toHaveBeenCalled()
+  })
+})
+
+describe('setupStravaWebhook', () => {
+  const SECRET = 'fake-session-secret'
+  const PATH = `/webhooks/strava/${stravaWebhookPathToken(SECRET)}`
+
+  const setupStrava = () => {
+    const httpd = express()
+    httpd.use(express.json())
+    const enqueueActivityFetch = vi.fn(async () => {})
+    const ensure = setupStravaWebhook({
+      apiBaseUrl: 'https://aurboda.example.test/api',
+      centralDb: { getUsernameByStravaAthleteId: async () => 'alice' } as unknown as CentralDb,
+      getStravaCredentials: async () => ({ clientId: 'id', clientSecret: 'fake-client-secret' }),
+      httpd,
+      sessionSecret: SECRET,
+      stravaQueue: { enqueueActivityFetch } as unknown as StravaQueue,
+    })
+    const send = (subscription_id: number) =>
+      request(httpd)
+        .post(PATH)
+        .send({ aspect_type: 'create', object_id: 5, object_type: 'activity', owner_id: 6, subscription_id })
+    return { enqueueActivityFetch, ensure, httpd, send }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  test('registers the URL and verify token the router answers to', async () => {
+    const { ensure, httpd } = setupStrava()
+    await ensure()
+
+    const deps = vi.mocked(createStravaWebhookManager).mock.calls[0][0]
+    expect(deps.callbackUrl).toBe(`https://aurboda.example.test/api${PATH}`)
+    expect(deps.verifyToken).toBe(stravaWebhookVerifyToken(SECRET))
+    const res = await request(httpd).get(PATH).query({
+      'hub.challenge': 'abc',
+      'hub.mode': 'subscribe',
+      'hub.verify_token': deps.verifyToken,
+    })
+    expect(res.body).toEqual({ 'hub.challenge': 'abc' })
+  })
+
+  test('takes any event until the subscription is known, then only its own', async () => {
+    const { enqueueActivityFetch, ensure, send } = setupStrava()
+    await send(1)
+    await vi.waitFor(() => expect(enqueueActivityFetch).toHaveBeenCalledTimes(1))
+
+    await ensure()
+    stravaManager.subscriptionId.mockReturnValue(2)
+    expect((await send(1)).status).toBe(200)
+    await send(2)
+    await vi.waitFor(() => expect(enqueueActivityFetch).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(enqueueActivityFetch).toHaveBeenCalledTimes(2)
   })
 })

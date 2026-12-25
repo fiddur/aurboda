@@ -10,8 +10,20 @@
  */
 import type { ChallengeResult, ChallengeShare } from '@aurboda/api-spec'
 
+import { httpLink } from '../../utils/http-link'
 import { renderMarkdown } from '../../utils/markdown'
 import { podiumMedal } from '../../utils/podium'
+
+const LinkOrText = ({ className, label, url }: { className?: string; label: string; url: string }) => {
+  const href = httpLink(url)
+  return href ? (
+    <a class={className} href={href} target="_blank" rel="noopener noreferrer">
+      {label}
+    </a>
+  ) : (
+    <span class={className}>{label}</span>
+  )
+}
 
 export const ChallengeResultPodium = ({ result }: { result: ChallengeResult }) => (
   <div class="challenge-podium">
@@ -24,14 +36,11 @@ export const ChallengeResultPodium = ({ result }: { result: ChallengeResult }) =
           <span class="challenge-podium-medal" aria-hidden="true">
             {podiumMedal(entry.rank) ?? `#${entry.rank}`}
           </span>
-          <a
-            class="challenge-podium-name"
-            href={entry.identity_base_url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {entry.rank === 1 ? `@${entry.display_name}` : entry.display_name}
-          </a>
+          <LinkOrText
+            className="challenge-podium-name"
+            label={entry.rank === 1 ? `@${entry.display_name}` : entry.display_name}
+            url={entry.identity_base_url}
+          />
           <span class="challenge-podium-total">
             {Math.round(entry.total).toLocaleString()} {result.unit}
           </span>
@@ -59,9 +68,7 @@ export const ChallengeShareContent = ({
     {challenge.result && <ChallengeResultPodium result={challenge.result} />}
     {message && <div dangerouslySetInnerHTML={{ __html: renderMarkdown(message) }} />}
     <p>
-      <a href={challenge.url} target="_blank" rel="noopener noreferrer">
-        {challenge.url}
-      </a>
+      <LinkOrText label={challenge.url} url={challenge.url} />
     </p>
   </div>
 )

@@ -15,6 +15,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { profileTagPath } from '../../components/hashtags'
 import { API_URL } from '../../config'
 import { auth } from '../../state/auth'
+import { httpLink } from '../../utils/http-link'
 import { renderMarkdown } from '../../utils/markdown'
 import { formatEntryWindow } from './activity-stats'
 import { ActivityStatGrid } from './ActivityStatGrid'
@@ -124,6 +125,7 @@ const ActivityPostBody = ({ post }: { post: FeedPost }) => (
  */
 const ReplyPostBody = ({ post }: { post: FeedPost }) => {
   const who = post.in_reply_to_handle ?? post.in_reply_to_actor_uri
+  const actorHref = httpLink(post.in_reply_to_actor_uri)
   return (
     <div class="feed-post-content">
       <p class="feed-post-reply-marker">
@@ -134,8 +136,8 @@ const ReplyPostBody = ({ post }: { post: FeedPost }) => {
         ) : (
           <>
             ↩ replying to{' '}
-            {post.in_reply_to_actor_uri ? (
-              <a href={post.in_reply_to_actor_uri} target="_blank" rel="noopener noreferrer nofollow">
+            {actorHref ? (
+              <a href={actorHref} target="_blank" rel="noopener noreferrer nofollow">
                 {who}
               </a>
             ) : (

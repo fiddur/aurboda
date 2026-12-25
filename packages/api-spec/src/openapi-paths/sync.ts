@@ -103,6 +103,10 @@ const agentScript = (shell: string, contentType: string): ZodOpenApiOperationObj
   'x-audience': 'public',
 })
 
+const stravaWebhookPath = z.object({
+  token: z.string().meta({ description: 'The webhook secret in the callback path' }),
+})
+
 export const paths: ZodOpenApiPathsObject = {
   '/agents/activitywatch.ps1': { get: agentScript('Windows (PowerShell)', 'text/plain') },
   '/agents/activitywatch.sh': { get: agentScript('Linux and macOS (bash)', 'text/x-shellscript') },
@@ -472,11 +476,11 @@ export const paths: ZodOpenApiPathsObject = {
       'x-audience': 'webhook',
     },
   },
-  '/webhooks/strava': {
+  '/webhooks/strava/{token}': {
     get: {
       description:
-        "Strava's webhook subscription validation: answers `hub.challenge` when `hub.mode` is subscribe and `hub.verify_token` is this server's token.",
-      requestParams: { query: stravaWebhookChallengeQuerySchema },
+        "Strava's webhook subscription validation: answers `hub.challenge` when `hub.mode` is subscribe and `hub.verify_token` is this server's token. The path carries a server secret; any other is answered 404.",
+      requestParams: { path: stravaWebhookPath, query: stravaWebhookChallengeQuerySchema },
       responses: {
         200: {
           content: { 'application/json': { schema: stravaWebhookChallengeResponseSchema } },
@@ -484,6 +488,7 @@ export const paths: ZodOpenApiPathsObject = {
         },
         400: errorResponse('A `hub.` parameter is missing, or `hub.mode` is not subscribe'),
         403: errorResponse("The verify token is not this server's"),
+        404: errorResponse('Wrong path token'),
       },
       summary: 'Verify the Strava webhook subscription',
       tags: ['Sync'],
@@ -491,13 +496,15 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        "Strava's webhook event receiver, answered at once with EVENT_RECEIVED. An activity created or updated is queued for fetching, an activity deleted is soft-deleted, and an athlete deauthorizing disconnects Strava for that user. Events for unknown athletes are ignored.",
+        "Strava's webhook event receiver, answered at once with EVENT_RECEIVED. An activity created or updated is queued for fetching, an activity deleted is soft-deleted, and an athlete deauthorizing disconnects Strava for that user. Events for unknown athletes, or naming another subscription than this server's, are ignored. The path carries a server secret; any other is answered 404 before the body is read.",
       requestBody: { content: { 'application/json': { schema: stravaWebhookBodySchema } } },
+      requestParams: { path: stravaWebhookPath },
       responses: {
         200: {
           content: { 'text/html': { schema: z.literal('EVENT_RECEIVED') } },
           description: 'Event received',
         },
+        404: errorResponse('Wrong path token'),
       },
       summary: 'Receive a Strava webhook event',
       tags: ['Sync'],

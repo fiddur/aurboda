@@ -458,7 +458,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/public/{username}/{slug}/members': {
     post: {
       description:
-        "Register back after joining a challenge from another Aurboda instance (the older Aurboda protocol; QuantPub servers use `/public/{username}/challenges/{slug}/members`). The joining instance presents the challenge's join token and its member's data endpoint, which the host probes before accepting. No authentication.",
+        "Register back after joining a challenge from another Aurboda instance (the older Aurboda protocol; QuantPub servers use `/public/{username}/challenges/{slug}/members`). The joining instance presents the challenge's join token and its member's data endpoint, which the host probes before accepting. Registering the same identity again replaces its data endpoint only when the new one has the same origin and the same path up to its last segment (the token). No authentication.",
       requestBody: { content: { 'application/json': { schema: registerChallengeMemberBodySchema } } },
       requestParams: { path: challengePath },
       responses: {
@@ -470,7 +470,7 @@ export const paths: ZodOpenApiPathsObject = {
         403: errorResponse('Wrong join token'),
         404: errorResponse('No such challenge'),
         409: errorResponse(
-          'The challenge is full, the identity is a local member, or the data endpoint scores another measure',
+          'The challenge has ended or is full, the identity is a local member or registered with another endpoint, or the data endpoint scores another measure',
         ),
       },
       summary: 'Register a member from another instance',

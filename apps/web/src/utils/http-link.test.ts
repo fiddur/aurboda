@@ -13,5 +13,6 @@ describe('httpLink', () => {
     expect(httpLink('data:text/html,<script>alert(1)</script>')).toBeUndefined()
     expect(httpLink('not a url')).toBeUndefined()
     expect(httpLink(undefined)).toBeUndefined()
+    expect(httpLink(null)).toBeUndefined()
   })
 })
