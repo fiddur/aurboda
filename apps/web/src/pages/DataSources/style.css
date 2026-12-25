@@ -769,11 +769,13 @@ a.garmin-data-type-label:hover {
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--neutral-l88);
   border-radius: 4px;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
 }
 
 .data-sources-page .calendar-info {
   display: flex;
+  flex: 1;
   flex-direction: column;
   overflow: hidden;
 }
@@ -788,6 +790,26 @@ a.garmin-data-type-label:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.data-sources-page .calendar-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.5rem;
+}
+
+.data-sources-page .calendar-sign-in-form {
+  flex-basis: 100%;
+}
+
+.data-sources-page .calendar-sign-in-button {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+  background: transparent;
+  border: 1px solid currentColor;
+  color: inherit;
+  border-radius: 4px;
+  cursor: pointer;
 }
 
 .data-sources-page .remove-calendar-button {
@@ -810,6 +832,7 @@ a.garmin-data-type-label:hover {
   margin-bottom: 0.5rem;
 }
 
+.data-sources-page .add-calendar-form .form-field input[type='password'],
 .data-sources-page .add-calendar-form .form-field input[type='text'],
 .data-sources-page .add-calendar-form .form-field input[type='url'] {
   max-width: 100%;

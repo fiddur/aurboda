@@ -31,7 +31,6 @@ import {
   type ActivityWatchSyncResponse,
   type ActivityWatchSyncResult,
   type ActivityWatchSyncStatusResponse,
-  type CalendarConfig,
   type CalendarSyncResponse,
   type CalendarSyncResult,
   type CalendarSyncStatusResponse,
@@ -103,7 +102,7 @@ import {
   type WeatherSyncStatusResponse,
 } from '@aurboda/api-spec'
 
-import type { HealthConnectBatchResult } from './db/index.ts'
+import type { CalendarConfig, HealthConnectBatchResult } from './db/index.ts'
 import type { SpanWindow } from './services/activitywatch-spans.ts'
 import type { Rejection } from './services/plausibility.ts'
 import type { SourceArrival } from './services/source-identity.ts'

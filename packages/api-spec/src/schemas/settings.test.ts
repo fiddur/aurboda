@@ -7,7 +7,9 @@ import {
   staleAlertSourceIds,
 } from './data-sources-overview.ts'
 import {
+  calendarConfigInputSchema,
   calendarConfigSchema,
+  calendarsInputSchema,
   defaultSearchIndexing,
   defaultStrengthHoldTimer,
   defaultStrengthWeightSteps,
@@ -60,9 +62,70 @@ describe('a calendar URL', () => {
       'webcal://p01-caldav.icloud.com/published/2/abc',
       'webcals://calendar.example.org/basic.ics',
     ]) {
+      assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url }).success, true, url)
       assert.equal(calendarConfigSchema.safeParse({ name: 'Home', url }).success, true, url)
     }
-    assert.equal(calendarConfigSchema.safeParse({ name: 'Home', url: 'not a url' }).success, false)
+    assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url: 'not a url' }).success, false)
+  })
+})
+
+describe("a calendar's sign-in", () => {
+  const calendar = { name: 'Home', url: 'https://cloud.example.org/home.ics' }
+  const messages = (input: Record<string, unknown>) =>
+    calendarConfigInputSchema.safeParse({ ...calendar, ...input }).error?.issues.map((i) => i.message) ?? []
+
+  it('is optional, and may be null or empty', () => {
+    for (const input of [
+      {},
+      { password: null, username: null },
+      { password: '', username: '' },
+      { username: 'alice' },
+      { password: 'secret', username: 'alice' },
+    ]) {
+      assert.deepEqual(messages(input), [])
+    }
+  })
+
+  it('refuses a password without a user name', () => {
+    for (const username of [undefined, null, '', ' ']) {
+      assert.deepEqual(messages({ password: 'secret', username }), ['A calendar password needs a user name'])
+    }
+  })
+
+  it('refuses a colon in the user name, which Basic Auth cannot carry', () => {
+    assert.deepEqual(messages({ password: 'secret', username: 'al:ice' }), [
+      'A calendar user name cannot contain a colon',
+    ])
+  })
+
+  it('keeps the spaces of a password', () => {
+    assert.equal(
+      calendarConfigInputSchema.parse({ ...calendar, password: ' a b ', username: 'alice' }).password,
+      ' a b ',
+    )
+  })
+
+  it('reads back as whether a password is set, never the password', () => {
+    assert.deepEqual(calendarConfigSchema.parse(calendar), { ...calendar, password_set: false })
+    assert.equal('password' in calendarConfigSchema.shape, false)
+  })
+})
+
+describe('calendar names', () => {
+  const named = (...names: string[]) =>
+    names.map((name, i) => ({ name, url: `https://calendar.example.org/${i}.ics` }))
+
+  it('must be unique, compared trimmed', () => {
+    const result = updateSettingsInputSchema.safeParse({ calendars: named('Home', 'Work', ' Home ') })
+    assert.deepEqual(
+      result.error?.issues.map((i) => [i.path, i.message]),
+      [[['calendars'], 'Calendar names must be unique: Home']],
+    )
+    assert.equal(calendarsInputSchema.safeParse(named('Home', 'home')).success, true)
+  })
+
+  it('must not be blank', () => {
+    assert.equal(calendarsInputSchema.safeParse(named('  ')).success, false)
   })
 })
 
