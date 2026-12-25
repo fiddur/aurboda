@@ -77,7 +77,7 @@ class AddWhenTest {
         dataSchema = DataSchemaDefinition(fields =listOf(DataFieldDefinition(name = "mood", type = "number"))),
       ),
     )
-    val body = payload.toAddActivityBody(types)
+    val body = payload.toAddActivityBody(types, "e1")
     assertEquals(JsonPrimitive(true), body.data?.get("in_progress"))
     assertEquals(JsonPrimitive(3), body.data?.get("mood"))
     assertNull(body.endTime)

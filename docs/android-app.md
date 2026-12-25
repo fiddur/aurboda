@@ -48,7 +48,13 @@ queued entry, and then the comment is posted, so a comment that fails is retried
 creates a second activity. Such an entry shows as "Comment for" and its type in the pending list, and the
 form says "Activity added. The comment will be sent later." If the server adds the activity but does not
 say which one, the comment cannot be attached: the entry is kept as refused, saying so, and a sync never
-sends it again (that would add a second activity); the comment is added on the web.
+sends it again (the answer would be the same); the comment is added on the web.
+
+An entry's own id goes with the activity (`AddActivityBody.id`), so sending it again after a lost answer
+cannot add it twice, and while one sender (the form, **Retry**, the background sync or the treadmill
+log) is sending an entry, the others leave it alone.
+**Edit time** gives the entry a new id, since the edited entry is a new activity to the server: after a
+lost answer that can leave the first one there too, where it shows and can be deleted.
 
 The pending list follows the queue as it changes: an entry queued by a submit, marked failed, or sent
 by Retry or by the background sync shows up or goes away without leaving the tab.
@@ -589,9 +595,10 @@ pause ran out, and a drop that auto-reconnect recovers within 5 minutes keeps on
 else `walking`, with the `distance` in metres integrated from the speed; under a minute of movement
 logs nothing. The activity is created with `POST /activities` when the session ends, through the
 pending entries queue: one that could not be sent is listed under the Add tab's pending entries and
-retried by the next sync. The session is tracked whatever the switch says and the switch is read
-when it ends, so turning it on mid-run logs from the belt's start. The open session is stored every
-five seconds, so it survives the system killing the service.
+retried by the next sync. Each connected treadmill has a session of its own, so two belts moving at
+once log two activities that overlap in time. A session is tracked whatever the switch says and the
+switch is read when it ends, so turning it on mid-run logs from the belt's start. The open sessions
+are stored every five seconds, so they survive the system killing the service.
 
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five

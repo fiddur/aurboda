@@ -2,9 +2,10 @@ package net.aurboda.ble
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -25,7 +26,7 @@ class TreadmillAutoLogPrefsTest {
   @Test
   fun `off by default with no open session`() {
     assertFalse(TreadmillAutoLogPrefs.isEnabled(context))
-    assertNull(TreadmillAutoLogPrefs.openSession(context))
+    assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
   }
 
   @Test
@@ -37,34 +38,47 @@ class TreadmillAutoLogPrefsTest {
     assertFalse(TreadmillAutoLogPrefs.isEnabled(context))
   }
 
+  private val session =
+    TreadmillSession(
+      start_millis = 1_000,
+      last_active_millis = 61_000,
+      last_reading_millis = 62_000,
+      last_speed_kmh = 10.5f,
+      moving_millis = 60_000,
+      fast_millis = 30_000,
+      distance_meters = 175.25,
+    )
+
+  private val stored get() = context.getSharedPreferences("treadmill_auto_log", Context.MODE_PRIVATE)
+
   @Test
-  fun `the open session is kept until it is cleared`() {
-    val session =
-      TreadmillSession(
-        start_millis = 1_000,
-        last_active_millis = 61_000,
-        last_reading_millis = 62_000,
-        last_speed_kmh = 10.5f,
-        moving_millis = 60_000,
-        fast_millis = 30_000,
-        distance_meters = 175.25,
-      )
+  fun `the open sessions are kept until they are cleared`() {
+    val sessions = mapOf("AA:01" to session, "AA:02" to session.copy(start_millis = 5_000))
 
-    TreadmillAutoLogPrefs.saveOpenSession(context, session)
-    assertEquals(session, TreadmillAutoLogPrefs.openSession(context))
+    TreadmillAutoLogPrefs.saveOpenSessions(context, sessions)
+    assertEquals(sessions, TreadmillAutoLogPrefs.openSessions(context))
 
-    TreadmillAutoLogPrefs.saveOpenSession(context, null)
-    assertNull(TreadmillAutoLogPrefs.openSession(context))
+    TreadmillAutoLogPrefs.saveOpenSessions(context, emptyMap())
+    assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
+    assertFalse(stored.contains("open_sessions"))
   }
 
   @Test
-  fun `an open session that does not parse is none`() {
-    context
-      .getSharedPreferences("treadmill_auto_log", Context.MODE_PRIVATE)
-      .edit()
-      .putString("open_session", "not json")
-      .commit()
+  fun `a session an older version stored has no address, and the next save removes its key`() {
+    stored.edit().putString("open_session", Json.encodeToString(session)).commit()
+    assertEquals(mapOf("" to session), TreadmillAutoLogPrefs.openSessions(context))
 
-    assertNull(TreadmillAutoLogPrefs.openSession(context))
+    TreadmillAutoLogPrefs.saveOpenSessions(context, mapOf("" to session, "AA:01" to session))
+    assertFalse(stored.contains("open_session"))
+    assertEquals(setOf("", "AA:01"), TreadmillAutoLogPrefs.openSessions(context).keys)
+  }
+
+  @Test
+  fun `open sessions that do not parse are none`() {
+    stored.edit().putString("open_session", "not json").commit()
+    assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
+
+    stored.edit().putString("open_sessions", "not json").commit()
+    assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
   }
 }
