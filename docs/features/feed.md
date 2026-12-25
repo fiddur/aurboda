@@ -893,7 +893,12 @@ When a `Create` or `Update` for a `Note` is delivered, the inbox:
 1. confirms the sender is an **accepted** followee (`feed_following`) — activities from
    anyone else are ignored, so an unsolicited `Create` can't inject into the timeline,
 2. **sanitises** the note's HTML content server-side (`sanitize-html`, a strict tag/attribute
-   allowlist) — remote content is untrusted, so this is the XSS boundary, then
+   allowlist) — remote content is untrusted, so this is the XSS boundary. Classes are an exact
+   list (`REMOTE_HTML_CLASSES` in `@aurboda/api-spec`: `mention`, `hashtag`, `ellipsis`,
+   `invisible`, `quote-inline`, `h-card`, `u-url`), so a post cannot borrow one of the app's own;
+   the web applies tags, attributes and classes again when it shows the post. The class list holds
+   for posts from any other account, on another server or on this one: authored prose is held to it
+   when rendered for the feed and federation, and again in the web app, then
 3. captures the note's **image attachments** (rendered chart / route map, or a Mastodon
    photo) — only inline `http(s)` images survive, then
 4. upserts a `timeline_entry` (keyed by the note's `object_uri`, so an `Update` or a
@@ -927,7 +932,7 @@ opaque `next_cursor` — the same cursor style as the outbox — via `GET /feed/
 precision (selected as text alongside the row), because the page predicate compares at that
 precision: a millisecond-rounded cursor made a row sharing that millisecond unreachable from
 every page (#1025). Cursors issued before that fix are still accepted, at their old precision.
-Because the content was sanitised on ingest, the web client renders it directly.
+The content is sanitised on ingest and again by the web client when it is shown.
 
 Two ingest guards keep the timeline honest given `object_uri` is a **globally-unique** upsert
 key: the note's id must be on the **sender's host** _and_ it must declare `attributedTo` naming

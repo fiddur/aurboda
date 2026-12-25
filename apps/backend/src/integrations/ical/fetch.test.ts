@@ -63,6 +63,7 @@ describe('createFetchIcs', () => {
     expect(calls[0].config.maxRedirects).toBe(0)
     expect(calls[0].config.httpsAgent?.options.lookup).toBeTypeOf('function')
     expect(calls[0].config.httpAgent?.options.lookup).toBeTypeOf('function')
+    expect(calls[0].config.proxy).toBe(false)
   })
 
   test('refuses a private address before any request, naming the admin setting', async () => {
@@ -167,6 +168,7 @@ describe('createFetchIcs', () => {
     expect(await fetchIcs('http://localhost:8080/cal.ics')).toBe(ICS)
     expect(calls[0].config.httpAgent).toBeUndefined()
     expect(calls[0].config.httpsAgent).toBeUndefined()
+    expect(calls[0].config.proxy).toBeUndefined()
   })
 
   test('rejects a URL that is not http(s), allowed or not', async () => {

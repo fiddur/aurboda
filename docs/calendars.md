@@ -30,6 +30,8 @@ The server fetches each ICS URL a user enters, so by default a URL may only lead
 
 Leave it unset on a server that is open to people you would not let onto your network.
 
+While it is unset, the address is checked again when the connection is made, so calendar requests connect directly and bypass an egress proxy set in `HTTP_PROXY` / `HTTPS_PROXY`: a server that can reach the internet only through such a proxy cannot fetch calendars unless it sets the variable.
+
 ## User Setup
 
 1. Go to **Settings > Data Sources > Calendars**

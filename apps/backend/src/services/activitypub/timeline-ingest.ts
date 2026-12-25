@@ -1,11 +1,11 @@
 /**
  * Remote fediverse HTML is **untrusted** and is rendered with
- * `dangerouslySetInnerHTML` on the web, so it MUST be sanitised before it is
+ * `dangerouslySetInnerHTML` on the web (through `RemoteHtml`, which sanitises it again), so it MUST be sanitised before it is
  * stored.
  */
 import type { Note } from '@fedify/fedify/vocab'
 
-import { normalizeTags, type TimelineImage } from '@aurboda/api-spec'
+import { normalizeTags, REMOTE_HTML_CLASSES, type TimelineImage } from '@aurboda/api-spec'
 import { Document, Hashtag, Image, Link, Mention, PUBLIC_COLLECTION } from '@fedify/fedify/vocab'
 import sanitizeHtml from 'sanitize-html'
 
@@ -17,7 +17,7 @@ import { temporalInstantToDate } from './temporal-interop.ts'
  * Sanitise untrusted remote HTML to the small tag set Mastodon-style post content
  * uses. Links are forced to `rel="nofollow noopener noreferrer"` + `target`, and
  * only `http(s)` schemes survive — so no `javascript:` URLs, inline handlers,
- * styles, scripts, iframes, or images.
+ * styles, scripts, iframes, or images. Classes are limited to `REMOTE_HTML_CLASSES`.
  */
 export const sanitizeRemoteHtml = (html: string): string =>
   sanitizeHtml(html, {
@@ -26,6 +26,7 @@ export const sanitizeRemoteHtml = (html: string): string =>
       ol: ['start'],
       span: ['class', 'translate'],
     },
+    allowedClasses: { a: [...REMOTE_HTML_CLASSES], span: [...REMOTE_HTML_CLASSES] },
     allowedSchemes: ['http', 'https', 'mailto'],
     allowedTags: [
       'p',

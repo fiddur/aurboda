@@ -114,7 +114,7 @@ export const createFetchIcs = (deps: FetchIcsDeps) => {
     const url = httpUrl(splitUserinfo(raw).url)
     if (!deps.allowPrivate) await assertPublic(url.toString())
     const response = await request(url.toString(), {
-      ...(deps.allowPrivate ? {} : publicOnlyAgents),
+      ...(deps.allowPrivate ? {} : { ...publicOnlyAgents, proxy: false }),
       headers: {
         Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.5',
         ...(signIn?.origin === url.origin && { Authorization: signIn.authorization }),

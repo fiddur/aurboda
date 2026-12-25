@@ -1,9 +1,23 @@
 /**
- * Unit tests for the SSRF guard. Uses literal IPs so no DNS lookup happens.
+ * Unit tests for the SSRF guard. Uses literal IPs, fake lookups and a local server, so no DNS
+ * lookup happens.
  */
-import { describe, expect, test } from 'vitest'
+import type { AddressInfo, LookupFunction } from 'node:net'
 
-import { assertPublicUrl, createPublicOnlyLookup, SafeFetchError } from './safe-fetch.ts'
+import axios, { type InternalAxiosRequestConfig } from 'axios'
+import http from 'node:http'
+import https from 'node:https'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+
+import {
+  assertPublicUrl,
+  createPublicOnlyLookup,
+  createSafeFetch,
+  isTransientFetchError,
+  MAX_RESPONSE_BYTES,
+  publicOnlyAgents,
+  SafeFetchError,
+} from './safe-fetch.ts'
 
 describe('assertPublicUrl', () => {
   test('rejects loopback / private / link-local / reserved targets', async () => {
@@ -89,5 +103,119 @@ describe('createPublicOnlyLookup', () => {
   test('passes a resolver failure through', async () => {
     const failure = Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' })
     expect((await resolve('', failure)).error).toBe(failure)
+  })
+})
+
+describe('createSafeFetch', () => {
+  const passes = async () => {}
+
+  describe('against a local server', () => {
+    let server: http.Server
+    let requests: string[]
+    let port: number
+
+    beforeEach(async () => {
+      requests = []
+      server = http.createServer((req, res) => {
+        requests.push(`${req.method} ${req.url}`)
+        if (req.url === '/moved') res.writeHead(302, { Location: '/target' })
+        res.end('ok')
+      })
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+      port = (server.address() as AddressInfo).port
+    })
+
+    afterEach(() => new Promise((done) => server.close(done)))
+
+    const loopbackLookup: LookupFunction = (_hostname, options, callback) =>
+      options.all ? callback(null, [{ address: '127.0.0.1', family: 4 }]) : callback(null, '127.0.0.1', 4)
+
+    const fetchWith = (lookup: LookupFunction) =>
+      createSafeFetch({
+        agents: { httpAgent: new http.Agent({ lookup }), httpsAgent: new https.Agent({ lookup }) },
+        assertPublic: passes,
+      })
+
+    const rebound = fetchWith(createPublicOnlyLookup(loopbackLookup))
+    const unguarded = fetchWith(loopbackLookup)
+
+    test.each([
+      ['get', (url: string) => rebound.get(url)],
+      ['post', (url: string) => rebound.post(url, { a: 1 })],
+      ['delete', (url: string) => rebound.delete(url, { a: 1 })],
+    ])('%s refuses a name that turns private after the check, before connecting', async (_name, send) => {
+      const error = await send(`http://rebind.test:${port}/`).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(SafeFetchError)
+      expect(error).toMatchObject({ code: 'private_address' })
+      expect(isTransientFetchError(error)).toBe(false)
+      expect(requests).toEqual([])
+    })
+
+    test('the same name reaches the server when its lookup does not refuse', async () => {
+      expect((await unguarded.get(`http://rebind.test:${port}/`)).data).toBe('ok')
+      expect(requests).toEqual(['GET /'])
+    })
+
+    test('a redirect is an error, not followed', async () => {
+      await expect(unguarded.get(`http://rebind.test:${port}/moved`)).rejects.toMatchObject({
+        response: { status: 302 },
+      })
+      expect(requests).toEqual(['GET /moved'])
+    })
+  })
+
+  describe('the request config', () => {
+    const recording = (assertPublic?: (url: string) => Promise<void>) => {
+      const sent: InternalAxiosRequestConfig[] = []
+      const client = axios.create({
+        adapter: async (config) => {
+          sent.push(config)
+          return { config, data: null, headers: {}, status: 200, statusText: 'OK' }
+        },
+      })
+      return { fetch: createSafeFetch({ assertPublic, http: client }), sent }
+    }
+
+    const relaxed = {
+      headers: { Accept: 'application/json' },
+      httpAgent: new http.Agent(),
+      httpsAgent: new https.Agent(),
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+      maxRedirects: 5,
+      proxy: { host: 'proxy.test', port: 3128 },
+      timeout: 1234,
+    }
+
+    test('pins the agents, bypasses a proxy and keeps the caps, whatever the caller passes', async () => {
+      const { fetch, sent } = recording(passes)
+      await fetch.get('https://peer.example/a', relaxed)
+      await fetch.post('https://peer.example/b', { b: 1 }, relaxed)
+      await fetch.delete('https://peer.example/c', { c: 1 }, relaxed)
+
+      expect(sent.map(({ data, method, url }) => ({ data, method, url }))).toEqual([
+        { data: undefined, method: 'get', url: 'https://peer.example/a' },
+        { data: '{"b":1}', method: 'post', url: 'https://peer.example/b' },
+        { data: '{"c":1}', method: 'delete', url: 'https://peer.example/c' },
+      ])
+      for (const config of sent) {
+        expect(config.httpAgent).toBe(publicOnlyAgents.httpAgent)
+        expect(config.httpsAgent).toBe(publicOnlyAgents.httpsAgent)
+        expect(config).toMatchObject({
+          maxBodyLength: MAX_RESPONSE_BYTES,
+          maxContentLength: MAX_RESPONSE_BYTES,
+          maxRedirects: 0,
+          proxy: false,
+          timeout: 1234,
+        })
+        expect(config.headers.get('Accept')).toBe('application/json')
+      }
+    })
+
+    test('a refused URL sends nothing', async () => {
+      const { fetch, sent } = recording()
+      await expect(fetch.get('http://127.0.0.1/')).rejects.toMatchObject({ code: 'private_address' })
+      expect(sent).toEqual([])
+    })
   })
 })

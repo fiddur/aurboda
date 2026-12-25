@@ -377,8 +377,8 @@ leaderboard, shown as `name · <host of url>`. `url` is your identity: to change
 **Rules for the entry URL.**
 
 - It must be `http` or `https` on a public address: localhost and private networks are
-  refused, redirects are not followed, the answer must come within 8 seconds and be
-  under 1 MB.
+  refused (checked again at the moment of connecting), redirects are not followed, the
+  answer must come within 8 seconds and be under 1 MB.
 - Make it unguessable. Only the host learns it, it never appears in any public
   response, and it is both what guards your numbers and what proves you are you when
   you change or leave, so put a random token in the path.

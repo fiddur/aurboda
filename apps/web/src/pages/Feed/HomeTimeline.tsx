@@ -3,8 +3,7 @@
  * (#884 §3), newest-first, keyset-paginated via the opaque `next_cursor`.
  *
  * Each entry renders as the same Mastodon-style card as the user's own posts,
- * but from a remote author. The `content` HTML was already sanitised server-side
- * on ingest (see `timeline-ingest.ts`), so it's safe to render directly here.
+ * but from a remote author, so its `content` HTML is shown through `RemoteHtml`.
  */
 import type { TimelineEntry, TimelineResponse } from '@aurboda/api-spec'
 import type { InfiniteData } from '@tanstack/react-query'
@@ -14,6 +13,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { RemoteHtml } from '../../components/RemoteHtml'
 import {
   fetchFollowedTags,
   fetchTimeline,
@@ -87,14 +87,11 @@ export function TimelineCard({
       )}
       <TimelineEntryHead entry={entry} />
 
-      {/* Sanitised server-side on ingest (timeline-ingest.ts) — safe to render.
-          Suppressed whenever the post has a native structured render (below),
+      {/* Suppressed whenever the post has a native structured render (below),
           whose content covers the same title/message/stats (article: title +
           prose + captions; activity: title + message + date + stat grid) — else
           the post shows twice (#997). */}
-      {!entry.structured && (
-        <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: entry.content }} />
-      )}
+      {!entry.structured && <RemoteHtml class="feed-post-content" html={entry.content} />}
 
       {/* Native structured data (Aurboda peers) → a real chart+map / inline
           article; otherwise fall back to the delivered image attachment(s), the
@@ -192,8 +189,7 @@ function TimelineReplies({ entry }: { entry: TimelineEntry }) {
               </>
             )}
           </span>
-          {/* Sanitised server-side (remote-replies.ts) — safe to render. */}
-          <div class="feed-post-reply-content" dangerouslySetInnerHTML={{ __html: reply.content }} />
+          <RemoteHtml class="feed-post-reply-content" html={reply.content} />
         </div>
       ))}
       {/* A thread we couldn't read is not a short one — say so even when our own
