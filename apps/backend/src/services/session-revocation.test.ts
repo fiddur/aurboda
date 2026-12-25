@@ -42,7 +42,10 @@ describe('endSessions', () => {
 describe('signOutEverywhere', () => {
   test('ends the sessions and answers a renewable token issued just after', async () => {
     const { deps, revocation, steps } = setup()
-    expect(await revocation.signOutEverywhere('alice')).toEqual({ ok: true, token: 'session-for-alice' })
+    expect(await revocation.signOutEverywhere('alice', () => true)).toEqual({
+      ok: true,
+      token: 'session-for-alice',
+    })
     expect(steps).toEqual(['sessionsEnded', 'setSessionsValidFrom'])
     expect(deps.createToken).toHaveBeenCalledWith('alice', {
       issuedAt: new Date(NOW.getTime() + 1),
@@ -53,9 +56,30 @@ describe('signOutEverywhere', () => {
 
   test('ends nothing for an account without a row', async () => {
     const { deps, revocation, steps } = setup({ accountRow: false })
-    expect(await revocation.signOutEverywhere('alice')).toEqual({ error: 'no_account', ok: false })
+    expect(await revocation.signOutEverywhere('alice', () => true)).toEqual({
+      error: 'no_account',
+      ok: false,
+    })
     expect(steps).toEqual([])
     expect(deps.createToken).not.toHaveBeenCalled()
+  })
+})
+
+describe('signOutEverywhere of a session ended meanwhile', () => {
+  test('ends nothing, the session being checked after the account lookup', async () => {
+    const { deps, revocation, steps } = setup()
+    let signedIn = true
+    deps.hasAccountRow.mockImplementation(async () => {
+      signedIn = false
+      return true
+    })
+    expect(await revocation.signOutEverywhere('alice', () => signedIn)).toEqual({
+      error: 'signed_out',
+      ok: false,
+    })
+    expect(steps).toEqual([])
+    expect(deps.createToken).not.toHaveBeenCalled()
+    expect(deps.audit).not.toHaveBeenCalled()
   })
 })
 

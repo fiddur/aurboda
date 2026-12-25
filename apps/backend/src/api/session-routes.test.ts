@@ -28,7 +28,7 @@ const none = <T>() => ({}) as T
 
 const setup = ({ withoutRow = [] as string[] } = {}) => {
   const clock = { now: NOW }
-  const hooks = { afterAuthentication: () => {} }
+  const hooks = { afterAuthentication: () => {}, duringAccountLookup: () => {} }
   const sessionsValidFrom = createSessionsValidFrom({ list: async () => [] })
   const auth = createAuth('test-secret-key-32-bytes-long!!!', {
     now: () => clock.now,
@@ -50,7 +50,10 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
   const sessionRevocation = createSessionRevocation({
     audit: async () => {},
     createToken: auth.createToken,
-    hasAccountRow: async (user) => !withoutRow.includes(user),
+    hasAccountRow: async (user) => {
+      hooks.duringAccountLookup()
+      return !withoutRow.includes(user)
+    },
     now: () => new Date(clock.now),
     sessionsEnded: sessionsValidFrom.set,
     setSessionsValidFrom: async () => true,
@@ -178,6 +181,17 @@ describe('POST /auth/sessions/revoke-all', () => {
     expect((await whoami(other)).status).toBe(200)
     expect((await whoami(res.body.token)).body.username).toBe('alice')
     expect(auth.readToken(res.body.token).renewable).toBe(true)
+  })
+
+  test('ends and mints nothing when another sign-out lands while the request is being handled', async () => {
+    const { auth, clock, hooks, post, sessionsValidFrom, whoami } = setup()
+    const token = auth.createToken('alice')
+    clock.now += 1000
+    const surviving = auth.createToken('alice', { renewable: true })
+    hooks.duringAccountLookup = () => sessionsValidFrom.set('alice', new Date(clock.now - 1))
+
+    expect((await post('/auth/sessions/revoke-all', token)).status).toBe(401)
+    expect((await whoami(surviving)).status).toBe(200)
   })
 
   test('409 for an account without a row, which keeps its sessions', async () => {

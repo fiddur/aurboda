@@ -85,9 +85,7 @@ export const createStravaWebhookManager = (deps: StravaWebhookManagerDeps) => {
     return detail.replaceAll(deps.callbackUrl, '<callback URL>')
   }
 
-  /**
-   * Strava will send a GET to callbackUrl with hub.challenge to verify.
-   */
+  /** Strava will send a GET to callbackUrl with hub.challenge to verify. */
   const createSubscription = async (): Promise<StravaWebhookSubscription> => {
     const response = await axios.post<StravaWebhookSubscription>(STRAVA_SUBSCRIPTIONS_URL, {
       callback_url: deps.callbackUrl,
@@ -139,8 +137,6 @@ export const createStravaWebhookManager = (deps: StravaWebhookManagerDeps) => {
   }
 
   return {
-    createSubscription,
-
     /** The subscription delivering to `callbackUrl`, once `ensureSubscription` found or created it. */
     subscriptionId: (): number | undefined => currentId,
 
