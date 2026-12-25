@@ -198,15 +198,16 @@ export type UpdateFeedPostBody = z.infer<typeof updateFeedPostBodySchema>
  * challenge (a personal note plus the challenge's canonical join-by-URL link);
  * `exercise` shares one exercise's progress (records, trend, recent sessions);
  * `dashboard` shares one finished period of a period dashboard; `reply` is a
- * Mastodon-style comment on another post (`inReplyTo` + a `Mention` of its author). Modelled as a post *kind* rather than a separate entity so
- * every kind reuses the whole feed (visibility, federation, home timeline, the
+ * Mastodon-style comment on another post (`inReplyTo` + a `Mention` of its author);
+ * `text` is a short post that is nothing but plain text. Modelled as a post *kind*
+ * rather than a separate entity so every kind reuses the whole feed (visibility, federation, home timeline, the
  * public-profile feed, permalinks).
  */
 export const feedPostKindSchema = z
-  .enum(['activity', 'article', 'challenge', 'exercise', 'dashboard', 'reply'])
+  .enum(['activity', 'article', 'challenge', 'exercise', 'dashboard', 'reply', 'text'])
   .meta({
     description:
-      "Feed post kind: an activity share, a long-form article, a challenge invitation, an exercise's progress, one period of a dashboard, or a reply to another post",
+      "Feed post kind: an activity share, a long-form article, a challenge invitation, an exercise's progress, one period of a dashboard, a reply to another post, or a short plain text post",
     id: 'FeedPostKind',
   })
 
@@ -237,6 +238,23 @@ export const replyToPostBodySchema = z
   .meta({ id: 'ReplyToPostBody' })
 
 export type ReplyToPostBody = z.infer<typeof replyToPostBodySchema>
+
+export const createTextPostBodySchema = z
+  .object({
+    message: z
+      .string()
+      .min(1)
+      .max(feedPostMessageMaxLength)
+      .refine((text) => text.trim().length > 0, { message: 'A text post needs its text' })
+      .meta({
+        description:
+          'The text of the post: plain text, not markdown. Line breaks are kept, web addresses are linked, a typed `@user@host` mentions that account, and typed `#tags` become the hashtags of the post. Must be non-blank after trimming.',
+      }),
+    visibility: feedVisibilitySchema.default('public'),
+  })
+  .meta({ id: 'CreateTextPostBody' })
+
+export type CreateTextPostBody = z.infer<typeof createTextPostBodySchema>
 
 /**
  * The stored payload of a `challenge` post: what the post links to. A snapshot
@@ -646,11 +664,11 @@ export const feedPostSchema = z
     // The exact HTML `content` that federates for this post (headline + shared
     // scalar summary), so a client can render the post WYSIWYG — matching what
     // Mastodon shows — instead of reconstructing it from the metric keys. Absent
-    // when there is no resolvable activity.
-    content: z
-      .string()
-      .optional()
-      .meta({ description: 'Rendered AS2 `content` HTML for the post (as federated)' }),
+    // when an activity post has no resolvable activity.
+    content: z.string().optional().meta({
+      description:
+        'Rendered AS2 `content` HTML for the post (as federated); for a `text` post its text with web addresses, mentions and hashtags linked',
+    }),
     created_at: z.string().meta({ description: 'Creation timestamp (ISO 8601)' }),
     id: z.string().uuid().meta({ description: 'Feed post ID' }),
     include_chart: z.boolean().meta({ description: 'Whether a chart image is attached' }),
@@ -677,7 +695,8 @@ export const feedPostSchema = z
       .optional()
       .meta({ description: 'The replied-to object id, present only for `reply` posts' }),
     kind: feedPostKindSchema.meta({
-      description: 'Post kind: `activity`, `article`, `challenge`, `exercise`, `dashboard` or `reply`',
+      description:
+        'Post kind: `activity`, `article`, `challenge`, `exercise`, `dashboard`, `reply` or `text`',
     }),
     like_count: z.number().int().optional().meta({
       description:
@@ -685,16 +704,16 @@ export const feedPostSchema = z
     }),
     mentions: z.array(postMentionSchema).optional().meta({
       description:
-        'The accounts the post mentions: those an activity share names, or the handles typed in an article that resolved when it was published or edited; absent when none',
+        'The accounts the post mentions: those an activity share names, or the handles typed in an article or a text post that resolved when it was published or edited; absent when none',
     }),
     quote_count: z.number().int().optional().meta({
       description:
         'How many remote posts quote this post under an approval we granted (FEP-044f); absent on share, update and public single-post responses',
     }),
-    message: z
-      .string()
-      .optional()
-      .meta({ description: 'Personal message shared with the post (plain text), if any' }),
+    message: z.string().optional().meta({
+      description:
+        'Personal message shared with the post (plain text), if any; for a `text` post, its whole text',
+    }),
     // The resolved scalar values behind `included_metrics`, typed — the same
     // shapes the structured-enrichment payload carries — so the web can render a
     // native stat grid instead of parsing the flattened `content` HTML. Resolved

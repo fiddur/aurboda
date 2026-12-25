@@ -54,7 +54,7 @@ const describeArticle = (username: string, post: PostFields): PostSummary => {
   }
 }
 
-const describeReply = (username: string, post: PostFields): PostSummary => {
+const describeText = (username: string, post: PostFields): PostSummary => {
   const firstLine = post.message?.trim().split('\n')[0]?.trim() ?? ''
   return {
     description: oneLine(post.message ?? ''),
@@ -84,7 +84,7 @@ export const describePost = (
   activityHeadline: string | null = null,
 ): PostSummary => {
   if (post.kind === 'article') return describeArticle(username, post)
-  if (post.kind === 'reply') return describeReply(username, post)
+  if (post.kind === 'reply' || post.kind === 'text') return describeText(username, post)
   return {
     description: oneLine(post.message ?? ''),
     title: sharedName(post, activityHeadline) ?? fallbackTitle(username),
@@ -98,6 +98,7 @@ const POST_EYEBROW: Record<FeedPostKind, string> = {
   dashboard: 'Dashboard',
   exercise: 'Exercise',
   reply: 'Post',
+  text: 'Post',
 }
 
 export const postEyebrow = (kind: FeedPostKind): string => POST_EYEBROW[kind]

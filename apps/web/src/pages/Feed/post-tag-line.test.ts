@@ -41,6 +41,12 @@ describe('postTagLine', () => {
     ).toBe(false)
   })
 
+  test('a text post renders its content HTML, so the tags are not repeated', () => {
+    const text = { ...base, kind: 'text', message: 'Hi #aurboda' } as FeedPost
+    expect(bodyShowsContentHtml(text, false)).toBe(true)
+    expect(postTagLine(text, true)).toEqual([])
+  })
+
   test('an article renders its own blocks', () => {
     const article = {
       ...base,

@@ -8,6 +8,7 @@ import {
   deliverFeedDashboardUpdate,
   deliverFeedExerciseUpdate,
   deliverFeedReplyUpdate,
+  deliverFeedTextUpdate,
   deliverFeedUpdate,
   type FeedDeliveryDeps,
   toDeliverableArticle,
@@ -15,6 +16,7 @@ import {
   toDeliverableDashboard,
   toDeliverableExercise,
   toDeliverableReply,
+  toDeliverableText,
 } from './deliver.ts'
 
 /** The `Update` an edit of this post would send, whatever its kind, awaited. */
@@ -33,6 +35,8 @@ export const deliverPostUpdate = async (
   if (dashboard != null) return await deliverFeedDashboardUpdate(deps, user, dashboard)
   const reply = toDeliverableReply(post)
   if (reply != null) return await deliverFeedReplyUpdate(deps, user, reply)
+  const text = toDeliverableText(post)
+  if (text != null) return await deliverFeedTextUpdate(deps, user, text)
   if (post.activity_id == null) return
   const activity = await resolveFeedActivity(user, post.activity_id)
   if (activity != null) await deliverFeedUpdate(deps, user, post, activity)

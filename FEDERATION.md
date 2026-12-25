@@ -70,6 +70,18 @@ shared still gets it later:
   synchronously instead, without retries; the startup log says which mode is
   active.
 
+## Text posts
+
+A text post (the owner's plain text, nothing else) is a `Note` **without a `name`**, sent as
+`Create`, `Update` and `Delete` like every other post.
+
+- `content` is escaped HTML built from the text: a `<p>` per paragraph, `<br>` for a single line
+  break, and links for `http(s)` addresses. Markdown and HTML typed in it show as written.
+- A typed `@user@host` that resolves to an account is a `Mention` in `tag`, a `u-url mention`
+  link in `content`, and an entry in `cc`; the post is delivered to that account's inbox too. An
+  `Update` that removes a mention also goes to the account it no longer names.
+- A typed `#tag` is a `Hashtag` in `tag` and a link in `content`. No other hashtags are added.
+
 ## Planned (tracked in #831)
 
 - **Inbound:** verify HTTP Signatures; handle `Follow` → `Accept`; store

@@ -33,6 +33,7 @@ import {
   createArticlePost,
   createFeedPost,
   createReplyPost,
+  createTextPost,
   deleteFeedPostWithQuotes,
   type FeedPostInput,
   getFeedTombstone,
@@ -755,6 +756,32 @@ describe('Feed federation actor + WebFinger', () => {
     const tags = Array.isArray(doc.tag) ? doc.tag : [doc.tag]
     expect(JSON.stringify(tags)).toContain('"Mention"')
     expect(JSON.stringify(tags)).toContain('@alice@mastodon.example')
+  })
+
+  test('federates a text post as a Create{Note} without a name and serves its object', async () => {
+    const user = getTestUser()
+    const post = await createTextPost(user, {
+      message: 'Hello **world**\nhttps://example.org/a',
+      visibility: 'public',
+    })
+    const noteId = `${ORIGIN}/users/${user}/feed/${post.id}`
+
+    const page = (await (await fetchAs2(`/users/${user}/outbox?cursor=0`)).json()) as {
+      orderedItems?: { type: string; object: string | { id: string } }[]
+    }
+    const create = (page.orderedItems ?? [])[0]!
+    expect(create.type).toBe('Create')
+    expect(typeof create.object === 'string' ? create.object : create.object.id).toBe(noteId)
+
+    const res = await fetchAs2(`/users/${user}/feed/${post.id}`)
+    expect(res.status).toBe(200)
+    const doc = (await res.json()) as { type: string; id: string; content?: string; name?: string }
+    expect(doc.type).toBe('Note')
+    expect(doc.id).toBe(noteId)
+    expect(doc).not.toHaveProperty('name')
+    expect(doc.content).toBe(
+      '<p>Hello **world**<br><a href="https://example.org/a" rel="nofollow noopener noreferrer" target="_blank">https://example.org/a</a></p>',
+    )
   })
 
   test('the profile listing hides replies while the outbox still lists them', async () => {

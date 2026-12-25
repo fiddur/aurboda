@@ -49,6 +49,7 @@ const recording = () => {
     createdDashboard: hook('createdDashboard'),
     createdExercise: hook('createdExercise'),
     createdReply: hook('createdReply'),
+    createdText: hook('createdText'),
     deleted: hook('deleted'),
     updated: hook('updated'),
     updatedArticle: hook('updatedArticle'),
@@ -56,6 +57,7 @@ const recording = () => {
     updatedDashboard: hook('updatedDashboard'),
     updatedExercise: hook('updatedExercise'),
     updatedReply: hook('updatedReply'),
+    updatedText: hook('updatedText'),
   }
   return { calls, deliver }
 }
@@ -67,6 +69,7 @@ const everyHook = (deliver: FeedDeliver, record: FeedPostRecord) => {
   deliver.createdDashboard('alice', record)
   deliver.createdExercise('alice', record)
   deliver.createdReply('alice', record)
+  deliver.createdText('alice', record)
   deliver.deleted('alice', record, [])
   deliver.updated('alice', record)
   deliver.updatedArticle('alice', record)
@@ -74,6 +77,7 @@ const everyHook = (deliver: FeedDeliver, record: FeedPostRecord) => {
   deliver.updatedDashboard('alice', record)
   deliver.updatedExercise('alice', record)
   deliver.updatedReply('alice', record)
+  deliver.updatedText('alice', record)
 }
 
 describe('withoutParticipantsDelivery', () => {
@@ -87,7 +91,7 @@ describe('withoutParticipantsDelivery', () => {
     for (const visibility of ['public', 'unlisted', 'followers'] as const) {
       const { calls, deliver } = recording()
       everyHook(withoutParticipantsDelivery(deliver), post(visibility))
-      expect(calls).toHaveLength(13)
+      expect(calls).toHaveLength(15)
     }
   })
 })
@@ -125,6 +129,19 @@ describe('mentions dropped by an edit', () => {
       ['alice', after],
       ['alice', after],
     ])
+  })
+
+  test('a text edit goes to updatedText, with the dropped mentions when there are some', () => {
+    const updatedText = vi.fn()
+    const { calls, deliver } = recording()
+    const after = { ...post('public', 'text'), mentions: [bo] }
+    deliverFeedPostEdit({ ...deliver, updatedText }, 'alice', after, { mentions: [anna, bo] })
+    deliverFeedPostEdit({ ...deliver, updatedText }, 'alice', after, { mentions: [bo] })
+    expect(updatedText.mock.calls).toEqual([
+      ['alice', after, [anna]],
+      ['alice', after],
+    ])
+    expect(calls).toEqual([])
   })
 
   test('a participants post drops its mentions with everything else', () => {
