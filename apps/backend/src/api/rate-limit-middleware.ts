@@ -132,6 +132,7 @@ export interface FailedLogins {
 }
 
 export interface RateLimits {
+  appRequests: RequestHandler
   authRequests: RequestHandler
   healthBridgeRedeems: RequestHandler
   signups: RequestHandler
@@ -156,6 +157,7 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
   const usernameKey = (username: string) => String(username).trim().toLowerCase()
 
   return {
+    appRequests: limitBy(createTokenBucketLimiter(RATE_LIMITS.app_requests, now), clientIp),
     authRequests: limitBy(createTokenBucketLimiter(RATE_LIMITS.auth_requests, now), clientIp),
     failedLogins: {
       begin: (req, username) => {
@@ -204,7 +206,7 @@ export const bearerAccount =
 
 /**
  * Every limited path in one place, mounted ahead of the routes they guard.
- * Authenticated API traffic other than uploads (the Android app's sync and
+ * Authenticated API traffic other than uploads and connected apps' (the Android app's sync and
  * notification polling among it) is deliberately absent, and so are the
  * federation inboxes, which signatures gate and remote servers retry.
  */
@@ -247,6 +249,11 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
   )
   httpd.use(['/public', '/u', '/oembed'], limits.publicReads)
   httpd.get('/icons/:user/:id', limits.publicIcons)
+  httpd.get(['/v1/statuses/:id', '/v1/statuses/:id/context', '/v2/instance'], limits.publicReads)
+  httpd.get('/v1/accounts/verify_credentials', limits.appRequests)
+  httpd.post('/v1/statuses', limits.appRequests)
+  httpd.put('/v1/statuses/:id', limits.appRequests)
+  httpd.delete('/v1/statuses/:id', limits.appRequests)
   httpd.get('/challenge-data/:username/:token', limits.publicReads)
   httpd.put('/uploads/:user/:token', limits.publicReads)
   httpd.post('/uploads/:user/:token', limits.publicReads)

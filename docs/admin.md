@@ -64,6 +64,8 @@ app does; there is no admin setting for them.
 | Accounts created by the same three; a refused or failed signup does not count. Refused as "Signups are temporarily limited"                                                                                                                        | everyone     | 30 at once, then one every 2 min     |
 | Everything under `/public`, `/u` and `/oembed`: public posts, articles and their images, OG images, avatars, banners, dashboards, tag pages, the structured feed payload                                                                           | client IP    | 300 at once, then three a second     |
 | A participant's challenge data (`GET /challenge-data/:username/:token`), which other instances poll                                                                                                                                                | client IP    | shared with `/public` above          |
+| Statuses a connected app reads without a token (`GET /v1/statuses/:id`, `/v1/statuses/:id/context`, `/v2/instance`, [mastodon-api.md](mastodon-api.md))                                                                                            | client IP    | shared with `/public` above          |
+| What a connected app does with its tokens (`POST`, `PUT` and `DELETE` under `/v1/statuses`, `GET /v1/accounts/verify_credentials`); a comment server does it for all its people from one address                                                   | client IP    | 120 at once, then two a second       |
 | Custom icons (`GET /icons/:user/:id`)                                                                                                                                                                                                              | client IP    | 1000 at once, then 20 a second       |
 | Uploads to an upload URL (`PUT` and `POST /uploads/:user/:token`)                                                                                                                                                                                  | client IP    | shared with `/public` above          |
 | Avatar, challenge banner, custom icon, feed picture and journal attachment uploads, and minting upload URLs (`POST /uploads`), REST and MCP (`add_feed_image`, `add_note_attachment`, `create_upload_url`) together                                | account      | 30 at once, then one every 6 s       |
@@ -88,7 +90,7 @@ failure, and a correct password, or a password reset by an emailed link, clears 
 nobody can lock someone else out, and while it lasts even the right password is answered `429`
 (the web sign-in page shows the wait). Passkey sign-in is not slowed by failed passwords.
 
-Authenticated API traffic other than uploads (the Android app's sync and notification polling,
+Authenticated API traffic other than uploads and connected apps' (the Android app's sync and notification polling,
 MCP) is not limited, and neither are the federation inboxes, which signatures already gate.
 
 The per-IP limits need the client's real address. Behind the image's own nginx alone that works

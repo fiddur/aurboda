@@ -15,7 +15,7 @@ import { getFeedReaction } from '../db/feed-reactions.ts'
 import { listReplyPostsTo } from '../db/feed.ts'
 import { type TimelineEntryInput, upsertTimelineEntry } from '../db/timeline.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { createReactionActions } from './feed-reactions.ts'
+import { createReactionActions, createReplyPublisher } from './feed-reactions.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 const ORIGIN = 'https://aurboda.example'
@@ -260,6 +260,30 @@ describe('Outbound replies 🗨 (integration)', () => {
     expect(posts[0].in_reply_to_handle).toBe('@alice@mastodon.example')
     expect(posts[0].visibility).toBe('unlisted')
     expect(created).toEqual([posts[0].id])
+  })
+
+  test('a reply to one’s own post needs no inbox lookup, and one stored before is not delivered again', async () => {
+    const user = getTestUser()
+    const { federation } = fakeFederation(async () => {
+      throw new Error('looked up')
+    })
+    const { created, deliver } = fakeDeliver()
+    const publish = createReplyPublisher({ federation, origin: ORIGIN }, deliver)
+    const target = {
+      actor_uri: `${ORIGIN}/users/${user}`,
+      handle: `@${user}@aurboda.example`,
+      object_uri: `${ORIGIN}/users/${user}/feed/1`,
+    }
+    const body = { message: 'More', visibility: 'public' as const }
+
+    const first = await publish(user, target, body)
+    if (!first.ok) throw new Error(first.error)
+    expect(created).toEqual([first.record.id])
+    expect(await listReplyPostsTo(user, target.object_uri)).toEqual([first.record])
+
+    const again = await publish(user, target, body, async () => ({ created: false, record: first.record }))
+    expect(again).toEqual(first)
+    expect(created).toHaveLength(1)
   })
 
   test('replying to a BOOST card answers the ORIGINAL post', async () => {

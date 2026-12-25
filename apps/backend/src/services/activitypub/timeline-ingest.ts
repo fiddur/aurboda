@@ -6,10 +6,10 @@
 import type { Note } from '@fedify/fedify/vocab'
 
 import { normalizeTags, type TimelineImage } from '@aurboda/api-spec'
-import { Document, Hashtag, Image, Link, Mention } from '@fedify/fedify/vocab'
+import { Document, Hashtag, Image, Link, Mention, PUBLIC_COLLECTION } from '@fedify/fedify/vocab'
 import sanitizeHtml from 'sanitize-html'
 
-import type { TimelineAuthor, TimelineEntryInput } from '../../db/index.ts'
+import type { TimelineAuthor, TimelineEntryInput, TimelineEntryVisibility } from '../../db/index.ts'
 
 import { temporalInstantToDate } from './temporal-interop.ts'
 
@@ -140,6 +140,17 @@ export const noteLinkUrl = (note: Note, noteId: URL): string =>
     ? note.url.href
     : noteId.href
 
+/** Who the Note itself is addressed to, whatever the activity that delivered it says. */
+export const noteVisibility = (note: Note): TimelineEntryVisibility => {
+  const isPublic = (uris: readonly URL[]) => uris.some((uri) => uri.href === PUBLIC_COLLECTION.href)
+  return isPublic(note.toIds) ? 'public' : isPublic(note.ccIds) ? 'unlisted' : 'private'
+}
+
+const noteEditedAt = (note: Note): Date | null =>
+  note.updated == null || note.updated.epochMilliseconds === note.published?.epochMilliseconds
+    ? null
+    : temporalInstantToDate(note.updated)
+
 export const noteToTimelineInput = (
   note: Note,
   author: TimelineAuthor,
@@ -171,11 +182,13 @@ export const noteToTimelineInput = (
         }),
     content: sanitizeRemoteHtml(note.content?.toString() ?? ''),
     display_name: author.display_name,
+    edited_at: noteEditedAt(note),
     handle: author.handle,
     in_reply_to_uri: note.replyTargetIds[0]?.href ?? null,
     object_uri: boost ? boost.announce_uri : note.id.href,
     published_at: new Date(Math.min(publishedAt.getTime(), now)),
     url: noteLinkUrl(note, note.id),
+    visibility: noteVisibility(note),
   }
 }
 

@@ -7518,6 +7518,10 @@ export const openApiDocument = createDocument({
     { description: 'Media plays (videos, music, podcasts)', name: 'Media' },
     { description: 'Federated challenges: hosted, joined, and public standings', name: 'Challenges' },
     { description: 'Social feed: posts, timeline and public tag pages', name: 'Feed' },
+    {
+      description: "What connected apps publish and read posts with, in the shapes of Mastodon's client API",
+      name: 'Mastodon API',
+    },
     { description: 'Named and detected locations', name: 'Locations' },
     { description: 'Comments on anything, and journal entries', name: 'Notes' },
     { description: 'Notifications: the bell, read state and per-type switches', name: 'Notifications' },

@@ -213,6 +213,8 @@ export const RATE_LIMITS = {
   verification_mails: { capacity: 3, refill_per_second: 3 / HOUR_S },
   /** Per client IP: the unauthenticated public pages, images and payloads under `/public`, `/u` and `/oembed`. */
   public_reads: { capacity: 300, refill_per_second: 3 },
+  /** Per client IP: what a connected app does with its tokens. A comment server publishes for all its people from one. */
+  app_requests: { capacity: 120, refill_per_second: 2 },
   /** Per client IP: custom icons. A first page load can ask for hundreds; browsers then cache them for a year. */
   public_icons: { capacity: 1000, refill_per_second: 20 },
   /** Per client IP: new accounts, by password or passkey. */

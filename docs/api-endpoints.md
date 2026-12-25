@@ -8,15 +8,15 @@ oauth2-proxy and the like, with Traefik or nginx); [Docker deployment](docker.md
 setup. The list is generated from the [OpenAPI spec](../packages/api-spec/src/openapi-document.ts), where
 every operation without a bearer token names its audience in `x-audience`.
 
-| Audience     | Who calls it                                                                        | Operations |
-| ------------ | ----------------------------------------------------------------------------------- | ---------- |
-| `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 36         |
-| `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 20         |
-| `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 509        |
-| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 29         |
+| Audience     | Who calls it                                                                                     | Operations |
+| ------------ | ------------------------------------------------------------------------------------------------ | ---------- |
+| `public`     | Anonymous browsers, crawlers, feed readers and link previews                                     | 44         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 36         |
+| `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
+| `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
+| `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 509        |
+| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 29         |
 
 ## How URLs map
 
@@ -34,7 +34,7 @@ that is still signing in. Let through each audience whose features you use; the
 
 ### Public pages (`public`)
 
-Anonymous browsers, crawlers, feed readers and link previews. Blocking it hides everything you share from anyone not signed in to your proxy: share pages, public profiles, blogs, Atom feeds, link previews and the pictures and charts in posts, which other servers fetch too.
+Anonymous browsers, crawlers, feed readers and link previews. Blocking it hides everything you share from anyone not signed in to your proxy: share pages, public profiles, blogs, Atom feeds, link previews and the pictures and charts in posts, which other servers fetch too, and the replies a connected comment server shows.
 
 The share pages are the web app's HTML shell, so a browser opening one also loads the app's static
 files (`/assets/*`, `/index.html`, `/config.js`, `/sw.js` and the icons at the site root), which hold no
@@ -72,6 +72,9 @@ that opening the web app still goes through the proxy login.
 | GET    | `/api/public/{username}/posts/{postId}`                          | Get a public post                                              |
 | GET    | `/api/public/{username}/{slug}`                                  | Get a public share                                             |
 | GET    | `/api/public/{username}/{slug}/standings`                        | Get public challenge standings                                 |
+| GET    | `/api/v1/statuses/{id}`                                          | Get a status                                                   |
+| GET    | `/api/v1/statuses/{id}/context`                                  | Get the thread around a status                                 |
+| GET    | `/api/v2/instance`                                               | Get what an app needs to know of this server                   |
 | GET    | `/api/welcome-page`                                              | Get the landing page                                           |
 | GET    | `/blog`                                                          | Get the blog page                                              |
 | GET    | `/oembed`                                                        | Get oEmbed for a share URL                                     |
@@ -176,7 +179,7 @@ The ActivityPub library (Fedify) serves these too, at the site root, outside the
 
 ### Webhooks (`webhook`)
 
-Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates; the syncs that pull keep working.
+Data providers and devices pushing data, and connected apps publishing with a token of their own. Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates, and what an app you connected publishes for you; the syncs that pull keep working.
 
 | Method | Path                                                | Summary                                   |
 | ------ | --------------------------------------------------- | ----------------------------------------- |
@@ -192,6 +195,10 @@ Data providers and devices pushing data. Blocking it refuses the data Garmin, Ou
 | GET    | `/api/listenbrainz/1/user/{user_name}/playing-now`  | A user's ListenBrainz now-playing         |
 | GET    | `/api/listenbrainz/1/validate-token`                | Validate a ListenBrainz token             |
 | POST   | `/api/ownTracks`                                    | Receive an OwnTracks message              |
+| GET    | `/api/v1/accounts/verify_credentials`               | Get the account of an app token           |
+| POST   | `/api/v1/statuses`                                  | Publish a status                          |
+| DELETE | `/api/v1/statuses/{id}`                             | Delete a status                           |
+| PUT    | `/api/v1/statuses/{id}`                             | Edit a status                             |
 | POST   | `/api/webhooks/garmin/{token}`                      | Receive a Garmin push                     |
 | GET    | `/api/webhooks/oura`                                | Verify the Oura webhook subscription      |
 | POST   | `/api/webhooks/oura`                                | Receive an Oura webhook event             |
@@ -1341,7 +1348,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `public`
 
 ```text
-^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/info-pages/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/robots\.txt|/sitemap\.xml|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)/?$
+^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/info-pages/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/v1/statuses/[^/]+|/api/v1/statuses/[^/]+/context|/api/v2/instance|/api/welcome-page|/blog|/oembed|/robots\.txt|/sitemap\.xml|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)/?$
 ```
 
 ### `login`
@@ -1359,7 +1366,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava/[^/]+|/api/webhooks/wahoo|/api/webhooks/withings)/?$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/v1/accounts/verify_credentials|/api/v1/statuses|/api/v1/statuses/[^/]+|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava/[^/]+|/api/webhooks/wahoo|/api/webhooks/withings)/?$
 ```
 
 ### `token_url`

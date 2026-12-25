@@ -93,11 +93,69 @@ secret answers `400 unsupported_grant_type`, anything else `401 invalid_client`.
   endpoints and tools behind it.
 - A password change or **Sign out everywhere** does not end it.
 
+## Publish and read posts
+
+The bearer token goes in the `Authorization` header. Every error is `{ "error": "<sentence>" }`: `401`
+without a token of a connected app, `403` for a token without the scope, `402` when the account is read-only.
+
+| Endpoint                                  | Token                        | Does                                             |
+| ----------------------------------------- | ---------------------------- | ------------------------------------------------ |
+| `GET /api/v2/instance`                    | none                         | The domain of handles and the longest status     |
+| `GET /api/v1/accounts/verify_credentials` | `profile` or `read:accounts` | Who the token belongs to                         |
+| `POST /api/v1/statuses`                   | `write:statuses`             | Publishes a post, or a reply to one              |
+| `PUT /api/v1/statuses/{id}`               | `write:statuses`             | Replaces its text; the visibility stays          |
+| `DELETE /api/v1/statuses/{id}`            | `write:statuses`             | Deletes it, and answers it as it was             |
+| `GET /api/v1/statuses/{id}`               | none                         | A public or unlisted post                        |
+| `GET /api/v1/statuses/{id}/context`       | none                         | What the post answers, and the replies held here |
+
+**Publishing** takes JSON or a form:
+
+| Field            | Holds                                                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `status`         | Plain text, 1 to 2,000 characters. Addresses, `@user@host` handles and typed `#tags` are linked                      |
+| `visibility`     | `public` (the default), `unlisted`, or `private`, which is Aurboda's `followers`. `direct` is refused                |
+| `in_reply_to_id` | Optional: the id of a public or unlisted post on this server. Publishes a [reply](features/feed.md#replies-comments) |
+
+Any other field, such as `language`, is ignored. What cannot be published is a `422`. The post federates like
+one written in Aurboda, but gets no automatic hashtags. An `Idempotency-Key` header (at most 255 characters)
+makes a retry safe: the same key from the same app for the same person answers the first post, and nothing is
+published twice.
+
+An app edits and deletes **only the posts it made**: another post of the same person is a `403`, anyone
+else's a `404`. The person can still edit and delete all of them in Aurboda. What an app publishes, edits or
+deletes is noted in the person's audit log, with the app's client ID.
+
+**Ids** are texts. A post is `<username>.<post id>`, and an account is its username. In a `context`, a reply
+from another server is `r.<username>.<entry id>` and its account id is the actor URI; such an id cannot be
+fetched on its own.
+
+**A status** carries `id`, `uri` (its ActivityPub id), `url`, `created_at`, `edited_at`, `content` (HTML),
+`visibility`, `spoiler_text` (always empty), `in_reply_to_id` and `account` (`id`, `username`, `acct`,
+`display_name`, `url`, `avatar`, `avatar_static`).
+
+**`context`** has `ancestors`, the posts of this server the status answers (at most 20), and `descendants`, the
+replies: those the author's own account holds, never fetched from elsewhere, at most 200 and 20 levels deep,
+each after the one it answers. A reply that is not public or unlisted is left out with everything under it.
+So is one that arrived before Aurboda kept who a reply was addressed to.
+
+**`404` means gone for good**, so an app may stop following the post: `Record not found` is answered for an id
+that names nothing, a deleted post or user, and a post that is not public or unlisted, or is neither a text post
+nor a reply. When Aurboda fails to look, it answers a `5xx`: ask again later. A `502` on a reply means the
+answered person's server could not be reached and nothing was published; retry with the same key.
+
+## Connect Oratorium
+
+1. Nothing needs setting up in Aurboda. The site must be reachable by the comment server over HTTPS, and a login
+   proxy in front of it must let through the `login`, `public` and `webhook` paths of
+   [API endpoints](api-endpoints.md).
+2. On a page with Oratorium comments, choose to sign in with a fediverse account and enter your handle,
+   `@you@your-aurboda-host`.
+3. Sign in to Aurboda if asked, check what the app will be able to do, and choose **Allow**.
+4. Your comments are now posts in your feed, and public replies to them from the fediverse show under the comment.
+   **Settings → Connected apps → Disconnect** ends it; the posts stay.
+
 ## What is not there
 
-Everything else in Mastodon's API: timelines, follows, search, media, streaming. Coming: the status and
-account endpoints these scopes open (`/api/v1/statuses`, `/api/v1/accounts/verify_credentials`),
-and `/oauth/token` and `/oauth/revoke` at the site root: until then they are at `/api/oauth/token` and
-`/api/oauth/revoke`.
+Everything else in Mastodon's API: timelines, notifications, follows, search, media, streaming.
 
 All of these endpoints are [rate limited](admin.md#rate-limits) per client address.

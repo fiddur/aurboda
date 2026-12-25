@@ -152,12 +152,26 @@ describe('mountRateLimits', () => {
     app.post('/health-bridge/v1/pairing/redeem', ok)
     app.get('/health-bridge/v1/capabilities', ok)
     app.get('/public/:username/feed/:postId/chart.png', ok)
+    app.get('/v1/statuses/:id/context', ok)
+    app.post('/v1/statuses', ok)
+    app.delete('/v1/statuses/:id', ok)
     return supertest(app)
   }
 
   const repeat = async (times: number, send: () => Promise<supertest.Response>) => {
     for (let i = 0; i < times; i++) expect((await send()).status).toBe(200)
   }
+
+  test('a comment server that used up its reads can still publish, up to its own limit', async () => {
+    const http = setup()
+    const read = () => http.get('/v1/statuses/alice.1/context').set('X-Client-IP', CLIENT)
+    await repeat(RATE_LIMITS.public_reads.capacity, read)
+    expect((await read()).status).toBe(429)
+    const publish = () => http.post('/v1/statuses').set('X-Client-IP', CLIENT)
+    await repeat(RATE_LIMITS.app_requests.capacity, publish)
+    expect((await publish()).status).toBe(429)
+    expect((await http.delete('/v1/statuses/alice.1').set('X-Client-IP', CLIENT)).status).toBe(429)
+  })
 
   test('signups per client IP answer 429 with Retry-After and the error shape', async () => {
     const http = setup()
