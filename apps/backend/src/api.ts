@@ -12,6 +12,7 @@ import { unhandledErrorAudit } from './api/audit-body.ts'
 import { accountSignupDeps, isValidUsername, registerAuthRoutes } from './api/auth-routes.ts'
 import { gateFederation } from './api/federation-gate.ts'
 import { createAdminMiddleware, createAuditLogMiddleware, createAuthMiddleware } from './api/middleware.ts'
+import { noSniff } from './api/nosniff-header.ts'
 import { registerOAuthRoutes } from './api/oauth-routes.ts'
 import {
   bearerAccount,
@@ -936,7 +937,8 @@ const main = async () => {
     if (outcome === 'announced') console.info(`📣 Announced release ${changelog[0]?.id} to every user`)
   })
 
-  // CORS must come first for preflight requests
+  httpd.use(noSniff)
+  // CORS must come before the routers for preflight requests
   httpd.use(cors({ exposedHeaders: ['Retry-After'], origin: true }))
   httpd.use(robotsNoindex)
 

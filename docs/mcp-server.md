@@ -2,7 +2,7 @@
 
 Aurboda includes an MCP (Model Context Protocol) server that enables AI assistants like Claude to access all capabilities of the platform -- querying data, creating activities, managing rules, and more.
 
-In practice: connect Claude (or another assistant that speaks MCP) to your account and ask about your data in plain language -- "did the evening runs help my sleep this month?", "log that I just had a coffee". On Claude.ai, add a custom connector with the URL `https://aurboda.net/mcp` (or `/mcp` on your own server) and sign in with your Aurboda account; see [Connecting Claude.ai](#oauth-21-for-claudeai-custom-connectors). Everything the MCP tools do is also in the REST API, documented interactively at [aurboda.net/apispec](https://aurboda.net/apispec) (`/apispec` on your own server).
+In practice: connect Claude (or another assistant that speaks MCP) to your account and ask about your data in plain language -- "did the evening runs help my sleep this month?", "log that I just had a coffee". On Claude.ai, add a custom connector with the URL `https://aurboda.net/mcp` (or `/mcp` on your own server) and sign in with your Aurboda account; see [Connecting Claude.ai](#oauth-21-for-claudeai-custom-connectors). Everything the MCP tools do is also in the REST API, documented interactively at [aurboda.net/apispec](https://aurboda.net/apispec) (`/apispec` on your own server, with its viewer script bundled in the image).
 
 ## Overview
 

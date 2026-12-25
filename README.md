@@ -306,6 +306,7 @@ docker-compose.yml to follow every merged PR instead (what the beta channel runs
 ## API Documentation
 
 Interactive API documentation is available at https://aurboda.net/apispec (the released version, from `main`).
+The viewer script (Scalar) is bundled in the image, so the page loads nothing from a CDN.
 
 [API endpoints](docs/api-endpoints.md) lists who calls each endpoint, for running Aurboda behind a
 forward-auth proxy.
