@@ -122,6 +122,6 @@ export const goalCloseness = ({
   current,
 }: Pick<GoalProgress, 'min' | 'max' | 'current'>): number | undefined => {
   if (min == null || current >= min) return undefined
-  if (max && current > max) return undefined
+  if (max != null && current > max) return undefined
   return min > 0 ? Math.max(current / min, 0) : 0.5
 }

@@ -140,11 +140,11 @@ class GoalsWidgetModelTest {
         assertEquals(COLOR_MET, goalProgressColor(min = 200.0, max = null, current = 500.0))
         assertEquals(COLOR_MET, goalProgressColor(min = 200.0, max = 400.0, current = 200.0))
         assertEquals(COLOR_MET, goalProgressColor(min = 200.0, max = 400.0, current = 400.0))
+        assertEquals(COLOR_MET, goalProgressColor(min = 0.0, max = null, current = 0.0))
     }
 
     @Test
     fun `a goal below a minimum of zero or less is below, in the middle`() {
-        assertEquals(COLOR_MET, goalProgressColor(min = 0.0, max = null, current = 0.0))
         assertEquals(0xFFF2930F.toInt(), goalProgressColor(min = -1.0, max = null, current = -2.0))
         assertEquals(0xFFF2930F.toInt(), goalProgressColor(min = 0.0, max = null, current = -1.0))
     }

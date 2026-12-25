@@ -236,6 +236,7 @@ describe('goalCloseness', () => {
     expect(goalCloseness({ current: 200, min: 200 })).toBeUndefined()
     expect(goalCloseness({ current: 300, max: 400, min: 200 })).toBeUndefined()
     expect(goalCloseness({ current: 500, max: 400, min: 200 })).toBeUndefined()
+    expect(goalCloseness({ current: 1, max: 0, min: 2 })).toBeUndefined()
     expect(goalCloseness({ current: 1, max: 2 })).toBeUndefined()
     expect(goalCloseness({ current: 1 })).toBeUndefined()
     expect(goalCloseness({ current: 0, min: 0 })).toBeUndefined()

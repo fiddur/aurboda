@@ -75,8 +75,8 @@ export function GoalProgressBar({ goal, showWindow, compact, streak, best }: Goa
 
   const getBarColor = () => {
     if (closeness !== undefined) return 'below-min'
-    if (max) return current > max ? 'over-max' : 'in-range'
-    return min ? 'met' : 'neutral'
+    if (max != null) return current > max ? 'over-max' : 'in-range'
+    return min != null ? 'met' : 'neutral'
   }
 
   const barColor = getBarColor()
