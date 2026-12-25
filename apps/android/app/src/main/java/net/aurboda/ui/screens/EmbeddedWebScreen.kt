@@ -223,7 +223,8 @@ fun EmbeddedWebScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var authBridge by remember { mutableStateOf<InstalledAuthBridge?>(null) }
     // The explicit key holds in a rebuilt activity, where the `key` groups around this screen differ.
-    var pageUrl by rememberSaveable(key = "embedded-page:$url") { mutableStateOf<String?>(null) }
+    // It names the user: a value saved for one account is not restored for the next to sign in.
+    var pageUrl by rememberSaveable(key = "embedded-page:$username:$url") { mutableStateOf<String?>(null) }
     val startUrl = remember { restorablePageUrl(pageUrl, baseUrl)?.let { embeddedPageUrl(baseUrl, it) } ?: url }
     var backToStart by remember { mutableStateOf(!isSamePage(startUrl, url)) }
     var clearHistoryOnLoad by remember { mutableStateOf(false) }
