@@ -6,6 +6,7 @@ import {
   isUsernameTaken,
   signupGateRefusal,
 } from './account-signup.ts'
+import { createSignupBudget, RATE_LIMITS } from './rate-limit.ts'
 
 const setup = ({
   mode = 'open',
@@ -31,6 +32,7 @@ const setup = ({
     makeNewUserDb: vi.fn(async () => {}),
     notifyAdmins: vi.fn(),
     roleExists: async (u: string) => roles.includes(u),
+    signupBudget: createSignupBudget(() => 0),
     signupProfile: { setDisplayName: vi.fn(async () => {}), setEmail: vi.fn(async () => {}) },
   } as unknown as AccountSignupDeps
   return deps
@@ -90,6 +92,18 @@ describe('createAccount', () => {
     expect(await createAccount(deps, { invitation: 'good', password: 'pw', username: 'ada' })).toMatchObject({
       ok: true,
     })
+  })
+
+  test('without budget left it is refused with the wait, and nothing is made', async () => {
+    const deps = setup()
+    for (let i = 0; i < RATE_LIMITS.signups_total.capacity; i++) deps.signupBudget.take()
+    expect(await createAccount(deps, { password: 'pw', username: 'ada' })).toEqual({
+      error: 'Signups are temporarily limited. Try again in 120 seconds.',
+      ok: false,
+      retry_after_seconds: 120,
+      status: 429,
+    })
+    expect(deps.makeNewUserDb).not.toHaveBeenCalled()
   })
 
   test('a role created meanwhile is 409, any other failure throws', async () => {

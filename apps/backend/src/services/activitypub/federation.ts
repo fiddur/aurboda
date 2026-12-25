@@ -894,6 +894,10 @@ const ingestStrangerInvolvement = async (
   { enrich, onNewEntry, structuredUrl, timelineNotify = 'all' }: StrangerIngestOptions,
 ): Promise<boolean> => {
   if (activity.actorId == null) return false
+  // Require EXPLICIT attribution to the signing actor BEFORE the actor fetch —
+  // `noteToTimelineInput` enforces the same rule (#1018), but only after we'd
+  // have paid a network round-trip for a Note we were always going to drop.
+  if (!object.attributionIds.some((uri) => uri.href === activity.actorId?.href)) return false
   const target = object.replyTargetIds[0]?.href
   const prefix = ownObjectPrefix(origin, me)
   const postId = target?.startsWith(prefix) ? target.slice(prefix.length) : null
@@ -903,10 +907,6 @@ const ingestStrangerInvolvement = async (
     const myActor = ownActorUri(origin, me)
     if (!(await noteMentionsActor(object, myActor))) return false
   }
-  // Require EXPLICIT attribution to the signing actor BEFORE the actor fetch —
-  // `noteToTimelineInput` enforces the same rule (#1018), but only after we'd
-  // have paid a network round-trip for a Note we were always going to drop.
-  if (!object.attributionIds.some((uri) => uri.href === activity.actorId?.href)) return false
   // Fedify verified the HTTP signature as `activity.actorId`; the byline comes
   // from THAT id's own actor document, never from an actor inlined in the
   // activity (see `fetchActorPresentation`). An unreadable actor drops the Note:

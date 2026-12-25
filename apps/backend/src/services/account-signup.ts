@@ -4,6 +4,7 @@ import type { CentralDb } from './central-db.ts'
 import type { InvitationAuth } from './invitation.ts'
 
 import { recordNewAccount } from './account-plan.ts'
+import { type SignupBudget, tooManySignupsMessage } from './rate-limit.ts'
 import { saveSignupProfile, type SignupProfileDeps } from './signup-profile.ts'
 
 export const RESERVED_USERNAMES = [
@@ -50,6 +51,7 @@ export interface AccountSignupDeps {
   roleExists: (username: string) => Promise<boolean>
   makeNewUserDb: (username: string, password: string) => Promise<void>
   createToken: (username: string) => string
+  signupBudget: SignupBudget
   signupProfile: SignupProfileDeps
   notifyAdmins: (username: string) => void
   log?: Pick<Console, 'error' | 'info'>
@@ -66,6 +68,7 @@ export interface AccountSignupInput extends SignupProfile {
 export type AccountSignupResult =
   | { ok: true; username: string; is_admin: boolean; token: string }
   | { ok: false; status: 400 | 403 | 409; error: string }
+  | { ok: false; status: 429; error: string; retry_after_seconds: number }
 
 const refuse = (status: 400 | 403 | 409, error: string): AccountSignupResult => ({ error, ok: false, status })
 
@@ -91,8 +94,8 @@ export const isUsernameTaken = async (
 
 /**
  * Creates an account the way a password signup does: the signup mode and invitation, the username
- * rule, the role and its database, the account row, the profile, the first user as admin and the
- * admins' notice. Any failure but a role that appeared meanwhile throws.
+ * rule, the server's budget of new accounts, the role and its database, the account row, the
+ * profile, the first user as admin and the admins' notice. Any failure but a role that appeared meanwhile throws.
  */
 export const createAccount = async (
   deps: AccountSignupDeps,
@@ -107,9 +110,15 @@ export const createAccount = async (
   if (RESERVED_USERNAMES.includes(username)) return refuse(400, 'This username is reserved')
   if (await isUsernameTaken(deps, username)) return refuse(409, 'Username already exists')
 
+  const budget = deps.signupBudget.take()
+  if (!budget.allowed) {
+    const { retry_after_seconds } = budget
+    return { error: tooManySignupsMessage(retry_after_seconds), ok: false, retry_after_seconds, status: 429 }
+  }
   try {
     await deps.makeNewUserDb(username, input.password)
   } catch (err) {
+    deps.signupBudget.giveBack()
     if ((err as { code?: string }).code === '42710') return refuse(409, 'Username already exists')
     throw err
   }

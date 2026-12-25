@@ -11,6 +11,7 @@ import {
   isPublicAddress,
   limitBy,
   mountRateLimits,
+  rateLimitKey,
   trustProxySetting,
 } from './rate-limit-middleware.ts'
 
@@ -43,6 +44,24 @@ test.each([
   expect(isPublicAddress(ip)).toBe(expected)
 })
 
+test.each([
+  [CLIENT, CLIENT],
+  [`::ffff:${CLIENT}`, CLIENT],
+  [`::FFFF:${CLIENT}`, CLIENT],
+  ['::ffff:cb00:7107', CLIENT],
+  ['0:0:0:0:0:ffff:cb00:7107', CLIENT],
+  ['2001:db8::1', '2001:0db8:0000:0000::/64'],
+  ['2001:0db8:0000:0000:0000:0000:0000:0001', '2001:0db8:0000:0000::/64'],
+  ['2001:db8:1:2:3:4:5:6', '2001:0db8:0001:0002::/64'],
+  ['2001:DB8:A:B::1', '2001:0db8:000a:000b::/64'],
+  ['2001:db8:0:1::', '2001:0db8:0000:0001::/64'],
+  ['::3:4:5:6:7:8', '0000:0000:0003:0004::/64'],
+  ['2001:db8::1%eth0', '2001:0db8:0000:0000::/64'],
+  ['not an address', 'not an address'],
+])('rateLimitKey(%s) is %s', (ip, expected) => {
+  expect(rateLimitKey(ip)).toBe(expected)
+})
+
 describe('createClientIp behind the bundled nginx (trust proxy loopback)', () => {
   const setup = () => {
     const warnings: string[] = []
@@ -59,6 +78,29 @@ describe('createClientIp behind the bundled nginx (trust proxy loopback)', () =>
     const { app } = setup()
     const res = await supertest(app).get('/').set('X-Forwarded-For', `198.51.100.9, ${CLIENT}`)
     expect(res.body).toEqual({ ip: CLIENT })
+  })
+
+  test('one IPv6 /64 is one client, another /64 a different one', async () => {
+    const app = express()
+    app.set('trust proxy', 'loopback')
+    mountRateLimits(
+      app,
+      createRateLimits({
+        accountOf: () => undefined,
+        clientIp: createClientIp(() => {}),
+        now: () => 0,
+        uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
+      }),
+    )
+    app.post('/signup', (_req, res) => void res.json({ success: true }))
+    const signup = async (ip: string) =>
+      (await supertest(app).post('/signup').set('X-Forwarded-For', ip)).status
+
+    for (let i = 0; i < RATE_LIMITS.signups.capacity; i++) {
+      expect(await signup(`2001:db8:0:1::${i + 1}`)).toBe(200)
+    }
+    expect(await signup('2001:db8:0:1:ffff::1')).toBe(429)
+    expect(await signup('2001:db8:0:2::1')).toBe(200)
   })
 
   test('a request with no forwarded address has none to limit by', async () => {
@@ -102,6 +144,9 @@ describe('mountRateLimits', () => {
     app.post('/feed/images', ok)
     app.post('/uploads', ok)
     app.post('/icons', ok)
+    app.get('/icons/:user/:id', ok)
+    app.delete('/icons/:user/:id', ok)
+    app.get('/challenge-data/:username/:token', ok)
     app.put('/uploads/:user/:token', ok)
     app.post('/metrics', ok)
     app.post('/health-bridge/v1/pairing/redeem', ok)
@@ -125,6 +170,26 @@ describe('mountRateLimits', () => {
     expect(refused.body).toEqual({ error: 'Too many requests. Try again in 600 seconds.', success: false })
 
     expect((await signup('198.51.100.9')).status).toBe(200)
+  })
+
+  test('icons have their own limit per client IP, which other methods do not draw on', async () => {
+    const http = setup()
+    const { capacity } = RATE_LIMITS.public_icons
+    const icon = () => http.get('/icons/alice/i1').set('X-Client-IP', CLIENT)
+    await repeat(5, () => http.delete('/icons/alice/i1').set('X-Client-IP', CLIENT))
+    await repeat(capacity, icon)
+    expect((await icon()).status).toBe(429)
+    expect((await http.delete('/icons/alice/i1').set('X-Client-IP', CLIENT)).status).toBe(200)
+    expect((await http.post('/icons').set('X-Client-IP', CLIENT)).status).toBe(200)
+    expect((await http.get('/challenge-data/alice/t').set('X-Client-IP', CLIENT)).status).toBe(200)
+  })
+
+  test('challenge data shares the public read limit', async () => {
+    const http = setup()
+    const data = () => http.get('/challenge-data/alice/token').set('X-Client-IP', CLIENT)
+    await repeat(RATE_LIMITS.public_reads.capacity, data)
+    expect((await data()).status).toBe(429)
+    expect((await http.get('/public/alice/feed/p1/chart.png').set('X-Client-IP', CLIENT)).status).toBe(429)
   })
 
   test('public render endpoints are limited per client IP', async () => {

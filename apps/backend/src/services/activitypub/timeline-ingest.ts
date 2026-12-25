@@ -95,21 +95,34 @@ export interface TimelineBoostSource {
   tag: string | null
 }
 
+/** Bounds the tags walked per Note, as `MAX_ATTACHMENTS_SCANNED` does for attachments. */
+const MAX_TAGS_SCANNED = 50
+
+/**
+ * The tags embedded in a Note, as every real implementation sends its mentions and hashtags. Fedify
+ * would fetch a tag that is only a URL, so a stranger's Note could make us send any number of
+ * requests; with a loader that refuses, `suppressError` skips such a tag instead.
+ */
+const embeddedTags = (note: Note) =>
+  note.getTags({
+    documentLoader: () => Promise.reject(new Error('Tags are not fetched')),
+    suppressError: true,
+  })
+
 export const noteMentionsActor = async (note: Note, actorUri: string): Promise<boolean> => {
-  for await (const tag of note.getTags({ suppressError: true })) {
+  let scanned = 0
+  for await (const tag of embeddedTags(note)) {
+    if (++scanned > MAX_TAGS_SCANNED) break
     if (tag instanceof Mention && tag.href?.href === actorUri) return true
   }
   return false
 }
 
-/** Bounds the tags walked per Note, as `MAX_ATTACHMENTS_SCANNED` does for attachments. */
-const MAX_TAGS_SCANNED = 50
-
 /** The Note's AS2 `Hashtag` names, normalised (lowercase, no `#`, deduped, capped). */
 export const noteHashtags = async (note: Note): Promise<string[]> => {
   const names: string[] = []
   let scanned = 0
-  for await (const tag of note.getTags({ suppressError: true })) {
+  for await (const tag of embeddedTags(note)) {
     if (++scanned > MAX_TAGS_SCANNED) break
     if (!(tag instanceof Hashtag)) continue
     const name = tag.name?.toString()

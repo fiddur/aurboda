@@ -3,6 +3,7 @@ import { Client } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { createTestDatabase, type TestDatabase } from '../test/db-test-helper.ts'
+import { isMissingDatabase } from './pg-errors.ts'
 import { createRolePool, type UserDb, withTransaction } from './pool.ts'
 
 const SETUP_TIMEOUT = 120_000
@@ -87,6 +88,21 @@ describe('role pool against real Postgres', () => {
     })
 
     expect(await names()).toEqual([{ name: 'c' }, { name: 'd' }])
+  })
+
+  test('a database that does not exist answers every caller so, more of them than connections', async () => {
+    const uri = new URL(database.uri)
+    uri.pathname = '/no_such_database'
+    let missed = 0
+    const absent = createRolePool({ connectionString: uri.toString(), max: 2 }, ROLE, undefined, () => {
+      missed += 1
+    })
+
+    const results = await Promise.allSettled(Array.from({ length: 7 }, () => absent.query('SELECT 1')))
+
+    expect(results.every((r) => r.status === 'rejected' && isMissingDatabase(r.reason))).toBe(true)
+    expect(missed).toBe(1)
+    await absent.end()
   })
 
   test('statements inside a transaction run as the role', async () => {

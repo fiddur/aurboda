@@ -89,12 +89,10 @@ export const syncRescueTimeData = async (
 
     if (productivityRecords.length > 0) {
       const categories = await getScreentimeCategories(user)
-      if (categories.length > 0) {
-        const resolver = categoryResolver(user, categories)
-        await categorizeRecords(productivityRecords, resolver)
-        await resolver.reportFailures()
-      }
-      await insertProductivity(user, productivityRecords)
+      const resolver = categoryResolver(user, categories)
+      await categorizeRecords(productivityRecords, resolver)
+      await resolver.reportFailures()
+      await insertProductivity(user, productivityRecords, { ruleTimedOut: resolver.timedOut() })
 
       // Also create merged-span activities so screentime participates in the
       // unified activity pipeline (charts, queries, deduction rules).

@@ -13,7 +13,7 @@ import {
   isRecategorizationLockHeld,
   withRecategorizationLock,
 } from '../db/index.ts'
-import { inProcessUserRegex } from '../test/in-process-user-regex.ts'
+import { failingUserRegex, inProcessUserRegex } from '../test/in-process-user-regex.ts'
 import { rebuildScreentimeSpans } from './rebuild-screentime-spans.ts'
 import { SafeFetchError } from './safe-fetch.ts'
 import { getScoreForCategory } from './screentime-activities.ts'
@@ -30,6 +30,7 @@ import {
   recategorizeAll,
 } from './screentime-categories.ts'
 import { categoryResolver } from './screentime-rules.ts'
+import { userRegex } from './user-regex.ts'
 
 vi.mock('../db/index.ts', () => ({
   batchUpdateResolvedCategory: vi.fn(),
@@ -334,6 +335,48 @@ describe('recategorizeAll', () => {
         { category_ids: ['id-Broken'] },
       ],
     ])
+  })
+
+  test.each([
+    {
+      failure: 'timeout' as const,
+      updates: [
+        { id: 'new', resolved_category: ['Media', 'Games'] },
+        { id: 'moved', resolved_category: ['Media', 'Games'] },
+      ],
+    },
+    {
+      failure: 'invalid' as const,
+      updates: [
+        { id: 'lost', resolved_category: null },
+        { id: 'shallower', resolved_category: ['Work'] },
+        { id: 'new', resolved_category: ['Media', 'Games'] },
+        { id: 'moved', resolved_category: ['Media', 'Games'] },
+      ],
+    },
+  ])('a rule that fails with $failure', async ({ failure, updates }) => {
+    const failing = failingUserRegex({ 'GitHub|Stack Overflow|vscode|Visual Studio Code': failure })
+    const matchRecords = vi.spyOn(userRegex, 'matchRecords').mockImplementation(failing.matchRecords)
+    vi.mocked(getAllProductivityForCategorization).mockResolvedValue([
+      { activity: 'vscode', has_segments: false, id: 'lost', resolved_category: ['Work', 'Programming'] },
+      {
+        activity: 'vscode',
+        has_segments: false,
+        id: 'shallower',
+        resolved_category: ['Work', 'Programming'],
+        title: 'libreoffice',
+      },
+      { activity: 'Steam', has_segments: false, id: 'new', resolved_category: null },
+      { activity: 'Steam', has_segments: false, id: 'moved', resolved_category: ['Work', 'Programming'] },
+    ])
+
+    try {
+      await recategorizeAll(`failing-${failure}`)
+    } finally {
+      matchRecords.mockRestore()
+    }
+
+    expect(vi.mocked(batchUpdateResolvedCategory).mock.calls).toEqual([[`failing-${failure}`, updates]])
   })
 
   test("runs inside the user's recategorization lock", async () => {

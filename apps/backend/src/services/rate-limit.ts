@@ -83,7 +83,7 @@ export const createTokenBucketLimiter = (
   policy: TokenBucketPolicy,
   now: () => number,
   maxKeys = DEFAULT_MAX_KEYS,
-): TokenBucketLimiter & { size: () => number } => {
+): TokenBucketLimiter & { giveBack: (key: string) => void; size: () => number } => {
   const tokensAt = (bucket: Bucket, at: number) =>
     Math.min(policy.capacity, bucket.tokens + ((at - bucket.updated_at) / 1000) * policy.refill_per_second)
   const state = createKeyedState<Bucket>(
@@ -93,6 +93,13 @@ export const createTokenBucketLimiter = (
   )
 
   return {
+    /** Takes back one `take`, for something that in the end did not happen. */
+    giveBack: (key) => {
+      const at = now()
+      const bucket = state.get(key)
+      if (!bucket) return
+      state.set(key, { tokens: Math.min(policy.capacity, tokensAt(bucket, at) + 1), updated_at: at })
+    },
     size: state.size,
     take: (key) => {
       const at = now()
@@ -161,6 +168,9 @@ const waitMessage = (seconds: number) => `Try again in ${seconds} second${second
 
 export const tooManyRequestsMessage = (seconds: number) => `Too many requests. ${waitMessage(seconds)}`
 
+export const tooManySignupsMessage = (seconds: number) =>
+  `Signups are temporarily limited. ${waitMessage(seconds)}`
+
 export const tooManyFailedLoginsMessage = (seconds: number) =>
   `Too many failed sign-in attempts. ${waitMessage(seconds)}`
 
@@ -203,11 +213,31 @@ export const RATE_LIMITS = {
   verification_mails: { capacity: 3, refill_per_second: 3 / HOUR_S },
   /** Per client IP: the unauthenticated public pages, images and payloads under `/public`, `/u` and `/oembed`. */
   public_reads: { capacity: 300, refill_per_second: 3 },
+  /** Per client IP: custom icons. A first page load can ask for hundreds; browsers then cache them for a year. */
+  public_icons: { capacity: 1000, refill_per_second: 20 },
   /** Per client IP: new accounts, by password or passkey. */
   signups: { capacity: 5, refill_per_second: 1 / 600 },
+  /** All clients together, accounts created: each one is a Postgres role and a database. */
+  signups_total: { capacity: 30, refill_per_second: 1 / 120 },
   /** Per account: avatar, challenge banner, feed picture and journal attachment uploads, REST and MCP together. */
   uploads: { capacity: 30, refill_per_second: 1 / 6 },
 } as const satisfies Record<string, TokenBucketPolicy | FailureBackoffPolicy>
+
+/**
+ * The accounts all clients together may create. Taken right before an account is created, so a
+ * refused signup costs nothing.
+ */
+export interface SignupBudget {
+  take: () => RateDecision
+  /** For an account that was not created after all, or was rolled back. */
+  giveBack: () => void
+}
+
+export const createSignupBudget = (now: () => number): SignupBudget => {
+  const limiter = createTokenBucketLimiter(RATE_LIMITS.signups_total, now)
+  const key = 'all clients'
+  return { giveBack: () => limiter.giveBack(key), take: () => limiter.take(key) }
+}
 
 /** Shared by the REST upload routes and MCP's `add_feed_image`, so one account has one budget. */
 export const accountUploadLimiter = createTokenBucketLimiter(RATE_LIMITS.uploads, Date.now)

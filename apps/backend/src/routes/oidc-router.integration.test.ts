@@ -415,6 +415,22 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         suggested_username: 'ada_lovelace',
       })
 
+      createAccount.mockResolvedValueOnce({
+        error: 'Signups are temporarily limited. Try again in 120 seconds.',
+        ok: false,
+        retry_after_seconds: 120,
+        status: 429,
+      })
+      const limited = await supertest(app)
+        .post('/auth/oidc/signup')
+        .send({ code: toSignup.code, username: 'ada', verifier: toSignup.verifier })
+      expect(limited.status).toBe(429)
+      expect(limited.headers['retry-after']).toBe('120')
+      expect(limited.body).toEqual({
+        error: 'Signups are temporarily limited. Try again in 120 seconds.',
+        success: false,
+      })
+
       const signup = await supertest(app)
         .post('/auth/oidc/signup')
         .send({ code: toSignup.code, username: 'ada', verifier: toSignup.verifier })

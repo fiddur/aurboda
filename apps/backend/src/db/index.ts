@@ -1390,3 +1390,5 @@ export {
   type ScorecardRecord,
   setScorecardReminded,
 } from './scorecards.ts'
+
+export { queryUserPattern } from './user-pattern.ts'

@@ -62,6 +62,16 @@ export const resolveCategories = async (
   return { categories, failed }
 }
 
+/**
+ * The category to store over `stored`. Once a rule has timed out, no answer or a shallower one may
+ * only mean that rule was skipped, so the stored category stays.
+ */
+export const categoryToStore = (
+  stored: string[] | null,
+  resolved: string[] | null,
+  timedOut: boolean,
+): string[] | null => (timedOut && (stored?.length ?? 0) > (resolved?.length ?? 0) ? stored : resolved)
+
 const FAILURE_TEXT: Record<PatternFailure, string> = {
   invalid: 'not a valid regular expression',
   timeout: 'took too long',
@@ -71,6 +81,8 @@ export interface CategoryResolver {
   resolve: (records: readonly CategorizableRecord[]) => Promise<(string[] | null)[]>
   /** Writes one warning naming every rule that has failed; nothing when none has, or it was written lately. */
   reportFailures: () => Promise<void>
+  /** Whether any rule has timed out so far in the run. */
+  timedOut: () => boolean
 }
 
 export const REPEAT_WARNING_AFTER_MS = 6 * 60 * 60_000
@@ -109,5 +121,6 @@ export const categoryResolver = (
       failed = result.failed
       return result.categories
     },
+    timedOut: () => [...failed.values()].includes('timeout'),
   }
 }

@@ -78,8 +78,8 @@ option) to avoid the confusing duplicate; it autocompletes from every
 A selector's, trigger's or outcome's pattern (also `outcome_pattern`, `app` and `category`) is a
 JavaScript regular expression of at most 500 characters, matched ignoring case. One that is not a
 valid regular expression is searched for as plain text instead. Patterns run outside the server's
-main thread with a time limit, and one that takes too long on the data matches nothing, and is not tried again for ten minutes. An analysis
-takes at most 20 triggers.
+main thread with a time limit, and one that takes too long on the data matches nothing, and is not
+tried again for ten minutes. An analysis takes at most 20 triggers.
 
 ## Event-outcome mode
 
