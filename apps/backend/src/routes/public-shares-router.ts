@@ -20,7 +20,7 @@ import {
   registerChallengeMemberBodySchema,
 } from '@aurboda/api-spec'
 
-import type { SharedDashboardRecord } from '../db/index.ts'
+import type { ChallengeMemberRecord, SharedDashboardRecord } from '../db/index.ts'
 
 import { isValidUsername } from '../api/auth-routes.ts'
 import {
@@ -39,7 +39,11 @@ import {
   upsertChallengeMember,
 } from '../db/index.ts'
 import { toPublicChallengeListItem } from '../services/challenge-discovery.ts'
-import { fetchMemberData, MAX_CHALLENGE_MEMBERS } from '../services/challenge-federation.ts'
+import {
+  fetchMemberData,
+  MAX_CHALLENGE_MEMBERS,
+  sameEndpointOwner,
+} from '../services/challenge-federation.ts'
 import { notifyChallengeJoined } from '../services/challenge-notifications.ts'
 import { echoMismatchMessage, memberEchoMatches } from '../services/challenge-spec.ts'
 import { sanitizeConfig } from '../services/dashboard-config.ts'
@@ -62,6 +66,17 @@ const publicLockFields = (
     return { period_lock: dashboard.period_lock }
   }
   return { period_from: dashboard.period_from, period_lock: dashboard.period_lock }
+}
+
+/** `join_token` is public, so it cannot prove who claims an identity that is already a member. */
+const reRegistrationRefusal = (
+  existing: Pick<ChallengeMemberRecord, 'data_endpoint_url' | 'kind'>,
+  dataEndpointUrl: string,
+): string | null => {
+  if (existing.kind === 'local') return 'That identity is already a local member'
+  return sameEndpointOwner(existing.data_endpoint_url, dataEndpointUrl)
+    ? null
+    : 'That identity is already registered with another endpoint'
 }
 
 export const createPublicSharesRouter = (webHost: string): TypedRouter => {
@@ -148,16 +163,16 @@ export const createPublicSharesRouter = (webHost: string): TypedRouter => {
         if (req.body.join_token !== challenge.join_token) {
           return res.status(403).json({ error: 'Invalid join token', success: false })
         }
-        // Don't let an unauthenticated caller overwrite a local member (the host
-        // or any same-instance member) by claiming their identity URL.
+        if (challenge.end_ts.getTime() <= Date.now()) {
+          return res.status(409).json({ error: 'Challenge is closed', success: false })
+        }
         const existing = await getChallengeMemberByIdentity(
           username,
           challenge.id,
           req.body.identity_base_url,
         )
-        if (existing && existing.kind === 'local') {
-          return res.status(409).json({ error: 'That identity is already a local member', success: false })
-        }
+        const refusal = existing && reRegistrationRefusal(existing, req.body.data_endpoint_url)
+        if (refusal) return res.status(409).json({ error: refusal, success: false })
         // Bound unauthenticated member growth (re-registering an existing member is fine).
         if (!existing) {
           const members = await listChallengeMembers(username, challenge.id)

@@ -54,7 +54,7 @@ export function PublicChallenge({
     const host = window.prompt('Enter your Aurboda host (e.g. https://aurboda.net):')?.trim()
     if (!host) return
     const base = host.startsWith('http') ? host : `https://${host}`
-    window.location.href = `${base.replace(/\/+$/, '')}${joinPagePath(challenge.share_url, false)}`
+    window.location.href = `${base.replace(/\/+$/, '')}${joinPagePath(challenge.share_url)}`
   }
 
   return (

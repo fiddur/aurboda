@@ -12,6 +12,7 @@ import {
   setChallengePostFollowing,
   updateFeedPost,
 } from '../../state/api'
+import { httpLink } from '../../utils/http-link'
 import { ActorName } from '../Feed/ActorName'
 import { FALLBACK_AVATAR } from '../Feed/TimelineEntryHead'
 import {
@@ -32,6 +33,7 @@ function EntryHead({ entry }: { entry: ChallengeThreadReply }) {
   const time = (
     <time title={published.toLocaleString()}>{formatDistanceToNow(published, { addSuffix: true })}</time>
   )
+  const href = httpLink(entry.url)
   const kind = kindLabel(entry.kind)
   const badge = audienceBadge(entry.audience)
   return (
@@ -44,8 +46,8 @@ function EntryHead({ entry }: { entry: ChallengeThreadReply }) {
         </span>
         <span class="feed-post-handle">
           {author.handle && <>{author.handle} · </>}
-          {entry.url ? (
-            <a href={entry.url} target="_blank" rel="noopener noreferrer nofollow">
+          {href ? (
+            <a href={href} target="_blank" rel="noopener noreferrer nofollow">
               {time}
             </a>
           ) : (

@@ -154,6 +154,7 @@ import { createAudioscrobblerRouter } from './integrations/scrobble-receiver/aud
 import { createListenBrainzRouter } from './integrations/scrobble-receiver/listenbrainz-router.ts'
 import { stravaClient } from './integrations/strava/client.ts'
 import { stravaWebhookBodyParser } from './integrations/strava/webhook-router.ts'
+import { stravaWebhookPathToken } from './integrations/strava/webhook-secrets.ts'
 import { WAHOO_PROVIDER, wahooClient } from './integrations/wahoo/client.ts'
 import { createWahooAppHold, syncWahooWorkouts, WAHOO_DATA_TYPE } from './integrations/wahoo/sync.ts'
 import { withingsClient } from './integrations/withings/client.ts'
@@ -1928,7 +1929,7 @@ const main = async () => {
   // Ahead of the global parser, which skips a body already parsed: Garmin pushes can be large,
   // and Strava's 64-bit ids need the lossless parse.
   httpd.use('/webhooks/garmin', garminPushBodyParser(garminPushToken(sessionSecret)))
-  httpd.use('/webhooks/strava', stravaWebhookBodyParser())
+  httpd.use('/webhooks/strava', stravaWebhookBodyParser(stravaWebhookPathToken(sessionSecret)))
   httpd.use('/webhooks/oura', ouraWebhookBodyParser())
   httpd.use('/webhooks/wahoo', json({ limit: '64kb' }))
   httpd.use(json({ limit: '10mb' }))

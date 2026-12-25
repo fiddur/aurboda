@@ -306,7 +306,7 @@ describe('POST /public/:username/:slug/members (register-back)', () => {
     announce_winner: true,
     banner_updated_at: null,
     created_at: new Date('2026-06-01T00:00:00Z'),
-    end_ts: new Date('2026-07-01T00:00:00Z'),
+    end_ts: new Date('2999-07-01T00:00:00Z'),
     id: 'c1',
     is_public: true,
     join_token: 'jt',
@@ -398,12 +398,67 @@ describe('POST /public/:username/:slug/members (register-back)', () => {
     expect(joinedNotify).toHaveBeenCalledWith('alice', challenge(hoursSpec), newMember)
   })
 
-  test('says nothing when a registered member registers again', async () => {
-    vi.mocked(db.getChallengeBySlug).mockResolvedValue(challenge(hoursSpec))
-    vi.mocked(db.getChallengeMemberByIdentity).mockResolvedValue(newMember)
-    vi.mocked(federation.fetchMemberData).mockResolvedValue({ buckets: [], success: true, total: 2.5 })
-    expect((await register()).status).toBe(200)
-    expect(joinedNotify).not.toHaveBeenCalled()
+  describe('an identity that is already a member', () => {
+    const registeredAt = (data_endpoint_url: string | null) =>
+      vi
+        .mocked(db.getChallengeMemberByIdentity)
+        .mockResolvedValue({ data_endpoint_url, id: 'm1', kind: 'remote' } as ChallengeMemberRecord)
+
+    beforeEach(() => {
+      vi.mocked(db.getChallengeBySlug).mockResolvedValue(challenge(hoursSpec))
+      vi.mocked(federation.fetchMemberData).mockResolvedValue({ buckets: [], success: true, total: 2.5 })
+    })
+
+    test('is updated when its own endpoint has a new token, without telling the host again', async () => {
+      registeredAt('https://peer.example/api/challenge-data/bob/old-token')
+      expect((await register()).status).toBe(200)
+      expect(db.upsertChallengeMember).toHaveBeenCalledWith(
+        'alice',
+        'c1',
+        expect.objectContaining({ data_endpoint_url: body.data_endpoint_url }),
+      )
+      expect(joinedNotify).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      ['on another origin', 'https://real.example/api/challenge-data/bob/tok'],
+      ['of another user', 'https://peer.example/api/challenge-data/carol/tok'],
+      ['joined through QuantPub', 'https://peer.example/api/public/bob/challenge-entries/tok'],
+      ['without an endpoint', null],
+    ])('is refused with 409 when registered %s', async (_label, registered) => {
+      registeredAt(registered)
+      const res = await register()
+      expect(res.status).toBe(409)
+      expect(res.body).toEqual({
+        error: 'That identity is already registered with another endpoint',
+        success: false,
+      })
+      expect(federation.fetchMemberData).not.toHaveBeenCalled()
+      expect(db.upsertChallengeMember).not.toHaveBeenCalled()
+    })
+
+    test('is refused with 409 when it is a local member', async () => {
+      vi.mocked(db.getChallengeMemberByIdentity).mockResolvedValue({
+        id: 'm1',
+        kind: 'local',
+      } as ChallengeMemberRecord)
+      const res = await register()
+      expect(res.status).toBe(409)
+      expect(res.body.error).toBe('That identity is already a local member')
+      expect(db.upsertChallengeMember).not.toHaveBeenCalled()
+    })
+  })
+
+  test('refuses with 409 once the challenge has ended', async () => {
+    vi.mocked(db.getChallengeBySlug).mockResolvedValue({
+      ...challenge(hoursSpec),
+      end_ts: new Date('2026-07-01T00:00:00Z'),
+    })
+    const res = await register()
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'Challenge is closed', success: false })
+    expect(federation.fetchMemberData).not.toHaveBeenCalled()
+    expect(db.upsertChallengeMember).not.toHaveBeenCalled()
   })
 })
 

@@ -129,17 +129,33 @@ Strava webhooks provide near-real-time notifications when activities are created
 ### How It Works
 
 1. On server startup, the webhook subscription is automatically created/verified
-2. Strava sends a POST to `{API_BASE_URL}/webhooks/strava` when an activity changes
+2. Strava sends a POST to `{API_BASE_URL}/webhooks/strava/<secret>` when an activity changes
 3. The server responds within 2 seconds (Strava requirement) and processes asynchronously
 4. Activity creates/updates enqueue a high-priority fetch job
 5. Activity deletes soft-delete the activity and related data
 6. Athlete deauthorizations clean up tokens and mappings
 
+### The callback URL
+
+Strava does not sign its events, so the callback path ends in a secret derived from `SESSION_SECRET`;
+any other path under `/webhooks/strava` answers `404`. An event naming another subscription than the
+server's own is acknowledged and ignored.
+
+Strava allows one subscription per application. When the callback URL has changed (after an upgrade
+from a version without the secret, a new `API_BASE_URL` or a new `SESSION_SECRET`), the server replaces
+the subscription by itself at startup; there is nothing to do at Strava. It first requests the new URL
+until it answers (every 30 seconds, up to 10 times), so that the old subscription keeps delivering while
+an overlapping deploy still sends traffic to the previous version, and then replaces the subscription
+whether or not it answered, since a server may not be able to reach its own public URL.
+
+A forward-auth proxy in front of Aurboda must let `/api/webhooks/strava/<secret>` through: fetch the
+[proxy path patterns](./api-endpoints.md#proxy-path-patterns) again after the upgrade.
+
 ### Requirements
 
 - `API_BASE_URL` must be publicly accessible
 - `strava_client_id` and `strava_client_secret` must be configured
-- A verify token is auto-generated for webhook validation
+- A verify token for the webhook validation is derived from `SESSION_SECRET`
 
 ## Identifiers
 
