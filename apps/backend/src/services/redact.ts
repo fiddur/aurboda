@@ -5,6 +5,5 @@ export const redactSecret = (message: string, secret: string): string => {
   return forms.reduce((acc, form) => (form ? acc.split(form).join('[REDACTED]') : acc), message)
 }
 
-/** `redactSecret` for each of `secrets`. */
 export const redactSecrets = (message: string, secrets: readonly string[]): string =>
   secrets.reduce((acc, secret) => redactSecret(acc, secret), message)

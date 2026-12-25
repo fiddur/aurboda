@@ -6,7 +6,6 @@ export interface BackgroundSyncDeps<Result> {
   provider: string
   dataType: string
   isConnected: (user: string) => Promise<boolean>
-  /** One whole pass for the user. */
   runPass: (user: string) => Promise<Result>
   /** The sync states as the status routes show them, a stale `syncing` already read as idle. */
   getVisibleSyncStates: (user: string, provider: string) => Promise<SyncState[]>

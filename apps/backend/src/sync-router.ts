@@ -110,7 +110,7 @@ import type { SourceArrival } from './services/source-identity.ts'
 import type { SyncStatus } from './services/sync-status.ts'
 
 import { maxOf, minOf } from './services/numeric-extremes.ts'
-import { serializeSyncStatus } from './services/sync-status.ts'
+import { serializeSyncStatus, serializeWahooHistory } from './services/sync-status.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from './typed-router.ts'
 import { validateBody, validateQuery } from './validation.ts'
 
@@ -915,7 +915,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
           startDate: start_date ? new Date(start_date) : undefined,
         })
         return result
-          ? { body: { result, success: true }, code: 200 }
+          ? { body: { result, success: result.status === 'success' }, code: 200 }
           : { body: { error: 'Withings is not connected', success: false }, code: 400 }
       },
       status: async (user) => ({ ...(await deps.getWithingsSyncStatus(user)), success: true }),
@@ -1060,7 +1060,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         return {
           states,
           success: true,
-          ...(history ? { history_complete: history.complete, history_next_page: history.next_page } : {}),
+          ...(history ? serializeWahooHistory(history) : {}),
         }
       },
     },

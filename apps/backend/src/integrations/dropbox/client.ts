@@ -23,7 +23,6 @@ const REQUEST_TIMEOUT_MS = 30_000
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 export const DROPBOX_SCOPES = ['files.metadata.read', 'files.content.read', 'account_info.read'] as const
 
-/** The admin-configured Dropbox app (its app key and secret), or null when the server has none. */
 export type DropboxCredentialGetter = OAuth2CredentialGetter
 
 export interface DropboxFileEntry {

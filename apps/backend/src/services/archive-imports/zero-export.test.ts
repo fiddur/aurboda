@@ -141,6 +141,47 @@ describe('parseZeroFirestore', () => {
     expect(parseZeroFirestore(JSON.stringify([record]))).toMatchObject({ fasts: [], unreadable: 1 })
   })
 
+  describe('fasts under one key', () => {
+    const at = (day: number, fields: Record<string, unknown> = {}) =>
+      fast({ end: `2024-03-0${day + 1}T10:00:00Z`, start: `2024-03-0${day}T18:00:00Z`, ...fields })
+    const parse = (value: unknown) => parseZeroFirestore(JSON.stringify(value))
+    const ids = (value: unknown) => parse(value).fasts.map((found) => found.id)
+
+    const idAt = (day: number) => `data@${Date.UTC(2024, 2, day, 18)}`
+
+    test('are all kept when they start at different times, each with its start in its id', () => {
+      expect(ids([{ data: at(1) }, { data: at(2) }, { data: at(3) }])).toEqual([idAt(1), idAt(2), idAt(3)])
+    })
+
+    test('get the same ids whatever order the file lists them in', () => {
+      expect(ids([{ data: at(3) }, { data: at(1) }, { data: at(2) }])).toEqual([idAt(3), idAt(1), idAt(2)])
+    })
+
+    test('collapse to one when they start at the same time', () => {
+      expect(ids([{ data: at(1) }, { data: at(1) }])).toEqual(['data'])
+      expect(ids([{ data: at(1) }, { data: at(2) }, { data: at(2) }])).toEqual([idAt(1), idAt(2)])
+    })
+
+    test('leave a fast with an id of its own alone', () => {
+      expect(ids([{ data: at(1, { id: 'a' }) }, { data: at(2) }, { data: at(3) }])).toEqual([
+        'a',
+        idAt(2),
+        idAt(3),
+      ])
+    })
+
+    test('collapse to one when they carry the same id of their own', () => {
+      expect(parse([{ data: at(1, { id: 'a' }) }, { data: at(2, { id: 'a' }) }]).fasts).toEqual([
+        {
+          end: new Date('2024-03-02T10:00:00Z'),
+          goal_hours: 16,
+          id: 'a',
+          start: new Date('2024-03-01T18:00:00Z'),
+        },
+      ])
+    })
+  })
+
   test.each([
     ['epoch seconds', 1709661600, 1709719200],
     ['epoch milliseconds', 1709661600000, 1709719200000],

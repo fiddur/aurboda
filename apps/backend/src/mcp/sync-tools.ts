@@ -489,15 +489,15 @@ export const registerSyncTools = (
 
   server.tool(
     'get_sync_status',
-    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox, Withings and Wahoo data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
+    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox, Withings and Wahoo data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs). For Wahoo, `wahoo_history` tells whether the whole workout history has been listed and which page the next sync goes on from.',
     {
       provider: syncProviderSchema.optional().describe('Which provider to check. Defaults to "all".'),
       tz: tzSchema,
     },
     async ({ provider = 'all', tz }) => {
       try {
-        const { states, strava_queue } = await getSyncStatus(user, provider, stravaQueue)
-        return tzJsonResponse({ states, success: true, ...(strava_queue ? { strava_queue } : {}) }, tz)
+        const status = await getSyncStatus(user, provider, stravaQueue)
+        return tzJsonResponse({ ...status, success: true }, tz)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
         return jsonResponse({ error: message, success: false })

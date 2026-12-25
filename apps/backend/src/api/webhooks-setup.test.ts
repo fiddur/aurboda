@@ -76,6 +76,7 @@ describe('setupWithingsWebhook', () => {
     expect((await notify('right')).status).toBe(200)
     await vi.waitFor(() => expect(isReadOnly).toHaveBeenCalledWith('alice'))
     await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(auditInfo).not.toHaveBeenCalled()
     expect(syncWithingsForUser).not.toHaveBeenCalled()
   })
 })
