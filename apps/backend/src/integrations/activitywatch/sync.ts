@@ -109,7 +109,10 @@ export const processActivityWatchEvents = async (
     }
     const categoryRules = categoryResolver(user, categories)
     await categorizeRecords(records, categoryRules)
-    const changed = await insertProductivity(tx, records, true)
+    const changed = await insertProductivity(tx, records, {
+      preserveHeartbeats: true,
+      ruleTimedOut: categoryRules.timedOut(),
+    })
     const superseded = await supersedeClippedProductivity(tx, deviceName, intervals)
     const segmented = await getSegmentedProductivityIds(
       tx,

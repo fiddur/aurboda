@@ -3,11 +3,12 @@ import { describe, expect, test, vi } from 'vitest'
 import type { ScreentimeCategory } from '../db/types.ts'
 import type { PatternFailure, UserRegexRunner } from './user-regex.ts'
 
-import { inProcessUserRegex } from '../test/in-process-user-regex.ts'
+import { failingUserRegex, inProcessUserRegex } from '../test/in-process-user-regex.ts'
 import { createRecentKeys } from './recent-keys.ts'
 import {
   type CategorizableRecord,
   categoryResolver,
+  categoryToStore,
   deepestCategory,
   REPEAT_WARNING_AFTER_MS,
   resolveCategories,
@@ -42,15 +43,12 @@ const sampleCategories = [
 /** Counts the jobs and patterns it is given; a pattern in `failing` fails that way. */
 const recordingRunner = (failing: Record<string, PatternFailure> = {}) => {
   const jobs: string[][] = []
+  const failingRunner = failingUserRegex(failing)
   const runner: UserRegexRunner = {
-    ...inProcessUserRegex,
-    matchRecords: async (user, patterns, records) => {
+    ...failingRunner,
+    matchRecords: (user, patterns, records) => {
       jobs.push(patterns.map(({ source }) => source))
-      const { failed, matches } = await inProcessUserRegex.matchRecords(user, patterns, records)
-      patterns.forEach(({ source }, i) => {
-        if (failing[source]) failed.set(i, failing[source])
-      })
-      return { failed, matches: matches.map((hits) => hits.filter((i) => !failed.has(i))) }
+      return failingRunner.matchRecords(user, patterns, records)
     },
   }
   return { jobs, runner }
@@ -138,6 +136,24 @@ describe('resolveCategories', () => {
   })
 })
 
+describe('categoryToStore', () => {
+  test.each<[string[] | null, string[] | null, string[] | null]>([
+    [['Work', 'Code'], null, ['Work', 'Code']],
+    [['Work', 'Code'], ['Work'], ['Work', 'Code']],
+    [
+      ['Work', 'Code'],
+      ['Media', 'Video'],
+      ['Media', 'Video'],
+    ],
+    [['Work'], ['Work', 'Code'], ['Work', 'Code']],
+    [null, ['Work'], ['Work']],
+    [null, null, null],
+  ])('after a timeout, stored %j and resolved %j gives %j', (stored, resolved, expected) => {
+    expect(categoryToStore(stored, resolved, true)).toEqual(expected)
+    expect(categoryToStore(stored, resolved, false)).toEqual(resolved)
+  })
+})
+
 describe('categoryResolver', () => {
   test('skips a failed rule for the rest of the run and warns once, naming each', async () => {
     const { jobs, runner } = recordingRunner({ slow: 'timeout' })
@@ -197,6 +213,22 @@ describe('categoryResolver', () => {
     at = REPEAT_WARNING_AFTER_MS
     await run('a', 'One')
     expect(warned).toHaveLength(4)
+  })
+
+  test('says whether a rule has timed out, not whether one is invalid', async () => {
+    const resolverWith = (failure: PatternFailure) =>
+      categoryResolver('user', sampleCategories, {
+        runner: failingUserRegex({ 'ActivityWatch|aw-': failure }),
+      })
+    const slow = resolverWith('timeout')
+    const broken = resolverWith('invalid')
+    expect(slow.timedOut()).toBe(false)
+
+    await slow.resolve([{ activity: 'aw-qt' }])
+    await broken.resolve([{ activity: 'aw-qt' }])
+
+    expect(slow.timedOut()).toBe(true)
+    expect(broken.timedOut()).toBe(false)
   })
 
   test('has nothing to report when every rule worked', async () => {

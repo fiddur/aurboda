@@ -5,6 +5,7 @@ import type { ScreentimeCategory } from '../db/types.ts'
 import { inProcessUserRegex } from '../test/in-process-user-regex.ts'
 import {
   desiredSegmentRows,
+  keepStoredCategories,
   recordParts,
   sameSegmentRows,
   toProductivityParts,
@@ -201,6 +202,38 @@ describe('desiredSegmentRows', () => {
         rows.map((row, i) => (i === 0 ? { ...row, resolved_category: null } : row)),
       ),
     ).toBe(false)
+  })
+})
+
+describe('keepStoredCategories', () => {
+  const row = (offsetSec: number, context: string, resolved_category: string[] | null, duration_sec = 60) => {
+    const start = Date.parse('2026-01-05T12:00:00Z') + offsetSec * 1000
+    return {
+      context,
+      duration_sec,
+      end_time: new Date(start + duration_sec * 1000),
+      productivity_id: 'p',
+      resolved_category,
+      start_time: new Date(start),
+    }
+  }
+  const stored = [row(0, 'git.example', ['Work', 'Code']), row(60, 'news.example', ['News'])]
+  const desired = [
+    row(0, 'git.example', null, 90),
+    row(60, 'tv.example', null),
+    row(120, 'news.example', ['News']),
+  ]
+
+  test('after a timeout a part that was stored keeps its category, also when it grew', () => {
+    expect(keepStoredCategories(desired, stored, true)).toEqual([
+      row(0, 'git.example', ['Work', 'Code'], 90),
+      row(60, 'tv.example', null),
+      row(120, 'news.example', ['News']),
+    ])
+  })
+
+  test('without a timeout the new answer stands', () => {
+    expect(keepStoredCategories(desired, stored, false)).toEqual(desired)
   })
 })
 

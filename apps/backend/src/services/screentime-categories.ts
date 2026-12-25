@@ -48,7 +48,7 @@ import {
   recomputeCategoryParentType,
   syncTypeDefMetadataIfOwned,
 } from './screentime-category-sync.ts'
-import { type CategoryResolver, categoryResolver } from './screentime-rules.ts'
+import { type CategoryResolver, categoryResolver, categoryToStore } from './screentime-rules.ts'
 
 /** "Work > Programming" — the joined-string form stored in `activities.data.category_path`. */
 const joinPath = (name: string[]): string => name.join(' > ')
@@ -179,8 +179,13 @@ const recategorizeOnce = async (
   for (let i = 0; i < records.length; i += BATCH_SIZE) {
     const batch = records.slice(i, i + BATCH_SIZE)
     const resolved = await resolver.resolve(batch)
+    const timedOut = resolver.timedOut()
     const updates = batch
-      .map((r, n) => ({ id: r.id, previous: r.resolved_category, resolved_category: resolved[n] }))
+      .map((r, n) => ({
+        id: r.id,
+        previous: r.resolved_category,
+        resolved_category: categoryToStore(r.resolved_category, resolved[n], timedOut),
+      }))
       .filter((u) => !sameCategory(u.resolved_category, u.previous))
       .map(({ id, resolved_category }) => ({ id, resolved_category }))
     if (updates.length === 0) continue

@@ -14,7 +14,7 @@ Each category has:
 
 When a screen time record comes in, it's tested against all category regex patterns. If multiple match, the **deepest** (most specific) category wins. A record matching both "Work" and "Work > Programming" is categorized as "Work > Programming".
 
-A pattern is a JavaScript regular expression of at most 2000 characters; one that does not compile is refused when saved. Matching runs outside the server's main thread with a time limit. A rule that takes too long on some text, or a stored one that is invalid, is skipped for that sync or recategorization while the other rules still apply, and the audit log gets a warning naming the skipped categories, the same one at most every six hours. A rule that took too long is not tried again for ten minutes. A text longer than 16,384 characters is matched on its first 16,384.
+A pattern is a JavaScript regular expression of at most 2000 characters; one that does not compile is refused when saved. Matching runs outside the server's main thread with a time limit. A rule that takes too long on some text, or a stored one that is invalid, is skipped for that sync or recategorization while the other rules still apply, and the audit log gets a warning naming the skipped categories, the same one at most every six hours. A rule that took too long is not tried again for ten minutes, and while it is skipped a record or site that already has a category keeps it unless another rule gives one at least as deep. A text longer than 16,384 characters is matched on its first 16,384.
 
 Categories with no regex pattern serve as grouping containers -- they organize subcategories but don't match anything directly.
 

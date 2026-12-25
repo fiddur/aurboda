@@ -2,13 +2,13 @@ import type { BrowserSegment, ProductivityPart } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 import type { ProductivitySegmentRow, ProductivitySegmentSource } from '../db/productivity-segments.ts'
-import type { CategoryResolver } from './screentime-rules.ts'
 
 import {
   getProductivitySegments,
   getProductivitySegmentSources,
   replaceProductivitySegments,
 } from '../db/productivity-segments.ts'
+import { type CategoryResolver, categoryToStore } from './screentime-rules.ts'
 
 export interface RecordPart {
   offset_sec: number
@@ -121,11 +121,28 @@ const rowKey = (row: ProductivitySegmentRow) =>
 export const sameSegmentRows = (a: ProductivitySegmentRow[], b: ProductivitySegmentRow[]): boolean =>
   a.length === b.length && a.every((row, i) => rowKey(row) === rowKey(b[i]))
 
+const partKey = ({ context, start_time, title }: ProductivitySegmentRow) =>
+  JSON.stringify([start_time.getTime(), context ?? null, title ?? null])
+
+/** `desired`, where a part that was stored before may keep its category: see {@link categoryToStore}. */
+export const keepStoredCategories = (
+  desired: ProductivitySegmentRow[],
+  stored: ProductivitySegmentRow[],
+  timedOut: boolean,
+): ProductivitySegmentRow[] => {
+  if (!timedOut) return desired
+  const categories = new Map(stored.map((row) => [partKey(row), row.resolved_category]))
+  return desired.map((row) => ({
+    ...row,
+    resolved_category: categoryToStore(categories.get(partKey(row)) ?? null, row.resolved_category, true),
+  }))
+}
+
 /** Rebuilds the stored parts of these records from their current state; returns the ids that changed. */
 export const syncProductivitySegments = async (
   tx: Queryable,
   ids: string[],
-  resolver: Pick<CategoryResolver, 'resolve'>,
+  resolver: Pick<CategoryResolver, 'resolve' | 'timedOut'>,
 ): Promise<string[]> => {
   if (ids.length === 0) return []
   const sources = await getProductivitySegmentSources(tx, ids)
@@ -139,9 +156,11 @@ export const syncProductivitySegments = async (
   const changed: string[] = []
   const rows: ProductivitySegmentRow[] = []
   const desiredRows = await desiredSegmentRows(sources, resolver)
+  const timedOut = resolver.timedOut()
   for (const [i, source] of sources.entries()) {
-    const desired = desiredRows[i]
-    if (sameSegmentRows(desired, storedById.get(source.id) ?? [])) continue
+    const before = storedById.get(source.id) ?? []
+    const desired = keepStoredCategories(desiredRows[i], before, timedOut)
+    if (sameSegmentRows(desired, before)) continue
     changed.push(source.id)
     rows.push(...desired)
   }
