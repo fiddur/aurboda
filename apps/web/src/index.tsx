@@ -33,6 +33,10 @@ const AdminSettings = lazyPage(() => import('./pages/AdminSettings/index.jsx'), 
 const AdminUsers = lazyPage(() => import('./pages/AdminUsers/index.jsx'), 'AdminUsers')
 const AdminUserDetail = lazyPage(() => import('./pages/AdminUsers/Detail.jsx'), 'AdminUserDetail')
 const AuditLog = lazyPage(() => import('./pages/AuditLog/index.jsx'), 'AuditLog')
+const AuthorizeInteraction = lazyPage(
+  () => import('./pages/AuthorizeInteraction/index.jsx'),
+  'AuthorizeInteraction',
+)
 const Challenges = lazyPage(() => import('./pages/Challenges/index.jsx'), 'Challenges')
 const ChallengeJoin = lazyPage(() => import('./pages/Challenges/Join.jsx'), 'ChallengeJoin')
 const JoinedChallenge = lazyPage(() => import('./pages/Challenges/JoinedChallenge.jsx'), 'JoinedChallenge')
@@ -234,6 +238,7 @@ function AppShell() {
             <Route path="/reports" component={Reports} />
             <Route path="/detail/:type/:id" component={EntityDetail} />
             <Route path="/feed" component={Feed} />
+            <Route path="/authorize_interaction" component={AuthorizeInteraction} />
             <Route path="/activity-type/:name/item/:field/:value" component={ActivityTypeItem} />
             <Route path="/activity-type/:name/muscle/:field/:group" component={MuscleGroup} />
             <Route path="/activity-type/:name/strength-score/:field" component={StrengthScore} />

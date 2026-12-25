@@ -19,6 +19,7 @@ const record = (over: Partial<TimelinePageRow> = {}): TimelinePageRow => ({
   id: '00000000-0000-0000-0000-000000000001',
   images: null,
   in_reply_to_uri: null,
+  looked_up: false,
   mentions_me: false,
   object_uri: 'https://remote.example/notes/1',
   published_at: new Date('2026-07-01T08:00:00.000Z'),

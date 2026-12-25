@@ -36,6 +36,7 @@ import type { ActivityNotifier, DeductionQueue } from './services/deduction-queu
 import type { DropboxService } from './services/dropbox.ts'
 import type { DumpLinkIssuer } from './services/export-dump.ts'
 import type { ReactionActions } from './services/feed-reactions.ts'
+import type { ResolveFediverse } from './services/feed-resolve.ts'
 import type { FollowerActions } from './services/followers.ts'
 import type { FollowActions } from './services/following.ts'
 import type { NamedLocationsChanged } from './services/locations.ts'
@@ -196,6 +197,8 @@ interface McpDeps {
   feedDeliver?: FeedDeliver
   threadFederation?: ThreadFederation
   followActions?: FollowActions
+  /** Looks up a post or account on another server (`resolve_fediverse_url`). */
+  resolveFediverse?: ResolveFediverse
   followerActions?: FollowerActions
   dropbox?: DropboxService
   wahoo?: WahooService
@@ -360,6 +363,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     previewArticle: deps.previewArticle,
     publicTagActions: deps.publicTagActions,
     reactionActions: deps.reactionActions,
+    resolveFediverse: deps.resolveFediverse,
     retroEnrichTimeline: deps.retroEnrichTimeline,
     tagActorHost: deps.tagActorHost,
     webHost: deps.webHost,

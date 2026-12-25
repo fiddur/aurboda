@@ -5,6 +5,7 @@ import { paths as admin } from './admin.ts'
 import { paths as auth } from './auth.ts'
 import { paths as challenges } from './challenges.ts'
 import { paths as dashboard } from './dashboard.ts'
+import { paths as feed } from './feed.ts'
 import { paths as food } from './food.ts'
 import { paths as healthBridge } from './health-bridge.ts'
 import { paths as locations } from './locations.ts'
@@ -29,6 +30,7 @@ export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
   auth,
   challenges,
   dashboard,
+  feed,
   food,
   healthBridge,
   locations,

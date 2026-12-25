@@ -664,6 +664,11 @@ export const socialTables: Record<string, string> = {
       ON timeline_entry USING GIN (boost_carriers jsonb_path_ops)
       WHERE boost_carriers IS NOT NULL;
   `,
+  // A post the user opened by its URL (`/authorize_interaction`): stored so it can be liked,
+  // boosted and answered, kept out of the home timeline until it arrives from someone followed.
+  timeline_entry_looked_up: `
+    ALTER TABLE timeline_entry ADD COLUMN IF NOT EXISTS looked_up BOOLEAN NOT NULL DEFAULT false
+  `,
   // Timeline ordering / keyset pagination is by (published_at DESC, id DESC).
   timeline_entry_indexes: `
     CREATE INDEX IF NOT EXISTS idx_timeline_entry_published

@@ -29,6 +29,8 @@ import { TimelineActions, timelineKey, TIMELINE_PAGES_KEY } from './TimelineActi
 import { TimelineEntryHead } from './TimelineEntryHead'
 import { TimelineStructured } from './TimelineStructured'
 import { useTimelineLive } from './useTimelineLive'
+import './FeedPostCard.css'
+import './style.css'
 
 const repliesKey = (entryId: string) => ['feed', 'timeline', entryId, 'replies'] as const
 
@@ -45,9 +47,18 @@ const dedupByUri = (list: TimelineEntry[]): TimelineEntry[] => {
   return out
 }
 
-export function TimelineCard({ entry }: { entry: TimelineEntry }) {
+export function TimelineCard({
+  entry,
+  tagBasePath,
+}: {
+  entry: TimelineEntry
+  /** The page the hashtag links open, when the card is not on the Feed page itself. */
+  tagBasePath?: string
+}) {
   const queryClient = useQueryClient()
   const { path, query } = useLocation()
+  const tagUrl = (tag: string) =>
+    tagBasePath == null ? feedTagUrl(path, query, tag) : feedTagUrl(tagBasePath, {}, tag)
   const booster = entry.boosted_by
   return (
     <article class="feed-post">
@@ -56,7 +67,7 @@ export function TimelineCard({ entry }: { entry: TimelineEntry }) {
         <p class="feed-post-boost-marker">
           <a
             class="timeline-tag-chip"
-            href={feedTagUrl(path, query, booster.tag)}
+            href={tagUrl(booster.tag)}
             title={`Boosted by the #${booster.tag} tag feed`}
           >
             #{booster.tag}
@@ -94,7 +105,7 @@ export function TimelineCard({ entry }: { entry: TimelineEntry }) {
       {entry.structured && entry.tags.length > 0 && (
         <p class="feed-post-tags">
           {entry.tags.map((tag) => (
-            <a key={tag} href={feedTagUrl(path, query, tag)}>
+            <a key={tag} href={tagUrl(tag)}>
               #{tag}
             </a>
           ))}

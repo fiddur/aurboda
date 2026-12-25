@@ -4,15 +4,18 @@
  * body. Shared by the per-user inbox (`federation.ts`) and the instance actor's
  * public tag ingest (`public-tag-ingest.ts`).
  */
-import type { InboxContext } from '@fedify/fedify'
+import type { Context, InboxContext } from '@fedify/fedify'
 
 import { type Announce, isActor, Note } from '@fedify/fedify/vocab'
 
+import { getFeedFollowingByActor, type TimelineAuthor } from '../../db/index.ts'
 import { withTimeout } from '../with-timeout.ts'
 import { type ActorPresentation, extractActorPresentation } from './actor-presentation.ts'
 import { signedFetchOptions } from './signed-lookup.ts'
 
 const ACTOR_LOOKUP_TIMEOUT_MS = 5_000
+
+type LookupContext = Pick<Context<void>, 'getDocumentLoader' | 'lookupObject'>
 
 /**
  * A sending actor's presentation snapshot (handle / display name / avatar),
@@ -29,7 +32,7 @@ const ACTOR_LOOKUP_TIMEOUT_MS = 5_000
  * fields, or dropping the activity outright.
  */
 export const fetchActorPresentation = async (
-  ctx: InboxContext<void>,
+  ctx: LookupContext,
   /** The local actor the fetch is signed as. */
   user: string,
   actorId: URL,
@@ -40,6 +43,31 @@ export const fetchActorPresentation = async (
   ).catch(() => null)
   if (!isActor(actor) || actor.id?.href !== actorId.href) return null
   return await extractActorPresentation(actor)
+}
+
+/**
+ * The boosted Note's author, for the boost card's snapshot: the cached
+ * `feed_following` row when we already follow them (no network), else the actor
+ * document **fetched from the attribution id**.
+ *
+ * Never `note.getAttribution()`: Fedify returns an actor inlined in the Note
+ * without fetching anything, so a hostile booster could embed a `Person` with
+ * any `preferredUsername`/`name` under a real person's id and we would store a
+ * forged byline — hence `fetchActorPresentation`. An author we can't verify means
+ * no boost card at all: showing someone's post under an unverified name is worse
+ * than not showing it.
+ */
+export const resolveBoostAuthor = async (
+  ctx: LookupContext,
+  me: string,
+  attributionId: URL,
+  /** The local actor the fetch is signed as, when `me` must not be shown to the author's server. */
+  signAs: string = me,
+): Promise<TimelineAuthor | null> => {
+  const followed = await getFeedFollowingByActor(me, attributionId.href)
+  if (followed != null) return followed
+  const presentation = await fetchActorPresentation(ctx, signAs, attributionId)
+  return presentation == null ? null : { ...presentation, actor_uri: attributionId.href }
 }
 
 /** How long to wait for a boosted Note (usually a bare id Mastodon expects us to fetch). */

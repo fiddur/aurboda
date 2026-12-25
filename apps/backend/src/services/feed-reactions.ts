@@ -234,7 +234,7 @@ const rowRecipient = (row: FeedReactionRecord) => ({
  * reaction state so the returned card is authoritative (the client replaces its
  * optimistic patch with it).
  */
-const entryWithReactions = async (
+export const entryWithReactions = async (
   user: string,
   origin: string,
   record: TimelineEntryRecord,

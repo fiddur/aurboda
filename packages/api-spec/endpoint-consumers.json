@@ -446,6 +446,7 @@
     "POST /feed/followers/{id}/approve",
     "POST /feed/following",
     "POST /feed/images",
+    "POST /feed/resolve",
     "POST /feed/timeline/{id}/boost",
     "POST /feed/timeline/{id}/like",
     "POST /feed/timeline/{id}/reply",

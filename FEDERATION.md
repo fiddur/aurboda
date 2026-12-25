@@ -24,7 +24,10 @@ feature.
   the human-facing `/u/<username>` pages) so actor requests never collide with
   the web app's profile/dashboard routes.
 - **WebFinger:** `GET /.well-known/webfinger?resource=acct:<username>@<host>`
-  returns a JRD whose `self` link points at the actor document.
+  returns a JRD whose `self` link points at the actor document, and whose
+  `http://ostatus.org/schema/1.0/subscribe` link carries the template
+  `https://<host>/authorize_interaction?uri={uri}`: where another server sends
+  someone from here who wants to follow or answer something there.
 - **Public key:** the actor publishes an RSA (RSASSA-PKCS1-v1_5 / SHA-256)
   public key, generated per user and stored server-side, used to verify the
   signatures on activities it sends.

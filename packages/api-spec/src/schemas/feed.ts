@@ -1448,6 +1448,49 @@ export const timelineEntryResponseSchema = baseResponseSchema
 
 export type TimelineEntryResponse = z.infer<typeof timelineEntryResponseSchema>
 
+export const resolveFediverseBodySchema = z
+  .object({
+    uri: z.string().trim().min(1).max(2048).meta({
+      description:
+        'The URL of a post or account on another server, or a handle (`@user@host`, `acct:user@host`)',
+      example: 'https://mastodon.social/@alice/109574160582937075',
+    }),
+  })
+  .meta({ description: 'A post or account on another server to open here', id: 'ResolveFediverseBody' })
+
+export type ResolveFediverseBody = z.infer<typeof resolveFediverseBodySchema>
+
+export const resolvedAccountSchema = z
+  .object({
+    actor_uri: z
+      .string()
+      .meta({ description: "The account's ActivityPub actor URI, which `POST /feed/following` accepts" }),
+    avatar_url: z.string().nullable().meta({ description: "The account's avatar URL, if known" }),
+    display_name: z.string().nullable().meta({ description: "The account's display name, if known" }),
+    following: followingActorSchema
+      .nullable()
+      .meta({ description: 'Your follow of this account, pending or accepted; null when not followed' }),
+    handle: z.string().nullable().meta({ description: "The account's `@user@host` handle, if resolvable" }),
+    is_self: z.boolean().meta({ description: 'Whether this is your own account' }),
+    url: z.string().nullable().meta({ description: "The account's profile page (http or https), if known" }),
+  })
+  .meta({ description: 'A fediverse account looked up by its URL or handle', id: 'ResolvedAccount' })
+
+export type ResolvedAccount = z.infer<typeof resolvedAccountSchema>
+
+export const resolveFediverseResponseSchema = baseResponseSchema
+  .extend({
+    account: resolvedAccountSchema.optional().meta({ description: 'The account, when `kind` is `account`' }),
+    entry: timelineEntrySchema.optional().meta({
+      description:
+        'The post, when `kind` is `post`: like, boost and reply to it by its `id`, as to any timeline entry',
+    }),
+    kind: z.enum(['account', 'post']).optional().meta({ description: 'What the address turned out to be' }),
+  })
+  .meta({ description: 'What a fediverse address resolved to', id: 'ResolveFediverseResponse' })
+
+export type ResolveFediverseResponse = z.infer<typeof resolveFediverseResponseSchema>
+
 export const publicTagPostsQuerySchema = z
   .object({
     cursor: z.string().optional().meta({ description: "Opaque cursor from a previous page's `next_cursor`" }),
