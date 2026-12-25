@@ -13,7 +13,8 @@ server start with no signup date and `pre_existing` set, since their signup date
 
 The row also holds the account's optional **email** address, given at signup or later in Settings
 (**Profile**), over REST (`GET`/`PUT /account/email`, body `{ "email": "…" }`, `null` or an empty
-string clears it) or over MCP (`get_my_email`, `set_my_email`). It is private: only the user and
+string clears it) or over MCP (`get_my_email`, and `set_my_email` with a session token only, not an
+API token or a connected MCP client). It is private: only the user and
 the server's admins see it, it is never shown publicly and never federated. When the server sends
 email (see [Email (SMTP)](#email-smtp)), a new address gets a verification link and, once verified,
 lets the user reset a password or recover a passkey-only account (see

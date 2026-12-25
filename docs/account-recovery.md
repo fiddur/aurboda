@@ -21,7 +21,8 @@ Over the API: `GET /account/email` answers `{ email, verified, email_enabled }`,
 sets the address and sends the link, `POST /account/email/verification` sends it again (`200` with
 `status` `sent` or `already_verified`; `400` without an address, `409` when the server sends no
 email, `429` past three an hour). The MCP twins are `get_my_email`, `set_my_email` and
-`send_email_verification`. `POST /account/email/verify` `{ token }`, the link's target, is public
+`send_email_verification`; `set_my_email` needs a session token, so an API token or a connected MCP
+client gets a tool error (see [mcp-server.md](mcp-server.md)). `POST /account/email/verify` `{ token }`, the link's target, is public
 and REST only, like `/login`.
 
 ## Resetting a password or recovering a passkey-only account
