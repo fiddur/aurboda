@@ -1039,8 +1039,8 @@ starts before 2000 or lasts longer than 400 days. The message counts those as `<
 end left out`.
 
 Times may be ISO strings, epoch numbers or Firestore timestamp objects, and field names camelCase or snake_case. A
-record without its own `id` takes that of the document holding it, or the key it is under; when several share one, the
-first keeps it and each other one gets `<id>@<start in epoch milliseconds>`.
+record without its own `id` takes that of the document holding it, or the key it is under; when several with different
+starts share one, each gets `<id>@<start in epoch milliseconds>`, whatever order the file lists them in.
 
 There is no index: the file is one item, keyed on its path. A file where nothing looks like a fast is skipped, with
 a message saying that Zero may have changed its export, and one that is not JSON, or is larger than 64 MB, fails.

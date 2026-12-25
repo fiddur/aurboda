@@ -94,10 +94,10 @@ const readFast = ({ holderId, record }: FoundFast): { fast: ZeroFast; hasOwnId: 
 
 /**
  * The ended fasts of Zero's `firestore.json`, each id once. Fasts without an id of their own can share the key they
- * are under: the first keeps it as its id, so earlier imports still match, and the others add their start to it.
+ * are under: each then adds its start to it, so the id of a fast does not depend on its place in the file.
  */
 export const parseZeroFirestore = (text: string): ZeroFirestore => {
-  const fasts = new Map<string, ZeroFast>()
+  const read: { fast: ZeroFast; hasOwnId: boolean }[] = []
   let ongoing = 0
   let unreadable = 0
   for (const found of findFasts(JSON.parse(text))) {
@@ -105,16 +105,22 @@ export const parseZeroFirestore = (text: string): ZeroFirestore => {
       ongoing++
       continue
     }
-    const read = readFast(found)
-    if (!read) {
-      unreadable++
-      continue
-    }
-    const { fast, hasOwnId } = read
-    const startMs = fast.start.getTime()
-    const holder = fasts.get(fast.id)
-    const sharesHolderId = !hasOwnId && holder !== undefined && holder.start.getTime() !== startMs
-    const id = sharesHolderId ? `${fast.id}@${startMs}` : fast.id
+    const fast = readFast(found)
+    if (fast) read.push(fast)
+    else unreadable++
+  }
+
+  const startsUnderKey = new Map<string, Set<number>>()
+  for (const { fast, hasOwnId } of read) {
+    if (hasOwnId) continue
+    const starts = startsUnderKey.get(fast.id) ?? new Set<number>()
+    startsUnderKey.set(fast.id, starts.add(fast.start.getTime()))
+  }
+
+  const fasts = new Map<string, ZeroFast>()
+  for (const { fast, hasOwnId } of read) {
+    const shared = !hasOwnId && (startsUnderKey.get(fast.id)?.size ?? 0) > 1
+    const id = shared ? `${fast.id}@${fast.start.getTime()}` : fast.id
     if (!fasts.has(id)) fasts.set(id, { ...fast, id })
   }
   return { fasts: [...fasts.values()], ongoing, unreadable }
