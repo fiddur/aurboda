@@ -608,6 +608,27 @@ CREATE TABLE api_tokens (
 );
 ```
 
+#### `oauth_clients`, `oauth_authorization_codes` and `oauth_tokens` (central database) - Connected Apps
+
+The apps and MCP clients that sign in with an Aurboda account (not to be confused with the `oauth_tokens`
+of a user's own database above). Two kinds of client share the tables: one with `scopes` is an app, with a
+secret; one without is an MCP client. Only the SHA-256 of a client secret and of a token is stored (tokens
+issued before that are stored raw until they expire).
+
+| Column                                            | Holds                                                                        |
+| ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `oauth_clients.client_secret_hash`                | SHA-256 hex of an app's secret; `NULL` for an MCP client                     |
+| `oauth_clients.scopes`                            | The scopes an app registered, space separated; `NULL` for MCP                |
+| `oauth_clients.website`                           | An app's website, or `NULL`                                                  |
+| `oauth_authorization_codes.code`                  | SHA-256 hex of an app's code; an MCP client's code as issued                 |
+| `oauth_authorization_codes.scope`                 | The scopes the user allowed; `NULL` for an MCP client                        |
+| `oauth_tokens.token`, `oauth_tokens.parent_token` | SHA-256 hex of the token, and of the access token a refresh token belongs to |
+| `oauth_tokens.scope`                              | The scopes the token opens; `NULL` for the whole account at `/mcp`           |
+| `oauth_tokens.expires_at`                         | When it stops working; `NULL` for until it is revoked                        |
+
+See [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors) and
+[Signing in with Aurboda](mastodon-api.md).
+
 #### `health_bridge_invitations` and `health_bridge_devices` (central database) - Health Bridge Pairing
 
 The pairing invitations and paired iPhones of [Health Bridge](health-bridge.md) live in the central

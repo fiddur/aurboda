@@ -172,6 +172,26 @@ describe('mountRateLimits', () => {
     expect((await signup('198.51.100.9')).status).toBe(200)
   })
 
+  test.each(['/v1/apps', '/oauth/token', '/oauth/revoke'])(
+    '%s shares the sign-in limit per client IP',
+    async (path) => {
+      const app = express()
+      mountRateLimits(
+        app,
+        createRateLimits({
+          accountOf: () => undefined,
+          clientIp: (req) => req.get('x-client-ip'),
+          now: () => 0,
+          uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
+        }),
+      )
+      app.post(['/token', path], (_req, res) => void res.json({ success: true }))
+      const post = (to: string) => supertest(app).post(to).set('X-Client-IP', CLIENT)
+      await repeat(RATE_LIMITS.auth_requests.capacity, () => post('/token'))
+      expect((await post(path)).status).toBe(429)
+    },
+  )
+
   test('icons have their own limit per client IP, which other methods do not draw on', async () => {
     const http = setup()
     const { capacity } = RATE_LIMITS.public_icons

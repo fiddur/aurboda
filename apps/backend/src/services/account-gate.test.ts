@@ -170,6 +170,8 @@ describe('isAllowedWhenReadOnly', () => {
     ['DELETE', '/health-bridge/devices/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'],
     ['DELETE', '/health-bridge/devices/{id}'],
     ['POST', '/oauth/authorizations'],
+    ['DELETE', '/oauth/connections/aur_client'],
+    ['DELETE', '/oauth/connections/{client_id}'],
   ])('allows %s %s', (method, path) => {
     expect(isAllowedWhenReadOnly(method, path)).toBe(true)
   })
@@ -206,6 +208,8 @@ describe('isAllowedWhenReadOnly', () => {
     ['DELETE', '/health-bridge/devices/abc/def'],
     ['POST', '/oauth/clients'],
     ['DELETE', '/oauth/authorizations'],
+    ['DELETE', '/oauth/connections'],
+    ['DELETE', '/oauth/connections/abc/def'],
   ])('refuses %s %s', (method, path) => {
     expect(isAllowedWhenReadOnly(method, path)).toBe(false)
   })

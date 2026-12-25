@@ -7,11 +7,19 @@ import { useEffect, useState } from 'preact/hooks'
 import { apiErrorMessage, authorizeOAuthClient, fetchOAuthClient } from '../../state/api'
 import { auth, logout } from '../../state/auth'
 import { isUnauthorized, loginReturningTo } from '../../utils/oidc'
-import { cancelUrl, isRegisteredRedirect, parseAuthorizeRequest, redirectHost } from './request'
+import {
+  cancelUrl,
+  consentAccess,
+  isRegisteredRedirect,
+  parseAuthorizeRequest,
+  redirectHost,
+  websiteHost,
+} from './request'
 import '../Login/style.css'
 import './style.css'
 
-type Client = Required<Pick<OAuthClientInfoResponse, 'client_id' | 'client_name' | 'redirect_uris'>>
+type Client = Required<Pick<OAuthClientInfoResponse, 'client_id' | 'client_name' | 'redirect_uris'>> &
+  Pick<OAuthClientInfoResponse, 'scopes' | 'website'>
 
 const ErrorPanel = ({ message }: { message: string }) => (
   <div class="login-page oauth-consent">
@@ -31,7 +39,7 @@ const isFramed = (): boolean => {
 }
 
 /**
- * `/oauth/authorize`: where `/authorize` sends an MCP client's sign-in. The user signs in the usual
+ * `/oauth/authorize`: where `/authorize` sends an MCP client's or an app's sign-in. The user signs in the usual
  * way (passkey, password or a linked provider) and allows or cancels the connection here.
  */
 export function OAuthAuthorize() {
@@ -66,6 +74,29 @@ function SignedOut() {
   return null
 }
 
+function AppAccess({ client, labels, username }: { client: Client; labels: string[]; username: string }) {
+  const host = websiteHost(client.website)
+  return (
+    <>
+      <p>
+        <strong>{client.client_name}</strong> wants to connect to your Aurboda account{' '}
+        <strong>{username}</strong>. It will be able to:
+      </p>
+      <ul class="oauth-consent-scopes">
+        {labels.map((label) => (
+          <li key={label}>{label}</li>
+        ))}
+      </ul>
+      <p>It cannot read your health data, your activities or anything else in your account.</p>
+      {host && (
+        <p>
+          Its website: <span class="oauth-consent-host">{host}</span>
+        </p>
+      )}
+    </>
+  )
+}
+
 function Consent({ request }: { request: OAuthAuthorizationBody }) {
   const [client, setClient] = useState<Client | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -81,6 +112,8 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
             client_id: data.client_id,
             client_name: data.client_name,
             redirect_uris: data.redirect_uris,
+            scopes: data.scopes,
+            website: data.website,
           })
         } else {
           setLoadError(data.error ?? 'The app asking to connect could not be loaded.')
@@ -114,6 +147,11 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
     return <ErrorPanel message="This connection request does not match the app that registered it." />
   }
 
+  const access = consentAccess(request, client.scopes)
+  if (access.kind === 'invalid') {
+    return <ErrorPanel message="This connection request asks for more than the app registered." />
+  }
+
   const onAllow = async () => {
     setError(null)
     setBusy(true)
@@ -139,10 +177,14 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
   return (
     <div class="login-page oauth-consent">
       <h1>Connect {client.client_name}?</h1>
-      <p>
-        <strong>{client.client_name}</strong> wants to access your Aurboda account <strong>{username}</strong>
-        . It will be able to read and change your data, the same as you can.
-      </p>
+      {access.kind === 'app' ? (
+        <AppAccess client={client} labels={access.labels} username={username} />
+      ) : (
+        <p>
+          <strong>{client.client_name}</strong> wants to access your Aurboda account{' '}
+          <strong>{username}</strong>. It will be able to read and change your data, the same as you can.
+        </p>
+      )}
       <p>
         You will be sent back to{' '}
         <strong class="oauth-consent-host">{redirectHost(request.redirect_uri)}</strong>.

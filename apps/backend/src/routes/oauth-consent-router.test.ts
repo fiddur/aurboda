@@ -5,14 +5,18 @@ import { describe, expect, test } from 'vitest'
 import type { CentralDb, OAuthAuthorizationCode, OAuthClient } from '../services/central-db.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
+import { createFakeOAuthDb } from '../test/fake-oauth-db.ts'
 import { createOAuthConsentRouter } from './oauth-consent-router.ts'
 
 const client: OAuthClient = {
   client_id: 'aur_client',
   client_name: 'Claude',
+  client_secret_hash: null,
   created_at: new Date(0),
   redirect_uris: ['https://client.test/cb'],
+  scopes: null,
   token_endpoint_auth_method: 'none',
+  website: null,
 }
 
 const signedIn: AnyMiddleware = (req, res, next) => {
@@ -143,5 +147,112 @@ describe('POST /oauth/authorizations', () => {
     const { http, saved } = build()
     expect((await http.post('/oauth/authorizations').send(authorization)).status).toBe(401)
     expect(saved).toEqual([])
+  })
+})
+
+describe('an app on the consent page', () => {
+  const setup = async () => {
+    const { centralDb, codes, tokens } = createFakeOAuthDb()
+    await centralDb.createOAuthClient({
+      client_id: 'aur_app',
+      client_name: 'Comments',
+      client_secret_hash: 'not-to-be-shown',
+      redirect_uris: ['https://client.test/cb'],
+      scopes: 'profile write:statuses',
+      token_endpoint_auth_method: 'client_secret_post',
+      website: 'https://comments.example',
+    })
+    const audited: unknown[][] = []
+    const app = express()
+    app.use(express.json())
+    app.use(
+      '/oauth',
+      createOAuthConsentRouter(signedIn, { centralDb }, async (...args) => void audited.push(args)),
+    )
+    const connect = (username: string) =>
+      centralDb.saveOAuthToken({
+        client_id: 'aur_app',
+        created_at: new Date('2026-12-01T12:00:00Z'),
+        expires_at: null,
+        parent_token: null,
+        revoked: false,
+        scope: 'profile',
+        token: `hash-${username}`,
+        token_type: 'access',
+        username,
+      })
+    return { audited, codes, connect, http: supertest(app), tokens }
+  }
+  const alice = ['Authorization', 'Bearer alice-token'] as const
+
+  test('shows its website and scopes, and never its secret’s hash', async () => {
+    const { http } = await setup()
+    const res = await http.get('/oauth/clients/aur_app').set(...alice)
+
+    expect(res.body).toEqual({
+      client_id: 'aur_app',
+      client_name: 'Comments',
+      redirect_uris: ['https://client.test/cb'],
+      scopes: ['profile', 'write:statuses'],
+      success: true,
+      website: 'https://comments.example',
+    })
+  })
+
+  test('is allowed the scope it asks for, within what it registered', async () => {
+    const { codes, http } = await setup()
+    const allow = (scope: string) =>
+      http
+        .post('/oauth/authorizations')
+        .set(...alice)
+        .send({ ...authorization, client_id: 'aur_app', scope })
+
+    expect((await allow('profile')).status).toBe(200)
+    const refused = await allow('profile read:accounts')
+    expect(refused.status).toBe(400)
+    expect(refused.body).toEqual({ error: 'Invalid scope', success: false })
+    expect(codes.map((code) => code.scope)).toEqual(['profile'])
+  })
+
+  test('is listed once connected, and disconnected by its user alone', async () => {
+    const { audited, connect, http, tokens } = await setup()
+    await connect('alice')
+    await connect('bob')
+
+    const listed = await http.get('/oauth/connections').set(...alice)
+    expect(listed.status).toBe(200)
+    expect(listed.body).toEqual({
+      apps: [
+        {
+          client_id: 'aur_app',
+          connected_at: '2026-12-01T12:00:00.000Z',
+          name: 'Comments',
+          scopes: ['profile'],
+          website: 'https://comments.example',
+        },
+      ],
+      success: true,
+    })
+
+    const disconnect = () => http.delete('/oauth/connections/aur_app').set(...alice)
+    expect((await disconnect()).body).toEqual({ success: true })
+    expect(tokens.map(({ revoked, username }) => [username, revoked])).toEqual([
+      ['alice', true],
+      ['bob', false],
+    ])
+    expect(audited).toEqual([['alice', 'auth', 'Connected app disconnected', { client_id: 'aur_app' }]])
+    expect((await http.get('/oauth/connections').set(...alice)).body.apps).toEqual([])
+
+    const again = await disconnect()
+    expect(again.status).toBe(404)
+    expect(again.body).toEqual({ error: 'No such connected app', success: false })
+  })
+
+  test('is neither listed nor disconnected without a session', async () => {
+    const { connect, http, tokens } = await setup()
+    await connect('alice')
+    expect((await http.get('/oauth/connections')).status).toBe(401)
+    expect((await http.delete('/oauth/connections/aur_app')).status).toBe(401)
+    expect(tokens[0]?.revoked).toBe(false)
   })
 })

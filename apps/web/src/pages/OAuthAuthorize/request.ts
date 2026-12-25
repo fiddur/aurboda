@@ -1,4 +1,12 @@
-import { isSafeRedirectUri, type OAuthAuthorizationBody } from '@aurboda/api-spec'
+import {
+  isOAuthScope,
+  isSafeRedirectUri,
+  type OAuthAuthorizationBody,
+  type OAuthClientInfoResponse,
+  type OAuthScope,
+  oauthScopeLabels,
+  parseOAuthScopes,
+} from '@aurboda/api-spec'
 
 const REQUIRED = ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method'] as const
 
@@ -9,8 +17,45 @@ export const parseAuthorizeRequest = (search: string): OAuthAuthorizationBody | 
     (name) => params.get(name) ?? '',
   )
   if (!client_id || !redirect_uri || !code_challenge || !code_challenge_method) return null
+  if ((params.get('response_type') ?? 'code') !== 'code') return null
+  const scope = params.get('scope')
   const state = params.get('state')
-  return { client_id, code_challenge, code_challenge_method, redirect_uri, ...(state ? { state } : {}) }
+  return {
+    client_id,
+    code_challenge,
+    code_challenge_method,
+    redirect_uri,
+    ...(scope ? { scope } : {}),
+    ...(state ? { state } : {}),
+  }
+}
+
+/** What the scopes let an app do, each said once. */
+export const scopeLabels = (scopes: readonly OAuthScope[]): string[] => [
+  ...new Set(scopes.map((scope) => oauthScopeLabels[scope])),
+]
+
+/**
+ * What allowing the request hands over: the whole account for an MCP client, which has no scopes, or
+ * what an app may do. `invalid` when an app asks for nothing, or for more than it registered.
+ */
+export type ConsentAccess = { kind: 'account' } | { kind: 'app'; labels: string[] } | { kind: 'invalid' }
+
+export const consentAccess = (
+  request: Pick<OAuthAuthorizationBody, 'scope'>,
+  registered: OAuthClientInfoResponse['scopes'],
+): ConsentAccess => {
+  if (!registered) return { kind: 'account' }
+  const requested = request.scope === undefined ? registered : parseOAuthScopes(request.scope)
+  const granted = requested.filter(isOAuthScope).filter((scope) => registered.includes(scope))
+  if (granted.length === 0 || granted.length < requested.length) return { kind: 'invalid' }
+  return { kind: 'app', labels: scopeLabels(granted) }
+}
+
+/** The host of an app's website, to show as text: the app chose the address. */
+export const websiteHost = (website: string | null | undefined): string | null => {
+  if (!website || !URL.canParse(website)) return null
+  return new URL(website).host || null
 }
 
 /**

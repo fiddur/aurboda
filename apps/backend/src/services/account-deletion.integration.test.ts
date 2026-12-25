@@ -117,6 +117,7 @@ describe('account deletion', () => {
         expires_at: new Date(Date.now() + 3_600_000),
         parent_token: null,
         revoked: false,
+        scope: null,
         token: `aur_at_${suffix}`,
         token_type: 'access',
         username: user,

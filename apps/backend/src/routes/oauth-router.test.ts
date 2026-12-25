@@ -29,6 +29,12 @@ test('the authorization server metadata names the issuer the protected resource 
   const res = await supertest(discoveryApp()).get('/.well-known/oauth-authorization-server')
   expect(res.body.issuer).toBe('https://aurboda.test')
   expect(res.body.registration_endpoint).toBe('https://aurboda.test/register')
+  expect(res.body).toMatchObject({
+    revocation_endpoint: 'https://aurboda.test/oauth/revoke',
+    revocation_endpoint_auth_methods_supported: ['client_secret_post'],
+    scopes_supported: ['profile', 'read:accounts', 'write:statuses'],
+    token_endpoint_auth_methods_supported: ['none'],
+  })
 })
 
 test('registration answers a public client even when a secret-based method is asked for', async () => {
@@ -52,13 +58,14 @@ const authorizeQuery = {
   code_challenge: 'challenge',
   code_challenge_method: 'S256',
   redirect_uri: 'https://client.test/cb?x=1',
+  scope: 'profile write:statuses',
   state: 'st&ate',
 }
 
 test('/authorize hands the request to the web app’s consent page, carrying exactly the OAuth parameters', async () => {
   const res = await supertest(discoveryApp())
     .get('/authorize')
-    .query({ ...authorizeQuery, password: 'nope', scope: 'all' })
+    .query({ ...authorizeQuery, password: 'nope' })
 
   expect(res.status).toBe(302)
   const location = new URL(res.headers.location)

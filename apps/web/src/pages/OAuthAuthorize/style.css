@@ -4,6 +4,12 @@
   overflow-wrap: anywhere;
 }
 
+.oauth-consent-scopes {
+  line-height: 1.5;
+  margin: 0 0 1rem;
+  padding-left: 1.5rem;
+}
+
 .oauth-consent-host {
   overflow-wrap: anywhere;
 }
