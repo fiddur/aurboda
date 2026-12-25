@@ -64,7 +64,7 @@ import {
   updatePersonDate,
 } from '../db/index.ts'
 import { isUniqueViolation } from '../db/pg-errors.ts'
-import { birthdayOf } from './contact-sync.ts'
+import { birthdayOf, contactLinkOf } from './contact-sync.ts'
 import {
   birthdayLabel,
   type DatedEntry,
@@ -73,7 +73,6 @@ import {
   importantDateOccurrences,
   importantDateTitle,
 } from './important-dates.ts'
-import { contactLinkOf } from './nextcloud-contacts.ts'
 import { listJournalEntryRefs } from './notes.ts'
 import { type Notifier, notifier } from './notifications.ts'
 import {

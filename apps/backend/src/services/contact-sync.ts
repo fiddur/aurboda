@@ -10,6 +10,7 @@ import {
   type KeptContactDate,
   type MonthDayYear,
   parseBirthDate,
+  type PersonContactLink,
   type PersonDateKind,
 } from '@aurboda/api-spec'
 
@@ -38,7 +39,7 @@ import {
 import { isUniqueViolation } from '../db/pg-errors.ts'
 import { BIRTHDAY_KEY, type Contact } from '../integrations/carddav/vcard.ts'
 
-export type OwnDate = Pick<PersonDateRecord, 'day' | 'id' | 'month' | 'year'>
+export type OwnDate = Pick<PersonDateRecord, 'day' | 'id' | 'label' | 'month' | 'year'>
 
 export interface ContactSyncInput {
   /** What the contact holds now. */
@@ -62,7 +63,7 @@ export type ContactSyncOperation =
       label: string
       notify_days_before: number | null
     }
-  | { type: 'update_date'; id: string; date: string }
+  | { type: 'update_date'; id: string; date?: string; label?: string }
   | { type: 'delete_date'; id: string }
 
 export interface ContactSyncPlan {
@@ -71,10 +72,19 @@ export interface ContactSyncPlan {
   recorded: ContactDateRow[]
 }
 
-const ownValues = ({ birthday, dates }: Pick<ContactSyncInput, 'birthday' | 'dates'>) => {
-  const byId = new Map(dates.map((date) => [date.id, formatBirthDate(date)]))
-  return ({ contact_key, date_id }: Pick<ContactDateRow, 'contact_key' | 'date_id'>): string | null =>
-    contact_key === BIRTHDAY_KEY ? birthday : ((date_id && byId.get(date_id)) ?? null)
+interface Own {
+  value: string | null
+  /** Null for the birthday, which has none of its own. */
+  label: string | null
+}
+
+const ownOf = ({ birthday, dates }: Pick<ContactSyncInput, 'birthday' | 'dates'>) => {
+  const byId = new Map(dates.map((date) => [date.id, date]))
+  return ({ contact_key, date_id }: Pick<ContactDateRow, 'contact_key' | 'date_id'>): Own => {
+    if (contact_key === BIRTHDAY_KEY) return { label: null, value: birthday }
+    const date = date_id === null ? undefined : byId.get(date_id)
+    return date ? { label: date.label, value: formatBirthDate(date) } : { label: null, value: null }
+  }
 }
 
 const isSameDay = (own: OwnDate, contact: MonthDayYear): boolean =>
@@ -133,12 +143,20 @@ const newDate = (
   }
 }
 
-const writeOf = (row: ContactDateRow, date: string | null): ContactSyncOperation | undefined => {
-  if (row.contact_key === BIRTHDAY_KEY) return { date, type: 'set_birthday' }
-  if (row.date_id === null) return undefined
-  return date === null
-    ? { id: row.date_id, type: 'delete_date' }
-    : { date, id: row.date_id, type: 'update_date' }
+const removalOf = (row: ContactDateRow): ContactSyncOperation | undefined => {
+  if (row.contact_key === BIRTHDAY_KEY) return { date: null, type: 'set_birthday' }
+  return row.date_id === null ? undefined : { id: row.date_id, type: 'delete_date' }
+}
+
+const changeOf = (
+  row: ContactDateRow,
+  change: { date?: string; label?: string },
+): ContactSyncOperation | undefined => {
+  if (row.contact_key === BIRTHDAY_KEY) {
+    return change.date === undefined ? undefined : { date: change.date, type: 'set_birthday' }
+  }
+  if (row.date_id === null || Object.keys(change).length === 0) return undefined
+  return { ...change, id: row.date_id, type: 'update_date' }
 }
 
 /**
@@ -148,30 +166,64 @@ const writeOf = (row: ContactDateRow, date: string | null): ContactSyncOperation
 const followsContact = (row: ContactDateRow, own: string | null): boolean =>
   own !== null && (own === row.synced_value || own === row.contact_value)
 
-const knownDate = (row: ContactDateRow, own: string | null, contact: ContactDate | undefined): Step => {
-  const follows = followsContact(row, own)
-  if (!contact) return follows ? { operation: writeOf(row, null) } : {}
-  const { date, label } = contact
-  if (!follows && own !== date) return { row: { ...row, contact_value: date, label } }
+const knownDate = (row: ContactDateRow, own: Own, contact: ContactDate | undefined): Step => {
+  const follows = followsContact(row, own.value)
+  if (!contact) return follows ? { operation: removalOf(row) } : {}
+  const { date, key, label } = contact
+  const seen = { ...row, contact_key: key, contact_value: date, label }
+  const agrees = follows || own.value === date
   return {
-    ...(own !== date && { operation: writeOf(row, date) }),
-    row: { ...row, contact_value: date, label, synced_value: date },
+    operation: changeOf(row, {
+      ...(agrees && own.value !== date && { date }),
+      // A label the user gave the date is theirs; one that is still the contact's follows a rename.
+      ...(own.label !== null && own.label === row.label && label !== row.label && { label }),
+    }),
+    row: agrees ? { ...seen, synced_value: date } : seen,
   }
+}
+
+/** `date:met#2` is the second date under the label of `date:met`. */
+const labelOfKey = (key: string): string => key.replace(/#\d+$/, '')
+
+/**
+ * Which contact date each recorded one is now. By its value before its key, so that a date whose label
+ * was renamed, or that another date under its label moved to another number, stays the person's same
+ * date, reminder included, rather than being deleted and added anew.
+ */
+const paired = (recorded: ContactDateRow[], contact: ContactDate[]): Map<ContactDateRow, ContactDate> => {
+  const pairs = new Map<ContactDateRow, ContactDate>()
+  const taken = new Set<ContactDate>()
+  const claim = (matches: (row: ContactDateRow, date: ContactDate) => boolean) => {
+    for (const row of recorded) {
+      if (pairs.has(row)) continue
+      const date = contact.find((candidate) => !taken.has(candidate) && matches(row, candidate))
+      if (!date) continue
+      pairs.set(row, date)
+      taken.add(date)
+    }
+  }
+  const labelled = (row: ContactDateRow, date: ContactDate) =>
+    row.contact_key !== BIRTHDAY_KEY && date.key !== BIRTHDAY_KEY
+  claim((row, date) => row.contact_key === date.key && row.contact_value === date.date)
+  claim((row, date) => labelled(row, date) && row.contact_value === date.date)
+  claim((row, date) => row.contact_key === date.key)
+  claim((row, date) => labelled(row, date) && labelOfKey(row.contact_key) === labelOfKey(date.key))
+  return pairs
 }
 
 export const planContactSync = (input: ContactSyncInput): ContactSyncPlan => {
   const { contact, dates, notify_days_before, recorded } = input
-  const ownValue = ownValues(input)
-  const contactByKey = new Map(contact.map((date) => [date.key, date]))
-  const knownKeys = new Set(recorded.map(({ contact_key }) => contact_key))
+  const own = ownOf(input)
+  const pairs = paired(recorded, contact)
+  const known = new Set(pairs.values())
   const linkedDates = new Set(recorded.map(({ date_id }) => date_id))
-  const fresh = contact.filter(({ key }) => !knownKeys.has(key))
+  const fresh = contact.filter((date) => !known.has(date))
   const existing = adopted(
     fresh.filter(({ key }) => key !== BIRTHDAY_KEY),
     dates.filter(({ id }) => !linkedDates.has(id)),
   )
   const steps = [
-    ...recorded.map((row) => knownDate(row, ownValue(row), contactByKey.get(row.contact_key))),
+    ...recorded.map((row) => knownDate(row, own(row), pairs.get(row))),
     ...fresh.map((date) =>
       date.key === BIRTHDAY_KEY
         ? newBirthday(date, input)
@@ -190,9 +242,9 @@ export const keptDates = ({
   dates,
   recorded,
 }: Pick<ContactSyncInput, 'birthday' | 'dates' | 'recorded'>): KeptContactDate[] => {
-  const ownValue = ownValues({ birthday, dates })
+  const own = ownOf({ birthday, dates })
   return recorded.flatMap((row) => {
-    const own_date = ownValue(row)
+    const own_date = own(row).value
     return row.contact_value === null || own_date === row.contact_value
       ? []
       : [{ contact_date: row.contact_value, label: row.label ?? 'Date', own_date }]
@@ -207,6 +259,27 @@ export const birthdayOf = ({
   birth_month === null || birth_day === null
     ? null
     : formatBirthDate({ day: birth_day, month: birth_month, year: birth_year })
+
+/** The contact a live person is linked to, with the dates of theirs that stand against it. */
+export const contactLinkOf = async (user: string, personId: string): Promise<PersonContactLink | null> => {
+  const link = await getContactLink(user, personId)
+  if (!link) return null
+  const [person, dates, recorded] = await Promise.all([
+    getPerson(user, personId),
+    listPersonDates(user, personId),
+    listContactDates(user, personId),
+  ])
+  if (!person) return null
+  return {
+    addressbook_name: link.addressbook_name,
+    kept: keptDates({ birthday: birthdayOf(person), dates, recorded }),
+    last_synced_at: link.last_synced_at?.toISOString() ?? null,
+    linked_at: link.linked_at.toISOString(),
+    missing: link.missing,
+    name: link.contact_name,
+    source: link.source,
+  }
+}
 
 const partsOf = (date: string): MonthDayYear => {
   const parts = parseBirthDate(date)
@@ -236,7 +309,10 @@ const applyOperation = async (
       return (await insertPersonDate(tx, personId, { ...partsOf(date), kind, label, notify_days_before })).id
     }
     case 'update_date':
-      await updatePersonDate(tx, personId, operation.id, partsOf(operation.date))
+      await updatePersonDate(tx, personId, operation.id, {
+        ...(operation.date !== undefined && partsOf(operation.date)),
+        label: operation.label,
+      })
       return null
     case 'delete_date':
       await deletePersonDate(tx, personId, operation.id)

@@ -148,7 +148,9 @@ export const contactDateSchema = z
 
 export type ContactDate = z.infer<typeof contactDateSchema>
 
-const personRefSchema = z.object({ id: z.string().uuid(), name: z.string() })
+const personRefSchema = z
+  .object({ id: z.string().uuid(), name: z.string() })
+  .meta({ id: 'ContactPersonRef', description: 'A person, by id and name' })
 
 const addressbookHrefSchema = z.string().meta({
   description: 'The path of its address book on the Nextcloud server',

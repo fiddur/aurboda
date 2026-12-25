@@ -4,30 +4,25 @@ import type {
   NextcloudAddressbook,
   NextcloudContact,
   NextcloudContactsResponse,
-  PersonContactLink,
 } from '@aurboda/api-spec'
 
 import { searchFold } from '@aurboda/api-spec'
 
+import type {
+  ContactAddressbookRow,
+  ContactLinkRow,
+  NextcloudConnection,
+  PersonRecord,
+  SyncState,
+} from '../db/index.ts'
 import type { ListedAddressBook } from '../integrations/carddav/addressbook.ts'
 import type { Contact } from '../integrations/carddav/vcard.ts'
 import type { NextcloudClient } from '../integrations/nextcloud/client.ts'
 import type { auditWarn } from './audit-log.ts'
+import type { LinkContactInput, LinkContactResult } from './contact-sync.ts'
 
-import {
-  type ContactAddressbookRow,
-  type ContactLinkRow,
-  getContactLink,
-  getPerson,
-  listContactDates,
-  listPersonDates,
-  type NextcloudConnection,
-  type PersonRecord,
-  type SyncState,
-} from '../db/index.ts'
 import { NextcloudApiError, NextcloudInputError } from '../integrations/nextcloud/errors.ts'
 import { NEXTCLOUD_PROVIDER } from '../integrations/nextcloud/sync.ts'
-import { birthdayOf, keptDates, type LinkContactInput, type LinkContactResult } from './contact-sync.ts'
 
 export const NEXTCLOUD_CONTACTS_DATA_TYPE = 'contacts'
 
@@ -335,24 +330,3 @@ export const createNextcloudContactsService = (deps: NextcloudContactsDeps) => {
 }
 
 export type NextcloudContactsService = ReturnType<typeof createNextcloudContactsService>
-
-/** The contact a live person is linked to, with the dates of theirs that stand against it. */
-export const contactLinkOf = async (user: string, personId: string): Promise<PersonContactLink | null> => {
-  const link = await getContactLink(user, personId)
-  if (!link) return null
-  const [person, dates, recorded] = await Promise.all([
-    getPerson(user, personId),
-    listPersonDates(user, personId),
-    listContactDates(user, personId),
-  ])
-  if (!person) return null
-  return {
-    addressbook_name: link.addressbook_name,
-    kept: keptDates({ birthday: birthdayOf(person), dates, recorded }),
-    last_synced_at: link.last_synced_at?.toISOString() ?? null,
-    linked_at: link.linked_at.toISOString(),
-    missing: link.missing,
-    name: link.contact_name,
-    source: link.source,
-  }
-}

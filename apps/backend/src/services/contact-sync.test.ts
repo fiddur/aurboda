@@ -20,12 +20,13 @@ const anniversary = (date: string, key = 'date:anniversary'): ContactDate => ({
   label: 'Anniversary',
 })
 
-const own = (id: string, year: number | null, month: number, day: number): OwnDate => ({
-  day,
-  id,
-  month,
-  year,
-})
+const own = (
+  id: string,
+  year: number | null,
+  month: number,
+  day: number,
+  label = 'Anniversary',
+): OwnDate => ({ day, id, label, month, year })
 
 const birthdayRow = (contact_value: string, synced_value: string | null): ContactDateRow => ({
   contact_key: 'birthday',
@@ -262,6 +263,77 @@ describe('a linked date', () => {
 
   test('is left alone while it is on the person this one was merged into', () => {
     expect(plan({ contact: [anniversary('2016-06-20')], recorded }).operations).toEqual([])
+  })
+})
+
+describe('a date whose label is renamed in the contact', () => {
+  const recorded = [dateRow('2015-06-20', '2015-06-20')]
+  const wedding: ContactDate = { date: '2015-06-20', key: 'date:wedding', kind: 'other', label: 'Wedding' }
+  const weddingRow = (synced_value: string | null): ContactDateRow => ({
+    contact_key: 'date:wedding',
+    contact_value: '2015-06-20',
+    date_id: 'd1',
+    label: 'Wedding',
+    synced_value,
+  })
+
+  test('stays the same date, and takes the new label', () => {
+    expect(plan({ contact: [wedding], dates: [own('d1', 2015, 6, 20)], recorded })).toEqual({
+      operations: [{ id: 'd1', label: 'Wedding', type: 'update_date' }],
+      recorded: [weddingRow('2015-06-20')],
+    })
+  })
+
+  test('keeps a label the user gave it', () => {
+    expect(plan({ contact: [wedding], dates: [own('d1', 2015, 6, 20, 'Our day')], recorded })).toEqual({
+      operations: [],
+      recorded: [weddingRow('2015-06-20')],
+    })
+  })
+
+  test('is not added beside the one the user changed', () => {
+    expect(plan({ contact: [wedding], dates: [own('d1', 2014, 6, 20)], recorded })).toEqual({
+      operations: [{ id: 'd1', label: 'Wedding', type: 'update_date' }],
+      recorded: [weddingRow('2015-06-20')],
+    })
+  })
+
+  test('is one date gone and one added when its day changed as well', () => {
+    const { operations } = plan({
+      contact: [{ ...wedding, date: '2016-06-20' }],
+      dates: [own('d1', 2015, 6, 20)],
+      recorded,
+    })
+    expect(operations).toMatchObject([
+      { id: 'd1', type: 'delete_date' },
+      { contact_key: 'date:wedding', date: '2016-06-20', type: 'insert_date' },
+    ])
+  })
+
+  test('takes a label that only changed its case', () => {
+    const { operations } = plan({
+      contact: [{ ...anniversary('2015-06-20'), label: 'ANNIVERSARY' }],
+      dates: [own('d1', 2015, 6, 20)],
+      recorded,
+    })
+    expect(operations).toEqual([{ id: 'd1', label: 'ANNIVERSARY', type: 'update_date' }])
+  })
+})
+
+test('two dates under one label stay themselves when one moves past the other', () => {
+  const second = { ...dateRow('2010-06-15', '2010-06-15', 'd2'), contact_key: 'date:anniversary#2' }
+  expect(
+    plan({
+      contact: [anniversary('2010-06-15'), anniversary('2015-09-01', 'date:anniversary#2')],
+      dates: [own('d1', 2001, 9, 1), own('d2', 2010, 6, 15)],
+      recorded: [dateRow('2001-09-01', '2001-09-01'), second],
+    }),
+  ).toEqual({
+    operations: [{ date: '2015-09-01', id: 'd1', type: 'update_date' }],
+    recorded: [
+      { ...dateRow('2015-09-01', '2015-09-01'), contact_key: 'date:anniversary#2' },
+      dateRow('2010-06-15', '2010-06-15', 'd2'),
+    ],
   })
 })
 

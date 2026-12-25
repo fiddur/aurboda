@@ -20,8 +20,7 @@ import {
   updatePerson,
 } from '../db/index.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { linkContact, type LinkContactInput, syncLinkedPerson } from './contact-sync.ts'
-import { contactLinkOf } from './nextcloud-contacts.ts'
+import { contactLinkOf, linkContact, type LinkContactInput, syncLinkedPerson } from './contact-sync.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 const NOW = new Date('2026-06-01T07:00:00Z')
@@ -101,6 +100,19 @@ describe('contact sync integration', () => {
       name: 'Anna Lind',
       source: 'nextcloud',
     })
+  })
+
+  test('a label renamed in the contact keeps the date and its reminder', async () => {
+    const user = getTestUser()
+    const { person } = await linked(user, input(anna([anniversary('2015-06-20')]), { notify_days_before: 3 }))
+    const renamed: ContactDate = { date: '2015-06-20', key: 'date:wedding', kind: 'other', label: 'Wedding' }
+    await syncLinkedPerson(user, person.id, anna([renamed]), LATER)
+    expect(await datesOf(user, person.id)).toEqual([
+      { date: [2015, 6, 20], label: 'Wedding', notify_days_before: 3 },
+    ])
+    expect(await listContactDates(user, person.id)).toMatchObject([
+      { contact_key: 'date:wedding', contact_value: '2015-06-20', label: 'Wedding' },
+    ])
   })
 
   test('an existing person keeps what they have, and tells what is kept', async () => {

@@ -11,9 +11,8 @@ calendar links to copy. To add one calendar by its address instead, see
 | Nextcloud data                         | Stored as                                    | Notes                                                                                                         |
 | -------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | The events of the calendars you choose | Tags with start and end (`source: calendar`) | As in [Calendars → Data Synced](./calendars.md#data-synced), recurring, cancelled and removed events included |
-
-| The birthday of the contacts you pick | The person's birthday | With or without a year |
-| Their anniversaries and labelled dates | The person's dates | An anniversary gets the kind `anniversary`, any other date (`First met`) the kind `other` |
+| The birthday of the contacts you pick  | The person's birthday                        | With or without a year                                                                                        |
+| Their anniversaries and labelled dates | The person's dates                           | An anniversary gets the kind `anniversary`, any other date (`First met`) the kind `other`                     |
 
 - Your own calendars and those shared with you can be chosen. Task lists, subscriptions to other calendars and
   calendars in Nextcloud's trash are not listed.
@@ -104,11 +103,14 @@ what the contact holds (`contact_value`) and what the person held when the two l
   page lists it with what the contact says. Set it to the contact's value and it follows the contact again.
 - When a contact is linked, a birthday the person already has is kept. A date the person already has on the same
   day is taken as the contact's, not added twice; if only one of the two has the year, yours stays as it is.
-- The sync only writes the day, month and year. A label, a kind, a reminder and the person's name are yours.
+- The sync writes the day, month and year, and a label you have not changed follows a rename in the contact. A
+  kind, a reminder, a label you gave the date and the person's name are yours.
 
 A contact that is no longer in its address book is marked on the person's page (`missing`), and nothing else
 changes; the sync goes on when it is back. A contact date without a label is called `Date`. Two dates with the
-same label are told apart by their order in time.
+same label are told apart by their order in time. A date whose label is renamed in the contact, or that changes
+place among the dates under its label, is still the same date here and keeps its reminder; one that gets a new
+label and a new day at once is taken as one date gone and another added.
 
 The app password is stored on the server and never shown by the API.
 
