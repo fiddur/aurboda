@@ -1,5 +1,6 @@
 import { isTimeWeightedMetric, type MetricType } from '@aurboda/api-spec'
 
+import type { Activity, ProductivityRecord } from '../../db/types.ts'
 import type { SyncProvider } from '../queries/index.ts'
 import type {
   BaselineStats,
@@ -16,8 +17,10 @@ import { pushAll } from '../../utils.ts'
 import { personReadError, type Refusal } from '../activity-people.ts'
 import { flaggedDays, flaggedExclusion, loadFlaggedWindows, withoutFlagged } from '../flagged-windows.ts'
 import { meanValues } from '../time-weighted-mean.ts'
+import { userRegex, type UserRegexRunner } from '../user-regex.ts'
 import { triggerCorrelationSyncs } from './background-sync.ts'
 import { getCompoundEventOutcome } from './explore.ts'
+import { buildPatternMatcher } from './pattern-matcher.ts'
 import { chiSquaredTest, mean, stddev } from './utils.ts'
 
 const PEOPLE_TRIGGER_OUTCOME_ERROR = 'People triggers are only supported with an "event" outcome'
@@ -52,22 +55,29 @@ const parseLagWindow = (lag: string): number | null => {
 /** Get the day string (YYYY-MM-DD) for a date */
 const getDayString = (date: Date): string => date.toISOString().split('T')[0]
 
-/** Check if a string matches a pattern (case-insensitive) */
-const matchesPattern = (value: string, pattern: string): boolean => {
-  try {
-    const regex = new RegExp(pattern, 'i')
-    return regex.test(value)
-  } catch {
-    // Fall back to simple includes
-    return value.toLowerCase().includes(pattern.toLowerCase())
-  }
-}
-
 interface EventWithTime {
   time: Date
   type: 'activity' | 'tag' | 'productivity_category' | 'productivity_app'
   value: string
 }
+
+const outcomePatterns = (outcome: OutcomeConfig): string[] => {
+  if (outcome.type === 'tag') return [outcome.pattern]
+  if (outcome.type !== 'productivity') return []
+  return [outcome.category, outcome.app].filter((pattern): pattern is string => Boolean(pattern))
+}
+
+/** Every text a trigger or outcome pattern is tested against. */
+const matchableValues = (
+  activities: Pick<Activity, 'activity_type'>[],
+  productivity: Pick<ProductivityRecord, 'activity' | 'category' | 'resolved_category'>[],
+): Set<string> =>
+  new Set([
+    ...activities.map((a) => a.activity_type),
+    ...productivity.flatMap(({ activity, category, resolved_category }) =>
+      [activity, category, resolved_category?.join(' > ')].filter((text) => text != null),
+    ),
+  ])
 
 /**
  * Generic correlation analysis supporting compound triggers and multiple outcome types.
@@ -88,6 +98,7 @@ export async function getGenericCorrelation(
   periodDays: number = 90,
   sync?: SyncProvider,
   options: GenericCorrelationOptions = {},
+  runner: UserRegexRunner = userRegex,
 ): Promise<GenericCorrelationResult> {
   // Event outcomes use the exposure-corrected onset engine instead of averaging.
   if (outcome.type === 'event') {
@@ -151,12 +162,19 @@ export async function getGenericCorrelation(
   const skippedDays = flaggedDays(flagged)
   const inRange = (day: string) => day >= getDayString(start) && day <= getDayString(end)
 
+  const matches = await buildPatternMatcher(
+    user,
+    [...triggers.map((t) => t.pattern ?? ''), ...outcomePatterns(outcome)],
+    matchableValues(activities, productivity),
+    runner,
+  )
+
   const triggerEvents: EventWithTime[] = []
 
   for (const trigger of triggers) {
     if (trigger.type === 'activity') {
       for (const act of activities) {
-        if (matchesPattern(act.activity_type, trigger.pattern ?? '')) {
+        if (matches(trigger.pattern ?? '', act.activity_type)) {
           triggerEvents.push({
             time: act.start_time,
             type: 'activity',
@@ -167,7 +185,7 @@ export async function getGenericCorrelation(
     } else if (trigger.type === 'tag') {
       // Tags are now activities — match by activity_type
       for (const act of activities) {
-        if (matchesPattern(act.activity_type, trigger.pattern ?? '')) {
+        if (matches(trigger.pattern ?? '', act.activity_type)) {
           triggerEvents.push({
             time: act.start_time,
             type: 'tag',
@@ -179,7 +197,7 @@ export async function getGenericCorrelation(
       for (const prod of productivity) {
         const resolvedCatStr = prod.resolved_category?.join(' > ')
         const catStr = resolvedCatStr || prod.category
-        if (catStr && matchesPattern(catStr, trigger.pattern ?? '')) {
+        if (catStr && matches(trigger.pattern ?? '', catStr)) {
           triggerEvents.push({
             time: prod.start_time,
             type: 'productivity_category',
@@ -189,7 +207,7 @@ export async function getGenericCorrelation(
       }
     } else if (trigger.type === 'productivity_app') {
       for (const prod of productivity) {
-        if (matchesPattern(prod.activity, trigger.pattern ?? '')) {
+        if (matches(trigger.pattern ?? '', prod.activity)) {
           triggerEvents.push({
             time: prod.start_time,
             type: 'productivity_app',
@@ -210,7 +228,7 @@ export async function getGenericCorrelation(
   if (isSimpleTrigger) {
     const trigger = triggers[0]
     const matchingEvents = triggerEvents.filter(
-      (e) => e.type === trigger.type && matchesPattern(e.value, trigger.pattern ?? ''),
+      (e) => e.type === trigger.type && matches(trigger.pattern ?? '', e.value),
     )
 
     for (const event of matchingEvents) {
@@ -248,7 +266,7 @@ export async function getGenericCorrelation(
 
         const count = triggerEvents.filter((e) => {
           if (e.type !== trigger.type) return false
-          if (!matchesPattern(e.value, trigger.pattern ?? '')) return false
+          if (!matches(trigger.pattern ?? '', e.value)) return false
           return e.time >= windowStart && e.time <= windowEnd
         }).length
 
@@ -278,7 +296,7 @@ export async function getGenericCorrelation(
 
   const outcomeTagEvents =
     outcome.type === 'tag'
-      ? activities.filter((a) => matchesPattern(a.activity_type, outcome.pattern)).map((a) => a.start_time)
+      ? activities.filter((a) => matches(outcome.pattern, a.activity_type)).map((a) => a.start_time)
       : []
 
   for (const lag of lagWindows) {
@@ -346,9 +364,8 @@ export async function getGenericCorrelation(
           if (prod.start_time <= windowEnd || prod.start_time > lagEnd) continue
 
           const prodCatStr = prod.resolved_category?.join(' > ') || prod.category
-          const matchesCategory =
-            !outcome.category || (prodCatStr && matchesPattern(prodCatStr, outcome.category))
-          const matchesApp = !outcome.app || matchesPattern(prod.activity, outcome.app)
+          const matchesCategory = !outcome.category || (prodCatStr && matches(outcome.category, prodCatStr))
+          const matchesApp = !outcome.app || matches(outcome.app, prod.activity)
 
           if (matchesCategory && matchesApp) {
             totalMinutes += prod.duration_sec / 60
@@ -366,8 +383,8 @@ export async function getGenericCorrelation(
         if (!unmatchedDaysSet.has(dayStr)) continue
 
         const matchesCategory =
-          !outcome.category || (prod.category && matchesPattern(prod.category, outcome.category))
-        const matchesApp = !outcome.app || matchesPattern(prod.activity, outcome.app)
+          !outcome.category || (prod.category && matches(outcome.category, prod.category))
+        const matchesApp = !outcome.app || matches(outcome.app, prod.activity)
 
         if (matchesCategory && matchesApp) {
           baselineTotalMinutes += prod.duration_sec / 60
@@ -417,9 +434,8 @@ export async function getGenericCorrelation(
       const dayStr = getDayString(prod.start_time)
       if (!unmatchedDaysSet.has(dayStr)) continue
 
-      const matchesCategory =
-        !outcome.category || (prod.category && matchesPattern(prod.category, outcome.category))
-      const matchesApp = !outcome.app || matchesPattern(prod.activity, outcome.app)
+      const matchesCategory = !outcome.category || (prod.category && matches(outcome.category, prod.category))
+      const matchesApp = !outcome.app || matches(outcome.app, prod.activity)
 
       if (matchesCategory && matchesApp) {
         baselineTotalMinutes += prod.duration_sec / 60

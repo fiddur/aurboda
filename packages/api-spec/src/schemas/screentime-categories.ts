@@ -12,6 +12,7 @@
 import { z } from 'zod'
 
 import { baseResponseSchema, createDataArrayResponseSchema, createDataResponseSchema } from './common.ts'
+import { MAX_CATEGORY_REGEX_LENGTH, userRegexSourceSchema } from './user-regex.ts'
 
 export const screentimeRuleTypeSchema = z.enum(['regex', 'none']).meta({
   description: 'Rule type: regex for pattern matching, none for grouping-only categories',
@@ -76,7 +77,11 @@ export const createScreentimeCategoryBodySchema = z
         description: 'Hierarchical category path',
         example: ['Work', 'Programming'],
       }),
-    rule_regex: z.string().optional().meta({ description: 'Regex pattern' }),
+    rule_regex: userRegexSourceSchema(MAX_CATEGORY_REGEX_LENGTH)
+      .optional()
+      .meta({
+        description: `JavaScript regular expression, at most ${MAX_CATEGORY_REGEX_LENGTH} characters`,
+      }),
     rule_type: screentimeRuleTypeSchema.optional().meta({ description: 'Rule type (defaults to none)' }),
     score: z.number().int().optional().meta({ description: 'Productivity score (-2 to 2)' }),
     sort_order: z.number().int().optional().meta({ description: 'Sort order' }),
@@ -94,7 +99,11 @@ export const updateScreentimeCategoryBodySchema = z
       .meta({ description: 'Exclude from screen time summaries and timelines' }),
     ignore_case: z.boolean().optional().meta({ description: 'Case-insensitive regex matching' }),
     name: z.array(z.string()).min(1).optional().meta({ description: 'Hierarchical category path' }),
-    rule_regex: z.string().optional().meta({ description: 'Regex pattern' }),
+    rule_regex: userRegexSourceSchema(MAX_CATEGORY_REGEX_LENGTH)
+      .optional()
+      .meta({
+        description: `JavaScript regular expression, at most ${MAX_CATEGORY_REGEX_LENGTH} characters`,
+      }),
     rule_type: screentimeRuleTypeSchema.optional(),
     score: z.number().int().optional().meta({ description: 'Productivity score (-2 to 2)' }),
     sort_order: z.number().int().optional().meta({ description: 'Sort order' }),
@@ -128,7 +137,8 @@ export const awCategorySchema = z.object({
   name: z.array(z.string()),
   rule: z.object({
     ignore_case: z.boolean().optional(),
-    regex: z.string().optional(),
+    // ActivityWatch's own rules are Python regular expressions: one JavaScript cannot compile is still imported.
+    regex: z.string().max(MAX_CATEGORY_REGEX_LENGTH).optional(),
     type: z.enum(['regex', 'none']).nullable(),
   }),
 })

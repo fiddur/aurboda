@@ -14,6 +14,8 @@ Each category has:
 
 When a screen time record comes in, it's tested against all category regex patterns. If multiple match, the **deepest** (most specific) category wins. A record matching both "Work" and "Work > Programming" is categorized as "Work > Programming".
 
+A pattern is a JavaScript regular expression of at most 2000 characters; one that does not compile is refused when saved. Matching runs outside the server's main thread with a time limit. A rule that takes too long on some text, or a stored one that is invalid, is skipped for that sync or recategorization while the other rules still apply, and the audit log gets a warning naming the skipped categories, the same one at most every six hours. A rule that took too long is not tried again for ten minutes. A text longer than 16,384 characters is matched on its first 16,384.
+
 Categories with no regex pattern serve as grouping containers -- they organize subcategories but don't match anything directly.
 
 ### Browser time by site
@@ -63,7 +65,7 @@ Defaults are appended to existing categories, not replacing them.
 
 ### Import from ActivityWatch
 
-Enter the URL of an ActivityWatch server to import its category configuration. Categories are converted from ActivityWatch format and inserted. Optionally replace all existing categories; a replacing import drops the icons of the categories it deletes, since the imported ones get new ids.
+Enter the URL of an ActivityWatch server to import its category configuration. Categories are converted from ActivityWatch format and inserted. Optionally replace all existing categories; a replacing import drops the icons of the categories it deletes, since the imported ones get new ids. A rule that is not a valid JavaScript regular expression (ActivityWatch also accepts inline flags such as `(?i)`) is imported too, but matches nothing and is named in the audit log until you edit it.
 
 The Aurboda server fetches that URL, not your browser, so by default only public addresses work. The default `http://localhost:5600` is the Aurboda server itself: it only works when Aurboda and ActivityWatch run on the same machine and the server admin has set `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true` ([docker.md](../docker.md)), which also allows addresses on the local network.
 
