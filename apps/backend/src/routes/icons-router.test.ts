@@ -43,6 +43,19 @@ describe('POST /icons', () => {
     expect(res.body).toEqual({ id: ICON_ID, success: true, url: `/api/icons/tester/${ICON_ID}` })
   })
 
+  test('stores an SVG without its script', async () => {
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle r="10"/></svg>',
+    )
+
+    expect((await upload(svg, 'image/svg+xml', 'i.svg')).status).toBe(201)
+
+    const [user, contentType, data] = vi.mocked(icons.insertIcon).mock.calls[0]
+    expect([user, contentType]).toEqual(['tester', 'image/svg+xml'])
+    expect(data.toString()).toContain('<circle')
+    expect(data.toString()).not.toContain('<script')
+  })
+
   test('answers 413 for an SVG over 256 KB', async () => {
     const res = await upload(Buffer.alloc(MAX_BYTES + 1, 'x'), 'image/svg+xml', 'i.svg')
 
@@ -64,6 +77,49 @@ describe('POST /icons', () => {
 
     expect(res.status).toBe(400)
     expect(icons.insertIcon).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /icons/:user/:id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('serves the icon sandboxed, in its stored type', async () => {
+    vi.mocked(icons.getIcon).mockResolvedValue({ content_type: 'image/svg+xml', data: Buffer.from('<svg/>') })
+
+    const res = await supertest(buildApp()).get(`/icons/alice/${ICON_ID}`)
+
+    expect(res.status).toBe(200)
+    expect(res.headers['content-type']).toMatch(/^image\/svg\+xml/)
+    expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+    expect(res.headers['content-security-policy']).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    )
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
+  })
+
+  test('answers 404 for an invalid username without looking for its database', async () => {
+    const res = await supertest(buildApp()).get(`/icons/Not%20Valid!/${ICON_ID}`)
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Icon not found', success: false })
+    expect(icons.getIcon).not.toHaveBeenCalled()
+  })
+
+  test('answers 404 for a user with no database', async () => {
+    vi.mocked(icons.getIcon).mockRejectedValue(
+      Object.assign(new Error('database "aurboda_nobody" does not exist'), { code: '3D000' }),
+    )
+
+    const res = await supertest(buildApp()).get(`/icons/nobody/${ICON_ID}`)
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Icon not found', success: false })
+  })
+
+  test('does not hide another database error as a 404', async () => {
+    vi.mocked(icons.getIcon).mockRejectedValue(new Error('connection refused'))
+
+    expect((await supertest(buildApp()).get(`/icons/alice/${ICON_ID}`)).status).toBe(500)
   })
 })
 

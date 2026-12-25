@@ -3,11 +3,25 @@ import type { RequestHandler } from 'express'
 
 import { singleUpload } from '../api/upload.ts'
 import { getIcon } from '../db/icons.ts'
+import { isMissingDatabase } from '../db/pg-errors.ts'
+import { isValidUsername } from '../services/account-signup.ts'
 import { isAllowedContentType, isIconError, processAndStoreIcon, removeIcon } from '../services/icons.ts'
 import { type TypedRouter, typedRouter } from '../typed-router.ts'
 import { UUID_RE } from '../utils.ts'
 
 const upload = singleUpload({ field: 'icon', fields: 2, fileSize: 10 * 1024 * 1024 })
+
+/** Opened as a page, an SVG would otherwise run in the app's own origin. */
+const ICON_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+
+const findIcon = async (user: string, id: string) => {
+  try {
+    return await getIcon(user, id)
+  } catch (error) {
+    if (isMissingDatabase(error)) return undefined
+    throw error
+  }
+}
 
 export const createIconsRouter = (authMiddleware: RequestHandler): TypedRouter => {
   const router = typedRouter()
@@ -16,12 +30,17 @@ export const createIconsRouter = (authMiddleware: RequestHandler): TypedRouter =
     '/:user/:id',
     async (req, res) => {
       const { user, id } = req.params
+      if (!isValidUsername(user)) {
+        res.status(404).json({ error: 'Icon not found', success: false })
+        return
+      }
+
       if (!UUID_RE.test(id)) {
         res.status(400).json({ error: 'Invalid icon ID', success: false })
         return
       }
 
-      const icon = await getIcon(user, id)
+      const icon = await findIcon(user, id)
       if (!icon) {
         res.status(404).json({ error: 'Icon not found', success: false })
         return
@@ -29,6 +48,8 @@ export const createIconsRouter = (authMiddleware: RequestHandler): TypedRouter =
 
       res.set('Content-Type', icon.content_type)
       res.set('Cache-Control', 'public, max-age=31536000, immutable')
+      res.set('Content-Security-Policy', ICON_CSP)
+      res.set('X-Content-Type-Options', 'nosniff')
       res.send(icon.data)
     },
   )

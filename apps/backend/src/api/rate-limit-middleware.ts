@@ -209,7 +209,14 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
   httpd.post(['/signup', '/webauthn/signup/verify', '/auth/oidc/signup'], limits.signups)
   httpd.post('/health-bridge/v1/pairing/redeem', limits.healthBridgeRedeems)
   httpd.post(
-    ['/profile/avatar', '/challenges/:id/banner', '/feed/images', '/notes/:id/attachments', '/uploads'],
+    [
+      '/profile/avatar',
+      '/challenges/:id/banner',
+      '/feed/images',
+      '/notes/:id/attachments',
+      '/uploads',
+      '/icons',
+    ],
     limits.uploads,
   )
   httpd.use(['/public', '/u', '/oembed'], limits.publicReads)

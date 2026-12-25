@@ -57,7 +57,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/icons': {
     post: {
       description:
-        'Store a custom icon (PNG, JPEG, WebP, GIF or SVG, at most 10 MB) and get back its path, to use as a value in the `item_icons` setting. A raster picture over 256 KB is scaled down to fit 256×256 px, keeping a GIF or PNG animation; an SVG must be at most 256 KB.',
+        'Store a custom icon (PNG, JPEG, WebP, GIF or SVG, at most 10 MB) and get back its path, to use as a value in the `item_icons` setting. A raster picture over 256 KB is scaled down to fit 256×256 px, keeping a GIF or PNG animation; an SVG must be at most 256 KB. The type is taken from the content of the file, not from the type it is sent as. An SVG is stored without scripts, event handlers and animation, and without links or references to other files in its markup.',
       requestBody: {
         content: {
           'multipart/form-data': {
@@ -105,7 +105,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/icons/{user}/{id}': {
     get: {
       description:
-        'A stored custom icon, in the type it was stored as. No authentication: anyone with the path can see it. Cached for a year, since an icon never changes.',
+        "A stored custom icon, in the type it was stored as. No authentication: anyone with the path can see it. Cached for a year, since an icon never changes. Served sandboxed (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`, and `X-Content-Type-Options: nosniff`), so an SVG opened as a page cannot run anything.",
       requestParams: {
         path: z.object({
           id: iconIdSchema,
@@ -124,7 +124,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The icon',
         },
         400: errorResponse('Invalid icon ID'),
-        404: errorResponse('Icon not found'),
+        404: errorResponse('Icon not found, or no such user'),
       },
       summary: 'Get icon',
       tags: ['Settings'],

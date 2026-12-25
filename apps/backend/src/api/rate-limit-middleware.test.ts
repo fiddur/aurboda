@@ -101,6 +101,7 @@ describe('mountRateLimits', () => {
     app.post('/signup', ok)
     app.post('/feed/images', ok)
     app.post('/uploads', ok)
+    app.post('/icons', ok)
     app.put('/uploads/:user/:token', ok)
     app.post('/metrics', ok)
     app.post('/health-bridge/v1/pairing/redeem', ok)
@@ -146,6 +147,13 @@ describe('mountRateLimits', () => {
     const mint = () => http.post('/uploads').set('Authorization', 'Bearer alice')
     await repeat(RATE_LIMITS.uploads.capacity, mint)
     expect((await mint()).status).toBe(429)
+  })
+
+  test('icon uploads draw on the account upload budget', async () => {
+    const http = setup()
+    const upload = () => http.post('/icons').set('Authorization', 'Bearer alice')
+    await repeat(RATE_LIMITS.uploads.capacity, upload)
+    expect((await upload()).status).toBe(429)
   })
 
   test('uploads to an upload URL are limited per client IP', async () => {

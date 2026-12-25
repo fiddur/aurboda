@@ -16,6 +16,7 @@ import { backfillScreentimeActivities } from '../services/backfill-screentime-ac
 import { reconcileExportedSharedFoodItems } from '../services/exported-shared-food.ts'
 import { redactGarminLoginAudit } from '../services/redact-garmin-login-audit.ts'
 import { retypeLegacyScreentime } from '../services/retype-legacy-screentime.ts'
+import { sanitizeStoredSvgIcons } from '../services/sanitize-stored-svg-icons.ts'
 import { auditErrorType, auditOperation, summarizeAuditBody, trackRouteTemplate } from './audit-body.ts'
 
 /**
@@ -97,6 +98,9 @@ export const createAuthMiddleware = (
                 )
                 await redactGarminLoginAudit(user).catch((err) =>
                   console.error(`⚠️ Garmin login audit redaction failed for ${user}:`, err),
+                )
+                await sanitizeStoredSvgIcons(user).catch((err) =>
+                  console.error(`⚠️ SVG icon sanitization failed for ${user}:`, err),
                 )
               })()
             })
