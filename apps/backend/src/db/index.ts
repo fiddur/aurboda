@@ -674,6 +674,7 @@ export {
   getTimelineEntryById,
   listTimelineEntriesByActor,
   getTimelineEntryByObjectUri,
+  getTimelineEntryShowingNote,
   hasCachedActorPresentation,
   holdsBoostCardWithoutFollowing,
   isTimelineEntryVisible,

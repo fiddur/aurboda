@@ -263,6 +263,20 @@ describe('Feed federation actor + WebFinger', () => {
     expect(self?.href).toBe(`${ORIGIN}/users/${user}`)
   })
 
+  test('WebFinger names where other servers send this user to interact', async () => {
+    const res = await fed.fetch(
+      new Request(`${ORIGIN}/.well-known/webfinger?resource=acct:${getTestUser()}@aurboda.example`),
+      { contextData: undefined, onNotFound: notFound, onNotAcceptable: notFound },
+    )
+    const jrd = (await res.json()) as { links: { rel: string }[] }
+    expect(jrd.links.filter((l) => l.rel === 'http://ostatus.org/schema/1.0/subscribe')).toEqual([
+      {
+        rel: 'http://ostatus.org/schema/1.0/subscribe',
+        template: `${ORIGIN}/authorize_interaction?uri={uri}`,
+      },
+    ])
+  })
+
   test('404s the actor for an invalid username (never touches the database)', async () => {
     const res = await fetchAs2('/users/Invalid..Name')
     expect(res.status).toBe(404)

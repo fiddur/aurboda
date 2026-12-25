@@ -32,6 +32,7 @@ import {
   type TestDatabase,
 } from '../../test/db-test-helper.ts'
 import { actorDocument, inboxContext, type StubDocuments } from '../../test/inbox-context.ts'
+import { createFediverseResolver } from '../feed-resolve.ts'
 import { type DeliverableArticle, deliverFeedArticleUpdate, type FeedDeliveryDeps } from './deliver.ts'
 import {
   createFeedFederation,
@@ -616,6 +617,44 @@ describe('Inbound likes and boosts', () => {
     )
     const entries = await listTimelineEntries(user, 10)
     expect(entries.map((e) => e.object_uri)).toEqual([CAROL_NOTE])
+  })
+
+  describe('a post opened by its URL (`/authorize_interaction`)', () => {
+    const open = (user: string) =>
+      createFediverseResolver({
+        federation: { createContext: () => inboxCtx(user) } as unknown as typeof fed,
+        origin: ORIGIN,
+      })(user, CAROL_NOTE)
+    const shown = async (user: string) =>
+      (await listTimelineEntries(user, 10)).map(({ boost_of_uri, object_uri }) => ({
+        boost_of_uri,
+        object_uri,
+      }))
+    const card = { boost_of_uri: CAROL_NOTE, object_uri: `${ALICE}/statuses/9/activity` }
+
+    test('is stored outside the timeline, and a followee’s later boost still makes a card', async () => {
+      const user = getTestUser()
+      await acceptFollow(user, ALICE, '@alice@mastodon.example')
+      const first = await open(user)
+      expect(first).toMatchObject({
+        entry: { actor_uri: CAROL, handle: '@carol@third.example', object_uri: CAROL_NOTE },
+        kind: 'post',
+        ok: true,
+      })
+      expect(await shown(user)).toEqual([])
+      expect(await open(user)).toEqual(first)
+
+      await handleInboundAnnounce(inboxCtx(user), boostOfCarol(card.object_uri), ORIGIN)
+      expect(await shown(user)).toEqual([card])
+    })
+
+    test('answers the boost card already showing it, which stays in the timeline', async () => {
+      const user = getTestUser()
+      await acceptFollow(user, ALICE, '@alice@mastodon.example')
+      await handleInboundAnnounce(inboxCtx(user), boostOfCarol(card.object_uri), ORIGIN)
+      expect(await open(user)).toMatchObject({ entry: card, ok: true })
+      expect(await shown(user)).toEqual([card])
+    })
   })
 
   describe('a boost and the author’s own delivery of one post, in either order (#1106)', () => {

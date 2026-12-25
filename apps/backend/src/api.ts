@@ -274,6 +274,7 @@ import {
   refreshChangedSharesInWindow,
   refreshFeedPostsForActivity,
 } from './services/feed-refresh.ts'
+import { createFediverseResolver } from './services/feed-resolve.ts'
 import { configureStructuredChallenge } from './services/feed-structured-challenge.ts'
 import { expandFeedActivityWindow, resolveFeedActivity } from './services/feed.ts'
 import { defaultFfmiMetricsDeps } from './services/ffmi-metrics/deps.ts'
@@ -1757,6 +1758,7 @@ const main = async () => {
     unfollowTag: (user, tag) => unfollowTag(feedDeps, user, tag),
   }
   const reactionActions = createReactionActions(feedDeps, feedDeliver)
+  const resolveFediverse = createFediverseResolver(feedDeps)
   const postUpdateResender = createPostUpdateResender({
     deliver: (user, post) => deliverPostUpdate(feedDeps, user, post),
     listPosts: listPublicFeedPosts,
@@ -1836,6 +1838,7 @@ const main = async () => {
       onTrackWritten,
       oura,
       reactionActions,
+      resolveFediverse,
       reprocessGarminPushes: reprocessGarminPushesForUser,
       resolveApiToken: resolveUserApiToken,
       retroEnrichTimeline,
@@ -2137,6 +2140,7 @@ const main = async () => {
     publicTagActions,
     publicTagModeration,
     reactionActions,
+    resolveFediverse,
     retroEnrichTimeline,
     syncProvider,
     tagActorHost,
