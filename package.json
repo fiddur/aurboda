@@ -20,7 +20,7 @@
   "devDependencies": {
     "@tsconfig/node26": "^26.0.1",
     "@typescript/native-preview": "^7.0.0-0",
-    "oxfmt": "^0",
+    "oxfmt": "0.41.0",
     "oxlint": "^1",
     "typescript": "^6.0.3"
   },
