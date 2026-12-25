@@ -8,18 +8,21 @@ import { describe, expect, test } from 'vitest'
 import type { Auth } from '../auth.ts'
 import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountEmailDeps } from '../services/account-email.ts'
+import type { AdminUsers } from '../services/admin-users.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
+import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
 import { errorResponseBody, isHttpError } from '../http-error.ts'
 import { type AccountPasswordDeps, createAccountRouter } from '../routes/account-router.ts'
+import { createAdminRouter } from '../routes/admin-router.ts'
 import { createOAuthConsentRouter } from '../routes/oauth-consent-router.ts'
 import { createOidcRouter } from '../routes/oidc-router.ts'
 import { createWebAuthnRouter } from '../routes/webauthn-router.ts'
@@ -46,6 +49,7 @@ const build = () => {
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
     passwordOnly: none<PasswordOnlyAccounts>(),
+    sessionRevocation: none<SessionRevocation>(),
     unauthorized: new Error('Unauthorized'),
     userDb: none<Client>(),
     userExists: async () => true,
@@ -78,6 +82,28 @@ const build = () => {
       userDb: none<Client>(),
       webAuthn: none<WebAuthnService>(),
     }),
+  )
+  app.use(
+    '/admin',
+    createAdminRouter(
+      signedIn,
+      (_req, _res, next) => next(),
+      none<CentralDb>(),
+      none<AdminUsers>(),
+      none<InvitationAuth>(),
+      '',
+      none<Parameters<typeof createAdminRouter>[6]>(),
+      async () => true,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      none<SessionRevocation>(),
+    ),
   )
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const status = isHttpError(err) ? err.status : 500

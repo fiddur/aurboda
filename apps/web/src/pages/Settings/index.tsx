@@ -24,6 +24,7 @@ import { PlanSettings } from '../../components/PlanSettings'
 import { ProfileSettings } from '../../components/ProfileSettings'
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
 import { SearchIndexingSettings } from '../../components/SearchIndexingSettings'
+import { SessionsSettings } from '../../components/SessionsSettings'
 import { SettingsSection } from '../../components/SettingsSection'
 import { SharingSettings } from '../../components/SharingSettings'
 import { StrengthSettings } from '../../components/StrengthSettings'
@@ -406,6 +407,8 @@ export function Settings() {
       <MealPreferencesSettings />
 
       <PasswordSettings />
+
+      <SessionsSettings />
 
       <PasskeySettings
         recovered={query.recovered === 'passkey'}

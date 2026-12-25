@@ -369,6 +369,7 @@ import { safeFetchGet } from './services/safe-fetch.ts'
 import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
 import { defaultScrobbleStoreDeps, type Scrobble, storeScrobbles } from './services/scrobbles.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
+import { createSessionRevocation } from './services/session-revocation.ts'
 import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
 import {
   closeHttpServer,
@@ -970,7 +971,7 @@ const main = async () => {
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
     clearFailedLogins: rateLimits.failedLogins.clear,
-    createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
+    createSessionToken: (user, issuedAt) => auth.createToken(user, { issuedAt }),
     isValidUsername,
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
@@ -1004,7 +1005,7 @@ const main = async () => {
         throw error
       }
     },
-    createSessionToken: (user: string, issuedAt: Date) => auth.createToken(user, issuedAt),
+    createSessionToken: (user: string, issuedAt: Date) => auth.createToken(user, { issuedAt }),
     getPasswordLogin: centralDb.getPasswordLogin,
     hasAccountRow: async (user: string) => (await centralDb.getUserAccount(user)) !== null,
     mailer,
@@ -1021,6 +1022,14 @@ const main = async () => {
       setPasswordLogin: centralDb.setPasswordLogin,
     }),
   }
+  const sessionRevocation = createSessionRevocation({
+    audit: (user, message, details) => auditInfo(user, 'auth', message, details),
+    createToken: auth.createToken,
+    hasAccountRow: passwordDeps.hasAccountRow,
+    sessionsEnded: passwordDeps.sessionsEnded,
+    setSessionsValidFrom: passwordDeps.setSessionsValidFrom,
+    userExists: (user) => userExists(userDb, user),
+  })
   const adminAudit = createAdminAudit({ getAdmins: () => centralDb.getAdmins(), write: auditLog })
 
   const loginMethods = createLoginMethodCounter({
@@ -1847,6 +1856,7 @@ const main = async () => {
       reactionActions,
       resolveFediverse,
       reprocessGarminPushes: reprocessGarminPushesForUser,
+      sessionRevocation,
       resolveApiToken: resolveUserApiToken,
       retroEnrichTimeline,
       stravaQueue: stravaQueue ?? undefined,
@@ -1948,6 +1958,7 @@ const main = async () => {
     failedLogins: rateLimits.failedLogins,
     invitationAuth,
     passwordOnly,
+    sessionRevocation,
     userDb,
     startEmailVerification,
     unauthorized,
@@ -2107,6 +2118,7 @@ const main = async () => {
     },
     startEmailVerification,
     accountPlans,
+    sessionRevocation,
     activityNotifier,
     autosharePreviewDeps: autoshareDeps,
     runNotificationAction: notificationActionRunner,

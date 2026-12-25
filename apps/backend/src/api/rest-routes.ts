@@ -50,6 +50,7 @@ import type { PublicTagActions } from '../services/public-tags.ts'
 import type { SyncProvider } from '../services/queries/index.ts'
 import type { TokenBucketLimiter } from '../services/rate-limit.ts'
 import type { RelayActions } from '../services/relays.ts'
+import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { HrSettingsChanged, ProfileChanged } from '../services/settings.ts'
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 import type { RetroEnrichTrigger } from '../services/timeline-retro-enrich.ts'
@@ -207,6 +208,7 @@ interface RestRoutesDeps {
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification: (username: string) => void
   accountPlans: AccountPlans
+  sessionRevocation: SessionRevocation
   authMiddleware: AnyMiddleware
   adminMiddleware: AnyMiddleware
   adminUsers: AdminUsers
@@ -318,6 +320,7 @@ export const mountRestRouters = ({
   adminTestEmail,
   startEmailVerification,
   accountPlans,
+  sessionRevocation,
   authMiddleware,
   adminMiddleware,
   adminUsers,
@@ -624,6 +627,7 @@ export const mountRestRouters = ({
       postUpdateResender,
       publicTagModeration,
       adminTestEmail,
+      sessionRevocation,
     ),
   )
   httpd.use(

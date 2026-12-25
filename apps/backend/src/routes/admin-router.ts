@@ -19,6 +19,7 @@ import {
   deleteAccountBodySchema,
   type FederationDeliveryFailuresResponse,
   type InvitationResponse,
+  NO_ACCOUNT_RECORD_ERROR,
   type PublicTagBlockResponse,
   type PublicTagBlocksResponse,
   type PublicTagHiddenPostResponse,
@@ -44,8 +45,10 @@ import type { PublicTagModeration } from '../services/public-tag-moderation.ts'
 import type { PublicTagActions } from '../services/public-tags.ts'
 import type { TokenBucketLimiter } from '../services/rate-limit.ts'
 import type { RelayActions } from '../services/relays.ts'
+import type { SessionRevocation } from '../services/session-revocation.ts'
 
 import { limitBy } from '../api/rate-limit-middleware.ts'
+import { sessionOnly } from '../api/session-only.ts'
 import { readGarminPersonalKeyEnabled } from '../integrations/garmin/source.ts'
 import { accountDeletionStatus } from '../services/account-deletion.ts'
 import { readBillingSettings } from '../services/account-plan.ts'
@@ -97,6 +100,7 @@ export const createAdminRouter = (
   postUpdates?: PostUpdateResender,
   publicTagModeration?: PublicTagModeration,
   email?: { mailer: Pick<Mailer, 'send'>; testLimiter: TokenBucketLimiter },
+  sessionRevocation?: Pick<SessionRevocation, 'signOutUser'>,
 ): TypedRouter => {
   const router = typedRouter()
   const readSettings = async (): Promise<AdminSettingsResponse> => {
@@ -467,6 +471,23 @@ export const createAdminRouter = (
           return
         }
         res.json({ success: true })
+      },
+    )
+  }
+
+  if (sessionRevocation) {
+    router.post<{ username: string }, BaseResponse>(
+      '/users/:username/sessions/revoke-all',
+      authMiddleware,
+      adminMiddleware,
+      sessionOnly,
+      async (req, res) => {
+        const result = await sessionRevocation.signOutUser(req.params.username, req.user!)
+        if (result.ok) return res.json({ success: true })
+        if (result.error === 'not_found') {
+          return res.status(404).json({ error: 'User not found', success: false })
+        }
+        res.status(409).json({ error: NO_ACCOUNT_RECORD_ERROR, success: false })
       },
     )
   }

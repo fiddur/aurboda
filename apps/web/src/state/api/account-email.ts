@@ -72,7 +72,7 @@ export const changeMyPassword = async (body: ChangePasswordBody): Promise<Change
   const response = await axios.post<ChangePasswordResponse>(`${API_URL}/account/password`, body, {
     headers: { Authorization: `Bearer ${token}` },
   })
-  auth.value = { ...auth.value, token: response.data.token }
+  auth.value = { ...auth.value, token: response.data.token, token_renewed_at: undefined }
   return response.data
 }
 
@@ -83,6 +83,6 @@ export const removeMyPassword = async (body: RemovePasswordBody): Promise<Change
     data: body,
     headers: { Authorization: `Bearer ${token}` },
   })
-  auth.value = { ...auth.value, token: response.data.token }
+  auth.value = { ...auth.value, token: response.data.token, token_renewed_at: undefined }
   return response.data
 }
