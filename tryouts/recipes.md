@@ -1076,8 +1076,9 @@ All three run in-container on the demo database, as the Gravl recipe does. A fak
 psql aurboda_qsreddit_demo "INSERT INTO oauth_tokens (provider, access_token, refresh_token, expires_at) VALUES ('<provider>','fake','r', now()+interval '1 day')"
 ```
 
-- **Withings** takes an axios instance: `withingsClient(creds, apiBase, { http: axios.create({
-adapter }) })`, then `syncWithingsMeasurements(user, client)`. Every answer is HTTP 200 with
+- **Withings** takes an axios instance:
+  `withingsClient(creds, apiBase, { http: axios.create({ adapter }) })`, then
+  `syncWithingsMeasurements(user, client)`. Every answer is HTTP 200 with
   `{status: 0, body: {measuregrps, more, offset}}`; the request is a form
   (`new URLSearchParams(String(config.data))`, `action=getmeas`, `offset`). `{status: 601}` is the
   rate limit: a 10-minute hold, and the next call is `skipped` with no request. A measure is
@@ -1116,8 +1117,8 @@ adapter }) })`, then `syncWithingsMeasurements(user, client)`. Every answer is H
   200, so the app log and the audit log are the oracle.
 - **Oura** only mounts on an https base URL, so `/api/webhooks/oura` is
   `404 Oura webhook not enabled` on the rig. Mount the image's `ouraWebhookBodyParser()` and
-  `createOuraWebhookRouter({ getClientSecret, getUsernameByOuraUserId, syncOuraDataTypeForUser,
-verificationToken })` on an express app inside a probe and `fetch` it. The signature is
+  `createOuraWebhookRouter({ getClientSecret, getUsernameByOuraUserId, syncOuraDataTypeForUser, verificationToken })`
+  on an express app inside a probe and `fetch` it. The signature is
   `HMAC-SHA256(secret, timestamp + body)` as hex in `x-oura-signature`, with `x-oura-timestamp` in
   seconds; wait 6.5 s for the debounced syncs.
 
