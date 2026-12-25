@@ -441,6 +441,29 @@ Docker images are built automatically by GitHub Actions:
   - `develop` - from `develop`: every merged PR, for beta instances
   - `<sha>` - specific commit (both branches)
 
+### Dependency updates
+
+Dependabot (`.github/dependabot.yml`) opens pull requests against `develop` every week for the npm,
+GitHub Actions, Gradle and Docker dependencies: one per ecosystem collecting the minor and patch
+updates, and one for each major. `.github/workflows/audit.yml` runs
+`pnpm audit --prod --audit-level high` weekly and on demand; it is separate from `ci.yml`, so a newly
+published advisory does not turn open pull requests red. Versions forced on transitive dependencies are
+under `overrides` in `pnpm-workspace.yaml`, each with its reason, and the advisories the audit passes
+over until their upgrade lands are under `auditConfig.ignoreGhsas` there.
+
+Some packages are held at an exact version in `package.json`, and Dependabot ignores them
+(`.github/dependabot.yml`). Upgrading one is its own pull request:
+
+| Package                               | Held at | Why                                                                                               |
+| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `@fedify/fedify`, `@fedify/express`   | 2.3.1   | 2.4 changes how a context is passed around and refuses private addresses, which the tests use     |
+| `pg`                                  | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
+| `pg-boss`                             | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
+| `node-ical` (with `rrule-temporal` 1) | 0.25.1  | Later versions fail a whole calendar feed on one invalid recurrence rule                          |
+| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin and TypeScript models        |
+| `oxfmt`                               | 0.41.0  | A newer formatter reformats files across the repository                                           |
+| `@openapitools/openapi-generator-cli` | 2.28.0  | A newer wrapper picks another generator version, which changes the generated Kotlin models        |
+
 ### Cutting a release
 
 Releases are `develop → main` pull requests, merged with a **merge commit**. First add the
