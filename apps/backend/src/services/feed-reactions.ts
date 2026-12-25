@@ -89,6 +89,8 @@ export interface ReactionDeps {
   federation: Federation<void>
   /** Canonical web origin, e.g. `https://aurboda.net`. */
   origin: string
+  /** Whether `username` is an account of this server that has not been deleted. */
+  hasLocalAccount: (username: string) => Promise<boolean>
 }
 
 /**
@@ -210,7 +212,7 @@ const resolveAuthorInbox = async (
   authorUri: string,
 ): Promise<{ inbox_uri: string; shared_inbox_uri: string | null } | null> => {
   const local = ownActorName(deps.origin, authorUri)
-  if (local != null) return ownInbox(deps.origin, local)
+  if (local != null) return (await deps.hasLocalAccount(local)) ? ownInbox(deps.origin, local) : null
   const cached = await cachedAuthorInbox(user, authorUri)
   if (cached != null) return cached
   const ctx = await deps.federation.createContext(new URL(deps.origin))

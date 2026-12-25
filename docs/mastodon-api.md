@@ -117,6 +117,10 @@ without a token of a connected app, `403` for a token without the scope, `402` w
 | `visibility`     | `public` (the default), `unlisted`, or `private`, which is Aurboda's `followers`. `direct` is refused                |
 | `in_reply_to_id` | Optional: the id of a public or unlisted post on this server. Publishes a [reply](features/feed.md#replies-comments) |
 
+A reply to a person on this server is delivered to their inbox at the server's public address, like a reply to
+anyone else, so it shows in their timeline and in the answered post's `context` only where the server reaches
+that address itself.
+
 Any other field, such as `language`, is ignored. What cannot be published is a `422`. The post federates like
 one written in Aurboda, but gets no automatic hashtags. An `Idempotency-Key` header (at most 255 characters)
 makes a retry safe: the same key from the same app for the same person answers the first post, and nothing is

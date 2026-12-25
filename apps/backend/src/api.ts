@@ -1230,6 +1230,8 @@ const main = async () => {
   const feedDeps = {
     apiBaseUrl,
     federation: feedFederation,
+    hasLocalAccount: async (username: string) =>
+      !isDeletedUser(username) && (await userExists(userDb, username)),
     listLocalBoostCardHolders: createLocalBoostCardHolders({ listUsers: () => listUserNames(userDb) }),
     listRelayRecipients: () => relayRecipients(centralDb),
     origin: webHost,

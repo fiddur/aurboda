@@ -28,7 +28,10 @@ const setup = () => {
   const deps = createStatusDeps({
     deliver,
     isDeletedUser: () => false,
-    publishReply: createReplyPublisher({ federation: { createContext } as never, origin: ORIGIN }, deliver),
+    publishReply: createReplyPublisher(
+      { federation: { createContext } as never, hasLocalAccount: async () => true, origin: ORIGIN },
+      deliver,
+    ),
     webHost: ORIGIN,
   })
   return { app: { client_id: 'aur_app', user: getTestUser() }, deps, hooks }

@@ -306,10 +306,10 @@ describe('a person of this server', () => {
     expect(ownActorName(origin, 'https://mastodon.example/users/bob')).toBeNull()
   })
 
-  test('has their inboxes where the federation listens', () => {
+  test('has their inbox where the federation listens, and no shared one', () => {
     expect(ownInbox(origin, 'bob')).toEqual({
       inbox_uri: 'https://aurboda.example/users/bob/inbox',
-      shared_inbox_uri: 'https://aurboda.example/inbox',
+      shared_inbox_uri: null,
     })
   })
 })

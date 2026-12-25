@@ -120,10 +120,10 @@ export const ownActorName = (origin: string, actorUri: string): string | null =>
   return /^[^/?#]+$/.test(name) ? decodeURIComponent(name) : null
 }
 
-/** A local user's inboxes, at the paths the federation's inbox listeners are set on. */
-export const ownInbox = (origin: string, user: string): { inbox_uri: string; shared_inbox_uri: string } => ({
+/** A local user's inbox, at the path the federation's inbox listener is set on. Their actor names no shared one. */
+export const ownInbox = (origin: string, user: string): { inbox_uri: string; shared_inbox_uri: null } => ({
   inbox_uri: `${ownActorUri(origin, user)}/inbox`,
-  shared_inbox_uri: `${origin.replace(/\/+$/, '')}/inbox`,
+  shared_inbox_uri: null,
 })
 
 /** Batched "which of these objects have I reacted to" lookup — one query per page. */
