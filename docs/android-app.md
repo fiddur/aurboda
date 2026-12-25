@@ -343,7 +343,9 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   updates the bridge and dispatches a window event, `aurboda-native-auth`, on a trusted page; the web
   app reads the bridge again and applies it as at startup, without a reload. This
   works because both the web app (localStorage) and the Android app
-  (EncryptedSharedPreferences) authenticate with the same stateless bearer token.
+  (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app's token is a
+  fixed one, which does not expire by age; an embedded page never renews it
+  ([account-recovery.md](account-recovery.md#how-long-a-session-lasts)).
   The bridge is installed as a **document-start script scoped to the trusted
   origin** (`WebViewCompat.addDocumentStartJavaScript` with `allowedOriginRules`),
   so the token reaches only that origin's frames — a cross-origin iframe never
@@ -511,7 +513,7 @@ passkey signup the page hands the new token back, the app checks it and signs in
   sensors) install `tokenRefusalPlugin` (`SessionRefusal.kt`): a `401` to a
   request whose bearer token is the stored one clears the credentials and flags
   the session as refused. That is what happens after the account's password is
-  changed or reset elsewhere ([account-recovery.md](account-recovery.md#existing-sessions)).
+  changed or reset elsewhere, or after **Sign out everywhere** ([account-recovery.md](account-recovery.md#existing-sessions)).
   The app then shows the login screen with "You were signed out, for example
   because the account's password was changed or reset. Please log in again." — at
   once when it is open, otherwise on the next open. When background work (sync,

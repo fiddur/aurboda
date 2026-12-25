@@ -5,9 +5,12 @@ import {
   createAuth,
   IAT_MAX_SKEW_MS,
   IAT_SINCE_MS,
+  isRenewableIv,
   isSessionCurrent,
+  isSessionFresh,
   issuedAtOf,
   SESSION_IV_LENGTH,
+  SESSION_MAX_AGE_MS,
   sessionAfter,
   sessionIv,
 } from './auth.ts'
@@ -178,7 +181,7 @@ describe('auth', () => {
 
     test('issuedAtOf reads the time createToken wrote, defaulting to now', () => {
       const at = new Date(NOW - 60_000)
-      expect(issuedAtOf(ivOf(auth.createToken('ada', at)), NOW)).toBe(at.getTime())
+      expect(issuedAtOf(ivOf(auth.createToken('ada', { issuedAt: at })), NOW)).toBe(at.getTime())
       expect(issuedAtOf(ivOf(auth.createToken('ada')), NOW)).toBe(NOW)
     })
 
@@ -206,14 +209,18 @@ describe('auth', () => {
     test('a new token is refused when issued at or before valid-from, accepted after it', () => {
       const validFrom = new Date(NOW - 1000)
       const checked = createAuth(VALID_SALT, { now: () => NOW, sessionsValidFrom: () => validFrom })
-      expect(() => checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW - 1001)))).toThrow(
+      expect(() =>
+        checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: new Date(NOW - 1001) })),
+      ).toThrow('unauthenticated')
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: validFrom }))).toThrow(
         'unauthenticated',
       )
-      expect(() => checked.getUsernameFromToken(checked.createToken('ada', validFrom))).toThrow(
-        'unauthenticated',
+      expect(
+        checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: sessionAfter(validFrom) })),
+      ).toBe('ada')
+      expect(checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: new Date(NOW) }))).toBe(
+        'ada',
       )
-      expect(checked.getUsernameFromToken(checked.createToken('ada', sessionAfter(validFrom)))).toBe('ada')
-      expect(checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW)))).toBe('ada')
     })
 
     test('valid-from is looked up for the decrypted user', () => {
@@ -222,12 +229,12 @@ describe('auth', () => {
         sessionsValidFrom: (username) => (username === 'ada' ? new Date(NOW) : null),
       })
       const before = new Date(NOW - 1)
-      expect(() => checked.getUsernameFromToken(checked.createToken('ada', before))).toThrow()
-      expect(checked.getUsernameFromToken(checked.createToken('bob', before))).toBe('bob')
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: before }))).toThrow()
+      expect(checked.getUsernameFromToken(checked.createToken('bob', { issuedAt: before }))).toBe('bob')
     })
 
     test('flipping a bit of the issued-at breaks the token', () => {
-      const token = auth.createToken('ada', new Date(NOW - 5000))
+      const token = auth.createToken('ada', { issuedAt: new Date(NOW - 5000) })
       const [encrypted, iv, tag] = token.split('-')
       const ivBuf = Buffer.from(iv, 'base64')
       ivBuf[7] ^= 0x01
@@ -240,6 +247,78 @@ describe('auth', () => {
       const ivs = new Set(Array.from({ length: 1000 }, () => sessionIv(NOW).toString('hex')))
       expect(ivs.size).toBe(1000)
       expect(sessionIv(NOW).subarray(8)).toHaveLength(12)
+    })
+
+    describe('renewable tokens', () => {
+      const at = (now: number, validFrom: Date | null = null) =>
+        createAuth(VALID_SALT, { now: () => now, sessionsValidFrom: () => validFrom })
+      const renewable = auth.createToken('ada', { renewable: true })
+
+      test('round trip, and the reader tells the kinds apart', () => {
+        expect(auth.getUsernameFromToken(renewable)).toBe('ada')
+        expect(auth.readToken(renewable)).toEqual({ issuedAt: NOW, renewable: true, username: 'ada' })
+        expect(auth.readToken(auth.createToken('ada'))).toEqual({
+          issuedAt: NOW,
+          renewable: false,
+          username: 'ada',
+        })
+        expect(auth.readToken(legacyToken('ada'))).toEqual({
+          issuedAt: null,
+          renewable: false,
+          username: 'ada',
+        })
+        expect(() => auth.readToken('a-b-c')).toThrow('unauthenticated')
+      })
+
+      test('a release from before them still decodes the username', () => {
+        expect(legacyDecode(renewable)).toBe('ada')
+      })
+
+      test('last 30 days to the millisecond', () => {
+        expect(SESSION_MAX_AGE_MS).toBe(30 * 86_400_000)
+        expect(at(NOW + SESSION_MAX_AGE_MS).getUsernameFromToken(renewable)).toBe('ada')
+        expect(() => at(NOW + SESSION_MAX_AGE_MS + 1).getUsernameFromToken(renewable)).toThrow(
+          'unauthenticated',
+        )
+      })
+
+      test('fixed and legacy tokens have no maximum age', () => {
+        const muchLater = at(NOW + 1000 * SESSION_MAX_AGE_MS)
+        expect(muchLater.getUsernameFromToken(auth.createToken('ada'))).toBe('ada')
+        expect(muchLater.getUsernameFromToken(legacyToken('ada'))).toBe('ada')
+      })
+
+      test('are refused when issued at or before valid-from', () => {
+        expect(() => at(NOW, new Date(NOW)).getUsernameFromToken(renewable)).toThrow('unauthenticated')
+        expect(at(NOW, new Date(NOW - 1)).getUsernameFromToken(renewable)).toBe('ada')
+      })
+
+      test('cannot be turned into a fixed one by changing the mark', () => {
+        const [encrypted, iv, tag] = renewable.split('-')
+        const ivBuf = Buffer.from(iv, 'base64')
+        expect(isRenewableIv(ivBuf)).toBe(true)
+        ivBuf[1] = 0x01
+        expect(isRenewableIv(ivBuf)).toBe(false)
+        expect(() => auth.getUsernameFromToken(`${encrypted}-${ivBuf.toString('base64')}-${tag}`)).toThrow(
+          'unauthenticated',
+        )
+      })
+
+      test('are refused with an implausible issue time', () => {
+        const future = auth.createToken('ada', {
+          issuedAt: new Date(NOW + IAT_MAX_SKEW_MS + 1),
+          renewable: true,
+        })
+        expect(() => auth.getUsernameFromToken(future)).toThrow('unauthenticated')
+      })
+
+      test('isSessionFresh', () => {
+        expect(isSessionFresh({ issuedAt: null, renewable: false }, NOW)).toBe(true)
+        expect(isSessionFresh({ issuedAt: 0, renewable: false }, NOW)).toBe(true)
+        expect(isSessionFresh({ issuedAt: null, renewable: true }, NOW)).toBe(false)
+        expect(isSessionFresh({ issuedAt: NOW - SESSION_MAX_AGE_MS, renewable: true }, NOW)).toBe(true)
+        expect(isSessionFresh({ issuedAt: NOW - SESSION_MAX_AGE_MS - 1, renewable: true }, NOW)).toBe(false)
+      })
     })
 
     test('isSessionCurrent', () => {

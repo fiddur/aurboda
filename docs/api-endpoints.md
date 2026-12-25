@@ -15,8 +15,8 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 20         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 495        |
-| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 28         |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 497        |
+| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 29         |
 
 ## How URLs map
 
@@ -399,6 +399,7 @@ Which endpoints each client calls, found in its source.
 | DELETE | `/api/admin/users/{username}`                               | `admin`  | Delete a user                                |
 | GET    | `/api/admin/users/{username}`                               | `admin`  | Get a user's usage                           |
 | PATCH  | `/api/admin/users/{username}/plan`                          | `admin`  | Change a user's plan                         |
+| POST   | `/api/admin/users/{username}/sessions/revoke-all`           | `admin`  | Sign a user out everywhere                   |
 | GET    | `/api/archive-imports`                                      | `user`   | List archive imports                         |
 | POST   | `/api/archive-imports`                                      | `user`   | Start archive import                         |
 | GET    | `/api/archive-imports/sources`                              | `user`   | List archive import sources                  |
@@ -431,6 +432,8 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/auth/oura/complete`                                   | `user`   | Finish connecting Oura                       |
 | GET    | `/api/auth/oura/connect`                                    | `user`   | Start connecting Oura                        |
 | POST   | `/api/auth/oura/disconnect`                                 | `user`   | Disconnect Oura                              |
+| POST   | `/api/auth/session/renew`                                   | `user`   | Renew my session                             |
+| POST   | `/api/auth/sessions/revoke-all`                             | `user`   | Sign out everywhere                          |
 | POST   | `/api/auth/strava/complete`                                 | `user`   | Finish connecting Strava                     |
 | GET    | `/api/auth/strava/connect`                                  | `user`   | Start connecting Strava                      |
 | POST   | `/api/auth/strava/disconnect`                               | `user`   | Disconnect Strava                            |
@@ -1217,6 +1220,7 @@ bearer token, so a proxy sees only that path.
 | `restore_test_run`                  | POST   | `/api/test-runs/{id}/restore`                               | Restore a test run                           |
 | `resync_garmin_activity_detail`     | POST   | `/api/activities/{id}/resync-detail`                        | Re-sync Garmin activity detail               |
 | `revoke_health_bridge_device`       | DELETE | `/api/health-bridge/devices/{id}`                           | Revoke a Health Bridge device                |
+| `revoke_user_sessions`              | POST   | `/api/admin/users/{username}/sessions/revoke-all`           | Sign a user out everywhere                   |
 | `run_notification_action`           | POST   | `/api/notifications/{id}/actions/{key}`                     | Run a notification action                    |
 | `scan_suggested_segments`           | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                  |
 | `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                    |

@@ -56,6 +56,9 @@ const { createAuditLogMiddleware, createAuthMiddleware } = await import('./middl
 /** Tokens are `token-<user>`; anything else is rejected, as a bad token is. */
 const auth: Auth = {
   createToken: (user) => `token-${user}`,
+  readToken: () => {
+    throw new Error('not used')
+  },
   getUsernameFromToken: (token) => {
     if (!token.startsWith('token-')) throw new Error('unauthenticated')
     return token.slice('token-'.length)
@@ -441,13 +444,17 @@ describe('createAuthMiddleware with sessions valid-from', () => {
     supertest(buildRealApp()).get('/who').set('Authorization', `Bearer ${token}`)
 
   test('refuses a session token issued before the account ended its sessions', async () => {
-    const response = await withToken(realAuth.createToken('alice', new Date(validFrom.getTime() - 1000)))
+    const response = await withToken(
+      realAuth.createToken('alice', { issuedAt: new Date(validFrom.getTime() - 1000) }),
+    )
     expect(response.status).toBe(401)
     expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
   })
 
   test('accepts one issued after', async () => {
-    const response = await withToken(realAuth.createToken('alice', new Date(validFrom.getTime() + 1000)))
+    const response = await withToken(
+      realAuth.createToken('alice', { issuedAt: new Date(validFrom.getTime() + 1000) }),
+    )
     expect(response.status).toBe(200)
     expect(response.body.user).toBe('alice')
   })

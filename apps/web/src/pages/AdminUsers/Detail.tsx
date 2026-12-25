@@ -3,7 +3,8 @@ import { useLocation, useRoute } from 'preact-iso'
 import { useMemo } from 'preact/hooks'
 
 import { DeleteAccountConfirm } from '../../components/DeleteAccountConfirm'
-import { deleteAdminUser, fetchAdminUserUsage } from '../../state/api'
+import { SignOutEverywhere } from '../../components/SignOutEverywhere'
+import { deleteAdminUser, fetchAdminUserUsage, revokeAdminUserSessions } from '../../state/api'
 import { auth } from '../../state/auth'
 import { AdminAccessDenied } from './AccessDenied'
 import { formatBytes, stackDaily } from './admin-users-utils'
@@ -14,6 +15,24 @@ import './style.css'
 const DAYS = 90
 
 const todayUtc = () => new Date().toISOString().slice(0, 10)
+
+function UserSessions({ username }: { username: string }) {
+  if (username === auth.value.user) return null
+  return (
+    <section class="au-section">
+      <h2>Sessions</h2>
+      <p class="au-muted">
+        Signs {username} out of every browser and app. Their API tokens and connected assistants are not
+        affected.
+      </p>
+      <SignOutEverywhere
+        question={`Sign ${username} out of every browser and app?`}
+        done={`${username} was signed out everywhere.`}
+        onSignOut={() => revokeAdminUserSessions(username)}
+      />
+    </section>
+  )
+}
 
 export function AdminUserDetail() {
   const { params } = useRoute()
@@ -104,6 +123,8 @@ export function AdminUserDetail() {
               </table>
             )}
           </section>
+
+          <UserSessions key={username} username={username} />
 
           {!isSelf && (
             <section class="au-section">

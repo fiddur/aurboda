@@ -14,7 +14,7 @@ export interface BearerUserDeps {
 
 const BEARER_PREFIX_LENGTH = 'bearer '.length
 
-const bearerToken = (header: unknown): string | null =>
+export const bearerToken = (header: unknown): string | null =>
   typeof header !== 'string' || /^basic /i.test(header) ? null : header.slice(BEARER_PREFIX_LENGTH)
 
 export const isApiTokenRequest = (req: Request): boolean => {

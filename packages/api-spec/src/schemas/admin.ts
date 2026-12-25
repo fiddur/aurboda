@@ -141,6 +141,17 @@ export const authTokenResponseSchema = baseResponseSchema
 
 export type AuthTokenResponse = z.infer<typeof authTokenResponseSchema>
 
+export const sessionTokenResponseSchema = baseResponseSchema
+  .extend({
+    token: z.string().meta({
+      description:
+        'A renewable session token: valid for 30 days from now unless renewed again. The client replaces the one it holds with this one.',
+    }),
+  })
+  .meta({ id: 'SessionTokenResponse' })
+
+export type SessionTokenResponse = z.infer<typeof sessionTokenResponseSchema>
+
 export const sessionInfoResponseSchema = baseResponseSchema
   .extend({
     is_admin: z.boolean().meta({ description: 'Whether the account is an admin of this server' }),

@@ -348,6 +348,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   restore_test_run: ['POST /test-runs/{id}/restore'],
   resync_garmin_activity_detail: ['POST /activities/{id}/resync-detail'],
   revoke_health_bridge_device: ['DELETE /health-bridge/devices/{id}'],
+  revoke_user_sessions: ['POST /admin/users/{username}/sessions/revoke-all'],
   run_notification_action: ['POST /notifications/{id}/actions/{key}'],
   scan_suggested_segments: ['POST /segments/suggested/scan'],
   search_exercise_catalog: ['GET /exercise-catalog'],

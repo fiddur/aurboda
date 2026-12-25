@@ -6,6 +6,7 @@ import type { Mailer } from './email.ts'
 
 import { sessionAfter } from '../auth.ts'
 import { recoveryNoticeEmail } from './email-templates.ts'
+import { endSessions, type SessionEnderDeps } from './session-revocation.ts'
 
 /** A failed-login attempt as `FailedLogins.begin` books it, before the password is checked. */
 export type PasswordAttempt =
@@ -26,7 +27,7 @@ export type PasswordChanger = (
   beginAttempt: () => PasswordAttempt,
 ) => Promise<PasswordChangeResult>
 
-export interface PasswordChangeDeps {
+export interface PasswordChangeDeps extends SessionEnderDeps {
   /** The admin's switch; off, no password is changed. */
   passwordSignIn: () => Promise<boolean>
   /** False for an account whose password nobody knows (single sign-on or passkey-only). */
@@ -36,13 +37,9 @@ export interface PasswordChangeDeps {
   /** Resolves to whether the password is the account's; rejects when it could not be checked. */
   checkPassword: (username: string, password: string) => Promise<boolean>
   setPassword: (username: string, password: string) => Promise<void>
-  setSessionsValidFrom: (username: string, at: Date) => Promise<boolean>
-  /** Tells this process at once that sessions issued before `validFrom` are no longer valid. */
-  sessionsEnded: (username: string, validFrom: Date) => void
   createSessionToken: (username: string, issuedAt: Date) => string
   audit: (username: string, message: string) => Promise<void>
   mailer: Pick<Mailer, 'sendAccountEmail'>
-  now?: () => Date
   log?: Pick<Console, 'error'>
 }
 
@@ -84,13 +81,11 @@ export const createPasswordChange =
     hasAccountRow,
     checkPassword,
     setPassword,
-    setSessionsValidFrom,
-    sessionsEnded,
     createSessionToken,
     audit,
     mailer,
-    now = () => new Date(),
     log = console,
+    ...enderDeps
   }: PasswordChangeDeps): PasswordChanger =>
   async (username, { current_password, new_password }, beginAttempt) => {
     if (!(await passwordSignIn())) return { error: 'passwords_off', ok: false }
@@ -101,13 +96,7 @@ export const createPasswordChange =
 
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     await setPassword(username, new_password)
-    // No await between taking the time and refusing older tokens here: a token an old session
-    // mints while the change runs is then issued at or before `validFrom`, and refused.
-    const validFrom = now()
-    sessionsEnded(username, validFrom)
-    if (!(await setSessionsValidFrom(username, validFrom))) {
-      throw new Error(`No account row for ${username}: its other sessions were ended in this process only`)
-    }
+    const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Password changed in Settings; other sessions signed out')
     void mailer
       .sendAccountEmail(
@@ -152,14 +141,12 @@ export const createPasswordRemoval =
     hasOtherWayIn,
     setPassword,
     setPasswordLogin,
-    setSessionsValidFrom,
-    sessionsEnded,
     createSessionToken,
     audit,
     mailer,
     newPassword = () => randomBytes(32).toString('base64url'),
-    now = () => new Date(),
     log = console,
+    ...enderDeps
   }: PasswordRemovalDeps): PasswordRemover =>
   async (username, { current_password }, beginAttempt) => {
     if (!(await getPasswordLogin(username))) return { error: 'no_password', ok: false }
@@ -171,11 +158,7 @@ export const createPasswordRemoval =
     if (!(await hasOtherWayIn(username))) return { error: 'only_way_in', ok: false }
     await setPassword(username, newPassword())
     await setPasswordLogin(username, false)
-    const validFrom = now()
-    sessionsEnded(username, validFrom)
-    if (!(await setSessionsValidFrom(username, validFrom))) {
-      throw new Error(`No account row for ${username}: its other sessions were ended in this process only`)
-    }
+    const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Password removed; other sessions signed out')
     void mailer
       .sendAccountEmail(
