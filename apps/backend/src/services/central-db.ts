@@ -311,10 +311,16 @@ export interface CentralDb
   /** The live token stored as one of `stored`; never a token without a scope that an app holds. */
   getOAuthToken: (stored: readonly string[]) => Promise<OAuthToken | null>
   revokeOAuthToken: (stored: readonly string[]) => Promise<boolean>
+  /**
+   * Revokes a refresh token, as `getOAuthToken` answered it, with its access token, and stores `next`.
+   * Resolves false, storing nothing, when the refresh token is no longer live.
+   */
+  rotateOAuthRefreshToken: (old: OAuthToken, next: readonly OAuthToken[]) => Promise<boolean>
   /** Every client holding a live token of the user, newest first. */
   listOAuthConnections: (username: string) => Promise<OAuthConnection[]>
   /** Revokes the user's live tokens of one client and voids its unused codes; resolves how many tokens there were. */
   disconnectOAuthClient: (username: string, clientId: string) => Promise<number>
+  /** Deletes expired codes, expired tokens but each sign-in's first, and week-old clients nobody used. */
   cleanupExpiredOAuth: () => Promise<void>
   /**
    * Get or create a stable random WebAuthn user handle for the given username.
@@ -491,6 +497,10 @@ const ALTER_OAUTH_TABLES = `
   ALTER TABLE oauth_tokens ALTER COLUMN expires_at DROP NOT NULL;
 `
 
+const CREATE_OAUTH_TOKENS_USER_CLIENT_INDEX = `
+  CREATE INDEX IF NOT EXISTS oauth_tokens_user_client_idx ON oauth_tokens (username, client_id, created_at)
+`
+
 const LIVE_OAUTH_TOKEN = 'revoked = FALSE AND (expires_at IS NULL OR expires_at > NOW())'
 
 /**
@@ -504,6 +514,31 @@ const NOT_AN_APPS_UNSCOPED_TOKEN = `(
     SELECT 1 FROM oauth_clients c WHERE c.client_id = oauth_tokens.client_id AND c.scopes IS NOT NULL
   )
 )`
+
+const insertOAuthToken = async (client: Queryable, token: OAuthToken): Promise<void> => {
+  await client.query(
+    `INSERT INTO oauth_tokens (token, token_type, client_id, username, expires_at, revoked, parent_token, scope)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      token.token,
+      token.token_type,
+      token.client_id,
+      token.username,
+      token.expires_at,
+      token.revoked,
+      token.parent_token,
+      token.scope,
+    ],
+  )
+}
+
+/**
+ * Serialises rotating and disconnecting one sign-in: a disconnect beside an uncommitted rotation
+ * would not see the new pair, and would leave it live.
+ */
+const lockOAuthGrant = async (tx: Queryable, username: string, clientId: string): Promise<void> => {
+  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`oauth_grant:${username}:${clientId}`])
+}
 
 const CREATE_WEBAUTHN_USER_HANDLES_TABLE = `
   CREATE TABLE IF NOT EXISTS webauthn_user_handles (
@@ -684,6 +719,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_OAUTH_AUTHORIZATION_CODES_TABLE)
       await client.query(CREATE_OAUTH_TOKENS_TABLE)
       await client.query(ALTER_OAUTH_TABLES)
+      await client.query(CREATE_OAUTH_TOKENS_USER_CLIENT_INDEX)
       await client.query(CREATE_WEBAUTHN_USER_HANDLES_TABLE)
       await client.query(CREATE_API_TOKENS_TABLE)
       await client.query(CREATE_API_TOKENS_INDEX)
@@ -1020,23 +1056,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       return result.rows[0]
     },
 
-    saveOAuthToken: async (token: OAuthToken): Promise<void> => {
-      const client = await getClient()
-      await client.query(
-        `INSERT INTO oauth_tokens (token, token_type, client_id, username, expires_at, revoked, parent_token, scope)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [
-          token.token,
-          token.token_type,
-          token.client_id,
-          token.username,
-          token.expires_at,
-          token.revoked,
-          token.parent_token,
-          token.scope,
-        ],
-      )
-    },
+    saveOAuthToken: async (token: OAuthToken): Promise<void> => insertOAuthToken(await getClient(), token),
 
     getOAuthToken: async (stored: readonly string[]): Promise<OAuthToken | null> => {
       const client = await getClient()
@@ -1058,6 +1078,21 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       return (result.rowCount ?? 0) > 0
     },
 
+    rotateOAuthRefreshToken: (old: OAuthToken, next: readonly OAuthToken[]): Promise<boolean> =>
+      deps.withTransaction(async (tx) => {
+        await lockOAuthGrant(tx, old.username, old.client_id)
+        const ended = await tx.query(
+          `UPDATE oauth_tokens SET revoked = TRUE WHERE token = $1 AND ${LIVE_OAUTH_TOKEN} RETURNING token`,
+          [old.token],
+        )
+        if (ended.rows.length === 0) return false
+        if (old.parent_token) {
+          await tx.query('UPDATE oauth_tokens SET revoked = TRUE WHERE token = $1', [old.parent_token])
+        }
+        for (const token of next) await insertOAuthToken(tx, token)
+        return true
+      }),
+
     listOAuthConnections: async (username: string): Promise<OAuthConnection[]> => {
       const client = await getClient()
       const result = await client.query<OAuthConnection>(
@@ -1078,23 +1113,39 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       return result.rows
     },
 
-    disconnectOAuthClient: async (username: string, clientId: string): Promise<number> => {
-      const client = await getClient()
-      await client.query(
-        'UPDATE oauth_authorization_codes SET used = TRUE WHERE username = $1 AND client_id = $2 AND used = FALSE',
-        [username, clientId],
-      )
-      const result = await client.query(
-        `UPDATE oauth_tokens SET revoked = TRUE WHERE username = $1 AND client_id = $2 AND ${LIVE_OAUTH_TOKEN}`,
-        [username, clientId],
-      )
-      return result.rowCount ?? 0
-    },
+    disconnectOAuthClient: (username: string, clientId: string): Promise<number> =>
+      deps.withTransaction(async (tx) => {
+        await lockOAuthGrant(tx, username, clientId)
+        await tx.query(
+          'UPDATE oauth_authorization_codes SET used = TRUE WHERE username = $1 AND client_id = $2 AND used = FALSE',
+          [username, clientId],
+        )
+        const result = await tx.query(
+          `UPDATE oauth_tokens SET revoked = TRUE WHERE username = $1 AND client_id = $2 AND ${LIVE_OAUTH_TOKEN}`,
+          [username, clientId],
+        )
+        return result.rowCount ?? 0
+      }),
 
     cleanupExpiredOAuth: async (): Promise<void> => {
       const client = await getClient()
       await client.query('DELETE FROM oauth_authorization_codes WHERE expires_at < NOW()')
-      await client.query('DELETE FROM oauth_tokens WHERE expires_at < NOW()')
+      // The oldest row of each user and client stays: `listOAuthConnections` reads "connected since" from it.
+      await client.query(
+        `DELETE FROM oauth_tokens t
+         WHERE t.expires_at < NOW()
+           AND EXISTS (
+             SELECT 1 FROM oauth_tokens older
+             WHERE older.username = t.username AND older.client_id = t.client_id
+               AND (older.created_at, older.token) < (t.created_at, t.token)
+           )`,
+      )
+      await client.query(
+        `DELETE FROM oauth_clients c
+         WHERE c.created_at < NOW() - INTERVAL '7 days'
+           AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.client_id = c.client_id)
+           AND NOT EXISTS (SELECT 1 FROM oauth_authorization_codes a WHERE a.client_id = c.client_id)`,
+      )
     },
 
     getOrCreateWebAuthnUserHandle: async (username: string): Promise<string> => {

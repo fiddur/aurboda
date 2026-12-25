@@ -141,6 +141,7 @@ describe('mountRateLimits', () => {
       res.json({ success: true })
     }
     app.post('/signup', ok)
+    app.post(['/register', '/v1/apps', '/token'], ok)
     app.post('/feed/images', ok)
     app.post('/uploads', ok)
     app.post('/icons', ok)
@@ -191,6 +192,21 @@ describe('mountRateLimits', () => {
       expect((await post(path)).status).toBe(429)
     },
   )
+
+  test('registering an OAuth client or an app has a limit of its own per client IP, shared by the two', async () => {
+    const http = setup()
+    const post = (path: string, ip = CLIENT) => http.post(path).set('X-Client-IP', ip)
+    await repeat(RATE_LIMITS.oauth_registrations.capacity / 2, () => post('/register'))
+    await repeat(RATE_LIMITS.oauth_registrations.capacity / 2, () => post('/v1/apps'))
+
+    for (const path of ['/register', '/v1/apps']) {
+      const refused = await post(path)
+      expect(refused.status).toBe(429)
+      expect(refused.headers['retry-after']).toBe('60')
+    }
+    expect((await post('/token')).status).toBe(200)
+    expect((await post('/register', '198.51.100.9')).status).toBe(200)
+  })
 
   test('icons have their own limit per client IP, which other methods do not draw on', async () => {
     const http = setup()

@@ -21,7 +21,6 @@ const API_BASE = 'https://api.wahooligan.com'
 const AUTHORIZE_URL = `${API_BASE}/oauth/authorize`
 const TOKEN_URL = `${API_BASE}/oauth/token`
 const REQUEST_TIMEOUT_MS = 30_000
-/** Up to the 64 MB an activity file may have. */
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 const MAX_ERROR_SUMMARY_LENGTH = 200
 export const WAHOO_SCOPES = ['user_read', 'workouts_read', 'offline_data'] as const

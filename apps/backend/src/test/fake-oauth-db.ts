@@ -46,6 +46,14 @@ export const createFakeOAuthDb = (now: () => number = Date.now) => {
       for (const token of found) token.revoked = true
       return found.length > 0
     },
+    rotateOAuthRefreshToken: async (old, next) => {
+      const refresh = tokens.find((t) => t.token === old.token && live(t))
+      if (!refresh) return false
+      refresh.revoked = true
+      for (const token of tokens) if (token.token === old.parent_token) token.revoked = true
+      tokens.push(...next.map((token) => ({ ...token })))
+      return true
+    },
     disconnectOAuthClient: async (username, clientId) => {
       for (const code of codes) {
         if (code.username === username && code.client_id === clientId) code.used = true

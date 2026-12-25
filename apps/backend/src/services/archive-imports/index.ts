@@ -274,7 +274,8 @@ const importFile = async (ctx: ArchiveImportContext, path: string, bytes: Uint8A
  * A resend of a file still being imported joins that import rather than starting it again; a call the import
  * outlasts answers 503 and the import goes on, its outcome kept for the next send. `read` runs only in the
  * account's turn, so at most one file per account is inflated at a time; a file that finds too many of the
- * account's waiting is not queued but answered 503 at once.
+ * account's waiting is not queued but answered 503 at once. The run is looked up again when the turn comes, since
+ * it may have been completed or replaced while the file waited.
  */
 const importContent = async (
   user: string,
@@ -283,12 +284,14 @@ const importContent = async (
   read: () => Promise<ArchiveImportResult<Uint8Array>>,
   deps: ArchiveImportDeps,
 ): Promise<ArchiveImportResult<ArchiveImportFileResult>> => {
-  const found = await findOpenRun(user, id, deps)
-  if (!found.ok) return found
+  const queued = await findOpenRun(user, id, deps)
+  if (!queued.ok) return queued
   const joined = await deps.inFlight.join(
     `${user}\n${id}\n${path}`,
     async () =>
       (await deps.inUserTurn(user, async () => {
+        const found = await findOpenRun(user, id, deps)
+        if (!found.ok) return found
         const content = await read()
         return content.ok ? importFile(found.value, path, content.value) : content
       })) ?? stillWorking,

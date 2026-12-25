@@ -35,6 +35,7 @@ Claude gets the whole account; an app gets the scopes it asked for and the user 
 
 The secret is in this answer only; Aurboda stores its SHA-256. A refusal is `422 { "error": "…" }`. The
 out-of-band redirect URI `urn:ietf:wg:oauth:2.0:oob` is not supported.
+Registering is [rate limited](admin.md#rate-limits), and an app nobody has signed in with is removed after 7 days.
 
 ## Scopes
 

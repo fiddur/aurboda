@@ -1,6 +1,6 @@
 import express from 'express'
 import supertest from 'supertest'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { createOAuthRouter } from './oauth-router.ts'
 
@@ -113,6 +113,11 @@ test.each([
   { client_name: 'Gemini', redirect_uris: [] },
   { client_name: 'Gemini', redirect_uris: 'https://client.test/cb' },
   { client_name: 'Gemini', redirect_uris: [42] },
+  { client_name: 'x'.repeat(201), redirect_uris: ['https://client.test/cb'] },
+  { client_name: 'Gemini', redirect_uris: Array.from({ length: 11 }, (_, n) => `https://client.test/${n}`) },
+  { client_name: 'Gemini', redirect_uris: [`https://client.test/${'x'.repeat(2000)}`] },
+  { client_name: 'Gemini', redirect_uris: ['https://client.test/cb', 'javascript:alert(1)'] },
+  { client_name: 'Gemini', redirect_uris: ['not a url'] },
 ])('registration refuses client metadata %j with an RFC 7591 error, storing nothing', async (body) => {
   const stored: unknown[] = []
   const res = await supertest(discoveryApp({ createOAuthClient: async (c: unknown) => stored.push(c) }))
@@ -122,9 +127,61 @@ test.each([
   expect(res.status).toBe(400)
   expect(res.body).toEqual({
     error: 'invalid_client_metadata',
-    error_description: 'client_name and redirect_uris are required',
+    error_description:
+      'client_name (at most 200 characters) and redirect_uris (1 to 10 web or app-scheme URIs of at most 2000 characters each) are required',
   })
   expect(stored).toEqual([])
+})
+
+test.each([
+  'https://claude.ai/api/mcp/auth_callback',
+  'http://localhost:6274/oauth/callback',
+  'cursor://anysphere.cursor-mcp/oauth/callback',
+])('registration takes the redirect URI %s, ignoring the other metadata clients send', async (uri) => {
+  const stored: unknown[] = []
+  const res = await supertest(discoveryApp({ createOAuthClient: async (c: unknown) => stored.push(c) }))
+    .post('/register')
+    .send({
+      client_name: 'Claude',
+      grant_types: ['authorization_code', 'refresh_token'],
+      redirect_uris: [uri],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    })
+
+  expect(res.status).toBe(201)
+  expect(res.body).toMatchObject({ client_name: 'Claude', redirect_uris: [uri] })
+  expect(stored).toHaveLength(1)
+})
+
+test('registration refuses a body over 16 kB, storing nothing', async () => {
+  const stored: unknown[] = []
+  const res = await supertest(discoveryApp({ createOAuthClient: async (c: unknown) => stored.push(c) }))
+    .post('/register')
+    .send({
+      client_name: 'Claude',
+      logo_uri: 'x'.repeat(17 * 1024),
+      redirect_uris: ['https://client.test/cb'],
+    })
+
+  expect(res.status).toBe(413)
+  expect(stored).toEqual([])
+})
+
+test('a registration the database refuses is logged and does not answer its message', async () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const failure = new Error('relation "oauth_clients" does not exist')
+  const res = await supertest(discoveryApp({ createOAuthClient: () => Promise.reject(failure) }))
+    .post('/register')
+    .send({ client_name: 'Claude', redirect_uris: ['https://client.test/cb'] })
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({
+    error: 'invalid_client_metadata',
+    error_description: 'The client could not be registered',
+  })
+  expect(consoleError).toHaveBeenCalledWith(expect.any(String), failure)
+  consoleError.mockRestore()
 })
 
 test.each([

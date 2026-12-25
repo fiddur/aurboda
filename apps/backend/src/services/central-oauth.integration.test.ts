@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Client } from 'pg'
 import format from 'pg-format'
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
@@ -248,13 +249,176 @@ describe('OAuth clients, codes and tokens', () => {
     expect(await centralDb.getOAuthToken(['bob-1'])).not.toBeNull()
   })
 
-  test('the cleanup leaves a token without an expiry alone', async () => {
-    await save({ expires_at: past(), token: 'expired' })
-    await save({ client_id: 'aur_app', expires_at: null, scope: 'profile', token: 'lasting' })
+  const column = async (sql: string) =>
+    (await pool.query<{ value: string }>(sql)).rows.map(({ value }) => value)
+  const storedTokens = () => column('SELECT token AS value FROM oauth_tokens ORDER BY token')
+  const saveCode = (code: string, client_id: string, expires_at: Date) =>
+    centralDb.saveAuthorizationCode({
+      client_id,
+      code,
+      code_challenge: 'challenge',
+      code_challenge_method: 'S256',
+      expires_at,
+      redirect_uri: 'https://client.test/cb',
+      scope: null,
+      username: 'alice',
+    })
 
-    await centralDb.cleanupExpiredOAuth()
+  describe('the cleanup', () => {
+    test('deletes expired tokens but the first of each user and client, which dates the connection', async () => {
+      await save({ expires_at: past(), token: 'first' })
+      await save({ expires_at: past(), token: 'second' })
+      await save({ token: 'third' })
+      await save({ expires_at: past(), token: 'bob-a', username: 'bob' })
+      await save({ expires_at: past(), token: 'bob-b', username: 'bob' })
+      await pool.query(`UPDATE oauth_tokens SET created_at = '2026-10-01T00:00:00Z' WHERE token = 'first'`)
+      await pool.query(`UPDATE oauth_tokens SET created_at = '2026-11-01T00:00:00Z' WHERE token = 'second'`)
+      // A pair stored in one transaction shares its time.
+      await pool.query(`UPDATE oauth_tokens SET created_at = '2026-11-01T00:00:00Z' WHERE username = 'bob'`)
 
-    const { rows } = await pool.query('SELECT token FROM oauth_tokens')
-    expect(rows).toEqual([{ token: 'lasting' }])
+      await centralDb.cleanupExpiredOAuth()
+
+      expect(await storedTokens()).toEqual(['bob-a', 'first', 'third'])
+      expect(await centralDb.listOAuthConnections('alice')).toMatchObject([
+        { client_id: 'aur_mcp', connected_at: new Date('2026-10-01T00:00:00Z') },
+      ])
+    })
+
+    test('leaves tokens without an expiry alone', async () => {
+      const lasting = { client_id: 'aur_app', expires_at: null, scope: 'profile' }
+      await save({ ...lasting, token: 'lasting-1' })
+      await save({ ...lasting, token: 'lasting-2' })
+      await save({ ...lasting, revoked: true, token: 'lasting-revoked' })
+
+      await centralDb.cleanupExpiredOAuth()
+
+      expect(await storedTokens()).toEqual(['lasting-1', 'lasting-2', 'lasting-revoked'])
+    })
+
+    test('deletes expired codes', async () => {
+      await saveCode('expired', 'aur_mcp', past())
+      await saveCode('live', 'aur_mcp', new Date(Date.now() + HOUR))
+
+      await centralDb.cleanupExpiredOAuth()
+
+      expect(await column('SELECT code AS value FROM oauth_authorization_codes')).toEqual(['live'])
+    })
+
+    test('deletes clients of either kind that nobody used in the 7 days since they registered', async () => {
+      for (const client_id of ['with-code', 'with-token', 'fresh']) {
+        await centralDb.createOAuthClient({ ...mcpClient, client_id })
+      }
+      await saveCode('live', 'with-code', new Date(Date.now() + HOUR))
+      await save({ client_id: 'with-token', expires_at: past(), revoked: true, token: 'expired' })
+      await pool.query(`UPDATE oauth_clients SET created_at = NOW() - INTERVAL '8 days'`)
+      await pool.query(
+        `UPDATE oauth_clients SET created_at = NOW() - INTERVAL '6 days' WHERE client_id = 'fresh'`,
+      )
+
+      await centralDb.cleanupExpiredOAuth()
+      await centralDb.cleanupExpiredOAuth()
+
+      expect(await column('SELECT client_id AS value FROM oauth_clients ORDER BY client_id')).toEqual([
+        'fresh',
+        'with-code',
+        'with-token',
+      ])
+    })
+  })
+
+  describe('rotating a refresh token', () => {
+    const newToken = (token: Pick<OAuthToken, 'parent_token' | 'token' | 'token_type'>): OAuthToken => ({
+      client_id: 'aur_mcp',
+      created_at: new Date(),
+      expires_at: new Date(Date.now() + HOUR),
+      revoked: false,
+      scope: null,
+      username: 'alice',
+      ...token,
+    })
+    const pair = (name: string) => [
+      newToken({ parent_token: null, token: `access-${name}`, token_type: 'access' }),
+      newToken({ parent_token: `access-${name}`, token: `refresh-${name}`, token_type: 'refresh' }),
+    ]
+    const liveTokens = () =>
+      column(
+        'SELECT token AS value FROM oauth_tokens WHERE NOT revoked AND expires_at > NOW() ORDER BY token',
+      )
+    const signIn = async () => {
+      for (const token of pair('old')) await centralDb.saveOAuthToken(token)
+      const old = await centralDb.getOAuthToken(['refresh-old'])
+      if (!old) throw new Error('the refresh token is not live')
+      return old
+    }
+    const waitForLockWaiters = async (count: number) => {
+      for (let tries = 0; tries < 400; tries++) {
+        const waiting = await admin.query<{ count: number }>(
+          "SELECT COUNT(*)::integer AS count FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+          [centralDatabase],
+        )
+        if ((waiting.rows[0]?.count ?? 0) >= count) return
+        await sleep(25)
+      }
+      throw new Error(`never saw ${count} sessions waiting on a lock`)
+    }
+
+    test('ends the old pair and stores the new one', async () => {
+      expect(await centralDb.rotateOAuthRefreshToken(await signIn(), pair('new'))).toBe(true)
+      expect(await liveTokens()).toEqual(['access-new', 'refresh-new'])
+    })
+
+    test('keeps the old pair when the new one cannot be stored', async () => {
+      const old = await signIn()
+      const [access, refresh] = pair('new')
+
+      await expect(
+        centralDb.rotateOAuthRefreshToken(old, [access!, { ...refresh!, client_id: 'unknown' }]),
+      ).rejects.toThrow()
+
+      expect(await storedTokens()).toEqual(['access-old', 'refresh-old'])
+      expect(await liveTokens()).toEqual(['access-old', 'refresh-old'])
+    })
+
+    test('of two rotations of one token that both found it live, exactly one succeeds', async () => {
+      const old = await signIn()
+      const results = await Promise.all(
+        ['a', 'b'].map((name) => centralDb.rotateOAuthRefreshToken(old, pair(name))),
+      )
+
+      expect(results.toSorted()).toEqual([false, true])
+      expect(await liveTokens()).toEqual(results[0] ? ['access-a', 'refresh-a'] : ['access-b', 'refresh-b'])
+    })
+
+    test('stores nothing once the client was disconnected', async () => {
+      const old = await signIn()
+      expect(await centralDb.disconnectOAuthClient('alice', 'aur_mcp')).toBe(2)
+
+      expect(await centralDb.rotateOAuthRefreshToken(old, pair('new'))).toBe(false)
+
+      expect(await storedTokens()).toEqual(['access-old', 'refresh-old'])
+      expect(await liveTokens()).toEqual([])
+    })
+
+    test('a disconnect during a rotation ends the pair the rotation stores', async () => {
+      const old = await signIn()
+
+      // The client's row held for update stops the rotation at its first insert, whose foreign key needs it.
+      const blocker = await pool.connect()
+      try {
+        await blocker.query('BEGIN')
+        await blocker.query("SELECT 1 FROM oauth_clients WHERE client_id = 'aur_mcp' FOR UPDATE")
+        const rotating = centralDb.rotateOAuthRefreshToken(old, pair('new'))
+        await waitForLockWaiters(1)
+        const disconnecting = centralDb.disconnectOAuthClient('alice', 'aur_mcp')
+        await waitForLockWaiters(2)
+        await blocker.query('COMMIT')
+
+        expect(await Promise.all([rotating, disconnecting])).toEqual([true, 2])
+        expect(await liveTokens()).toEqual([])
+      } finally {
+        // Destroyed rather than pooled: a failure before the COMMIT leaves its transaction open.
+        blocker.release(true)
+      }
+    })
   })
 })

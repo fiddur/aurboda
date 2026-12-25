@@ -1796,6 +1796,7 @@ const main = async () => {
   if (boss) {
     try {
       await createAuditLogPruneQueue(boss, {
+        cleanupExpiredOAuth: () => centralDb.cleanupExpiredOAuth(),
         getRetentionDays: () => centralDb.getAuditLogRetentionDays(),
         listUsers: () => listUserNames(userDb),
         prune: pruneAuditLog,
