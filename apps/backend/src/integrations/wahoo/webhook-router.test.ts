@@ -119,6 +119,24 @@ describe('wahoo webhook router', () => {
     expect(deps.importWorkout).toHaveBeenCalledWith('alice', expect.objectContaining({ id: 123 }))
   })
 
+  test("reads a null workout id as absent, and takes the nested workout's", async () => {
+    const { app, deps } = setup()
+    await request(app)
+      .post('/webhooks/wahoo')
+      .send(event({ workout_summary: { workout: { id: 5 }, workout_id: null } }))
+    await settle()
+    expect(deps.importWorkout).toHaveBeenCalledWith('alice', expect.objectContaining({ id: 5 }))
+  })
+
+  test("reads a null nested workout id as absent, and takes the summary's", async () => {
+    const { app, deps } = setup()
+    await request(app)
+      .post('/webhooks/wahoo')
+      .send(event({ workout_summary: { workout: { id: null }, workout_id: 7 } }))
+    await settle()
+    expect(deps.importWorkout).toHaveBeenCalledWith('alice', expect.objectContaining({ id: 7 }))
+  })
+
   test('a summary that names no workout is answered 200 and ignored', async () => {
     const { app, deps } = setup()
     const response = await request(app)

@@ -53,6 +53,20 @@ const readData = async <T>(
   }
 }
 
+/** An error can come at any point: ZipCrypto's one-byte check lets some wrong passwords start inflating. */
+const streamData = (entry: FileEntry): ReadableStream<Uint8Array> => {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = writable.getWriter()
+  const sink = new WritableStream<Uint8Array>({
+    close: () => writer.close(),
+    write: (chunk) => writer.write(chunk),
+  })
+  readData(entry, (options) => entry.getData(sink, options)).catch((error) =>
+    writer.abort(error).catch(() => {}),
+  )
+  return readable
+}
+
 const entryOf = (entry: Entry): ZipEntryLike => ({
   check: async () => {
     if (entry.directory || !entry.encrypted) return
@@ -71,9 +85,7 @@ const entryOf = (entry: Entry): ZipEntryLike => ({
   size: entry.uncompressedSize,
   stream: () => {
     if (entry.directory) throw new Error(`${entry.filename} is a folder`)
-    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
-    entry.getData(writable).catch(() => {})
-    return readable
+    return streamData(entry)
   },
 })
 

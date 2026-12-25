@@ -273,8 +273,8 @@ describe('the shipped catalogue', () => {
     }
   })
 
-  test('has version 2026.11.3 and 41 variants', () => {
-    expect(shipped.version).toBe('2026.11.3')
+  test('has version 2026.12.1 and 41 variants', () => {
+    expect(shipped.version).toBe('2026.12.1')
     expect(shipped.entries.flatMap((e) => e.variants ?? [])).toHaveLength(41)
   })
 

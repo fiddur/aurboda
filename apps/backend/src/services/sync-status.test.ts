@@ -14,6 +14,7 @@ const row = (provider: string): SyncState => ({ data_type: 'sleep', provider, st
 const fakeDeps = () =>
   ({
     getVisibleSyncStates: vi.fn(async (_user: string, provider: string) => [row(provider)]),
+    getWahooHistory: vi.fn(async () => ({ complete: false, next_page: 4 })),
   }) satisfies SyncStatusDeps
 
 const fakeQueue = () => ({ getStatus: vi.fn(async () => ({ active_count: 1, queued_count: 3 })) })
@@ -54,6 +55,23 @@ describe('getSyncStatus', () => {
     const status = await getSyncStatus('alice', 'oura', queue, fakeDeps())
     expect(status).toEqual({ states: { oura: [row('oura')] } })
     expect(queue.getStatus).not.toHaveBeenCalled()
+  })
+
+  test.each(['all', 'wahoo'] as const)('tells how far the Wahoo history is for %s', async (provider) => {
+    const status = await getSyncStatus('alice', provider, undefined, fakeDeps())
+    expect(status.wahoo_history).toEqual({ history_complete: false, history_next_page: 4 })
+  })
+
+  test('leaves the Wahoo history out of all for someone whose Wahoo has no sync states', async () => {
+    const deps = {
+      ...fakeDeps(),
+      getVisibleSyncStates: vi.fn(async (_user: string, provider: string) =>
+        provider === 'wahoo' ? [] : [row(provider)],
+      ),
+    }
+    expect((await getSyncStatus('alice', 'all', undefined, deps)).wahoo_history).toBeUndefined()
+    expect(deps.getWahooHistory).not.toHaveBeenCalled()
+    expect((await getSyncStatus('alice', 'wahoo', undefined, deps)).wahoo_history).toBeDefined()
   })
 
   test('leaves the strava queue out when there is no queue', async () => {
@@ -98,6 +116,15 @@ describe('serializeSyncStatus', () => {
       },
       strava_queue: { active_count: 0, queued_count: 2 },
       success: true,
+    })
+  })
+
+  test('keeps the Wahoo history', () => {
+    const wahoo_history = { history_complete: true, history_next_page: 9 }
+    expect(serializeSyncStatus({ states: { wahoo: [] }, wahoo_history })).toEqual({
+      states: { wahoo: [] },
+      success: true,
+      wahoo_history,
     })
   })
 

@@ -21,6 +21,7 @@ const setup = (
     getUsernameByWithingsUserId: vi.fn(async () => username),
     isValidToken: vi.fn(async (user: string, token: string | undefined) => token === `${user}-token`),
     logInfo: vi.fn(),
+    shouldSync: vi.fn(async () => true),
     syncWithingsForUser: vi.fn(async () => {}),
     verifyWithingsGrant: vi.fn(async () => {}),
   }
@@ -95,6 +96,16 @@ describe('withings webhook router', () => {
       .send({ action: 'update', appli: '46', userid: '1234567' })
     await settle()
     expect(deps.auditInfo).not.toHaveBeenCalled()
+  })
+
+  test('neither syncs nor writes an audit row for a user who may not sync, such as a read-only one', async () => {
+    const { app, deps } = setup()
+    deps.shouldSync.mockResolvedValue(false)
+    expect((await notify(app)).status).toBe(200)
+    await vi.waitFor(() => expect(deps.shouldSync).toHaveBeenCalledWith('alice'))
+    await settle()
+    expect(deps.auditInfo).not.toHaveBeenCalled()
+    expect(deps.syncWithingsForUser).not.toHaveBeenCalled()
   })
 
   test('answers 200 and syncs nothing for an unknown user', async () => {

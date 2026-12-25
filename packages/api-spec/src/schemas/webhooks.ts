@@ -110,6 +110,16 @@ export const withingsNotifyBodySchema = z
 
 export type WithingsNotifyBody = z.input<typeof withingsNotifyBodySchema>
 
+/** A null id is an absent one: coerced, it would be 0 and fail the whole event. */
+const wahooWorkoutId = () =>
+  z.coerce
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .transform((id) => id ?? undefined)
+    .optional()
+
 export const wahooWebhookBodySchema = z
   .object({
     event: z.string().optional().meta({ description: 'The event type; only workout_summary is acted on' }),
@@ -139,13 +149,13 @@ export const wahooWebhookBodySchema = z
         id: z.number().int().optional().meta({ description: 'The workout summary id' }),
         workout: z
           .object({
-            id: z.coerce.number().int().positive().optional().meta({ description: 'The workout id' }),
+            id: wahooWorkoutId().meta({ description: 'The workout id' }),
             name: z.string().nullable().optional().meta({ description: 'The workout name' }),
           })
           .catchall(z.unknown())
           .nullable()
           .optional(),
-        workout_id: z.coerce.number().int().positive().optional().meta({
+        workout_id: wahooWorkoutId().meta({
           description: 'The workout id, as some deliveries name it; read before `workout.id`',
         }),
       })

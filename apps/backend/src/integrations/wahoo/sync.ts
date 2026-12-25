@@ -280,15 +280,23 @@ const historyKeeper = (pass: Pass) => {
  * stored page to the end. A stop past page 1 stores the page it stopped on, even
  * when the history had been complete: the pages before it are settled now and would hide the
  * workouts left on and after it. A stop on page 1 leaves its unsettled workouts first in the list,
- * where the next walk finds them.
+ * where the next walk finds them. A pass that fails on a page stores it the same way.
  */
 const walk = async (pass: Pass): Promise<void> => {
   const history = await pass.deps.getHistory(pass.user)
   const keeper = historyKeeper(pass)
+  const handle = async (page: number): Promise<PageOutcome> => {
+    try {
+      return await handlePage(pass, page)
+    } catch (error) {
+      if (page > 1) await keeper.stopAt(page).catch(() => undefined)
+      throw error
+    }
+  }
 
   let page = 1
   for (; ; page++) {
-    const outcome = await handlePage(pass, page)
+    const outcome = await handle(page)
     if (outcome === STOPPED) return page > 1 ? keeper.stopAt(page) : undefined
     keeper.handled(page, outcome)
     if (outcome.last) return keeper.store({ complete: true, next_page: page + 1 })
@@ -298,7 +306,7 @@ const walk = async (pass: Pass): Promise<void> => {
   if (history.complete) return keeper.reopen()
 
   for (page = Math.max(history.next_page, page + 1); ; page++) {
-    const outcome = await handlePage(pass, page)
+    const outcome = await handle(page)
     if (outcome === STOPPED) return keeper.stopAt(page)
     keeper.handled(page, outcome)
     if (outcome.last) return keeper.store({ complete: true, next_page: page + 1 })

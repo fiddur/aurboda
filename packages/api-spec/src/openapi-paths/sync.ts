@@ -387,7 +387,7 @@ export const paths: ZodOpenApiPathsObject = {
       responses: {
         200: {
           content: { 'application/json': { schema: withingsSyncResponseSchema } },
-          description: 'Sync result',
+          description: 'Sync result; `success` is false when `result.status` is anything but success',
         },
         400: errorResponse('Invalid body, Withings not connected, or the integration is not available'),
         500: errorResponse('The sync failed unexpectedly'),
