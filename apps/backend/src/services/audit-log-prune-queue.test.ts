@@ -11,6 +11,7 @@ import {
 } from './audit-log-prune-queue.ts'
 
 const deps = (overrides: Partial<AuditLogPruneDeps>): AuditLogPruneDeps => ({
+  cleanupExpiredOAuth: async () => undefined,
   getRetentionDays: async () => 7,
   listUsers: async () => ['alice', 'bob'],
   prune: async () => 0,
@@ -140,6 +141,38 @@ describe('pruneAllAuditLogs', () => {
     const pruneUsageBefore = vi.fn(async () => 0)
     await pruneAllAuditLogs(deps({ now: () => new Date('2026-11-06T03:17:00Z'), pruneUsageBefore }))
     expect(pruneUsageBefore.mock.calls).toEqual([[new Date('2025-10-02T03:17:00Z')]])
+  })
+
+  test('cleans up OAuth once per run, whatever became of the usage prune', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const cleanupExpiredOAuth = vi.fn(async () => undefined)
+    await pruneAllAuditLogs(
+      deps({
+        cleanupExpiredOAuth,
+        pruneUsageBefore: async () => {
+          throw new Error('boom')
+        },
+      }),
+    )
+    expect(cleanupExpiredOAuth).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
+  test('a failed OAuth cleanup still prunes every user', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const prune = vi.fn(async () => 0)
+    const pruned = await pruneAllAuditLogs(
+      deps({
+        cleanupExpiredOAuth: async () => {
+          throw new Error('boom')
+        },
+        prune,
+      }),
+    )
+    expect(pruned).toBe(2)
+    expect(prune).toHaveBeenCalledTimes(2)
+    expect(consoleError).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
   })
 
   test('a failed usage prune still prunes every user', async () => {

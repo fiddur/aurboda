@@ -303,14 +303,17 @@ export const paths: ZodOpenApiPathsObject = {
   '/register': {
     post: {
       description:
-        'OAuth dynamic client registration (RFC 7591). Every client registers as a public client: the answer is always `token_endpoint_auth_method: none` and carries no secret. Rate limited.',
+        'OAuth dynamic client registration (RFC 7591). Every client registers as a public client: the answer is always `token_endpoint_auth_method: none` and carries no secret. The name is at most 200 characters, with 1 to 10 redirect URIs of at most 2,000 characters each, in a body of at most 16 kB. A client nobody signs in with is removed after 7 days. Rate limited.',
       requestBody: { content: { 'application/json': { schema: oauthClientRegistrationBodySchema } } },
       responses: {
         201: {
           content: { 'application/json': { schema: oauthClientRegistrationResponseSchema } },
           description: 'The registered client',
         },
-        400: oauthError('`invalid_client_metadata`: no name or no redirect URI, or registration failed'),
+        400: oauthError(
+          '`invalid_client_metadata`: a name or redirect URI that is missing, too long or refused, too many redirect URIs, or registration failed',
+        ),
+        413: errorResponse('The body is over 16 kB'),
         429: errorResponse('Too many requests'),
       },
       summary: 'Register an OAuth client',

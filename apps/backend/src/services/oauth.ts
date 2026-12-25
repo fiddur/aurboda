@@ -345,37 +345,48 @@ const consumeCode = async (deps: OAuthDeps, params: CodeParams): Promise<OAuthAu
   return authCode
 }
 
-const issueTokenPair = async (
-  deps: OAuthDeps,
-  { client_id, username }: Pick<OAuthToken, 'client_id' | 'username'>,
-): Promise<TokenResult> => {
+const newTokenPair = ({
+  client_id,
+  username,
+}: Pick<OAuthToken, 'client_id' | 'username'>): { answer: TokenResult; rows: OAuthToken[] } => {
   const accessToken = generateToken(ACCESS_TOKEN_PREFIX)
   const refreshToken = generateToken(REFRESH_TOKEN_PREFIX)
   const now = Date.now()
   const shared = { client_id, created_at: new Date(now), revoked: false, scope: null, username }
 
-  await deps.centralDb.saveOAuthToken({
-    ...shared,
-    token: storedToken(accessToken),
-    token_type: 'access',
-    expires_at: new Date(now + ACCESS_TOKEN_LIFETIME_SECONDS * 1000),
-    parent_token: null,
-  })
-
-  await deps.centralDb.saveOAuthToken({
-    ...shared,
-    token: storedToken(refreshToken),
-    token_type: 'refresh',
-    expires_at: new Date(now + REFRESH_TOKEN_LIFETIME_SECONDS * 1000),
-    parent_token: storedToken(accessToken),
-  })
-
   return {
-    access_token: accessToken,
-    token_type: 'bearer',
-    expires_in: ACCESS_TOKEN_LIFETIME_SECONDS,
-    refresh_token: refreshToken,
+    answer: {
+      access_token: accessToken,
+      token_type: 'bearer',
+      expires_in: ACCESS_TOKEN_LIFETIME_SECONDS,
+      refresh_token: refreshToken,
+    },
+    rows: [
+      {
+        ...shared,
+        token: storedToken(accessToken),
+        token_type: 'access',
+        expires_at: new Date(now + ACCESS_TOKEN_LIFETIME_SECONDS * 1000),
+        parent_token: null,
+      },
+      {
+        ...shared,
+        token: storedToken(refreshToken),
+        token_type: 'refresh',
+        expires_at: new Date(now + REFRESH_TOKEN_LIFETIME_SECONDS * 1000),
+        parent_token: storedToken(accessToken),
+      },
+    ],
   }
+}
+
+const issueTokenPair = async (
+  deps: OAuthDeps,
+  owner: Pick<OAuthToken, 'client_id' | 'username'>,
+): Promise<TokenResult> => {
+  const { answer, rows } = newTokenPair(owner)
+  for (const row of rows) await deps.centralDb.saveOAuthToken(row)
+  return answer
 }
 
 /** The secret is checked before the code is consumed, so a wrong one does not use up the user's code. */
@@ -435,13 +446,11 @@ export const refreshAccessToken = async (
     throw refusal('invalid_grant', 'client_id mismatch')
   }
 
-  // Revoke old tokens (rotation)
-  await deps.centralDb.revokeOAuthToken([oldRefresh.token])
-  if (oldRefresh.parent_token) {
-    await deps.centralDb.revokeOAuthToken([oldRefresh.parent_token])
+  const { answer, rows } = newTokenPair(oldRefresh)
+  if (!(await deps.centralDb.rotateOAuthRefreshToken(oldRefresh, rows))) {
+    throw refusal('invalid_grant', 'Invalid or expired refresh token')
   }
-
-  return issueTokenPair(deps, oldRefresh)
+  return answer
 }
 
 const findAccessToken = async (deps: OAuthDeps, token: string): Promise<OAuthToken | null> => {

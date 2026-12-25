@@ -57,6 +57,7 @@ app does; there is no admin setting for them.
 | What                                                                                                                                                                                                                                               | Keyed by     | Limit                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------ |
 | `POST /login`, the passkey sign-in and passkey signup options (`/webauthn/auth/*`, `/webauthn/signup/options`), OAuth `/token`, `/register`, `/v1/apps`, `/oauth/token`, `/oauth/revoke`                                                           | client IP    | 30 at once, then one every 2 s       |
+| Registering an OAuth client or an app (`POST /register`, `POST /v1/apps`), on top of the limit above                                                                                                                                               | client IP    | 20 at once, then one a minute        |
 | Single sign-on: `POST /auth/login/next`, `POST /auth/oidc/:provider/start`, `POST /auth/oidc/discover`, `GET /auth/oidc/callback`, `POST /auth/oidc/exchange`, `GET /auth/oidc/signup-info`, `POST /account/oidc/link/complete` ([sso.md](sso.md)) | client IP    | shared with `POST /login` above      |
 | Finding the sign-in provider for an email (`POST /auth/oidc/discover`, or an email typed into `POST /auth/login/next`), the lookups that go out to the email's domain ([sso.md](sso.md#providers-found-from-the-email-dynamic-registration))       | client IP    | 10 at once, then one a minute        |
 | The same lookups, per email domain; when spent, the domain's own origin is still tried, without WebFinger                                                                                                                                          | email domain | 20 at once, then one every 30 s      |
@@ -184,7 +185,8 @@ The Android app's screens that embed web pages send the web app's header, so tha
 
 Counts are aggregated in memory and written about once a minute and at shutdown, so a crash can lose
 up to a minute of counts. Rows older than 400 days are deleted by the daily prune job (03:17 server
-time, alongside the audit-log prune).
+time, alongside the audit-log prune and the cleanup of expired
+[OAuth sign-ins](mcp-server.md#oauth-21-for-claudeai-custom-connectors)).
 
 ## Audit log
 

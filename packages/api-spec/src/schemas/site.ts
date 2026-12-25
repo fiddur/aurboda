@@ -5,6 +5,7 @@
 
 import { z } from 'zod'
 
+import { isSafeRedirectUri } from '../oauth-redirect.ts'
 import { oauthScopes } from '../oauth-scopes.ts'
 import { baseResponseSchema, iso8601DateTimeSchema } from './common.ts'
 
@@ -192,8 +193,15 @@ export type OAuthError = z.infer<typeof oauthErrorSchema>
 
 export const oauthClientRegistrationBodySchema = z
   .object({
-    client_name: z.string().min(1),
-    redirect_uris: z.array(z.string()).min(1),
+    client_name: z.string().min(1).max(200),
+    redirect_uris: z
+      .array(z.string().max(2000).refine(isSafeRedirectUri, 'Not a redirect URI a browser may be sent to'))
+      .min(1)
+      .max(10)
+      .meta({
+        description:
+          'Where a sign-in may return to: web addresses, loopback ones included, or an app’s own scheme. 1 to 10, at most 2,000 characters each.',
+      }),
   })
   .meta({
     description: 'Dynamic client registration request (RFC 7591); other metadata is ignored',

@@ -140,7 +140,7 @@ Setting a new password, by a reset link or in Settings, removing it, or **Sign o
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
 page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
-**Settings**. A recovery sign-in without a new password (to add a passkey) ends nothing.
+**Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
 
 A browser whose session was ended goes to the login page with "You were signed out", and the
 Android app to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).

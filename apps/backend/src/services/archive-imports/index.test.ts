@@ -352,6 +352,30 @@ describe('archive import service', () => {
       expect(writes).toEqual([run.id, run.id])
     })
 
+    test('a file whose run is closed while it waits its turn is refused, and nothing of it is inflated or imported', async () => {
+      const slow = slowImport()
+      const gunzip = vi.fn(slow.deps.gunzip)
+      const deps = { ...slow.deps, gunzip }
+      const run = await startArchiveImport(USER, 'strava', deps)
+
+      const first = importArchiveFile(USER, run.id, index, deps)
+      await flush()
+      const waiting = importArchiveFile(
+        USER,
+        run.id,
+        { content_base64: base64(gzipSync(CSV)), encoding: 'gzip', path: 'export/activities.csv' },
+        deps,
+      )
+      await flush()
+      await deps.db.updateRun(USER, run.id, { status: 'completed' })
+      slow.releases[0]()
+
+      expect(await first).toMatchObject({ ok: true })
+      expect(await waiting).toEqual({ error: ARCHIVE_IMPORT_NOT_OPEN, ok: false, status: 409 })
+      expect(gunzip).not.toHaveBeenCalled()
+      expect(slow.writes).toEqual([run.id])
+    })
+
     test('a file past the bound is refused at once, not queued, and imported when sent after one is done', async () => {
       const alice = slowImport()
       const bob = slowImport()
@@ -420,12 +444,12 @@ describe('archive import service', () => {
       await flush()
       expect(writes).toEqual([first.id])
 
+      releases[0]()
+      await flush()
+      expect(writes).toEqual([first.id, first.id])
+
       const second = await startArchiveImport(USER, 'strava', deps)
       sends.push(importArchiveFile(USER, second.id, index, deps))
-      await flush()
-      expect(writes).toEqual([first.id])
-
-      releases[0]()
       await flush()
       expect(writes).toEqual([first.id, first.id])
 

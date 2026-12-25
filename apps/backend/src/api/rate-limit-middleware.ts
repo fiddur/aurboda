@@ -135,6 +135,7 @@ export interface RateLimits {
   appRequests: RequestHandler
   authRequests: RequestHandler
   healthBridgeRedeems: RequestHandler
+  oauthRegistrations: RequestHandler
   signups: RequestHandler
   signupBudget: SignupBudget
   publicIcons: RequestHandler
@@ -189,6 +190,7 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
       clientIp,
       refusePairingRateLimited,
     ),
+    oauthRegistrations: limitBy(createTokenBucketLimiter(RATE_LIMITS.oauth_registrations, now), clientIp),
     publicIcons: limitBy(createTokenBucketLimiter(RATE_LIMITS.public_icons, now), clientIp),
     publicReads: limitBy(createTokenBucketLimiter(RATE_LIMITS.public_reads, now), clientIp),
     signupBudget: createSignupBudget(now),
@@ -233,6 +235,7 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
     ],
     limits.authRequests,
   )
+  httpd.post(['/register', '/v1/apps'], limits.oauthRegistrations)
   httpd.get(['/auth/oidc/callback', '/auth/oidc/signup-info'], limits.authRequests)
   httpd.post(['/signup', '/webauthn/signup/verify', '/auth/oidc/signup'], limits.signups)
   httpd.post('/health-bridge/v1/pairing/redeem', limits.healthBridgeRedeems)

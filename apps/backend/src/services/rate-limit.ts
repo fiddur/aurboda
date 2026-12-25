@@ -217,6 +217,8 @@ export const RATE_LIMITS = {
   app_requests: { capacity: 120, refill_per_second: 2 },
   /** Per client IP: custom icons. A first page load can ask for hundreds; browsers then cache them for a year. */
   public_icons: { capacity: 1000, refill_per_second: 20 },
+  /** Per client IP: OAuth clients and apps registered, on top of `auth_requests`: each one is stored. */
+  oauth_registrations: { capacity: 20, refill_per_second: 1 / 60 },
   /** Per client IP: new accounts, by password or passkey. */
   signups: { capacity: 5, refill_per_second: 1 / 600 },
   /** All clients together, accounts created: each one is a Postgres role and a database. */
