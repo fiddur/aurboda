@@ -22,6 +22,7 @@ import {
   getPeopleForActivityGroups,
   query,
   queryActivityGroups,
+  queryUserPattern,
   sourceFilterFor,
 } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
@@ -111,7 +112,7 @@ const queryActivitiesByTypePattern = async (
   tz: string,
 ): Promise<ChartDataBucket[]> => {
   const bucket = buildBucketExpr(bucketSize, 'start_time', 1, tz)
-  const result = await query(
+  const result = await queryUserPattern(
     user,
     `SELECT ${bucket.expr} AS bucket_start,
             count(*) AS value

@@ -1,6 +1,6 @@
 import type { BrowserSegment } from '@aurboda/api-spec'
 
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
 import { query } from '../../db/connection.ts'
 import {
@@ -14,7 +14,9 @@ import {
 import { queryProductivity } from '../../services/queries/productivity.ts'
 import { getTopApps } from '../../services/queries/top-apps.ts'
 import { recategorizeAll } from '../../services/screentime-categories.ts'
+import { userRegex } from '../../services/user-regex.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
+import { failingUserRegex } from '../../test/in-process-user-regex.ts'
 import { processActivityWatchEvents } from './sync.ts'
 
 beforeAll(startTestDb, 120_000)
@@ -106,6 +108,44 @@ test('category views and Top Apps use the site intervals from one foreground eve
     items: [{ hours: 0.8, name: 'Browser' }],
     total_hours: 0.8,
   })
+})
+
+test('a rule that times out does not take the category off stored browser time; an invalid one does', async () => {
+  const user = getTestUser()
+  await insertScreentimeCategory(user, { name: ['Code'], rule_regex: 'git\\.example', rule_type: 'regex' })
+  await insertScreentimeCategory(user, { name: ['Web'], rule_regex: 'Browser', rule_type: 'regex' })
+  await upload(user, 1200, segments)
+  const categorized = [
+    [600, 'git.example', ['Code']],
+    [600, 'news.example', ['Web']],
+  ]
+  expect(await parts(user)).toEqual(categorized)
+
+  const matchRecords = vi.spyOn(userRegex, 'matchRecords')
+  const failWith = (failure: 'invalid' | 'timeout') =>
+    matchRecords.mockImplementation(
+      failingUserRegex({ Browser: failure, 'git\\.example': failure }).matchRecords,
+    )
+  try {
+    failWith('timeout')
+    await recategorizeAll(user)
+    expect(await parts(user)).toEqual(categorized)
+    await upload(user, 1800, segments)
+    expect(await parts(user)).toEqual([...categorized, [600, null, null]])
+    expect((await query(user, 'SELECT resolved_category FROM productivity')).rows).toEqual([
+      { resolved_category: ['Web'] },
+    ])
+
+    failWith('invalid')
+    await recategorizeAll(user)
+    expect(await parts(user)).toEqual([
+      [600, 'git.example', null],
+      [600, 'news.example', null],
+      [600, null, null],
+    ])
+  } finally {
+    matchRecords.mockRestore()
+  }
 })
 
 test('a plain heartbeat that lengthens a record with segments lengthens its uncovered part', async () => {

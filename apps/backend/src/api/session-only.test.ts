@@ -15,6 +15,7 @@ import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
+import type { SignupBudget } from '../services/rate-limit.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
@@ -50,6 +51,7 @@ const build = () => {
     invitationAuth: none<InvitationAuth>(),
     passwordOnly: none<PasswordOnlyAccounts>(),
     sessionRevocation: none<SessionRevocation>(),
+    signupBudget: none<SignupBudget>(),
     unauthorized: new Error('Unauthorized'),
     userDb: none<Client>(),
     userExists: async () => true,
@@ -75,6 +77,7 @@ const build = () => {
   app.use(
     '/webauthn',
     createWebAuthnRouter({
+      signupBudget: none<SignupBudget>(),
       auth: none<Auth>(),
       authMiddleware: signedIn,
       centralDb: none<CentralDb>(),

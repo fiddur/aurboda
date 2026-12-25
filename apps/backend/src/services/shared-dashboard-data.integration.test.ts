@@ -136,6 +136,27 @@ describe('resolveDashboardData integration', () => {
     expect(data['ql']).toEqual({ data: null, type: 'quick_link' })
   })
 
+  test('a chart whose pattern Postgres refuses comes back empty; the others are unaffected', async () => {
+    const user = getTestUser()
+    await insertActivity(user, {
+      activity_type: 'running',
+      end_time: new Date(),
+      source: 'manual',
+      start_time: new Date(Date.now() - 60_000),
+    })
+    const bar = (id: string, pattern: string) => ({
+      config: { bucket_size: '1d' as const, lookback_days: 7, pattern, source_type: 'tag' as const },
+      id,
+      type: 'bar_chart' as const,
+    })
+    const data = await resolveDashboardData(user, {
+      sections: [{ id: 's', title: 'x', type: 'charts', widgets: [bar('bad', 'run('), bar('good', 'run')] }],
+      version: 1,
+    })
+    expect(data['bad']).toEqual({ data: null, type: 'bar_chart' })
+    expect(data['good']?.data).not.toBeNull()
+  })
+
   test('activity_summary emits only aggregates (never the raw activity list)', async () => {
     const user = getTestUser()
     const data = await resolveDashboardData(user, everyWidgetConfig)

@@ -34,7 +34,14 @@ export const toPgArray = (arr: string[] | null | undefined): string | null => {
 export const insertProductivity = async (
   user: string | Queryable,
   records: ProductivityRecord[],
-  preserveHeartbeats = false,
+  {
+    preserveHeartbeats = false,
+    ruleTimedOut = false,
+  }: {
+    preserveHeartbeats?: boolean
+    /** Keep a stored category over a shallower or missing one, unless the title it came from changed. */
+    ruleTimedOut?: boolean
+  } = {},
 ) => {
   if (records.length === 0) return 0
 
@@ -69,7 +76,14 @@ export const insertProductivity = async (
          productivity = EXCLUDED.productivity,
          duration_sec = ${preserveHeartbeats ? 'GREATEST(EXCLUDED.duration_sec, productivity.duration_sec)' : 'EXCLUDED.duration_sec'},
          resolved_category = CASE WHEN productivity.browser_segments = '[]' OR
-                                       (EXCLUDED.browser_segments IS NULL AND productivity.browser_segments IS NOT NULL)
+                                       (EXCLUDED.browser_segments IS NULL AND productivity.browser_segments IS NOT NULL)${
+                                         ruleTimedOut
+                                           ? ` OR
+                                       (EXCLUDED.title IS NOT DISTINCT FROM productivity.title AND
+                                        COALESCE(cardinality(productivity.resolved_category), 0) >
+                                        COALESCE(cardinality(EXCLUDED.resolved_category), 0))`
+                                           : ''
+                                       }
                                   THEN productivity.resolved_category ELSE EXCLUDED.resolved_category END,
          browser_segments = CASE WHEN productivity.browser_segments = '[]' THEN productivity.browser_segments
                                  ELSE COALESCE(EXCLUDED.browser_segments, productivity.browser_segments) END

@@ -46,7 +46,7 @@ import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
 import { readPublicTagPages } from '../services/public-tags.ts'
-import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
+import { type SignupBudget, tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
 import { readPasswordSignIn, readSignInSettings } from '../services/sign-in-settings.ts'
 import { defaultSignupProfileDeps } from '../services/signup-profile.ts'
 import { readSupportContacts } from '../services/support-contacts.ts'
@@ -66,6 +66,7 @@ interface AuthRoutesDeps {
   userExists: (username: string) => Promise<boolean>
   passwordOnly: Pick<PasswordOnlyAccounts, 'isPasswordOnly'>
   sessionRevocation: Pick<SessionRevocation, 'signOutEverywhere'>
+  signupBudget: SignupBudget
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
 }
@@ -83,11 +84,12 @@ export const accountSignupDeps = ({
   auth,
   centralDb,
   invitationAuth,
+  signupBudget,
   userDb,
   startEmailVerification,
 }: Pick<
   AuthRoutesDeps,
-  'auth' | 'centralDb' | 'invitationAuth' | 'userDb' | 'startEmailVerification'
+  'auth' | 'centralDb' | 'invitationAuth' | 'signupBudget' | 'userDb' | 'startEmailVerification'
 >): AccountSignupDeps => ({
   centralDb,
   createToken: (username) => auth.createToken(username),
@@ -102,6 +104,7 @@ export const accountSignupDeps = ({
     const existing = await query(userDb, 'SELECT usename FROM pg_user WHERE usename=$1', [username])
     return (existing.rowCount ?? 0) > 0
   },
+  signupBudget,
   signupProfile: defaultSignupProfileDeps(centralDb, startEmailVerification),
 })
 
@@ -117,9 +120,17 @@ export const registerAuthRoutes = ({
   userExists,
   passwordOnly,
   sessionRevocation,
+  signupBudget,
   startEmailVerification,
 }: AuthRoutesDeps): void => {
-  const signupDeps = accountSignupDeps({ auth, centralDb, invitationAuth, startEmailVerification, userDb })
+  const signupDeps = accountSignupDeps({
+    auth,
+    centralDb,
+    invitationAuth,
+    signupBudget,
+    startEmailVerification,
+    userDb,
+  })
 
   httpd.get<Record<string, never>, VersionResponse>('/version', (_req, res) => {
     res.json({
@@ -179,6 +190,7 @@ export const registerAuthRoutes = ({
           username,
         })
         if (!result.ok) {
+          if (result.status === 429) return sendTooManyRequests(res, result.retry_after_seconds, result.error)
           res.status(result.status).json({ error: result.error, success: false })
           return
         }

@@ -9,6 +9,7 @@ import type { AdminUsers } from '../services/admin-users.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
+import type { SignupBudget } from '../services/rate-limit.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
@@ -67,6 +68,7 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     invitationAuth: none<InvitationAuth>(),
     passwordOnly: none<PasswordOnlyAccounts>(),
     sessionRevocation,
+    signupBudget: none<SignupBudget>(),
     unauthorized,
     userDb: none<Client>(),
     userExists: async () => true,

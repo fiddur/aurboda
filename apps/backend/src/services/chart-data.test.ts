@@ -13,6 +13,7 @@ import * as settings from './settings.ts'
 // energy sources, so the cumulative-source rules can't drift from production.
 vi.mock('../db', async () => {
   const { getSourceFilter } = await vi.importActual<typeof TimeSeriesModule>('../db/time-series.ts')
+  const query = vi.fn()
   return {
     expandActivityTypes: vi
       .fn()
@@ -24,7 +25,8 @@ vi.mock('../db', async () => {
     getHrZoneSecs: vi.fn(),
     getUserSettings: vi.fn().mockResolvedValue(null),
     listItemValueIdentities: vi.fn(),
-    query: vi.fn(),
+    query,
+    queryUserPattern: query,
     sourceFilterFor: vi.fn(async (_user: string, metric: string) => getSourceFilter(metric)),
   }
 })

@@ -1106,7 +1106,15 @@ const main = async () => {
     register: oidcClient.register,
     store: centralDb,
   })
-  const signupDeps = accountSignupDeps({ auth, centralDb, invitationAuth, startEmailVerification, userDb })
+  const { signupBudget } = rateLimits
+  const signupDeps = accountSignupDeps({
+    auth,
+    centralDb,
+    invitationAuth,
+    signupBudget,
+    startEmailVerification,
+    userDb,
+  })
   const oidc = {
     clientIp,
     discovery: oidcDiscovery,
@@ -1133,6 +1141,7 @@ const main = async () => {
       createSessionToken: (user) => auth.createToken(user),
       discardAccount: async (user) => {
         await dropUserDb(userDb, user)
+        signupBudget.giveBack()
         await centralDb.deleteAllCentralUserData(user)
       },
       discover: createDiscoveryCache(oidcClient),
@@ -2016,6 +2025,7 @@ const main = async () => {
     invitationAuth,
     passwordOnly,
     sessionRevocation,
+    signupBudget,
     userDb,
     startEmailVerification,
     unauthorized,
@@ -2177,6 +2187,7 @@ const main = async () => {
     startEmailVerification,
     accountPlans,
     sessionRevocation,
+    signupBudget,
     activityNotifier,
     autosharePreviewDeps: autoshareDeps,
     runNotificationAction: notificationActionRunner,

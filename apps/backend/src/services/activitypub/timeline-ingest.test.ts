@@ -1,5 +1,5 @@
 import { Document, Hashtag, Image, Link, Mention, Note } from '@fedify/fedify/vocab'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { FeedFollowingRecord } from '../../db/index.ts'
 
@@ -356,6 +356,52 @@ describe('noteMentionsActor', () => {
 
   test('false for a Note with no tags at all', async () => {
     expect(await noteMentionsActor(noteWithTags([]), ME)).toBe(false)
+  })
+})
+
+describe('tags given as URLs', () => {
+  const ME = 'https://aurboda.example/users/freja'
+  const noteFrom = async (tag: unknown[]) => {
+    const documentLoader = vi.fn(async (url: string) => {
+      throw new Error(`fetched ${url}`)
+    })
+    const note = await Note.fromJsonLd(
+      {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: 'https://mastodon.example/statuses/3',
+        tag,
+        type: 'Note',
+      },
+      { documentLoader },
+    )
+    return { documentLoader, note }
+  }
+  const urls = Array.from({ length: 200 }, (_, i) => `https://victim.example/tags/${i}`)
+
+  test('are never fetched', async () => {
+    const { documentLoader, note } = await noteFrom(urls)
+    expect(await noteMentionsActor(note, ME)).toBe(false)
+    expect(await noteHashtags(note)).toEqual([])
+    expect(documentLoader).not.toHaveBeenCalled()
+  })
+
+  test('nor is an embedded tag whose id is on another origin', async () => {
+    const { documentLoader, note } = await noteFrom([
+      { href: ME, id: 'https://victim.example/mention', type: 'Mention' },
+    ])
+    expect(await noteMentionsActor(note, ME)).toBe(false)
+    expect(documentLoader).not.toHaveBeenCalled()
+  })
+
+  test('do not hide the embedded ones after them', async () => {
+    const { documentLoader, note } = await noteFrom([
+      ...urls,
+      { href: ME, name: '@freja', type: 'Mention' },
+      { name: '#running', type: 'as:Hashtag' },
+    ])
+    expect(await noteMentionsActor(note, ME)).toBe(true)
+    expect(await noteHashtags(note)).toEqual(['running'])
+    expect(documentLoader).not.toHaveBeenCalled()
   })
 })
 

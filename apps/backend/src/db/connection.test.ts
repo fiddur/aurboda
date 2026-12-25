@@ -2,7 +2,7 @@ import type { Client, QueryResult, QueryResultRow } from 'pg'
 
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import type { UserDb } from './pool.ts'
+import type { PoolLike, UserDb } from './pool.ts'
 
 import {
   _isSchemaError,
@@ -13,7 +13,9 @@ import {
   getDbForUser,
   query,
   setUserPassword,
+  withUserTransaction,
 } from './connection.ts'
+import { isMissingDatabase } from './pg-errors.ts'
 
 describe('isSchemaError', () => {
   test('returns true for undefined_table (42P01)', () => {
@@ -195,6 +197,48 @@ describe('closeAllUserPools', () => {
     expect(a.end).toHaveBeenCalledTimes(1)
     expect(b.end).toHaveBeenCalledTimes(1)
     expect(await getDbForUser('closea')).not.toBe(a)
+  })
+})
+
+describe('a user without a database', () => {
+  const missingPool = () => {
+    const missing = Object.assign(new Error('database does not exist'), { code: '3D000' })
+    return {
+      connect: vi.fn<PoolLike['connect']>(() => Promise.reject(missing)),
+      end: vi.fn(async () => {}),
+      on: vi.fn(),
+    }
+  }
+
+  test('leaves no pool behind; the next call builds a new one', async () => {
+    const pools: ReturnType<typeof missingPool>[] = []
+    const makePool = vi.fn(() => {
+      const pool = missingPool()
+      pools.push(pool)
+      return pool
+    })
+    const neighbour = { connect: vi.fn(), end: vi.fn(), query: vi.fn() }
+    _setDbForUser('neighbour', neighbour)
+
+    await getDbForUser('nobody', makePool)
+    await expect(query('nobody', 'SELECT 1')).rejects.toSatisfy(isMissingDatabase)
+    await getDbForUser('nobody', makePool)
+    await expect(withUserTransaction('nobody', async () => {})).rejects.toSatisfy(isMissingDatabase)
+
+    expect(makePool).toHaveBeenCalledTimes(2)
+    for (const pool of pools) expect(pool.end).toHaveBeenCalledTimes(1)
+    expect(await getDbForUser('neighbour')).toBe(neighbour)
+    expect(neighbour.end).not.toHaveBeenCalled()
+  })
+
+  test('a late failure of a replaced pool leaves the new one in place', async () => {
+    const old = await getDbForUser('replaced', missingPool)
+    const current = { connect: vi.fn(), end: vi.fn(), query: vi.fn() }
+    _setDbForUser('replaced', current)
+
+    await expect(old.query('SELECT 1')).rejects.toSatisfy(isMissingDatabase)
+
+    expect(await getDbForUser('replaced')).toBe(current)
   })
 })
 

@@ -8,6 +8,15 @@ const clock = (start = 1_000_000) => {
 }
 
 describe('createTokenBucketLimiter', () => {
+  test('gives a take back, never past the capacity', () => {
+    const limiter = createTokenBucketLimiter({ capacity: 2, refill_per_second: 1 }, clock().now)
+    limiter.giveBack('a')
+    limiter.take('a')
+    limiter.giveBack('a')
+    limiter.giveBack('a')
+    expect([1, 2, 3].map(() => limiter.take('a').allowed)).toEqual([true, true, false])
+  })
+
   test('allows a burst up to capacity, then refuses with the seconds until a request is regained', () => {
     const time = clock()
     const limiter = createTokenBucketLimiter({ capacity: 3, refill_per_second: 0.5 }, time.now)
