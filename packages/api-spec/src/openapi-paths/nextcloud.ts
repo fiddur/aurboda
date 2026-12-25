@@ -95,7 +95,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/nextcloud/login/poll': {
     post: operation({
       description:
-        'Ask Nextcloud once whether the user has finished the sign-in, and store the connection when they have. Poll every couple of seconds while it answers pending. Signing in to another server or as another user forgets the chosen calendars. The same as the poll_nextcloud_login MCP tool.',
+        'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have. Poll every couple of seconds while it answers pending. Signing in to another server or as another user forgets the chosen calendars. The same as the poll_nextcloud_login MCP tool.',
       errors: { 400: errorResponse('Not an address Aurboda may connect to'), 502: upstreamError() },
       ok: 'How far the sign-in has come',
       response: nextcloudLoginPollResponseSchema,

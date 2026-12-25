@@ -36,7 +36,7 @@ export const registerNextcloudTools = (server: McpServer, user: string, nextclou
 
   server.tool(
     'poll_nextcloud_login',
-    'Ask Nextcloud once whether the user has finished the sign-in, and store the connection when they have: pending, connected, expired (after 20 minutes, start again) or not_started. Signing in to another server or as another user forgets the chosen calendars. The same as POST /nextcloud/login/poll.',
+    'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have: pending, connected, expired (after 20 minutes, start again) or not_started. Signing in to another server or as another user forgets the chosen calendars. The same as POST /nextcloud/login/poll.',
     {},
     () => answer((service) => service.pollLogin(user)),
   )
