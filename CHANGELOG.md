@@ -21,7 +21,7 @@ would notice gets no line.
 - **Log a treadmill activity from the belt speed.** With a treadmill connected on the Android Live screen, a switch logs the walk or run by itself when the belt stops. [Read more](docs/android-app.md#live-sensors)
 - **Sign out everywhere.** Settings has a Sessions section that ends the account's other sessions, and a browser that is not used for 30 days is signed out. [Read more](docs/account-recovery.md#sign-out-everywhere)
 - **A changed account email tells the old address.** The previous address gets a mail, and the new one can recover the account only after three days. [Read more](docs/account-recovery.md)
-- **A weak password gets a warning.** A short or much used password is still accepted when signing up or changing it, with a warning and a passkey suggested instead. [Read more](docs/passkeys.md)
+- **A weak password gets a warning.** A short or much used password is still accepted when signing up or changing it, with a warning and a passkey suggested instead. [Read more](docs/passkeys.md#password-signup-fallback)
 - **The Android app keeps its place.** Rotating the phone or switching between light and dark no longer sends you back to a tab's first page. [Read more](docs/android-app.md#rotation-and-recreation)
 - **The Android app takes an unencrypted server only on your own network.** An http address on a home network shows a warning, and one on a public host is refused. [Read more](docs/android-app.md#server-url-and-unencrypted-servers)
 - **API tokens and connected assistants can do less.** Deleting the account, exporting the database, pairing a device and changing how people sign in now need a signed-in session. [Read more](docs/mcp-server.md#what-needs-a-signed-in-session)
