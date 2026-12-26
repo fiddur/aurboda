@@ -466,6 +466,8 @@
     "POST /feed/timeline/{id}/reply",
     "POST /food-items",
     "POST /food-items/by-barcode",
+    "POST /food-items/from-recipe",
+    "POST /food-items/recipe-preview",
     "POST /food-items/{id}/duplicate",
     "POST /food-items/{id}/merge",
     "POST /food-items/{id}/portions",

@@ -1,0 +1,144 @@
+@use '../styles/mixins';
+
+.recipe-card {
+  overflow-wrap: anywhere;
+
+  &:focus {
+    outline: none;
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    padding: 0.5rem 0.9rem;
+    font-size: 0.9rem;
+  }
+
+  input[type='number'] {
+    box-sizing: border-box;
+    width: 5.5rem;
+    padding: 0.45rem 0.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+  }
+
+  @include mixins.phone {
+    padding: 1rem;
+  }
+}
+
+.recipe-card-picture {
+  display: block;
+  width: 100%;
+  height: 10rem;
+  margin-bottom: 0.6rem;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.recipe-card-site {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+}
+
+.recipe-card-state {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--color-accent-border);
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.recipe-card-state--at_least,
+.recipe-card-state--none {
+  border-color: transparent;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+
+.recipe-card-note,
+.recipe-card-credit {
+  margin: 0 0 0.6rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.recipe-card-credit {
+  margin: 0.9rem 0 0;
+  font-size: 0.8rem;
+}
+
+.recipe-card-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.recipe-card .recipe-card-share[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.recipe-card-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0 0 0.75rem;
+
+  dt {
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+  }
+
+  dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+}
+
+.recipe-card-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+
+  input {
+    margin-right: 0.5rem;
+    accent-color: var(--color-accent);
+  }
+}
+
+.recipe-card-typed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+
+  legend {
+    padding: 0 0.3rem;
+    font-size: 0.85rem;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    font-size: 0.8rem;
+  }
+}
+
+.recipe-card a {
+  color: var(--color-primary);
+}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { type FoodItemEntity, searchFoodItemsApi } from '../state/api'
 import { barcodeFromText } from '../utils/barcode'
 import { canScanBarcodes } from '../utils/barcodeReader'
+import { recipeAddressFromText } from '../utils/recipeAddress'
 import { ScanBarcodeButton } from './BarcodeScanner'
 import './FoodItemAutocomplete.css'
 
@@ -25,6 +26,11 @@ interface FoodItemAutocompleteProps {
    * ready to show.
    */
   onLookupBarcode?: (barcode: string) => Promise<FoodItemEntity>
+  /**
+   * When provided and the typed text is a web address, the dropdown holds only
+   * a "Get the recipe from …" row, and no food search is run.
+   */
+  onPickRecipe?: (url: string) => void
   placeholder?: string
   class?: string
   autoFocus?: boolean
@@ -36,6 +42,7 @@ export function FoodItemAutocomplete({
   onSelect,
   onCreate,
   onLookupBarcode,
+  onPickRecipe,
   placeholder,
   autoFocus,
   ...rest
@@ -52,6 +59,7 @@ export function FoodItemAutocomplete({
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
+  const isAddressRef = useRef(false)
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus()
@@ -61,15 +69,31 @@ export function FoodItemAutocomplete({
   const trimmed = value.trim()
   const barcodeLookup = useBarcodeLookup(trimmed, onLookupBarcode)
   const { barcode } = barcodeLookup
+  const recipe = recipeFor(trimmed, onPickRecipe)
+  const isAddress = recipe !== null
   const scannable = !!onLookupBarcode && canScanBarcodes()
-  const canCreate = !!onCreate && trimmed.length >= 2 && !barcode
+  const canCreate = !!onCreate && isCreatableName(trimmed, barcode, isAddress)
   const exactMatch = suggestions.some((s) => s.name.toLowerCase() === trimmed.toLowerCase())
   const showCreate = canCreate && !exactMatch
-  const { barcodeIndex, createIndex, optionCount } = optionLayout(suggestions.length, !!barcode, showCreate)
+  const { barcodeIndex, createIndex, optionCount, recipeIndex } = optionLayout(suggestions.length, {
+    barcode: !!barcode,
+    create: showCreate,
+    recipe: isAddress,
+  })
+
+  isAddressRef.current = isAddress
+
+  useEffect(() => {
+    if (!isAddress) return
+    setSuggestions([])
+    setActiveIndex(-1)
+    setOpen(hasFocus)
+  }, [isAddress, trimmed, hasFocus])
 
   // Debounced search — only when the input is focused. Re-runs when
   // hasFocus flips true so re-focusing a populated field also re-fetches.
   useEffect(() => {
+    if (isAddress) return
     const query = value.trim()
     if (query.length < 2) {
       setSuggestions([])
@@ -81,6 +105,8 @@ export function FoodItemAutocomplete({
     clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(async () => {
       const results = await searchFoodItemsApi(query, 8)
+      // An address was pasted while this search was on its way.
+      if (isAddressRef.current) return
       setSuggestions(results)
       // Open the dropdown whenever there's either a suggestion or a
       // "+ Create" row to show. With explicit-create enabled, zero matches
@@ -90,7 +116,7 @@ export function FoodItemAutocomplete({
     }, 300)
 
     return () => clearTimeout(debounceRef.current)
-  }, [value, hasFocus, onCreate, onLookupBarcode])
+  }, [value, hasFocus, isAddress, onCreate, onLookupBarcode])
 
   useEffect(() => {
     if (!open) return
@@ -123,6 +149,12 @@ export function FoodItemAutocomplete({
     if (item) handleSelect(item)
   }
 
+  const handlePickRecipe = () => {
+    if (!recipe) return
+    setOpen(false)
+    onPickRecipe?.(recipe.url)
+  }
+
   const handleScan = async (code: string) => {
     onChange(code)
     setOpen(true)
@@ -145,6 +177,8 @@ export function FoodItemAutocomplete({
         void handleCreate()
       } else if (activeIndex === barcodeIndex) {
         void handleLookupBarcode()
+      } else if (activeIndex === recipeIndex) {
+        handlePickRecipe()
       } else {
         handleSelect(suggestions[activeIndex])
       }
@@ -204,6 +238,12 @@ export function FoodItemAutocomplete({
               onPick={() => void handleLookupBarcode()}
             />
           )}
+          <RecipeOption
+            host={recipe?.host}
+            active={recipeIndex === activeIndex}
+            onHover={() => setActiveIndex(recipeIndex)}
+            onPick={handlePickRecipe}
+          />
           {showCreate && (
             <li
               key="__create"
@@ -219,6 +259,11 @@ export function FoodItemAutocomplete({
     </div>
   )
 }
+
+const isCreatableName = (text: string, barcode: string | null, isAddress: boolean): boolean =>
+  text.length >= 2 && !barcode && !isAddress
+
+const recipeFor = (text: string, onPickRecipe: unknown) => (onPickRecipe ? recipeAddressFromText(text) : null)
 
 const isBarcodeQuery = (query: string, onLookupBarcode: unknown): boolean =>
   !!onLookupBarcode && barcodeFromText(query) !== null
@@ -287,13 +332,40 @@ function BarcodeOption({
   )
 }
 
-/** Suggestions first, then the barcode row, then the create row; -1 for a row that is not shown. */
-const optionLayout = (suggestionCount: number, hasBarcode: boolean, hasCreate: boolean) => {
-  const barcodeIndex = hasBarcode ? suggestionCount : -1
-  const afterBarcode = suggestionCount + (hasBarcode ? 1 : 0)
+function RecipeOption({
+  host,
+  active,
+  onHover,
+  onPick,
+}: {
+  host: string | undefined
+  active: boolean
+  onHover: () => void
+  onPick: () => void
+}) {
+  if (host === undefined) return null
+  return (
+    <li
+      class={`autocomplete-option autocomplete-recipe ${active ? 'active' : ''}`}
+      onMouseEnter={onHover}
+      onClick={onPick}
+    >
+      <span class="ac-name">Get the recipe from {host}</span>
+    </li>
+  )
+}
+
+/** Suggestions first, then the barcode or recipe row, then the create row; -1 for a row that is not shown. */
+const optionLayout = (
+  suggestionCount: number,
+  rows: { barcode: boolean; create: boolean; recipe: boolean },
+) => {
+  // A text is never both a barcode and an address.
+  const afterLookup = suggestionCount + (rows.barcode || rows.recipe ? 1 : 0)
   return {
-    barcodeIndex,
-    createIndex: hasCreate ? afterBarcode : -1,
-    optionCount: afterBarcode + (hasCreate ? 1 : 0),
+    barcodeIndex: rows.barcode ? suggestionCount : -1,
+    createIndex: rows.create ? afterLookup : -1,
+    optionCount: afterLookup + (rows.create ? 1 : 0),
+    recipeIndex: rows.recipe ? suggestionCount : -1,
   }
 }
