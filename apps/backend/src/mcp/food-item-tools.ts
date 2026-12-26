@@ -55,6 +55,7 @@ import {
 } from '../services/imports/openfoodfacts.ts'
 import { resnapshotMealsForFoodItem } from '../services/meals.ts'
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerFoodItemTools = (
   server: McpServer,
@@ -198,7 +199,7 @@ export const registerFoodItemTools = (
       try {
         prepared = await prepareIngredientInputs(user, ingredients)
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Invalid ingredient portion')
+        return errorResponse(toolErrorMessage('set_food_item_ingredients', err, 'Invalid ingredient portion'))
       }
       await setIngredients(user, id, prepared)
       await cacheCompositeNutrients(user, centralDb, id)
@@ -282,7 +283,7 @@ export const registerFoodItemTools = (
         const result = await resnapshotMealsForFoodItem(user, id)
         return jsonResponse({ data: result, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Re-snapshot failed')
+        return errorResponse(toolErrorMessage('resnapshot_meals_for_food_item', err, 'Re-snapshot failed'))
       }
     },
   )
@@ -303,7 +304,7 @@ export const registerFoodItemTools = (
         const preview = await merge.preview(user, source_id, target_id)
         return jsonResponse({ data: preview, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Preview failed')
+        return errorResponse(toolErrorMessage('preview_food_item_merge', err, 'Preview failed'))
       }
     },
   )
@@ -408,7 +409,7 @@ export const registerFoodItemTools = (
         const row = await addPortion(user, food_item_id, input, centralDb)
         return jsonResponse({ data: row, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Failed to add portion')
+        return errorResponse(toolErrorMessage('add_food_item_portion', err, 'Failed to add portion'))
       }
     },
   )
@@ -422,7 +423,7 @@ export const registerFoodItemTools = (
         const row = await updatePortion(user, id, input)
         return jsonResponse({ data: row, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Failed to update portion')
+        return errorResponse(toolErrorMessage('update_food_item_portion', err, 'Failed to update portion'))
       }
     },
   )
@@ -455,7 +456,9 @@ export const registerFoodItemTools = (
       try {
         await setDefaultPortion(user, food_item_id, portion_id, quantity ?? null)
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Failed to set default portion')
+        return errorResponse(
+          toolErrorMessage('set_default_food_item_portion', err, 'Failed to set default portion'),
+        )
       }
       const detail = await foodItems.getDetail(user, food_item_id)
       if (!detail) return errorResponse('Food item not found')
@@ -487,7 +490,7 @@ export const registerFoodItemTools = (
         })
         return jsonResponse({ data: result, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Merge failed')
+        return errorResponse(toolErrorMessage('merge_food_items', err, 'Merge failed'))
       }
     },
   )

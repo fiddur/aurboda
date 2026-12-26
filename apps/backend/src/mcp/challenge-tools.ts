@@ -47,6 +47,7 @@ import {
 import { buildProfileUrl, buildShareUrl } from '../services/share-urls.ts'
 import { isPublicToVisibility, visibilityToIsPublic } from '../services/visibility.ts'
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 const serialize = (record: ChallengeRecord, webHost: string | undefined, user: string) => ({
   announce_winner: record.announce_winner,
@@ -254,7 +255,7 @@ export const registerChallengeTools = (
         await thread?.remote?.afterJoin(user, participation)
         return jsonResponse({ joined: true, name: participation.name })
       } catch (error) {
-        return errorResponse(error instanceof Error ? error.message : 'Failed to join challenge')
+        return errorResponse(toolErrorMessage('join_challenge', error, 'Failed to join challenge'))
       }
     },
   )
@@ -304,7 +305,7 @@ export const registerChallengeTools = (
       try {
         return jsonResponse(await previewChallenge({ challengeUrl: challenge_url, webHost: deps.webHost }))
       } catch (error) {
-        return errorResponse(error instanceof Error ? error.message : 'Failed to read the challenge')
+        return errorResponse(toolErrorMessage('preview_challenge', error, 'Failed to read the challenge'))
       }
     },
   )

@@ -20,12 +20,9 @@ import {
   updateSensitivityFlag,
 } from '../db/index.ts'
 import { sendRouteFailure } from '../http-error.ts'
+import { flagNameConflictMessage } from '../services/sensitivity-flag-errors.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { requireUuidParam, validateBody } from '../validation.ts'
-
-/** PG error code 23505 = unique_violation. The DB driver surfaces it on `err.code`. */
-const isUniqueViolation = (err: unknown): err is Error =>
-  err instanceof Error && (err as Error & { code?: string }).code === '23505'
 
 const serializeFlag = (f: SensitivityFlag) => ({
   id: f.id,
@@ -55,7 +52,8 @@ export const createSensitivityFlagsRouter = (authMiddleware: AnyMiddleware): Typ
         const flag = await insertSensitivityFlag(req.user!, req.body)
         res.status(201).json({ data: serializeFlag(flag), success: true })
       } catch (err) {
-        if (isUniqueViolation(err)) return res.status(409).json({ error: err.message, success: false })
+        const conflict = flagNameConflictMessage(err)
+        if (conflict) return res.status(409).json({ error: conflict, success: false })
         sendRouteFailure(res, err, 'Insert failed')
       }
     },
@@ -72,7 +70,8 @@ export const createSensitivityFlagsRouter = (authMiddleware: AnyMiddleware): Typ
         if (!flag) return res.status(404).json({ error: 'Sensitivity flag not found', success: false })
         res.json({ data: serializeFlag(flag), success: true })
       } catch (err) {
-        if (isUniqueViolation(err)) return res.status(409).json({ error: err.message, success: false })
+        const conflict = flagNameConflictMessage(err)
+        if (conflict) return res.status(409).json({ error: conflict, success: false })
         sendRouteFailure(res, err, 'Update failed')
       }
     },

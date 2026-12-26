@@ -252,19 +252,17 @@ For manual setup, save the runner between the two `AGENT_EOF` markers as
 
 ##### Configure the script
 
-Set the required environment variables. Add these to `~/.profile` or `~/.zshenv`:
+The agent takes your server URL (`AURBODA_URL`), your token (`AURBODA_TOKEN`) and a friendly name for this
+device (`DEVICE_NAME`) from the settings file you create in [step 4](#4-schedule-the-push-agent).
+A variable set for a single run overrides the file.
 
-```bash
-export AURBODA_URL="https://aurboda.net/api"   # your Aurboda server URL
-export AURBODA_TOKEN="your-token-here"          # from Settings
-export DEVICE_NAME="laptop"                     # friendly name for this device
-```
-
-With the shell installer’s saved configuration, setting only `AURBODA_TOKEN` uses the installed
+With a saved configuration, setting only `AURBODA_TOKEN` uses the installed
 server URL and device name. To switch servers, supply both `AURBODA_URL` and `AURBODA_TOKEN`.
 Without a saved configuration, `AURBODA_URL` defaults to `https://aurboda.net/api`.
 
 ##### Test it manually
+
+For a one-off run before the settings file exists, pass the settings inline:
 
 ```bash
 AURBODA_URL=https://aurboda.net/api \
@@ -276,7 +274,13 @@ DEVICE_NAME=laptop \
 #### 4. Schedule the push agent
 
 Save the settings in `~/.config/aw-aurboda/env`, which the agent reads on every run, so the key is in
-neither the crontab nor a unit file, nor on a command line:
+neither the crontab nor a unit file, nor on a command line. Create the directories first:
+
+```bash
+mkdir -p ~/.config/aw-aurboda ~/.local/state/aw-aurboda
+```
+
+Then save the file:
 
 ```ini
 AURBODA_URL=https://aurboda.net/api
@@ -286,7 +290,6 @@ DEVICE_NAME=laptop
 
 ```bash
 chmod 600 ~/.config/aw-aurboda/env   # protect the token
-mkdir -p ~/.local/state/aw-aurboda
 ```
 
 ##### Option A: cron

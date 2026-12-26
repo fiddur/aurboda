@@ -2,6 +2,7 @@ import { getTrainingLoadInputSchema, tzSchema } from '@aurboda/api-spec'
 
 import { computeTrainingLoad, createTrainingLoadDeps } from '../services/training-load/index.ts'
 import { jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerTrainingLoadTools = (server: McpServer, user: string) => {
   const deps = createTrainingLoadDeps()
@@ -44,8 +45,7 @@ Example: "Show my training load for the last 3 months"
         const result = await computeTrainingLoad(deps, user, new Date(start), new Date(end), bucket_size, tz)
         return tzJsonResponse({ data: result, success: true }, tz)
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('get_training_load', error), success: false })
       }
     },
   )

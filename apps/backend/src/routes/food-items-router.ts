@@ -96,6 +96,7 @@ import {
   lookupFoodByBarcode,
 } from '../services/imports/openfoodfacts.ts'
 import { resnapshotMealsForFoodItem } from '../services/meals.ts'
+import { unknownFlagMessage } from '../services/sensitivity-flag-errors.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
@@ -489,12 +490,8 @@ export const createFoodItemsRouter = (
       try {
         await dbSetFoodItemSensitivities(user, id, req.body.sensitivity_flag_ids)
       } catch (err) {
-        // PG 23503 = foreign_key_violation — surfaces when a flag id doesn't
-        // exist. Match on the structured code rather than the (unstable)
-        // English message text.
-        if (err instanceof Error && (err as Error & { code?: string }).code === '23503') {
-          return res.status(400).json({ error: err.message, success: false })
-        }
+        const unknownFlag = unknownFlagMessage(err)
+        if (unknownFlag) return res.status(400).json({ error: unknownFlag, success: false })
         return sendRouteFailure(res, err, 'Failed to set sensitivities')
       }
       const detail = await service.getDetail(user, id)

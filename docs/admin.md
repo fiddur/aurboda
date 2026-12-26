@@ -217,10 +217,11 @@ its values or keys. A failed request adds its `status` and a coarse `error_type`
 `unauthorized`, `forbidden`, `not_found`, `conflict`, `too_large`, `rate_limited`, `client_error`,
 `server_error`); an error that reaches the server's error handler adds the error's class name
 (`error_name`), while its message goes to the server console only. The sync, connection
-(`/auth/<provider>/...`), food item and sensitivity flag routes answer their own failures: a message
-written for the user, such as "User has no Oura OAuth token", is sent, while the message of a database,
-network or programming error is replaced by a generic one and the real error goes to the server console
-(to the user's audit log when connecting a Garmin Personal API key). Entries written before this change
+(`/auth/<provider>/...`), food item and sensitivity flag routes, joining or previewing a challenge, and
+every MCP tool answer their own failures: a message written for the user, such as "User has no Oura OAuth
+token", is sent, while the message of a database, network or programming error is replaced by a generic one
+and the real error goes to the server console, for a tool as `MCP tool <name> failed:` (to the user's audit
+log when connecting a Garmin Personal API key). Entries written before this change
 are left as they were.
 
 ## Users page
