@@ -7,6 +7,26 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-26
+
+- **Link previews in the feed.** A post that links to a web page shows a card with the page's title, description and picture, and long links from Mastodon are shortened. [Read more](docs/features/feed.md#link-previews)
+- **Sign in to other apps with your Aurboda account.** Apps that speak Mastodon's API, such as the comment server Oratorium, can sign you in and post for you, and Settings lists them under Connected apps. [Read more](docs/mastodon-api.md)
+- **Connect Nextcloud.** Sign in to your Nextcloud under Data sources and choose which of its calendars to follow, private ones included. [Read more](docs/nextcloud.md)
+- **Birthdays and anniversaries from Nextcloud contacts.** Pick contacts and each becomes a person, or joins one you have, with dates that follow the contact until you change them. [Read more](docs/nextcloud.md#contacts)
+- **Import activity files from a Nextcloud folder.** FIT, GPX and TCX files that land in a folder you choose are imported by themselves. [Read more](docs/nextcloud.md#activity-files)
+- **Recurring calendar events.** A repeating event shows on every day it happens, and an event removed from the calendar goes away here too. [Read more](docs/calendars.md)
+- **More calendar links work.** A webcal link is accepted as it is, and a private feed can be given a user name and password. [Read more](docs/calendars.md#user-setup)
+- **Open a post or account from another server.** A Mastodon server's link for interacting from your own server now opens the post or account in Aurboda. [Read more](docs/features/feed.md#interacting-from-another-server)
+- **Goal bars change colour as you get closer.** The colour follows how near the goal is, and a reached goal is still a distinct green. [Read more](docs/features/goals.md#reading-the-bar)
+- **Log a treadmill activity from the belt speed.** With a treadmill connected on the Android Live screen, a switch logs the walk or run by itself when the belt stops. [Read more](docs/android-app.md#live-sensors)
+- **Sign out everywhere.** Settings has a Sessions section that ends the account's other sessions, and a browser that is not used for 30 days is signed out. [Read more](docs/account-recovery.md#sign-out-everywhere)
+- **A changed account email tells the old address.** The previous address gets a mail, and the new one can recover the account only after three days. [Read more](docs/account-recovery.md)
+- **The Android app keeps its place.** Rotating the phone or switching between light and dark no longer sends you back to a tab's first page. [Read more](docs/android-app.md#rotation-and-recreation)
+- **API tokens and connected assistants can do less.** Deleting the account, exporting the database, pairing a device and changing how people sign in now need a signed-in session. [Read more](docs/mcp-server.md#what-needs-a-signed-in-session)
+- **Joining a challenge from a link takes a click.** The join page shows the challenge first and joins only on its Join button. [Read more](docs/features/challenges.md#using-it-in-the-web-app)
+- **Behind an auth proxy, fetch the open paths again.** Strava's webhook moved to a secret path, and apps that sign in with Aurboda need theirs let through. [Read more](docs/api-endpoints.md#proxy-path-patterns)
+- **Smaller fixes.** A Zero export imports every fast when several share a key, and Withings' Sync Now says why a sync did not work.
+
 ## 2026-12-23
 
 - **Withings sync.** Where the admin has set it up, connect Withings and weight, body composition, blood pressure and more arrive within seconds of a reading. Thanks to jswetzen. [Read more](docs/withings.md)
