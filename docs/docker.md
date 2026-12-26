@@ -549,6 +549,11 @@ in a `Referer` header. The Garmin, Oura, Strava and Gravl sign-ins hand a one-ti
 source page in its address until the page removes it. A reverse proxy in front of the container
 should keep that header (or set the same policy).
 
+nginx's access log (`/var/log/nginx/access.log` in the container) holds the client address, the time, the
+method and the path, the status, the size, the user agent and the `X-Forwarded-For` header; query strings
+and referers are left out, because they can carry one-time links such as an invitation or a password reset. nginx's error log and the log of a reverse proxy in front of the container
+are not covered by this and can still hold them.
+
 Every response also carries `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`,
 so no other site can frame a page and have a click land on a button underneath, such as **Allow** on the
 MCP consent page. That includes what the backend answers under `/api/`, some of which is the app's own

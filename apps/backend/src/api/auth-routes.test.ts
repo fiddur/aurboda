@@ -4,7 +4,7 @@
  */
 import express from 'express'
 import supertest from 'supertest'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { httpError, isHttpError } from '../http-error.ts'
 import { createSignupBudget, createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
@@ -54,8 +54,9 @@ const buildApp = ({
   failedLogins = createFailedLogins(),
   signupMode = 'closed',
   settings = {},
-  users = ['fiddur'],
+  users = ['fiddur', 'alice'],
   passwordOnly = async () => false,
+  userExists = async (username) => users.includes(username),
 }: {
   blogUsername?: string | null
   /** Mounts these limits ahead of the routes, as the server does. */
@@ -65,6 +66,7 @@ const buildApp = ({
   settings?: Record<string, unknown>
   users?: string[]
   passwordOnly?: (username: string) => Promise<boolean>
+  userExists?: (username: string) => Promise<boolean>
 } = {}) => {
   const httpd = express()
   if (limits) mountRateLimits(httpd, limits)
@@ -95,7 +97,7 @@ const buildApp = ({
     signupBudget: limits?.signupBudget ?? createSignupBudget(Date.now),
     unauthorized: httpError(401, 'Unauthorized'),
     userDb: {} as never,
-    userExists: async (username) => users.includes(username),
+    userExists,
   })
 
   httpd.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -116,6 +118,10 @@ beforeEach(() => {
   vi.mocked(db.query).mockResolvedValue({ rowCount: 1, rows: [{ usename: 'alice' }] } as never)
   vi.mocked(db.loginToUserDb).mockResolvedValue(undefined)
   vi.mocked(db.isInvalidPasswordError).mockReturnValue(false)
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe('GET /status', () => {
@@ -241,16 +247,52 @@ describe('POST /login', () => {
     const response = await login({ password: ' secret ', username: ' alice ' })
 
     expect(response.status).toBe(200)
-    expect(db.query).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['alice'])
     expect(db.loginToUserDb).toHaveBeenCalledWith('alice', ' secret ')
   })
 
-  test('rejects an unknown username without touching the database password check', async () => {
-    vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
-
+  test('rejects a name without a database, such as another role, without a password check', async () => {
     const response = await login({ password: 'secret', username: 'nobody' })
 
     expect(response.status).toBe(401)
+    expect(response.body).toEqual({ error: 'Unauthorized', success: false })
+    expect(db.loginToUserDb).not.toHaveBeenCalled()
+  })
+
+  test('answers the service role as an unknown name, whatever the password, and books each failure', async () => {
+    vi.stubEnv('PGUSER', 'aurboda_service')
+    const http = supertest(
+      buildApp({ failedLogins: createFailedLogins(() => 0), users: ['alice', 'aurboda_service'] }),
+    )
+    const attempts = async (username: string) => {
+      const answers = []
+      for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures + 1; i++) {
+        const { body, status } = await http.post('/login').send({ password: `guess${i}`, username })
+        answers.push({ body, status })
+      }
+      return answers
+    }
+
+    const serviceRole = await attempts('aurboda_service')
+
+    expect(serviceRole[0]).toEqual({ body: { error: 'Unauthorized', success: false }, status: 401 })
+    expect(serviceRole.at(-1)?.status).toBe(429)
+    expect(serviceRole).toEqual(await attempts('nobody'))
+    expect(db.loginToUserDb).not.toHaveBeenCalled()
+  })
+
+  test('a failed account lookup is no failed login', async () => {
+    const http = supertest(
+      buildApp({
+        failedLogins: createFailedLogins(() => 0),
+        userExists: async () => {
+          throw new Error('connection terminated')
+        },
+      }),
+    )
+    for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures + 1; i++) {
+      const response = await http.post('/login').send({ password: 'secret', username: 'alice' })
+      expect(response.status).toBe(500)
+    }
     expect(db.loginToUserDb).not.toHaveBeenCalled()
   })
 
@@ -266,7 +308,7 @@ describe('POST /login', () => {
 
     expect(response.status).toBe(401)
     expect(response.body.error).toBe('Unauthorized')
-    expect(db.query).not.toHaveBeenCalled()
+    expect(db.loginToUserDb).not.toHaveBeenCalled()
   })
 
   test('answers 401 to a body in a content type the JSON parser skips', async () => {

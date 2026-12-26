@@ -7,12 +7,14 @@ import { sendTooManyRequests } from '../../api/rate-limit-middleware.ts'
 import { isInvalidPasswordError } from '../../db/index.ts'
 import { isApiToken } from '../../services/api-tokens.ts'
 import { tooManyFailedLoginsMessage } from '../../services/rate-limit.ts'
+import { isSignInAccount } from '../../services/sign-in-account.ts'
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
 
 export interface OwnTracksDeps {
   /** The one `POST /login` uses, so a password guessed at either draws on the same budget. */
   failedLogins: Pick<FailedLogins, 'begin'>
   loginToUserDb: (user: string, password: string) => Promise<void>
+  userExists: (user: string) => Promise<boolean>
   /** The owner of a named API token, or null for an unknown or revoked one. */
   resolveApiToken: (token: string) => Promise<string | null>
   insertPlace: (
@@ -73,11 +75,12 @@ export function parseBasicAuth(
 
 /** Throws on anything but a verdict, such as an unreachable database. */
 const checkCredentials = async (
-  deps: Pick<OwnTracksDeps, 'loginToUserDb' | 'resolveApiToken'>,
+  deps: Pick<OwnTracksDeps, 'loginToUserDb' | 'resolveApiToken' | 'userExists'>,
   user: string,
   password: string,
 ): Promise<'password' | 'token' | 'refused'> => {
   if (isApiToken(password)) return (await deps.resolveApiToken(password)) === user ? 'token' : 'refused'
+  if (!(await isSignInAccount(user, deps.userExists))) return 'refused'
   try {
     await deps.loginToUserDb(user, password)
     return 'password'
