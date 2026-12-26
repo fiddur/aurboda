@@ -45,6 +45,10 @@ function Install-AwAurboda {
     Write-Host "Set the Aurboda API URL first: `$env:AURBODA_URL='https://...'" -ForegroundColor Red
     return
   }
+  $parsedUrl = $apiUrl -as [Uri]
+  if ($parsedUrl.Scheme -eq 'http' -and -not $parsedUrl.IsLoopback) {
+    Write-Host 'The Aurboda URL is plain http: your API key and activity data are sent unencrypted. Use https unless this is a server on your own network.' -ForegroundColor Yellow
+  }
   $device = $env:AURBODA_DEVICE
   if (-not $device) { $device = $env:COMPUTERNAME }
   if ($device.Length -gt 100) {
