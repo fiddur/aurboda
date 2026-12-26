@@ -249,6 +249,10 @@ export const adminSettingsResponseSchema = baseResponseSchema
     gravl_redirect_uri: z.string().meta({
       description: 'Absolute OAuth redirect URI to register with Gravl (derived from API_BASE_URL)',
     }),
+    invitations_cancelled_at: iso8601DateTimeSchema.nullable().meta({
+      description:
+        'When the outstanding invitations were last cancelled; null if never. Invitations created at or before it no longer work.',
+    }),
     lastfm_api_key_set: z.boolean().meta({ description: 'Whether a Last.fm API key is configured' }),
     oura_client_id_set: z.boolean().meta({ description: 'Whether an Oura client ID is configured' }),
     oura_client_secret_set: z.boolean().meta({ description: 'Whether an Oura client secret is configured' }),
@@ -592,12 +596,20 @@ export type AdminTestEmailResponse = z.infer<typeof adminTestEmailResponseSchema
 
 export type UpdateAdminSettingsBody = z.infer<typeof updateAdminSettingsBodySchema>
 
+export const MAX_INVITATION_EXPIRY_HOURS = 720
+
 export const createInvitationBodySchema = z
   .object({
-    expiry_hours: z.number().int().positive().optional().meta({
-      description: 'Hours until invitation expires (default: 168 = 7 days)',
-      example: 168,
-    }),
+    expiry_hours: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_INVITATION_EXPIRY_HOURS, { message: 'An invitation lasts at most 30 days (720 hours)' })
+      .optional()
+      .meta({
+        description: 'Hours until invitation expires (default: 168 = 7 days, at most 720 = 30 days)',
+        example: 168,
+      }),
   })
   .meta({ id: 'CreateInvitationBody' })
 
@@ -612,6 +624,16 @@ export const invitationResponseSchema = baseResponseSchema
   .meta({ id: 'InvitationResponse' })
 
 export type InvitationResponse = z.infer<typeof invitationResponseSchema>
+
+export const cancelInvitationsResponseSchema = baseResponseSchema
+  .extend({
+    cancelled_at: iso8601DateTimeSchema.meta({
+      description: 'Invitations created at or before this moment no longer work',
+    }),
+  })
+  .meta({ id: 'CancelInvitationsResponse' })
+
+export type CancelInvitationsResponse = z.infer<typeof cancelInvitationsResponseSchema>
 
 const adminUserAccountShape = {
   ...adminUserPlanShape,

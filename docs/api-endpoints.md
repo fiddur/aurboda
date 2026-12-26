@@ -16,7 +16,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
 | `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 515        |
-| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 29         |
+| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
 
@@ -388,6 +388,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/admin/imports/livsmedelsverket`                       | `admin`  | Start a Livsmedelsverket import                       |
 | GET    | `/api/admin/imports/{id}`                                   | `admin`  | Get an import job                                     |
 | POST   | `/api/admin/invitations`                                    | `admin`  | Create an invitation                                  |
+| POST   | `/api/admin/invitations/cancel`                             | `admin`  | Cancel the outstanding invitations                    |
 | GET    | `/api/admin/oidc-providers`                                 | `admin`  | List sign-in providers (admin)                        |
 | POST   | `/api/admin/oidc-providers`                                 | `admin`  | Add a sign-in provider                                |
 | DELETE | `/api/admin/oidc-providers/{id}`                            | `admin`  | Delete a sign-in provider                             |

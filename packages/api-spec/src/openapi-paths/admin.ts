@@ -7,6 +7,7 @@ import {
   adminUsersResponseSchema,
   adminUserUsageQuerySchema,
   adminUserUsageResponseSchema,
+  cancelInvitationsResponseSchema,
   createInvitationBodySchema,
   invitationResponseSchema,
   updateAdminSettingsBodySchema,
@@ -88,6 +89,22 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Create an invitation',
+      tags: ['Auth'],
+    },
+  },
+  '/admin/invitations/cancel': {
+    post: {
+      description:
+        'Cancel every invitation created so far: none of them can be used to sign up any more. Invitations created afterwards work. Admin-only.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: cancelInvitationsResponseSchema } },
+          description: 'The invitations are cancelled',
+        },
+        403: notAdmin,
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Cancel the outstanding invitations',
       tags: ['Auth'],
     },
   },

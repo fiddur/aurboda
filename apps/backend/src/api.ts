@@ -351,7 +351,7 @@ import {
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
 import { createGuardedFetch } from './services/guarded-fetch.ts'
-import { createInvitationAuth } from './services/invitation.ts'
+import { createInvitationAuth, readInvitationsCancelledAt } from './services/invitation.ts'
 import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
 import { fetchLinkCard } from './services/link-cards/fetch-card.ts'
 import { configureLinkCards, createLinkCards, LINK_CARD_RETENTION_MS } from './services/link-cards/index.ts'
@@ -506,7 +506,9 @@ const main = async () => {
   const forbidden = httpError(403, 'Forbidden')
 
   const sessionSecret = process.env.SESSION_SECRET ?? ''
-  const invitationAuth = createInvitationAuth(sessionSecret)
+  const invitationAuth = createInvitationAuth(sessionSecret, {
+    cancelledAt: () => readInvitationsCancelledAt(getCentralDb()),
+  })
   const exportTokens = createExportTokens(sessionSecret)
 
   const postListenCallbacks: Array<() => Promise<void>> = []

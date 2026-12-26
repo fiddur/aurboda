@@ -25,8 +25,12 @@ const setup = ({
     },
     createToken: (u: string) => `token-${u}`,
     invitationAuth: {
-      validateInvitationToken: (t: string) =>
-        t === 'good' ? { valid: true } : t === 'old' ? { expired: true, valid: false } : { valid: false },
+      validateInvitationToken: async (t: string) =>
+        ({
+          cancelled: { cancelled: true, valid: false },
+          good: { valid: true },
+          old: { expired: true, valid: false },
+        })[t] ?? { valid: false },
     },
     log: { error: vi.fn(), info: vi.fn() },
     makeNewUserDb: vi.fn(async () => {}),
@@ -72,6 +76,7 @@ describe('createAccount', () => {
     [{ mode: 'closed' }, {}, 403, 'Signup is currently closed'],
     [{ mode: 'invite_only' }, {}, 403, 'An invitation is required to sign up'],
     [{ mode: 'invite_only' }, { invitation: 'old' }, 403, 'Invitation has expired'],
+    [{ mode: 'invite_only' }, { invitation: 'cancelled' }, 403, 'This invitation has been cancelled'],
     [{ mode: 'invite_only' }, { invitation: 'bad' }, 403, 'Invalid invitation'],
     [{}, { username: 'Ada' }, 400, expect.stringContaining('Username must be')],
     [{}, { username: 'admin' }, 400, 'This username is reserved'],

@@ -12,6 +12,7 @@ import {
   type AdminUserUsageResponse,
   type AdminUsersResponse,
   type BaseResponse,
+  type CancelInvitationsResponse,
   type CreateInvitationBody,
   createInvitationBodySchema,
   type AdminUserPlanResponse,
@@ -136,6 +137,7 @@ export const createAdminRouter = (
       wahooClientId,
       wahooClientSecret,
       wahooWebhookToken,
+      invitationsCancelledAt,
     ] = await Promise.all([
       centralDb.getSignupMode(),
       centralDb.getAdminCount(),
@@ -168,6 +170,7 @@ export const createAdminRouter = (
       centralDb.getServerSetting('wahoo_client_id'),
       centralDb.getServerSetting('wahoo_client_secret'),
       centralDb.getServerSetting('wahoo_webhook_token'),
+      centralDb.getServerSetting('invitations_cancelled_at'),
     ])
     return {
       admin_count: adminCount,
@@ -188,6 +191,7 @@ export const createAdminRouter = (
       gravl_client_id_set: !!gravlClientId,
       gravl_client_secret_set: !!gravlClientSecret,
       gravl_redirect_uri: redirectUris.gravl,
+      invitations_cancelled_at: invitationsCancelledAt,
       lastfm_api_key_set: !!lastFmApiKey,
       oura_client_id_set: !!ouraClientId,
       oura_client_secret_set: !!ouraClientSecret,
@@ -413,6 +417,18 @@ export const createAdminRouter = (
         token,
         url: `${webHost}/signup?invite=${encodeURIComponent(token)}`,
       })
+    },
+  )
+
+  router.post<Record<string, never>, CancelInvitationsResponse>(
+    '/invitations/cancel',
+    authMiddleware,
+    adminMiddleware,
+    sessionOnly,
+    async (_req, res) => {
+      const cancelledAt = new Date().toISOString()
+      await centralDb.setServerSetting('invitations_cancelled_at', cancelledAt)
+      res.json({ cancelled_at: cancelledAt, success: true })
     },
   )
 

@@ -540,6 +540,7 @@ tool error to an API token or a connected MCP client.
 | Delete the account (`DELETE /api/account`)                                                                | `delete_my_account`                                                 |
 | Admin: delete a user or sign one out                                                                      | `delete_user`, `revoke_user_sessions`                               |
 | Admin: change the server settings (`PATCH /api/admin/settings`) or invite (`POST /api/admin/invitations`) | --                                                                  |
+| Admin: cancel the outstanding invitations (`POST /api/admin/invitations/cancel`)                          | --                                                                  |
 | Admin: add, change or delete a sign-in provider                                                           | `add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider` |
 | Admin: change the sign-in settings (`PATCH /api/admin/sign-in-settings`)                                  | `update_sign_in_settings`                                           |
 
