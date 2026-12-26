@@ -615,7 +615,7 @@ fun LoginScreen(
     if (emailEnabled) {
       Spacer(modifier = Modifier.height(8.dp))
       TextButton(
-        onClick = { allowedUrl?.let { uriHandler.openUri("$it/recover-request") } },
+        onClick = { allowedUrl?.let { url -> uriHandler.openUri("$url/recover-request") } },
         enabled = !isBusy && allowedUrl != null,
       ) {
         Text("Forgot your password or lost your passkey?")
