@@ -3,6 +3,7 @@ import type { HealthBridgeDevice } from '@aurboda/api-spec'
 import { formatDistance } from 'date-fns'
 
 import { absoluteApiUrl } from '../../components/activitywatch-install'
+import { canParseUrl } from '../../utils/canParseUrl'
 
 export type PairingHostProblem = 'loopback' | 'plain_http_name'
 
@@ -29,7 +30,7 @@ const isPlainHttpName = (url: URL): boolean =>
   url.hostname.includes('.')
 
 export const pairingHostProblem = (serverUrl: string): PairingHostProblem | null => {
-  if (!URL.canParse(serverUrl)) return null
+  if (!canParseUrl(serverUrl)) return null
   const url = new URL(serverUrl)
   if (isLoopback(url.hostname)) return 'loopback'
   if (isPlainHttpName(url)) return 'plain_http_name'
