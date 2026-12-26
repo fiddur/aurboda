@@ -107,4 +107,15 @@ describe('useFoodSearch', () => {
     expect(search.suggestions).toEqual([{ id: 'a', name: 'Bun' }])
     expect(search.searched).toBe(true)
   })
+
+  it('ignores a search answered after the text was cleared', async () => {
+    let answer: (foods: unknown[]) => void = () => {}
+    mocks.searchFoodItemsApi.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    show('bun')
+    await wait()
+    show('')
+    answer([{ id: 'a', name: 'Bun' }])
+    await wait()
+    expect(search.suggestions).toEqual([])
+  })
 })

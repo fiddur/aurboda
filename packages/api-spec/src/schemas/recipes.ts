@@ -165,10 +165,11 @@ export type RecentRecipesQuery = z.infer<typeof recentRecipesQuerySchema>
 export const recentRecipeSchema = z
   .object({
     calories: z.number().optional().meta({
-      description: 'Energy in kcal of `default_quantity` of `unit`. Absent when unknown.',
+      description: 'Energy in kcal of `default_quantity` of `default_unit`. Absent when unknown.',
     }),
     calories_is_minimum: z.boolean().meta({ description: 'Whether to show `calories` as "at least"' }),
     default_quantity: z.number().optional(),
+    default_unit: z.string().optional(),
     fetched_at: iso8601DateTimeSchema.meta({ description: 'When the recipe was read' }),
     food_item_id: z.string().uuid(),
     host: z.string().meta({ description: 'The site, for credit' }),
@@ -178,7 +179,6 @@ export const recentRecipeSchema = z
     }),
     name: z.string(),
     nutrition_state: recipeSourceNutritionStateSchema,
-    unit: z.string().optional().meta({ description: "The food item's default unit" }),
     url: z.string(),
   })
   .meta({ description: 'A food item imported from a recipe page, with its latest use', id: 'RecentRecipe' })

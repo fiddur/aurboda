@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
       finish()
       return
     }
-    val link = deepLinkFrom(intent)
+    val link = deepLinkFrom(intent) ?: takeSharedRecipe(intent)
     markTappedNotificationRead(intent)
     setContent {
       AurbodaAppShell {
@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     if (takeOidcCallback(intent)) return
-    deepLinkFrom(intent)?.let { runningDeepLink = DeepLinkEvent(++deepLinkSeq, it) }
+    (deepLinkFrom(intent) ?: takeSharedRecipe(intent))?.let { runningDeepLink = DeepLinkEvent(++deepLinkSeq, it) }
     markTappedNotificationRead(intent)
   }
 
@@ -189,6 +189,19 @@ class MainActivity : ComponentActivity() {
       signedIn = CredentialsManager.hasCredentials(this),
     )
     return true
+  }
+
+  /**
+   * The page for a recipe shared to the app. Removes the shared text, so a recreated activity does not
+   * replay it; a task reopened from Recents is started with the original intent again, which is why that is
+   * told apart by its flag. The action stays: tests find the activity by it.
+   */
+  private fun takeSharedRecipe(intent: Intent?): DeepLink? {
+    if (intent == null || !intent.hasExtra(Intent.EXTRA_TEXT)) return null
+    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+    val link = sharedRecipeLink(intent.action, intent.type, text) ?: return null
+    intent.removeExtra(Intent.EXTRA_TEXT)
+    return link.takeIf { intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
   }
 
   private fun deepLinkFrom(intent: Intent?): DeepLink? =

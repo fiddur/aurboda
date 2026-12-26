@@ -44,6 +44,15 @@ class SavedNavigationTest {
     }
 
     @Test
+    fun `signed out, only a shared recipe waits for the login`() {
+        val goals = savedNavigation(MainTab.More, MoreDestination.Web("/goals"))
+        assertEquals(MainTab.More to MoreDestination.Web("/goals"), navigationToRestore(goals, signedIn = true))
+        assertEquals(MainTab.Home to null, navigationToRestore(goals, signedIn = false))
+        val shared = MoreDestination.Web("/meals/share?url=https%3A%2F%2Fbyggvir.example%2Fr%2Fbuns")
+        assertEquals(MainTab.More to shared, navigationToRestore(savedNavigation(MainTab.More, shared), signedIn = false))
+    }
+
+    @Test
     fun `a destination is dropped on any tab but More`() {
         assertEquals(MainTab.Feed to null, restoredNavigation(listOf("Feed", "live")))
     }

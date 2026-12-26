@@ -115,6 +115,21 @@ describe('RecipeCard', () => {
     vi.resetAllMocks()
   })
 
+  it('shows in the page without a dialog, a close button or a grab of the focus', async () => {
+    mocks.previewRecipeApi.mockResolvedValue(preview())
+    act(() => render(h(RecipeCard, { inline: true, mealLabel: 'Lunch', onAdd, onClose, url }), root))
+    await settle()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(root.querySelector('section h2')?.textContent).toBe('Buns <b>best</b>')
+    expect(root.querySelector('[aria-label="Close"]')).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(onClose).not.toHaveBeenCalled()
+    const buttons = [...root.querySelectorAll('button')]
+    await click(buttons.find((b) => b.textContent === 'Cancel') as HTMLButtonElement)
+    expect(onClose).toHaveBeenCalledWith('closed')
+  })
+
   it('says it is reading until the page has answered', async () => {
     mocks.previewRecipeApi.mockReturnValue(new Promise(() => {}))
     await open()

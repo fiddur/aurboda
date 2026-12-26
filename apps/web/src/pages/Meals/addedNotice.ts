@@ -1,7 +1,6 @@
 const KEY = 'mealAdded'
 
-/** The add page is told so when the meal's page opened it, and the meal is then the entry before it. */
-export const FROM_MEAL = 'from=meal'
+type Navigate = (url: string, replace?: boolean) => void
 
 /** Leaves word for the meal's page that the row at `index` was added just now. */
 export const rememberAdded = (mealId: string, index: number): void => {
@@ -21,15 +20,17 @@ export const takeAdded = (mealId: string): number | null => {
   }
 }
 
+/** From the meal's page to its add page, marking the history entry as having the meal before it. */
+export const openAddPage = (mealId: string, route: Navigate): void => {
+  route(`/meals/${mealId}/add`)
+  history.replaceState({ ...history.state, fromMeal: mealId }, '')
+}
+
 /**
  * Back to the meal from its add page. From the meal that is one step back, so the meal is not in the
  * history twice; opened by its own address, the add page gives its place to the meal.
  */
-export const returnToMeal = (
-  mealId: string,
-  cameFromMeal: boolean,
-  route: (url: string, replace?: boolean) => void,
-) => {
-  if (cameFromMeal && history.length > 1) history.back()
+export const returnToMeal = (mealId: string, route: Navigate): void => {
+  if (history.state?.fromMeal === mealId) history.back()
   else route(`/meals/${mealId}`, true)
 }

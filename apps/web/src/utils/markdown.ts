@@ -17,6 +17,7 @@ import DOMPurify, { type DOMPurify as Purifier } from 'dompurify'
 import { Marked, type MarkedExtension, type Tokens } from 'marked'
 
 import { attachmentIdOf } from './attachment-ref'
+import { canParseUrl } from './canParseUrl'
 import { filterMarkdownClasses, filterRemoteClasses } from './remote-html'
 
 const escapeAttribute = (value: string): string =>
@@ -178,7 +179,7 @@ export interface DeclaredImage {
 }
 
 const normalisedHttpUrl = (value: string): string | null => {
-  if (!URL.canParse(value)) return null
+  if (!canParseUrl(value)) return null
   const url = new URL(value)
   return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
 }

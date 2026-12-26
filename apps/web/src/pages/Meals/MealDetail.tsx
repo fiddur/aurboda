@@ -27,7 +27,8 @@ import { createDebouncedFlusher } from '../../utils/debouncedFlusher'
 import { LocationInfo, MEAL_LOCATION_WINDOW_MS } from '../EntityDetail/LocationInfo'
 import { NotesSection } from '../EntityDetail/NotesSection'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
-import { FROM_MEAL, takeAdded } from './addedNotice'
+import { openAddPage, takeAdded } from './addedNotice'
+import { useLeftRef } from './addToMeal'
 import { FoodAmountFields, FoodMacros, MACRO_FIELDS, type MacroField } from './FoodAmount'
 import './MealDetail.css'
 import {
@@ -441,6 +442,18 @@ const fieldsOf = (body: UpdateMealBody, keep: (field: string) => boolean): Updat
 
 type MealWithEntries = Awaited<ReturnType<typeof fetchMeal>>
 
+const serializedItems = (stored: MealWithEntries['food_items']): string =>
+  JSON.stringify(
+    (stored ?? []).map(({ food_item_id, food_item_portion_id, name, portion_count, quantity, unit }) => [
+      food_item_id,
+      food_item_portion_id,
+      name,
+      portion_count,
+      quantity,
+      unit,
+    ]),
+  )
+
 // eslint-disable-next-line complexity -- detail page with many independently auto-saved fields
 export function MealDetail() {
   const { params } = useRoute()
@@ -480,6 +493,7 @@ export function MealDetail() {
   const latestSaveRef = useRef(new Map<string, UpdateMealBody>())
   // The fields whose latest save failed.
   const unsavedRef = useRef<UpdateMealBody>({})
+  const leftRef = useLeftRef()
   // Two flushers — food-items edits debounce 600 ms (mostly autocomplete +
   // qty/unit typing), meal_type custom edits debounce 600 ms too. Both
   // flush synchronously on unmount so navigating away mid-debounce doesn't
@@ -490,6 +504,12 @@ export function MealDetail() {
   // Serialized last-saved food_items body — used by commitItems to de-dupe
   // identical-payload schedules so on-load backfills don't trigger writes.
   const lastItemsBodyRef = useRef<string | null>(null)
+  /** The rows as the server last answered them to this page, to tell a change made elsewhere. */
+  const storedItemsRef = useRef<string | null>(null)
+  /** The rows edited here, as sent, until the server has them. */
+  const unsavedItemsRef = useRef<string | null>(null)
+  /** Bumped when the rows are replaced, so each one starts over with its new food. */
+  const [itemsVersion, setItemsVersion] = useState(0)
   const mealTypeFlusherRef = useRef(
     createDebouncedFlusher<string>(FOOD_ITEM_DEBOUNCE_MS, (v) => saveRef.current({ meal_type: v })),
   )
@@ -509,6 +529,18 @@ export function MealDetail() {
     [],
   )
 
+  const takeStoredItems = (stored: MealWithEntries['food_items']): FoodItemEdit[] => {
+    const rows = mealItemsToEdit(stored)
+    setItems(rows)
+    setItemsVersion((version) => version + 1)
+    storedItemsRef.current = serializedItems(stored)
+    unsavedItemsRef.current = null
+    // Seeds the de-dupe ref so the first commitItems call (typically from
+    // useAutoDefaultPortion's backfill) doesn't fire a no-op write.
+    lastItemsBodyRef.current = JSON.stringify({ food_items: editItemsToBody(rows) })
+    return rows
+  }
+
   // Re-seed local fields only when navigating to a different meal — depending
   // on `[meal]` would re-run on every post-save refetch and clobber any
   // in-progress autocomplete draft (e.g. typing a new food item name when
@@ -522,14 +554,12 @@ export function MealDetail() {
     // explicitly opted out of a slot, so treat it as a custom "other" rather
     // than silently defaulting to lunch.
     setMealType(meal.meal_type ?? DEFAULT_CUSTOM_TYPE)
-    const initialItems = mealItemsToEdit(meal.food_items)
-    setItems(initialItems)
-    // Seed the de-dupe ref so the first commitItems call (typically from
-    // useAutoDefaultPortion's backfill) doesn't fire a no-op write.
-    lastItemsBodyRef.current = JSON.stringify({ food_items: editItemsToBody(initialItems) })
+    unsavedRef.current = {}
+    latestSaveRef.current = new Map()
+    const initialItems = takeStoredItems(meal.food_items)
     const addedIndex = takeAdded(id)
     const addedItem = addedIndex === null ? undefined : initialItems[addedIndex]
-    if (addedIndex !== null && addedItem) setAdded({ index: addedIndex, name: addedItem.name })
+    setAdded(addedIndex !== null && addedItem ? { index: addedIndex, name: addedItem.name } : null)
     setFlags(meal.sensitivities ?? [])
     setMacros({
       calories: meal.calories,
@@ -540,10 +570,23 @@ export function MealDetail() {
     })
   }, [meal?.id])
 
+  // Food added elsewhere, such as by the add page after it was left. Edits made here win.
+  useEffect(() => {
+    if (!meal || serializedItems(meal.food_items) === storedItemsRef.current) return
+    const hasDraft = items.some((item) => lacksPortionCount(item) || (item._isNew && !item.food_item_id))
+    if (hasDraft || unsavedItemsRef.current !== null) return
+    takeStoredItems(meal.food_items)
+    setAdded(null)
+  }, [meal?.food_items, items])
+
   const updateMutation = useMutation({
     mutationFn: (body: UpdateMealBody) => updateMealApi(id, body),
     onError: (err: Error) => setSaveError(err.message ?? 'Save failed'),
-    onSuccess: (saved) => {
+    onSuccess: (saved, { food_items }) => {
+      if (food_items) {
+        storedItemsRef.current = serializedItems(saved.food_items)
+        if (JSON.stringify({ food_items }) === unsavedItemsRef.current) unsavedItemsRef.current = null
+      }
       queryClient.setQueryData<MealWithEntries>(
         ['meal', id],
         (known) => known && { ...saved, journal_entries: known.journal_entries },
@@ -598,7 +641,7 @@ export function MealDetail() {
   const addPageHref = `/meals/${id}/add`
 
   // The add page appends to the meal as stored, so what was edited here has to be stored first.
-  const openAddPage = async (e: MouseEvent) => {
+  const handleAddPage = async (e: MouseEvent) => {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
     e.preventDefault()
     // The router listens on the window and ignores preventDefault.
@@ -609,7 +652,9 @@ export function MealDetail() {
       return
     }
     setAddPageError(null)
-    if (await saveEverything()) route(`${addPageHref}?${FROM_MEAL}`)
+    const stored = await saveEverything()
+    if (leftRef.current) return
+    if (stored) openAddPage(id, route)
     else setAddPageError('The last changes could not be saved. Try again.')
   }
 
@@ -654,6 +699,7 @@ export function MealDetail() {
     const serialized = JSON.stringify(body)
     if (serialized === lastItemsBodyRef.current) return
     lastItemsBodyRef.current = serialized
+    unsavedItemsRef.current = serialized
     setAdded(null)
     itemsFlusherRef.current.schedule(body)
   }
@@ -770,9 +816,10 @@ export function MealDetail() {
           <div class="detail-row detail-row-block">
             <label>Food Items</label>
             <FoodItemsEditor
+              key={itemsVersion}
               items={items}
               mealLabel={label}
-              addPage={{ error: addPageError, href: addPageHref, onClick: (e) => void openAddPage(e) }}
+              addPage={{ error: addPageError, href: addPageHref, onClick: (e) => void handleAddPage(e) }}
               onChange={commitItems}
             />
           </div>

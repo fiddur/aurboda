@@ -46,6 +46,9 @@ Picking a food shows its amount, starting at the food's default, with the energy
 `<meal>`." with **Undo**. The line goes away on the next edit. The back link and the browser's back button
 return without adding.
 
+A recipe page can also be [shared to Aurboda](recipes.md#sharing-a-page-to-aurboda) from a browser or the
+Android app, which opens `/meals/share` to choose the meal it goes on.
+
 ## Data Model
 
 Each meal has:

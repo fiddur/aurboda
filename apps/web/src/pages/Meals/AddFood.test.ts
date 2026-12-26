@@ -98,9 +98,10 @@ const setPhone = (phone: boolean) => {
   })) as unknown as typeof window.matchMedia
 }
 
+let client: QueryClient
 const open = async (path: string) => {
   history.replaceState(null, '', path)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } })
   act(() =>
     render(
       h(
@@ -139,11 +140,11 @@ beforeEach(() => {
       calories: 90.4,
       calories_is_minimum: true,
       default_quantity: 1,
+      default_unit: 'st',
       food_item_id: 'bun',
       host: 'byggvir.example',
       image_url: 'https://byggvir.example/buns.jpg',
       name: 'Moon buns',
-      unit: 'st',
     },
   ])
   mocks.fetchSensitivityFlags.mockResolvedValue([])
@@ -343,11 +344,77 @@ describe('the meal page after adding', () => {
     expect(texts('.food-item-edit-row')).toHaveLength(1)
   })
 
+  it('does not say it about another meal opened next', async () => {
+    await addBun()
+    meal = { ...meal, food_items: [appleRow], id: 'm2' }
+    history.pushState(null, '', '/meals/m2')
+    act(() => void dispatchEvent(new PopStateEvent('popstate')))
+    await settle()
+    expect(texts('.food-item-edit-row')).toHaveLength(1)
+    expect(texts('.meal-added-notice')).toEqual([])
+  })
+
   it('drops the line on the next edit', async () => {
     await addBun()
     await type(root.querySelector('.food-num-input') as HTMLInputElement, '3')
     expect(texts('.meal-added-notice')).toEqual([])
     expect(meal.food_items).toHaveLength(2)
+  })
+})
+
+describe('a food added elsewhere while the meal page is open', () => {
+  const bunRow = { food_item_id: 'bun', name: 'Bun', quantity: 2, unit: 'st' }
+  const rows = () => root.querySelectorAll('.food-item-edit-row').length
+  const addElsewhere = async () => {
+    meal = { ...meal, food_items: [...meal.food_items, bunRow] }
+    act(() => void client.setQueryData(['meal', 'm1'], structuredClone(meal)))
+    await settle()
+  }
+
+  it('shows when the add page was left with its save on the way, and a later edit keeps it', async () => {
+    await open('/meals/m1/add')
+    await click(button('Bun'))
+    let store: () => void = () => {}
+    mocks.updateMealApi.mockImplementationOnce(async (_id: string, body: Partial<typeof meal>) => {
+      await new Promise<void>((resolve) => (store = resolve))
+      meal = { ...meal, ...body }
+      return structuredClone(meal)
+    })
+    await click(button('Add to Lunch'))
+    await click(root.querySelector('.add-food-back') as HTMLElement)
+    expect(rows()).toBe(1)
+    store()
+    await settle()
+    expect(rows()).toBe(2)
+    expect(texts('.meal-added-notice')).toEqual([])
+
+    await type(root.querySelector('.food-num-input') as HTMLInputElement, '3')
+    expect(meal.food_items).toEqual([{ ...appleRow, quantity: 3 }, bunRow])
+  })
+
+  it('does not take the place of an edit that could not be stored', async () => {
+    await open('/meals/m1')
+    mocks.updateMealApi.mockRejectedValueOnce(new Error('Offline.'))
+    await type(root.querySelector('.food-num-input') as HTMLInputElement, '3')
+    await addElsewhere()
+    expect(rows()).toBe(1)
+    expect((root.querySelector('.food-num-input') as HTMLInputElement).value).toBe('3')
+  })
+
+  it('does not take the place of a row being typed', async () => {
+    setPhone(false)
+    await open('/meals/m1')
+    await click(button('+ Add food item'))
+    await addElsewhere()
+    expect(texts('.food-item-edit-row')).toHaveLength(2)
+    expect(texts('.food-item-edit-row a')).toHaveLength(1)
+  })
+
+  it('is taken after the page has stored an edit of its own', async () => {
+    await open('/meals/m1')
+    await type(root.querySelector('.food-num-input') as HTMLInputElement, '3')
+    await addElsewhere()
+    expect(rows()).toBe(2)
   })
 })
 
@@ -373,7 +440,8 @@ describe('the add control on the meal page', () => {
     const back = vi.spyOn(history, 'back').mockImplementation(() => {})
     await open('/meals/m1')
     await click(link())
-    expect(location.search).toBe('?from=meal')
+    expect(location.search).toBe('')
+    expect(history.state).toEqual({ fromMeal: 'm1' })
     await click(button('Bun'))
     await click(button('Add to Lunch'))
     expect(back).toHaveBeenCalledOnce()
@@ -381,6 +449,36 @@ describe('the add control on the meal page', () => {
     expect(sessionStorage.getItem('mealAdded')).toBe(JSON.stringify({ index: 1, mealId: 'm1' }))
     back.mockRestore()
     sessionStorage.clear()
+  })
+
+  it('takes no step back for an entry that another meal marked, or none', async () => {
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+    await open('/meals/m1/add?from=meal')
+    history.replaceState({ fromMeal: 'm2' }, '')
+    await click(root.querySelector('.add-food-back') as HTMLElement)
+    expect(back).not.toHaveBeenCalled()
+    expect(location.pathname).toBe('/meals/m1')
+    back.mockRestore()
+  })
+
+  it('does not open the page when the person left while the edit was stored', async () => {
+    await open('/meals/m1')
+    act(() => {
+      const quantity = root.querySelector('.food-num-input') as HTMLInputElement
+      quantity.value = '3'
+      quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    let store: () => void = () => {}
+    mocks.updateMealApi.mockImplementationOnce(async (_id: string, body: Partial<typeof meal>) => {
+      await new Promise<void>((resolve) => (store = resolve))
+      meal = { ...meal, ...body }
+      return meal
+    })
+    await click(link())
+    act(() => render(null, root))
+    store()
+    await settle()
+    expect(location.pathname).toBe('/meals/m1')
   })
 
   it('goes one step back from the back link too', async () => {

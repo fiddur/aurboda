@@ -1,4 +1,4 @@
-import type { FoodItem, FoodItemInput, FrequentFoodItem, UpdateMealBody } from '@aurboda/api-spec'
+import type { FoodItem, FoodItemInput, FrequentFoodItem, MealSlot, UpdateMealBody } from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -28,19 +28,8 @@ import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
 import { newId } from '../../utils/uuid'
 import { aggregateDayNutrients, dayMinimumFields } from './dayNutrients'
 import { MealsOverview } from './MealsOverview'
+import { DEFAULT_MEAL_SLOTS } from './mealTypes'
 import './style.css'
-
-interface MealSlot {
-  name: string
-  default_hour: number
-}
-
-const DEFAULT_MEAL_SLOTS: MealSlot[] = [
-  { name: 'Breakfast', default_hour: 7 },
-  { name: 'Lunch', default_hour: 12 },
-  { name: 'Snack', default_hour: 15 },
-  { name: 'Dinner', default_hour: 18 },
-]
 
 const formatTime = (hour: number, minute: number): string => `${hour}:${String(minute).padStart(2, '0')}`
 /** Convert total minutes since midnight to HH:MM string. */
