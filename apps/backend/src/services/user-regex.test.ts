@@ -1,4 +1,3 @@
-import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 import { describe, expect, test } from 'vitest'
 
@@ -11,12 +10,14 @@ const SLOW_INPUT = `${'a'.repeat(40)}!`
 
 const countingWorkers = () => {
   const workers: Worker[] = []
+  const exits: Promise<void>[] = []
   const startWorker = () => {
     const worker = new Worker(new URL('./user-regex-worker.ts', import.meta.url))
     workers.push(worker)
+    exits.push(new Promise((resolve) => worker.once('exit', () => resolve())))
     return worker
   }
-  return { startWorker, workers }
+  return { exits, startWorker, workers }
 }
 
 describe('matchRecords', () => {
@@ -230,14 +231,15 @@ test('stripMatches remembers a slow pattern', async () => {
 
 describe('the workers', () => {
   test('are reused, at most two at a time, and stop when idle', async () => {
-    const { startWorker, workers } = countingWorkers()
+    const { exits, startWorker, workers } = countingWorkers()
     const runner = createUserRegexRunner({ idleMs: 100, startWorker })
     const job = (user: string) => runner.matchRecords(user, [plain('a')], [['a']])
 
     await Promise.all(['a', 'b', 'c', 'd'].map(job))
     expect(workers).toHaveLength(2)
 
-    await Promise.all(workers.map((worker) => once(worker, 'exit')))
+    // Listened for from the start: on a slow machine one worker has idled out before the other is done.
+    await Promise.all(exits)
     expect((await job('a')).matches).toEqual([[0]])
     expect(workers).toHaveLength(3)
   })

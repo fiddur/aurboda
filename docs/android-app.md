@@ -131,7 +131,9 @@ showing. Only a page of the signed-in server comes back this way, and never a si
 (`restorablePageUrl`); otherwise the destination's own page loads. The page's back history is not kept:
 back on a restored page other than the destination's own first goes to the destination's page, and the
 next back leaves it. Signed
-out, the saved place is dropped and the login screen shows.
+out, the saved place is dropped and the login screen shows. An embedded page's saved URL is kept per
+account, so the same account signing in again in that restored task finds its tab on the page it was
+showing, and another account does not.
 
 `uiMode` is left out of `configChanges` on purpose: an embedded page's `prefers-color-scheme` follows
 the theme its WebView was built with, and that theme is not resolved again unless the activity is
