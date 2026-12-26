@@ -617,8 +617,10 @@ RR intervals, with a five-minute chart) once enough intervals are in. The **Phon
 card counts steps from the phone's own step sensor instead.
 
 While a sensor is connected and the Live screen is the one showing, the phone's screen stays on, so
-a heart rate can be watched through a whole session. With no sensor connected, on another screen or
-with the app in the background, the screen sleeps as usual.
+a heart rate can be watched through a whole session. A sensor that drops out keeps it on for two
+more minutes while the app waits for it to come back; **Stop**, and a last **Disconnect** unless
+the phone step counter is counting, let it go at once. With no sensor connected, on another screen
+or with the app in the background, the screen sleeps as usual.
 
 Treadmills that speak the Fitness Machine profile (FTMS service `0x1826`, Treadmill Data
 characteristic `0x2ACD`, e.g. a Star Trac OpenHub console once its Bluetooth button is pressed)

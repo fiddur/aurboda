@@ -177,8 +177,10 @@ fun treadmillActivityType(finished: FinishedTreadmillSession): String =
     TREADMILL_WALK_TYPE
   }
 
+private fun FinishedTreadmillSession.movedLongEnough(): Boolean = moving_millis >= AUTO_LOG_MIN_MOVING_MS
+
 fun autoLoggedTreadmillActivity(finished: FinishedTreadmillSession): PendingActivityPayload? {
-  if (finished.moving_millis < AUTO_LOG_MIN_MOVING_MS) return null
+  if (!finished.movedLongEnough()) return null
   val metres = finished.distance_meters.roundToLong()
   return PendingActivityPayload(
     activity_type = treadmillActivityType(finished),
@@ -192,7 +194,7 @@ fun treadmillSessionOutcome(
   finished: FinishedTreadmillSession,
   logged: Boolean,
 ): TreadmillSessionOutcome? =
-  if (finished.moving_millis < AUTO_LOG_MIN_MOVING_MS) {
+  if (!finished.movedLongEnough()) {
     null
   } else {
     TreadmillSessionOutcome(
@@ -359,6 +361,16 @@ object TreadmillAutoLogPrefs {
       editor.putString(KEY_OUTCOMES, json.encodeToString(outcomes))
     }
     editor.apply()
+  }
+
+  fun pruneOutcomes(
+    context: Context,
+    nowMillis: Long,
+  ): List<TreadmillSessionOutcome> {
+    val stored = outcomes(context)
+    val shown = shownOutcomes(stored, nowMillis)
+    if (shown.size != stored.size) saveOutcomes(context, shown)
+    return shown
   }
 
   /** Returns the call that stops it, which holds the listener: SharedPreferences keeps listeners only weakly. */

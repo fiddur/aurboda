@@ -67,6 +67,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aurboda.appJson
 import net.aurboda.ble.AutoReconnectPrefs
@@ -74,6 +75,8 @@ import net.aurboda.ble.BleScanState
 import net.aurboda.ble.ChartDataPoint
 import net.aurboda.ble.DeviceState
 import net.aurboda.ble.DiscoveredDevice
+import net.aurboda.ble.SCREEN_HOLD_AFTER_DROPOUT_MS
+import net.aurboda.ble.ScreenHold
 import net.aurboda.ble.SensorService
 import net.aurboda.ble.SensorType
 import net.aurboda.ble.TreadmillAutoLogPrefs
@@ -88,6 +91,7 @@ import net.aurboda.ble.outcomesAfterLogging
 import net.aurboda.ble.paceMinPerKm
 import net.aurboda.ble.queueTreadmillActivity
 import net.aurboda.ble.scanForSensors
+import net.aurboda.ble.screenHold
 import net.aurboda.ble.sendQueuedTreadmillActivity
 import net.aurboda.ble.shownOutcomes
 import java.time.Duration
@@ -114,10 +118,7 @@ fun LiveScreen(modifier: Modifier = Modifier) {
     }
 
   DisposableEffect(context) {
-    val stored = TreadmillAutoLogPrefs.outcomes(context)
-    val shown = shownOutcomes(stored, System.currentTimeMillis())
-    if (shown.size != stored.size) TreadmillAutoLogPrefs.saveOutcomes(context, shown)
-    outcomes = shown
+    outcomes = TreadmillAutoLogPrefs.pruneOutcomes(context, System.currentTimeMillis())
     val stop = TreadmillAutoLogPrefs.observeOutcomes(context) { outcomes = TreadmillAutoLogPrefs.outcomes(context) }
     onDispose { stop() }
   }
@@ -196,8 +197,19 @@ fun LiveScreen(modifier: Modifier = Modifier) {
   val connectingDevices = serviceState.connectingDevices
 
   val view = LocalView.current
-  DisposableEffect(view, serviceState.hasConnectedDevices) {
-    view.keepScreenOn = serviceState.hasConnectedDevices
+  var holdScreen by remember { mutableStateOf(false) }
+  LaunchedEffect(serviceState.hasConnectedDevices, serviceState.isRunning) {
+    when (screenHold(serviceState, holdScreen)) {
+      ScreenHold.HOLD -> holdScreen = true
+      ScreenHold.RELEASE_AFTER_GRACE -> {
+        delay(SCREEN_HOLD_AFTER_DROPOUT_MS)
+        holdScreen = false
+      }
+      ScreenHold.RELEASE -> holdScreen = false
+    }
+  }
+  DisposableEffect(view, holdScreen) {
+    view.keepScreenOn = holdScreen
     onDispose { view.keepScreenOn = false }
   }
 
