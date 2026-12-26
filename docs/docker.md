@@ -69,6 +69,7 @@ This mounts your source code and watches for changes.
 | `HOME_ASSISTANT_ALLOW_PRIVATE_ADDRESSES` | `true` lets users' [Home Assistant](./home-assistant.md) URLs point at private/loopback addresses and plain `http` (for a server on the same LAN as Home Assistant)                                                                                             | `false` (public https only)     |
 | `CALENDAR_ALLOW_PRIVATE_ADDRESSES`       | `true` lets users' [calendar ICS](./calendars.md) URLs and [Nextcloud](./nextcloud.md) address point at private/loopback addresses (for a server on the same LAN as the calendar server), and their user names and passwords go out over plain http             | `false` (public addresses only) |
 | `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`  | `true` lets the [ActivityWatch category import](./features/screentime-categories.md#import-from-activitywatch) fetch from private/loopback addresses, `http://localhost:5600` included (for a server on the same machine or LAN as ActivityWatch)               | `false` (public addresses only) |
+| `FEDERATION_ALLOW_PRIVATE_ADDRESSES`     | `true` lets fediverse deliveries and lookups reach private/loopback addresses; needed when this server's own name leads to a private address from where it runs ([admin.md](admin.md#federation))                                                               | `false` (public addresses only) |
 | `TRUST_PROXY`                            | Proxies whose `X-Forwarded-For` the backend trusts, in Express `trust proxy` form ([Behind your own proxy](#behind-your-own-proxy))                                                                                                                             | `loopback` (the bundled nginx)  |
 
 ### Generating a Session Secret
@@ -462,7 +463,6 @@ Some packages are held at an exact version in `package.json`, and Dependabot ign
 
 | Package                               | Held at | Why                                                                                               |
 | ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `@fedify/fedify`, `@fedify/express`   | 2.3.1   | 2.4 changes how a context is passed around and refuses private addresses, which the tests use     |
 | `pg`                                  | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
 | `pg-boss`                             | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
 | `node-ical` (with `rrule-temporal` 1) | 0.25.1  | Later versions fail a whole calendar feed on one invalid recurrence rule                          |

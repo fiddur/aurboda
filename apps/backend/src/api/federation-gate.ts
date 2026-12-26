@@ -3,17 +3,10 @@
  * actually owns.
  *
  * `integrateFederation` must be mounted BEFORE `express.json()` so Fedify sees
- * the raw body of signed inbox POSTs. But its `fromERequest` wraps EVERY
- * non-GET request body with `Readable.toWeb(req)` — even for routes it doesn't
- * own — and then calls `next()` without ever consuming that stream. The result:
- * `express.json()` waits forever for body bytes that were siphoned into an
- * abandoned web stream, so any non-federation POST whose body exceeds the
- * socket buffer (~64 KB) hangs with no response (e.g. a large Health Connect
- * batch — see the size-cliff regression test).
- *
- * Restricting the middleware to federation-owned paths keeps raw-body access
- * for the inbox while letting every other route reach `express.json()`
- * untouched.
+ * the raw body of signed inbox POSTs. Before 2.4 it siphoned the body of every
+ * non-GET request it saw into a web stream, which hung `express.json()` on a
+ * large one (a Health Connect batch). 2.4 reads the body lazily and puts it back,
+ * and the gate keeps that machinery away from routes Fedify has no part in.
  */
 import type { RequestHandler } from 'express'
 

@@ -1273,9 +1273,12 @@ export const createFeedFederation = (
   delivery?: QueuedDelivery,
   /** Boosts of our posts by accounts on this host are hashtag feeds listing them, not people: no notification. */
   tagActorHost: () => Promise<string> = async () => DEFAULT_TAG_ACTOR_HOST,
+  /** `allowPrivateAddress` lets both deliveries and lookups reach private addresses; Fedify has no narrower switch. */
+  { allowPrivateAddress = false }: { allowPrivateAddress?: boolean } = {},
 ): Federation<void> => {
   const federation = createFederation<void>({
     ...delivery?.options,
+    allowPrivateAddress,
     kv: new MemoryKvStore(),
     // Pin the canonical origin (the public base URL) so actor ids, WebFinger
     // self-links, inbox/outbox URIs, etc. are always built with the right

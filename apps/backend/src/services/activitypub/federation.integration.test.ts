@@ -1020,7 +1020,7 @@ describe('Feed federation actor + WebFinger', () => {
     const res = await supertest(buildActorApp([getTestUser()]))
       .get('/users/nosuchuser')
       .set('Accept', 'text/html')
-    expect(res.status).not.toBe(302)
+    expect(res.status).toBe(404)
   })
 
   test('serves a 410 Tombstone after a public post is deleted (Fedify falls through)', async () => {
@@ -1139,16 +1139,12 @@ describe('Feed federation actor + WebFinger', () => {
     test('the follower’s actor document is fetched signed as the followed user (authorized fetch)', async () => {
       const user = getTestUser()
       await upsertUserSettings(user, { manually_approve_followers: true })
-      const base = inboxContext(fed, ORIGIN, user, aliceServes())
       const identities: unknown[] = []
-      const ctx = new Proxy(base, {
-        get: (target, prop) =>
-          prop === 'getDocumentLoader'
-            ? async (identity: unknown) => {
-                identities.push(identity)
-                return stubDocumentLoader(aliceServes())
-              }
-            : (Reflect.get(target, prop) as unknown),
+      const ctx = Object.assign(inboxContext(fed, ORIGIN, user, aliceServes()), {
+        getDocumentLoader: async (identity: unknown) => {
+          identities.push(identity)
+          return stubDocumentLoader(aliceServes())
+        },
       })
       await handleInboundFollow(ctx, followUs(user))
 
@@ -1294,13 +1290,10 @@ describe('Feed federation actor + WebFinger', () => {
         (await listNotifications(user, { limit: 50 })).map(({ link, title, type }) => ({ link, title, type }))
 
       /** An inbox context whose outgoing deliveries go nowhere (the auto-Accept of a Follow). */
-      const quietContext = (user: string) => {
-        const base = inboxContext(fed, ORIGIN, user, aliceServes())
-        return new Proxy(base, {
-          get: (target, prop) =>
-            prop === 'sendActivity' ? async () => undefined : (Reflect.get(target, prop) as unknown),
+      const quietContext = (user: string) =>
+        Object.assign(inboxContext(fed, ORIGIN, user, aliceServes()), {
+          sendActivity: async () => undefined,
         })
-      }
 
       const followAlice = async (user: string) => {
         await upsertFeedFollowing(user, {
