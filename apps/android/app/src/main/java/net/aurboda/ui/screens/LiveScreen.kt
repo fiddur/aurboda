@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -193,6 +194,12 @@ fun LiveScreen(modifier: Modifier = Modifier) {
   val serviceState by SensorService.serviceState.collectAsState()
   val connectedDevices = serviceState.connectedDevices
   val connectingDevices = serviceState.connectingDevices
+
+  val view = LocalView.current
+  DisposableEffect(view, serviceState.hasConnectedDevices) {
+    view.keepScreenOn = serviceState.hasConnectedDevices
+    onDispose { view.keepScreenOn = false }
+  }
 
   var isScanning by remember { mutableStateOf(false) }
   var scanError by remember { mutableStateOf<String?>(null) }
