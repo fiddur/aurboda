@@ -353,6 +353,8 @@ import {
 import { createGuardedFetch } from './services/guarded-fetch.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
+import { fetchLinkCard } from './services/link-cards/fetch-card.ts'
+import { configureLinkCards, createLinkCards, LINK_CARD_RETENTION_MS } from './services/link-cards/index.ts'
 import { createLiveHub } from './services/live-hub.ts'
 import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
@@ -1879,6 +1881,7 @@ const main = async () => {
         pruneDeletedPeople,
         pruneDeletedTestRuns: (user, retentionDays) =>
           purgeDeletedTestRuns(user, new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000)),
+        pruneLinkCards: () => centralDb.pruneLinkCards(new Date(Date.now() - LINK_CARD_RETENTION_MS)),
         pruneSyncedOutboundSync,
         pruneUsageBefore: (day) => centralDb.pruneUsageBefore(day),
       })
@@ -2217,6 +2220,11 @@ const main = async () => {
     getOuraCredentials,
     isReadOnly,
   })
+
+  const fetchPage = createGuardedFetch({ truncate: true })
+  configureLinkCards(
+    createLinkCards({ fetchCard: (url) => fetchLinkCard(url, { fetch: fetchPage }), store: centralDb }),
+  )
 
   let geocodeQueue: Awaited<ReturnType<typeof createGeocodeQueue>> | null = null
   if (boss) {

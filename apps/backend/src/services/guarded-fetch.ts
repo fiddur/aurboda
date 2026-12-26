@@ -20,12 +20,20 @@ export interface GuardedFetchOptions {
   lookup?: LookupFunction
   timeoutMs?: number
   maxBytes?: number
+  /** A response over `maxBytes` resolves with its first `maxBytes` bytes instead of failing. */
+  truncate?: boolean
 }
 
 export const GUARDED_FETCH_TIMEOUT_MS = 5000
 export const GUARDED_FETCH_MAX_BYTES = 512_000
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304])
+
+const UNREADABLE_ANSWER = 'ERR_UNREADABLE_ANSWER'
+
+/** The server answered, with a status line or headers outside what HTTP allows (`999`, say). */
+export const isUnreadableAnswer = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === UNREADABLE_ANSWER
 
 const parseTarget = (raw: string | URL, allowInsecure: boolean): URL => {
   let url: URL
@@ -77,13 +85,14 @@ const responseHeaders = (raw: http.IncomingHttpHeaders): Headers => {
  * A fetch for URLs an untrusted party chose: https only, no credentials in the URL, no private,
  * loopback, link-local or reserved address (checked on the address actually connected to, so a
  * DNS answer that changes between check and connect cannot slip through), no redirect followed,
- * the whole response within `timeoutMs` and `maxBytes`.
+ * the whole response within `timeoutMs` and `maxBytes` (or cut at `maxBytes`, with `truncate`).
  */
 export const createGuardedFetch = ({
   allowInsecure = false,
   lookup = dnsCallback.lookup,
   timeoutMs = GUARDED_FETCH_TIMEOUT_MS,
   maxBytes = GUARDED_FETCH_MAX_BYTES,
+  truncate = false,
 }: GuardedFetchOptions = {}): GuardedFetch => {
   const publicLookup = createPublicOnlyLookup(lookup)
 
@@ -128,29 +137,49 @@ export const createGuardedFetch = ({
         (response) => {
           const chunks: Buffer[] = []
           let received = 0
-          response.on('data', (chunk: Buffer) => {
-            received += chunk.byteLength
-            if (received > maxBytes) {
-              fail(new Error(`The response from ${url.host} is larger than ${maxBytes} bytes`))
-              return
-            }
-            chunks.push(chunk)
-          })
-          response.on('error', fail)
-          response.on('end', () => {
+          const finish = () => {
             if (settled) return
-            settled = true
-            clearTimeout(timer)
-            init.signal?.removeEventListener('abort', onAbort)
             const status = response.statusCode ?? 0
-            resolve(
-              new Response(NULL_BODY_STATUSES.has(status) ? null : Buffer.concat(chunks), {
+            let answer: Response
+            // `Response` throws on a status outside 200-599 or a status text or header it cannot
+            // hold, and a throw in a listener is an uncaught exception, which exits the process.
+            try {
+              answer = new Response(NULL_BODY_STATUSES.has(status) ? null : Buffer.concat(chunks), {
                 headers: responseHeaders(response.headers),
                 status,
                 statusText: response.statusMessage,
-              }),
-            )
+              })
+            } catch {
+              fail(
+                Object.assign(new Error(`${url.host} answered with status ${status}, which cannot be read`), {
+                  code: UNREADABLE_ANSWER,
+                }),
+              )
+              return
+            }
+            settled = true
+            clearTimeout(timer)
+            init.signal?.removeEventListener('abort', onAbort)
+            resolve(answer)
+          }
+          response.on('data', (chunk: Buffer) => {
+            if (settled) return
+            const room = maxBytes - received
+            received += chunk.byteLength
+            if (received <= maxBytes) {
+              chunks.push(chunk)
+              return
+            }
+            if (!truncate) {
+              fail(new Error(`The response from ${url.host} is larger than ${maxBytes} bytes`))
+              return
+            }
+            chunks.push(chunk.subarray(0, room))
+            finish()
+            request.destroy()
           })
+          response.on('error', fail)
+          response.on('end', finish)
         },
       )
       request.on('error', fail)

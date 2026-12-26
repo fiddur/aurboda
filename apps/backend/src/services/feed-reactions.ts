@@ -66,6 +66,8 @@ import { actorUriToHandle } from './activitypub/reply-object.ts'
 import { signedFetchOptions } from './activitypub/signed-lookup.ts'
 import { dateToTemporalInstant } from './activitypub/temporal-interop.ts'
 import { serializeFeedPost } from './feed.ts'
+import { getLinkCards } from './link-cards/index.ts'
+import { requestOwnPostCard } from './link-cards/own-post.ts'
 import { resolvePostTags } from './post-tags.ts'
 import {
   loadReactionsForRows,
@@ -254,7 +256,8 @@ export const entryWithReactions = async (
     loadReactionsForRows(user, [record]),
     loadTagByBooster(user, [record]),
   ])
-  return serializeTimelineEntry(record, ownObjectPrefix(origin, user), reactions, tagByBooster)
+  const entry = serializeTimelineEntry(record, ownObjectPrefix(origin, user), reactions, tagByBooster)
+  return { ...entry, card: await getLinkCards().cardFor(record) }
 }
 
 /**
@@ -500,7 +503,10 @@ export const createReplyPublisher =
       tags: await resolvePostTags(user, { reply: true, texts: [message] }),
       visibility,
     })
-    if (created) deliver?.createdReply(user, record, authorInbox)
+    if (created) {
+      requestOwnPostCard(user, record, deps.origin)
+      deliver?.createdReply(user, record, authorInbox)
+    }
     return { ok: true, record }
   }
 

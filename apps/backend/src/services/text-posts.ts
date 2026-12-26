@@ -2,6 +2,7 @@ import type { FeedVisibility, PostMention, UpdateFeedPostBody } from '@aurboda/a
 
 import { createTextPost, type FeedPostRecord, type TextPostInput } from '../db/index.ts'
 import { type ArticleMentionDeps, resolveTextMentions } from './article-mentions.ts'
+import { requestOwnPostCard } from './link-cards/own-post.ts'
 import { computePostTags } from './post-tags.ts'
 
 export const TEXT_POST_NEEDS_TEXT = 'A text post needs its text'
@@ -32,7 +33,11 @@ export const createTextPostFor = async (
   user: string,
   body: { message: string; visibility: FeedVisibility },
   create: typeof createTextPost = createTextPost,
-): Promise<FeedPostRecord> => create(user, await textPostInput(mentionDeps, user, body))
+): Promise<FeedPostRecord> => {
+  const record = await create(user, await textPostInput(mentionDeps, user, body))
+  requestOwnPostCard(user, record)
+  return record
+}
 
 /**
  * What an edit of a text post's normalised `message` does to its mentions: undefined leaves them,
