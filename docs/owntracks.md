@@ -33,10 +33,10 @@ Failed sign-ins here count against the same limit as the web sign-in page's (see
 up to a minute, and is answered `429` with a `Retry-After` header. A wrong or revoked token counts
 as a failure too; the right password clears the count.
 
-A token reads and writes the account's data, but it cannot change how the account is signed in to: it cannot
-create or revoke tokens, add or remove a passkey or a linked sign-in provider, connect an MCP client, or set
-the account's email address. Those need a signed-in session, so nothing a leaked token did can outlast
-revoking it.
+A token reads and writes the account's data, but it cannot create or revoke tokens, add or remove a passkey
+or a linked sign-in provider, connect an MCP client, set the account's email address, export the whole
+database or delete the account. Those [need a signed-in session](mcp-server.md#what-needs-a-signed-in-session),
+so nothing a leaked token did to how the account is signed in to can outlast revoking it.
 
 ## OwnTracks App Configuration
 

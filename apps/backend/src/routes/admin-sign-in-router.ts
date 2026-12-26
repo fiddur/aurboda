@@ -7,6 +7,7 @@ import {
 
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 
+import { sessionOnly } from '../api/session-only.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
 
@@ -31,6 +32,7 @@ export const createAdminSignInRouter = (
     '/',
     authMiddleware,
     adminMiddleware,
+    sessionOnly,
     validateBody(updateSignInSettingsBodySchema),
     async (req, res) => {
       const result = await signInSettings.update(req.user!, req.body)

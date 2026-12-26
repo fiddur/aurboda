@@ -25,6 +25,7 @@ import {
 
 import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
 
+import { sessionOnly } from '../../api/session-only.ts'
 import {
   CREATE_PAIRING_ERRORS,
   createPairing,
@@ -102,24 +103,30 @@ export const createHealthBridgeRouter = (deps: HealthBridgeRouterDeps): TypedRou
     Record<string, never>,
     CreateHealthBridgePairingResponse | BaseResponse,
     CreateHealthBridgePairingBody
-  >('/pairings', deps.authMiddleware, validateBody(createHealthBridgePairingBodySchema), async (req, res) => {
-    const user = req.user!
-    const result = await createPairing(deps.pairing, user, req.body)
-    if (!result.ok) {
-      res.status(400).json({ error: CREATE_PAIRING_ERRORS[result.reason], success: false })
-      return
-    }
-    deps.audit(user, 'Health Bridge pairing created', {
-      device_name: req.body.device_name ?? null,
-      label: result.invitation.label,
-    })
-    res.json({
-      expires_at: result.expires_at,
-      invitation: result.invitation,
-      link: result.link,
-      success: true,
-    })
-  })
+  >(
+    '/pairings',
+    deps.authMiddleware,
+    sessionOnly,
+    validateBody(createHealthBridgePairingBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const result = await createPairing(deps.pairing, user, req.body)
+      if (!result.ok) {
+        res.status(400).json({ error: CREATE_PAIRING_ERRORS[result.reason], success: false })
+        return
+      }
+      deps.audit(user, 'Health Bridge pairing created', {
+        device_name: req.body.device_name ?? null,
+        label: result.invitation.label,
+      })
+      res.json({
+        expires_at: result.expires_at,
+        invitation: result.invitation,
+        link: result.link,
+        success: true,
+      })
+    },
+  )
 
   router.get<Record<string, never>, HealthBridgeDevicesResponse>(
     '/devices',

@@ -70,6 +70,7 @@ export const createAccountRouter = (
   router.delete<Record<string, never>, BaseResponse, DeleteAccountBody>(
     '/',
     authMiddleware,
+    sessionOnly,
     validateBody(deleteAccountBodySchema),
     async (req, res) => {
       const user = req.user!

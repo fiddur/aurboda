@@ -4,15 +4,15 @@ import { httpError } from '../http-error.ts'
 import { isApiTokenRequest } from '../services/bearer-user.ts'
 
 export const SESSION_ONLY_MESSAGE =
-  'An API token cannot change how the account is signed in to. Sign in to do this.'
+  'This needs a signed-in session: an API token cannot do it. Sign in to Aurboda and do it there.'
 
 export const SESSION_ONLY_MCP_CLIENT_MESSAGE =
-  'A connected MCP client cannot change how the account is signed in to. Sign in to Aurboda to do this.'
+  'This needs a signed-in session: a connected MCP client cannot do it. Sign in to Aurboda and do it there.'
 
 /**
- * Goes after the auth middleware on every route that creates or changes a way into the account
- * (a token, a passkey, a linked provider, an MCP client, the recovery address). What such a route
- * hands out would outlive the revocation of the API token that asked for it.
+ * Goes after the auth (and admin) middleware on every route in `SESSION_ONLY_OPERATIONS`: those that
+ * change a way into an account, hand out or end a whole account, or change the server's settings or
+ * sign-in. What such a route does would outlive the revocation of the API token that asked for it.
  */
 export const sessionOnly: AnyMiddleware = (req, _res, next) =>
   isApiTokenRequest(req) ? next(httpError(403, SESSION_ONLY_MESSAGE)) : next()

@@ -13,17 +13,26 @@ import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
+import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
 import type { OidcService } from '../services/oidc.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { SignupBudget } from '../services/rate-limit.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
+import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
 import { errorResponseBody, isHttpError } from '../http-error.ts'
+import {
+  createHealthBridgeRouter,
+  type HealthBridgeRouterDeps,
+} from '../integrations/health-bridge/router.ts'
 import { type AccountPasswordDeps, createAccountRouter } from '../routes/account-router.ts'
+import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
+import { createAdminSignInRouter } from '../routes/admin-sign-in-router.ts'
+import { createExportRouter, type ExportRouterDeps } from '../routes/export-router.ts'
 import { createOAuthConsentRouter } from '../routes/oauth-consent-router.ts'
 import { createOidcRouter } from '../routes/oidc-router.ts'
 import { createWebAuthnRouter } from '../routes/webauthn-router.ts'
@@ -34,6 +43,8 @@ const signedIn: AnyMiddleware = (req, _res, next) => {
   req.user = 'alice'
   next()
 }
+
+const isAdmin: AnyMiddleware = (_req, _res, next) => next()
 
 const none = <T>() => ({}) as T
 
@@ -86,11 +97,18 @@ const build = () => {
       webAuthn: none<WebAuthnService>(),
     }),
   )
+  app.use('/export', createExportRouter({ ...none<ExportRouterDeps>(), authMiddleware: signedIn }))
+  app.use(
+    '/health-bridge',
+    createHealthBridgeRouter({ ...none<HealthBridgeRouterDeps>(), authMiddleware: signedIn }),
+  )
+  app.use('/admin/oidc-providers', createAdminOidcRouter(signedIn, isAdmin, none<OidcProviderAdmin>()))
+  app.use('/admin/sign-in-settings', createAdminSignInRouter(signedIn, isAdmin, none<SignInSettingsAdmin>()))
   app.use(
     '/admin',
     createAdminRouter(
       signedIn,
-      (_req, _res, next) => next(),
+      isAdmin,
       none<CentralDb>(),
       none<AdminUsers>(),
       none<InvitationAuth>(),
@@ -98,7 +116,7 @@ const build = () => {
       none<Parameters<typeof createAdminRouter>[6]>(),
       async () => true,
       null,
-      undefined,
+      none<AccountDeleter>(),
       undefined,
       undefined,
       undefined,
@@ -118,7 +136,7 @@ const build = () => {
 const guarded = SESSION_ONLY_OPERATIONS.map((operation) => {
   const [method, path] = operation.split(' ')
   return [
-    method.toLowerCase() as 'delete' | 'get' | 'post' | 'put',
+    method.toLowerCase() as 'delete' | 'get' | 'patch' | 'post' | 'put',
     path.replaceAll(/\{\w+\}/g, 'some-id'),
   ] as const
 })

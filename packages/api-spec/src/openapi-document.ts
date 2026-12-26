@@ -7589,7 +7589,7 @@ openApiDocument.components = {
     },
     SessionOnly: {
       content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
-      description: 'The request came with an API token, which cannot change how the account is signed in to',
+      description: 'The request came with an API token; this operation needs a signed-in session',
     },
   },
 }
