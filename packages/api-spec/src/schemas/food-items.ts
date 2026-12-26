@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { baseResponseSchema, createDataArrayResponseSchema, createDataResponseSchema } from './common.ts'
 import { foodItemPortionSchema } from './food-item-portions.ts'
 import { nutrientFieldsSchema } from './nutrients.ts'
+import { recipeSourceSchema } from './recipes.ts'
 
 export const foodItemEntitySchema = nutrientFieldsSchema
   .extend({
@@ -213,6 +214,9 @@ export const foodItemDetailSchema = foodItemEntitySchema
     }),
     reference_enriched: referenceEnrichedFieldsSchema.optional().meta({
       description: 'Per-field origin info when a reference is set.',
+    }),
+    recipe_source: recipeSourceSchema.optional().meta({
+      description: 'Where the food came from, when it was imported from a recipe page.',
     }),
     sensitivities: z
       .array(z.object({ id: z.string().uuid(), name: z.string(), color: z.string().nullable().optional() }))

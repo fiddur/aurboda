@@ -1,0 +1,91 @@
+# Recipes from a web address
+
+Give Aurboda the address of a recipe and it reads the page, shows the recipe with its nutrition, and can
+store it as a food item of your own. From there it is logged like any other food (see
+[Meals & Nutrition](meals.md)).
+
+This is available over REST and MCP; the web app does not offer it yet.
+
+## What an address gives
+
+The address may lead to:
+
+- **A [Byggvir](https://github.com/fiddur/byggvir) recipe**, its page or its `.json`. The page links to a
+  JSON version with up to 57 nutrients per portion and per 100 g. Byggvir is recognised by the format of the
+  JSON, not by the host, since anyone can run a site
+  ([format](https://github.com/fiddur/byggvir/blob/main/docs/RECIPE-DATA.md)).
+- **Any page with schema.org `Recipe` markup** in JSON-LD (`<script type="application/ld+json">`), which many
+  recipe sites have. It covers energy, protein, carbohydrate, fat, saturated and trans fat, fiber, sugars,
+  cholesterol and sodium per serving. Microdata and RDFa are not read.
+
+The markup is used when the page has no Byggvir JSON, when the JSON has a `format_version` newer than
+Aurboda knows, or when the JSON has no usable numbers and the markup has.
+
+`nutrition_state` says how far the numbers reach:
+
+| State       | Label                    | When                                                            |
+| ----------- | ------------------------ | --------------------------------------------------------------- |
+| `full`      | Full nutrition           | Byggvir `complete` or `nearly`                                  |
+| `at_least`  | At least                 | Byggvir `at_least`: some ingredients lack values                |
+| `main_only` | Main nutrients only      | schema.org nutrition                                            |
+| `none`      | No nutrition on the page | No numbers, or Byggvir `incomplete`, whose numbers are not used |
+
+`minimum_fields` names the nutrients whose value is a minimum. With `at_least` that is all of them; a `full`
+recipe can have single ones. A nutrient that is left out is **unknown**, never 0, and salt and sodium are
+copied as given, not worked out from each other.
+
+With `weight_basis: "ingredients"` the weight is the sum of the ingredients. Water that boils off is not
+counted, so the finished food holds more per 100 g than stated; portions are not affected.
+
+## How it is stored
+
+An imported recipe is a food item with `source` `recipe`:
+
+- **Values are per portion**: `default_quantity` 1, `default_unit` the recipe's own word (`bullar`,
+  `servings`), else `portion`.
+- **Portions**: `g` when the weight of a portion is known, and `recipe` (the whole of it) when the number of
+  portions is.
+- A Byggvir recipe that does not say how many portions it makes is stored **per 100 g**, with `recipe` as
+  its whole weight.
+- When another food item has the recipe's name, the new one is named `<title> (<host>)`, then
+  `<title> (<host>) 2` and so on.
+
+Where it came from is a row in `food_item_recipe_sources`, returned as `recipe_source` on the food item
+detail: address, host, format, state, minimum fields, picture and when it was read. `nutrition_state` there
+can also be `typed`: the page had no numbers and they were given at import. A duplicate of the food item has
+no source; deleting the food item, or merging it into another, removes it.
+
+The same recipe is recognised by its host and its id at the site, else by its address without fragment and
+`key`. Importing it again returns the food item as it is; it is not updated. Meals keep the values they were
+logged with.
+
+The address stored is the one the redirects ended at, so a short link and the page it leads to are one recipe. The `?key=` of a recipe shared by private link is kept.
+
+## Endpoints and tools
+
+| REST                              | MCP              | Body                         | Answer                                         |
+| --------------------------------- | ---------------- | ---------------------------- | ---------------------------------------------- |
+| `POST /food-items/recipe-preview` | `preview_recipe` | `{ url }`                    | The recipe; stores nothing                     |
+| `POST /food-items/from-recipe`    | `import_recipe`  | `{ url, name?, nutrients? }` | The food item detail, as `GET /food-items/:id` |
+
+`nutrients` are values per portion, used only when the page has no usable numbers.
+
+| Status | Message                                               |
+| ------ | ----------------------------------------------------- |
+| 400    | Only public https addresses can be read               |
+| 422    | No recipe was found on the page                       |
+| 429    | Too many recipes read at once. Try again in a minute. |
+| 502    | The page could not be read                            |
+
+## Fetching
+
+The server fetches the page, as `Aurboda/1.0 (+https://aurboda.net; recipe reader)`. Only `https`, only
+public addresses (checked again at each redirect), at most 3 redirects and 5 seconds per request. The first
+2 MB of a page are read, and a JSON of at most 512 kB. A person can read 30 recipes a minute, REST and MCP
+together.
+
+## Credit
+
+Show the site (`host`) with a link when showing a recipe. Byggvir's numbers come mostly from
+[Livsmedelsverkets livsmedelsdatabas](https://www.livsmedelsverket.se/livsmedelsdatabasen), CC BY 4.0: name
+it as the source.

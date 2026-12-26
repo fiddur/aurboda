@@ -72,6 +72,8 @@ A food item may be:
 
 Food items live in the per-user `food_items` table or the central, read-only `shared_food_items` library (see [Livsmedelsverket docs](../livsmedelsverket.md)). `food_item_id` is a soft pointer across both stores.
 
+A food item can also be imported from the web address of a recipe, see [Recipes from a web address](recipes.md).
+
 ### Base unit
 
 Every food item has a **base unit** -- its `default_quantity` + `default_unit` (e.g. `100 g`, `2 wrap`). This is the amount the nutrient columns are measured _per_. All foods have at least this one unit (a backfill ensures it: per-user foods missing one default to `1 portion`, central shared foods to `100 g`).
@@ -129,6 +131,7 @@ Logging on the base unit uses the legacy free-form `quantity` + `unit` path, unc
 - `GET /food-items/:id` -- detail; includes `portions[]`, `effective_default_portion_id`, composite ingredients/derived nutrients, reference enrichment, sensitivities
 - `POST /food-items` -- create a per-user food item
 - `POST /food-items/by-barcode` -- body `{ "barcode": "<8 to 14 digits>" }`; looks a branded product up at [Open Food Facts](../openfoodfacts.md), caches it in the central library and returns its detail (400 for a malformed barcode, 404 when Open Food Facts has no such product, 502 when it cannot be reached and nothing is cached)
+- `POST /food-items/recipe-preview` / `POST /food-items/from-recipe` -- read the recipe at a web address / store it as a food item, see [Recipes](recipes.md)
 - `PATCH /food-items/:id` -- update a per-user food item (does **not** accept `default_portion_id` -- use the dedicated endpoint below)
 - `DELETE /food-items/:id` -- delete a per-user food item (409 while it is an ingredient of a recipe: remove it from those recipes, or merge it into a replacement, first)
 - `POST /food-items/:id/duplicate` -- duplicate into a fresh per-user copy named `"<name> (copy)"` (deduped); copies nutrients, defaults, composite ingredients, portions, reference, and sensitivities. Works on per-user **and** central items (a central copy becomes an editable per-user fork). Returns the new copy's detail.
@@ -218,6 +221,7 @@ Food items & portions:
 
 - `search_food_items` / `get_food_item` -- search / fetch the merged library (detail includes `portions[]` + `effective_default_portion_id`)
 - `find_food_by_barcode` -- look a branded product up by barcode at [Open Food Facts](../openfoodfacts.md); returns the same detail as `get_food_item`
+- `preview_recipe` / `import_recipe` -- read the recipe at a web address / store it as a food item, see [Recipes](recipes.md)
 - `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD
 - `duplicate_food_item` -- copy a food item (per-user or central) into a fresh editable per-user `"<name> (copy)"`, including ingredients, portions, reference, and sensitivities
 - `list_food_item_portions` -- list a food's portions

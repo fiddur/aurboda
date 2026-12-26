@@ -146,6 +146,8 @@ export const tableCreationOrder = [
   'food_item_ingredients_indexes',
   'food_item_portions',
   'food_item_portions_indexes',
+  'food_item_recipe_sources',
+  'food_item_recipe_sources_indexes',
   'meal_food_items',
   'meal_food_items_indexes',
   'sensitivity_flags',

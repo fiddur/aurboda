@@ -195,6 +195,32 @@ export const mealsTables: Record<string, string> = {
       ON food_item_portions (food_item_id, sort_order, id)
   `,
 
+  // `url` is kept as given, private `?key=` included; `url_key` is the address
+  // without it, and with (host, site_recipe_id) it recognises a recipe imported before.
+  food_item_recipe_sources: `
+    CREATE TABLE IF NOT EXISTS food_item_recipe_sources (
+      food_item_id      UUID PRIMARY KEY REFERENCES food_items(id) ON DELETE CASCADE,
+      url               TEXT NOT NULL,
+      url_key           TEXT NOT NULL,
+      host              TEXT NOT NULL,
+      site_recipe_id    TEXT,
+      format            VARCHAR(20) NOT NULL,
+      nutrition_state   VARCHAR(20) NOT NULL,
+      minimum_fields    TEXT[] NOT NULL DEFAULT '{}',
+      image_url         TEXT,
+      servings_text     TEXT,
+      source_updated_at TIMESTAMPTZ,
+      content_hash      TEXT NOT NULL,
+      fetched_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  food_item_recipe_sources_indexes: `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_food_item_recipe_sources_url_key
+      ON food_item_recipe_sources (url_key);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_food_item_recipe_sources_site_id
+      ON food_item_recipe_sources (host, site_recipe_id) WHERE site_recipe_id IS NOT NULL
+  `,
+
   // Fuzzy/accent-insensitive search support: pg_trgm + unaccent extensions,
   // an IMMUTABLE wrapper around unaccent so it can index, and a GIN trigram
   // index over the unaccented name. Both extensions are "trusted" in PG13+,

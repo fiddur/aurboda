@@ -4,6 +4,7 @@ import type { FoodItemEntity } from '../db/types.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { SharedFoodItemEntity } from '../services/central-food-items.ts'
 import type { BarcodeLookupResult } from '../services/imports/openfoodfacts.ts'
+import type { RecipesService } from '../services/recipes/index.ts'
 import type { McpServer } from './helpers.ts'
 
 import { registerFoodItemTools } from './food-item-tools.ts'
@@ -35,6 +36,7 @@ vi.mock('../db/food-items.ts', () => ({
   getFoodItemByName: vi.fn(),
   mergeFoodItems: vi.fn(),
   searchFoodItems: vi.fn(),
+  upsertFoodItem: vi.fn(),
 }))
 
 vi.mock('../db/food-item-ingredients.ts', () => ({
@@ -44,6 +46,12 @@ vi.mock('../db/food-item-ingredients.ts', () => ({
 
 vi.mock('../db/sensitivities.ts', () => ({
   getFoodItemSensitivities: vi.fn().mockResolvedValue([]),
+}))
+
+vi.mock('../db/food-item-recipe-sources.ts', () => ({
+  findRecipeSource: vi.fn().mockResolvedValue(null),
+  getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
+  insertRecipeSource: vi.fn(),
 }))
 
 vi.mock('../db/food-item-portions.ts', () => ({
@@ -345,5 +353,65 @@ describe('MCP find_food_by_barcode', () => {
     expect(await callTool(tools.get('find_food_by_barcode')!, { barcode: '12345678' })).toMatch(
       /could not be reached/i,
     )
+  })
+})
+
+const RECIPE_URL = 'https://byggvir.example/r/moon-buns?key=k'
+
+const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService => ({
+  import: vi.fn<RecipesService['import']>(async () => ({
+    created: true,
+    food_item_id: '11111111-1111-4111-8111-111111111111',
+    kind: 'found',
+  })),
+  preview: vi.fn<RecipesService['preview']>(async () => ({
+    kind: 'found',
+    preview: {
+      format: 'byggvir',
+      host: 'byggvir.example',
+      ingredients: ['500 g flour'],
+      minimum_fields: ['iodine'],
+      missing_ingredients: [],
+      nutrition_state: 'full',
+      per_portion: { calories: 200, iodine: 2 },
+      title: 'Moon buns',
+      url: RECIPE_URL,
+    },
+  })),
+  ...overrides,
+})
+
+describe('MCP preview_recipe and import_recipe', () => {
+  const setup = (recipes: RecipesService) => {
+    const { server, tools } = buildFakeServer()
+    registerFoodItemTools(server, 'tester', fakeCentral(), undefined, recipes)
+    return (name: string, params: Record<string, unknown>) => callTool(tools.get(name)!, params)
+  }
+
+  test('preview answers the recipe', async () => {
+    const recipes = fakeRecipes()
+    const json = JSON.parse(await setup(recipes)('preview_recipe', { url: RECIPE_URL }))
+    expect(recipes.preview).toHaveBeenCalledWith('tester', RECIPE_URL)
+    expect(json).toMatchObject({ data: { nutrition_state: 'full', title: 'Moon buns' }, success: true })
+  })
+
+  test('import answers the food item detail', async () => {
+    setUserFoodItem(async (_user, id) => userItem(id, { name: 'Moon buns', source: 'recipe' }))
+    const recipes = fakeRecipes()
+    const params = { nutrients: { calories: 90 }, url: RECIPE_URL }
+    const json = JSON.parse(await setup(recipes)('import_recipe', params))
+    expect(recipes.import).toHaveBeenCalledWith('tester', params)
+    expect(json).toMatchObject({ data: { item: { name: 'Moon buns', source: 'recipe' } }, success: true })
+  })
+
+  test('a refusal reads the same as over REST', async () => {
+    const call = setup(
+      fakeRecipes({
+        import: async () => ({ kind: 'not_allowed' }),
+        preview: async () => ({ kind: 'no_recipe' }),
+      }),
+    )
+    expect(await call('preview_recipe', { url: RECIPE_URL })).toBe('No recipe was found on the page')
+    expect(await call('import_recipe', { url: RECIPE_URL })).toBe('Only public https addresses can be read')
   })
 })

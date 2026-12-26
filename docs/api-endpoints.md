@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 515        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 517        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -1097,6 +1097,7 @@ bearer token, so a proxy sees only that path.
 | `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories                       |
 | `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                                   |
 | `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                          |
+| `import_recipe`                     | POST   | `/api/food-items/from-recipe`                               | Import recipe from address                            |
 | `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                                        |
 | `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                               |
 | `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                                     |
@@ -1192,6 +1193,7 @@ bearer token, so a proxy sees only that path.
 | `preview_deduction_rule`            | POST   | `/api/deduction-rules/preview`                              | Preview a deduction rule                              |
 | `preview_exercise_share`            | POST   | `/api/feed/exercises/preview`                               | Preview sharing an exercise                           |
 | `preview_food_item_merge`           | GET    | `/api/food-items/{id}/merge-preview`                        | Preview food item merge                               |
+| `preview_recipe`                    | POST   | `/api/food-items/recipe-preview`                            | Preview recipe from address                           |
 | `promote_detected_location`         | POST   | `/api/locations/detected/promote`                           | Promote detected location                             |
 | `promote_suggested_segment`         | POST   | `/api/segments/suggested/{id}/promote`                      | Add suggested segment                                 |
 | `publish_article_draft`             | POST   | `/api/feed/article-drafts/{id}/publish`                     | Publish an article draft                              |

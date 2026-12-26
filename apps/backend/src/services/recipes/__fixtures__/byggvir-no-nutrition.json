@@ -1,0 +1,21 @@
+{
+  "format": "byggvir-recipe",
+  "format_version": 1,
+  "url": "https://byggvir.example/r/air-pie",
+  "id": "jkl012",
+  "slug": "air-pie",
+  "title": "Air pie",
+  "updated_at": "2026-12-20T10:00:00.500Z",
+  "servings": null,
+  "servings_text": null,
+  "finished_weight_g": null,
+  "nutrition": null,
+  "ingredients": [
+    {
+      "text": "air",
+      "amount": 1,
+      "unit": "g",
+      "food": "x"
+    }
+  ]
+}
