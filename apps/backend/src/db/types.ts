@@ -368,6 +368,8 @@ export interface MealFoodItem {
   micros?: Micros
   /** Sensitivity flag names — resolved live from food_item_sensitivities; not snapshotted. */
   sensitivities?: string[]
+  /** Nutrients whose value is a minimum, snapshotted with the values. */
+  minimum_fields?: string[]
 }
 
 export interface Meal {
@@ -433,8 +435,10 @@ export interface MealFoodItemLink {
   /** Count of `food_item_portion_id` portions logged (e.g. 3 for "3 ruta"). */
   portion_count?: number
   sort_order: number
+  /** Nutrients whose snapshot value is a minimum. */
+  minimum_fields?: string[]
   // Nutrient snapshot — same fields as FoodItemEntity
-  [nutrient: string]: string | number | boolean | Date | undefined
+  [nutrient: string]: string | number | boolean | Date | string[] | undefined
 }
 
 export interface OAuthToken {

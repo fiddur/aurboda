@@ -339,6 +339,11 @@ export const mealsTables: Record<string, string> = {
     )
   `,
 
+  // Nutrients whose snapshot value is a minimum; NULL means none.
+  meal_food_items_minimum_fields: `
+    ALTER TABLE meal_food_items ADD COLUMN IF NOT EXISTS minimum_fields TEXT[]
+  `,
+
   meal_food_items_indexes: `
     CREATE INDEX IF NOT EXISTS idx_meal_food_items_meal ON meal_food_items (meal_id);
     CREATE INDEX IF NOT EXISTS idx_meal_food_items_food ON meal_food_items (food_item_id)

@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { AtLeast } from '../../components/AtLeast'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { FoodItemAutocomplete } from '../../components/FoodItemAutocomplete'
 import { IconInput } from '../../components/IconInput'
@@ -170,15 +171,14 @@ function NutrientInput({
   field,
   initial,
   inheritedValue,
-  isMinimum,
+  minimumFields,
   onCommit,
 }: {
   field: NutrientFieldDef
   initial: number | undefined
   /** If set, the value comes from the reference. Shown as placeholder; user typing turns it into a self value. */
   inheritedValue?: number
-  /** The stored value is a minimum: some of the recipe's ingredients have no figure for it. */
-  isMinimum?: boolean
+  minimumFields: string[] | undefined
   onCommit: (value: number | null) => void
 }) {
   const [local, setLocal] = useState<string>(initial !== undefined ? String(initial) : '')
@@ -206,7 +206,7 @@ function NutrientInput({
 
   return (
     <span class={`nutrient-edit${isInherited ? ' nutrient-edit-inherited' : ''}`}>
-      {isMinimum && initial !== undefined && <span title="At least">≥</span>}
+      <AtLeast field={field.name} minimumFields={minimumFields} />
       <input
         type="number"
         step="0.01"
@@ -1020,6 +1020,7 @@ function CompositeOrAtomicSection({
                     <div key={f.name} class="nutrient-row">
                       <span class="nutrient-label">{f.label}</span>
                       <span class="nutrient-value">
+                        <AtLeast field={f.name} minimumFields={item.minimum_fields} />
                         {(item.derived_nutrients?.values[f.name] as number).toFixed(2)} {f.unit}
                       </span>
                     </div>
@@ -1112,7 +1113,7 @@ function CompositeOrAtomicSection({
                         field={f}
                         initial={selfValue}
                         inheritedValue={inheritedValue}
-                        isMinimum={item.recipe_source?.minimum_fields.includes(f.name)}
+                        minimumFields={item.minimum_fields}
                         onCommit={(v) => save({ [f.name]: v })}
                       />
                     </div>

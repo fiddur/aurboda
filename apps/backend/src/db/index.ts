@@ -844,6 +844,7 @@ export {
 
 export {
   findRecipeSource,
+  getMinimumFieldsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
   type RecipeSourceRow,

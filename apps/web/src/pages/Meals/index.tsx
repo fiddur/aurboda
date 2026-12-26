@@ -6,6 +6,7 @@ import { endOfDay, format, formatISO, startOfDay } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
+import { AtLeast } from '../../components/AtLeast'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { DateNav } from '../../components/DateNav'
 import {
@@ -25,7 +26,7 @@ import {
 import { auth } from '../../state/auth'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
 import { newId } from '../../utils/uuid'
-import { aggregateDayNutrients } from './dayNutrients'
+import { aggregateDayNutrients, dayMinimumFields } from './dayNutrients'
 import { MealsOverview } from './MealsOverview'
 import './style.css'
 
@@ -197,6 +198,7 @@ function MealCaloriesLine({ meal, isSaving }: { meal: Meal; isSaving: boolean })
           ~
         </span>
       )}
+      <AtLeast field="calories" minimumFields={meal.minimum_fields} />
       {meal.calories} kcal
       {isSaving && <span class="saving-indicator calories-spinner" />}
     </span>
@@ -629,6 +631,7 @@ const NUTRIENT_CATEGORIES = [
 
 function DayNutrientSummary({ meals }: { meals: Meal[] }) {
   const nutrients = aggregateDayNutrients(meals)
+  const minimumFields = dayMinimumFields(meals)
   const hasNutrients = Object.keys(nutrients).length > 0
   const isIncomplete = meals.some((m) => m.nutrient_data_incomplete)
 
@@ -654,6 +657,7 @@ function DayNutrientSummary({ meals }: { meals: Meal[] }) {
                   <div key={f.name} class="day-nutrient-line">
                     <span>{f.label}</span>
                     <span>
+                      <AtLeast field={f.name} minimumFields={minimumFields} />
                       {nutrients[f.name].toFixed(1)} {f.unit}
                     </span>
                   </div>

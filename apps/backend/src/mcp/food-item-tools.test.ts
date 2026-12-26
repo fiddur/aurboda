@@ -50,6 +50,7 @@ vi.mock('../db/sensitivities.ts', () => ({
 
 vi.mock('../db/food-item-recipe-sources.ts', () => ({
   findRecipeSource: vi.fn().mockResolvedValue(null),
+  getMinimumFieldsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
   getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
   insertRecipeSource: vi.fn(),
 }))

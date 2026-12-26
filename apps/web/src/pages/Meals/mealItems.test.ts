@@ -2,7 +2,14 @@ import type { FoodItemDetail } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
-import { editItemsToBody, mealItemsToEdit, recipeItemToEdit, scaleNutrient } from './mealItems'
+import {
+  editItemsToBody,
+  editMinimumFields,
+  mealItemsToEdit,
+  nameAfterRecipeClose,
+  recipeItemToEdit,
+  scaleNutrient,
+} from './mealItems'
 
 describe('editItemsToBody', () => {
   test('drops draft rows without food_item_id so autosave never implicitly creates items', () => {
@@ -172,5 +179,51 @@ describe('recipeItemToEdit', () => {
       { food_item_id: 'buns-id', name: 'Buns', quantity: 2, unit: 'buns' },
     ])
     expect(scaleNutrient(row.ref, 'calories', row.quantity)).toBe(300)
+  })
+})
+
+describe('minimum fields of an edit row', () => {
+  const detail = { minimum_fields: ['iron'] }
+
+  test('a logged row keeps its own, also when it has none and the food now does', () => {
+    const [marked, unmarked] = mealItemsToEdit([
+      { food_item_id: 'a', minimum_fields: ['fat'], name: 'A' },
+      { food_item_id: 'b', name: 'B' },
+    ])
+    expect(editMinimumFields({ ...marked, quantity: 3 }, detail)).toEqual(['fat'])
+    expect(editMinimumFields(unmarked, detail)).toEqual([])
+  })
+
+  test("a food picked just now has its detail's, once loaded", () => {
+    expect(editMinimumFields({}, detail)).toEqual(['iron'])
+    expect(editMinimumFields({}, undefined)).toBeUndefined()
+  })
+
+  test("an imported recipe has the food's, and they are not sent back", () => {
+    const food = { id: 'buns-id', minimum_fields: ['fat'], name: 'Buns' } as FoodItemDetail
+    const row = recipeItemToEdit({ name: '' }, food, { quantity: 1, unit: 'buns' })
+    expect(row.minimum_fields).toEqual(['fat'])
+    expect(editItemsToBody([row])?.[0]).not.toHaveProperty('minimum_fields')
+  })
+})
+
+describe('nameAfterRecipeClose', () => {
+  const food = { name: 'Buns' }
+
+  test('an address that could not be read stays', () => {
+    expect(nameAfterRecipeClose('unread', 'buns-id', food)).toBeUndefined()
+    expect(nameAfterRecipeClose('unread', undefined, undefined)).toBeUndefined()
+  })
+
+  test('a row without a food is emptied', () => {
+    expect(nameAfterRecipeClose('closed', undefined, undefined)).toBe('')
+  })
+
+  test("a row with a food gets the food's name back", () => {
+    expect(nameAfterRecipeClose('closed', 'buns-id', food)).toBe('Buns')
+  })
+
+  test('a row whose food is not loaded is left alone', () => {
+    expect(nameAfterRecipeClose('closed', 'buns-id', undefined)).toBeUndefined()
   })
 })

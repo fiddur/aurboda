@@ -32,6 +32,7 @@ const JUNCTION_COLUMNS = [
   'food_item_portion_id',
   'portion_count',
   'sort_order',
+  'minimum_fields',
   ...NUTRIENT_FIELD_NAMES,
 ].join(', ')
 
@@ -48,6 +49,7 @@ const mapJunctionRow = (row: Record<string, unknown>): MealFoodItemLink => {
     portion_count: (row.portion_count as number | null) ?? undefined,
     sort_order: row.sort_order ?? 0,
   }
+  if (row.minimum_fields) link.minimum_fields = row.minimum_fields
   for (const field of NUTRIENT_FIELD_NAMES) {
     const val = row[field]
     if (val !== null && val !== undefined) link[field] = val
@@ -67,7 +69,9 @@ export interface MealFoodItemInput {
   /** How many of `food_item_portion_id` were logged (e.g. 3 for "3 ruta"). */
   portion_count?: number
   sort_order?: number
-  [nutrient: string]: string | number | undefined
+  /** Nutrients whose snapshot value is a minimum. */
+  minimum_fields?: string[]
+  [nutrient: string]: string | number | string[] | undefined
 }
 
 export const getMealFoodItems = async (user: string, mealId: string): Promise<MealFoodItemLink[]> => {
@@ -101,6 +105,7 @@ export const setMealFoodItems = async (
       'food_item_portion_id',
       'portion_count',
       'sort_order',
+      'minimum_fields',
     ]
     const values: unknown[] = [
       mealId,
@@ -112,6 +117,7 @@ export const setMealFoodItems = async (
       item.food_item_portion_id ?? null,
       item.portion_count ?? null,
       item.sort_order ?? i,
+      item.minimum_fields?.length ? item.minimum_fields : null,
     ]
 
     for (const field of NUTRIENT_FIELD_NAMES) {

@@ -53,7 +53,17 @@ export interface FoodItemEdit {
    * canonical food item × quantity.
    */
   ref?: FoodItemRef
+  /**
+   * Nutrients of `ref` that are minimums, for display only. Undefined on a food picked just now, whose
+   * search result does not tell: then the food's detail does, see `editMinimumFields`.
+   */
+  minimum_fields?: string[]
 }
+
+export const editMinimumFields = (
+  item: Partial<FoodItemEdit>,
+  detail: Pick<FoodItemDetail, 'minimum_fields'> | undefined,
+): string[] | undefined => item.minimum_fields ?? detail?.minimum_fields
 
 export const mealItemsToEdit = (
   items?: {
@@ -68,12 +78,14 @@ export const mealItemsToEdit = (
     carbs?: number
     fat?: number
     fiber?: number
+    minimum_fields?: string[]
   }[],
 ): FoodItemEdit[] =>
   (items ?? []).map((fi) => ({
     food_item_id: fi.food_item_id,
     food_item_portion_id: fi.food_item_portion_id,
     portion_count: fi.portion_count,
+    minimum_fields: fi.minimum_fields ?? [],
     name: fi.name,
     quantity: fi.quantity,
     ref: {
@@ -102,6 +114,7 @@ export const recipeItemToEdit = (
   _isNew: false,
   food_item_id: food.id,
   food_item_portion_id: undefined,
+  minimum_fields: food.minimum_fields ?? [],
   name: food.name,
   portion: undefined,
   portion_count: undefined,
@@ -123,6 +136,19 @@ export const recipeItemToEdit = (
       }
     : { quantity: row.quantity, unit: row.unit }),
 })
+
+/**
+ * The row's name when its recipe card closes without adding; undefined leaves it. An address that could not
+ * be read stays, to be corrected, and so does the name while the row's food is not loaded.
+ */
+export const nameAfterRecipeClose = (
+  reason: 'closed' | 'unread',
+  foodItemId: string | undefined,
+  food: Pick<FoodItemDetail, 'name'> | undefined,
+): string | undefined => {
+  if (reason === 'unread') return undefined
+  return foodItemId ? food?.name : ''
+}
 
 /**
  * Build the food_items payload for an UpdateMeal request.
