@@ -24,6 +24,7 @@ import { auth } from '../../state/auth'
 import { OPEN_FOOD_FACTS_SOURCE, openFoodFactsProductUrl } from '../../utils/barcode'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
 import './FoodItemDetail.css'
+import { RecipeSourceBlock } from './RecipeSourceBlock'
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -169,12 +170,15 @@ function NutrientInput({
   field,
   initial,
   inheritedValue,
+  isMinimum,
   onCommit,
 }: {
   field: NutrientFieldDef
   initial: number | undefined
   /** If set, the value comes from the reference. Shown as placeholder; user typing turns it into a self value. */
   inheritedValue?: number
+  /** The stored value is a minimum: some of the recipe's ingredients have no figure for it. */
+  isMinimum?: boolean
   onCommit: (value: number | null) => void
 }) {
   const [local, setLocal] = useState<string>(initial !== undefined ? String(initial) : '')
@@ -202,6 +206,7 @@ function NutrientInput({
 
   return (
     <span class={`nutrient-edit${isInherited ? ' nutrient-edit-inherited' : ''}`}>
+      {isMinimum && initial !== undefined && <span title="At least">≥</span>}
       <input
         type="number"
         step="0.01"
@@ -490,6 +495,7 @@ export function FoodItemDetail() {
       <NameHeading item={item} isShared={isShared} name={name} setName={setName} commitName={commitName} />
 
       {item.source === OPEN_FOOD_FACTS_SOURCE && <OpenFoodFactsAttribution barcode={item.source_id} />}
+      <RecipeSourceBlock source={item.recipe_source} />
 
       <div class="fi-icon-row">
         <label class="fi-icon-label">Icon</label>
@@ -594,7 +600,7 @@ function DefaultMetaRow({
 }) {
   return (
     <div class="fi-meta">
-      {item.source && <span class="fi-source">Source: {item.source}</span>}
+      {item.source && !item.recipe_source && <span class="fi-source">Source: {item.source}</span>}
       <span class="fi-default-edit">
         Base:
         {isShared ? (
@@ -1106,6 +1112,7 @@ function CompositeOrAtomicSection({
                         field={f}
                         initial={selfValue}
                         inheritedValue={inheritedValue}
+                        isMinimum={item.recipe_source?.minimum_fields.includes(f.name)}
                         onCommit={(v) => save({ [f.name]: v })}
                       />
                     </div>

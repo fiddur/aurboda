@@ -573,6 +573,8 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/food-items`                                           | `user`   | Search food items                                     |
 | POST   | `/api/food-items`                                           | `user`   | Add food item                                         |
 | POST   | `/api/food-items/by-barcode`                                | `user`   | Find food by barcode                                  |
+| POST   | `/api/food-items/from-recipe`                               | `user`   | Import recipe from address                            |
+| POST   | `/api/food-items/recipe-preview`                            | `user`   | Preview recipe from address                           |
 | DELETE | `/api/food-items/{id}`                                      | `user`   | Delete food item                                      |
 | GET    | `/api/food-items/{id}`                                      | `user`   | Get food item                                         |
 | PATCH  | `/api/food-items/{id}`                                      | `user`   | Update food item                                      |

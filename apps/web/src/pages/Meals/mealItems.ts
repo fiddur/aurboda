@@ -1,4 +1,6 @@
-import type { UpdateMealBody } from '@aurboda/api-spec'
+import type { FoodItemDetail, FoodItemPortion, UpdateMealBody } from '@aurboda/api-spec'
+
+import type { RecipeMealRow } from '../../components/recipeAmount'
 
 export interface FoodItemRef {
   /**
@@ -84,6 +86,43 @@ export const mealItemsToEdit = (
     },
     unit: fi.unit,
   }))
+
+export const portionToSnapshot = (p: FoodItemPortion) => ({
+  base_equivalent: p.base_equivalent,
+  label_unit: p.label_unit,
+})
+
+/** The row for an amount of an imported recipe. Not `_isNew`, so the food's default amount is not put over it. */
+export const recipeItemToEdit = (
+  item: FoodItemEdit,
+  food: FoodItemDetail,
+  row: RecipeMealRow,
+): FoodItemEdit => ({
+  ...item,
+  _isNew: false,
+  food_item_id: food.id,
+  food_item_portion_id: undefined,
+  name: food.name,
+  portion: undefined,
+  portion_count: undefined,
+  ref: {
+    calories: food.calories,
+    carbs: food.carbs,
+    fat: food.fat,
+    fiber: food.fiber,
+    protein: food.protein,
+    quantity: food.default_quantity,
+  },
+  ...('portion' in row
+    ? {
+        food_item_portion_id: row.portion.id,
+        portion: portionToSnapshot(row.portion),
+        portion_count: row.portion_count,
+        quantity: food.default_quantity,
+        unit: food.default_unit,
+      }
+    : { quantity: row.quantity, unit: row.unit }),
+})
 
 /**
  * Build the food_items payload for an UpdateMeal request.

@@ -16,6 +16,9 @@ export type KnownMealType = (typeof MEAL_TYPES)[number]
  */
 export const DEFAULT_CUSTOM_TYPE = 'other'
 
+/** A meal type as the page shows it. */
+export const mealTypeLabel = (type: string): string => type.charAt(0).toUpperCase() + type.slice(1)
+
 /** Sentinel value used by the <select> for "Other..." */
 export const CUSTOM_SENTINEL = '__custom'
 

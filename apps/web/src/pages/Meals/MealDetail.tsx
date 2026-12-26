@@ -6,8 +6,11 @@ import { format } from 'date-fns'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import type { RecipeMealRow } from '../../components/recipeAmount'
+
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { FoodItemAutocomplete } from '../../components/FoodItemAutocomplete'
+import { RecipeCard } from '../../components/RecipeCard'
 import {
   addFoodItemApi,
   deleteMealApi,
@@ -23,8 +26,15 @@ import { LocationInfo, MEAL_LOCATION_WINDOW_MS } from '../EntityDetail/LocationI
 import { NotesSection } from '../EntityDetail/NotesSection'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
 import './MealDetail.css'
-import { editItemsToBody, type FoodItemEdit, mealItemsToEdit, scaleNutrient } from './mealItems'
-import { DEFAULT_CUSTOM_TYPE, MEAL_TYPES, resolveMealTypeChange } from './mealTypes'
+import {
+  editItemsToBody,
+  type FoodItemEdit,
+  mealItemsToEdit,
+  portionToSnapshot,
+  recipeItemToEdit,
+  scaleNutrient,
+} from './mealItems'
+import { DEFAULT_CUSTOM_TYPE, MEAL_TYPES, mealTypeLabel, resolveMealTypeChange } from './mealTypes'
 
 function MealTypeEditor({
   value,
@@ -51,7 +61,7 @@ function MealTypeEditor({
       >
         {MEAL_TYPES.map((t) => (
           <option key={t} value={t}>
-            {t.charAt(0).toUpperCase() + t.slice(1)}
+            {mealTypeLabel(t)}
           </option>
         ))}
         <option value="__custom">Other...</option>
@@ -240,11 +250,6 @@ function UnitPicker({
   )
 }
 
-const portionToSnapshot = (p: FoodItemPortion) => ({
-  label_unit: p.label_unit,
-  base_equivalent: p.base_equivalent,
-})
-
 const MACRO_LABELS: Record<'calories' | 'protein' | 'carbs' | 'fat' | 'fiber', (v: number) => string> = {
   calories: (v) => `${v} kcal`,
   protein: (v) => `P ${v}g`,
@@ -256,16 +261,20 @@ const MACRO_LABELS: Record<'calories' | 'protein' | 'carbs' | 'fat' | 'fiber', (
 function FoodItemRow({
   item,
   index,
+  mealLabel,
   onChange,
   onRemove,
   autoFocus,
 }: {
   item: FoodItemEdit
   index: number
+  mealLabel: string
   onChange: (index: number, item: FoodItemEdit) => void
   onRemove: (index: number) => void
   autoFocus?: boolean
 }) {
+  const queryClient = useQueryClient()
+  const [recipeUrl, setRecipeUrl] = useState<string | null>(null)
   const update = (patch: Partial<FoodItemEdit>) => onChange(index, { ...item, ...patch })
 
   // Detail (incl. portions + effective_default_portion_id) is cached by
@@ -349,6 +358,19 @@ function FoodItemRow({
       },
     })
 
+  /** A card closed without adding takes the address out of the name field, where autosave would keep it. */
+  const closeRecipe = () => {
+    setRecipeUrl(null)
+    update({ name: item.food_item_id ? (detail?.name ?? '') : '' })
+  }
+
+  const handleRecipeAdd = (food: ApiFoodItemDetail, row: RecipeMealRow) => {
+    queryClient.setQueryData(['foodItem', food.id], food)
+    void queryClient.invalidateQueries({ queryKey: ['foodItems'] })
+    onChange(index, recipeItemToEdit(item, food, row))
+    setRecipeUrl(null)
+  }
+
   const handlePortionPick = (portionId: string) => {
     // The number the user already typed should follow them across unit
     // switches — base→portion carries `quantity`, portion→portion carries
@@ -385,6 +407,7 @@ function FoodItemRow({
           onSelect={handleFoodPick}
           onCreate={(name) => addFoodItemApi({ name })}
           onLookupBarcode={findFoodByBarcodeApi}
+          onPickRecipe={setRecipeUrl}
         />
         <QuantityInput item={item} onUpdate={update} />
         <UnitPicker
@@ -409,15 +432,20 @@ function FoodItemRow({
           )}
         </div>
       )}
+      {recipeUrl && (
+        <RecipeCard url={recipeUrl} mealLabel={mealLabel} onAdd={handleRecipeAdd} onClose={closeRecipe} />
+      )}
     </div>
   )
 }
 
 function FoodItemsEditor({
   items,
+  mealLabel,
   onChange,
 }: {
   items: FoodItemEdit[]
+  mealLabel: string
   onChange: (items: FoodItemEdit[]) => void
 }) {
   const [autoFocusIndex, setAutoFocusIndex] = useState<number | null>(null)
@@ -444,6 +472,7 @@ function FoodItemsEditor({
           key={i}
           item={item}
           index={i}
+          mealLabel={mealLabel}
           onChange={handleChange}
           onRemove={handleRemove}
           autoFocus={i === autoFocusIndex}
@@ -780,7 +809,7 @@ export function MealDetail() {
 
           <div class="detail-row detail-row-block">
             <label>Food Items</label>
-            <FoodItemsEditor items={items} onChange={commitItems} />
+            <FoodItemsEditor items={items} mealLabel={name.trim() || mealType} onChange={commitItems} />
           </div>
 
           <div class="detail-row">

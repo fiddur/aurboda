@@ -1,6 +1,8 @@
+import type { FoodItemDetail } from '@aurboda/api-spec'
+
 import { describe, expect, test } from 'vitest'
 
-import { editItemsToBody, mealItemsToEdit, scaleNutrient } from './mealItems'
+import { editItemsToBody, mealItemsToEdit, recipeItemToEdit, scaleNutrient } from './mealItems'
 
 describe('editItemsToBody', () => {
   test('drops draft rows without food_item_id so autosave never implicitly creates items', () => {
@@ -121,5 +123,54 @@ describe('mealItemsToEdit + editItemsToBody portion round-trip', () => {
 
     const body = editItemsToBody([row])
     expect(body![0]).toEqual({ food_item_id: 'food-b', name: 'B', quantity: 200, unit: 'g' })
+  })
+})
+
+describe('recipeItemToEdit', () => {
+  const food = {
+    calories: 150,
+    default_quantity: 1,
+    default_unit: 'buns',
+    id: 'buns-id',
+    name: 'Buns',
+  } as FoodItemDetail
+  const whole = {
+    base_equivalent: 12,
+    food_item_id: 'buns-id',
+    id: 'recipe-id',
+    label_unit: 'recipe',
+    sort_order: 0,
+    created_at: '2026-12-26T10:00:00.000Z',
+    updated_at: '2026-12-26T10:00:00.000Z',
+  }
+
+  test('replaces the typed address with a share of the recipe', () => {
+    const row = recipeItemToEdit({ _isNew: true, name: 'https://site.example/buns' }, food, {
+      portion: whole,
+      portion_count: 0.25,
+    })
+    expect(row._isNew).toBe(false)
+    expect(editItemsToBody([row])).toEqual([
+      { food_item_id: 'buns-id', food_item_portion_id: 'recipe-id', name: 'Buns', portion_count: 0.25 },
+    ])
+    expect(scaleNutrient(row.ref, 'calories', row.quantity, { base_equivalent: 12, count: 0.25 })).toBe(450)
+  })
+
+  test("drops the previous food's portion when counted in the base unit", () => {
+    const row = recipeItemToEdit(
+      {
+        food_item_id: 'old',
+        food_item_portion_id: 'old-portion',
+        name: 'Old',
+        portion: { base_equivalent: 5, label_unit: 'slice' },
+        portion_count: 3,
+      },
+      food,
+      { quantity: 2, unit: 'buns' },
+    )
+    expect(editItemsToBody([row])).toEqual([
+      { food_item_id: 'buns-id', name: 'Buns', quantity: 2, unit: 'buns' },
+    ])
+    expect(scaleNutrient(row.ref, 'calories', row.quantity)).toBe(300)
   })
 })

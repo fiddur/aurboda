@@ -4,7 +4,7 @@ Give Aurboda the address of a recipe and it reads the page, shows the recipe wit
 store it as a food item of your own. From there it is logged like any other food (see
 [Meals & Nutrition](meals.md)).
 
-This is available over REST and MCP; the web app does not offer it yet.
+This is available in the web app, over REST and over MCP.
 
 ## What an address gives
 
@@ -19,7 +19,7 @@ The address may lead to:
   cholesterol and sodium per serving. Microdata and RDFa are not read.
 
 Other software uses the same `application/json` link, so the first three such links of a page are tried and
-the first that answers a Byggvir recipe is used. The markup is used when the page has no Byggvir JSON, when the JSON has a `format_version` newer than
+the first that answers a Byggvir recipe is used; no further link is started once they have taken ten seconds. The markup is used when the page has no Byggvir JSON, when the JSON has a `format_version` newer than
 Aurboda knows, or when the JSON has no usable numbers and the markup has.
 
 `nutrition_state` says how far the numbers reach:
@@ -61,6 +61,33 @@ The same recipe is recognised by its host and its id at the site, else by its ad
 logged with.
 
 The address stored is the one the redirects ended at, so a short link and the page it leads to are one recipe. The `?key=` of a recipe shared by private link is kept.
+
+## In the web app
+
+Type or paste the address of a recipe into the food field of a meal. When the whole text is one address
+(`https://…`, `http://…`, or `site.tld/…` with a path) the dropdown offers **Get the recipe from `<host>`**
+instead of searching the foods. Choosing it opens a card with the recipe's picture, title, site, label and
+the energy, protein, carbohydrate, fat and fiber of the chosen amount. **Add to `<meal>`** imports the recipe
+and puts that amount on the meal.
+
+The amount is counted in one of three ways, of which the card shows those the recipe allows:
+
+| Tab                                    | Offered when                                                                      | On the meal row                    |
+| -------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------- |
+| The recipe's own unit, else "Portions" | It has values per portion                                                         | The food's base unit               |
+| Grams                                  | The weight of a portion is known, or it is stored per 100 g                       | The `g` unit, or the base unit     |
+| Share (¼, ⅓, ½, All, or a percentage)  | The number of portions is known, or the total weight of a recipe stored per 100 g | The `recipe` unit, e.g. 0.25 for ¼ |
+
+- The labels are those of the table above. "Full nutrition" also says how many values there are, and "At
+  least" lists the ingredients that were not counted. A value in `minimum_fields` has **≥** in front.
+- Without numbers on the page, the recipe is either logged by its name or given typed numbers (energy,
+  protein, carbohydrate and fat per portion). One portion goes on the meal. For a recipe that is already in
+  the foods the numbers are not asked for, since importing it again changes nothing.
+- When the food has been edited so that it no longer has a unit for the chosen way to count, the card says so
+  and nothing is added.
+
+The food item page shows the site with a link, the label, when the recipe was read and the credit, and **≥**
+before the values in `minimum_fields`.
 
 ## Endpoints and tools
 
