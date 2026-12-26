@@ -18,7 +18,8 @@ The address may lead to:
   recipe sites have. It covers energy, protein, carbohydrate, fat, saturated and trans fat, fiber, sugars,
   cholesterol and sodium per serving. Microdata and RDFa are not read.
 
-The markup is used when the page has no Byggvir JSON, when the JSON has a `format_version` newer than
+Other software uses the same `application/json` link, so the first three such links of a page are tried and
+the first that answers a Byggvir recipe is used. The markup is used when the page has no Byggvir JSON, when the JSON has a `format_version` newer than
 Aurboda knows, or when the JSON has no usable numbers and the markup has.
 
 `nutrition_state` says how far the numbers reach:

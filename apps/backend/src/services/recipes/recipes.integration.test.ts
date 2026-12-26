@@ -67,7 +67,7 @@ describe('recipes service', () => {
     const user = getTestUser()
     const { service } = serviceFor(recipe())
     const result = await service.import(user, { url: URL_GIVEN })
-    expect(result).toMatchObject({ created: true, kind: 'found' })
+    expect(result).toMatchObject({ kind: 'found' })
     const id = result.kind === 'found' ? result.food_item_id : ''
 
     const detail = await createFoodItemsService(noCentral).getDetail(user, id)
@@ -110,7 +110,6 @@ describe('recipes service', () => {
       url: 'https://byggvir.example/r/sun-buns',
     })
     expect(await serviceFor(renamed).service.import(user, { url: renamed.url })).toEqual({
-      created: false,
       food_item_id: id,
       kind: 'found',
     })

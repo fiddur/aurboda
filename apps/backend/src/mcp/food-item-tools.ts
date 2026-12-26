@@ -76,7 +76,7 @@ export const registerFoodItemTools = (
     [
       "Search the merged food library: the user's private items plus any canonical reference data the admin has imported into the central shared library (national food databases, barcode-scanned products, etc. — what's available depends on which sources the admin has imported on this installation).",
       'Search is accent-insensitive and tolerates typos (trigram fuzzy matching). Returns up to `limit` items, user-private items first.',
-      'Each result has an `id`, `name`, `source` (a string identifying where the row came from — `"manual"` means user-created; any other value indicates canonical reference data), `default_quantity`/`default_unit` (the "1 serving" basis the nutrient values are reported against), and per-serving nutrient values.',
+      'Each result has an `id`, `name`, `source` (a string identifying where the row came from — `"manual"` means user-created; `"recipe"` is the user\'s own import of a recipe from a web address, whose numbers can be minimums, typed by the user or missing (see `recipe_source` on get_food_item); any other value indicates canonical reference data), `default_quantity`/`default_unit` (the "1 serving" basis the nutrient values are reported against), and per-serving nutrient values.',
       "To log a meal, pass the result's `id` to add_meal as `food_item_id` — never re-pass the name, that would create a per-user duplicate of a shared item. The backend scales nutrient values linearly by `quantity / default_quantity` when the meal's `unit` matches the canonical `default_unit`.",
       'Reference items may have non-English names. If a search misses, try synonyms in plausible source languages.',
     ].join(' '),

@@ -1,18 +1,24 @@
 import { Parser } from 'htmlparser2'
 
-/** The first `<link rel="alternate" type="application/json">` of a page found at `url`. */
-export const findJsonAlternate = (html: string, url: string): string | null => {
-  let href: string | undefined
+const MAX_JSON_ALTERNATES = 3
+
+/**
+ * The first few `<link rel="alternate" type="application/json">` of a page found at `url`. Other
+ * software than Byggvir uses the same link, so the reader tries each.
+ */
+export const findJsonAlternates = (html: string, url: string): string[] => {
+  const found: string[] = []
   const parser = new Parser({
     onopentag: (name, attributes) => {
-      if (name !== 'link' || href !== undefined) return
+      if (name !== 'link' || !attributes.href) return
       const rels = attributes.rel?.toLowerCase().split(/\s+/) ?? []
       const type = attributes.type?.split(';')[0]?.trim().toLowerCase()
-      if (rels.includes('alternate') && type === 'application/json' && attributes.href) href = attributes.href
+      if (!rels.includes('alternate') || type !== 'application/json') return
+      if (URL.canParse(attributes.href, url)) found.push(new URL(attributes.href, url).href)
     },
   })
   parser.end(html)
-  return href !== undefined && URL.canParse(href, url) ? new URL(href, url).href : null
+  return [...new Set(found)].slice(0, MAX_JSON_ALTERNATES)
 }
 
 /** The parsed `<script type="application/ld+json">` blocks; a broken one does not stop the others. */

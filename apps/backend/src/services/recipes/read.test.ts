@@ -83,6 +83,16 @@ describe('readRecipe', () => {
     expect(await readRecipe(PAGE, deps)).toMatchObject({ recipe: { title: 'Graph gratin' } })
   })
 
+  test('tries the next JSON link when the first is not a Byggvir recipe', async () => {
+    const other = '<link rel="alternate" type="application/json" href="/wp-json/posts/1">'
+    const deps = web({
+      'https://byggvir.example/wp-json/posts/1': json('{"id":1}'),
+      [JSON_ADDRESS]: json(fixture('byggvir-complete.json')),
+      [PAGE]: html(other + ALTERNATE),
+    })
+    expect(await readRecipe(PAGE, deps)).toMatchObject({ recipe: { format: 'byggvir' } })
+  })
+
   test('follows a redirect and stores the address it ended at', async () => {
     const short = 'https://short.example/x'
     const deps = web({

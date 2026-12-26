@@ -5,7 +5,7 @@ import { createGuardedFetch, type GuardedFetch } from '../guarded-fetch.ts'
 import { decodeHtml } from '../link-cards/parse-head.ts'
 import { SafeFetchError } from '../safe-fetch.ts'
 import { parseByggvirRecipe } from './byggvir.ts'
-import { findJsonAlternate } from './page.ts'
+import { findJsonAlternates } from './page.ts'
 import { parseSchemaOrgRecipe } from './schema-org.ts'
 
 export type ReadRecipeResult =
@@ -62,14 +62,16 @@ const readAlternate = async (
   address: string,
   fetch: GuardedFetch,
 ): Promise<RecipeRead | null> => {
-  const alternate = findJsonAlternate(page.html, page.url)
-  if (alternate === null) return null
-  try {
-    const document = await fetchDocument(alternate, fetch)
-    return document?.kind === 'json' ? parseByggvirRecipe(document.json, address) : null
-  } catch {
-    return null
+  for (const alternate of findJsonAlternates(page.html, page.url)) {
+    try {
+      const document = await fetchDocument(alternate, fetch)
+      const recipe = document?.kind === 'json' ? parseByggvirRecipe(document.json, address) : null
+      if (recipe) return recipe
+    } catch {
+      continue
+    }
   }
+  return null
 }
 
 const readPage = async (

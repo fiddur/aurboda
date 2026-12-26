@@ -25,9 +25,7 @@ export type RecipeRefusal = 'no_recipe' | 'not_allowed' | 'rate_limited' | 'unre
 
 export type RecipePreviewResult = { kind: 'found'; preview: RecipePreview } | { kind: RecipeRefusal }
 
-export type ImportRecipeResult =
-  | { kind: 'found'; created: boolean; food_item_id: string }
-  | { kind: RecipeRefusal }
+export type ImportRecipeResult = { kind: 'found'; food_item_id: string } | { kind: RecipeRefusal }
 
 export interface RecipesService {
   preview: (user: string, url: string) => Promise<RecipePreviewResult>
@@ -122,8 +120,8 @@ export const createRecipesService = ({
         // Two imports at once would both find the recipe missing and its name free.
         await query(tx, "SELECT pg_advisory_xact_lock(hashtext('aurboda:recipes:import'))")
         const known = await findRecipeSource(tx, identityOf(recipe))
-        if (known) return { created: false, food_item_id: known.food_item_id, kind: 'found' }
-        return { created: true, food_item_id: await storeRecipe(tx, recipe, body, now()), kind: 'found' }
+        if (known) return { food_item_id: known.food_item_id, kind: 'found' }
+        return { food_item_id: await storeRecipe(tx, recipe, body, now()), kind: 'found' }
       })
     },
     preview: async (user, url) => {

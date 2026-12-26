@@ -195,8 +195,8 @@ export const mealsTables: Record<string, string> = {
       ON food_item_portions (food_item_id, sort_order, id)
   `,
 
-  // `url` is kept as given, private `?key=` included; `url_key` is the address
-  // without it, and with (host, site_recipe_id) it recognises a recipe imported before.
+  // `url` keeps a private `?key=`; `url_key` is the address without it, and with
+  // (host, site_recipe_id) it recognises a recipe imported before.
   food_item_recipe_sources: `
     CREATE TABLE IF NOT EXISTS food_item_recipe_sources (
       food_item_id      UUID PRIMARY KEY REFERENCES food_items(id) ON DELETE CASCADE,
