@@ -90,6 +90,8 @@ doubling with every failure up to one minute; the counts are forgotten 15 minute
 failure, and a correct password, or a password reset by an emailed link, clears the username's. The wait never grows past a minute, so
 nobody can lock someone else out, and while it lasts even the right password is answered `429`
 (the web sign-in page shows the wait). Passkey sign-in is not slowed by failed passwords.
+A name that is not an account, the database's service user (`PGUSER`) included, is answered and counted
+like a wrong password, without asking the database about the password.
 
 Authenticated API traffic other than uploads and connected apps' (the Android app's sync and notification polling,
 MCP) is not limited, and neither are the federation inboxes, which signatures already gate.

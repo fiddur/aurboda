@@ -8,37 +8,26 @@ export interface HttpError extends Error {
   details?: Record<string, unknown>
 }
 
-export const httpError = (status: number, message: string, details?: Record<string, unknown>): HttpError =>
-  Object.assign(new Error(message), { status }, details === undefined ? {} : { details })
+const madeByHttpError = new WeakSet<Error>()
+
+export const httpError = (status: number, message: string, details?: Record<string, unknown>): HttpError => {
+  const err = Object.assign(new Error(message), { status }, details === undefined ? {} : { details })
+  madeByHttpError.add(err)
+  return err
+}
 
 export const isHttpError = (err: unknown): err is HttpError =>
   err instanceof Error && typeof (err as HttpError).status === 'number'
 
-export interface DatabaseErrorLike extends Error {
-  code: string
-  severity: string
-}
-
-export const isDatabaseError = (err: unknown): err is DatabaseErrorLike =>
-  err instanceof Error &&
-  typeof (err as DatabaseErrorLike).severity === 'string' &&
-  typeof (err as DatabaseErrorLike).code === 'string'
-
-const isProgrammingError = (err: Error): boolean =>
-  err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError
-
 /**
- * A 5xx must not echo a Postgres message, which can name columns, types and the offending input,
- * nor a programming error's, which describes the code that failed.
+ * A 5xx sends only a message written for the client with `httpError()`. Any other can name internal
+ * hosts, columns or code, and a numeric `status` proves nothing: an AxiosError has one too.
  */
 export const errorResponseBody = (
   err: Error,
   status: number,
 ): Record<string, unknown> & { error: string; success: false } => ({
   ...(status < 500 && isHttpError(err) ? err.details : undefined),
-  error:
-    status >= 500 && (isDatabaseError(err) || isProgrammingError(err))
-      ? 'Internal server error'
-      : err.message,
+  error: status < 500 || madeByHttpError.has(err) ? err.message : 'Internal server error',
   success: false,
 })

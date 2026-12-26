@@ -2261,6 +2261,7 @@ const main = async () => {
       insertPlace,
       loginToUserDb,
       resolveApiToken: resolveUserApiToken,
+      userExists: (username) => userExists(userDb, username),
       readOnlyRefusal: (user) => safeRefusal(accountGate, user),
       onLocationInserted: (user, time) => {
         detectionTrigger.triggerDetectionForUser(user)

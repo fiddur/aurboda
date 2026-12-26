@@ -47,6 +47,7 @@ import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
 import { readPublicTagPages } from '../services/public-tags.ts'
 import { type SignupBudget, tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
+import { isSignInAccount } from '../services/sign-in-account.ts'
 import { readPasswordSignIn, readSignInSettings } from '../services/sign-in-settings.ts'
 import { defaultSignupProfileDeps } from '../services/signup-profile.ts'
 import { readSupportContacts } from '../services/support-contacts.ts'
@@ -218,18 +219,14 @@ export const registerAuthRoutes = ({
       return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
     }
 
-    const userRows = await query(userDb, 'SELECT usename FROM pg_user WHERE usename=$1', [user]).catch(
-      (err: unknown) => {
-        attempt.inconclusive()
-        throw err
-      },
-    )
-    if (userRows.rowCount !== 1) return next(unauthorized)
+    const isAccount = await isSignInAccount(user, userExists).catch((err: unknown) => {
+      attempt.inconclusive()
+      throw err
+    })
+    if (!isAccount) return next(unauthorized)
 
     // Only a password Postgres itself rejects is a failed login; anything else
-    // is a server fault. Those are logged here and answered 503, because the
-    // central handler replies with `err.message` and a pg failure's message
-    // names internal hosts, database names and connection limits.
+    // is a server fault, logged here and answered 503.
     try {
       await loginToUserDb(user, password)
     } catch (err) {

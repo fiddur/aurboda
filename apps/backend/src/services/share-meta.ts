@@ -119,10 +119,10 @@ export const renderShareMetaTags = (meta: ShareMeta): string => {
 export const injectShareMeta = (template: string, meta: ShareMeta): string => {
   const withTitle = template.replace(
     /<title>[\s\S]*?<\/title>/,
-    `<title>${escapeHtmlText(meta.title)}</title>`,
+    () => `<title>${escapeHtmlText(meta.title)}</title>`,
   )
   const block = `    ${renderShareMetaTags(meta)}\n  </head>`
-  return withTitle.includes('</head>') ? withTitle.replace('</head>', block) : `${withTitle}\n${block}`
+  return withTitle.includes('</head>') ? withTitle.replace('</head>', () => block) : `${withTitle}\n${block}`
 }
 
 /** Cap a description at a preview-friendly length, ending on a word boundary. */

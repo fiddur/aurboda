@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { errorResponseBody, httpError, isDatabaseError, isHttpError } from './http-error.ts'
+import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
 
 describe('httpError', () => {
   it('creates an Error with the given status and message', () => {
@@ -43,23 +43,6 @@ describe('isHttpError', () => {
 const pgError = (message: string) =>
   Object.assign(new Error(message), { code: '22P02', routine: 'string_to_uuid', severity: 'ERROR' })
 
-describe('isDatabaseError', () => {
-  it('returns true for a pg-shaped error', () => {
-    expect(isDatabaseError(pgError('invalid input syntax for type uuid: "null"'))).toBe(true)
-  })
-
-  it('returns false for a Node system error, which has a code but no severity', () => {
-    expect(isDatabaseError(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))).toBe(
-      false,
-    )
-  })
-
-  it('returns false for plain errors and non-errors', () => {
-    expect(isDatabaseError(new Error('plain'))).toBe(false)
-    expect(isDatabaseError({ code: '22P02', severity: 'ERROR' })).toBe(false)
-  })
-})
-
 describe('errorResponseBody', () => {
   it('hides a database message behind a generic one', () => {
     expect(errorResponseBody(pgError('invalid input syntax for type uuid: "null"'), 500)).toEqual({
@@ -90,8 +73,27 @@ describe('errorResponseBody', () => {
     })
   })
 
-  it('keeps a plain Error message', () => {
-    expect(errorResponseBody(new Error('boom'), 500)).toEqual({ error: 'boom', success: false })
+  it('keeps the message of an httpError made for a 5xx', () => {
+    expect(errorResponseBody(httpError(503, 'Service unavailable'), 503)).toEqual({
+      error: 'Service unavailable',
+      success: false,
+    })
+  })
+
+  it.each([
+    ['a plain Error', new Error('connect ECONNREFUSED 10.0.0.5:5432'), 500],
+    [
+      "another library's error that carries a status",
+      Object.assign(new Error('upstream http://10.0.0.5 answered 502'), { status: 502 }),
+      502,
+    ],
+  ])('hides the message of %s behind a generic one', (_name, err, status) => {
+    expect(errorResponseBody(err, status)).toEqual({ error: 'Internal server error', success: false })
+  })
+
+  it('keeps the message of an error with a 4xx status that httpError did not make', () => {
+    const err = Object.assign(new Error('request entity too large'), { status: 413 })
+    expect(errorResponseBody(err, 413)).toEqual({ error: 'request entity too large', success: false })
   })
 
   it.each([

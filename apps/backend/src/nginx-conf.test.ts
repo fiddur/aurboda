@@ -48,6 +48,21 @@ describe('nginx.conf', () => {
     expect(overriding.map(({ name }) => name)).toEqual([])
   })
 
+  test('the access log leaves out query strings and referers', () => {
+    const [, format = ''] = outsideLocations.match(/^log_format no_query ([^;]+);/m) ?? []
+    expect(format).toContain('$request_method $request_path $server_protocol')
+    expect(format).not.toMatch(/\$(request(?!_method|_path)|args|arg_|query_string|is_args|http_referer)/)
+    expect(outsideLocations).toContain(
+      'map $request_uri $request_path {\n    "~^(?<path_only>[^?]*)" $path_only;\n}',
+    )
+    expect(conf.match(/log_format/g)).toHaveLength(1)
+    expect(conf.match(/access_log[^;]*;/g)).toEqual([
+      'access_log /var/log/nginx/access.log no_query;',
+      ...Array(3).fill('access_log off;'),
+    ])
+    expect(outsideLocations).toMatch(/^    access_log \/var\/log\/nginx\/access\.log no_query;/m)
+  })
+
   const withOwnHeaders = locations.filter(({ body }) => body.includes('add_header'))
   test.each(withOwnHeaders)('location $name repeats the server headers it does not inherit', ({ body }) => {
     for (const header of SERVER_HEADERS) expect(body).toContain(header)
