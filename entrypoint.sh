@@ -45,6 +45,11 @@ window.__RUNTIME_CONFIG__ = {
 };
 EOF
 
+# The full policy is told from the frame-ancestors one, which stays enforced, by its first directive.
+if [ "$CSP_REPORT_ONLY" = true ]; then
+    sed -i 's/Content-Security-Policy "default-src/Content-Security-Policy-Report-Only "default-src/' /etc/nginx/http.d/default.conf
+fi
+
 # node itself, not `pnpm start`: pnpm does not forward SIGTERM to its child, so
 # the backend would never drain. A plain backgrounded command makes $! node's pid.
 cd /app/apps/backend

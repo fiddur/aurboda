@@ -274,11 +274,12 @@ To give your instance a blog, choose its users and hashtags under **Official Fee
 
 ### Environment Variables
 
-| Variable         | Description                                                                   | Default  |
-| ---------------- | ----------------------------------------------------------------------------- | -------- |
-| `SESSION_SECRET` | Secret for session tokens, exactly 32 bytes                                   | Required |
-| `PGPASSWORD`     | PostgreSQL password                                                           | Required |
-| `ALLOW_SIGNUP`   | Initial signup mode of a fresh install (`false` = closed); ignored afterwards | `true`   |
+| Variable          | Description                                                                                | Default  |
+| ----------------- | ------------------------------------------------------------------------------------------ | -------- |
+| `SESSION_SECRET`  | Secret for session tokens, exactly 32 bytes                                                | Required |
+| `PGPASSWORD`      | PostgreSQL password                                                                        | Required |
+| `ALLOW_SIGNUP`    | Initial signup mode of a fresh install (`false` = closed); ignored afterwards              | `true`   |
+| `CSP_REPORT_ONLY` | `true` makes the pages' [content security policy](docs/docker.md#architecture) report-only | `false`  |
 
 ### Port Configuration
 
