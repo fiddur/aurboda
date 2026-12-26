@@ -198,6 +198,50 @@ describe('POST /auth/oura/disconnect', () => {
   })
 })
 
+describe('what a failed disconnect or connect tells the client', () => {
+  const dbError = Object.assign(new Error('relation "oauth_tokens" does not exist'), {
+    code: '42P01',
+    severity: 'ERROR',
+  })
+
+  test('a database message stays in the log', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const app = buildApp({ gravl: { disconnect: vi.fn().mockRejectedValue(dbError) } })
+
+    const res = await supertest(app).post('/auth/gravl/disconnect')
+
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'Disconnect failed', success: false })
+    expect(log.mock.calls).toEqual([['POST /auth/gravl/disconnect failed:', dbError]])
+    log.mockRestore()
+  })
+
+  test('a message written for the user is sent', async () => {
+    const app = buildApp({
+      gravl: { disconnect: vi.fn().mockRejectedValue(new Error('Gravl is not connected')) },
+    })
+
+    const res = await supertest(app).post('/auth/gravl/disconnect')
+
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'Gravl is not connected', success: false })
+  })
+
+  test('a database message from storing a Garmin key goes to the audit log only', async () => {
+    const app = buildApp({ garminPersonal: { connect: vi.fn().mockRejectedValue(dbError) } })
+
+    const res = await supertest(app)
+      .post('/auth/garmin/personal-key')
+      .send({ api_key: 'fake-key', expires_at: '2999-01-01' })
+
+    expect(res.status).toBe(502)
+    expect(res.body).toEqual({ error: 'Connect failed', success: false })
+    expect(auditError).toHaveBeenCalledWith('alice', 'auth', 'Garmin Personal API key connect failed', {
+      error: dbError.message,
+    })
+  })
+})
+
 describe('Withings disconnect and push subscription', () => {
   test('disconnect drops the grant and resets the Withings sync state', async () => {
     const disconnect = vi.fn().mockResolvedValue(undefined)

@@ -53,6 +53,7 @@ import { sessionOnly } from '../api/session-only.ts'
 import { readGarminPersonalKeyEnabled } from '../integrations/garmin/source.ts'
 import { accountDeletionStatus } from '../services/account-deletion.ts'
 import { readBillingSettings } from '../services/account-plan.ts'
+import { auditInfo } from '../services/audit-log.ts'
 import { listFederationDeliveryFailures } from '../services/central-federation-delivery.ts'
 import { testEmail } from '../services/email-templates.ts'
 import { isSmtpConfigured, readSmtpSettings } from '../services/email.ts'
@@ -102,6 +103,7 @@ export const createAdminRouter = (
   publicTagModeration?: PublicTagModeration,
   email?: { mailer: Pick<Mailer, 'send'>; testLimiter: TokenBucketLimiter },
   sessionRevocation?: Pick<SessionRevocation, 'signOutUser'>,
+  audit: typeof auditInfo = auditInfo,
 ): TypedRouter => {
   const router = typedRouter()
   const readSettings = async (): Promise<AdminSettingsResponse> => {
@@ -409,10 +411,11 @@ export const createAdminRouter = (
     async (req, res) => {
       const { expiry_hours } = req.body
       const token = invitationAuth.createInvitationToken(expiry_hours)
-      const expiresAt = invitationAuth.getTokenExpiry(token)
+      const expiresAt = invitationAuth.getTokenExpiry(token)!.toISOString()
+      await audit(req.user!, 'settings', 'Created an invitation', { expires_at: expiresAt })
 
       res.json({
-        expires_at: expiresAt!.toISOString(),
+        expires_at: expiresAt,
         success: true,
         token,
         url: `${webHost}/signup?invite=${encodeURIComponent(token)}`,
@@ -425,9 +428,12 @@ export const createAdminRouter = (
     authMiddleware,
     adminMiddleware,
     sessionOnly,
-    async (_req, res) => {
+    async (req, res) => {
       const cancelledAt = new Date().toISOString()
       await centralDb.setServerSetting('invitations_cancelled_at', cancelledAt)
+      await audit(req.user!, 'settings', 'Cancelled the outstanding invitations', {
+        cancelled_at: cancelledAt,
+      })
       res.json({ cancelled_at: cancelledAt, success: true })
     },
   )

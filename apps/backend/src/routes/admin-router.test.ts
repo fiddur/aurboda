@@ -238,6 +238,7 @@ describe('invitations', () => {
     const invitationAuth = createInvitationAuth('test-secret-key-32-bytes-long!!!', {
       cancelledAt: () => readInvitationsCancelledAt(db),
     })
+    const audit = vi.fn(async () => {})
     const app = express()
     app.use(express.json())
     app.use(
@@ -251,9 +252,19 @@ describe('invitations', () => {
         'https://web.example.test',
         redirectUris,
         async () => true,
+        null,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        audit,
       ),
     )
-    return { app, db, invitationAuth }
+    return { app, audit, db, invitationAuth }
   }
 
   test('cancelling refuses the invitations created before, and the settings show when', async () => {
@@ -282,6 +293,26 @@ describe('invitations', () => {
       .set('Authorization', 'Bearer aur_pat_anything')
     expect(res.status).toBe(403)
     expect(withApiToken.db.setServerSetting).not.toHaveBeenCalled()
+  })
+
+  test("creating and cancelling are written to the admin's audit log, without the token", async () => {
+    const { app, audit } = buildInvitationApp()
+    const created = await supertest(app).post('/admin/invitations').send({})
+    expect(audit.mock.calls).toEqual([
+      ['root', 'settings', 'Created an invitation', { expires_at: created.body.expires_at }],
+    ])
+    expect(JSON.stringify(audit.mock.calls)).not.toContain(created.body.token)
+
+    audit.mockClear()
+    const cancelled = await supertest(app).post('/admin/invitations/cancel')
+    expect(audit.mock.calls).toEqual([
+      [
+        'root',
+        'settings',
+        'Cancelled the outstanding invitations',
+        { cancelled_at: cancelled.body.cancelled_at },
+      ],
+    ])
   })
 
   test('an invitation lasts at most 30 days', async () => {

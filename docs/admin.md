@@ -179,6 +179,8 @@ before that moment, for example after a link leaked; a signup with one is answer
 been cancelled". Invitations created afterwards work. The page shows when it was last done
 (`invitations_cancelled_at` in the settings). A single invitation cannot be cancelled on its own.
 
+Creating an invitation and cancelling the outstanding ones are both written to the admin's audit log.
+
 ## Usage counters
 
 So an admin can see who uses the server and how, the backend counts, per user and per UTC day:
@@ -214,8 +216,12 @@ records every authenticated write request: the method and the route template, su
 its values or keys. A failed request adds its `status` and a coarse `error_type` (`validation`,
 `unauthorized`, `forbidden`, `not_found`, `conflict`, `too_large`, `rate_limited`, `client_error`,
 `server_error`); an error that reaches the server's error handler adds the error's class name
-(`error_name`), while its message goes to the server console only. Entries written before this
-change are left as they were.
+(`error_name`), while its message goes to the server console only. The sync, connection
+(`/auth/<provider>/...`), food item and sensitivity flag routes answer their own failures: a message
+written for the user, such as "User has no Oura OAuth token", is sent, while the message of a database,
+network or programming error is replaced by a generic one and the real error goes to the server console
+(to the user's audit log when connecting a Garmin Personal API key). Entries written before this change
+are left as they were.
 
 ## Users page
 
