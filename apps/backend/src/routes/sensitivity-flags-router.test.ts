@@ -66,9 +66,12 @@ describe('POST /sensitivity-flags', () => {
   })
 
   test('returns 500 on unrelated errors', async () => {
-    vi.mocked(dbBarrel.insertSensitivityFlag).mockRejectedValue(new Error('db down'))
+    vi.mocked(dbBarrel.insertSensitivityFlag).mockRejectedValue(
+      Object.assign(new Error('relation "x" does not exist'), { code: '42P01', severity: 'ERROR' }),
+    )
     const res = await supertest(buildApp()).post('/sensitivity-flags').send({ name: 'dairy' })
     expect(res.status).toBe(500)
+    expect(res.body.error).toBe('Insert failed')
   })
 })
 

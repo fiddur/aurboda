@@ -72,6 +72,7 @@ import {
   setSharedFoodItemOverride,
   type SharedFoodItemOverride as DbSharedFoodItemOverride,
 } from '../db/shared-food-item-overrides.ts'
+import { sendRouteFailure } from '../http-error.ts'
 import {
   addPortion,
   deletePortion,
@@ -460,11 +461,10 @@ export const createFoodItemsRouter = (
         const preview = await mergeService.preview(req.user!, req.query.source_id, req.params.id)
         res.json({ data: preview, success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Preview failed'
-        res.status(/not found|cannot merge/i.test(message) ? 400 : 500).json({
-          error: message,
-          success: false,
-        })
+        if (err instanceof Error && /not found|cannot merge/i.test(err.message)) {
+          return res.status(400).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Preview failed')
       }
     },
   )
@@ -489,12 +489,13 @@ export const createFoodItemsRouter = (
       try {
         await dbSetFoodItemSensitivities(user, id, req.body.sensitivity_flag_ids)
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to set sensitivities'
         // PG 23503 = foreign_key_violation — surfaces when a flag id doesn't
         // exist. Match on the structured code rather than the (unstable)
         // English message text.
-        const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined
-        return res.status(code === '23503' ? 400 : 500).json({ error: message, success: false })
+        if (err instanceof Error && (err as Error & { code?: string }).code === '23503') {
+          return res.status(400).json({ error: err.message, success: false })
+        }
+        return sendRouteFailure(res, err, 'Failed to set sensitivities')
       }
       const detail = await service.getDetail(user, id)
       if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
@@ -514,8 +515,10 @@ export const createFoodItemsRouter = (
         const result = await resnapshotMealsForFoodItem(req.user!, req.params.id)
         res.json({ data: result, success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Re-snapshot failed'
-        res.status(/not found/i.test(message) ? 404 : 500).json({ error: message, success: false })
+        if (err instanceof Error && /not found/i.test(err.message)) {
+          return res.status(404).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Re-snapshot failed')
       }
     },
   )
@@ -642,8 +645,10 @@ export const createFoodItemsRouter = (
         const row = await addPortion(req.user!, req.params.id, req.body, centralDb)
         res.json({ data: serializePortion(row), success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to add portion'
-        res.status(/not found/i.test(message) ? 404 : 500).json({ error: message, success: false })
+        if (err instanceof Error && /not found/i.test(err.message)) {
+          return res.status(404).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Failed to add portion')
       }
     },
   )
@@ -665,8 +670,10 @@ export const createFoodItemsRouter = (
         const row = await updatePortion(req.user!, req.params.portionId, req.body)
         res.json({ data: serializePortion(row), success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to update portion'
-        res.status(/not found/i.test(message) ? 404 : 500).json({ error: message, success: false })
+        if (err instanceof Error && /not found/i.test(err.message)) {
+          return res.status(404).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Failed to update portion')
       }
     },
   )
@@ -709,11 +716,10 @@ export const createFoodItemsRouter = (
       try {
         await setDefaultPortion(user, id, req.body.portion_id, req.body.quantity ?? null)
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to set default portion'
-        return res.status(/not found|does not belong/i.test(message) ? 400 : 500).json({
-          error: message,
-          success: false,
-        })
+        if (err instanceof Error && /not found|does not belong/i.test(err.message)) {
+          return res.status(400).json({ error: err.message, success: false })
+        }
+        return sendRouteFailure(res, err, 'Failed to set default portion')
       }
       const detail = await service.getDetail(user, id)
       if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
@@ -733,11 +739,10 @@ export const createFoodItemsRouter = (
         })
         res.json({ data: result, success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Merge failed'
-        res.status(/not found|cannot merge|composite|itself/i.test(message) ? 400 : 500).json({
-          error: message,
-          success: false,
-        })
+        if (err instanceof Error && /not found|cannot merge|composite|itself/i.test(err.message)) {
+          return res.status(400).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Merge failed')
       }
     },
   )

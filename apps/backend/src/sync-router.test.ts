@@ -1301,6 +1301,64 @@ describe('sync router', () => {
       expect(mockDeps.getSyncStatus).not.toHaveBeenCalled()
     })
 
+    /** An earlier test's audit write can still fail, and log, while this one runs. */
+    const spyOnRouteFailures = () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      return {
+        logged: () => spy.mock.calls.filter(([label]) => String(label).includes(' /sync/')),
+        restore: () => spy.mockRestore(),
+      }
+    }
+
+    test.each([
+      ['GET', '/sync/oura/status', 'getOuraSyncStates'],
+      ['GET', '/sync/withings/status', 'getWithingsSyncStatus'],
+    ] as const)('%s %s keeps a database message in the log', async (method, path, dep) => {
+      const log = spyOnRouteFailures()
+      const dbError = Object.assign(new Error('relation "sync_state" does not exist'), {
+        code: '42P01',
+        severity: 'ERROR',
+      })
+      vi.mocked(mockDeps[dep]).mockRejectedValueOnce(dbError)
+
+      const response = await request(createTestApp()).get(path)
+
+      expect(response.status).toBe(500)
+      expect(response.body).toEqual({ error: 'Internal server error', success: false })
+      expect(log.logged()).toEqual([[`${method} ${path} failed:`, dbError]])
+      log.restore()
+    })
+
+    test('a hidden Axios error is logged without the request it carries', async () => {
+      const log = spyOnRouteFailures()
+      vi.mocked(mockDeps.syncOura).mockRejectedValueOnce(
+        Object.assign(new Error('getaddrinfo ENOTFOUND api.example'), {
+          config: { headers: { Authorization: 'Bearer fake-token' } },
+          isAxiosError: true,
+        }),
+      )
+
+      const response = await request(createTestApp()).post('/sync/oura').send({})
+
+      expect(response.body).toEqual({ error: 'Internal server error', success: false })
+      const [label, logged] = log.logged()[0]
+      expect(label).toBe('POST /sync/oura failed:')
+      expect(logged).toMatch(/^Error: getaddrinfo ENOTFOUND api\.example\n/)
+      log.restore()
+    })
+
+    test('a message written for the user is sent and not logged', async () => {
+      const log = spyOnRouteFailures()
+      vi.mocked(mockDeps.syncOura).mockRejectedValueOnce(new Error('Oura is not connected'))
+
+      const response = await request(createTestApp()).post('/sync/oura').send({})
+
+      expect(response.status).toBe(500)
+      expect(response.body).toEqual({ error: 'Oura is not connected', success: false })
+      expect(log.logged()).toEqual([])
+      log.restore()
+    })
+
     test('GET /sync/status answers 500 when reading the states fails', async () => {
       vi.mocked(mockDeps.getSyncStatus).mockRejectedValueOnce(new Error('db down'))
 

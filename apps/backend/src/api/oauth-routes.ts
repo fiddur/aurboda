@@ -24,6 +24,7 @@ import type { StravaClient } from '../integrations/strava/client.ts'
 import type { WahooClient } from '../integrations/wahoo/client.ts'
 import type { WithingsClient } from '../integrations/withings/client.ts'
 
+import { routeErrorMessage, sendRouteFailure } from '../http-error.ts'
 import { type GarminPersonalClient, GarminKeyRefusedError } from '../integrations/garmin/personal-client.ts'
 import { readGarminPersonalKeyEnabled } from '../integrations/garmin/source.ts'
 import { redactSecret } from '../services/redact.ts'
@@ -133,8 +134,7 @@ export const registerOAuthRoutes = ({
           await disconnect(req.user!)
           res.json({ success: true })
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'Disconnect failed'
-          res.status(500).json({ error: message, success: false })
+          sendRouteFailure(res, error, 'Disconnect failed')
         }
       },
     )
@@ -171,8 +171,7 @@ export const registerOAuthRoutes = ({
         await centralDb.deleteOuraUserMappingsByUsername(user)
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Disconnect failed'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error, 'Disconnect failed')
       }
     },
   )
@@ -231,8 +230,7 @@ export const registerOAuthRoutes = ({
         await garmin.disconnect(user)
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Disconnect failed'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error, 'Disconnect failed')
       }
     },
   )
@@ -269,7 +267,9 @@ export const registerOAuthRoutes = ({
         }
         const message = redactSecret(error instanceof Error ? error.message : String(error), api_key)
         auditError(user, 'auth', 'Garmin Personal API key connect failed', { error: message })
-        res.status(502).json({ error: message, success: false })
+        res
+          .status(502)
+          .json({ error: redactSecret(routeErrorMessage(error, 'Connect failed'), api_key), success: false })
       }
     },
   )
@@ -284,8 +284,7 @@ export const registerOAuthRoutes = ({
         await clearGarminKeyReminders(user)
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Disconnect failed'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error, 'Disconnect failed')
       }
     },
   )
@@ -313,8 +312,7 @@ export const registerOAuthRoutes = ({
         await clearGarminHistoryNotices(user)
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Disconnect failed'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error, 'Disconnect failed')
       }
     },
   )
@@ -334,8 +332,7 @@ export const registerOAuthRoutes = ({
         await centralDb.deleteStravaAthleteMappingByUsername(user)
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Disconnect failed'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error, 'Disconnect failed')
       }
     },
   )
@@ -376,8 +373,7 @@ export const registerOAuthRoutes = ({
         await gravl.disconnect(user)
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Disconnect failed'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error, 'Disconnect failed')
       }
     },
   )

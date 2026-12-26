@@ -456,11 +456,14 @@ describe('PUT /food-items/:id/sensitivities', () => {
 
   test('500 on unrelated db errors', async () => {
     setUserFoodItem(async (_u, id) => (id === FOOD_ID ? userItem(FOOD_ID) : null))
-    vi.mocked(dbBarrel.setFoodItemSensitivities).mockRejectedValue(new Error('connection lost'))
+    vi.mocked(dbBarrel.setFoodItemSensitivities).mockRejectedValue(
+      Object.assign(new Error('relation "x" does not exist'), { code: '42P01', severity: 'ERROR' }),
+    )
     const res = await supertest(buildApp(fakeCentral()))
       .put(`/food-items/${FOOD_ID}/sensitivities`)
       .send({ sensitivity_flag_ids: [FLAG_ID] })
     expect(res.status).toBe(500)
+    expect(res.body.error).toBe('Failed to set sensitivities')
   })
 })
 

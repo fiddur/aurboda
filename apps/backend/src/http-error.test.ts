@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
+import {
+  errorResponseBody,
+  httpError,
+  isClientFacingError,
+  isHttpError,
+  routeErrorMessage,
+} from './http-error.ts'
+import { NextcloudInputError } from './integrations/nextcloud/errors.ts'
 
 describe('httpError', () => {
   it('creates an Error with the given status and message', () => {
@@ -107,5 +114,65 @@ describe('errorResponseBody', () => {
   it('keeps the message of a programming error answered below 500', () => {
     const err = Object.assign(new TypeError('Invalid URL'), { status: 400 })
     expect(errorResponseBody(err, 400)).toEqual({ error: 'Invalid URL', success: false })
+  })
+})
+
+const withFields = (message: string, fields: Record<string, unknown>) =>
+  Object.assign(new Error(message), fields)
+const refused = () =>
+  withFields('connect ECONNREFUSED 10.0.3.7:5432', { code: 'ECONNREFUSED', syscall: 'connect' })
+
+describe('routeErrorMessage', () => {
+  it.each<[string, unknown]>([
+    [
+      'a database error',
+      withFields('relation "x" does not exist', {
+        code: '42P01',
+        routine: 'parserOpenTable',
+        severity: 'ERROR',
+      }),
+    ],
+    ['a refused connection', refused()],
+    [
+      'a failed lookup',
+      withFields('getaddrinfo ENOTFOUND db', { code: 'ENOTFOUND', syscall: 'getaddrinfo' }),
+    ],
+    ['a system error with only a syscall', withFields('read failed on 10.0.3.7', { syscall: 'read' })],
+    ['an undici error', withFields('Connect Timeout Error (db:80)', { code: 'UND_ERR_CONNECT_TIMEOUT' })],
+    ['a Node error', withFields('The "path" argument must be a string', { code: 'ERR_INVALID_ARG_TYPE' })],
+    ['an unanswered Axios error', withFields('timeout of http://db', { isAxiosError: true })],
+    ['a programming error', new TypeError("Cannot read properties of undefined (reading 'x')")],
+    ['an AggregateError', new AggregateError([refused()], 'connect failed')],
+    ['a failed fetch', new TypeError('fetch failed', { cause: refused() })],
+    [
+      'an error caused by a database error',
+      new Error('Saving failed: relation "x"', { cause: pgError('x') }),
+    ],
+    ['an error without a message', withFields('x', { message: '' })],
+    ['a string', 'connect ECONNREFUSED 10.0.3.7:5432'],
+    ['undefined', undefined],
+  ])('hides the message of %s', (_name, error) => {
+    expect(isClientFacingError(error)).toBe(false)
+    expect(routeErrorMessage(error)).toBe('Internal server error')
+    expect(routeErrorMessage(error, 'Disconnect failed')).toBe('Disconnect failed')
+  })
+
+  it.each([
+    ['a plain Error', new Error('Oura is not connected')],
+    ['an httpError', httpError(503, 'Garmin push processing is not available')],
+    ['an integration error', new NextcloudInputError('Connect Nextcloud first')],
+    ["an error with a provider's own code", withFields('Grant refused', { code: 'invalid_grant' })],
+    [
+      'an answered Axios error',
+      withFields('Request failed with status code 401', {
+        code: 'ERR_BAD_REQUEST',
+        isAxiosError: true,
+        response: { status: 401 },
+      }),
+    ],
+    ['an error caused by a client-facing one', new Error('No folder', { cause: new Error('404') })],
+  ])('sends the message of %s', (_name, error) => {
+    expect(isClientFacingError(error)).toBe(true)
+    expect(routeErrorMessage(error, 'Disconnect failed')).toBe(error.message)
   })
 })

@@ -1,3 +1,5 @@
+import type { Response } from 'express'
+
 /**
  * Uses Object.assign rather than a class to align with the project's functional style.
  */
@@ -31,3 +33,59 @@ export const errorResponseBody = (
   error: status < 500 || madeByHttpError.has(err) ? err.message : 'Internal server error',
   success: false,
 })
+
+const PROGRAMMING_ERRORS = new Set([
+  'AggregateError',
+  'EvalError',
+  'RangeError',
+  'ReferenceError',
+  'SyntaxError',
+  'TypeError',
+  'URIError',
+])
+const SYSTEM_ERROR_CODE = /^(E[A-Z0-9_]+|UND_ERR_[A-Z_]+|ERR_[A-Z0-9_]+)$/
+
+type ErrorFields = Error & { code?: unknown; isAxiosError?: unknown; response?: unknown; syscall?: unknown }
+
+const isDatabaseErrorLike = (error: ErrorFields): boolean =>
+  typeof error.code === 'string' &&
+  ['severity', 'routine', 'schema', 'table'].some((field) => Object.hasOwn(error, field))
+
+const isAxiosErrorLike = (error: unknown): boolean =>
+  error instanceof Error && (error as ErrorFields).isAxiosError === true
+
+/** An answered Axios error has an `ERR_` code too, but its message holds only the status. */
+const isSystemErrorLike = (error: ErrorFields): boolean =>
+  isAxiosErrorLike(error)
+    ? !error.response
+    : typeof error.syscall === 'string' ||
+      (typeof error.code === 'string' && SYSTEM_ERROR_CODE.test(error.code))
+
+const isInternalError = (error: unknown): boolean =>
+  error instanceof Error &&
+  (isDatabaseErrorLike(error) || isSystemErrorLike(error) || PROGRAMMING_ERRORS.has(error.name))
+
+export const isClientFacingError = (error: unknown): error is Error =>
+  error instanceof Error &&
+  (madeByHttpError.has(error) ||
+    (error.message !== '' && !isInternalError(error) && !isInternalError(error.cause)))
+
+/**
+ * The message a route's own 5xx may send. Integration and service errors are written for the user and
+ * pass; a database, network or programming error is not, and can name hosts, columns or code.
+ */
+export const routeErrorMessage = (error: unknown, fallback = 'Internal server error'): string =>
+  isClientFacingError(error) ? error.message : fallback
+
+/** An Axios error carries its request, tokens and all, so only its stack is logged. */
+const loggable = (error: unknown): unknown =>
+  error instanceof Error && (isAxiosErrorLike(error) || isAxiosErrorLike(error.cause)) ? error.stack : error
+
+/** Answers a route's caught error with a 500, and logs it when its message is kept from the client. */
+export const sendRouteFailure = (res: Response, error: unknown, fallback?: string): void => {
+  if (!isClientFacingError(error)) {
+    const { baseUrl, method, route } = res.req
+    console.error(`${method} ${baseUrl}${route?.path ?? ''} failed:`, loggable(error))
+  }
+  res.status(500).json({ error: routeErrorMessage(error, fallback), success: false })
+}

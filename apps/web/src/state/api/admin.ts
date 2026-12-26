@@ -80,7 +80,6 @@ export const generateInvitation = async (expiryHours?: number): Promise<Invitati
   }
 }
 
-/** Every invitation created so far stops working; answers from when. */
 export const cancelInvitations = async (): Promise<Date> => {
   const { token } = auth.value
   const response = await axios.post<CancelInvitationsResponse>(

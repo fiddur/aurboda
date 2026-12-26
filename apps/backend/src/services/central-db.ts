@@ -126,7 +126,6 @@ export interface ServerSettings {
   wahoo_webhook_token: string
   gravl_client_id: string
   gravl_client_secret: string
-  /** ISO 8601; invitations created at or before it no longer work. */
   invitations_cancelled_at: string
   lastfm_api_key: string
   oura_client_id: string
