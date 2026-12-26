@@ -997,8 +997,10 @@ in the central `link_cards` table, whoever's post links to it, so many posts wit
 read. "No preview" is kept too. A page is read in the background, one at a time, when a post linking
 to it is stored or edited, or is shown and the page was never read; a listing never waits for it, so
 a new link's card may first show the next time the post is loaded. A result more than 7 days old is
-read again when a post with it is shown, and the old card shows until then; a failed read (no
-answer, a `5xx` or a `429`) is tried again after an hour, and does not take away a card there was.
+read again when a post with it is shown, and the old card shows until then. A failed read (no
+answer, a `5xx` or a `429`) of a page without a card is tried again after an hour; where there was a
+card, it stays and the page is read again after the usual 7 days. A status that no page should
+answer with (LinkedIn's `999`, say) counts as "no preview".
 Rows not read for 30 days are deleted nightly. At most 500 addresses wait at a time, in memory: a
 restart forgets them, and showing the post asks again.
 

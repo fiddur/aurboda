@@ -17,7 +17,7 @@
  * post) means a later edit to the underlying activities stays reflected, per the
  * repo's "reference by id, resolve at query time" principle.
  */
-import { activityHeadline, type FeedPost, type PostMention } from '@aurboda/api-spec'
+import { activityHeadline, type FeedPost, type LinkCard, type PostMention } from '@aurboda/api-spec'
 
 import type {
   Activity,
@@ -58,7 +58,7 @@ import { resolveStructuredDashboard } from './feed-structured-dashboard.ts'
 import { resolveStructuredExercise } from './feed-structured-exercise.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
 import { getLinkCards, type LinkCards } from './link-cards/index.ts'
-import { ownPostCardSource } from './link-cards/own-post.ts'
+import { ownPostCards, ownPostCardSource } from './link-cards/own-post.ts'
 import { activityKindTag, autoPostTags, computePostTags } from './post-tags.ts'
 import { resolveActivityWindow } from './queries/index.ts'
 import { getSettings, getUserTimezone } from './settings.ts'
@@ -88,7 +88,12 @@ export interface SerializeFeedPostOpts {
    */
   webHost?: string
   /** Injected link preview reader (defaults to the configured one) for offline tests. */
-  linkCards?: Pick<LinkCards, 'cardFor'>
+  linkCards?: Pick<LinkCards, 'attach' | 'cardFor'>
+  /**
+   * The cards of the page this post is listed on, by post id, from `ownPostCards`. A listing
+   * passes it so that a page is one lookup; left out, the post looks its own card up.
+   */
+  cards?: ReadonlyMap<string, LinkCard>
 }
 
 /**
@@ -353,6 +358,7 @@ const linkCardOf = async (
   record: FeedPostRecord,
   opts: SerializeFeedPostOpts,
 ): Promise<FeedPost['card']> => {
+  if (opts.cards) return opts.cards.get(record.id)
   const source = ownPostCardSource(user, record, opts.webHost)
   return source ? (opts.linkCards ?? getLinkCards()).cardFor(source) : undefined
 }
@@ -509,10 +515,13 @@ const serializeCountedFeedPosts = async (
   fetchReactionCounts: FeedReactionCountsFetcher,
   fetchReplyCounts: FeedReplyCountsFetcher,
 ): Promise<FeedPost[]> => {
+  const webHost = opts.webHost ?? opts.origin
+  const cards = await ownPostCards(
+    records.map((post) => ({ post, user })),
+    { linkCards: opts.linkCards, webHost },
+  )
   const posts = await Promise.all(
-    records.map((record) =>
-      serializeFeedPost(user, record, { ...opts, webHost: opts.webHost ?? opts.origin }),
-    ),
+    records.map((record) => serializeFeedPost(user, record, { ...opts, cards, webHost })),
   )
   const counted = await withReactionCounts(
     user,

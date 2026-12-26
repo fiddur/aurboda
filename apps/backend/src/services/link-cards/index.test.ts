@@ -48,6 +48,7 @@ const setup = (rows: LinkCardRow[] = [], fetchCard = vi.fn(async (_url: string) 
 }
 
 const fetched = (fetchCard: { mock: { calls: [string][] } }) => fetchCard.mock.calls.map(([url]) => url)
+const settled = () => new Promise((resolve) => setImmediate(resolve))
 
 describe('createLinkCards request', () => {
   test('reads and stores an unknown page', async () => {
@@ -72,7 +73,17 @@ describe('createLinkCards request', () => {
         : { fetched_at: ago(age), status, url: page('a') }
     const { fetchCard, linkCards } = setup([row])
     await linkCards.request([page('a')])
+    await settled()
     expect(fetched(fetchCard)).toEqual(due ? [page('a')] : [])
+  })
+
+  test('does not read a page that was read while the listing looked it up', async () => {
+    const { fetchCard, linkCards, store } = setup([{ fetched_at: NOW, status: 'none', url: page('a') }])
+    store.getLinkCards.mockResolvedValueOnce([])
+    await linkCards.request([page('a')])
+    await settled()
+    expect(store.getLinkCards).toHaveBeenCalledTimes(2)
+    expect(fetchCard).not.toHaveBeenCalled()
   })
 
   test('reads one page at a time, and none twice while it waits or is being read', async () => {
@@ -83,12 +94,14 @@ describe('createLinkCards request', () => {
     const { linkCards, store } = setup([], fetchCard as never)
     await linkCards.request([page('a'), page('b'), page('a')])
     await linkCards.request([page('a'), page('b')])
+    await settled()
     expect(fetched(fetchCard)).toEqual([page('a')])
     release[0]()
     await vi.waitFor(() => expect(fetched(fetchCard)).toEqual([page('a'), page('b')]))
     release[1]()
     await vi.waitFor(() => expect(store.saveLinkCard).toHaveBeenCalledTimes(2))
     await linkCards.request([page('c')])
+    await settled()
     expect(fetched(fetchCard)).toEqual([page('a'), page('b'), page('c')])
   })
 
@@ -142,7 +155,8 @@ describe('createLinkCards attach', () => {
       plain,
       { ...post('a'), card: card(page('a')) },
     ])
-    expect(store.getLinkCards.mock.calls).toEqual([[[page('a'), page('none'), page('new')]]])
+    await settled()
+    expect(store.getLinkCards.mock.calls).toEqual([[[page('a'), page('none'), page('new')]], [[page('new')]]])
     expect(fetched(fetchCard)).toEqual([page('new')])
   })
 
@@ -170,6 +184,7 @@ describe('createLinkCards attach', () => {
   test('still shows an old card while it is read again', async () => {
     const { fetchCard, linkCards } = setup([row('a', ago(LINK_CARD_REFRESH_MS * 2))])
     expect(await linkCards.cardFor(post('a'))).toEqual(card(page('a')))
+    await settled()
     expect(fetched(fetchCard)).toEqual([page('a')])
   })
 

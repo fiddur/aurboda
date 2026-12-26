@@ -30,14 +30,13 @@ export type LinkCardResult = ({ status: 'card' } & LinkCardFields) | { status: '
 export type LinkCardRow = LinkCardResult & { url: string; fetched_at: Date }
 
 export interface LinkCardsApi {
-  /** The rows there are for `urls`, in no particular order. */
   getLinkCards: (urls: string[]) => Promise<LinkCardRow[]>
   /**
    * Replaces what is stored for the URL, except that a `failed` result over a `card` keeps the
-   * card and only moves `fetched_at`, so a site that is down for a while does not lose it.
+   * card and only moves `fetched_at`, so a site that is down for a while does not lose it. The row
+   * stays a `card`, so it is read again after the refresh time and not the shorter retry time.
    */
   saveLinkCard: (row: LinkCardRow) => Promise<void>
-  /** Drops the rows last fetched before `olderThan`. */
   pruneLinkCards: (olderThan: Date) => Promise<number>
 }
 

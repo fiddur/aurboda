@@ -1,7 +1,7 @@
+import { createServer } from 'node:http'
 import { describe, expect, test, vi } from 'vitest'
 
-import type { GuardedFetch } from '../guarded-fetch.ts'
-
+import { createGuardedFetch, type GuardedFetch } from '../guarded-fetch.ts'
 import { SafeFetchError } from '../safe-fetch.ts'
 import { fetchLinkCard } from './fetch-card.ts'
 
@@ -126,6 +126,20 @@ describe('fetchLinkCard', () => {
       return redirect('http://site.example/plain')
     }
     expect(await fetchLinkCard(START, { fetch })).toEqual({ status: 'none' })
+  })
+
+  test('a status no page should answer with has no card, and is not asked again in an hour', async () => {
+    const server = createServer((_req, res) => res.writeHead(999, 'Request denied').end('no'))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    const port = address && typeof address !== 'string' ? address.port : 0
+    try {
+      const fetch = createGuardedFetch({ allowInsecure: true, truncate: true })
+      expect(await fetchLinkCard(`http://127.0.0.1:${port}/`, { fetch })).toEqual({ status: 'none' })
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 
   test('an unresolved name, a timeout and a network error are failures to retry', async () => {

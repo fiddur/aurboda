@@ -1,9 +1,11 @@
+import type { LinkCard } from '@aurboda/api-spec'
+
 import type { FeedPostRecord } from '../../db/index.ts'
 
 import { renderReplyContent } from '../activitypub/reply-object.ts'
 import { renderTextPostHtml } from '../activitypub/text-object.ts'
 import { buildPostUrl } from '../share-urls.ts'
-import { type LinkCardSource, requestLinkCard } from './index.ts'
+import { getLinkCards, type LinkCards, type LinkCardSource, requestLinkCard } from './index.ts'
 
 type OwnPost = Pick<
   FeedPostRecord,
@@ -29,8 +31,21 @@ export const ownPostCardSource = (user: string, post: OwnPost, webHost?: string)
   }
 }
 
-/** `requestLinkCard` for a post just created or edited here. */
 export const requestOwnPostCard = (user: string, post: OwnPost, webHost?: string): void => {
   const source = ownPostCardSource(user, post, webHost)
   if (source) requestLinkCard(source)
+}
+
+/** The cards of a page of own posts, by post id, from one lookup. */
+export const ownPostCards = async (
+  posts: readonly { user: string; post: OwnPost }[],
+  { linkCards = getLinkCards(), webHost }: { linkCards?: Pick<LinkCards, 'attach'>; webHost?: string } = {},
+): Promise<ReadonlyMap<string, LinkCard>> => {
+  const sources = posts.flatMap(({ post, user }) => {
+    const source = ownPostCardSource(user, post, webHost)
+    return source ? [{ ...source, id: post.id }] : []
+  })
+  if (sources.length === 0) return new Map()
+  const withCards = await linkCards.attach(sources)
+  return new Map(withCards.flatMap(({ card, id }) => (card ? [[id, card]] : [])))
 }

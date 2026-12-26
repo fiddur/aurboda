@@ -13,6 +13,7 @@ import {
   type ArticleContent,
   aurbodaOnlySources,
   type FeedPost,
+  type LinkCard,
   type FeedPostResponse,
   type FeedPostsResponse,
   type FeedPostStructuredResponse,
@@ -68,6 +69,7 @@ import { loadAuthorizedStructuredPost, resolveStructuredContent } from '../servi
 import { serializeFeedPost } from '../services/feed.ts'
 import { decodeKeysetCursor, encodeKeysetCursor, type KeysetCursor } from '../services/keyset-cursor.ts'
 import { getLinkCards } from '../services/link-cards/index.ts'
+import { ownPostCards } from '../services/link-cards/own-post.ts'
 import {
   isOfficialFeedOn,
   mergeOfficialFeedPage,
@@ -91,6 +93,9 @@ import { validateQuery } from '../validation.ts'
  * page must stay small — `next_cursor` reaches the rest (#1055).
  */
 const PROFILE_FEED_LIMIT = 20
+
+// An Atom entry shows no card, so its posts are serialised without looking one up.
+const NO_CARDS: ReadonlyMap<string, LinkCard> = new Map()
 
 export interface FeedPublicRouterDeps {
   /** Public base URL of this API, for the Atom feed's self link and chart image URLs. */
@@ -191,8 +196,9 @@ export const createFeedPublicRouter = ({
     record: FeedPostRecord,
     settings: UserSettings | null,
     flagsVersion: (user: string) => Promise<string>,
+    cards?: ReadonlyMap<string, LinkCard>,
   ): Promise<FeedPost> => {
-    const post = await serializeFeedPost(username, record, { settings, webHost })
+    const post = await serializeFeedPost(username, record, { cards, settings, webHost })
     if (
       record.kind === 'activity' ||
       record.kind === 'article' ||
@@ -278,16 +284,38 @@ export const createFeedPublicRouter = ({
       )
       const settingsByUser = await settingsOf(localUsernames(page.rows))
       const flagsVersion = memoizedFlagsVersion(namesVersion)
+      const [cards, remotePosts] = await Promise.all([
+        ownPostCards(
+          page.rows.flatMap((entry) =>
+            entry.origin === 'local' ? [{ post: entry.row, user: entry.username }] : [],
+          ),
+          { webHost },
+        ),
+        getLinkCards().attach(
+          page.rows.flatMap((entry) =>
+            entry.origin === 'remote' ? [serializePublicTagPost(entry.row)] : [],
+          ),
+        ),
+      ])
+      const remoteById = new Map(remotePosts.map((post) => [post.id, post]))
       const posts = await serializeOfficialFeedEntries(
         page.rows,
         async (entry): Promise<OfficialFeedEntry> => {
           if (entry.origin === 'remote') {
-            const post = serializePublicTagPost(entry.row)
-            return { ...post, card: await getLinkCards().cardFor(post), origin: 'remote' }
+            return {
+              ...(remoteById.get(entry.row.id) ?? serializePublicTagPost(entry.row)),
+              origin: 'remote',
+            }
           }
           const { row, username } = entry
           return {
-            ...(await serializePublicPost(username, row, settingsByUser.get(username) ?? null, flagsVersion)),
+            ...(await serializePublicPost(
+              username,
+              row,
+              settingsByUser.get(username) ?? null,
+              flagsVersion,
+              cards,
+            )),
             author_username: username,
             origin: 'local',
           }
@@ -350,6 +378,7 @@ export const createFeedPublicRouter = ({
           if (entry.origin === 'remote') return { origin: 'remote', ...entry.row }
           const { row, username } = entry
           const post = await serializeFeedPost(username, row, {
+            cards: NO_CARDS,
             settings: settingsByUser.get(username) ?? null,
             webHost,
           })
@@ -497,8 +526,12 @@ export const createFeedPublicRouter = ({
         const last = records[records.length - 1]
         const settings = await getSettings(username).catch(() => null)
         const flagsVersion = memoizedFlagsVersion(namesVersion)
+        const cards = await ownPostCards(
+          records.map((post) => ({ post, user: username })),
+          { webHost },
+        )
         const posts = await Promise.all(
-          records.map((record) => serializePublicPost(username, record, settings, flagsVersion)),
+          records.map((record) => serializePublicPost(username, record, settings, flagsVersion, cards)),
         )
         res.setHeader('Cache-Control', 'no-store')
         res.json({

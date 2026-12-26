@@ -55,6 +55,8 @@ export const createLinkCards = ({ fetchCard, now = () => new Date(), store }: Li
 
   const read = async (url: string): Promise<void> => {
     try {
+      // A listing that looked its rows up while this page was being read queued it once more.
+      if (!isDue((await store.getLinkCards([url]))[0])) return
       const result = await fetchCard(url)
       await store.saveLinkCard({ ...result, fetched_at: now(), url })
     } catch (error) {

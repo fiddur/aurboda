@@ -1,6 +1,8 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
-import { ownPostCardSource } from './own-post.ts'
+import type { LinkCardSource } from './pick-link.ts'
+
+import { ownPostCards, ownPostCardSource } from './own-post.ts'
 import { previewUrlOf } from './pick-link.ts'
 
 const HOST = 'https://aurboda.example'
@@ -52,4 +54,45 @@ describe('ownPostCardSource', () => {
       expect(ownPostCardSource('alice', post({ kind }), HOST)).toBeNull()
     },
   )
+})
+
+describe('ownPostCards', () => {
+  const CARD = {
+    description: null,
+    image_height: null,
+    image_url: null,
+    image_width: null,
+    site_name: null,
+    title: 'Cake',
+    url: 'https://site.example/cake',
+  }
+
+  test('looks a page of posts up at once and answers by post id', async () => {
+    const asked: LinkCardSource[][] = []
+    const attach = async <T extends LinkCardSource>(items: T[]) => {
+      asked.push(items)
+      return items.map((item) => (item.content.includes('/cake') ? { ...item, card: CARD } : item))
+    }
+    const cards = await ownPostCards(
+      [
+        { post: post({ id: 'p1' }), user: 'alice' },
+        { post: post({ id: 'p2', message: 'https://site.example/pie' }), user: 'bob' },
+        { post: post({ id: 'p3', kind: 'activity' }), user: 'alice' },
+      ],
+      { linkCards: { attach }, webHost: HOST },
+    )
+    expect([...cards]).toEqual([['p1', CARD]])
+    expect(asked.map((items) => items.map((item) => item.object_uri))).toEqual([
+      [`${HOST}/users/alice/feed/p1`, `${HOST}/users/bob/feed/p2`],
+    ])
+  })
+
+  test('asks for nothing when no post can have a card', async () => {
+    const attach = vi.fn(async () => [])
+    const cards = await ownPostCards([{ post: post({ kind: 'article' }), user: 'alice' }], {
+      linkCards: { attach },
+    })
+    expect(cards.size).toBe(0)
+    expect(attach).not.toHaveBeenCalled()
+  })
 })

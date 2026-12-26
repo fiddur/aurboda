@@ -1,6 +1,6 @@
 import type { LinkCardResult } from '../central-link-cards.ts'
-import type { GuardedFetch } from '../guarded-fetch.ts'
 
+import { type GuardedFetch, isUnreadableAnswer } from '../guarded-fetch.ts'
 import { SafeFetchError } from '../safe-fetch.ts'
 import { parseHead } from './parse-head.ts'
 
@@ -56,6 +56,7 @@ export const fetchLinkCard = async (
     }
     return NONE
   } catch (error) {
-    return error instanceof SafeFetchError && error.code !== 'dns' ? NONE : FAILED
+    const refused = error instanceof SafeFetchError && error.code !== 'dns'
+    return refused || isUnreadableAnswer(error) ? NONE : FAILED
   }
 }
