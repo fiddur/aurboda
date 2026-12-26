@@ -3,6 +3,7 @@ import type { ZodOpenApiPathsObject, ZodOpenApiResponsesObject } from 'zod-opena
 import { z } from 'zod'
 
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
+import { foodItemDetailResponseSchema } from '../schemas/food-items.ts'
 import {
   addMealBodySchema,
   deleteMealResponseSchema,
@@ -27,6 +28,11 @@ import {
   nutrientRecommendationsResponseSchema,
   upsertNutrientRecommendationBodySchema,
 } from '../schemas/nutrient-recommendations.ts'
+import {
+  importRecipeBodySchema,
+  recipePreviewBodySchema,
+  recipePreviewResponseSchema,
+} from '../schemas/recipes.ts'
 import {
   addSensitivityFlagBodySchema,
   deleteSensitivityFlagResponseSchema,
@@ -55,7 +61,49 @@ const addMealResponses: ZodOpenApiResponsesObject = {
   400: errorResponse('Invalid body, or a food item or portion that cannot be used'),
 }
 
+/** A function: a shared object becomes YAML aliases, of which the Kotlin generator reads at most 50. */
+const recipeReadFailures = (): ZodOpenApiResponsesObject => ({
+  400: errorResponse('Invalid body, or not a public https address'),
+  422: errorResponse('No recipe was found on the page'),
+  429: errorResponse('More than 30 recipes read in a minute'),
+  502: errorResponse('The page could not be read'),
+})
+
 export const paths: ZodOpenApiPathsObject = {
+  '/food-items/from-recipe': {
+    post: {
+      description:
+        "Read the recipe at a web address and store it as the person's own food item, with values per portion and with its portions. The same recipe imported again returns the food item it already is, unchanged.",
+      requestBody: { content: { 'application/json': { schema: importRecipeBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: foodItemDetailResponseSchema } },
+          description: 'The food item with its detail',
+        },
+        ...recipeReadFailures(),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Import recipe from address',
+      tags: ['Food items'],
+    },
+  },
+  '/food-items/recipe-preview': {
+    post: {
+      description:
+        "Read the recipe at a web address: Byggvir's JSON with full nutrition, else schema.org `Recipe` markup. Stores nothing.",
+      requestBody: { content: { 'application/json': { schema: recipePreviewBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: recipePreviewResponseSchema } },
+          description: 'The recipe as read',
+        },
+        ...recipeReadFailures(),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Preview recipe from address',
+      tags: ['Food items'],
+    },
+  },
   '/meals': {
     get: {
       description:

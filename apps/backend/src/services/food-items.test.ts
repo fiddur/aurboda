@@ -30,6 +30,12 @@ vi.mock('../db/sensitivities.ts', () => ({
   getFoodItemSensitivities: vi.fn().mockResolvedValue([]),
 }))
 
+vi.mock('../db/food-item-recipe-sources.ts', () => ({
+  findRecipeSource: vi.fn().mockResolvedValue(null),
+  getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
+  insertRecipeSource: vi.fn(),
+}))
+
 vi.mock('../db/food-item-portions.ts', () => ({
   getFoodItemPortionById: vi.fn().mockResolvedValue(null),
   listPortionsForFoodItem: vi.fn().mockResolvedValue([]),

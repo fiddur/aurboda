@@ -8,7 +8,12 @@
  * collide; we don't need a namespace prefix on IDs.
  */
 
-import { type FoodItemIngredient, getFoodItemQualityTier, NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
+import {
+  type FoodItemIngredient,
+  getFoodItemQualityTier,
+  NUTRIENT_FIELD_NAMES,
+  type RecipeSource,
+} from '@aurboda/api-spec'
 
 import type { FoodItemEntity } from '../db/types.ts'
 import type { CentralDb } from './central-db.ts'
@@ -28,6 +33,7 @@ import {
   insertFoodItemPortion,
   listPortionsForFoodItem,
 } from '../db/food-item-portions.ts'
+import { getRecipeSourceByFoodItemId } from '../db/food-item-recipe-sources.ts'
 import {
   findOrCreateFoodItem as findOrCreateUserFoodItem,
   getFoodItemById as getUserFoodItemById,
@@ -46,6 +52,7 @@ import {
   setFoodItemSensitivities as dbSetFoodItemSensitivities,
 } from '../db/sensitivities.ts'
 import { getSharedFoodItemOverridesByIds } from '../db/shared-food-item-overrides.ts'
+import { toRecipeSource } from './recipes/food-item.ts'
 
 /**
  * `MergedFoodItem` is intentionally the union of user and central entity
@@ -112,6 +119,8 @@ export interface FoodItemDetail {
   sensitivities?: Array<{ id: string; name: string; color?: string | null }>
   /** Extra portion sizings defined for this food item, sorted by sort_order. */
   portions?: FoodItemPortionRow[]
+  /** The recipe page a per-user item was imported from. */
+  recipe_source?: RecipeSource
 }
 
 /**
@@ -464,20 +473,22 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
     // the same soft-pointer design, so the same id resolves regardless of
     // which library the food itself lives in.
     //
-    // Both lookups run unconditionally and in parallel; the no-portion
-    // case (likely common today) pays one extra empty SELECT to keep the
+    // The lookups run unconditionally and in parallel; the no-portion
+    // case (likely common today) pays an extra empty SELECT to keep the
     // detail path single-round-trip with no branching. If detail becomes
     // hot, switch to a combined EXISTS query or denormalise a has_portions
     // flag — but don't reintroduce serial latency by gating one on the other.
-    const [sensitivityFlags, portionRows] = await Promise.all([
+    const [sensitivityFlags, portionRows, recipeRow] = await Promise.all([
       getFoodItemSensitivities(user, id),
       listPortionsForFoodItem(user, id),
+      getRecipeSourceByFoodItemId(user, id),
     ])
     const sensitivities = sensitivityFlags.map((f) => ({ id: f.id, name: f.name, color: f.color ?? null }))
     // Always an array (empty when the item has no portions) so the detail
     // contract is `portions: FoodItemPortion[]` on every path — consumers can
     // rely on `.map`/`.length` without a null check.
     const portions = portionRows
+    const recipe = recipeRow ? { recipe_source: toRecipeSource(recipeRow) } : {}
 
     const fromUser = await getUserFoodItemById(user, id)
     if (fromUser) {
@@ -486,7 +497,7 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
       // a reference would be ignored anyway.
       if (fromUser.is_composite) {
         const rows = await dbGetIngredients(user, id)
-        if (rows.length === 0) return { item: fromUser, is_shared: false, portions, sensitivities }
+        if (rows.length === 0) return { item: fromUser, is_shared: false, portions, sensitivities, ...recipe }
         // Resolve each ingredient: prefer the per-user row, fall back to the
         // central library. Once we know which ingredients came from central,
         // batch the override lookup so a 10-ingredient recipe makes one
@@ -527,6 +538,7 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
           item: fromUser,
           portions,
           sensitivities,
+          ...recipe,
         }
       }
 
@@ -542,10 +554,10 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
           (await getUserFoodItemById(user, refId)) ??
           (await applySharedOverride(user, await centralDb.getSharedFoodItemById(refId)))
         if (refFood && !refFood.is_composite) {
-          return { ...enrichWithReference(fromUser, refFood), portions, sensitivities }
+          return { ...enrichWithReference(fromUser, refFood), portions, sensitivities, ...recipe }
         }
       }
-      return { item: fromUser, is_shared: false, portions, sensitivities }
+      return { item: fromUser, is_shared: false, portions, sensitivities, ...recipe }
     }
     const fromCentral = await applySharedOverride(user, await centralDb.getSharedFoodItemById(id))
     return fromCentral ? { item: fromCentral, is_shared: true, portions, sensitivities } : null

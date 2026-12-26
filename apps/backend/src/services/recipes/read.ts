@@ -1,0 +1,131 @@
+import type { RecipeRead } from './types.ts'
+
+import { fetchFollowingRedirects } from '../follow-redirects.ts'
+import { createGuardedFetch, type GuardedFetch } from '../guarded-fetch.ts'
+import { decodeHtml } from '../link-cards/parse-head.ts'
+import { SafeFetchError } from '../safe-fetch.ts'
+import { parseByggvirRecipe } from './byggvir.ts'
+import { findJsonAlternates } from './page.ts'
+import { parseSchemaOrgRecipe } from './schema-org.ts'
+
+export type ReadRecipeResult =
+  | { kind: 'found'; recipe: RecipeRead }
+  /** Not https, credentials in the address, or a private address. */
+  | { kind: 'not_allowed' }
+  | { kind: 'unreadable' }
+  | { kind: 'no_recipe' }
+
+export interface ReadRecipeDeps {
+  fetchPage: GuardedFetch
+  fetchJson: GuardedFetch
+}
+
+const PAGE_MAX_BYTES = 2_000_000
+
+const REQUEST_HEADERS = {
+  Accept: 'text/html,application/xhtml+xml,application/json',
+  'User-Agent': 'Aurboda/1.0 (+https://aurboda.net; recipe reader)',
+}
+
+const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
+
+type Document = { kind: 'html'; html: string; url: string } | { kind: 'json'; json: unknown; url: string }
+
+const parseJson = (bytes: Uint8Array): unknown => {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    return undefined
+  }
+}
+
+/** The page or JSON at `url`; null when what answers is neither. */
+const fetchDocument = async (url: string, fetch: GuardedFetch): Promise<Document | null> => {
+  const answer = await fetchFollowingRedirects(url, { fetch, headers: REQUEST_HEADERS })
+  if (answer?.response.status !== 200) return null
+  const { headers } = answer.response
+  const encoding = headers.get('content-encoding')?.trim().toLowerCase() || 'identity'
+  if (encoding !== 'identity') return null
+  const contentType = headers.get('content-type')
+  const type = contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
+  const isJson = type === 'application/json' || type.endsWith('+json')
+  if (!isJson && !HTML_TYPES.has(type)) return null
+  const bytes = new Uint8Array(await answer.response.arrayBuffer())
+  return isJson
+    ? { json: parseJson(bytes), kind: 'json', url: answer.url }
+    : { html: decodeHtml(bytes, contentType), kind: 'html', url: answer.url }
+}
+
+/** The Byggvir recipe a page links to. The page itself is read either way, so a failure is no recipe. */
+const readAlternate = async (
+  page: { html: string; url: string },
+  address: string,
+  fetch: GuardedFetch,
+): Promise<RecipeRead | null> => {
+  for (const alternate of findJsonAlternates(page.html, page.url)) {
+    try {
+      const document = await fetchDocument(alternate, fetch)
+      const recipe = document?.kind === 'json' ? parseByggvirRecipe(document.json, address) : null
+      if (recipe) return recipe
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+const readPage = async (
+  page: { html: string; url: string },
+  address: string,
+  fetchJson: GuardedFetch,
+): Promise<RecipeRead | null> => {
+  const byggvir = await readAlternate(page, address, fetchJson)
+  const marked = parseSchemaOrgRecipe(page.html, page.url)
+  if (byggvir && (byggvir.nutrition_state !== 'none' || marked?.nutrition_state !== 'main_only')) {
+    return { ...byggvir, image_url: byggvir.image_url ?? marked?.image_url }
+  }
+  return marked && { ...marked, host: new URL(address).host, url: address }
+}
+
+/**
+ * Where the recipe is, for storing and crediting: the address the redirects ended at, so a short link
+ * and the page it leads to are one recipe. A private `key` the redirect dropped is kept.
+ */
+export const addressReached = (givenUrl: string, finalUrl: string): string => {
+  const given = new URL(givenUrl)
+  const reached = new URL(finalUrl)
+  const key = given.searchParams.get('key')
+  if (key !== null && reached.host === given.host && !reached.searchParams.has('key')) {
+    reached.searchParams.set('key', key)
+  }
+  return reached.href
+}
+
+/** Reads the recipe at `url`: Byggvir's JSON when it has numbers, else schema.org markup. */
+export const readRecipe = async (
+  url: string,
+  { fetchPage, fetchJson }: ReadRecipeDeps,
+): Promise<ReadRecipeResult> => {
+  if (!URL.canParse(url)) return { kind: 'not_allowed' }
+  const givenUrl = new URL(url).href
+  try {
+    const document = await fetchDocument(givenUrl, fetchPage)
+    if (document === null) return { kind: 'unreadable' }
+    const address = addressReached(givenUrl, document.url)
+    const recipe =
+      document.kind === 'json'
+        ? parseByggvirRecipe(document.json, address)
+        : await readPage(document, address, fetchJson)
+    return recipe ? { kind: 'found', recipe } : { kind: 'no_recipe' }
+  } catch (error) {
+    const refused = error instanceof SafeFetchError && error.code !== 'dns'
+    return { kind: refused ? 'not_allowed' : 'unreadable' }
+  }
+}
+
+const productionDeps: ReadRecipeDeps = {
+  fetchJson: createGuardedFetch(),
+  fetchPage: createGuardedFetch({ maxBytes: PAGE_MAX_BYTES, truncate: true }),
+}
+
+export const readRecipeFromWeb = (url: string): Promise<ReadRecipeResult> => readRecipe(url, productionDeps)

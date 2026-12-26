@@ -1,0 +1,50 @@
+{
+  "format": "byggvir-recipe",
+  "format_version": 1,
+  "url": "https://byggvir.example/r/cloud-jam",
+  "id": "mno345",
+  "slug": "cloud-jam",
+  "title": "Cloud jam",
+  "updated_at": "2026-12-20T10:00:00.500Z",
+  "servings": null,
+  "servings_text": null,
+  "finished_weight_g": null,
+  "nutrition": {
+    "state": "nearly",
+    "weight_g": 1000,
+    "weight_basis": "ingredients",
+    "portions": null,
+    "portion_weight_g": null,
+    "per_portion": null,
+    "per_100_g": {
+      "energy_kj": 1600,
+      "energy_kcal": 400,
+      "fat": 20,
+      "carbohydrate": 50,
+      "salt": 0.5,
+      "alcohol": 0,
+      "vitamin_a": 120,
+      "iodine": 4
+    },
+    "units": {
+      "energy_kj": "kJ",
+      "energy_kcal": "kcal",
+      "fat": "g",
+      "carbohydrate": "g",
+      "salt": "g",
+      "alcohol": "g",
+      "vitamin_a": "µg",
+      "iodine": "µg"
+    },
+    "at_least": [],
+    "missing": []
+  },
+  "ingredients": [
+    {
+      "text": "1 kg clouds",
+      "amount": 1,
+      "unit": "g",
+      "food": "x"
+    }
+  ]
+}

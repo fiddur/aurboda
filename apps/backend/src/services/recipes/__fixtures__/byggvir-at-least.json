@@ -1,0 +1,71 @@
+{
+  "format": "byggvir-recipe",
+  "format_version": 1,
+  "url": "https://byggvir.example/r/star-stew",
+  "id": "def456",
+  "slug": "star-stew",
+  "title": "Star stew",
+  "updated_at": "2026-12-20T10:00:00.500Z",
+  "servings": 4,
+  "servings_text": null,
+  "finished_weight_g": null,
+  "nutrition": {
+    "state": "at_least",
+    "weight_g": 1000,
+    "weight_basis": "finished",
+    "portions": 4,
+    "portion_weight_g": 250,
+    "per_portion": {
+      "energy_kj": 800.0,
+      "energy_kcal": 200.0,
+      "fat": 10.0,
+      "carbohydrate": 25.0,
+      "salt": 0.25,
+      "alcohol": 0.0,
+      "vitamin_a": 60.0,
+      "iodine": 2.0
+    },
+    "per_100_g": {
+      "energy_kj": 1600,
+      "energy_kcal": 400,
+      "fat": 20,
+      "carbohydrate": 50,
+      "salt": 0.5,
+      "alcohol": 0,
+      "vitamin_a": 120,
+      "iodine": 4
+    },
+    "units": {
+      "energy_kj": "kJ",
+      "energy_kcal": "kcal",
+      "fat": "g",
+      "carbohydrate": "g",
+      "salt": "g",
+      "alcohol": "g",
+      "vitamin_a": "µg",
+      "iodine": "µg"
+    },
+    "at_least": [],
+    "missing": [
+      {
+        "name": "stardust",
+        "reason": "no_values",
+        "share": 0.05
+      }
+    ]
+  },
+  "ingredients": [
+    {
+      "text": "1 kg roots",
+      "amount": 1,
+      "unit": "g",
+      "food": "x"
+    },
+    {
+      "text": "50 g stardust",
+      "amount": 1,
+      "unit": "g",
+      "food": "x"
+    }
+  ]
+}
