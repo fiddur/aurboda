@@ -27,6 +27,8 @@ const MAX_LEVELS_BELOW = 32
 const SYNCING_HEARTBEAT_FILES = 10
 /** After this many downloads or listings in a row without an answer, the pass asks whether Nextcloud is up. */
 const MAX_UNANSWERED_IN_A_ROW = 3
+/** A download may wait minutes for no answer, so a pass goes on past only so many such rows. */
+const MAX_UNANSWERED_ROWS_PER_PASS = 10
 
 export interface NextcloudFilesSyncDeps {
   getConnection: (user: string) => Promise<NextcloudConnection | null>
@@ -120,9 +122,16 @@ export const syncNextcloudFiles = async (
   let stopped = false
   let tooDeep = false
   let unanswered = 0
+  let unansweredRows = 0
   const left: { path: string; message: string }[] = []
 
   const openRun = async (): Promise<string> => (runId ??= await deps.imports.start(user, 'nextcloud'))
+
+  const stop = (why: string): null => {
+    stopped = true
+    deps.auditInfo(user, 'sync', why, { ...counts })
+    return null
+  }
 
   /**
    * Leaves a file or folder for the next pass. A few in a row without an answer may be Nextcloud going down or
@@ -139,12 +148,12 @@ export const syncNextcloudFiles = async (
       throw new Error(`Nextcloud stopped answering at ${path}: ${errorText(error)}`, { cause: error })
     })
     unanswered = 0
-  }
-
-  const stop = (why: string): null => {
-    stopped = true
-    deps.auditInfo(user, 'sync', why, { ...counts })
-    return null
+    unansweredRows++
+    if (unansweredRows >= MAX_UNANSWERED_ROWS_PER_PASS) {
+      stop('Nextcloud left too much unanswered in one sync; the next sync goes on with the rest')
+    } else {
+      await deps.upsertSyncState(user, syncState('syncing'))
+    }
   }
 
   try {
@@ -159,6 +168,7 @@ export const syncNextcloudFiles = async (
     const handleFile = async (connection: NextcloudConnection, file: FolderEntry): Promise<boolean> => {
       const { etag, path, size } = file
       if (etag !== undefined && seen.get(path)?.etag === etag) return true
+      if (stopped) return false
       if (size !== undefined && size > MAX_ACTIVITY_FILE_BYTES) {
         deps.auditWarn(user, 'sync', 'Nextcloud file too large to import, skipped', { path, size })
         await markSeen(path, etag, deps.now())

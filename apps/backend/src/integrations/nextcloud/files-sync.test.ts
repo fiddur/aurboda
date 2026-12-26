@@ -413,6 +413,31 @@ describe('what Nextcloud does not answer', () => {
     expect(states.at(-1)?.status).toBe('error')
   })
 
+  test('ten such rows in one pass and the rest waits for the next', async () => {
+    const broken = new NextcloudApiError('Nextcloud answered 500 for the file', 500)
+    const names = Array.from({ length: 40 }, (_, index) => `/S/${String(index).padStart(2, '0')}.fit`)
+    const { deps, downloaded, listed, seenPaths, states, sync } = setup({
+      downloadErrors: Object.fromEntries(names.map((path) => [path, broken])),
+      tree: { '/S/': 's1', ...Object.fromEntries(names.map((path) => [path, 'f1'])), '/S/R/': 'r1' },
+    })
+    await sync()
+    expect(downloaded()).toEqual(names.slice(0, 30))
+    expect(listed()).toEqual(Array.from({ length: 11 }, () => '/S/'))
+    expect(seenPaths()).toEqual([])
+    expect(states.at(-1)).toMatchObject({
+      error_message: 'Left for the next sync: /S/00.fit: Nextcloud answered 500 for the file (and 29 more)',
+      last_sync_time: NOW,
+      status: 'error',
+    })
+    expect(states.filter(({ status }) => status === 'syncing')).toHaveLength(2 + 9)
+    expect(deps.auditInfo).toHaveBeenCalledExactlyOnceWith(
+      'alice',
+      'sync',
+      'Nextcloud left too much unanswered in one sync; the next sync goes on with the rest',
+      expect.anything(),
+    )
+  })
+
   test('a refused sign-in on that listing ends the pass as one', async () => {
     const broken = new NextcloudApiError('Nextcloud answered 502 for the file', 502)
     const refused = new NextcloudApiError('Nextcloud refused the sign-in (401)', 401)
