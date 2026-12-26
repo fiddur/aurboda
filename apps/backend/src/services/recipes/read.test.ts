@@ -93,6 +93,23 @@ describe('readRecipe', () => {
     expect(await readRecipe(PAGE, deps)).toMatchObject({ recipe: { format: 'byggvir' } })
   })
 
+  test('starts no further JSON link once the links have taken ten seconds', async () => {
+    const other = '<link rel="alternate" type="application/json" href="/wp-json/posts/1">'
+    let clock = 0
+    const deps = web({
+      'https://byggvir.example/wp-json/posts/1': () => {
+        clock += 10_000
+        return json('{"id":1}')()
+      },
+      [JSON_ADDRESS]: json(fixture('byggvir-complete.json')),
+      [PAGE]: html(other + ALTERNATE + fixture('schema-org-nutrition.html')),
+    })
+    expect(await readRecipe(PAGE, { ...deps, now: () => clock })).toMatchObject({
+      recipe: { format: 'schema_org' },
+    })
+    expect(deps.fetchJson).not.toHaveBeenCalledWith(JSON_ADDRESS, expect.anything())
+  })
+
   test('follows a redirect and stores the address it ended at', async () => {
     const short = 'https://short.example/x'
     const deps = web({

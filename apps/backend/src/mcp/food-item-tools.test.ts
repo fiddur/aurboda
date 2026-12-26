@@ -360,7 +360,6 @@ const RECIPE_URL = 'https://byggvir.example/r/moon-buns?key=k'
 
 const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService => ({
   import: vi.fn<RecipesService['import']>(async () => ({
-    created: true,
     food_item_id: '11111111-1111-4111-8111-111111111111',
     kind: 'found',
   })),
