@@ -370,16 +370,75 @@ describe('what Nextcloud does not answer', () => {
     )
   })
 
-  test('three times in a row ends the pass', async () => {
+  const fourFiles = { '/S/': 's1', '/S/a.fit': 'a1', '/S/b.fit': 'b1', '/S/c.fit': 'c1', '/S/d.fit': 'd1' }
+
+  test('three times in a row, and a folder listing that is not answered either, ends the pass', async () => {
     const down = new NextcloudApiError('Could not reach Nextcloud (ECONNREFUSED)')
-    const { downloaded, imports, states, sync } = setup({
+    const { deps, downloaded, imports, listed, states, sync } = setup({
       downloadErrors: { '/S/a.fit': down, '/S/b.fit': down, '/S/c.fit': down, '/S/d.fit': down },
-      tree: { '/S/': 's1', '/S/a.fit': 'a1', '/S/b.fit': 'b1', '/S/c.fit': 'c1', '/S/d.fit': 'd1' },
+      tree: fourFiles,
+    })
+    deps.listFolder.mockImplementationOnce(async () => listingOf(fourFiles, '/S/', {}))
+    deps.listFolder.mockImplementationOnce(async () => {
+      throw down
     })
     await sync()
     expect(downloaded()).toEqual(['/S/a.fit', '/S/b.fit', '/S/c.fit'])
-    expect(states.at(-1)).toMatchObject({ error_message: down.message, status: 'error' })
+    expect(listed()).toEqual(['/S/', '/S/'])
+    expect(states.at(-1)).toMatchObject({
+      error_message: `Nextcloud stopped answering at /S/c.fit: ${down.message}`,
+      status: 'error',
+    })
     expect(imports.start).not.toHaveBeenCalled()
+  })
+
+  test('three times in a row while the folder still lists: the pass goes on, this time and the next', async () => {
+    const broken = new NextcloudApiError('Nextcloud answered 500 for the file', 500)
+    const { deps, downloaded, listed, seenPaths, states, sync } = setup({
+      downloadErrors: { '/S/a.fit': broken, '/S/b.fit': broken, '/S/c.fit': broken },
+      tree: { ...fourFiles, '/S/R/': 'r1', '/S/R/e.fit': 'e1' },
+    })
+    expect(await sync()).toMatchObject({ files_imported: 2, folders_listed: 2 })
+    expect(listed()).toEqual(['/S/', '/S/', '/S/R/'])
+    expect(seenPaths()).toEqual(['/S/R/', '/S/R/e.fit', '/S/d.fit'])
+    expect(states.at(-1)?.error_message).toBe(
+      'Left for the next sync: /S/a.fit: Nextcloud answered 500 for the file (and 2 more)',
+    )
+
+    deps.downloadFile.mockClear()
+    deps.listFolder.mockClear()
+    await sync()
+    expect(downloaded()).toEqual(['/S/a.fit', '/S/b.fit', '/S/c.fit'])
+    expect(listed()).toEqual(['/S/', '/S/'])
+    expect(states.at(-1)?.status).toBe('error')
+  })
+
+  test('a refused sign-in on that listing ends the pass as one', async () => {
+    const broken = new NextcloudApiError('Nextcloud answered 502 for the file', 502)
+    const refused = new NextcloudApiError('Nextcloud refused the sign-in (401)', 401)
+    const { deps, states, sync } = setup({
+      downloadErrors: { '/S/a.fit': broken, '/S/b.fit': broken, '/S/c.fit': broken },
+      tree: fourFiles,
+    })
+    deps.listFolder.mockImplementationOnce(async () => listingOf(fourFiles, '/S/', {}))
+    deps.listFolder.mockImplementationOnce(async () => {
+      throw refused
+    })
+    await sync()
+    expect(states.at(-1)).toMatchObject({ auth_failed_at: NOW, error_message: refused.message })
+  })
+
+  test('subfolders that are not answered are counted the same, and their parent is what is listed', async () => {
+    const down = new NextcloudApiError('Nextcloud answered 503', 503)
+    const { listed, states, sync } = setup({
+      listErrors: { '/S/A/': down, '/S/B/': down, '/S/C/': down },
+      tree: { '/S/': 's1', '/S/A/': 'a1', '/S/B/': 'b1', '/S/C/': 'c1', '/S/D/': 'd1', '/S/D/d.fit': 'f1' },
+    })
+    expect(await sync()).toMatchObject({ files_imported: 1 })
+    expect(listed()).toEqual(['/S/', '/S/A/', '/S/B/', '/S/C/', '/S/', '/S/D/'])
+    expect(states.at(-1)?.error_message).toBe(
+      'Left for the next sync: /S/A/: Nextcloud answered 503 (and 2 more)',
+    )
   })
 
   test('an answer in between starts the count again', async () => {
@@ -472,13 +531,17 @@ describe('a pass goes on', () => {
 
   test('no deeper than 32 levels', async () => {
     const levels = Array.from({ length: 34 }, (_, level) => `/S/${'d/'.repeat(level)}`)
-    const { listed, seenPaths, states, sync } = setup({
+    const { deps, listed, seenPaths, states, sync } = setup({
       tree: { ...Object.fromEntries(levels.map((path) => [path, 'e'])), '/S/a.fit': 'a1' },
     })
     await sync()
     expect(listed()).toEqual(levels.slice(0, 33))
     expect(seenPaths()).toEqual(['/S/a.fit'])
     expect(states.at(-1)).toEqual(idle)
+    const tooDeep = 'Nextcloud folders too many levels below the chosen one are not read'
+    expect(deps.auditInfo.mock.calls.filter(([, , message]) => message === tooDeep)).toEqual([
+      ['alice', 'sync', tooDeep, { levels: 32, path: levels[33] }],
+    ])
   })
 
   test('to 2,000 folders, and the next pass to the others', async () => {

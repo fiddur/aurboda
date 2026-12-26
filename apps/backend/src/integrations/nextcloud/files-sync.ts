@@ -25,7 +25,7 @@ const RELIST_HOURS = 24
 const MAX_FOLDERS_PER_PASS = 2000
 const MAX_LEVELS_BELOW = 32
 const SYNCING_HEARTBEAT_FILES = 10
-/** This many downloads or listings in a row without an answer, and Nextcloud is taken to be down. */
+/** After this many downloads or listings in a row without an answer, the pass asks whether Nextcloud is up. */
 const MAX_UNANSWERED_IN_A_ROW = 3
 
 export interface NextcloudFilesSyncDeps {
@@ -118,17 +118,27 @@ export const syncNextcloudFiles = async (
   await deps.upsertSyncState(user, syncState('syncing'))
   let runId: string | null = null
   let stopped = false
+  let tooDeep = false
   let unanswered = 0
   const left: { path: string; message: string }[] = []
 
   const openRun = async (): Promise<string> => (runId ??= await deps.imports.start(user, 'nextcloud'))
 
-  /** Leaves a file or folder for the next pass, and ends this one when Nextcloud seems to be down. */
-  const leave = (path: string, error: unknown): void => {
+  /**
+   * Leaves a file or folder for the next pass. A few in a row without an answer may be Nextcloud going down or
+   * may be those few, which a count alone cannot tell and which would end every pass at the same place, so the
+   * folder they are in is listed once more: the pass goes on when that is answered.
+   */
+  const leave = async (connection: NextcloudConnection, path: string, error: unknown): Promise<void> => {
     left.push({ message: errorText(error), path })
     if (!isUnanswered(error)) return
     unanswered++
-    if (unanswered >= MAX_UNANSWERED_IN_A_ROW) throw error
+    if (unanswered < MAX_UNANSWERED_IN_A_ROW) return
+    await deps.listFolder(connection, parentOf(path)).catch((probeError: unknown) => {
+      if (ENDS_THE_PASS.includes(statusOf(probeError) ?? 0)) throw probeError
+      throw new Error(`Nextcloud stopped answering at ${path}: ${errorText(error)}`, { cause: error })
+    })
+    unanswered = 0
   }
 
   const stop = (why: string): null => {
@@ -169,7 +179,7 @@ export const syncNextcloudFiles = async (
       } catch (error) {
         if (statusOf(error) === LOCKED) return false
         if (!isUnanswered(error)) throw error
-        leave(path, error)
+        await leave(connection, path, error)
         return false
       }
       unanswered = 0
@@ -206,7 +216,7 @@ export const syncNextcloudFiles = async (
         }
         if (status === 404) return null
         if (!(error instanceof NextcloudApiError) || ENDS_THE_PASS.includes(status ?? 0)) throw error
-        leave(folder, error)
+        await leave(connection, folder, error)
         return null
       }
     }
@@ -238,7 +248,21 @@ export const syncNextcloudFiles = async (
      * it is left for the next pass.
      */
     const walk = async (folder: string, level: number): Promise<Date | null> => {
-      if (level > MAX_LEVELS_BELOW) return null
+      if (level > MAX_LEVELS_BELOW) {
+        if (!tooDeep) {
+          deps.auditInfo(
+            user,
+            'sync',
+            'Nextcloud folders too many levels below the chosen one are not read',
+            {
+              levels: MAX_LEVELS_BELOW,
+              path: folder,
+            },
+          )
+        }
+        tooDeep = true
+        return null
+      }
       const connection = await mayGoOn()
       if (!connection) return null
       await deps.upsertSyncState(user, syncState('syncing'))

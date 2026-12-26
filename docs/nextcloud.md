@@ -144,10 +144,12 @@ label and a new day at once is taken as one date gone and another added.
   recorded there as failed. One that is locked, because something is writing it, is left for the next pass.
 - **When Nextcloud fails on one file or subfolder** (a `5xx`, a network error, a download that takes more than 5
   minutes, a subfolder you may not read), that one is left for the next pass and the rest is read; the sync state
-  names what was left. Three in a row without an answer, a `429` or a refused sign-in end the pass, and the next
-  one goes on from there.
+  names what was left. After three in a row without an answer, the folder they are in is listed once more: when
+  that is answered the pass goes on, so a few files that always fail do not keep the ones after them from being
+  read, and when it is not, Nextcloud is taken to be down and the pass ends. A `429` or a refused sign-in ends
+  the pass too, and the next one goes on from there.
 - **Bounds.** A pass lists at most 2,000 folders and the next goes on with the others. Folders more than 32 levels
-  below the chosen one are not read.
+  below the chosen one are not read, which the audit log says once per pass.
 - **Changing the folder** while a pass is running stops it before the next subfolder.
 
 The app password is stored on the server and never shown by the API.
