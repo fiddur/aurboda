@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import net.aurboda.LOCAL_UNENCRYPTED_MESSAGE
 import net.aurboda.PUBLIC_UNENCRYPTED_MESSAGE
@@ -15,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class, qualifiers = "w400dp-h900dp")
+@Config(sdk = [34], application = android.app.Application::class)
 class AccountScreenTest {
 
     @get:Rule
@@ -49,7 +50,7 @@ class AccountScreenTest {
         showAccountAndType("http://192.168.1.5:3000/")
 
         composeTestRule.onNodeWithText(LOCAL_UNENCRYPTED_MESSAGE).assertExists()
-        composeTestRule.onNodeWithText("Save & Log Out").performClick()
+        composeTestRule.onNodeWithText("Save & Log Out").performScrollTo().performClick()
         composeTestRule.runOnIdle { assertEquals(listOf("http://192.168.1.5:3000"), saved) }
     }
 
@@ -57,7 +58,7 @@ class AccountScreenTest {
     fun `a server typed without a scheme is saved as https`() {
         showAccountAndType("example.com")
 
-        composeTestRule.onNodeWithText("Save & Log Out").performClick()
+        composeTestRule.onNodeWithText("Save & Log Out").performScrollTo().performClick()
         composeTestRule.runOnIdle { assertEquals(listOf("https://example.com"), saved) }
     }
 }

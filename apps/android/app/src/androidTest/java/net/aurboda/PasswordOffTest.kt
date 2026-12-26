@@ -110,7 +110,7 @@ class PasswordOffTest {
     compose.waitForIdle()
     compose.onAllNodes(hasText("Account & server") and hasClickAction()).onFirst().performScrollTo().performClick()
     compose.waitForIdle()
-    compose.onAllNodes(hasText("Log Out") and hasClickAction()).onFirst().performClick()
+    compose.onAllNodes(hasText("Log Out") and hasClickAction()).onFirst().performScrollTo().performClick()
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) {
       compose.onAllNodesWithText(EmulatorSteps.IDENTIFIER_LABEL).fetchSemanticsNodes().isNotEmpty()
     }
