@@ -11,6 +11,7 @@ import {
   findFoodByBarcodeBodySchema,
   foodItemsQuerySchema,
   importRecipeBodySchema,
+  recentRecipesQuerySchema,
   recipePreviewBodySchema,
   setFoodItemIngredientsBodySchema,
   setFoodItemReferenceBodySchema,
@@ -180,6 +181,17 @@ export const registerFoodItemTools = (
       if (result.kind !== 'found') return errorResponse(recipeFailure(result.kind).error)
       return jsonResponse({ data: result.preview, success: true })
     },
+  )
+
+  server.tool(
+    'list_recent_recipes',
+    [
+      "List the user's food items that were imported from a recipe page, the latest used first; one that was never logged is placed by when it was read.",
+      '`calories` are for `default_quantity` of `unit`, and a minimum ("at least") when `calories_is_minimum` is true.',
+      'To log one, pass its `food_item_id` to add_meal.',
+    ].join(' '),
+    { ...recentRecipesQuerySchema.shape },
+    async ({ limit }) => jsonResponse({ data: await recipes.recent(user, limit), success: true }),
   )
 
   server.tool(

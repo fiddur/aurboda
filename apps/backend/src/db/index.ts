@@ -847,6 +847,8 @@ export {
   getMinimumFieldsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
+  listRecentRecipeRows,
+  type RecentRecipeRow,
   type RecipeSourceRow,
 } from './food-item-recipe-sources.ts'
 

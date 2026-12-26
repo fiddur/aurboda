@@ -69,7 +69,6 @@ export interface MealFoodItemInput {
   /** How many of `food_item_portion_id` were logged (e.g. 3 for "3 ruta"). */
   portion_count?: number
   sort_order?: number
-  /** Nutrients whose snapshot value is a minimum. */
   minimum_fields?: string[]
   [nutrient: string]: string | number | string[] | undefined
 }

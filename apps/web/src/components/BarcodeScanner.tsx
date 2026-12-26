@@ -135,11 +135,13 @@ const BarcodeIcon = () => (
 interface ScanBarcodeButtonProps {
   onCode: (barcode: string) => void
   variant: 'text' | 'icon'
+  /** The text of the `text` variant. */
+  label?: string
   class?: string
 }
 
 /** A Scan button that opens the camera scanner; renders nothing where the camera cannot be used. */
-export function ScanBarcodeButton({ onCode, variant, ...rest }: ScanBarcodeButtonProps) {
+export function ScanBarcodeButton({ onCode, variant, label = 'Scan', ...rest }: ScanBarcodeButtonProps) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   if (!canScanBarcodes()) return null
@@ -154,7 +156,7 @@ export function ScanBarcodeButton({ onCode, variant, ...rest }: ScanBarcodeButto
         title="Scan a barcode with the camera"
         onClick={() => setOpen(true)}
       >
-        {variant === 'icon' ? <BarcodeIcon /> : 'Scan'}
+        {variant === 'icon' ? <BarcodeIcon /> : label}
       </button>
       {open && <BarcodeScanner onCode={onCode} onClose={() => setOpen(false)} returnFocusRef={buttonRef} />}
     </>

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { type FoodItemEntity, searchFoodItemsApi } from '../state/api'
-import { barcodeFromText } from '../utils/barcode'
+import type { FoodItemEntity } from '../state/api'
+
 import { canScanBarcodes } from '../utils/barcodeReader'
-import { recipeAddressFromText } from '../utils/recipeAddress'
 import { ScanBarcodeButton } from './BarcodeScanner'
+import { useFoodSearch } from './useFoodSearch'
 import './FoodItemAutocomplete.css'
 
 interface FoodItemAutocompleteProps {
@@ -48,10 +48,8 @@ export function FoodItemAutocomplete({
   autoFocus,
   ...rest
 }: FoodItemAutocompleteProps) {
-  const [suggestions, setSuggestions] = useState<FoodItemEntity[]>([])
   const [open, setOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
-  const [creating, setCreating] = useState(false)
   // Whether the input is currently focused. Without this gate, every
   // FoodItemAutocomplete on a freshly-loaded meal would auto-fire a search
   // for its pre-filled value and pop its dropdown — N food items in a meal
@@ -59,66 +57,44 @@ export function FoodItemAutocomplete({
   const [hasFocus, setHasFocus] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>()
-  const addressOnlyRef = useRef(false)
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const trimmed = value.trim()
-  const barcodeLookup = useBarcodeLookup(trimmed, onLookupBarcode)
+  const { addressOnly, barcodeLookup, create, creating, recipe, showCreate, suggestions, trimmed } =
+    useFoodSearch({
+      // Re-focusing a populated field also re-fetches.
+      active: hasFocus,
+      onCreate,
+      onLookupBarcode,
+      onResults: (results) => {
+        // Open whenever there's a row to pick: with explicit-create enabled, zero
+        // matches still means there's a "+ Create" row.
+        setOpen(results.length > 0 || !!onCreate || recipe !== null || barcodeLookup.barcode !== null)
+        setActiveIndex(-1)
+      },
+      takesRecipes: !!onPickRecipe,
+      text: value,
+    })
   const { barcode } = barcodeLookup
-  const recipe = recipeFor(trimmed, onPickRecipe)
-  const isAddress = recipe !== null
-  const addressOnly = isAddressOnly(recipe, trimmed)
   const scannable = !!onLookupBarcode && canScanBarcodes()
-  const canCreate = !!onCreate && isCreatableName(trimmed, barcode, addressOnly)
-  const exactMatch = suggestions.some((s) => s.name.toLowerCase() === trimmed.toLowerCase())
-  const showCreate = canCreate && !exactMatch
   const { barcodeIndex, createIndex, optionCount, recipeIndex } = optionLayout(suggestions.length, {
     barcode: !!barcode,
     create: showCreate,
-    recipe: isAddress,
+    recipe: recipe !== null,
   })
-
-  addressOnlyRef.current = addressOnly
 
   useEffect(() => {
     if (!addressOnly) return
-    setSuggestions([])
     setActiveIndex(-1)
     if (hasFocus) setOpen(true)
   }, [addressOnly, trimmed, hasFocus])
 
-  // Debounced search — only when the input is focused. Re-runs when
-  // hasFocus flips true so re-focusing a populated field also re-fetches.
   useEffect(() => {
-    if (addressOnly) return
-    const query = value.trim()
-    if (query.length < 2) {
-      setSuggestions([])
-      setOpen(false)
-      return
-    }
-    if (!hasFocus) return
-
-    clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(async () => {
-      const results = await searchFoodItemsApi(query, 8)
-      // An address was pasted while this search was on its way.
-      if (addressOnlyRef.current) return
-      setSuggestions(results)
-      // Open the dropdown whenever there's either a suggestion or a
-      // "+ Create" row to show. With explicit-create enabled, zero matches
-      // still means there's a row to pick.
-      setOpen(results.length > 0 || !!onCreate || isAddress || isBarcodeQuery(query, onLookupBarcode))
-      setActiveIndex(-1)
-    }, 300)
-
-    return () => clearTimeout(debounceRef.current)
-  }, [value, hasFocus, addressOnly, isAddress, onCreate, onLookupBarcode])
+    if (!addressOnly && trimmed.length < 2) setOpen(false)
+  }, [value, hasFocus, addressOnly])
 
   useEffect(() => {
     if (!open) return
@@ -136,14 +112,8 @@ export function FoodItemAutocomplete({
   }
 
   const handleCreate = async () => {
-    if (!onCreate || creating) return
-    setCreating(true)
-    try {
-      const created = await onCreate(trimmed)
-      handleSelect(created)
-    } finally {
-      setCreating(false)
-    }
+    const created = await create()
+    if (created) handleSelect(created)
   }
 
   const handleLookupBarcode = async () => {
@@ -202,7 +172,7 @@ export function FoodItemAutocomplete({
           setHasFocus(true)
           // Re-show pre-cached suggestions immediately. The effect will
           // re-fire to refresh them in the background.
-          if (suggestions.length > 0 || (canCreate && !exactMatch) || barcode) setOpen(true)
+          if (suggestions.length > 0 || showCreate || barcode) setOpen(true)
         }}
         onBlur={() => {
           // Don't close on blur — clicking a suggestion blurs the input
@@ -260,48 +230,6 @@ export function FoodItemAutocomplete({
       )}
     </div>
   )
-}
-
-const HAS_SCHEME = /^https?:\/\//i
-
-/** Text without a scheme may be a food's name ("Dr.Oetker/pizza"), so it is still searched and can be created. */
-const isAddressOnly = (recipe: unknown, text: string): boolean => recipe !== null && HAS_SCHEME.test(text)
-
-const isCreatableName = (text: string, barcode: string | null, addressOnly: boolean): boolean =>
-  text.length >= 2 && !barcode && !addressOnly
-
-const recipeFor = (text: string, onPickRecipe: unknown) => (onPickRecipe ? recipeAddressFromText(text) : null)
-
-const isBarcodeQuery = (query: string, onLookupBarcode: unknown): boolean =>
-  !!onLookupBarcode && barcodeFromText(query) !== null
-
-const useBarcodeLookup = (
-  trimmed: string,
-  onLookupBarcode: ((barcode: string) => Promise<FoodItemEntity>) | undefined,
-) => {
-  const [lookingUp, setLookingUp] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const barcode = onLookupBarcode ? barcodeFromText(trimmed) : null
-
-  useEffect(() => {
-    setError(null)
-  }, [trimmed])
-
-  const lookup = async (code: string | null = barcode): Promise<FoodItemEntity | null> => {
-    if (!onLookupBarcode || !code || lookingUp) return null
-    setLookingUp(true)
-    setError(null)
-    try {
-      return await onLookupBarcode(code)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The barcode lookup failed.')
-      return null
-    } finally {
-      setLookingUp(false)
-    }
-  }
-
-  return { barcode, error, lookingUp, lookup }
 }
 
 function BarcodeOption({

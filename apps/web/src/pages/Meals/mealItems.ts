@@ -99,6 +99,80 @@ export const mealItemsToEdit = (
     unit: fi.unit,
   }))
 
+type PickedFood = Pick<FoodItemDetail, 'id' | 'name'> & {
+  default_unit?: string
+  default_quantity?: number
+} & Omit<FoodItemRef, 'quantity'>
+
+/** The row for a food picked just now; `_isNew` until its default amount is applied. */
+export const pickedFoodToEdit = (item: FoodItemEdit, food: PickedFood): FoodItemEdit => ({
+  ...item,
+  _isNew: true,
+  food_item_id: food.id,
+  // The previous food's portions don't apply.
+  food_item_portion_id: undefined,
+  minimum_fields: undefined,
+  name: food.name,
+  portion: undefined,
+  portion_count: undefined,
+  quantity: food.default_quantity ?? 1,
+  ref: {
+    calories: food.calories,
+    carbs: food.carbs,
+    fat: food.fat,
+    fiber: food.fiber,
+    protein: food.protein,
+    quantity: food.default_quantity,
+  },
+  unit: food.default_unit ?? item.unit,
+})
+
+/** The food's effective default amount: its default unit (portion or base) and quantity. */
+export const defaultAmountPatch = (
+  food: Pick<FoodItemDetail, 'effective_default_portion_id' | 'effective_default_quantity' | 'portions'>,
+): Partial<FoodItemEdit> | null => {
+  const count = food.effective_default_quantity
+  if (!food.effective_default_portion_id) {
+    return count === undefined ? null : { _isNew: false, quantity: count }
+  }
+  const portion = food.portions?.find((p) => p.id === food.effective_default_portion_id)
+  if (!portion) return null
+  return {
+    _isNew: false,
+    food_item_portion_id: portion.id,
+    portion: portionToSnapshot(portion),
+    portion_count: count ?? 1,
+  }
+}
+
+/**
+ * Counts the row in another unit ('' is the base unit). The number already typed follows along:
+ * base to portion carries `quantity`, portion to portion carries `portion_count`.
+ */
+export const unitPatch = (
+  item: FoodItemEdit,
+  food: Pick<FoodItemDetail, 'default_quantity' | 'default_unit' | 'portions'> | undefined,
+  portionId: string,
+): Partial<FoodItemEdit> => {
+  const carried = item.portion_count ?? item.quantity
+  if (!portionId) {
+    return {
+      food_item_portion_id: undefined,
+      portion: undefined,
+      portion_count: undefined,
+      quantity: carried ?? food?.default_quantity,
+      unit: food?.default_unit ?? item.unit,
+    }
+  }
+  const portion = food?.portions?.find((p) => p.id === portionId)
+  if (!portion) return {}
+  return {
+    food_item_portion_id: portion.id,
+    portion: portionToSnapshot(portion),
+    portion_count: carried ?? 1,
+  }
+}
+
 export const portionToSnapshot = (p: FoodItemPortion) => ({
   base_equivalent: p.base_equivalent,
   label_unit: p.label_unit,
@@ -150,6 +224,47 @@ export const nameAfterRecipeClose = (
   return foodItemId ? food?.name : ''
 }
 
+type MealBodyItem = NonNullable<UpdateMealBody['food_items']>[number]
+
+const isSaved = (item: FoodItemEdit): boolean => !!item.food_item_id && item.name.trim() !== ''
+
+/** Counted in a portion, with the count empty or zero for now. */
+export const lacksPortionCount = (item: FoodItemEdit): boolean =>
+  !!item.food_item_portion_id && !(typeof item.portion_count === 'number' && item.portion_count > 0)
+
+/**
+ * The rows with the `minimum_fields` a save answered, which holds one item per saved row, in order.
+ * Drafts, and rows changed to another food since, keep theirs.
+ */
+export const withSavedMinimumFields = (
+  items: FoodItemEdit[],
+  saved: { food_item_id?: string; minimum_fields?: string[] }[] | undefined,
+): FoodItemEdit[] => {
+  let position = 0
+  return items.map((item) => {
+    if (!isSaved(item)) return item
+    const answer = saved?.[position++]
+    if (!answer || answer.food_item_id !== item.food_item_id) return item
+    return { ...item, minimum_fields: answer.minimum_fields ?? [] }
+  })
+}
+
+/**
+ * The meal's items as stored, plus one. An item of an old meal that is only a name is sent by its
+ * name, which the server matches or adds as a food, so that adding a food never drops it.
+ */
+export const mealItemsPlusOne = (
+  stored: Parameters<typeof mealItemsToEdit>[0],
+  added: FoodItemEdit,
+): MealBodyItem[] => [
+  ...mealItemsToEdit(stored).flatMap((item) =>
+    item.food_item_id || !item.name.trim()
+      ? editItemsToBody([item])
+      : [{ name: item.name, quantity: item.quantity, unit: item.unit }],
+  ),
+  ...editItemsToBody([added]),
+]
+
 /**
  * Build the food_items payload for an UpdateMeal request.
  *
@@ -161,24 +276,22 @@ export const nameAfterRecipeClose = (
  * (e.g. "A", "As", "Ask", "Asko"…). Creation must go through the explicit
  * "+ Create" path in the autocomplete dropdown.
  */
-export const editItemsToBody = (items: FoodItemEdit[]): UpdateMealBody['food_items'] =>
-  items
-    .filter((fi) => fi.food_item_id && fi.name.trim())
-    .map((fi) =>
-      fi.food_item_portion_id && typeof fi.portion_count === 'number'
-        ? {
-            food_item_id: fi.food_item_id,
-            food_item_portion_id: fi.food_item_portion_id,
-            portion_count: fi.portion_count,
-            name: fi.name,
-          }
-        : {
-            food_item_id: fi.food_item_id,
-            name: fi.name,
-            quantity: fi.quantity,
-            unit: fi.unit,
-          },
-    )
+export const editItemsToBody = (items: FoodItemEdit[]): MealBodyItem[] =>
+  items.filter(isSaved).map((fi) =>
+    fi.food_item_portion_id && typeof fi.portion_count === 'number'
+      ? {
+          food_item_id: fi.food_item_id,
+          food_item_portion_id: fi.food_item_portion_id,
+          portion_count: fi.portion_count,
+          name: fi.name,
+        }
+      : {
+          food_item_id: fi.food_item_id,
+          name: fi.name,
+          quantity: fi.quantity,
+          unit: fi.unit,
+        },
+  )
 
 /**
  * Linearly scale a reference nutrient value to the current quantity.

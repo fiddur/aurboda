@@ -114,3 +114,48 @@ export const findRecipeSource = async (
   )
   return result.rows.length > 0 ? mapRow(result.rows[0]) : null
 }
+
+export interface RecentRecipeRow extends Pick<
+  RecipeSourceRow,
+  'fetched_at' | 'food_item_id' | 'host' | 'image_url' | 'minimum_fields' | 'nutrition_state' | 'url'
+> {
+  name: string
+  default_quantity?: number
+  default_unit?: string
+  calories?: number
+  last_used_at?: Date
+}
+
+/** The latest used first; a recipe that was never logged is placed by when it was read. */
+export const listRecentRecipeRows = async (user: string, limit: number): Promise<RecentRecipeRow[]> => {
+  const result = await query(
+    user,
+    `SELECT s.food_item_id, s.url, s.host, s.image_url, s.nutrition_state, s.minimum_fields, s.fetched_at,
+            f.name, f.default_quantity, f.default_unit, f.calories, used.last_used_at
+       FROM food_item_recipe_sources s
+       JOIN food_items f ON f.id = s.food_item_id
+       LEFT JOIN LATERAL (
+         SELECT MAX(m.time) AS last_used_at
+           FROM meal_food_items mfi
+           JOIN meals m ON m.id = mfi.meal_id
+          WHERE mfi.food_item_id = s.food_item_id
+       ) used ON TRUE
+      ORDER BY COALESCE(used.last_used_at, s.fetched_at) DESC, f.name
+      LIMIT $1`,
+    [limit],
+  )
+  return result.rows.map((row) => ({
+    calories: (row.calories as number | null) ?? undefined,
+    default_quantity: (row.default_quantity as number | null) ?? undefined,
+    default_unit: (row.default_unit as string | null) ?? undefined,
+    fetched_at: row.fetched_at as Date,
+    food_item_id: row.food_item_id as string,
+    host: row.host as string,
+    image_url: (row.image_url as string | null) ?? undefined,
+    last_used_at: (row.last_used_at as Date | null) ?? undefined,
+    minimum_fields: row.minimum_fields as string[],
+    name: row.name as string,
+    nutrition_state: row.nutrition_state as RecipeSourceNutritionState,
+    url: row.url as string,
+  }))
+}

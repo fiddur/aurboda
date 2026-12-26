@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { DEFAULT_CUSTOM_TYPE, resolveMealTypeChange } from './mealTypes'
+import { DEFAULT_CUSTOM_TYPE, mealLabelOf, resolveMealTypeChange } from './mealTypes'
 
 describe('resolveMealTypeChange', () => {
   test('picking a known meal type returns it', () => {
@@ -20,4 +20,10 @@ describe('resolveMealTypeChange', () => {
     expect(resolveMealTypeChange('other', '__custom')).toBeNull()
     expect(resolveMealTypeChange('hot chocolate', '__custom')).toBeNull()
   })
+})
+
+test('mealLabelOf is the name, else the type', () => {
+  expect(mealLabelOf(' Fika ', 'snack')).toBe('Fika')
+  expect(mealLabelOf(' ', 'snack')).toBe('Snack')
+  expect(mealLabelOf(undefined, undefined)).toBe('Other')
 })
