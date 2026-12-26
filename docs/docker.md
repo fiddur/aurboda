@@ -73,6 +73,7 @@ This mounts your source code and watches for changes.
 | `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`  | `true` lets the [ActivityWatch category import](./features/screentime-categories.md#import-from-activitywatch) fetch from private/loopback addresses, `http://localhost:5600` included (for a server on the same machine or LAN as ActivityWatch)               | `false` (public addresses only) |
 | `FEDERATION_ALLOW_PRIVATE_ADDRESSES`     | `true` lets fediverse deliveries and lookups reach private/loopback addresses; needed when this server's own name leads to a private address from where it runs ([admin.md](admin.md#federation))                                                               | `false` (public addresses only) |
 | `TRUST_PROXY`                            | Proxies whose `X-Forwarded-For` the backend trusts, in Express `trust proxy` form ([Behind your own proxy](#behind-your-own-proxy))                                                                                                                             | `loopback` (the bundled nginx)  |
+| `CSP_REPORT_ONLY`                        | `true` makes the web pages' content security policy report-only, so it blocks nothing ([Architecture](#architecture)); read by the image's entrypoint when the container starts                                                                                 | `false` (enforced)              |
 
 ### Generating a Session Secret
 
@@ -548,17 +549,25 @@ in a `Referer` header. The Garmin, Oura, Strava and Gravl sign-ins hand a one-ti
 source page in its address until the page removes it. A reverse proxy in front of the container
 should keep that header (or set the same policy).
 
-The web app's pages (`index.html`, and the welcome, `/u/` and `/blog` pages the backend renders)
-also carry `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, so
-no other site can frame them and have a click land on a button underneath, such as **Allow** on the
-MCP consent page. Nothing in the app is meant to be embedded on another site. A reverse proxy should
-pass these through too.
+Every response also carries `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`,
+so no other site can frame a page and have a click land on a button underneath, such as **Allow** on the
+MCP consent page. That includes what the backend answers under `/api/`, some of which is the app's own
+pages. Nothing in the app is meant to be embedded on another site. A reverse proxy should pass these
+through too.
 
 Every response also carries `X-Content-Type-Options: nosniff`, so a browser never runs or renders a
 file as another type than the one it was sent with. The backend sets it as well, for requests that
 reach it without this nginx.
 
-The web app's pages also carry a full policy in `Content-Security-Policy-Report-Only`. It blocks nothing: a
-browser only writes what it would have blocked to its console, and nothing is sent anywhere. Turning
-it on means moving that policy into `Content-Security-Policy`, next to `frame-ancestors`, once every
-part of the app runs with a clean console.
+The web app's pages (`index.html`, and the welcome, information, `/u/` and `/blog` pages the backend
+renders) and `/apispec` also carry a full policy, in a second `Content-Security-Policy` header; a browser
+applies both. Scripts, workers and form targets must be the site's own, and inline scripts and JavaScript
+`eval` are blocked. WebAssembly is allowed, for reading ZIP archives in the
+[archive import](data-import.md), and so are inline styles. Images, audio, video, frames and requests may
+also go to other sites over `https`. An image with an `http:` address is not shown. A reverse proxy in front
+of the container should pass both headers through.
+
+If the policy breaks something in your browser, set `CSP_REPORT_ONLY=true` and recreate the container: the
+full policy is then sent as `Content-Security-Policy-Report-Only`, which blocks nothing and only makes the
+browser write what it would have blocked to its console. The framing headers stay enforced. Please report
+what broke.

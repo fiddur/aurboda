@@ -35,8 +35,9 @@ jobs:
               - 'packages/api-spec/**'
               - 'scripts/**'
               - 'pnpm-lock.yaml'
-              # nginx-conf.test.ts checks its headers.
+              # nginx-conf.test.ts checks its headers, and the entrypoint's switch for them.
               - 'nginx.conf'
+              - 'entrypoint.sh'
               # github-workflows.test.ts checks every workflow.
               - '.github/workflows/**'
               # endpoint-consumers.test.ts scans the native calls; generate-endpoints-doc.test.ts checks the

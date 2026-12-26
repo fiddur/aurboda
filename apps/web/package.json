@@ -30,7 +30,8 @@
     "marked": "^17.0.3",
     "preact": "^10.27.2",
     "preact-iso": "^2.10.0",
-    "react-leaflet": "^5.0.0"
+    "react-leaflet": "^5.0.0",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.2",
