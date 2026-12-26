@@ -6,7 +6,7 @@ import type { BuiltTrack, TrackPoint } from '../tracks.ts'
 import type { ArchiveImportAdapter, ArchiveImportContext, FileOutcome } from './types.ts'
 
 import { activityTrackSources, gpsPrecedenceSpan } from '../../integrations/gps-precedence.ts'
-import { gunzipCapped, isGzip, parseActivityFileBytes } from '../activity-files/parse.ts'
+import { gunzipCapped, isGzip } from '../activity-files/parse.ts'
 import { sportActivity } from '../fit-parser.ts'
 import { buildTrack } from '../tracks.ts'
 import { attempt, definedOnly, errorMessage, existingOutcome, settle, unchanged } from './outcomes.ts'
@@ -169,7 +169,7 @@ const importFile = async (
   content: Uint8Array,
   hash: string,
 ): Promise<FileOutcome> => {
-  const file = await parseActivityFileBytes(content, fileNameOf(path))
+  const file = await ctx.deps.parseActivityFile(content, fileNameOf(path))
   if (!file) return { message: 'No activity in the file', outcome: 'skipped' }
   const activity = activityOfFile(file, hash)
   const states = await ctx.deps.db.findActivityStates(ctx.user, SOURCE, [activity.external_id])

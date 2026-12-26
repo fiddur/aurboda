@@ -43,6 +43,7 @@ import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
 import type { processOuraData } from '../../integrations/oura/process.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { gunzipCapped } from '../activity-files/parse.ts'
+import type { ActivityFileReader } from '../activity-files/types.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
 import type { Scrobble } from '../scrobbles.ts'
 import type { writeCumulativeImport } from './dedupe.ts'
@@ -192,6 +193,7 @@ export interface ArchiveImportDeps {
   /** Runs one account's file imports one at a time, null when too many wait; shared by every caller of the same process. */
   inUserTurn: ReturnType<typeof createUserTurns>
   gunzip: typeof gunzipCapped
+  parseActivityFile: ActivityFileReader
 }
 
 export interface ArchiveImportContext {

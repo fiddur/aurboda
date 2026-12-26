@@ -1,10 +1,16 @@
 import { Worker } from 'node:worker_threads'
 
-import type { UserPattern } from './user-regex-jobs.ts'
+import type {
+  RegexJobAnswer,
+  RegexJobInput,
+  RegexJobKind,
+  RegexJobMessage,
+  UserPattern,
+} from './user-regex-jobs.ts'
 
 import { keyedSerial } from './keyed-serial.ts'
 import { createRecentKeys } from './recent-keys.ts'
-import { createWorkerPool, type WorkerPoolOptions } from './user-regex-pool.ts'
+import { createWorkerPool, type WorkerPoolOptions } from './worker-pool.ts'
 
 export type { UserPattern } from './user-regex-jobs.ts'
 
@@ -53,7 +59,7 @@ const startUserRegexWorker = () =>
     resourceLimits: { maxOldGenerationSizeMb: 256 },
   })
 
-export interface UserRegexOptions extends Partial<WorkerPoolOptions> {
+export interface UserRegexOptions extends Partial<Omit<WorkerPoolOptions, 'name'>> {
   baseMs?: number
   now?: () => number
 }
@@ -65,7 +71,14 @@ export const createUserRegexRunner = ({
   now = Date.now,
   startWorker = startUserRegexWorker,
 }: UserRegexOptions = {}): UserRegexRunner => {
-  const run = createWorkerPool({ idleMs, maxWorkers, startWorker })
+  const runJob = createWorkerPool<RegexJobMessage, unknown>({
+    idleMs,
+    maxWorkers,
+    name: 'regular expression',
+    startWorker,
+  })
+  const run = <K extends RegexJobKind>(kind: K, input: RegexJobInput<K>, jobLimitMs: number) =>
+    runJob({ input, kind }, jobLimitMs) as Promise<RegexJobAnswer<K> | 'timeout'>
   const serially = keyedSerial()
   const limitMs = (tests: number) => Math.min(MAX_JOB_MS, baseMs + (tests * PER_TEST_US) / 1000)
 

@@ -1,7 +1,7 @@
 import { promisify } from 'node:util'
 import { gunzip } from 'node:zlib'
 
-import type { ParsedActivityFile } from './types.ts'
+import type { ActivityFileReader, ParsedActivityFile } from './types.ts'
 
 import { parseFitActivity } from './fit.ts'
 import { parseGpx, parseTcx } from './xml.ts'
@@ -33,6 +33,10 @@ export const gunzipCapped = async (
   }
 }
 
+export const assertWithinCap = (raw: Uint8Array, fileName: string, maxBytes: number): void => {
+  if (raw.length > maxBytes) throw new Error(`${fileName} is larger than ${maxBytes} bytes`)
+}
+
 const XML_HEAD_CHARS = 4096
 
 /**
@@ -44,7 +48,7 @@ export const parseActivityFileBytes = async (
   fileName: string,
   maxBytes: number = MAX_ACTIVITY_FILE_BYTES,
 ): Promise<ParsedActivityFile | null> => {
-  if (raw.length > maxBytes) throw new Error(`${fileName} is larger than ${maxBytes} bytes`)
+  assertWithinCap(raw, fileName, maxBytes)
   const bytes = isGzip(raw) ? await gunzipCapped(raw, maxBytes) : raw
   if (isFit(bytes)) return parseFitActivity(bytes)
 
@@ -53,4 +57,15 @@ export const parseActivityFileBytes = async (
   if (/<(?:[\w-]+:)?gpx[\s>]/.test(head)) return parseGpx(xml)
   if (/<(?:[\w-]+:)?TrainingCenterDatabase[\s>]/.test(head)) return parseTcx(xml)
   return null
+}
+
+export const readActivityFileInline: ActivityFileReader = async (
+  raw,
+  fileName,
+  { keepFit = false, maxBytes } = {},
+) => {
+  const file = await parseActivityFileBytes(raw, fileName, maxBytes)
+  if (!file || keepFit) return file
+  const { fit: _fit, ...rest } = file
+  return rest
 }
