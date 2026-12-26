@@ -10,8 +10,8 @@ export interface NewCalendarForm extends SignInForm {
   url: string
 }
 
-/** Sent without a password, which keeps the stored one. */
-const unchanged = ({ name, url, username }: CalendarConfig): CalendarConfigInput => ({ name, url, username })
+/** Sent without its URL and password, which keeps the stored ones. */
+const unchanged = ({ name, username }: CalendarConfig): CalendarConfigInput => ({ name, username })
 
 const withChange = (
   calendars: CalendarConfig[],

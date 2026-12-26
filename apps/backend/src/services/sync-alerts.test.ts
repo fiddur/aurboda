@@ -40,7 +40,7 @@ const disconnected: SyncAlertSettings = {
   lastfm_configured: true,
   lastfm_username: null,
   oura_connected: false,
-  rescue_time_key: null,
+  rescue_time_key_set: false,
   strava_connected: false,
   withings_connected: false,
   sync_stale_days: effectiveSyncStaleDays({}),
@@ -50,7 +50,7 @@ const disconnected: SyncAlertSettings = {
 const settingsWith = (patch: Partial<SyncAlertSettings>): SyncAlertSettings => ({ ...disconnected, ...patch })
 
 const everythingConnected = settingsWith({
-  calendars: [{ name: 'Work', password_set: false, url: 'https://example.com/work.ics' }],
+  calendars: [{ name: 'Work', host: 'example.com', password_set: false }],
   garmin_connected: true,
   garmin_session_connected: true,
   gravl_connection: 'oauth',
@@ -59,7 +59,7 @@ const everythingConnected = settingsWith({
   home_assistant_url: 'https://ha.example.org',
   lastfm_username: 'listener',
   oura_connected: true,
-  rescue_time_key: 'key',
+  rescue_time_key_set: true,
   strava_connected: true,
 })
 
@@ -224,7 +224,7 @@ describe('authFailureStarts', () => {
           { provider: 'garmin', refused_at: t1 },
         ],
         settings: settingsWith({
-          calendars: [{ name: 'Home', password_set: false, url: 'https://example.com/home.ics' }],
+          calendars: [{ name: 'Home', host: 'example.com', password_set: false }],
         }),
         syncAuthFailures: [
           { auth_failed_at: t1, data_type: 'workouts', provider: 'gravl' },

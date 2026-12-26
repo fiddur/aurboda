@@ -13,6 +13,7 @@ vi.mock('../db/index.ts', () => ({
   getActivityTypeNames: async () => [],
   getAllSyncStates: async () => [],
   getGoals: async () => [],
+  getNextcloudCalendars: async () => [],
   getNextcloudConnection: async () => null,
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
@@ -69,6 +70,30 @@ describe('hidden_pages through the settings MCP tools', () => {
 
     await call('update_user_settings', { hidden_pages: [] })
     expect((await call('get_user_settings')).hidden_pages).toEqual([])
+  })
+})
+
+describe('stored secrets through the settings MCP tools', () => {
+  test('neither tool answers a key or a calendar address, and a list read is accepted back', async () => {
+    const work = { name: 'Work', url: 'https://cal.example.org/private-abc/basic.ics' }
+    store.settings = { calendars: [work], rescue_time_key: 'rt-secret' }
+    const call = setup()
+
+    const read = await call('get_user_settings')
+    expect(read).toMatchObject({
+      calendars: [{ host: 'cal.example.org', name: 'Work', password_set: false }],
+      rescue_time_key_set: true,
+    })
+    const updated = await call('update_user_settings', { calendars: read.calendars })
+    expect(store.settings.calendars).toEqual([work])
+    expect(JSON.stringify([read, updated])).not.toMatch(/private-abc|rt-secret/)
+  })
+
+  test('update_user_settings refuses a calendar without a URL that is not stored', async () => {
+    expect(await setup()('update_user_settings', { calendars: [{ name: 'Gym' }] })).toMatchObject({
+      error: 'The calendar Gym is not saved yet, so it needs its URL',
+      success: false,
+    })
   })
 })
 

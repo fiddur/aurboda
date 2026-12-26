@@ -31,7 +31,7 @@ export type SyncAlertSettings = Pick<
   | 'lastfm_username'
   | 'nextcloud_connected'
   | 'oura_connected'
-  | 'rescue_time_key'
+  | 'rescue_time_key_set'
   | 'strava_connected'
   | 'sync_stale_days'
   | 'withings_connected'
@@ -85,7 +85,7 @@ export const connectedPulledSources = (
     ['gravl', gravlConnected(settings)],
     ['withings', settings.withings_connected],
     ['lastfm', lastFmUserSet(settings) && settings.lastfm_configured],
-    ['rescuetime', !!settings.rescue_time_key],
+    ['rescuetime', settings.rescue_time_key_set],
     ['home_assistant', homeAssistantConfigured(settings)],
     ['calendars', (settings.calendars?.length ?? 0) > 0],
     ['nextcloud', settings.nextcloud_connected],

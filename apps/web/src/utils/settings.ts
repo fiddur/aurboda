@@ -17,36 +17,6 @@ export const updateZoneThreshold = (
 }
 
 /**
- * Returns only the changed fields, or null if nothing changed
- */
-export const computeSettingsUpdateParams = (
-  formBirthDate: string,
-  formHrZones: HrZoneThresholds | null,
-  formRescueTimeKey: string,
-  serverSettings: UserSettingsResponse | undefined,
-): UpdateSettingsInput | null => {
-  const params: UpdateSettingsInput = {}
-
-  const serverBirthDate = serverSettings?.birth_date ?? ''
-  if (formBirthDate !== serverBirthDate) {
-    params.birth_date = formBirthDate || null
-  }
-
-  // Check hr_zone_start changes - treat null and undefined as equivalent
-  const serverZones = serverSettings?.hr_zone_start ?? null
-  if (JSON.stringify(formHrZones) !== JSON.stringify(serverZones)) {
-    params.hr_zone_start = formHrZones
-  }
-
-  const serverRescueTimeKey = serverSettings?.rescue_time_key ?? ''
-  if (formRescueTimeKey !== serverRescueTimeKey) {
-    params.rescue_time_key = formRescueTimeKey || null
-  }
-
-  return Object.keys(params).length > 0 ? params : null
-}
-
-/**
  * Validate HR zone thresholds - zones must be in ascending order
  */
 export const validateHrZoneThresholds = (zones: HrZoneThresholds): { valid: boolean; error?: string } => {

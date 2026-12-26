@@ -146,7 +146,8 @@ describe('getSettingsResponse', () => {
     expect(result.garmin_hr_zones).toBeNull()
     expect(result.hr_zone_source).toBeNull()
     expect(result.oura_connected).toBe(false)
-    expect(result.rescue_time_key).toBeNull()
+    expect(result.rescue_time_key_set).toBe(false)
+    expect(result).not.toHaveProperty('rescue_time_key')
     expect(result.maf_hr).toBeNull()
     expect(result.sleep_need_minutes).toBe(480)
     expect(result.strength_rest_seconds).toBe(120)
@@ -282,7 +283,8 @@ describe('getSettingsResponse', () => {
     expect(result.hr_zone_start_source).toBe('custom')
     expect(result.hr_zone_start).toEqual(customZones)
     expect(result.oura_connected).toBe(true)
-    expect(result.rescue_time_key).toBe('test-key')
+    expect(result.rescue_time_key_set).toBe(true)
+    expect(JSON.stringify(result)).not.toContain('test-key')
   })
 })
 
@@ -2043,6 +2045,7 @@ describe('calendar sign-ins', () => {
   const url = 'https://cloud.example.org/home.ics'
   const home = { name: 'Home', password: 's3cret', url, username: 'alice' }
   const legacy = { name: 'Old', url: 'https://bob:hunter2@cal.example.org/old.ics' }
+  const secret = { name: 'Secret', url: 'https://cal.example.org/private-abc/basic.ics?key=token-def' }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -2061,25 +2064,46 @@ describe('calendar sign-ins', () => {
     return update.calendars
   }
 
-  test('the response never carries a password, only whether one is set', async () => {
-    vi.mocked(db.getUserSettings).mockResolvedValue({ calendars: [home, legacy] })
+  test('the response never carries a password or an address, only whether a password is set and the host', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ calendars: [home, legacy, secret] })
     const result = await getSettingsResponse('testuser')
-    expect(JSON.stringify(result)).not.toMatch(/s3cret|hunter2/)
+    expect(JSON.stringify(result)).not.toMatch(/s3cret|hunter2|home\.ics|old\.ics|private-abc|token-def/)
     expect(result.calendars).toEqual([
-      { name: 'Home', password_set: true, url, username: 'alice' },
-      { name: 'Old', password_set: true, url: 'https://cal.example.org/old.ics', username: 'bob' },
+      { host: 'cloud.example.org', name: 'Home', password_set: true, username: 'alice' },
+      { host: 'cal.example.org', name: 'Old', password_set: true, username: 'bob' },
+      { host: 'cal.example.org', name: 'Secret', password_set: false },
     ])
   })
 
-  test('the list as the response shows it, sent back, keeps every password and clears no refusal', async () => {
-    vi.mocked(db.getUserSettings).mockResolvedValue({ calendars: [home, legacy] })
+  test('the list as the response shows it, sent back, keeps every URL and password and clears no refusal', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ calendars: [home, legacy, secret] })
     const { calendars } = await getSettingsResponse('testuser')
+    expect(calendars.some((calendar) => 'url' in calendar)).toBe(false)
     await validateAndUpdateSettings('testuser', { calendars })
     expect(storedCalendars()).toEqual([
       home,
       { name: 'Old', password: 'hunter2', url: 'https://cal.example.org/old.ics', username: 'bob' },
+      secret,
     ])
     expect(db.clearSyncAuthFailures).not.toHaveBeenCalled()
+  })
+
+  test('a calendar without a URL is refused when none of that name is stored', async () => {
+    const result = await validateAndUpdateSettings('testuser', {
+      calendars: [{ name: 'Home', username: 'alice' }, { name: 'Gym' }],
+      goals: [],
+    })
+    expect(result).toMatchObject({
+      error: 'The calendar Gym is not saved yet, so it needs its URL',
+      success: false,
+    })
+    expect(db.upsertUserSettings).not.toHaveBeenCalled()
+    expect(db.replaceGoals).not.toHaveBeenCalled()
+  })
+
+  test('null clears the calendars', async () => {
+    await validateAndUpdateSettings('testuser', { calendars: null })
+    expect(vi.mocked(db.upsertUserSettings).mock.lastCall?.[2]).toEqual(['calendars'])
   })
 
   test('changing the URL drops the password', async () => {
