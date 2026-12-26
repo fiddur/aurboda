@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Installs the ActivityWatch → Aurboda push agent on Linux or macOS and runs it every 5 minutes.
 #
-#   curl -fsSL __AURBODA_API_URL__/agents/activitywatch.sh | bash -s -- --token <TOKEN>
+#   curl -fsSL __AURBODA_API_URL__/agents/activitywatch.sh | AURBODA_TOKEN='<TOKEN>' bash
 #
-# Options:
-#   --token <token>   your Aurboda API key (or set AURBODA_TOKEN)
+# AURBODA_TOKEN is your Aurboda API key. Options go after "bash -s --":
+#   --token <token>   the API key as an argument instead of AURBODA_TOKEN; visible to other users
+#                     of this computer while the installer runs
 #   --aw-key-file <file>  read the optional local ActivityWatch API key from a file
 #   --device <name>   name for this computer (default: its hostname)
 #   --url <api url>   Aurboda API base URL (default: __AURBODA_API_URL__)
@@ -37,8 +38,25 @@ matches() { printf '%s' "$1" | grep -Eq "$2"; }
 usage() {
   say "Installs the ActivityWatch → Aurboda push agent and runs it every 5 minutes."
   say ""
-  say "Usage: bash -s -- --token <TOKEN> [--device <name>] [--url <api url>] [--aw-key-file <file>] [--browser]"
+  say "Usage: AURBODA_TOKEN='<TOKEN>' bash -s -- [--device <name>] [--url <api url>] [--aw-key-file <file>] [--browser]"
   say "       bash -s -- --uninstall"
+  say ""
+  say "AURBODA_TOKEN is your Aurboda API key (or pass --token <token>; visible to other users of this"
+  say "computer while the installer runs)."
+}
+
+warn_plain_http() {
+  local host
+  case "$URL" in
+    http://*) host="${URL#http://}" ;;
+    *) return 0 ;;
+  esac
+  host="${host%%/*}"
+  host="${host##*@}"
+  case "$host" in
+    localhost | localhost:* | 127.0.0.1 | 127.0.0.1:*) ;;
+    *) warn "The Aurboda URL is plain http: your API key and activity data are sent unencrypted. Use https unless this is a server on your own network." ;;
+  esac
 }
 
 write_agent() {
@@ -256,10 +274,11 @@ main() {
     return
   fi
 
-  [ -n "$TOKEN" ] || die "Pass your Aurboda API key with --token <TOKEN>."
+  [ -n "$TOKEN" ] || die "Set your Aurboda API key: AURBODA_TOKEN='<TOKEN>' before bash (or pass --token <TOKEN>)."
   matches "$TOKEN" '^[A-Za-z0-9+/=._:~-]+$' || die "That does not look like an Aurboda API key."
   URL="${URL%/}"
   matches "$URL" '^https?://[A-Za-z0-9._~:/%@+-]+$' || die "Pass the Aurboda API URL with --url https://…"
+  warn_plain_http
   if [ -z "$DEVICE" ]; then
     DEVICE=$(hostname 2>/dev/null || uname -n)
   fi

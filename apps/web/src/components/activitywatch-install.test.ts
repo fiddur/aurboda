@@ -39,9 +39,20 @@ describe('installCommand', () => {
 
   test('pipes the shell installer into bash on Linux and Mac', () => {
     const expected =
-      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --token 'tok-en'"
+      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | AURBODA_TOKEN='tok-en' bash"
     expect(installCommand('linux', api, 'tok-en')).toBe(expected)
     expect(installCommand('mac', api, 'tok-en')).toBe(expected)
+  })
+
+  test.each([
+    ['linux', false],
+    ['linux', true],
+    ['mac', false],
+    ['mac', true],
+  ] as const)('keeps the key out of the arguments of bash on %s (browser: %s)', (os, browser) => {
+    const [, bashArguments] = installCommand(os, api, 'tok-en', browser).split(' bash')
+    expect(bashArguments).toBeDefined()
+    expect(bashArguments).not.toContain('tok-en')
   })
 
   test('sets the key and pipes the PowerShell installer into iex on Windows', () => {
@@ -52,7 +63,7 @@ describe('installCommand', () => {
 
   test('adds --browser to the shell command when browser tabs are included', () => {
     const expected =
-      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --token 'tok-en' --browser"
+      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | AURBODA_TOKEN='tok-en' bash -s -- --browser"
     expect(installCommand('linux', api, 'tok-en', true)).toBe(expected)
     expect(installCommand('mac', api, 'tok-en', true)).toBe(expected)
   })
@@ -73,7 +84,7 @@ describe('installCommand', () => {
   test('passes the browser option through to the shown command', () => {
     const token = 'abcd+efgh/ijkl=-mnop-qrst'
     expect(maskedInstallCommand('linux', api, token, true)).toBe(
-      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --token 'abcd…qrst' --browser",
+      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | AURBODA_TOKEN='abcd…qrst' bash -s -- --browser",
     )
     expect(maskedInstallCommand('windows', api, token, true)).toContain(
       "$env:AURBODA_TOKEN='abcd…qrst'; $env:AURBODA_BROWSER='1'; irm",

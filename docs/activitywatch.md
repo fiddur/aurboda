@@ -57,7 +57,7 @@ paths.
 
 To switch it on:
 
-- **Linux and macOS:** add `--browser` to the [install command](#quick-install).
+- **Linux and macOS:** end the [install command](#quick-install) with `bash -s -- --browser`.
 - **Windows:** put `$env:AURBODA_BROWSER='1'; ` before the PowerShell install command.
 - **Data Sources page:** tick **Include browser tabs** before copying the command; it adds either.
 - **Manual setup:** add `AW_BROWSER=1` to `~/.config/aw-aurboda/env`.
@@ -135,7 +135,7 @@ No server-side configuration is needed. Each user sets up their own push agent w
 Linux and macOS:
 
 ```bash
-curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --token '<TOKEN>'
+curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | AURBODA_TOKEN='<TOKEN>' bash
 ```
 
 Windows (PowerShell 5.1 or later):
@@ -146,6 +146,13 @@ $env:AURBODA_TOKEN='<TOKEN>'; irm https://aurboda.net/api/agents/activitywatch.p
 
 The command contains your personal key: don't share it. Running it again replaces the installed
 files and keeps a single schedule.
+
+On Linux and macOS the older `bash -s -- --token '<TOKEN>'` still works, but an argument is visible
+to other users of the computer in the process list while the installer runs; the environment is not.
+
+An `http://` server URL works, but your API key and activity data are then sent unencrypted, on
+every run. The installers warn about it unless the server is this computer; use `https://` unless
+the server is on your own network.
 
 **Linux and macOS** (`activitywatch.sh`, bash, no `sudo`):
 
@@ -166,8 +173,8 @@ files and keeps a single schedule.
   `~/.local/state/aw-aurboda/push.log`);
 - runs the agent once and prints the result.
 
-Options after `bash -s --`: `--device <name>` (default: the hostname), `--url <api url>` (another
-Aurboda server), `--browser` (adds `AW_BROWSER="1"` to the settings file, switching on
+Options go after `bash -s --`, in place of the plain `bash`: `--device <name>` (default: the
+hostname), `--url <api url>` (another Aurboda server), `--browser` (adds `AW_BROWSER="1"` to the settings file, switching on
 [browser tab capture](#browser-tabs)), and `--uninstall`, which removes the agent, its schedule and its settings:
 
 ```bash
@@ -268,6 +275,20 @@ DEVICE_NAME=laptop \
 
 #### 4. Schedule the push agent
 
+Save the settings in `~/.config/aw-aurboda/env`, which the agent reads on every run, so the key is in
+neither the crontab nor a unit file, nor on a command line:
+
+```ini
+AURBODA_URL=https://aurboda.net/api
+AURBODA_TOKEN=your-token-here
+DEVICE_NAME=laptop
+```
+
+```bash
+chmod 600 ~/.config/aw-aurboda/env   # protect the token
+mkdir -p ~/.local/state/aw-aurboda
+```
+
 ##### Option A: cron
 
 ```bash
@@ -277,7 +298,7 @@ crontab -e
 Add:
 
 ```
-*/5 * * * * AURBODA_URL=https://aurboda.net/api AURBODA_TOKEN=your-token DEVICE_NAME=laptop ~/.local/bin/aw-to-aurboda.sh >> ~/.local/state/aw-aurboda/push.log 2>&1
+*/5 * * * * ~/.local/bin/aw-to-aurboda.sh >> ~/.local/state/aw-aurboda/push.log 2>&1
 ```
 
 ##### Option B: systemd user timer (Linux, recommended)
@@ -311,18 +332,9 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-Create the environment file `~/.config/aw-aurboda/env`:
-
-```ini
-AURBODA_URL=https://aurboda.net/api
-AURBODA_TOKEN=your-token-here
-DEVICE_NAME=laptop
-```
-
 Enable and start:
 
 ```bash
-chmod 600 ~/.config/aw-aurboda/env   # protect the token
 systemctl --user daemon-reload
 systemctl --user enable --now aw-aurboda.timer
 systemctl --user status aw-aurboda.timer
