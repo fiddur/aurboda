@@ -58,7 +58,9 @@ password after the fact, so they are not backfilled.
 ### Password signup (fallback)
 
 If a user prefers a password, the **Use a password instead** link on
-the signup page reveals the existing password+confirm fields. They can
+the signup page reveals the existing password+confirm fields. Any
+password is accepted: a weak one (short, much used, or the username) only
+gets a warning, and a passkey is suggested beside it. They can
 later add a passkey from **Settings → Passkeys**, and then remove the
 password (see [Removing your password](account-recovery.md#removing-your-password)).
 A server whose admin has turned [password sign-in](sso.md#password-sign-in)
