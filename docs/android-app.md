@@ -635,7 +635,7 @@ distance of its own, the distance integrated from the speed samples. Distance an
 themselves are not stored, and the console's own heart rate is not used.
 
 The treadmill card's **Log activity automatically** switch logs an activity from the belt speed
-(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and off by
+(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and on by
 default. A session starts at the first moving reading and ends when the belt has stood still, or the
 treadmill has been out of reach, for more than 5 minutes, or at once when the treadmill disconnects
 without auto-reconnect or the sensors stop. The activity ends where the movement ended, not when the

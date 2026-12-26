@@ -192,7 +192,9 @@ fun treadmillSessionOutcome(
   finished: FinishedTreadmillSession,
   logged: Boolean,
 ): TreadmillSessionOutcome? =
-  autoLoggedTreadmillActivity(finished)?.let {
+  if (finished.moving_millis < AUTO_LOG_MIN_MOVING_MS) {
+    null
+  } else {
     TreadmillSessionOutcome(
       start_millis = finished.start_millis,
       end_millis = finished.end_millis,
@@ -297,7 +299,7 @@ private const val AUTO_LOG_TAG = "TreadmillAutoLogPrefs"
 object TreadmillAutoLogPrefs {
   private val json = Json { ignoreUnknownKeys = true }
 
-  fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
+  fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
 
   fun setEnabled(
     context: Context,

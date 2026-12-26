@@ -105,19 +105,24 @@ fun LiveScreen(modifier: Modifier = Modifier) {
   val scope = rememberCoroutineScope()
   val httpClient =
     remember {
-      HttpClient(Android) {
-        install(ContentNegotiation) { json(appJson) }
+      lazy {
+        HttpClient(Android) {
+          install(ContentNegotiation) { json(appJson) }
+        }
       }
     }
 
   DisposableEffect(context) {
-    outcomes = TreadmillAutoLogPrefs.outcomes(context)
+    val stored = TreadmillAutoLogPrefs.outcomes(context)
+    val shown = shownOutcomes(stored, System.currentTimeMillis())
+    if (shown.size != stored.size) TreadmillAutoLogPrefs.saveOutcomes(context, shown)
+    outcomes = shown
     val stop = TreadmillAutoLogPrefs.observeOutcomes(context) { outcomes = TreadmillAutoLogPrefs.outcomes(context) }
     onDispose { stop() }
   }
 
   DisposableEffect(httpClient) {
-    onDispose { httpClient.close() }
+    onDispose { if (httpClient.isInitialized()) httpClient.value.close() }
   }
 
   // Activity recognition permission for phone step counter (Android 10+)
@@ -251,10 +256,11 @@ fun LiveScreen(modifier: Modifier = Modifier) {
           // Queued inside the coroutine: a claim taken before it would never be released if it is cancelled unstarted.
           // The stored outcomes, not the shown ones, so a second tap finds it logged.
           scope.launch {
+            val client = httpClient.value
             val (updated, payload) = outcomesAfterLogging(TreadmillAutoLogPrefs.outcomes(context), outcome) ?: return@launch
             TreadmillAutoLogPrefs.saveOutcomes(context, updated)
             val entry = queueTreadmillActivity(context, payload)
-            sendQueuedTreadmillActivity(context.applicationContext, httpClient, entry)
+            sendQueuedTreadmillActivity(context.applicationContext, client, entry)
           }
         },
         onDismiss = { TreadmillAutoLogPrefs.saveOutcomes(context, TreadmillAutoLogPrefs.outcomes(context) - outcome) },

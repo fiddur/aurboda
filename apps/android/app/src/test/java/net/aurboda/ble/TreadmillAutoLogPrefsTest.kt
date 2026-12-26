@@ -26,8 +26,8 @@ class TreadmillAutoLogPrefsTest {
   }
 
   @Test
-  fun `off by default with no open session`() {
-    assertFalse(TreadmillAutoLogPrefs.isEnabled(context))
+  fun `on by default with no open session`() {
+    assertTrue(TreadmillAutoLogPrefs.isEnabled(context))
     assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
   }
 
