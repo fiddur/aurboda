@@ -68,7 +68,7 @@ export const createStravaWebhookRouter = (deps: StravaWebhookRouterDeps): TypedR
     unknown,
     StravaWebhookChallengeQuery
   >('/:token', requirePathToken, validateQuery(stravaWebhookChallengeQuerySchema), (req, res) => {
-    if (req.query['hub.verify_token'] !== deps.verifyToken) {
+    if (!constantTimeEqual(req.query['hub.verify_token'], deps.verifyToken)) {
       res.status(403).json({ error: 'Invalid verification', success: false })
       return
     }

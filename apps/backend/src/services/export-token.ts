@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
+import { deriveKey } from './derived-keys.ts'
+
 export interface ExportTokenPayload {
   type: 'export'
   user: string
@@ -22,15 +24,13 @@ export interface ExportTokens {
 const DEFAULT_TTL_SECONDS = 600
 
 export const createExportTokens = (sessionSecret: string): ExportTokens => {
-  if (!sessionSecret || Buffer.from(sessionSecret).length !== 32) {
-    throw new Error('SESSION_SECRET must be set and be exactly 32 bytes (256 bits)')
-  }
+  const key = deriveKey(sessionSecret, 'export')
 
   const spent = new Map<string, number>()
 
   const encrypt = (payload: ExportTokenPayload): string => {
     const iv = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', sessionSecret, iv)
+    const cipher = createCipheriv('aes-256-gcm', key, iv)
     const encrypted = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()])
     return [encrypted, iv, cipher.getAuthTag()].map((part) => part.toString('base64url')).join('.')
   }
@@ -40,7 +40,7 @@ export const createExportTokens = (sessionSecret: string): ExportTokens => {
     if (parts.length !== 3) return null
     const [encrypted, iv, tag] = parts.map((part) => Buffer.from(part, 'base64url'))
     try {
-      const decipher = createDecipheriv('aes-256-gcm', sessionSecret, iv)
+      const decipher = createDecipheriv('aes-256-gcm', key, iv)
       decipher.setAuthTag(tag)
       return JSON.parse(Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8'))
     } catch {

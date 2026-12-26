@@ -1,3 +1,4 @@
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createInvitationAuth } from './invitation.ts'
@@ -169,6 +170,55 @@ describe('invitation', () => {
     test('returns null for invalid token', () => {
       expect(auth.getTokenExpiry('')).toBeNull()
       expect(auth.getTokenExpiry('invalid-token-here')).toBeNull()
+    })
+  })
+
+  describe('keys', () => {
+    const auth = createInvitationAuth(VALID_SALT)
+    const nowSeconds = Math.floor(Date.now() / 1000)
+
+    const legacyToken = (payload: Record<string, unknown>): string => {
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', VALID_SALT, iv)
+      return (
+        cipher.update(JSON.stringify(payload), 'utf8', 'base64') +
+        cipher.final('base64') +
+        `-${iv.toString('base64')}-${cipher.getAuthTag().toString('base64')}`
+      )
+    }
+
+    const decryptWithRawSecret = (token: string): string => {
+      const [encrypted, iv, tag] = token.split('-')
+      const decipher = createDecipheriv('aes-256-gcm', VALID_SALT, Buffer.from(iv, 'base64'))
+      decipher.setAuthTag(Buffer.from(tag, 'base64'))
+      return decipher.update(encrypted, 'base64', 'utf8') + decipher.final('utf8')
+    }
+
+    test('an invitation minted with the raw secret still validates and reports its expiry', () => {
+      const exp = nowSeconds + 3600
+      const token = legacyToken({ exp, iat: nowSeconds, type: 'invitation' })
+      expect(auth.validateInvitationToken(token)).toEqual({ valid: true })
+      expect(auth.getTokenExpiry(token)).toEqual(new Date(exp * 1000))
+    })
+
+    test('an expired one is refused', () => {
+      const token = legacyToken({ exp: nowSeconds - 60, iat: nowSeconds - 3600, type: 'invitation' })
+      expect(auth.validateInvitationToken(token)).toEqual({
+        error: 'Token expired',
+        expired: true,
+        valid: false,
+      })
+    })
+
+    test('a raw-secret token of another type is refused', () => {
+      const token = legacyToken({ exp: nowSeconds + 3600, nonce: 'abc', type: 'export', user: 'ada' })
+      expect(auth.validateInvitationToken(token)).toEqual({ error: 'Invalid token type', valid: false })
+    })
+
+    test('a new invitation does not decrypt with the raw secret', () => {
+      const legacy = legacyToken({ type: 'invitation' })
+      expect(decryptWithRawSecret(legacy)).toBe('{"type":"invitation"}')
+      expect(() => decryptWithRawSecret(auth.createInvitationToken())).toThrow()
     })
   })
 

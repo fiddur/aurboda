@@ -8,12 +8,14 @@ import {
   isRenewableIv,
   isSessionCurrent,
   isSessionFresh,
+  isSessionUsername,
   issuedAtOf,
   SESSION_IV_LENGTH,
   SESSION_MAX_AGE_MS,
   sessionAfter,
   sessionIv,
 } from './auth.ts'
+import { createInvitationAuth } from './services/invitation.ts'
 
 const VALID_SALT = 'test-secret-key-32-bytes-long!!!' // exactly 32 bytes
 
@@ -135,6 +137,70 @@ describe('auth', () => {
         const username = `user${i}`
         const token = auth.createToken(username)
         expect(auth.getUsernameFromToken(token)).toBe(username)
+      }
+    })
+  })
+
+  describe('a token whose plaintext is not a username', () => {
+    const auth = createAuth(VALID_SALT)
+
+    const encryptRaw = (plaintext: string): Buffer[] => {
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', VALID_SALT, iv)
+      const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+      return [encrypted, iv, cipher.getAuthTag()]
+    }
+    const sessionFormat = (parts: Buffer[]): string => parts.map((part) => part.toString('base64')).join('-')
+
+    const exp = Math.floor(Date.now() / 1000) + 3600
+
+    test('the helper builds tokens that are accepted for a username', () => {
+      expect(auth.getUsernameFromToken(sessionFormat(encryptRaw('ada')))).toBe('ada')
+    })
+
+    test('an invitation minted with the raw secret is refused', () => {
+      const token = sessionFormat(encryptRaw(JSON.stringify({ exp, iat: exp - 3600, type: 'invitation' })))
+      expect(() => auth.readToken(token)).toThrow('unauthenticated')
+    })
+
+    test('an export token minted with the raw secret and re-encoded is refused', () => {
+      const exportToken = encryptRaw(JSON.stringify({ exp, nonce: 'abc', type: 'export', user: 'ada' }))
+        .map((part) => part.toString('base64url'))
+        .join('.')
+      const token = sessionFormat(exportToken.split('.').map((part) => Buffer.from(part, 'base64url')))
+      expect(() => auth.readToken(token)).toThrow('unauthenticated')
+    })
+
+    test('an empty plaintext is refused', () => {
+      expect(() => auth.readToken(sessionFormat(encryptRaw('')))).toThrow('unauthenticated')
+    })
+
+    test('a new invitation is refused', () => {
+      const token = createInvitationAuth(VALID_SALT).createInvitationToken()
+      expect(() => auth.getUsernameFromToken(token)).toThrow('unauthenticated')
+    })
+
+    test('createToken refuses to mint one', () => {
+      expect(() => auth.createToken('{"a":1}')).toThrow('not a username')
+      expect(() => auth.createToken('')).toThrow('not a username')
+    })
+
+    test('isSessionUsername takes any name an account could have, but no JSON', () => {
+      for (const name of [
+        'admin',
+        'Ada',
+        '1',
+        'user@example.com',
+        'user-name',
+        '用户名',
+        'a b',
+        'a+b',
+        'a'.repeat(63),
+      ]) {
+        expect(isSessionUsername(name)).toBe(true)
+      }
+      for (const name of ['', 'a'.repeat(64), 'ada\n', '{}', '"ada"', '{"type":"invitation"}']) {
+        expect(isSessionUsername(name)).toBe(false)
       }
     })
   })

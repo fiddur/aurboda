@@ -252,7 +252,7 @@ curl -o docker-compose.yml https://raw.githubusercontent.com/fiddur/aurboda/main
 
 # Generate secure secrets (openssl ships with Git on Windows, standard on macOS/Linux)
 sed -i.bak "s/REPLACE_DB_PASSWORD/$(openssl rand -hex 16)/" docker-compose.yml
-sed -i.bak "s/REPLACE_SESSION_SECRET/$(openssl rand -hex 16)/" docker-compose.yml
+sed -i.bak "s|REPLACE_SESSION_SECRET|$(openssl rand -base64 24)|" docker-compose.yml
 rm docker-compose.yml.bak
 
 # Start services
@@ -276,7 +276,7 @@ To give your instance a blog, choose its users and hashtags under **Official Fee
 
 | Variable         | Description                                                                   | Default  |
 | ---------------- | ----------------------------------------------------------------------------- | -------- |
-| `SESSION_SECRET` | Secret for session tokens (32+ characters)                                    | Required |
+| `SESSION_SECRET` | Secret for session tokens, exactly 32 bytes                                   | Required |
 | `PGPASSWORD`     | PostgreSQL password                                                           | Required |
 | `ALLOW_SIGNUP`   | Initial signup mode of a fresh install (`false` = closed); ignored afterwards | `true`   |
 

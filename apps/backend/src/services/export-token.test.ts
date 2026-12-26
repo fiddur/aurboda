@@ -1,5 +1,7 @@
+import { createCipheriv, randomBytes } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
+import { deriveKey } from './derived-keys.ts'
 import { createExportTokens } from './export-token.ts'
 
 const SECRET = '0123456789abcdef0123456789abcdef'
@@ -40,6 +42,19 @@ describe('export tokens', () => {
   test('a token from another secret is rejected', () => {
     const { token } = createExportTokens(SECRET).createExportToken('alice', 600, t0)
     expect(createExportTokens('fedcba9876543210fedcba9876543210').verifyExportToken(token, t0)).toBeNull()
+  })
+
+  test('a token minted with the raw secret is rejected', () => {
+    const mint = (key: string | Buffer) => {
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', key, iv)
+      const payload = { exp: later(600).getTime() / 1000, nonce: 'abc', type: 'export', user: 'alice' }
+      const encrypted = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()])
+      return [encrypted, iv, cipher.getAuthTag()].map((part) => part.toString('base64url')).join('.')
+    }
+    const tokens = createExportTokens(SECRET)
+    expect(tokens.verifyExportToken(mint(deriveKey(SECRET, 'export')), t0)?.user).toBe('alice')
+    expect(tokens.verifyExportToken(mint(SECRET), t0)).toBeNull()
   })
 
   test('a spent token is rejected, other tokens for the user are not', () => {
