@@ -4,7 +4,7 @@
  */
 import express from 'express'
 import supertest from 'supertest'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { httpError, isHttpError } from '../http-error.ts'
 import { createSignupBudget, createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
@@ -93,6 +93,7 @@ const buildApp = ({
     httpd,
     invitationAuth: {} as never,
     passwordOnly: { isPasswordOnly: vi.fn(passwordOnly) },
+    serviceRole: 'aurboda_service',
     sessionRevocation: {} as never,
     signupBudget: limits?.signupBudget ?? createSignupBudget(Date.now),
     unauthorized: httpError(401, 'Unauthorized'),
@@ -118,10 +119,6 @@ beforeEach(() => {
   vi.mocked(db.query).mockResolvedValue({ rowCount: 1, rows: [{ usename: 'alice' }] } as never)
   vi.mocked(db.loginToUserDb).mockResolvedValue(undefined)
   vi.mocked(db.isInvalidPasswordError).mockReturnValue(false)
-})
-
-afterEach(() => {
-  vi.unstubAllEnvs()
 })
 
 describe('GET /status', () => {
@@ -259,7 +256,6 @@ describe('POST /login', () => {
   })
 
   test('answers the service role as an unknown name, whatever the password, and books each failure', async () => {
-    vi.stubEnv('PGUSER', 'aurboda_service')
     const http = supertest(
       buildApp({ failedLogins: createFailedLogins(() => 0), users: ['alice', 'aurboda_service'] }),
     )
@@ -772,6 +768,7 @@ describe('API tokens', () => {
       httpd,
       invitationAuth: {} as never,
       passwordOnly: { isPasswordOnly: async () => false },
+      serviceRole: 'aurboda_service',
       sessionRevocation: {} as never,
       signupBudget: createSignupBudget(Date.now),
       unauthorized: httpError(401, 'Unauthorized'),
@@ -857,6 +854,7 @@ describe('GET /auth/session', () => {
       httpd,
       invitationAuth: {} as never,
       passwordOnly: { isPasswordOnly: async () => false },
+      serviceRole: 'aurboda_service',
       sessionRevocation: {} as never,
       signupBudget: createSignupBudget(Date.now),
       unauthorized: httpError(401, 'Unauthorized'),

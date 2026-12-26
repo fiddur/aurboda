@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { McpServer } from './helpers.ts'
 
+import { calendarRef } from '../integrations/ical/credentials.ts'
 import { registerSettingsTools } from './settings-tools.ts'
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
@@ -81,7 +82,7 @@ describe('stored secrets through the settings MCP tools', () => {
 
     const read = await call('get_user_settings')
     expect(read).toMatchObject({
-      calendars: [{ host: 'cal.example.org', name: 'Work', password_set: false }],
+      calendars: [{ host: 'cal.example.org', name: 'Work', password_set: false, ref: calendarRef(work.url) }],
       rescue_time_key_set: true,
     })
     const updated = await call('update_user_settings', { calendars: read.calendars })

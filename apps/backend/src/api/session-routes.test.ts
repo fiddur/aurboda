@@ -70,6 +70,7 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
     passwordOnly: none<PasswordOnlyAccounts>(),
+    serviceRole: undefined,
     sessionRevocation,
     signupBudget: none<SignupBudget>(),
     unauthorized,

@@ -47,7 +47,7 @@ import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
 import { readPublicTagPages } from '../services/public-tags.ts'
 import { type SignupBudget, tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
-import { isSignInAccount } from '../services/sign-in-account.ts'
+import { isSignInAccount, type SignInAccountDeps } from '../services/sign-in-account.ts'
 import { readPasswordSignIn, readSignInSettings } from '../services/sign-in-settings.ts'
 import { defaultSignupProfileDeps } from '../services/signup-profile.ts'
 import { readSupportContacts } from '../services/support-contacts.ts'
@@ -55,7 +55,7 @@ import { validateBody } from '../validation.ts'
 import { sendTooManyRequests } from './rate-limit-middleware.ts'
 import { sessionOnly } from './session-only.ts'
 
-interface AuthRoutesDeps {
+interface AuthRoutesDeps extends SignInAccountDeps {
   httpd: Express
   auth: Auth
   authMiddleware: AnyMiddleware
@@ -64,7 +64,6 @@ interface AuthRoutesDeps {
   invitationAuth: InvitationAuth
   userDb: Client
   unauthorized: Error
-  userExists: (username: string) => Promise<boolean>
   passwordOnly: Pick<PasswordOnlyAccounts, 'isPasswordOnly'>
   sessionRevocation: Pick<SessionRevocation, 'signOutEverywhere'>
   signupBudget: SignupBudget
@@ -120,6 +119,7 @@ export const registerAuthRoutes = ({
   unauthorized,
   userExists,
   passwordOnly,
+  serviceRole,
   sessionRevocation,
   signupBudget,
   startEmailVerification,
@@ -219,7 +219,7 @@ export const registerAuthRoutes = ({
       return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
     }
 
-    const isAccount = await isSignInAccount(user, userExists).catch((err: unknown) => {
+    const isAccount = await isSignInAccount(user, { serviceRole, userExists }).catch((err: unknown) => {
       attempt.inconclusive()
       throw err
     })

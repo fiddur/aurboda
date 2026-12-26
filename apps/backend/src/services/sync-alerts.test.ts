@@ -50,7 +50,7 @@ const disconnected: SyncAlertSettings = {
 const settingsWith = (patch: Partial<SyncAlertSettings>): SyncAlertSettings => ({ ...disconnected, ...patch })
 
 const everythingConnected = settingsWith({
-  calendars: [{ name: 'Work', host: 'example.com', password_set: false }],
+  calendars: [{ name: 'Work', host: 'example.com', password_set: false, ref: '0123456789abcdef' }],
   garmin_connected: true,
   garmin_session_connected: true,
   gravl_connection: 'oauth',
@@ -224,7 +224,7 @@ describe('authFailureStarts', () => {
           { provider: 'garmin', refused_at: t1 },
         ],
         settings: settingsWith({
-          calendars: [{ name: 'Home', host: 'example.com', password_set: false }],
+          calendars: [{ name: 'Home', host: 'example.com', password_set: false, ref: '0123456789abcdef' }],
         }),
         syncAuthFailures: [
           { auth_failed_at: t1, data_type: 'workouts', provider: 'gravl' },

@@ -557,8 +557,9 @@ should keep that header (or set the same policy).
 
 nginx's access log (`/var/log/nginx/access.log` in the container) holds the client address, the time, the
 method and the path, the status, the size, the user agent and the `X-Forwarded-For` header; query strings
-and referers are left out, because they can carry one-time links such as an invitation or a password reset. nginx's error log and the log of a reverse proxy in front of the container
-are not covered by this and can still hold them.
+and referers are left out, because they can carry one-time links such as an invitation or a password reset.
+nginx's error log and the log of a reverse proxy in front of the container are not covered by this and
+can still hold them.
 
 Every response also carries `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`,
 so no other site can frame a page and have a click land on a button underneath, such as **Allow** on the
@@ -578,7 +579,15 @@ applies both. Scripts, workers and form targets must be the site's own, and inli
 also go to other sites over `https`. An image with an `http:` address is not shown. A reverse proxy in front
 of the container should pass both headers through.
 
-If the policy breaks something in your browser, set `CSP_REPORT_ONLY=true` and recreate the container: the
-full policy is then sent as `Content-Security-Policy-Report-Only`, which blocks nothing and only makes the
-browser write what it would have blocked to its console. The framing headers stay enforced. Please report
-what broke.
+If the policy breaks something in your browser, set `CSP_REPORT_ONLY=true` in the container's `environment:`
+and recreate the container. `docker-compose.yml` passes an explicit list of variables, so a line in `.env`
+alone does not reach the container:
+
+```yaml
+environment:
+  - CSP_REPORT_ONLY=true
+```
+
+The full policy is then sent as `Content-Security-Policy-Report-Only`, which blocks nothing and only makes
+the browser write what it would have blocked to its console. The framing headers stay enforced. Please
+report what broke.

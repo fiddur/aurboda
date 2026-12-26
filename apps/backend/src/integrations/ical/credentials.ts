@@ -1,5 +1,7 @@
 import type { CalendarConfig, CalendarConfigInput } from '@aurboda/api-spec'
 
+import { createHash } from 'node:crypto'
+
 import type { CalendarConfig as StoredCalendar } from '../../db/types.ts'
 
 export interface CalendarCredentials {
@@ -48,10 +50,15 @@ export const storedCalendarSignIn = (stored: StoredCalendar): StoredCalendar => 
   return { name: stored.name, url, ...(username && { username }), ...(username && password && { password }) }
 }
 
+/** Names a stored calendar without revealing its address; `url` is the one without userinfo. */
+export const calendarRef = (url: string): string =>
+  createHash('sha256').update(url).digest('hex').slice(0, 16)
+
 export const toCalendarResponse = (stored: StoredCalendar): CalendarConfig => {
   const { name, password, url, username } = storedCalendarSignIn(stored)
   return {
     name,
+    ref: calendarRef(url),
     host: URL.parse(url)?.host ?? '',
     ...(username && { username }),
     password_set: !!password,
@@ -68,9 +75,18 @@ const withKeptPassword = (calendar: StoredCalendar, before: StoredCalendar[]): S
 
 type StoredUrl = { url: string } | { refusal: string }
 
-/** Two calendars stored before names had to be unique may share one, and guessing could keep the wrong address. */
-const storedUrlOf = (name: string, before: StoredCalendar[]): StoredUrl => {
+/**
+ * With a `ref` only that calendar will do. Without one, two calendars stored before names had to be unique
+ * may share a name, and guessing could keep the wrong address.
+ */
+const storedUrlOf = (name: string, ref: string | undefined, before: StoredCalendar[]): StoredUrl => {
   const urls = new Set(before.filter((stored) => stored.name.trim() === name).map(({ url }) => url))
+  if (ref !== undefined) {
+    const url = [...urls].find((candidate) => calendarRef(candidate) === ref)
+    return url === undefined
+      ? { refusal: `The calendar ${name} is not saved as it was listed, so reload the list or send its URL` }
+      : { url }
+  }
   const [url] = urls
   if (url === undefined) return { refusal: `The calendar ${name} is not saved yet, so it needs its URL` }
   if (urls.size > 1) {
@@ -81,9 +97,9 @@ const storedUrlOf = (name: string, before: StoredCalendar[]): StoredUrl => {
 
 /**
  * The calendars to store for a new list, or why it is refused. The URL is write-only, so a calendar that
- * brings none keeps the one stored under its name. A calendar that brings no password keeps the stored one
- * only for the same URL and user name: the password is write-only too, so this keeps a hijacked session
- * from pointing it at a host it controls.
+ * brings none keeps the one stored under its name and `ref`, or its name alone. A calendar that brings no
+ * password keeps the stored one only for the same URL and user name: the password is write-only too, so
+ * this keeps a hijacked session from pointing it at a host it controls.
  */
 export const calendarsToStore = (
   incoming: CalendarConfigInput[],
@@ -91,9 +107,9 @@ export const calendarsToStore = (
 ): { calendars: StoredCalendar[] } | { refusal: string } => {
   const before = storedBefore.map(storedCalendarSignIn)
   const calendars: StoredCalendar[] = []
-  for (const { name: rawName, password, url: givenUrl, username } of incoming) {
+  for (const { name: rawName, password, ref, url: givenUrl, username } of incoming) {
     const name = rawName.trim()
-    const address = givenUrl === undefined ? storedUrlOf(name, before) : { url: givenUrl.trim() }
+    const address = givenUrl === undefined ? storedUrlOf(name, ref, before) : { url: givenUrl.trim() }
     if ('refusal' in address) return address
     const calendar = storedCalendarSignIn({
       name,

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { UserSettings } from '../db/index.ts'
 
 import * as db from '../db/index.ts'
+import { calendarRef } from '../integrations/ical/credentials.ts'
 import {
   buildTagMappingUpdates,
   calculateDefaultHrZones,
@@ -2069,10 +2070,33 @@ describe('calendar sign-ins', () => {
     const result = await getSettingsResponse('testuser')
     expect(JSON.stringify(result)).not.toMatch(/s3cret|hunter2|home\.ics|old\.ics|private-abc|token-def/)
     expect(result.calendars).toEqual([
-      { host: 'cloud.example.org', name: 'Home', password_set: true, username: 'alice' },
-      { host: 'cal.example.org', name: 'Old', password_set: true, username: 'bob' },
-      { host: 'cal.example.org', name: 'Secret', password_set: false },
+      {
+        host: 'cloud.example.org',
+        name: 'Home',
+        password_set: true,
+        ref: calendarRef(url),
+        username: 'alice',
+      },
+      {
+        host: 'cal.example.org',
+        name: 'Old',
+        password_set: true,
+        ref: calendarRef('https://cal.example.org/old.ics'),
+        username: 'bob',
+      },
+      { host: 'cal.example.org', name: 'Secret', password_set: false, ref: calendarRef(secret.url) },
     ])
+  })
+
+  test('either of two stored calendars sharing a name can be removed from the list as read', async () => {
+    const pair = [home, { ...secret, name: 'Home' }]
+    vi.mocked(db.getUserSettings).mockResolvedValue({ calendars: pair })
+    const { calendars } = await getSettingsResponse('testuser')
+    for (const index of [0, 1]) {
+      const result = await validateAndUpdateSettings('testuser', { calendars: [calendars[index]] })
+      expect(result.success).toBe(true)
+      expect(storedCalendars()).toEqual([pair[index]])
+    }
   })
 
   test('the list as the response shows it, sent back, keeps every URL and password and clears no refusal', async () => {

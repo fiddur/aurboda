@@ -72,6 +72,23 @@ describe('a calendar URL', () => {
     assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url: '' }).success, false)
     assert.equal('url' in calendarConfigSchema.shape, false)
   })
+
+  it('may be stood in for by the ref of the answer, 16 lowercase hex characters', () => {
+    const accepts = (ref: unknown) => calendarConfigInputSchema.safeParse({ name: 'Home', ref }).success
+    assert.equal(accepts('0123456789abcdef'), true)
+    assert.equal(accepts(undefined), true)
+    for (const ref of [
+      '',
+      '0123456789abcde',
+      '0123456789abcdef0',
+      '0123456789ABCDEF',
+      '0123456789abcdeg',
+      '0123456789abcdef\n',
+      null,
+    ]) {
+      assert.equal(accepts(ref), false, JSON.stringify(ref))
+    }
+  })
 })
 
 describe("a calendar's sign-in", () => {
@@ -111,7 +128,7 @@ describe("a calendar's sign-in", () => {
   })
 
   it('reads back as whether a password is set, never the password', () => {
-    const shown = { host: 'cloud.example.org', name: 'Home' }
+    const shown = { host: 'cloud.example.org', name: 'Home', ref: '0123456789abcdef' }
     assert.deepEqual(calendarConfigSchema.parse(shown), { ...shown, password_set: false })
     assert.equal('password' in calendarConfigSchema.shape, false)
   })

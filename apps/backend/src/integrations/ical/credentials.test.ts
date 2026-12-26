@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   basicAuthorization,
+  calendarRef,
   calendarsToStore,
   splitUserinfo,
   storedCalendarSignIn,
@@ -73,14 +74,29 @@ describe('storedCalendarSignIn', () => {
   })
 })
 
+describe('calendarRef', () => {
+  test('is the same for the same URL, and another for another', () => {
+    expect(calendarRef(url)).toMatch(/^[0-9a-f]{16}$/)
+    expect(calendarRef(url)).toBe(calendarRef(url))
+    expect(calendarRef(url)).not.toBe(calendarRef(`${url}?export`))
+  })
+})
+
 describe('toCalendarResponse', () => {
   test('says whether a password is set, and never shows it', () => {
     expect(toCalendarResponse(plain)).toEqual({
       host: 'cloud.example.org',
       name: 'Home',
       password_set: false,
+      ref: calendarRef(url),
     })
-    const shown = { host: 'cloud.example.org', name: 'Home', password_set: true, username: 'alice' }
+    const shown = {
+      host: 'cloud.example.org',
+      name: 'Home',
+      password_set: true,
+      ref: calendarRef(url),
+      username: 'alice',
+    }
     expect(toCalendarResponse(signedIn)).toEqual(shown)
     expect(toCalendarResponse({ name: 'Home', url: withUserinfo })).toEqual(shown)
   })
@@ -182,6 +198,36 @@ describe('calendarsToStore', () => {
     })
     expect(stored([other], [plain, other])).toEqual([other])
     expect(stored([{ name: 'Home' }], [plain, plain])).toEqual([plain])
+  })
+
+  describe('with a ref', () => {
+    const other = { name: 'Home', password: 'other', url: 'https://cal.example.org/b.ics', username: 'bob' }
+    const work = { name: 'Work', url: 'https://cal.example.org/w.ics' }
+
+    test('keeps that one of two calendars sharing a name, with its password', () => {
+      const pair = [{ name: 'Home ', url: withUserinfo }, other]
+      expect(stored([{ name: 'Home', ref: calendarRef(url), username: 'alice' }], pair)).toEqual([signedIn])
+      expect(stored([{ name: ' Home', ref: calendarRef(other.url), username: 'bob' }], pair)).toEqual([other])
+      expect(stored([{ name: 'Home', ref: calendarRef(other.url), username: 'alice' }], pair)).toEqual([
+        { name: 'Home', url: other.url, username: 'alice' },
+      ])
+      expect(stored([{ name: 'Home', ref: calendarRef(url) }], [plain, plain])).toEqual([plain])
+    })
+
+    test.each([
+      ['no stored calendar has', '0123456789abcdef'],
+      ['a calendar of another name has', calendarRef(work.url)],
+    ])('refuses one that %s', (_case, ref) => {
+      expect(calendarsToStore([{ name: ' Home ', ref }], [plain, work])).toEqual({
+        refusal: 'The calendar Home is not saved as it was listed, so reload the list or send its URL',
+      })
+    })
+
+    test('a given URL wins over it', () => {
+      for (const ref of [calendarRef(url), '0123456789abcdef']) {
+        expect(stored([{ ...work, name: 'Home', ref }], [plain])).toEqual([{ ...work, name: 'Home' }])
+      }
+    })
   })
 })
 

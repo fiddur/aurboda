@@ -13,6 +13,7 @@ import {
   upsertSyncState,
 } from '../db/index.ts'
 import { getUserSettings, upsertUserSettings } from '../db/settings.ts'
+import { calendarRef } from '../integrations/ical/credentials.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { setTagMapping, validateAndUpdateSettings } from './settings.ts'
 
@@ -220,8 +221,14 @@ describe('validateAndUpdateSettings (integration)', () => {
 
     expect((await getUserSettings(user))?.calendars).toEqual([{ ...home, password: 's3cret' }, work])
     expect(result.calendars).toEqual([
-      { host: 'cloud.example.org', name: 'Home', password_set: true, username: 'alice' },
-      { host: 'cal.example.org', name: 'Work', password_set: false },
+      {
+        host: 'cloud.example.org',
+        name: 'Home',
+        password_set: true,
+        ref: calendarRef(home.url),
+        username: 'alice',
+      },
+      { host: 'cal.example.org', name: 'Work', password_set: false, ref: calendarRef(work.url) },
     ])
   })
 
