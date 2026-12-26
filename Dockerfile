@@ -2,8 +2,8 @@
 # Uses nginx to serve static files and proxy /api to the Node.js backend
 
 # Build stage - builds api-spec and web frontend
-FROM node:26-alpine AS builder
-RUN npm install -g pnpm@10
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
+RUN npm install -g pnpm@10.33.4
 WORKDIR /app
 
 # Copy workspace files
@@ -24,17 +24,18 @@ RUN pnpm --filter @aurboda/api-spec build && pnpm --filter aurboda-web build
 RUN pnpm --filter @aurboda/api-spec generate:openapi && pnpm --filter @aurboda/api-spec generate:html
 
 # Production stage
-FROM node:26-alpine
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 # Install nginx + fontconfig (librsvg, via sharp, needs a registered font to
 # rasterize SVG <text> in server-rendered images — the base image ships none).
 # postgresql17-client provides pg_dump for the per-user data export; its major
 # must be at least the database server's (postgis/postgis:16 in docker-compose.yml).
 # 17 because Alpine 3.25 has no postgresql16-client.
-RUN apk add --no-cache nginx fontconfig postgresql17-client
+# su-exec starts the backend as the unprivileged node user (entrypoint.sh).
+RUN apk add --no-cache nginx fontconfig postgresql17-client su-exec
 
 # Install pnpm
-RUN npm install -g pnpm@10
+RUN npm install -g pnpm@10.33.4
 
 WORKDIR /app
 
@@ -42,7 +43,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json ./apps/backend/
 COPY packages/api-spec/package.json ./packages/api-spec/
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --prod
 
 # Copy built api-spec from builder
 COPY --from=builder /app/packages/api-spec/dist ./packages/api-spec/dist

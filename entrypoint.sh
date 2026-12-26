@@ -51,9 +51,10 @@ if [ "$CSP_REPORT_ONLY" = true ]; then
 fi
 
 # node itself, not `pnpm start`: pnpm does not forward SIGTERM to its child, so
-# the backend would never drain. A plain backgrounded command makes $! node's pid.
+# the backend would never drain. A plain backgrounded command makes $! node's pid;
+# su-exec keeps it, as it execs node rather than forking.
 cd /app/apps/backend
-PORT=3000 node src/api.ts &
+PORT=3000 su-exec node node src/api.ts &
 BACKEND_PID=$!
 
 # Give backend a moment to start

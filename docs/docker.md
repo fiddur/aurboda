@@ -536,13 +536,19 @@ production happens to run.
 The combined Docker image runs:
 
 - **nginx** on port 80 - serves static web files and proxies `/api` to backend
-- **Node.js backend** on 127.0.0.1:3000 - API server (only accessible via nginx)
+- **Node.js backend** on port 3000 - API server, reached through nginx. It listens on every interface of the
+  container, so other containers on the same Docker network can connect to it; publish only port 80
 
 This architecture:
 
 - Simplifies deployment to a single container
-- API is not directly exposed, only through nginx proxy
+- API is not exposed outside the Docker network, only through nginx proxy
 - Static assets benefit from nginx's caching and compression
+
+The backend runs as the unprivileged `node` user (uid 1000) and nginx's workers as `nginx`; only the
+entrypoint and nginx's master process are root. The image carries production dependencies only. Its
+base image is pinned by digest, which Dependabot moves, and its pnpm is the version `packageManager` in
+`package.json` names; `apps/backend/src/dockerfile.test.ts` checks both.
 
 nginx sends `Referrer-Policy: same-origin` on every response, so an address never leaves the site
 in a `Referer` header. The Garmin, Oura, Strava and Gravl sign-ins hand a one-time code to the data
