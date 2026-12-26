@@ -1,3 +1,5 @@
+import type { RecentRecipe } from '@aurboda/api-spec'
+
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { FoodItemEntity } from '../db/types.ts'
@@ -53,6 +55,7 @@ vi.mock('../db/food-item-recipe-sources.ts', () => ({
   getMinimumFieldsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
   getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
   insertRecipeSource: vi.fn(),
+  listRecentRecipeRows: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('../db/food-item-portions.ts', () => ({
@@ -359,6 +362,19 @@ describe('MCP find_food_by_barcode', () => {
 
 const RECIPE_URL = 'https://byggvir.example/r/moon-buns?key=k'
 
+const RECENT_RECIPE: RecentRecipe = {
+  calories: 90,
+  calories_is_minimum: true,
+  default_quantity: 1,
+  fetched_at: '2026-12-26T12:00:00.000Z',
+  food_item_id: '11111111-1111-4111-8111-111111111111',
+  host: 'byggvir.example',
+  name: 'Moon buns',
+  nutrition_state: 'at_least',
+  unit: 'st',
+  url: RECIPE_URL,
+}
+
 const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService => ({
   import: vi.fn<RecipesService['import']>(async () => ({
     food_item_id: '11111111-1111-4111-8111-111111111111',
@@ -378,10 +394,11 @@ const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService =>
       url: RECIPE_URL,
     },
   })),
+  recent: vi.fn<RecipesService['recent']>(async () => [RECENT_RECIPE]),
   ...overrides,
 })
 
-describe('MCP preview_recipe and import_recipe', () => {
+describe('MCP recipe tools', () => {
   const setup = (recipes: RecipesService) => {
     const { server, tools } = buildFakeServer()
     registerFoodItemTools(server, 'tester', fakeCentral(), undefined, recipes)
@@ -402,6 +419,13 @@ describe('MCP preview_recipe and import_recipe', () => {
     const json = JSON.parse(await setup(recipes)('import_recipe', params))
     expect(recipes.import).toHaveBeenCalledWith('tester', params)
     expect(json).toMatchObject({ data: { item: { name: 'Moon buns', source: 'recipe' } }, success: true })
+  })
+
+  test('list_recent_recipes answers the recipes', async () => {
+    const recipes = fakeRecipes()
+    const json = JSON.parse(await setup(recipes)('list_recent_recipes', { limit: 3 }))
+    expect(recipes.recent).toHaveBeenCalledWith('tester', 3)
+    expect(json).toEqual({ data: [RECENT_RECIPE], success: true })
   })
 
   test('a refusal reads the same as over REST', async () => {

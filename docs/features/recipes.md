@@ -64,7 +64,8 @@ The address stored is the one the redirects ended at, so a short link and the pa
 
 ## In the web app
 
-Type or paste the address of a recipe into the food field of a meal. When the whole text is one address
+Type or paste the address of a recipe into the food field of a meal, or on a phone into the field of the
+[Add to `<meal>` page](meals.md#adding-food-on-a-phone). When the whole text is one address
 (`https://…`, `http://…`, or `site.tld/…` with a path) the dropdown offers **Get the recipe from `<host>`**.
 With `https://` or `http://` in front that is the only row and the foods are not searched. Text without it
 may also be a food's name, so it is searched as usual and the recipe row comes after the foods found.
@@ -94,6 +95,13 @@ The food item page shows the site with a link, the label, when the recipe was re
 before the values in `minimum_fields`. The mark says what the recipe was read as, and it stays on a value
 that is typed over by hand.
 
+### Recent recipes
+
+The Add to `<meal>` page lists the five imported recipes used last, each with its picture, its site and its
+energy per default amount (**≥** in front when that is a minimum). They come from
+`GET /food-items/recent-recipes`: the person's food items that have a recipe source, ordered by the time of
+the latest meal with the food, else by when the recipe was read.
+
 ## Minimums in meals
 
 A minimum follows the recipe into the meals. The food item detail has the effective `minimum_fields`: the
@@ -103,7 +111,8 @@ fields the row has a value for with the row's values, so a later change of the f
 and re-snapshotting updates them, as for the values themselves.
 
 A meal's `minimum_fields` is the union of its rows', and a day's that of its meals. The meal page shows **≥**
-on the food rows and the nutrient totals, and the day page on each meal's energy and the day totals.
+on the food rows and the nutrient totals (a row logged by a portion shows the mark of the food as it is now,
+like the values such a row displays there), and the day page on each meal's energy and the day totals.
 
 What does not show it yet: the Macros fields of the meal page, the averages of the
 [multi-day overview](meals.md#multi-day-overview), the daily summary, dashboards, goals, charts and
@@ -113,10 +122,11 @@ the mark existed get it when they are re-snapshotted.
 
 ## Endpoints and tools
 
-| REST                              | MCP              | Body                         | Answer                                         |
-| --------------------------------- | ---------------- | ---------------------------- | ---------------------------------------------- |
-| `POST /food-items/recipe-preview` | `preview_recipe` | `{ url }`                    | The recipe; stores nothing                     |
-| `POST /food-items/from-recipe`    | `import_recipe`  | `{ url, name?, nutrients? }` | The food item detail, as `GET /food-items/:id` |
+| REST                              | MCP                   | Body                                 | Answer                                         |
+| --------------------------------- | --------------------- | ------------------------------------ | ---------------------------------------------- |
+| `POST /food-items/recipe-preview` | `preview_recipe`      | `{ url }`                            | The recipe; stores nothing                     |
+| `POST /food-items/from-recipe`    | `import_recipe`       | `{ url, name?, nutrients? }`         | The food item detail, as `GET /food-items/:id` |
+| `GET /food-items/recent-recipes`  | `list_recent_recipes` | `limit` in the query (5, at most 20) | The recipes used last; reads no page           |
 
 `nutrients` are values per portion, used only when the page has no usable numbers.
 

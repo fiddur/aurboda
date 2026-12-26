@@ -3,12 +3,17 @@ import type { FoodItemDetail } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import {
+  defaultAmountPatch,
   editItemsToBody,
   editMinimumFields,
+  lacksPortionCount,
+  mealItemsPlusOne,
   mealItemsToEdit,
   nameAfterRecipeClose,
   recipeItemToEdit,
   scaleNutrient,
+  unitPatch,
+  withSavedMinimumFields,
 } from './mealItems'
 
 describe('editItemsToBody', () => {
@@ -225,5 +230,86 @@ describe('nameAfterRecipeClose', () => {
 
   test('a row whose food is not loaded is left alone', () => {
     expect(nameAfterRecipeClose('closed', 'buns-id', undefined)).toBeUndefined()
+  })
+})
+
+describe('withSavedMinimumFields', () => {
+  const bun = { food_item_id: 'bun', minimum_fields: [], name: 'Bun' }
+  const soup = { food_item_id: 'soup', minimum_fields: ['iron'], name: 'Soup' }
+
+  test('takes the fields of the saved item at the same position, past drafts', () => {
+    const rows = [bun, { name: 'draft' }, soup]
+    const saved = [{ food_item_id: 'bun', minimum_fields: ['fat'] }, { food_item_id: 'soup' }]
+    expect(withSavedMinimumFields(rows, saved)).toEqual([
+      { ...bun, minimum_fields: ['fat'] },
+      { name: 'draft' },
+      { ...soup, minimum_fields: [] },
+    ])
+  })
+
+  test('leaves rows the answer does not have', () => {
+    expect(withSavedMinimumFields([bun, soup], [{ food_item_id: 'bun' }])[1]).toEqual(soup)
+    expect(withSavedMinimumFields([soup], [{ food_item_id: 'bun', minimum_fields: ['fat'] }])).toEqual([soup])
+    expect(withSavedMinimumFields([soup], undefined)).toEqual([soup])
+  })
+})
+
+describe('mealItemsPlusOne', () => {
+  test('appends, keeping an item that is only a name', () => {
+    expect(
+      mealItemsPlusOne(
+        [{ name: 'Porridge' }, { food_item_id: 'bun', name: 'Bun', quantity: 1, unit: 'st' }],
+        {
+          food_item_id: 'soup',
+          food_item_portion_id: 'dl',
+          name: 'Soup',
+          portion_count: 2,
+        },
+      ),
+    ).toEqual([
+      { name: 'Porridge' },
+      { food_item_id: 'bun', name: 'Bun', quantity: 1, unit: 'st' },
+      { food_item_id: 'soup', food_item_portion_id: 'dl', name: 'Soup', portion_count: 2 },
+    ])
+  })
+})
+
+describe('amounts of a food', () => {
+  const portions = [{ base_equivalent: 0.02, id: 'g', label_unit: 'g' }] as FoodItemDetail['portions']
+  const portion = { base_equivalent: 0.02, label_unit: 'g' }
+
+  test('the default is the default unit and quantity, or none', () => {
+    expect(
+      defaultAmountPatch({ effective_default_portion_id: 'g', effective_default_quantity: 50, portions }),
+    ).toEqual({ _isNew: false, food_item_portion_id: 'g', portion, portion_count: 50 })
+    expect(defaultAmountPatch({ effective_default_quantity: 2, portions })).toEqual({
+      _isNew: false,
+      quantity: 2,
+    })
+    expect(defaultAmountPatch({ portions })).toBeNull()
+    expect(defaultAmountPatch({ effective_default_portion_id: 'gone', portions })).toBeNull()
+  })
+
+  test('the number follows to another unit and back', () => {
+    const food = { default_quantity: 1, default_unit: 'st', portions }
+    expect(unitPatch({ name: 'Bun', quantity: 3 }, food, 'g')).toEqual({
+      food_item_portion_id: 'g',
+      portion,
+      portion_count: 3,
+    })
+    expect(unitPatch({ food_item_portion_id: 'g', name: 'Bun', portion_count: 4 }, food, '')).toMatchObject({
+      food_item_portion_id: undefined,
+      portion_count: undefined,
+      quantity: 4,
+      unit: 'st',
+    })
+    expect(unitPatch({ name: 'Bun' }, food, 'gone')).toEqual({})
+  })
+
+  test('a portion needs a count above zero, the base unit none', () => {
+    expect(lacksPortionCount({ food_item_portion_id: 'g', name: 'Bun' })).toBe(true)
+    expect(lacksPortionCount({ food_item_portion_id: 'g', name: 'Bun', portion_count: 0 })).toBe(true)
+    expect(lacksPortionCount({ food_item_portion_id: 'g', name: 'Bun', portion_count: 1 })).toBe(false)
+    expect(lacksPortionCount({ name: 'Bun' })).toBe(false)
   })
 })

@@ -2,7 +2,7 @@
 
 import { z } from 'zod'
 
-import { createDataResponseSchema } from './common.ts'
+import { createDataArrayResponseSchema, createDataResponseSchema, iso8601DateTimeSchema } from './common.ts'
 import { nutrientFieldsSchema } from './nutrients.ts'
 
 export const recipeFormatSchema = z.enum(['byggvir', 'schema_org']).meta({
@@ -147,3 +147,46 @@ export const recipeSourceSchema = z
   .meta({ description: 'The recipe page a food item was imported from', id: 'RecipeSource' })
 
 export type RecipeSource = z.infer<typeof recipeSourceSchema>
+
+export const recentRecipesQuerySchema = z
+  .object({
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(20)
+      .default(5)
+      .meta({ description: 'Maximum number of recipes to return' }),
+  })
+  .meta({ description: 'List the recipes used lately', id: 'RecentRecipesQuery' })
+
+export type RecentRecipesQuery = z.infer<typeof recentRecipesQuerySchema>
+
+export const recentRecipeSchema = z
+  .object({
+    calories: z.number().optional().meta({
+      description: 'Energy in kcal of `default_quantity` of `unit`. Absent when unknown.',
+    }),
+    calories_is_minimum: z.boolean().meta({ description: 'Whether to show `calories` as "at least"' }),
+    default_quantity: z.number().optional(),
+    fetched_at: iso8601DateTimeSchema.meta({ description: 'When the recipe was read' }),
+    food_item_id: z.string().uuid(),
+    host: z.string().meta({ description: 'The site, for credit' }),
+    image_url: z.string().optional(),
+    last_used_at: iso8601DateTimeSchema.optional().meta({
+      description: 'Time of the latest meal with it. Absent when it was never logged.',
+    }),
+    name: z.string(),
+    nutrition_state: recipeSourceNutritionStateSchema,
+    unit: z.string().optional().meta({ description: "The food item's default unit" }),
+    url: z.string(),
+  })
+  .meta({ description: 'A food item imported from a recipe page, with its latest use', id: 'RecentRecipe' })
+
+export type RecentRecipe = z.infer<typeof recentRecipeSchema>
+
+export const recentRecipesResponseSchema = createDataArrayResponseSchema(recentRecipeSchema).meta({
+  id: 'RecentRecipesResponse',
+})
+
+export type RecentRecipesResponse = z.infer<typeof recentRecipesResponseSchema>

@@ -215,6 +215,7 @@
     "GET /feed/{postId}/reactions",
     "GET /feed/{postId}/replies",
     "GET /food-items",
+    "GET /food-items/recent-recipes",
     "GET /food-items/{id}",
     "GET /food-items/{id}/merge-preview",
     "GET /goals/progress",

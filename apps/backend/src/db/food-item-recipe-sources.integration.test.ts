@@ -1,14 +1,25 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import {
+  cleanTestDb,
+  createTestDatabase,
+  getTestUser,
+  startTestDb,
+  stopTestDb,
+} from '../test/db-test-helper.ts'
+import { _setDbForUser } from './connection.ts'
 import {
   findRecipeSource,
   getMinimumFieldsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
+  listRecentRecipeRows,
   type RecipeSourceRow,
 } from './food-item-recipe-sources.ts'
-import { deleteFoodItem, mergeFoodItems, upsertFoodItem } from './food-items.ts'
+import { deleteFoodItem, mergeFoodItems, updateFoodItem, upsertFoodItem } from './food-items.ts'
+import { setMealFoodItems } from './meal-food-items.ts'
+import { insertMeal } from './meals.ts'
+import { createRolePool } from './pool.ts'
 
 const insertFor = async (name: string, overrides: Partial<RecipeSourceRow> = {}) => {
   const user = getTestUser()
@@ -119,5 +130,75 @@ describe('food_item_recipe_sources integration', () => {
     await mergeFoodItems(user, merged.food_item_id, target.id)
     expect(await getRecipeSourceByFoodItemId(user, merged.food_item_id)).toBeNull()
     expect(await getRecipeSourceByFoodItemId(user, target.id)).toBeNull()
+  })
+
+  describe('recent recipes', () => {
+    const logAt = async (foodItemId: string, time: string) => {
+      const user = getTestUser()
+      const meal = await insertMeal(user, { time: new Date(time) })
+      await setMealFoodItems(user, meal.id, [{ food_item_id: foodItemId, quantity: 1, unit: 'st' }])
+    }
+    const names = async (limit = 10) => (await listRecentRecipeRows(getTestUser(), limit)).map((r) => r.name)
+
+    test('the latest used first, one never logged by when it was read, up to the limit', async () => {
+      const often = await insertFor('often', { fetched_at: new Date('2026-12-01T12:00:00Z') })
+      await insertFor('unused', { fetched_at: new Date('2026-12-20T12:00:00Z') })
+      const old = await insertFor('old', { fetched_at: new Date('2026-12-25T12:00:00Z') })
+      const apple = await upsertFoodItem(getTestUser(), { name: 'apple' })
+      await logAt(often.food_item_id, '2026-12-24T12:00:00Z')
+      await logAt(often.food_item_id, '2026-12-10T12:00:00Z')
+      await logAt(old.food_item_id, '2026-12-05T12:00:00Z')
+      await logAt(apple.id, '2026-12-26T12:00:00Z')
+
+      expect(await names()).toEqual(['often', 'unused', 'old'])
+      expect(await names(2)).toEqual(['often', 'unused'])
+      const [first, second] = await listRecentRecipeRows(getTestUser(), 2)
+      expect(first.last_used_at).toEqual(new Date('2026-12-24T12:00:00Z'))
+      expect(second.last_used_at).toBeUndefined()
+    })
+
+    test("has the food's name, unit and energy as they are now", async () => {
+      const row = await insertFor('buns', {
+        image_url: 'https://byggvir.example/buns.jpg',
+        minimum_fields: ['calories'],
+        nutrition_state: 'at_least',
+      })
+      await updateFoodItem(getTestUser(), row.food_item_id, {
+        calories: 90,
+        default_quantity: 1,
+        default_unit: 'st',
+        name: 'Moon buns',
+      })
+      expect(await listRecentRecipeRows(getTestUser(), 5)).toEqual([
+        {
+          calories: 90,
+          default_quantity: 1,
+          default_unit: 'st',
+          fetched_at: row.fetched_at,
+          food_item_id: row.food_item_id,
+          host: 'byggvir.example',
+          image_url: 'https://byggvir.example/buns.jpg',
+          last_used_at: undefined,
+          minimum_fields: ['calories'],
+          name: 'Moon buns',
+          nutrition_state: 'at_least',
+          url: 'https://byggvir.example/buns',
+        },
+      ])
+    })
+
+    test("another user's recipes are not returned", async () => {
+      const other = await createTestDatabase()
+      const pool = createRolePool({ connectionString: other.uri, max: 1 })
+      _setDbForUser('other', pool)
+      try {
+        await insertFor('buns')
+        expect(await listRecentRecipeRows('other', 5)).toEqual([])
+        expect(await names()).toEqual(['buns'])
+      } finally {
+        await pool.end()
+        await other.drop()
+      }
+    })
   })
 })

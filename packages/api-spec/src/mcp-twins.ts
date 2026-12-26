@@ -255,6 +255,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   list_public_tag_blocks: ['GET /admin/public-tag-blocks'],
   list_public_tag_posts: ['GET /public/tags/{tag}/posts'],
   list_push_subscriptions: ['GET /notifications/push/subscriptions'],
+  list_recent_recipes: ['GET /food-items/recent-recipes'],
   list_relays: ['GET /admin/relays'],
   list_reminders: ['GET /reminders'],
   list_routes: ['GET /routes'],

@@ -1,3 +1,5 @@
+import type { RecentRecipe } from '@aurboda/api-spec'
+
 import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -55,6 +57,7 @@ vi.mock('../db/food-item-recipe-sources.ts', () => ({
   getMinimumFieldsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
   getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
   insertRecipeSource: vi.fn(),
+  listRecentRecipeRows: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('../db/food-item-portions.ts', () => ({
@@ -823,6 +826,19 @@ describe('POST /food-items/by-barcode', () => {
 
 const RECIPE_URL = 'https://byggvir.example/r/moon-buns?key=k'
 
+const RECENT_RECIPE: RecentRecipe = {
+  calories: 90,
+  calories_is_minimum: true,
+  default_quantity: 1,
+  fetched_at: '2026-12-26T12:00:00.000Z',
+  food_item_id: '11111111-1111-4111-8111-111111111111',
+  host: 'byggvir.example',
+  name: 'Moon buns',
+  nutrition_state: 'at_least',
+  unit: 'st',
+  url: RECIPE_URL,
+}
+
 const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService => ({
   import: vi.fn<RecipesService['import']>(async () => ({
     food_item_id: FOOD_ID,
@@ -842,7 +858,32 @@ const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService =>
       url: RECIPE_URL,
     },
   })),
+  recent: vi.fn<RecipesService['recent']>(async () => [RECENT_RECIPE]),
   ...overrides,
+})
+
+describe('GET /food-items/recent-recipes', () => {
+  test('answers the recipes, five unless told otherwise', async () => {
+    const recipes = fakeRecipes()
+    const app = buildApp(fakeCentral(), undefined, recipes)
+    const res = await supertest(app).get('/food-items/recent-recipes')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ data: [RECENT_RECIPE], success: true })
+    expect(recipes.recent).toHaveBeenLastCalledWith('tester', 5)
+    await supertest(app).get('/food-items/recent-recipes?limit=20')
+    expect(recipes.recent).toHaveBeenLastCalledWith('tester', 20)
+  })
+
+  test('400 for a limit out of range', async () => {
+    const recipes = fakeRecipes()
+    for (const limit of ['0', '21', 'x']) {
+      const res = await supertest(buildApp(fakeCentral(), undefined, recipes)).get(
+        `/food-items/recent-recipes?limit=${limit}`,
+      )
+      expect(res.status).toBe(400)
+    }
+    expect(recipes.recent).not.toHaveBeenCalled()
+  })
 })
 
 describe('POST /food-items/recipe-preview', () => {

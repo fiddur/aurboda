@@ -24,6 +24,8 @@ import type {
   MergeFoodItemsPreviewResponse,
   MergeFoodItemsResponse,
   MergeFoodItemsResult,
+  RecentRecipe,
+  RecentRecipesResponse,
   RecipePreview,
   RecipePreviewResponse,
   UpdateFoodItemPortionBody,
@@ -213,6 +215,15 @@ export const importRecipeApi = async (body: ImportRecipeBody): Promise<ApiFoodIt
   })
   if (response.data?.data) return response.data.data
   throw new Error(response.data?.error || 'The recipe could not be added. Try again in a moment.')
+}
+
+export const fetchRecentRecipesApi = async (limit = 5): Promise<RecentRecipe[]> => {
+  const { token } = auth.value
+  const response = await axios.get<RecentRecipesResponse>(`${API_URL}/food-items/recent-recipes`, {
+    headers: { Authorization: `Bearer ${token}` },
+    params: { limit },
+  })
+  return response.data.data ?? []
 }
 
 export type { MergeFoodItemsPreview, MergeFoodItemsResult }

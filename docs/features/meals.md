@@ -25,6 +25,27 @@ Click a meal name or the "..." button on a slot row to open `/meals/:id`, where 
 - Exact time (datetime picker)
 - Notes
 
+#### Adding food on a phone
+
+On a wide screen **+ Add food item** adds a row to the meal. On a screen of at most 639 px, and so in the
+Android app on a phone, it is a link to a page of its own, `/meals/:id/add`, headed **Add to `<meal>`** (the
+meal's name, else its type). Edits of the meal that are not stored yet are stored before the page opens; when
+that fails, or when a row has no amount, the meal's page stays open and says so.
+
+The page has:
+
+- A search field with its results listed in the page: foods, a barcode to look up, **Get the recipe from
+  `<host>`** for a web address, and **+ Create** for a new food, by the same rules as the field of a row.
+- **Scan barcode**, where the camera can be used, and **Paste a recipe address**, which fills the field from
+  the clipboard, or focuses the field where the browser does not let the page read it.
+- While the field is empty, the [recent recipes](recipes.md#recent-recipes) and the foods logged most often in
+  meals of this type.
+
+Picking a food shows its amount, starting at the food's default, with the energy and macros of it. **Add to
+`<meal>`** reads the meal again, appends the food and returns to the meal, which says "`<name>` added to
+`<meal>`." with **Undo**. The line goes away on the next edit. The back link and the browser's back button
+return without adding.
+
 ## Data Model
 
 Each meal has:
@@ -133,6 +154,7 @@ Logging on the base unit uses the legacy free-form `quantity` + `unit` path, unc
 - `POST /food-items` -- create a per-user food item
 - `POST /food-items/by-barcode` -- body `{ "barcode": "<8 to 14 digits>" }`; looks a branded product up at [Open Food Facts](../openfoodfacts.md), caches it in the central library and returns its detail (400 for a malformed barcode, 404 when Open Food Facts has no such product, 502 when it cannot be reached and nothing is cached)
 - `POST /food-items/recipe-preview` / `POST /food-items/from-recipe` -- read the recipe at a web address / store it as a food item, see [Recipes](recipes.md)
+- `GET /food-items/recent-recipes?limit=` -- the imported recipes used last, see [Recipes](recipes.md#recent-recipes)
 - `PATCH /food-items/:id` -- update a per-user food item (does **not** accept `default_portion_id` -- use the dedicated endpoint below)
 - `DELETE /food-items/:id` -- delete a per-user food item (409 while it is an ingredient of a recipe: remove it from those recipes, or merge it into a replacement, first)
 - `POST /food-items/:id/duplicate` -- duplicate into a fresh per-user copy named `"<name> (copy)"` (deduped); copies nutrients, defaults, composite ingredients, portions, reference, and sensitivities. Works on per-user **and** central items (a central copy becomes an editable per-user fork). Returns the new copy's detail.
@@ -223,6 +245,7 @@ Food items & portions:
 - `search_food_items` / `get_food_item` -- search / fetch the merged library (detail includes `portions[]` + `effective_default_portion_id`)
 - `find_food_by_barcode` -- look a branded product up by barcode at [Open Food Facts](../openfoodfacts.md); returns the same detail as `get_food_item`
 - `preview_recipe` / `import_recipe` -- read the recipe at a web address / store it as a food item, see [Recipes](recipes.md)
+- `list_recent_recipes` -- the imported recipes used last, see [Recipes](recipes.md#recent-recipes)
 - `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD
 - `duplicate_food_item` -- copy a food item (per-user or central) into a fresh editable per-user `"<name> (copy)"`, including ingredients, portions, reference, and sensitivities
 - `list_food_item_portions` -- list a food's portions

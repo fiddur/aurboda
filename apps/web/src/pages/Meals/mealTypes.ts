@@ -19,6 +19,10 @@ export const DEFAULT_CUSTOM_TYPE = 'other'
 /** A meal type as the page shows it. */
 export const mealTypeLabel = (type: string): string => type.charAt(0).toUpperCase() + type.slice(1)
 
+/** What a meal is called where food is added to it: its name, else its type. */
+export const mealLabelOf = (name: string | undefined, type: string | undefined): string =>
+  name?.trim() || mealTypeLabel(type || DEFAULT_CUSTOM_TYPE)
+
 /** Sentinel value used by the <select> for "Other..." */
 export const CUSTOM_SENTINEL = '__custom'
 

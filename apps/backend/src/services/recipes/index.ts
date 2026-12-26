@@ -1,6 +1,6 @@
 /** Recipes read from a web address and kept as food items. See docs/features/recipes.md. */
 
-import type { ImportRecipeBody, RecipePreview } from '@aurboda/api-spec'
+import type { ImportRecipeBody, RecentRecipe, RecipePreview } from '@aurboda/api-spec'
 
 import type { Queryable } from '../../db/pool.ts'
 import type { RecipeRead } from './types.ts'
@@ -16,6 +16,7 @@ import { getFoodItemByName, upsertFoodItem } from '../../db/food-items.ts'
 import { createUserBudget } from './budget.ts'
 import { recipeContentHash, recipeFoodItem, recipeUrlKey } from './food-item.ts'
 import { type ReadRecipeResult, readRecipeFromWeb } from './read.ts'
+import { listRecentRecipes } from './recent.ts'
 
 const READS_PER_MINUTE = 30
 const MAX_NAME = 255
@@ -30,6 +31,7 @@ export type ImportRecipeResult = { kind: 'found'; food_item_id: string } | { kin
 export interface RecipesService {
   preview: (user: string, url: string) => Promise<RecipePreviewResult>
   import: (user: string, body: ImportRecipeBody) => Promise<ImportRecipeResult>
+  recent: (user: string, limit: number) => Promise<RecentRecipe[]>
 }
 
 export interface RecipesServiceDeps {
@@ -130,6 +132,7 @@ export const createRecipesService = ({
       const known = await findRecipeSource(user, identityOf(result.recipe))
       return { kind: 'found', preview: { ...result.recipe, food_item_id: known?.food_item_id } }
     },
+    recent: listRecentRecipes,
   }
 }
 

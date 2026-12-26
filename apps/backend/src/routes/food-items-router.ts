@@ -31,6 +31,9 @@ import {
   type MergeFoodItemsQuery,
   mergeFoodItemsQuerySchema,
   type MergeFoodItemsResponse,
+  type RecentRecipesQuery,
+  recentRecipesQuerySchema,
+  type RecentRecipesResponse,
   type RecipePreviewBody,
   recipePreviewBodySchema,
   type RecipePreviewResponse,
@@ -254,6 +257,15 @@ export const createFoodItemsRouter = (
       const detail = await service.getDetail(req.user!, result.item.id)
       if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
       res.json({ data: serializeDetail(detail), success: true })
+    },
+  )
+
+  router.get<Record<string, never>, RecentRecipesResponse, unknown, RecentRecipesQuery>(
+    '/recent-recipes',
+    authMiddleware,
+    validateQuery(recentRecipesQuerySchema),
+    async (req, res) => {
+      res.json({ data: await recipes.recent(req.user!, req.query.limit), success: true })
     },
   )
 

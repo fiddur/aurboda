@@ -30,6 +30,8 @@ import {
 } from '../schemas/nutrient-recommendations.ts'
 import {
   importRecipeBodySchema,
+  recentRecipesQuerySchema,
+  recentRecipesResponseSchema,
   recipePreviewBodySchema,
   recipePreviewResponseSchema,
 } from '../schemas/recipes.ts'
@@ -84,6 +86,23 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Import recipe from address',
+      tags: ['Food items'],
+    },
+  },
+  '/food-items/recent-recipes': {
+    get: {
+      description:
+        "List the person's food items that were imported from a recipe page, the latest used first. One that was never logged is placed by when it was read.",
+      requestParams: { query: recentRecipesQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: recentRecipesResponseSchema } },
+          description: 'The recipes, the latest used first',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List recent recipes',
       tags: ['Food items'],
     },
   },
