@@ -38,6 +38,9 @@ jobs:
               # nginx-conf.test.ts checks its headers, and the entrypoint's switch for them.
               - 'nginx.conf'
               - 'entrypoint.sh'
+              # dockerfile.test.ts checks the image's pins against package.json.
+              - 'Dockerfile'
+              - 'package.json'
               # github-workflows.test.ts checks every workflow.
               - '.github/workflows/**'
               # endpoint-consumers.test.ts scans the native calls; generate-endpoints-doc.test.ts checks the
