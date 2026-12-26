@@ -52,6 +52,7 @@ vi.mock('../db/sensitivities.ts', () => ({
 
 vi.mock('../db/food-item-recipe-sources.ts', () => ({
   findRecipeSource: vi.fn().mockResolvedValue(null),
+  getMinimumFieldsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
   getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
   insertRecipeSource: vi.fn(),
 }))
@@ -888,14 +889,14 @@ describe('POST /food-items/recipe-preview', () => {
 
 describe('POST /food-items/from-recipe', () => {
   test('answers the food item with where it came from', async () => {
-    setUserFoodItem(async (_user, id) => userItem(id, { name: 'Moon buns', source: 'recipe' }))
+    setUserFoodItem(async (_user, id) => userItem(id, { iodine: 2, name: 'Moon buns', source: 'recipe' }))
     vi.mocked(dbRecipeSources.getRecipeSourceByFoodItemId).mockResolvedValueOnce({
       content_hash: 'hash',
       fetched_at: new Date('2026-12-26T12:00:00Z'),
       food_item_id: FOOD_ID,
       format: 'byggvir',
       host: 'byggvir.example',
-      minimum_fields: ['iodine'],
+      minimum_fields: ['iodine', 'zinc'],
       nutrition_state: 'full',
       url: RECIPE_URL,
       url_key: 'https://byggvir.example/r/moon-buns',
@@ -907,12 +908,17 @@ describe('POST /food-items/from-recipe', () => {
       .send(body)
     expect(res.status).toBe(200)
     expect(recipes.import).toHaveBeenCalledWith('tester', body)
-    expect(res.body.data).toMatchObject({ id: FOOD_ID, is_shared: false, source: 'recipe' })
+    expect(res.body.data).toMatchObject({
+      id: FOOD_ID,
+      is_shared: false,
+      minimum_fields: ['iodine'],
+      source: 'recipe',
+    })
     expect(res.body.data.recipe_source).toEqual({
       fetched_at: '2026-12-26T12:00:00.000Z',
       format: 'byggvir',
       host: 'byggvir.example',
-      minimum_fields: ['iodine'],
+      minimum_fields: ['iodine', 'zinc'],
       nutrition_state: 'full',
       url: RECIPE_URL,
     })

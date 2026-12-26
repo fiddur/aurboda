@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
   findRecipeSource,
+  getMinimumFieldsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
   type RecipeSourceRow,
@@ -69,6 +70,21 @@ describe('food_item_recipe_sources integration', () => {
   test('get is null for a food item without a source', async () => {
     const food = await upsertFoodItem(getTestUser(), { name: 'Apple' })
     expect(await getRecipeSourceByFoodItemId(getTestUser(), food.id)).toBeNull()
+  })
+
+  test('minimum fields by food item, without the foods that have none', async () => {
+    const user = getTestUser()
+    const buns = await insertFor('buns', { minimum_fields: ['iodine', 'fat'] })
+    const soup = await insertFor('soup')
+    const stew = await insertFor('stew', { minimum_fields: ['iron'] })
+    const apple = await upsertFoodItem(user, { name: 'Apple' })
+    expect(
+      await getMinimumFieldsByFoodItemIds(user, [buns.food_item_id, soup.food_item_id, apple.id]),
+    ).toEqual(new Map([[buns.food_item_id, ['iodine', 'fat']]]))
+    expect(await getMinimumFieldsByFoodItemIds(user, [stew.food_item_id])).toEqual(
+      new Map([[stew.food_item_id, ['iron']]]),
+    )
+    expect(await getMinimumFieldsByFoodItemIds(user, [])).toEqual(new Map())
   })
 
   test('find matches the id at the site before the address', async () => {

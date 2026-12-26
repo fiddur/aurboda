@@ -6,6 +6,7 @@ import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { importRecipeApi, previewRecipeApi } from '../state/api'
+import { AtLeast } from './AtLeast'
 import {
   mealRowForAmount,
   type RecipeAmountMode,
@@ -90,7 +91,7 @@ function AmountValues({ preview, values }: { preview: RecipePreview; values: Nut
           <div key={name}>
             <dt>{label}</dt>
             <dd>
-              {preview.minimum_fields.includes(name) && '≥ '}
+              <AtLeast field={name} minimumFields={preview.minimum_fields} />
               {shown(value, unit)} {unit}
             </dd>
           </div>

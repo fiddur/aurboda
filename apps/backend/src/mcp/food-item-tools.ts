@@ -202,7 +202,7 @@ export const registerFoodItemTools = (
 
   server.tool(
     'get_food_item',
-    'Get a food item by ID — checks the user library first, then the central shared library. For composite (recipe) items, the response includes the resolved ingredients and derived nutrient totals.',
+    'Get a food item by ID — checks the user library first, then the central shared library. For composite (recipe) items, the response includes the resolved ingredients and derived nutrient totals. `minimum_fields` names the nutrients whose value is a minimum ("at least"), from the recipe page the food was imported from or from its ingredients.',
     { id: z.string().uuid().describe('Food item ID') },
     async ({ id }) => {
       const detail = await foodItems.getDetail(user, id)

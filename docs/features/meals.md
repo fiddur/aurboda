@@ -33,6 +33,7 @@ Each meal has:
 - `time`, `meal_type`, `name`, `source`
 - Macros: `calories`, `protein`, `carbs`, `fat`, `fiber`
 - `food_items[]` -- individual food items, each with name, quantity, unit, macros, and micronutrients. A logged item may also carry `food_item_portion_id` + `portion_count` when logged via a portion (see [Food Items & Portions](#food-items--portions)).
+- `minimum_fields[]` -- the nutrients whose value is a minimum ("at least", shown as **≥**), on each food item and, as their union, on the meal. Stored with the item's values when it is logged; left out when there are none. A macro typed over by hand on the meal keeps the mark. See [Recipes](recipes.md#minimums-in-meals)
 - `micros` -- meal-level micronutrients (aggregated from food items)
 - `meal flags[]` -- tagged meal flags
 - `notes`

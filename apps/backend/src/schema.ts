@@ -149,6 +149,7 @@ export const tableCreationOrder = [
   'food_item_recipe_sources',
   'food_item_recipe_sources_indexes',
   'meal_food_items',
+  'meal_food_items_minimum_fields',
   'meal_food_items_indexes',
   'sensitivity_flags',
   'sensitivity_flags_indexes',

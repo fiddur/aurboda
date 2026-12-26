@@ -94,6 +94,23 @@ The food item page shows the site with a link, the label, when the recipe was re
 before the values in `minimum_fields`. The mark says what the recipe was read as, and it stays on a value
 that is typed over by hand.
 
+## Minimums in meals
+
+A minimum follows the recipe into the meals. The food item detail has the effective `minimum_fields`: the
+recipe's own that the food has a value for; for a composite food those of its ingredients, however deep they
+nest; and for a food with a reference, those of the values it takes from it. Logging the food stores the
+fields the row has a value for with the row's values, so a later change of the food leaves past meals alone
+and re-snapshotting updates them, as for the values themselves.
+
+A meal's `minimum_fields` is the union of its rows', and a day's that of its meals. The meal page shows **≥**
+on the food rows and the nutrient totals, and the day page on each meal's energy and the day totals.
+
+What does not show it yet: the Macros fields of the meal page, the averages of the
+[multi-day overview](meals.md#multi-day-overview), the daily summary, dashboards, goals, charts and
+search results. A total worked out from another nutrient, as salt from sodium, is not marked when only
+the other one is a minimum. A duplicate of the food has no source and so no minimums. Meals logged before
+the mark existed get it when they are re-snapshotted.
+
 ## Endpoints and tools
 
 | REST                              | MCP              | Body                         | Answer                                         |

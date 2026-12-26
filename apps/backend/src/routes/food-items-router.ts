@@ -134,6 +134,7 @@ const serializeDetail = (detail: ServiceFoodItemDetail): FoodItemDetail => {
   const base = {
     ...serializeFoodItem(detail.item),
     ...(detail.recipe_source && { recipe_source: detail.recipe_source }),
+    ...(detail.minimum_fields && { minimum_fields: detail.minimum_fields }),
   }
   const sensitivities = detail.sensitivities ?? []
   // Always an array so the response is `portions: []`, never null/absent (#780).

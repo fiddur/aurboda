@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import type { RecipeMealRow } from '../../components/recipeAmount'
 
+import { AtLeast } from '../../components/AtLeast'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { FoodItemAutocomplete } from '../../components/FoodItemAutocomplete'
 import { RecipeCard } from '../../components/RecipeCard'
@@ -28,8 +29,10 @@ import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
 import './MealDetail.css'
 import {
   editItemsToBody,
+  editMinimumFields,
   type FoodItemEdit,
   mealItemsToEdit,
+  nameAfterRecipeClose,
   portionToSnapshot,
   recipeItemToEdit,
   scaleNutrient,
@@ -250,12 +253,12 @@ function UnitPicker({
   )
 }
 
-const MACRO_LABELS: Record<'calories' | 'protein' | 'carbs' | 'fat' | 'fiber', (v: number) => string> = {
-  calories: (v) => `${v} kcal`,
-  protein: (v) => `P ${v}g`,
-  carbs: (v) => `C ${v}g`,
-  fat: (v) => `F ${v}g`,
-  fiber: (v) => `Fib ${v}g`,
+const MACRO_LABELS: Record<MacroField, { before: string; unit: string }> = {
+  calories: { before: '', unit: ' kcal' },
+  protein: { before: 'P ', unit: 'g' },
+  carbs: { before: 'C ', unit: 'g' },
+  fat: { before: 'F ', unit: 'g' },
+  fiber: { before: 'Fib ', unit: 'g' },
 }
 
 function FoodItemRow({
@@ -317,6 +320,7 @@ function FoodItemRow({
               quantity: detail.default_quantity,
             }
           : item.ref,
+      minimum_fields: isBackfill && detail ? (detail.minimum_fields ?? []) : item.minimum_fields,
     })
   })
 
@@ -329,6 +333,7 @@ function FoodItemRow({
     field: f,
     value: scaleNutrient(item.ref, f, item.quantity, portionScale),
   }))
+  const minimumFields = editMinimumFields(item, detail)
   const hasMacros = macros.some((m) => typeof m.value === 'number')
 
   const handleFoodPick = (fi: FoodItemEntity) =>
@@ -356,14 +361,13 @@ function FoodItemRow({
         protein: fi.protein,
         quantity: fi.default_quantity,
       },
+      minimum_fields: undefined,
     })
 
-  /** A card closed without adding takes the address out of the name field; one that could not be read stays, to be corrected. */
   const closeRecipe = (reason: 'closed' | 'unread') => {
     setRecipeUrl(null)
-    if (reason === 'unread') return
-    if (!item.food_item_id) update({ name: '' })
-    else if (detail) update({ name: detail.name })
+    const name = nameAfterRecipeClose(reason, item.food_item_id, detail)
+    if (name !== undefined) update({ name })
   }
 
   const handleRecipeAdd = (food: ApiFoodItemDetail, row: RecipeMealRow) => {
@@ -425,7 +429,14 @@ function FoodItemRow({
       {(hasMacros || item.food_item_id) && (
         <div class="food-row-macros-display">
           {macros.map((m) =>
-            typeof m.value === 'number' ? <span key={m.field}>{MACRO_LABELS[m.field](m.value)}</span> : null,
+            typeof m.value === 'number' ? (
+              <span key={m.field}>
+                {MACRO_LABELS[m.field].before}
+                <AtLeast field={m.field} minimumFields={minimumFields} />
+                {m.value}
+                {MACRO_LABELS[m.field].unit}
+              </span>
+            ) : null,
           )}
           {item.food_item_id && (
             <a class="food-row-item-link" href={`/food-items/${item.food_item_id}`}>
@@ -497,7 +508,13 @@ const NUTRIENT_CATEGORIES = [
   { key: 'other', label: 'Other' },
 ] as const
 
-function NutrientBreakdown({ nutrients }: { nutrients: Record<string, number> }) {
+function NutrientBreakdown({
+  nutrients,
+  minimumFields,
+}: {
+  nutrients: Record<string, number>
+  minimumFields: string[] | undefined
+}) {
   const [collapsed, setCollapsed] = useState(true)
 
   return (
@@ -517,6 +534,7 @@ function NutrientBreakdown({ nutrients }: { nutrients: Record<string, number> })
                 <div key={f.name} class="nutrient-line">
                   <span>{f.label}</span>
                   <span>
+                    <AtLeast field={f.name} minimumFields={minimumFields} />
                     {nutrients[f.name].toFixed(1)} {f.unit}
                   </span>
                 </div>
@@ -811,7 +829,11 @@ export function MealDetail() {
 
           <div class="detail-row detail-row-block">
             <label>Food Items</label>
-            <FoodItemsEditor items={items} mealLabel={name.trim() || mealType} onChange={commitItems} />
+            <FoodItemsEditor
+              items={items}
+              mealLabel={name.trim() || mealTypeLabel(mealType)}
+              onChange={commitItems}
+            />
           </div>
 
           <div class="detail-row">
@@ -837,7 +859,7 @@ export function MealDetail() {
 
         {meal.nutrients && Object.keys(meal.nutrients).length > 0 ? (
           <div>
-            <NutrientBreakdown nutrients={meal.nutrients} />
+            <NutrientBreakdown nutrients={meal.nutrients} minimumFields={meal.minimum_fields} />
             {meal.nutrient_data_incomplete && (
               <p class="incomplete-notice">Some food items lack nutrient data — totals may be understated.</p>
             )}

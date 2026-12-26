@@ -84,6 +84,21 @@ export const getRecipeSourceByFoodItemId = async (
   return result.rows.length > 0 ? mapRow(result.rows[0]) : null
 }
 
+/** The foods without minimum fields are left out. */
+export const getMinimumFieldsByFoodItemIds = async (
+  user: string,
+  foodItemIds: string[],
+): Promise<Map<string, string[]>> => {
+  if (foodItemIds.length === 0) return new Map()
+  const result = await query(
+    user,
+    `SELECT food_item_id, minimum_fields FROM food_item_recipe_sources
+      WHERE food_item_id = ANY($1::uuid[]) AND cardinality(minimum_fields) > 0`,
+    [foodItemIds],
+  )
+  return new Map(result.rows.map((row) => [row.food_item_id as string, row.minimum_fields as string[]]))
+}
+
 /** The recipe imported before: by its id at the site, which outlives a rename, else by its address. */
 export const findRecipeSource = async (
   db: Queryable | string,
