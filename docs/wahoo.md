@@ -33,7 +33,8 @@ The server needs a Wahoo API app. One app serves every user of the server.
 3. Add the redirect URI `{API_BASE_URL}/auth/wahoocb`, for example
    `https://aurboda.example.com/api/auth/wahoocb`. The admin settings page shows the exact value.
 4. Copy the **Client ID** and **Client secret** into **Admin settings → Wahoo API** (or
-   `PATCH /api/admin/settings` with `wahoo_client_id` and `wahoo_client_secret`).
+   `PATCH /api/admin/settings` with `wahoo_client_id` and `wahoo_client_secret`; it needs a
+   signed-in session, not an API token).
 5. For [webhooks](#webhooks), enter the webhook URL `{API_BASE_URL}/webhooks/wahoo` (for example
    `https://aurboda.example.com/api/webhooks/wahoo`; the admin settings page shows it) in the app's settings,
    choose a webhook token there, and save the same token as **Webhook token** in **Admin settings → Wahoo

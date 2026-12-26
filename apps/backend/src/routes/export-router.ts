@@ -8,6 +8,7 @@ import {
 import type { DumpExporter, DumpLinkIssuer } from '../services/export-dump.ts'
 import type { ExportTokens } from '../services/export-token.ts'
 
+import { sessionOnly } from '../api/session-only.ts'
 import { dumpFileName } from '../services/export-dump.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateQuery } from '../validation.ts'
@@ -32,6 +33,7 @@ export const createExportRouter = ({
   router.post<Record<string, never>, ExportDumpLinkResponse | BaseResponse>(
     '/dump-link',
     authMiddleware,
+    sessionOnly,
     async (req, res) => {
       const link = await requestDumpLink(req.user!)
       if (!link.ok) return res.status(link.status).json({ error: link.error, success: false })

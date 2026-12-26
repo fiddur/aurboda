@@ -1,8 +1,9 @@
 /**
- * The operations that create or change a way into the account: a token, a passkey, a linked
- * sign-in provider, an MCP client, the recovery address, the password, the sessions. They need a signed-in
- * session. A request with an API token is refused with 403, and an API token or a connected MCP
- * client is refused their MCP twins, since what they hand out would outlive the revocation of the
+ * The operations that create or change a way into the account (a token, a passkey, a linked sign-in
+ * provider, an MCP client, a paired device, the recovery address, the password, the sessions), hand out
+ * the whole account, end one, or change the server's settings or who can sign in to it. They need a
+ * signed-in session. A request with an API token is refused with 403, and an API token or a connected
+ * MCP client is refused their MCP twins, since what they do would outlive the revocation of the
  * credential that asked for it. The backend's `sessionOnly` guard enforces the 403 and the OpenAPI
  * generator documents it.
  */
@@ -13,6 +14,9 @@ export const SESSION_ONLY_OPERATIONS = [
   'POST /auth/tokens',
   'DELETE /auth/tokens/{id}',
   'POST /oauth/authorizations',
+  'DELETE /account',
+  'POST /export/dump-link',
+  'POST /health-bridge/pairings',
   'PUT /account/email',
   'POST /account/password',
   'DELETE /account/password',
@@ -22,6 +26,13 @@ export const SESSION_ONLY_OPERATIONS = [
   'POST /webauthn/register/options',
   'POST /webauthn/register/verify',
   'DELETE /webauthn/credentials/{id}',
+  'PATCH /admin/settings',
+  'POST /admin/invitations',
+  'POST /admin/oidc-providers',
+  'PUT /admin/oidc-providers/{id}',
+  'DELETE /admin/oidc-providers/{id}',
+  'PATCH /admin/sign-in-settings',
+  'DELETE /admin/users/{username}',
   'POST /admin/users/{username}/sessions/revoke-all',
 ] as const
 
@@ -30,4 +41,15 @@ export const SESSION_ONLY_OPERATIONS = [
  * since `MCP_TWINS` is spec tooling left out of the built package: `mcp-twins.test.ts` fails when
  * this is not exactly the tools `MCP_TWINS` maps to one of them.
  */
-export const SESSION_ONLY_TOOLS = ['set_my_email', 'revoke_user_sessions'] as const
+export const SESSION_ONLY_TOOLS = [
+  'add_oidc_provider',
+  'create_health_bridge_pairing',
+  'delete_my_account',
+  'delete_oidc_provider',
+  'delete_user',
+  'export_data_dump',
+  'revoke_user_sessions',
+  'set_my_email',
+  'update_oidc_provider',
+  'update_sign_in_settings',
+] as const
