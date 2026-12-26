@@ -26,6 +26,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import net.aurboda.ServerUrlCheck
+import net.aurboda.checkServerUrl
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
 
@@ -236,11 +238,17 @@ internal fun isSameOrigin(requestOrigin: Uri, baseUrl: String): Boolean {
         effectivePort(scheme, requestOrigin.port) == effectivePort(baseScheme, base.port)
 }
 
-private fun effectivePort(scheme: String, port: Int): Int = when {
-    port != -1 -> port
-    scheme == "https" -> 443
-    scheme == "http" -> 80
-    else -> -1
+/**
+ * Whether [requestOrigin] may use the camera and microphone: [baseUrl]'s own origin, and encrypted
+ * or on this device, the only places a browser offers them.
+ */
+internal fun isCaptureOrigin(requestOrigin: Uri, baseUrl: String): Boolean {
+    if (!isSameOrigin(requestOrigin, baseUrl)) return false
+    return when (val check = checkServerUrl(requestOrigin.toString())) {
+        is ServerUrlCheck.Encrypted -> true
+        is ServerUrlCheck.LocalUnencrypted -> check.loopback
+        ServerUrlCheck.PublicUnencrypted, ServerUrlCheck.Invalid -> false
+    }
 }
 
 /** The app permission each capture resource a page may ask for needs; anything else is never granted. */
@@ -255,9 +263,9 @@ internal fun captureResources(resources: Array<String>): Map<String, String> =
 
 /**
  * Lets the embedded page on [baseUrl]'s origin use the camera (barcode scanning) and the microphone
- * (journal recordings). Only video and audio capture are ever granted, and only to that origin; the
- * app's camera or microphone permission is asked for on first use. A request still pending when the
- * screen leaves, or superseded by a newer one, is denied.
+ * (journal recordings). Only video and audio capture are ever granted, and only to that origin when
+ * [isCaptureOrigin] allows it; the app's camera or microphone permission is asked for on first use. A
+ * request still pending when the screen leaves, or superseded by a newer one, is denied.
  */
 @Composable
 fun rememberWebCameraPermission(baseUrl: String): WebCameraPermission {
@@ -282,7 +290,7 @@ fun rememberWebCameraPermission(baseUrl: String): WebCameraPermission {
                 val wanted = captureResources(request.resources)
                 val missing = wanted.values.filterNot { allowed(it) }.distinct()
                 when {
-                    wanted.isEmpty() || !isSameOrigin(request.origin, baseUrl) -> request.deny()
+                    wanted.isEmpty() || !isCaptureOrigin(request.origin, baseUrl) -> request.deny()
                     missing.isEmpty() -> settle(request)
                     else -> {
                         pending.getAndSet(request)?.deny()

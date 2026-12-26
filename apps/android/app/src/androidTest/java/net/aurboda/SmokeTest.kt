@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
 import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
@@ -157,7 +158,7 @@ class SmokeTest {
   private fun noProviderForEmail(serverUrl: String): Boolean {
     steps.enterText(EmulatorSteps.IDENTIFIER_LABEL, "nobody@example.invalid")
     if (!steps.holdsServerUrl(serverUrl)) return false
-    compose.onNode(hasText("Continue") and hasClickAction()).performClick()
+    compose.onNode(hasText("Continue") and hasClickAction()).performScrollTo().performClick()
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { steps.shows(NO_PROVIDER_MESSAGE) || steps.isEmptyLoginForm() }
     if (!steps.shows(NO_PROVIDER_MESSAGE)) return false
     compose.waitForIdle()

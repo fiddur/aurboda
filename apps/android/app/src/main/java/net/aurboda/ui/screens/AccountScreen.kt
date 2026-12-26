@@ -41,6 +41,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.aurboda.NotificationWorker
+import net.aurboda.allowedUrl
+import net.aurboda.checkServerUrl
 import net.aurboda.isPostNotificationsEnabled
 import net.aurboda.setPostNotificationsEnabled
 
@@ -55,6 +57,8 @@ fun AccountScreen(
 ) {
     var editedServerUrl by remember(serverUrl) { mutableStateOf(serverUrl) }
     val hasChanges = editedServerUrl != serverUrl
+    val serverUrlCheck = remember(editedServerUrl) { checkServerUrl(editedServerUrl) }
+    val allowedUrl = serverUrlCheck.allowedUrl()
 
     val context = LocalContext.current
     var notifyEnabled by remember { mutableStateOf(isPostNotificationsEnabled(context)) }
@@ -146,6 +150,7 @@ fun AccountScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
+        ServerUrlNotice(serverUrlCheck)
 
         if (hasChanges) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -160,9 +165,9 @@ fun AccountScreen(
 
         if (hasChanges) {
             Button(
-                onClick = { onServerUrlChange(editedServerUrl.trimEnd('/')) },
+                onClick = { allowedUrl?.let { onServerUrlChange(it) } },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = editedServerUrl.isNotBlank()
+                enabled = allowedUrl != null
             ) {
                 Text("Save & Log Out")
             }

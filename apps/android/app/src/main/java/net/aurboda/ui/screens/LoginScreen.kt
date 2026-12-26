@@ -72,10 +72,12 @@ import net.aurboda.OidcStartResult
 import net.aurboda.PasskeyApi
 import net.aurboda.PasskeyLoginResult
 import net.aurboda.R
+import net.aurboda.allowedUrl
 import net.aurboda.loginContinue
 import net.aurboda.api.models.OidcPreset
 import net.aurboda.api.models.OidcPublicProvider
 import net.aurboda.api.models.SignupMode
+import net.aurboda.checkServerUrl
 import net.aurboda.oidcErrorMessage
 
 /** Emits each time a default network becomes available, from registration until collection stops. */
@@ -206,6 +208,8 @@ fun LoginScreen(
   val uriHandler = LocalUriHandler.current
 
   var serverUrl by remember { mutableStateOf(initialServerUrl ?: "https://aurboda.net") }
+  val serverUrlCheck = remember(serverUrl) { checkServerUrl(serverUrl) }
+  val allowedUrl = serverUrlCheck.allowedUrl()
   var username by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   var isLoading by remember { mutableStateOf(false) }
@@ -249,9 +253,8 @@ fun LoginScreen(
     emailEnabled = false
     signupAvailable = false
     oidcProviders = emptyList()
-    if (serverUrl.isBlank()) return@LaunchedEffect
+    val normalizedUrl = allowedUrl ?: return@LaunchedEffect
     delay(500)
-    val normalizedUrl = serverUrl.trimEnd('/')
     var statusKnown = false
     var providersKnown = false
     while (true) {
@@ -403,15 +406,16 @@ fun LoginScreen(
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
       enabled = !isBusy,
     )
+    ServerUrlNotice(serverUrlCheck)
 
     Spacer(modifier = Modifier.height(16.dp))
 
     OutlinedButton(
       onClick = {
         scope.launch {
+          val normalizedUrl = allowedUrl ?: return@launch
           isPasskeyLoading = true
           errorMessage = null
-          val normalizedUrl = serverUrl.trimEnd('/')
           when (val result = passkeyApi.login(context, normalizedUrl)) {
             is PasskeyLoginResult.Success -> {
               onSaveCredentials(normalizedUrl, result.username, result.token)
@@ -426,15 +430,15 @@ fun LoginScreen(
         }
       },
       modifier = Modifier.fillMaxWidth(),
-      enabled = !isBusy && serverUrl.isNotBlank(),
+      enabled = !isBusy && allowedUrl != null,
     ) {
       BusyButtonContent(isPasskeyLoading, "Sign in with passkey")
     }
 
-    val startProvider: suspend (OidcPublicProvider, String?) -> Unit = { provider, loginHint ->
+    val startProvider: suspend (OidcPublicProvider, String?) -> Unit = start@{ provider, loginHint ->
+      val normalizedUrl = allowedUrl ?: return@start
       oidcLoadingId = provider.id
       errorMessage = null
-      val normalizedUrl = serverUrl.trimEnd('/')
       when (val result = authApi.oidcStart(normalizedUrl, provider.id, loginHint = loginHint)) {
         is OidcStartResult.Success -> {
           OidcLogin.pending.start(normalizedUrl, result.verifier)
@@ -455,7 +459,7 @@ fun LoginScreen(
       errorMessage = null
       stepMessage = null
     }
-    val providersEnabled = !isBusy && serverUrl.isNotBlank()
+    val providersEnabled = !isBusy && allowedUrl != null
 
     when (val current = step) {
       LoginStep.Identify -> {
@@ -550,10 +554,10 @@ fun LoginScreen(
         Button(
           onClick = {
             scope.launch {
+              val normalizedUrl = allowedUrl ?: return@launch
               isContinuing = true
               errorMessage = null
               stepMessage = null
-              val normalizedUrl = serverUrl.trimEnd('/')
               val typed = username.trim()
               when (val next = loginContinue(typed, authApi.loginNext(normalizedUrl, typed))) {
                 is LoginContinue.Step -> {
@@ -570,7 +574,7 @@ fun LoginScreen(
             }
           },
           modifier = Modifier.fillMaxWidth(),
-          enabled = !isBusy && serverUrl.isNotBlank() && username.isNotBlank(),
+          enabled = !isBusy && allowedUrl != null && username.isNotBlank(),
         ) {
           BusyButtonContent(isContinuing, "Continue")
         }
@@ -580,9 +584,9 @@ fun LoginScreen(
         Button(
           onClick = {
             scope.launch {
+              val normalizedUrl = allowedUrl ?: return@launch
               isLoading = true
               errorMessage = null
-              val normalizedUrl = serverUrl.trimEnd('/')
               when (val result = authApi.login(normalizedUrl, current.identifier, password)) {
                 is LoginResult.Success -> {
                   onSaveCredentials(normalizedUrl, current.identifier, result.token)
@@ -597,7 +601,7 @@ fun LoginScreen(
             }
           },
           modifier = Modifier.fillMaxWidth(),
-          enabled = !isBusy && serverUrl.isNotBlank() && password.isNotBlank(),
+          enabled = !isBusy && allowedUrl != null && password.isNotBlank(),
         ) {
           BusyButtonContent(isLoading, "Login")
         }
@@ -611,8 +615,8 @@ fun LoginScreen(
     if (emailEnabled) {
       Spacer(modifier = Modifier.height(8.dp))
       TextButton(
-        onClick = { uriHandler.openUri("${serverUrl.trimEnd('/')}/recover-request") },
-        enabled = !isBusy,
+        onClick = { allowedUrl?.let { uriHandler.openUri("$it/recover-request") } },
+        enabled = !isBusy && allowedUrl != null,
       ) {
         Text("Forgot your password or lost your passkey?")
       }
@@ -620,8 +624,8 @@ fun LoginScreen(
 
     if (canCreateAccount && signupAvailable) {
       TextButton(
-        onClick = { onCreateAccount(serverUrl.trimEnd('/')) },
-        enabled = !isBusy && serverUrl.isNotBlank(),
+        onClick = { allowedUrl?.let { onCreateAccount(it) } },
+        enabled = !isBusy && allowedUrl != null,
       ) {
         Text("Create an account")
       }

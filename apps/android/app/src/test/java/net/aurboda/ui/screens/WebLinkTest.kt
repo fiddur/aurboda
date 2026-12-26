@@ -40,8 +40,34 @@ class WebLinkTest {
     }
 
     @Test
-    fun `same host different port stays internal`() {
-        assertFalse(isExternalLink("http://192.168.1.5:3000", "http://192.168.1.5:8080/feed"))
+    fun `same host on another port is external`() {
+        assertTrue(isExternalLink("http://192.168.1.5:3000", "http://192.168.1.5:8080/feed"))
+        assertTrue(isExternalLink("https://aurboda.net", "https://aurboda.net:8443/feed"))
+    }
+
+    @Test
+    fun `same host on another scheme is external`() {
+        assertTrue(isExternalLink("https://aurboda.net", "http://aurboda.net/feed"))
+        assertTrue(isExternalLink("http://nas:8080", "https://nas/feed"))
+        assertTrue(isExternalLink("http://nas", "https://nas:8443/feed"))
+    }
+
+    @Test
+    fun `a redirect from http to https on the default ports stays internal`() {
+        assertFalse(isExternalLink("http://nas", "https://nas/feed"))
+        assertFalse(isExternalLink("http://nas:80", "https://nas:443/feed"))
+    }
+
+    @Test
+    fun `the default port matches no port`() {
+        assertFalse(isExternalLink("https://aurboda.net", "https://aurboda.net:443/feed"))
+        assertFalse(isExternalLink("http://nas:80", "HTTP://nas/feed"))
+    }
+
+    @Test
+    fun `a link without a scheme takes the server's`() {
+        assertFalse(isExternalLink("https://aurboda.net", "//aurboda.net/feed"))
+        assertTrue(isExternalLink("https://aurboda.net", "//other.example/feed"))
     }
 
     @Test

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
@@ -143,13 +144,13 @@ class EmulatorSteps(
       enterText(IDENTIFIER_LABEL, username)
       if (screenshots && attempt == 0) screenshot("login")
       if (!holdsServerUrl(serverUrl)) return@repeat
-      compose.onNode(hasText("Continue") and hasClickAction()).performClick()
+      compose.onNode(hasText("Continue") and hasClickAction()).performScrollTo().performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isPasswordStep() || isEmptyLoginForm() }
       if (!isPasswordStep()) return@repeat
       enterText("Password", password)
       if (screenshots && attempt == 0) screenshot("login-password")
       if (!isPasswordStep() || !holdsServerUrl(serverUrl)) return@repeat
-      compose.onNode(hasText("Login") and hasClickAction()).performClick()
+      compose.onNode(hasText("Login") and hasClickAction()).performScrollTo().performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { done() || isEmptyLoginForm() }
       if (done()) return
     }
