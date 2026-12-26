@@ -68,7 +68,8 @@ Type or paste the address of a recipe into the food field of a meal. When the wh
 (`https://…`, `http://…`, or `site.tld/…` with a path) the dropdown offers **Get the recipe from `<host>`**
 instead of searching the foods. Choosing it opens a card with the recipe's picture, title, site, label and
 the energy, protein, carbohydrate, fat and fiber of the chosen amount. **Add to `<meal>`** imports the recipe
-and puts that amount on the meal.
+and puts that amount on the meal. Text without `https://` in front may also be a food's name, so for it the
+dropdown keeps **+ Create** below the recipe row.
 
 The amount is counted in one of three ways, of which the card shows those the recipe allows:
 
@@ -87,7 +88,8 @@ The amount is counted in one of three ways, of which the card shows those the re
   and nothing is added.
 
 The food item page shows the site with a link, the label, when the recipe was read and the credit, and **≥**
-before the values in `minimum_fields`.
+before the values in `minimum_fields`. The mark says what the recipe was read as: it stays on a value that
+is typed over by hand, until the recipe is imported again.
 
 ## Endpoints and tools
 

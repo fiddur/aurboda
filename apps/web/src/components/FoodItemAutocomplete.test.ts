@@ -52,12 +52,21 @@ describe('FoodItemAutocomplete with a recipe address', () => {
     expect(mocks.searchFoodItemsApi).not.toHaveBeenCalled()
   })
 
-  it('picks it with a click', () => {
+  it('picks it with a mouse, whose press blurs the field before the click arrives', async () => {
     show(address)
     focus()
+    act(() => input().blur())
+    await wait()
     act(() => root.querySelector('li')?.click())
     expect(onPickRecipe).toHaveBeenCalledWith(address)
     expect(rows()).toEqual([])
+  })
+
+  it('keeps "+ Create" for text without a scheme, which may be a name', async () => {
+    show('Dr.Oetker/pizza')
+    focus()
+    await wait()
+    expect(rows()).toEqual(['Get the recipe from dr.oetker', '+ Create “Dr.Oetker/pizza”'])
   })
 
   it('picks it with the arrow keys and Enter', () => {

@@ -361,7 +361,8 @@ function FoodItemRow({
   /** A card closed without adding takes the address out of the name field, where autosave would keep it. */
   const closeRecipe = () => {
     setRecipeUrl(null)
-    update({ name: item.food_item_id ? (detail?.name ?? '') : '' })
+    if (!item.food_item_id) update({ name: '' })
+    else if (detail) update({ name: detail.name })
   }
 
   const handleRecipeAdd = (food: ApiFoodItemDetail, row: RecipeMealRow) => {

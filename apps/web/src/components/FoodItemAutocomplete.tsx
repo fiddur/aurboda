@@ -87,7 +87,7 @@ export function FoodItemAutocomplete({
     if (!isAddress) return
     setSuggestions([])
     setActiveIndex(-1)
-    setOpen(hasFocus)
+    if (hasFocus) setOpen(true)
   }, [isAddress, trimmed, hasFocus])
 
   // Debounced search — only when the input is focused. Re-runs when
@@ -260,8 +260,11 @@ export function FoodItemAutocomplete({
   )
 }
 
+/** Text without a scheme may be a food's name ("Dr.Oetker/pizza"), so it keeps its "+ Create" row. */
+const HAS_SCHEME = /^https?:\/\//i
+
 const isCreatableName = (text: string, barcode: string | null, isAddress: boolean): boolean =>
-  text.length >= 2 && !barcode && !isAddress
+  text.length >= 2 && !barcode && !(isAddress && HAS_SCHEME.test(text))
 
 const recipeFor = (text: string, onPickRecipe: unknown) => (onPickRecipe ? recipeAddressFromText(text) : null)
 
