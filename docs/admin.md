@@ -216,12 +216,12 @@ records every authenticated write request: the method and the route template, su
 its values or keys. A failed request adds its `status` and a coarse `error_type` (`validation`,
 `unauthorized`, `forbidden`, `not_found`, `conflict`, `too_large`, `rate_limited`, `client_error`,
 `server_error`); an error that reaches the server's error handler adds the error's class name
-(`error_name`), while its message goes to the server console only. The sync, connection
-(`/auth/<provider>/...`), food item and sensitivity flag routes, joining or previewing a challenge, and
-every MCP tool answer their own failures: a message written for the user, such as "User has no Oura OAuth
-token", is sent, while the message of a database, network or programming error is replaced by a generic one
-and the real error goes to the server console, for a tool as `MCP tool <name> failed:` (to the user's audit
-log when connecting a Garmin Personal API key). Entries written before this change
+(`error_name`), while its message goes to the server console only. Routes that answer their own
+failures (sync, `/auth/<provider>/...`, the OAuth token endpoint, food items, FIT upload and others) and
+every MCP tool send a message written for the user, such as "User has no Oura OAuth token", while the
+message of a database, network or programming error is replaced by a generic one and the real error goes
+to the server console, for a tool as `MCP tool <name> failed:` (to the user's audit log for the Garmin
+login, its MFA step and connecting a Garmin Personal API key). Entries written before this change
 are left as they were.
 
 ## Users page

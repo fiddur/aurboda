@@ -67,6 +67,7 @@ vi.mock('../db/shared-food-item-overrides.ts', () => ({
 
 const dbBarrel = await import('../db/index.ts')
 const dbFoodItems = await import('../db/food-items.ts')
+const dbPortions = await import('../db/food-item-portions.ts')
 
 const setUserFoodItem = (impl: (user: string, id: string) => Promise<FoodItemEntity | null>) => {
   vi.mocked(dbBarrel.getFoodItemById).mockImplementation(impl)
@@ -144,6 +145,50 @@ describe('MCP delete_food_item', () => {
     registerFoodItemTools(server, 'tester', fakeCentral())
 
     expect(JSON.parse(await callTool(tools.get('delete_food_item')!, { id }))).toEqual({ success: true })
+  })
+})
+
+describe('MCP set_food_item_ingredients', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const params = {
+    id,
+    ingredients: [
+      {
+        food_item_portion_id: '33333333-3333-4333-8333-333333333333',
+        ingredient_food_item_id: '22222222-2222-4222-8222-222222222222',
+        portion_count: 2,
+      },
+    ],
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setUserFoodItem(async (_u, fid) => (fid === id ? userItem(id) : null))
+  })
+
+  test('says which portion does not exist', async () => {
+    const { server, tools } = buildFakeServer()
+    registerFoodItemTools(server, 'tester', fakeCentral())
+
+    expect(await callTool(tools.get('set_food_item_ingredients')!, params)).toBe(
+      'Portion not found: 33333333-3333-4333-8333-333333333333',
+    )
+  })
+
+  test('does not blame the ingredients for a database error, and logs it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const dbError = Object.assign(new Error('relation "food_item_portions" does not exist'), {
+      code: '42P01',
+      severity: 'ERROR',
+    })
+    vi.mocked(dbPortions.getFoodItemPortionById).mockRejectedValueOnce(dbError)
+    const { server, tools } = buildFakeServer()
+    registerFoodItemTools(server, 'tester', fakeCentral())
+
+    expect(await callTool(tools.get('set_food_item_ingredients')!, params)).toBe('Internal server error')
+    expect(log.mock.calls).toEqual([['MCP tool set_food_item_ingredients failed:', dbError]])
+    expect(dbBarrel.setIngredients).not.toHaveBeenCalled()
+    log.mockRestore()
   })
 })
 

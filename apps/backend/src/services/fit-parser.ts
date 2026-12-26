@@ -136,10 +136,31 @@ const computeEndTime = (
   return startTime
 }
 
+/**
+ * Why the bytes cannot be a FIT file, or null. The parser trusts the length the header declares and
+ * checksums that many bytes without yielding, so a header claiming more than the file holds is refused
+ * before it is parsed.
+ */
+export const fitHeaderProblem = (bytes: Uint8Array): string | null => {
+  if (bytes.length < 12) return 'File too small to be a FIT file'
+  const headerLength = bytes[0]
+  if (headerLength !== 12 && headerLength !== 14) return 'Not a FIT file: incorrect header size'
+  const mark = String.fromCharCode(...bytes.subarray(8, 12))
+  if (mark !== '.FIT') return "Not a FIT file: missing '.FIT' in the header"
+  const dataLength = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true)
+  if (headerLength + dataLength > bytes.length) return 'The FIT file is shorter than its header says'
+  return null
+}
+
 export const parseFitBuffer = async (buffer: ArrayBuffer | Buffer<ArrayBuffer>): Promise<FitActivity[]> => {
+  const problem = fitHeaderProblem(buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer))
+  if (problem) throw new Error(problem)
+
   const parser = new FitParser({ force: true, mode: 'list' })
 
-  const data = await parser.parseAsync(buffer)
+  const data = await parser.parseAsync(buffer).catch((reason: unknown) => {
+    throw typeof reason === 'string' ? new Error(reason) : reason
+  })
 
   const sessions = data.sessions as FitRecord[] | undefined
   if (!sessions?.length) throw new Error('No sessions found in FIT file')

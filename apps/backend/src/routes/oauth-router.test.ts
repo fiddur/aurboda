@@ -251,3 +251,52 @@ test('/register reads a form body as no metadata: an invalid_client_metadata', a
   expect(res.status).toBe(400)
   expect(res.body.error).toBe('invalid_client_metadata')
 })
+
+const tokenApp = (consumeAuthorizationCode: () => Promise<null>) =>
+  discoveryApp({ consumeAuthorizationCode, getOAuthClient: async () => null })
+
+const codeExchange = {
+  client_id: 'aur_client',
+  code: 'fake-code',
+  code_verifier: 'fake-verifier',
+  grant_type: 'authorization_code',
+  redirect_uri: 'https://client.test/cb',
+}
+
+test.each([
+  [
+    'a database error',
+    Object.assign(new Error('relation "oauth_codes" does not exist'), { code: '42P01', severity: 'ERROR' }),
+  ],
+  [
+    'an unreachable database',
+    Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' }),
+  ],
+])('/token answers %s as invalid_grant without its message, and logs it', async (_name, failure) => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const res = await supertest(tokenApp(() => Promise.reject(failure)))
+    .post('/token')
+    .type('form')
+    .send(codeExchange)
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_grant', error_description: 'Token exchange failed' })
+  expect(consoleError.mock.calls).toEqual([['POST /token failed:', failure]])
+  consoleError.mockRestore()
+})
+
+test('/token sends the description of a refusal, unlogged', async () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const res = await supertest(tokenApp(async () => null))
+    .post('/token')
+    .type('form')
+    .send(codeExchange)
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({
+    error: 'invalid_grant',
+    error_description: 'Invalid or expired authorization code',
+  })
+  expect(consoleError).not.toHaveBeenCalled()
+  consoleError.mockRestore()
+})

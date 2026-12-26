@@ -6,7 +6,6 @@ import { logHiddenError, routeErrorMessage } from '../http-error.ts'
 import { errorResponse, type McpServer } from './helpers.ts'
 import { registeredTools } from './tool-catalogue.ts'
 
-/** The message a tool may answer a caught error with; one kept from the caller is logged. */
 export const toolErrorMessage = (tool: string, error: unknown, fallback?: string): string => {
   logHiddenError(`MCP tool ${tool}`, error)
   return routeErrorMessage(error, fallback)
