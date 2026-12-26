@@ -43,7 +43,8 @@ interface RecipeCardProps {
   url: string
   mealLabel: string
   onAdd: (detail: FoodItemDetail, row: RecipeMealRow) => void
-  onClose: () => void
+  /** `unread` when the address gave no recipe, so the caller can leave the text there to be corrected. */
+  onClose: (reason: 'closed' | 'unread') => void
 }
 
 const messageOf = (error: unknown): string =>
@@ -351,7 +352,9 @@ function RecipeHead({ preview }: { preview: RecipePreview }) {
           {stateLabel(preview)}
         </span>
       </p>
-      {preview.food_item_id !== undefined && <p class="recipe-card-note">Already in your foods</p>}
+      {preview.food_item_id !== undefined && (
+        <p class="recipe-card-note">Already in your foods. The meal gets the values stored there.</p>
+      )}
       {preview.nutrition_state === 'at_least' && missing.length > 0 && (
         <p class="recipe-card-note">Not counted: {missing.join(', ')}</p>
       )}
@@ -377,9 +380,7 @@ function useDialogFocus(onClose: () => void) {
 }
 
 /** What a recipe's address gives, and how much of it goes on the meal. See docs/features/recipes.md. */
-export function RecipeCard({ url, mealLabel, onAdd, onClose }: RecipeCardProps) {
-  const dialogRef = useDialogFocus(onClose)
-
+export function RecipeCard({ url, mealLabel, onAdd, onClose: onCloseWith }: RecipeCardProps) {
   const { data: preview, error: previewError } = useQuery({
     // A kept preview would miss that the recipe has since become a food item.
     gcTime: 0,
@@ -388,6 +389,8 @@ export function RecipeCard({ url, mealLabel, onAdd, onClose }: RecipeCardProps) 
     refetchOnWindowFocus: false,
     retry: false,
   })
+  const onClose = () => onCloseWith(previewError && !preview ? 'unread' : 'closed')
+  const dialogRef = useDialogFocus(onClose)
 
   const importMutation = useMutation({
     mutationFn: async ({ body, rowFor }: ImportRequest) => {

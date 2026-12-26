@@ -358,9 +358,10 @@ function FoodItemRow({
       },
     })
 
-  /** A card closed without adding takes the address out of the name field, where autosave would keep it. */
-  const closeRecipe = () => {
+  /** A card closed without adding takes the address out of the name field; one that could not be read stays, to be corrected. */
+  const closeRecipe = (reason: 'closed' | 'unread') => {
     setRecipeUrl(null)
+    if (reason === 'unread') return
     if (!item.food_item_id) update({ name: '' })
     else if (detail) update({ name: detail.name })
   }

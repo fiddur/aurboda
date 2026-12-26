@@ -65,11 +65,13 @@ The address stored is the one the redirects ended at, so a short link and the pa
 ## In the web app
 
 Type or paste the address of a recipe into the food field of a meal. When the whole text is one address
-(`https://…`, `http://…`, or `site.tld/…` with a path) the dropdown offers **Get the recipe from `<host>`**
-instead of searching the foods. Choosing it opens a card with the recipe's picture, title, site, label and
-the energy, protein, carbohydrate, fat and fiber of the chosen amount. **Add to `<meal>`** imports the recipe
-and puts that amount on the meal. Text without `https://` in front may also be a food's name, so for it the
-dropdown keeps **+ Create** below the recipe row.
+(`https://…`, `http://…`, or `site.tld/…` with a path) the dropdown offers **Get the recipe from `<host>`**.
+With `https://` or `http://` in front that is the only row and the foods are not searched. Text without it
+may also be a food's name, so it is searched as usual and the recipe row comes after the foods found.
+Choosing the row opens a card with the recipe's picture, title, site, label and the energy, protein,
+carbohydrate, fat and fiber of the chosen amount. **Add to `<meal>`** imports the recipe and puts that amount
+on the meal. Closing the card without adding empties the field, unless the address could not be read: then it
+stays, to be corrected.
 
 The amount is counted in one of three ways, of which the card shows those the recipe allows:
 
@@ -83,13 +85,14 @@ The amount is counted in one of three ways, of which the card shows those the re
   least" lists the ingredients that were not counted. A value in `minimum_fields` has **≥** in front.
 - Without numbers on the page, the recipe is either logged by its name or given typed numbers (energy,
   protein, carbohydrate and fat per portion). One portion goes on the meal. For a recipe that is already in
-  the foods the numbers are not asked for, since importing it again changes nothing.
+  the foods the numbers are not asked for, since importing it again changes nothing. The card of such a recipe
+  shows the page's numbers, while the meal gets the values stored on the food, which may have been edited.
 - When the food has been edited so that it no longer has a unit for the chosen way to count, the card says so
   and nothing is added.
 
 The food item page shows the site with a link, the label, when the recipe was read and the credit, and **≥**
-before the values in `minimum_fields`. The mark says what the recipe was read as: it stays on a value that
-is typed over by hand, until the recipe is imported again.
+before the values in `minimum_fields`. The mark says what the recipe was read as, and it stays on a value
+that is typed over by hand.
 
 ## Endpoints and tools
 

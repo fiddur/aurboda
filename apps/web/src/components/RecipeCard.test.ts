@@ -127,7 +127,7 @@ describe('RecipeCard', () => {
     await open()
     expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('No recipe was found on the page')
     await click(button('Close'))
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledExactlyOnceWith('unread')
   })
 
   it('shows the title as text, a real link, the credit and minimums with ≥', async () => {
@@ -252,6 +252,6 @@ describe('RecipeCard', () => {
   it('closes on Escape', async () => {
     await open(preview())
     act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledExactlyOnceWith('closed')
   })
 })

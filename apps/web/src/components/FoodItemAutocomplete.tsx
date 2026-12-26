@@ -27,8 +27,9 @@ interface FoodItemAutocompleteProps {
    */
   onLookupBarcode?: (barcode: string) => Promise<FoodItemEntity>
   /**
-   * When provided and the typed text is a web address, the dropdown holds only
-   * a "Get the recipe from …" row, and no food search is run.
+   * When provided and the typed text is a web address, the dropdown offers a
+   * "Get the recipe from …" row. With `https://` in front it is the only row and
+   * no food search is run; without, the text may be a food's name and is searched too.
    */
   onPickRecipe?: (url: string) => void
   placeholder?: string
@@ -59,7 +60,7 @@ export function FoodItemAutocomplete({
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
-  const isAddressRef = useRef(false)
+  const addressOnlyRef = useRef(false)
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus()
@@ -71,8 +72,9 @@ export function FoodItemAutocomplete({
   const { barcode } = barcodeLookup
   const recipe = recipeFor(trimmed, onPickRecipe)
   const isAddress = recipe !== null
+  const addressOnly = isAddressOnly(recipe, trimmed)
   const scannable = !!onLookupBarcode && canScanBarcodes()
-  const canCreate = !!onCreate && isCreatableName(trimmed, barcode, isAddress)
+  const canCreate = !!onCreate && isCreatableName(trimmed, barcode, addressOnly)
   const exactMatch = suggestions.some((s) => s.name.toLowerCase() === trimmed.toLowerCase())
   const showCreate = canCreate && !exactMatch
   const { barcodeIndex, createIndex, optionCount, recipeIndex } = optionLayout(suggestions.length, {
@@ -81,19 +83,19 @@ export function FoodItemAutocomplete({
     recipe: isAddress,
   })
 
-  isAddressRef.current = isAddress
+  addressOnlyRef.current = addressOnly
 
   useEffect(() => {
-    if (!isAddress) return
+    if (!addressOnly) return
     setSuggestions([])
     setActiveIndex(-1)
     if (hasFocus) setOpen(true)
-  }, [isAddress, trimmed, hasFocus])
+  }, [addressOnly, trimmed, hasFocus])
 
   // Debounced search — only when the input is focused. Re-runs when
   // hasFocus flips true so re-focusing a populated field also re-fetches.
   useEffect(() => {
-    if (isAddress) return
+    if (addressOnly) return
     const query = value.trim()
     if (query.length < 2) {
       setSuggestions([])
@@ -106,17 +108,17 @@ export function FoodItemAutocomplete({
     debounceRef.current = setTimeout(async () => {
       const results = await searchFoodItemsApi(query, 8)
       // An address was pasted while this search was on its way.
-      if (isAddressRef.current) return
+      if (addressOnlyRef.current) return
       setSuggestions(results)
       // Open the dropdown whenever there's either a suggestion or a
       // "+ Create" row to show. With explicit-create enabled, zero matches
       // still means there's a row to pick.
-      setOpen(results.length > 0 || !!onCreate || isBarcodeQuery(query, onLookupBarcode))
+      setOpen(results.length > 0 || !!onCreate || isAddress || isBarcodeQuery(query, onLookupBarcode))
       setActiveIndex(-1)
     }, 300)
 
     return () => clearTimeout(debounceRef.current)
-  }, [value, hasFocus, isAddress, onCreate, onLookupBarcode])
+  }, [value, hasFocus, addressOnly, isAddress, onCreate, onLookupBarcode])
 
   useEffect(() => {
     if (!open) return
@@ -260,11 +262,13 @@ export function FoodItemAutocomplete({
   )
 }
 
-/** Text without a scheme may be a food's name ("Dr.Oetker/pizza"), so it keeps its "+ Create" row. */
 const HAS_SCHEME = /^https?:\/\//i
 
-const isCreatableName = (text: string, barcode: string | null, isAddress: boolean): boolean =>
-  text.length >= 2 && !barcode && !(isAddress && HAS_SCHEME.test(text))
+/** Text without a scheme may be a food's name ("Dr.Oetker/pizza"), so it is still searched and can be created. */
+const isAddressOnly = (recipe: unknown, text: string): boolean => recipe !== null && HAS_SCHEME.test(text)
+
+const isCreatableName = (text: string, barcode: string | null, addressOnly: boolean): boolean =>
+  text.length >= 2 && !barcode && !addressOnly
 
 const recipeFor = (text: string, onPickRecipe: unknown) => (onPickRecipe ? recipeAddressFromText(text) : null)
 

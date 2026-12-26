@@ -62,11 +62,20 @@ describe('FoodItemAutocomplete with a recipe address', () => {
     expect(rows()).toEqual([])
   })
 
-  it('keeps "+ Create" for text without a scheme, which may be a name', async () => {
+  it('searches text without a scheme too, since it may be a name', async () => {
     show('Dr.Oetker/pizza')
     focus()
     await wait()
-    expect(rows()).toEqual(['Get the recipe from dr.oetker', '+ Create “Dr.Oetker/pizza”'])
+    expect(mocks.searchFoodItemsApi).toHaveBeenCalledWith('Dr.Oetker/pizza', 8)
+    expect(rows()).toEqual(['Bun(no data)', 'Get the recipe from dr.oetker', '+ Create “Dr.Oetker/pizza”'])
+  })
+
+  it('offers no "+ Create" for such text when a food has that name', async () => {
+    mocks.searchFoodItemsApi.mockResolvedValue([{ id: 'p', name: 'Dr.Oetker/pizza' }])
+    show('Dr.Oetker/pizza')
+    focus()
+    await wait()
+    expect(rows()).toEqual(['Dr.Oetker/pizza(no data)', 'Get the recipe from dr.oetker'])
   })
 
   it('picks it with the arrow keys and Enter', () => {
