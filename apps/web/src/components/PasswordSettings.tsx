@@ -7,10 +7,12 @@ import { listPasskeys } from '../state/api/webauthn'
 import { ensureStatusLoaded, passwordSignIn } from '../state/auth'
 import {
   canRemovePassword,
+  passkeyAdvice,
   passwordChangedMessage,
   passwordFormError,
   passwordRemovedMessage,
 } from './password-change'
+import { PasswordAdvice } from './PasswordAdvice'
 import { SettingsSection } from './SettingsSection'
 
 const REMOVE_PASSWORD_QUESTION =
@@ -140,6 +142,7 @@ export function PasswordSettings() {
             value={next}
             onInput={(e) => setNext((e.target as HTMLInputElement).value)}
           />
+          <PasswordAdvice password={next} passkey={passkeyAdvice(passkeys)} passkeyHref="#passkeys" />
         </div>
         <div class="form-field">
           <label for="repeat-password">Repeat the new password</label>

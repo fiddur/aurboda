@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   canRemovePassword,
+  passkeyAdvice,
   passwordChangedMessage,
   passwordFormError,
   passwordRemovedMessage,
@@ -70,4 +71,10 @@ describe('canRemovePassword', () => {
     expect(canRemovePassword(undefined, [{}])).toBe(false)
     expect(canRemovePassword(links(0, 2), undefined)).toBe(false)
   })
+})
+
+test('passkeyAdvice offers a passkey only once the list is known to be empty', () => {
+  expect(passkeyAdvice(undefined)).toBe('unavailable')
+  expect(passkeyAdvice([])).toBe('offer')
+  expect(passkeyAdvice([{}])).toBe('has')
 })

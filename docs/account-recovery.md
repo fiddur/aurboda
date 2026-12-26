@@ -52,7 +52,8 @@ and REST only, like `/login`.
 4. On that page, either
    - **Set a new password** (typed twice), which also clears the account's failed sign-in count and
      makes the password a way in again for an account created through a
-     [sign-in provider](sso.md), or
+     [sign-in provider](sso.md). A weak password gets a warning but is accepted, and a passkey is
+     suggested; or
    - **Sign in and add a new passkey**, which changes nothing about the password and takes you to
      **Settings → Passkeys** to register a new one (and delete the lost ones).
 
@@ -79,7 +80,8 @@ so it can still be used to sign in.
 ## Changing the password in Settings
 
 **Settings → Password** changes the password of the signed-in account: the current password, the new
-one, and the new one again. A wrong current password counts as a failed sign-in, against the same
+one, and the new one again. A weak new password gets a warning but is accepted, and an account
+without a passkey is pointed to **Settings → Passkeys**. A wrong current password counts as a failed sign-in, against the same
 limits as the login page. An account with no password sign-in (created through a
 [sign-in provider](sso.md), or with passkeys only) is refused there; it sets its first password with a
 recovery link instead, so a stolen session cannot add a password to it. Like a reset, a change ends

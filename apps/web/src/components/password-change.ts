@@ -1,3 +1,5 @@
+import type { PasskeyAdvice } from '../utils/password-advice'
+
 /** Why the form cannot be sent yet, or null when it can. */
 export const passwordFormError = (current: string, next: string, repeat: string): string | null => {
   if (!current || !next) return 'Fill in the current and the new password.'
@@ -31,4 +33,10 @@ export const canRemovePassword = (
   if (!links || !passkeys) return false
   const others = links.links.length + passkeys.length
   return others > 0 && links.login_methods > others
+}
+
+/** `passkeys` is undefined while the list loads and when it could not be read. */
+export const passkeyAdvice = (passkeys: unknown[] | undefined): PasskeyAdvice => {
+  if (!passkeys) return 'unavailable'
+  return passkeys.length > 0 ? 'has' : 'offer'
 }
