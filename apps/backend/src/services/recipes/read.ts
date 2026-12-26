@@ -18,7 +18,11 @@ export type ReadRecipeResult =
 export interface ReadRecipeDeps {
   fetchPage: GuardedFetch
   fetchJson: GuardedFetch
+  now?: () => number
 }
+
+/** No further JSON link is started after this long, so a page of stalling links still answers in time. */
+const ALTERNATES_BUDGET_MS = 10_000
 
 const PAGE_MAX_BYTES = 2_000_000
 
@@ -61,8 +65,11 @@ const readAlternate = async (
   page: { html: string; url: string },
   address: string,
   fetch: GuardedFetch,
+  now: () => number,
 ): Promise<RecipeRead | null> => {
+  const stopAt = now() + ALTERNATES_BUDGET_MS
   for (const alternate of findJsonAlternates(page.html, page.url)) {
+    if (now() >= stopAt) return null
     try {
       const document = await fetchDocument(alternate, fetch)
       const recipe = document?.kind === 'json' ? parseByggvirRecipe(document.json, address) : null
@@ -78,8 +85,9 @@ const readPage = async (
   page: { html: string; url: string },
   address: string,
   fetchJson: GuardedFetch,
+  now: () => number,
 ): Promise<RecipeRead | null> => {
-  const byggvir = await readAlternate(page, address, fetchJson)
+  const byggvir = await readAlternate(page, address, fetchJson, now)
   const marked = parseSchemaOrgRecipe(page.html, page.url)
   if (byggvir && (byggvir.nutrition_state !== 'none' || marked?.nutrition_state !== 'main_only')) {
     return { ...byggvir, image_url: byggvir.image_url ?? marked?.image_url }
@@ -104,7 +112,7 @@ export const addressReached = (givenUrl: string, finalUrl: string): string => {
 /** Reads the recipe at `url`: Byggvir's JSON when it has numbers, else schema.org markup. */
 export const readRecipe = async (
   url: string,
-  { fetchPage, fetchJson }: ReadRecipeDeps,
+  { fetchPage, fetchJson, now = Date.now }: ReadRecipeDeps,
 ): Promise<ReadRecipeResult> => {
   if (!URL.canParse(url)) return { kind: 'not_allowed' }
   const givenUrl = new URL(url).href
@@ -115,7 +123,7 @@ export const readRecipe = async (
     const recipe =
       document.kind === 'json'
         ? parseByggvirRecipe(document.json, address)
-        : await readPage(document, address, fetchJson)
+        : await readPage(document, address, fetchJson, now)
     return recipe ? { kind: 'found', recipe } : { kind: 'no_recipe' }
   } catch (error) {
     const refused = error instanceof SafeFetchError && error.code !== 'dns'
