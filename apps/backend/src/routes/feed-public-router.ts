@@ -67,6 +67,7 @@ import { resolvePublicSeries } from '../services/feed-series.ts'
 import { loadAuthorizedStructuredPost, resolveStructuredContent } from '../services/feed-structured.ts'
 import { serializeFeedPost } from '../services/feed.ts'
 import { decodeKeysetCursor, encodeKeysetCursor, type KeysetCursor } from '../services/keyset-cursor.ts'
+import { getLinkCards } from '../services/link-cards/index.ts'
 import {
   isOfficialFeedOn,
   mergeOfficialFeedPage,
@@ -280,7 +281,10 @@ export const createFeedPublicRouter = ({
       const posts = await serializeOfficialFeedEntries(
         page.rows,
         async (entry): Promise<OfficialFeedEntry> => {
-          if (entry.origin === 'remote') return { ...serializePublicTagPost(entry.row), origin: 'remote' }
+          if (entry.origin === 'remote') {
+            const post = serializePublicTagPost(entry.row)
+            return { ...post, card: await getLinkCards().cardFor(post), origin: 'remote' }
+          }
           const { row, username } = entry
           return {
             ...(await serializePublicPost(username, row, settingsByUser.get(username) ?? null, flagsVersion)),

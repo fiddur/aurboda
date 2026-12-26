@@ -20,6 +20,8 @@ export interface GuardedFetchOptions {
   lookup?: LookupFunction
   timeoutMs?: number
   maxBytes?: number
+  /** A response over `maxBytes` resolves with its first `maxBytes` bytes instead of failing. */
+  truncate?: boolean
 }
 
 export const GUARDED_FETCH_TIMEOUT_MS = 5000
@@ -77,13 +79,14 @@ const responseHeaders = (raw: http.IncomingHttpHeaders): Headers => {
  * A fetch for URLs an untrusted party chose: https only, no credentials in the URL, no private,
  * loopback, link-local or reserved address (checked on the address actually connected to, so a
  * DNS answer that changes between check and connect cannot slip through), no redirect followed,
- * the whole response within `timeoutMs` and `maxBytes`.
+ * the whole response within `timeoutMs` and `maxBytes` (or cut at `maxBytes`, with `truncate`).
  */
 export const createGuardedFetch = ({
   allowInsecure = false,
   lookup = dnsCallback.lookup,
   timeoutMs = GUARDED_FETCH_TIMEOUT_MS,
   maxBytes = GUARDED_FETCH_MAX_BYTES,
+  truncate = false,
 }: GuardedFetchOptions = {}): GuardedFetch => {
   const publicLookup = createPublicOnlyLookup(lookup)
 
@@ -128,16 +131,7 @@ export const createGuardedFetch = ({
         (response) => {
           const chunks: Buffer[] = []
           let received = 0
-          response.on('data', (chunk: Buffer) => {
-            received += chunk.byteLength
-            if (received > maxBytes) {
-              fail(new Error(`The response from ${url.host} is larger than ${maxBytes} bytes`))
-              return
-            }
-            chunks.push(chunk)
-          })
-          response.on('error', fail)
-          response.on('end', () => {
+          const finish = () => {
             if (settled) return
             settled = true
             clearTimeout(timer)
@@ -150,7 +144,25 @@ export const createGuardedFetch = ({
                 statusText: response.statusMessage,
               }),
             )
+          }
+          response.on('data', (chunk: Buffer) => {
+            if (settled) return
+            const room = maxBytes - received
+            received += chunk.byteLength
+            if (received <= maxBytes) {
+              chunks.push(chunk)
+              return
+            }
+            if (!truncate) {
+              fail(new Error(`The response from ${url.host} is larger than ${maxBytes} bytes`))
+              return
+            }
+            chunks.push(chunk.subarray(0, room))
+            finish()
+            request.destroy()
           })
+          response.on('error', fail)
+          response.on('end', finish)
         },
       )
       request.on('error', fail)

@@ -20,6 +20,7 @@ const deps = (overrides: Partial<AuditLogPruneDeps>): AuditLogPruneDeps => ({
   pruneDeletedCheckIns: async () => 0,
   pruneDeletedPeople: async () => 0,
   pruneDeletedTestRuns: async () => 0,
+  pruneLinkCards: async () => 0,
   pruneSyncedOutboundSync: async () => 0,
   pruneUsageBefore: async () => 0,
   ...overrides,
@@ -170,6 +171,19 @@ describe('pruneAllAuditLogs', () => {
       }),
     )
     expect(pruned).toBe(2)
+    expect(prune).toHaveBeenCalledTimes(2)
+    expect(consoleError).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
+  test('prunes link previews once per run, and a failure there still prunes every user', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const pruneLinkCards = vi.fn(async () => {
+      throw new Error('boom')
+    })
+    const prune = vi.fn(async () => 0)
+    expect(await pruneAllAuditLogs(deps({ prune, pruneLinkCards }))).toBe(2)
+    expect(pruneLinkCards).toHaveBeenCalledOnce()
     expect(prune).toHaveBeenCalledTimes(2)
     expect(consoleError).toHaveBeenCalledOnce()
     consoleError.mockRestore()

@@ -16,6 +16,7 @@ import type { FeedPost } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
+import { LinkCard } from '../../components/LinkCard'
 import { RemoteHtml } from '../../components/RemoteHtml'
 import { fetchFeedPostReplies } from '../../state/api'
 import { TimelineActions } from './TimelineActions'
@@ -72,6 +73,7 @@ export function PostReplies({ postId, total }: { postId: string; total: number }
         <article key={entry.id} class="feed-post-comment">
           <TimelineEntryHead entry={entry} compact />
           <RemoteHtml class="feed-post-reply-content" html={entry.content} />
+          {entry.card && <LinkCard card={entry.card} />}
           {/* Replying here answers the COMMENT, so the new reply belongs to that
               sub-thread rather than this list — nothing to refetch. */}
           <TimelineActions entry={entry} />

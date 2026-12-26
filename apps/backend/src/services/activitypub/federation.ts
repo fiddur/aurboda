@@ -97,6 +97,7 @@ import {
   type PushedThreadDeps,
 } from '../challenge-thread-remote.ts'
 import { resolveFeedActivity } from '../feed.ts'
+import { requestLinkCard } from '../link-cards/index.ts'
 import { notifier, type RaiseNotificationInput } from '../notifications.ts'
 import { buildProfileUrl } from '../share-urls.ts'
 import {
@@ -341,7 +342,9 @@ export const ingestNoteForRecipient = async (
     tags,
   })
   if (input.boost_of_uri == null && !lookedUp) await deleteBoostCardsOf(user, input.object_uri)
-  if (!inserted || (onNewEntry == null && notify == null)) return true
+  if (!inserted) return true
+  requestLinkCard({ ...input, images, mentions_me: mentionsMe, structured })
+  if (onNewEntry == null && notify == null) return true
   const visible = await isVisibleToReader(user, id, origin)
   if (visible) onNewEntry?.(user)
   if (notify != null) {

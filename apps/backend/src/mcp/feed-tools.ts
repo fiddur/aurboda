@@ -564,7 +564,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'list_timeline',
-    'List your home timeline: posts received from the actors and hashtags you follow, newest first. Pass `cursor` (from a previous call) to page, and `tag` to list only posts carrying that hashtag. Each entry has its `tags`; a card boosted by a followed tag actor has `boosted_by.tag`.',
+    'List your home timeline: posts received from the actors and hashtags you follow, newest first. Pass `cursor` (from a previous call) to page, and `tag` to list only posts carrying that hashtag. Each entry has its `tags`; a card boosted by a followed tag actor has `boosted_by.tag`, and one linking to a web page may have its preview in `card`.',
     { ...timelineQuerySchema.shape },
     async ({ cursor, limit, tag }) => {
       const page = await getTimelinePage(user, limit, cursor, { origin: webHost, tag })

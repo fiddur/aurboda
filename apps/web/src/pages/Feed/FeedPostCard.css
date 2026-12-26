@@ -74,6 +74,17 @@
   margin-bottom: 0;
 }
 
+/* Mastodon shortens a long link by marking the parts of its text. */
+.feed-post-content .invisible,
+.feed-post-reply-content .invisible {
+  display: none;
+}
+
+.feed-post-content .ellipsis::after,
+.feed-post-reply-content .ellipsis::after {
+  content: '…';
+}
+
 /* Final standings of a finished challenge (the completion post). */
 .challenge-podium {
   margin: 0.25rem 0 0.6rem;

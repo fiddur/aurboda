@@ -8,6 +8,7 @@ import { SafeFetchError } from './safe-fetch.ts'
 
 let server: Server
 let origin = ''
+let endlessClosed = () => {}
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -31,6 +32,15 @@ beforeAll(async () => {
     if (req.url === '/big') {
       res.writeHead(200)
       return res.end('x'.repeat(2000))
+    }
+    if (req.url === '/endless') {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      const timer = setInterval(() => res.write('y'.repeat(400)), 1)
+      res.on('close', () => {
+        clearInterval(timer)
+        endlessClosed()
+      })
+      return
     }
     if (req.url === '/slow') {
       res.writeHead(200)
@@ -90,6 +100,22 @@ describe('createGuardedFetch in insecure (test) mode', () => {
 
   test('rejects a body over the cap', async () => {
     await expect(fetch()(`${origin}/big`)).rejects.toThrow(/larger than 1000 bytes/)
+  })
+
+  test('with truncate, resolves with the first bytes of a body over the cap and ends the request', async () => {
+    const closed = new Promise<void>((resolve) => (endlessClosed = resolve))
+    const truncating = createGuardedFetch({
+      allowInsecure: true,
+      maxBytes: 1000,
+      timeoutMs: 3000,
+      truncate: true,
+    })
+    const response = await truncating(`${origin}/endless`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/html')
+    expect(await response.text()).toBe('y'.repeat(1000))
+    await closed
+    expect(await (await truncating(`${origin}/json`)).json()).toEqual({ hello: 'world' })
   })
 
   test('rejects a response that takes too long', async () => {

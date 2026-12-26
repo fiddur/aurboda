@@ -24,6 +24,7 @@ import { listReplyPostsTo, listTimelineRepliesTo } from '../db/index.ts'
 import { type HashtagLinks, hashtagLinks, linkifyHashtags } from './activitypub/hashtag-html.ts'
 import { fetchRemoteReplies } from './activitypub/remote-replies.ts'
 import { renderReplyContent } from './activitypub/reply-object.ts'
+import { getLinkCards } from './link-cards/index.ts'
 import { loadReactionsForRows, ownActorUri, ownObjectPrefix, serializeTimelineEntry } from './timeline.ts'
 
 /**
@@ -154,7 +155,10 @@ export const listOwnPostReplies = async (
   const prefix = ownObjectPrefix(origin, user)
   const rows = await listTimelineRepliesTo(user, `${prefix}${postId}`, limit)
   const reactions = await loadReactionsForRows(user, rows)
-  return rows.map((row) => serializeTimelineEntry(row, prefix, reactions))
+  return getLinkCards().attach(
+    rows.map((row) => serializeTimelineEntry(row, prefix, reactions)),
+    rows,
+  )
 }
 
 /**

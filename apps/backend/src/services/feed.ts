@@ -57,6 +57,8 @@ import {
 import { resolveStructuredDashboard } from './feed-structured-dashboard.ts'
 import { resolveStructuredExercise } from './feed-structured-exercise.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
+import { getLinkCards, type LinkCards } from './link-cards/index.ts'
+import { ownPostCardSource } from './link-cards/own-post.ts'
 import { activityKindTag, autoPostTags, computePostTags } from './post-tags.ts'
 import { resolveActivityWindow } from './queries/index.ts'
 import { getSettings, getUserTimezone } from './settings.ts'
@@ -85,6 +87,8 @@ export interface SerializeFeedPostOpts {
    * federated Note does; absent, `content` shows them as plain text.
    */
   webHost?: string
+  /** Injected link preview reader (defaults to the configured one) for offline tests. */
+  linkCards?: Pick<LinkCards, 'cardFor'>
 }
 
 /**
@@ -344,6 +348,15 @@ const inChallengeOf = async (
     ? resolveInChallenge(opts.webHost, record.challenge_uri, user)
     : undefined
 
+const linkCardOf = async (
+  user: string,
+  record: FeedPostRecord,
+  opts: SerializeFeedPostOpts,
+): Promise<FeedPost['card']> => {
+  const source = ownPostCardSource(user, record, opts.webHost)
+  return source ? (opts.linkCards ?? getLinkCards()).cardFor(source) : undefined
+}
+
 /**
  * Serialise a stored feed post for the owner-facing REST/MCP surface, enriching
  * it with the shared activity's title/type, the **merged-span** window, and the
@@ -365,7 +378,10 @@ export const serializeFeedPost = async (
   const { content, metrics, structured } = activity
     ? await resolveActivityPresentation(user, record, activity, opts)
     : { ...(await resolveSharePresentation(user, record, opts)), metrics: undefined }
-  const inChallenge = await inChallengeOf(user, record, opts)
+  const [inChallenge, card] = await Promise.all([
+    inChallengeOf(user, record, opts),
+    linkCardOf(user, record, opts),
+  ])
   return {
     activity_end_time: activity?.end_time?.toISOString(),
     activity_id: record.activity_id,
@@ -376,6 +392,7 @@ export const serializeFeedPost = async (
     // for `article` posts, which carry no activity and so no resolved `content`.
     article: record.article ?? undefined,
     autoshare_rule_id: record.autoshare_rule_id ?? undefined,
+    card,
     // The stored challenge link payload; present only for `challenge` posts.
     challenge: record.challenge ?? undefined,
     content,

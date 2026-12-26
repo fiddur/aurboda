@@ -464,7 +464,8 @@ existing ones keep following the actor they followed. See
 
 **Outgoing requests.** What Aurboda fetches from an address that a user or another server supplied
 (challenges on other servers, replies and older posts of followed accounts, calendars, the
-ActivityWatch category import) or from Open Food Facts and Open-Meteo goes only to **public**
+ActivityWatch category import, the pages posts link to, read for their
+[link previews](features/feed.md#link-previews)) or from Open Food Facts and Open-Meteo goes only to **public**
 addresses. The address is checked before the request and again when the connection is made, so a
 host name that changes to an internal address in between is refused. These requests therefore
 connect directly, never through an egress proxy set in `HTTP_PROXY` / `HTTPS_PROXY`: a server that

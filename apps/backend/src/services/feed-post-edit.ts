@@ -19,6 +19,7 @@ import {
 } from './challenge-thread.ts'
 import { deliverFeedPostEdit } from './feed-deliver-guard.ts'
 import { normalizeFeedMessage } from './feed.ts'
+import { requestOwnPostCard } from './link-cards/own-post.ts'
 import { resolveEditedPostMentions } from './post-mentions.ts'
 import { loadEditedPostTags } from './post-tags.ts'
 import { textPostEdit, textPostFields } from './text-posts.ts'
@@ -80,6 +81,7 @@ export const editFeedPost = async (
     visibility: body.visibility,
   })
   if (!record) return NOT_FOUND
+  requestOwnPostCard(user, record)
   deliverFeedPostEdit(deliver, user, record, existing)
   await followPostEditInThread(thread, user, record)
   return { ok: true, record }

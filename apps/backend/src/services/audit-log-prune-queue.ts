@@ -5,8 +5,8 @@
  * runs, which nothing reads back and every rule evaluation appends to, and
  * outbound sync rows the phone has already written to Health Connect, and
  * comments, check-in forms, check-ins, people and test runs deleted longer ago than they can be
- * restored. It also prunes the server-wide per-user usage counters, and
- * expired OAuth codes and tokens with the clients nobody used.
+ * restored. It also prunes the server-wide per-user usage counters, expired
+ * OAuth codes and tokens with the clients nobody used, and link previews no shown post refreshed.
  */
 import { DELETED_NOTE_RETENTION_DAYS, DELETED_PERSON_RETENTION_DAYS } from '@aurboda/api-spec'
 
@@ -33,6 +33,7 @@ export interface AuditLogPruneDeps {
   prune: (user: string, retentionDays: number) => Promise<unknown>
   pruneDeductionRuleRuns: (user: string, retentionDays: number) => Promise<unknown>
   pruneDeletedCheckIns: (user: string, retentionDays: number) => Promise<unknown>
+  pruneLinkCards: () => Promise<unknown>
   pruneSyncedOutboundSync: (user: string, retentionDays: number) => Promise<unknown>
   pruneDeletedNotes: (user: string, retentionDays: number) => Promise<unknown>
   pruneDeletedPeople: (user: string, retentionDays: number) => Promise<unknown>
@@ -55,6 +56,11 @@ export const pruneAllAuditLogs = async (deps: AuditLogPruneDeps): Promise<number
     await deps.cleanupExpiredOAuth()
   } catch (error) {
     console.error('⚠️ OAuth cleanup failed:', error)
+  }
+  try {
+    await deps.pruneLinkCards()
+  } catch (error) {
+    console.error('⚠️ Link preview prune failed:', error)
   }
 
   const retentionDays = await deps.getRetentionDays()

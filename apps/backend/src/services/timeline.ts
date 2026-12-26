@@ -20,6 +20,7 @@ import type {
 
 import { listFeedFollowedTagActors, listFeedReactionsForObjects, listTimelineEntries } from '../db/index.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
+import { getLinkCards, type LinkCards } from './link-cards/index.ts'
 import { getSettings } from './settings.ts'
 
 /**
@@ -145,6 +146,8 @@ export interface TimelinePageOpts {
   tag?: string
   /** Injected followed-tag-actor lookup (defaults to the real one) for offline tests. */
   fetchTagFollows?: (user: string) => Promise<FeedFollowedTagActor[]>
+  /** Injected link preview reader (defaults to the configured one) for offline tests. */
+  linkCards?: Pick<LinkCards, 'attach'>
 }
 
 /** `actor_uri → tag` of the reader's followed tag actors, best-effort like the reactions. */
@@ -202,7 +205,10 @@ export const getTimelinePage = async (
     loadTagByBooster(user, page, opts.fetchTagFollows),
   ])
   return {
-    entries: page.map((row) => serializeTimelineEntry(row, prefix, reactions, tagByBooster)),
+    entries: await (opts.linkCards ?? getLinkCards()).attach(
+      page.map((row) => serializeTimelineEntry(row, prefix, reactions, tagByBooster)),
+      page,
+    ),
     next_cursor: hasMore && last ? encodeKeysetCursor(last.cursor_ts, last.id) : null,
   }
 }

@@ -73,6 +73,7 @@ import {
   importantDateOccurrences,
   importantDateTitle,
 } from './important-dates.ts'
+import { getLinkCards } from './link-cards/index.ts'
 import { listJournalEntryRefs } from './notes.ts'
 import { type Notifier, notifier } from './notifications.ts'
 import {
@@ -149,7 +150,10 @@ const listPostsFromTimeline = async (
 ): Promise<TimelineEntry[]> => {
   const rows = await listTimelineEntriesByActor(user, actorUri, limit)
   const reactions = await loadReactionsForRows(user, rows)
-  return rows.map((row) => serializeTimelineEntry(row, undefined, reactions))
+  return getLinkCards().attach(
+    rows.map((row) => serializeTimelineEntry(row, undefined, reactions)),
+    rows,
+  )
 }
 
 /** Resolved at call time, so importing this module never touches the db module's bindings. */

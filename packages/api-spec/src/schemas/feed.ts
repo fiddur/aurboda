@@ -611,6 +611,22 @@ export const articleContentSchema = z
 
 export type ArticleContent = z.infer<typeof articleContentSchema>
 
+const nullableText = (description: string) => z.string().nullable().meta({ description })
+
+export const linkCardSchema = z
+  .object({
+    description: nullableText("The page's description as plain text, if it has one"),
+    image_height: z.number().int().nullable().meta({ description: "The picture's height in px, if known" }),
+    image_url: nullableText("The page's picture (https), served by the linked site; null when it has none"),
+    image_width: z.number().int().nullable().meta({ description: "The picture's width in px, if known" }),
+    site_name: nullableText("The site's name as the page gives it; null when it gives none (show the host)"),
+    title: z.string().meta({ description: "The page's title as plain text" }),
+    url: z.string().meta({ description: 'The linked page (https, without its fragment)' }),
+  })
+  .meta({ description: 'A preview of the page a post links to, as its server read it', id: 'LinkCard' })
+
+export type LinkCard = z.infer<typeof linkCardSchema>
+
 /** A feed post as seen by its owner. */
 export const feedPostSchema = z
   .object({
@@ -651,6 +667,10 @@ export const feedPostSchema = z
     boost_count: z.number().int().optional().meta({
       description:
         'How many remote actors boosted (`Announce`d) this post, not counting hashtag accounts on the tag actor host; absent on share, update and public single-post responses',
+    }),
+    card: linkCardSchema.optional().meta({
+      description:
+        'A preview of the first web page the text links to, on `text` and `reply` posts; absent when there is no such link, the page has no preview, or this server has not read it yet',
     }),
     challenge: challengeShareSchema
       .optional()
@@ -1426,6 +1446,10 @@ export const timelineEntrySchema = z
     boosted_by: timelineBoostedBySchema.optional().meta({
       description: 'On a boost card, the followee who boosted the original post',
     }),
+    card: linkCardSchema.optional().meta({
+      description:
+        'A preview of the first web page the post links to, on a post without `images` and `structured`; absent when there is no such link, the page has no preview, or this server has not read it yet',
+    }),
     content: z
       .string()
       .meta({ description: 'The post HTML (already sanitised server-side; safe to render)' }),
@@ -1536,6 +1560,7 @@ export const publicTagPostSchema = timelineEntrySchema
   .pick({
     actor_uri: true,
     avatar_url: true,
+    card: true,
     content: true,
     display_name: true,
     handle: true,
