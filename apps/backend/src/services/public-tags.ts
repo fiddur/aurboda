@@ -42,6 +42,7 @@ import {
 } from './activitypub/timeline-ingest.ts'
 import { tagActorHandle } from './following.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
+import { getLinkCards, requestLinkCard } from './link-cards/index.ts'
 import { readOfficialFeedSetting } from './official-feed.ts'
 import { isPublicTagPostRefused, type PublicTagRefusalStore } from './public-tag-moderation.ts'
 import { withTimeout } from './with-timeout.ts'
@@ -293,7 +294,7 @@ export const createPublicTagActions = (deps: PublicTagActionsDeps): PublicTagAct
       page: {
         next_cursor:
           rows.length > PUBLIC_TAG_PAGE_SIZE && last ? encodeKeysetCursor(last.cursor_ts, last.id) : null,
-        posts: records.map(serializePublicTagPost),
+        posts: await getLinkCards().attach(records.map(serializePublicTagPost)),
         retention_days: retentionDays,
         success: true,
         tag,
@@ -346,7 +347,9 @@ export const createPublicTagIngest = (
   removePublicTagAnnounce: (announceUri, actorUri) => store.removePublicTagAnnounce(announceUri, actorUri),
   upsertPublicTagPost: async (input) => {
     if (await isPublicTagPostRefused(store, input.note_uri, input.actor_uri)) return null
-    return store.upsertPublicTagPost(input)
+    const record = await store.upsertPublicTagPost(input)
+    requestLinkCard({ ...input, object_uri: input.note_uri })
+    return record
   },
 })
 

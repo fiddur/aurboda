@@ -13,6 +13,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact'
 import { formatDistanceToNow } from 'date-fns'
 
 import { profileTagPath } from '../../components/hashtags'
+import { LinkCard } from '../../components/LinkCard'
 import { RemoteHtml } from '../../components/RemoteHtml'
 import { API_URL } from '../../config'
 import { auth } from '../../state/auth'
@@ -220,6 +221,8 @@ const FeedPostBody = ({ post, visitor }: { post: FeedPost; visitor: boolean }) =
   )
 }
 
+const PostLinkCard = ({ post }: { post: FeedPost }) => (post.card ? <LinkCard card={post.card} /> : null)
+
 /** The card's permalink: the signed-in author's own feed links every visibility, a visitor's view only what is public. */
 const cardPermalink = (author: PostAuthor, post: FeedPost, visitor: boolean): string | null =>
   postPermalinkPath(author.username, post, !visitor && auth.value.user === author.username)
@@ -262,6 +265,7 @@ export const FeedPostCard = ({
       </header>
 
       <FeedPostBody post={post} visitor={visitor} />
+      <PostLinkCard post={post} />
 
       {tags.length > 0 && (
         <p class="feed-post-tags">

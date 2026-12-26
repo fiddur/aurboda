@@ -29,6 +29,7 @@ import { insertPerson, softDeletePerson, updatePerson } from '../db/people.ts'
 import { createRolePool, type UserDb } from '../db/pool.ts'
 import { insertTimeSeries } from '../db/time-series.ts'
 import { configureStructuredChallenge } from '../services/feed-structured-challenge.ts'
+import { configureLinkCards, type LinkCardSource } from '../services/link-cards/index.ts'
 import {
   cleanTestDb,
   createTestDatabase,
@@ -855,6 +856,33 @@ describe('GET /public/official-feed', () => {
       expect(res.body.posts[0]).toMatchObject({ handle: '@fiddur@aurboda.net', origin: 'remote' })
       expect(res.body.posts[1]).toMatchObject({ author_username: first, origin: 'local' })
       expect(calls[0]).toEqual([['@fiddur@aurboda.net'], ['aurbodablog'], 21])
+
+      const card = {
+        description: null,
+        image_height: null,
+        image_url: null,
+        image_width: null,
+        site_name: 'Bakery',
+        title: 'Almond cake',
+        url: 'https://site.example/cake',
+      }
+      const asked: LinkCardSource[][] = []
+      const attach = async <T extends LinkCardSource>(items: T[]) => {
+        asked.push(items)
+        return items.map((item) => (item.object_uri === remote[0].note_uri ? { ...item, card } : item))
+      }
+      configureLinkCards({ attach, cardFor: async () => undefined, request: async () => {} })
+      const withCard = await request.get('/public/official-feed')
+      configureLinkCards(null)
+      expect(asked.map((items) => items.map((item) => item.object_uri))).toContainEqual(
+        remote.map((record) => record.note_uri),
+      )
+      expect(withCard.body.posts.map((p: { card?: unknown }) => p.card)).toEqual([
+        card,
+        undefined,
+        undefined,
+        undefined,
+      ])
 
       const atom = await request.get('/public/official-feed.atom')
       expect(atom.text).toContain('<id>https://aurboda.net/notes/2</id>')

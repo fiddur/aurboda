@@ -961,6 +961,49 @@ blocks the follow), capped at the latest ~20 posts, and time-boxed. Backfilled p
 historical, so they don't trigger the live **"N new posts"** pill — they simply appear in the
 timeline on the next load, in their published order.
 
+A long link in a post from another server is shown short, as Mastodon shows it: Mastodon wraps the
+parts of a link's text in `invisible` and `ellipsis` spans, which the feed's stylesheet hides and
+ends with `…`. The link still leads to the full address.
+
+### Link previews
+
+A post whose text links to a web page shows a preview card under the text, as Mastodon does: the
+site's name (or its host), the page's title, up to two lines of its description, and its picture. The
+whole card is a link to the page. It shows on the home timeline (boosts and replies included), a
+person's posts, the replies under your own posts, [public tag pages](#public-tag-pages), the
+[official feed](#official-feed), and Aurboda's own `text` and `reply` posts, on your feed and your
+public profile. REST and MCP return it as the optional `card` of a `TimelineEntry`, `PublicTagPost`
+or `FeedPost`. Live-fetched threads and challenge comments have none.
+
+**Which link.** One card per post: the first `https` link of at most 2,000 characters that is not a
+mention, a hashtag, a quoted post's address, the post itself or its author. A post with pictures or
+a native Aurboda render gets none. Neither does a post sent in private that mentions you, which is
+or may be a direct message: its link can be one meant for you alone to open, so the server leaves
+it. A followers-only post that does not mention you gets its card.
+
+**The server reads the page, never the browser**, so the linked site does not learn who reads the
+post, only that this server asked. The request goes to public addresses only, over `https`, follows
+at most 3 redirects (each one checked), takes at most 5 seconds each and reads at most the first
+512 kB. It carries no cookie and names itself `Aurboda/1.0 (+https://aurboda.net; link preview)`.
+From the page's `<head>` it takes the Open Graph tags, else Twitter's, else `<title>` and the
+description tag, all as plain text cut to 200 (title), 400 (description) and 100 (site name)
+characters. A page without a title has no card.
+
+**The picture comes from the linked site**, like a post's own images: the reader's browser fetches
+it, without a `Referer`. Only an `https` picture is shown, and one that does not load is left out.
+
+**What is kept, and when a page is read.** The result is one row per address (without its fragment)
+in the central `link_cards` table, whoever's post links to it, so many posts with one link cost one
+read. "No preview" is kept too. A page is read in the background, one at a time, when a post linking
+to it is stored or edited, or is shown and the page was never read; a listing never waits for it, so
+a new link's card may first show the next time the post is loaded. A result more than 7 days old is
+read again when a post with it is shown, and the old card shows until then. A failed read (no
+answer, a `5xx` or a `429`) of a page without a card is tried again after an hour; where there was a
+card, it stays and the page is read again after the usual 7 days. A status that no page should
+answer with (LinkedIn's `999`, say) counts as "no preview".
+Rows not read for 30 days are deleted nightly. At most 500 addresses wait at a time, in memory: a
+restart forgets them, and showing the post asks again.
+
 ### Interacting from another server
 
 Mastodon's "interact from your own server" flow asks where a visitor's account lives and sends them

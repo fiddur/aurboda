@@ -13,6 +13,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { LinkCard } from '../../components/LinkCard'
 import { RemoteHtml } from '../../components/RemoteHtml'
 import {
   fetchFollowedTags,
@@ -92,6 +93,7 @@ export function TimelineCard({
           prose + captions; activity: title + message + date + stat grid) — else
           the post shows twice (#997). */}
       {!entry.structured && <RemoteHtml class="feed-post-content" html={entry.content} />}
+      {entry.card && <LinkCard card={entry.card} />}
 
       {/* Native structured data (Aurboda peers) → a real chart+map / inline
           article; otherwise fall back to the delivered image attachment(s), the

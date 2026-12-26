@@ -32,6 +32,7 @@ import {
   type TimelineEntryRecord,
 } from '../../db/index.ts'
 import { editFeedPost, type EditFeedPostResult, removeFeedPost } from '../feed-post-edit.ts'
+import { requestOwnPostCard } from '../link-cards/own-post.ts'
 import { buildProfileUrl } from '../share-urls.ts'
 import { textPostInput } from '../text-posts.ts'
 import { ownReplyAuthor } from '../timeline-replies.ts'
@@ -195,7 +196,10 @@ const createText = async (
 ): Promise<{ record: FeedPostRecord; created: boolean }> => {
   const input = await textPostInput(deps.articleMentions, user, body)
   const stored = await deps.store.createPost(user, { ...input, ...app, kind: 'text' })
-  if (stored.created) deps.deliverText(user, stored.record)
+  if (stored.created) {
+    requestOwnPostCard(user, stored.record, deps.origin)
+    deps.deliverText(user, stored.record)
+  }
   return stored
 }
 

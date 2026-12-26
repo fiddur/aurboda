@@ -52,6 +52,7 @@ import {
   CREATE_IMPORT_JOBS_TABLE,
   type CentralImportJobsApi,
 } from './central-import-jobs.ts'
+import { createLinkCardsApi, CREATE_LINK_CARDS_TABLE, type LinkCardsApi } from './central-link-cards.ts'
 import {
   createSharedNutrientRecommendationsApi,
   CREATE_SHARED_NUTRIENT_RECOMMENDATIONS_TABLE,
@@ -247,6 +248,7 @@ export interface CentralDb
     DeletedUsernamesApi,
     FederationDeliveryFailuresApi,
     HealthBridgeCentralApi,
+    LinkCardsApi,
     OidcApi,
     PublicTagsApi,
     RelaysApi,
@@ -779,6 +781,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       for (const stmt of CREATE_PUBLIC_TAG_POSTS_INDEXES) await client.query(stmt)
       await client.query(CREATE_PUBLIC_TAG_HIDDEN_TABLE)
       await client.query(CREATE_PUBLIC_TAG_BLOCKS_TABLE)
+      await client.query(CREATE_LINK_CARDS_TABLE)
 
       await client.query(CREATE_OIDC_PROVIDERS_TABLE)
       for (const stmt of ALTER_OIDC_PROVIDERS_COLUMNS) await client.query(stmt)
@@ -808,6 +811,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     ...createDeletedUsernamesApi(getClient, deps.withTransaction),
     ...createFederationDeliveryFailuresApi(getClient),
     ...createHealthBridgeCentralApi(getClient, deps.withTransaction),
+    ...createLinkCardsApi(getClient),
     ...createOidcApi(getClient, deps.withTransaction),
     ...createPublicTagsApi(getClient),
     ...createRelaysApi(getClient),

@@ -1,3 +1,5 @@
+import type { LinkCard } from '@aurboda/api-spec'
+
 import { describe, expect, test, vi } from 'vitest'
 
 import type { TimelineCursor, TimelinePageRow } from '../db/index.ts'
@@ -167,6 +169,32 @@ describe('getTimelinePage', () => {
     })
     expect(page.entries).toHaveLength(1)
     expect(page.entries[0]).not.toHaveProperty('liked')
+  })
+
+  test('carries the link preview the reader has for a post', async () => {
+    const card: LinkCard = {
+      description: null,
+      image_height: null,
+      image_url: null,
+      image_width: null,
+      site_name: 'Bakery',
+      title: 'Almond cake',
+      url: 'https://site.example/cake',
+    }
+    const picked: unknown[] = []
+    const page = await getTimelinePage('user', 20, undefined, {
+      fetchEntries: async () => rows(2),
+      fetchReactions: async () => [],
+      linkCards: {
+        attach: async (items, sources) => {
+          picked.push(sources)
+          return items.map((item, i) => (i === 1 ? { ...item, card } : item))
+        },
+      },
+    })
+    expect(page.entries[0]).not.toHaveProperty('card')
+    expect(page.entries[1].card).toEqual(card)
+    expect(picked).toEqual([rows(2)])
   })
 
   test('requests limit + 1 rows and passes a decoded cursor of undefined on the first page', async () => {
