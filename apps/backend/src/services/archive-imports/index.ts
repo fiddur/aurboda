@@ -71,6 +71,7 @@ import {
 } from '../../db/index.ts'
 import { defaultGarminProcessDeps } from '../../integrations/garmin/process.ts'
 import { processOuraData } from '../../integrations/oura/process.ts'
+import { readActivityFile } from '../activity-files/off-thread.ts'
 import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
 import { auditInfo } from '../audit-log.ts'
 import { defaultScrobbleStoreDeps, storeScrobbles } from '../scrobbles.ts'
@@ -448,6 +449,7 @@ export const defaultArchiveImportDeps = ({
       getUserTimezone: (...args) => getUserTimezone(...args),
       process: (...args) => processOuraData(...args),
     },
+    parseActivityFile: readActivityFile,
     polar: {
       findEquivalentActivity: (...args) => findEquivalentActivity(...args),
       getUserTimezone: (...args) => getUserTimezone(...args),

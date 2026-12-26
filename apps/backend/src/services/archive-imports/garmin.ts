@@ -12,7 +12,6 @@ import {
   processGarminData,
   resolveGarminActivityType,
 } from '../../integrations/garmin/process.ts'
-import { parseActivityFileBytes } from '../activity-files/parse.ts'
 import { maxOf, minOf } from '../numeric-extremes.ts'
 import { garminActivityExternalId, garminSleepExternalId } from '../source-identity.ts'
 import {
@@ -431,7 +430,7 @@ const importActivityFile = async (
 ): Promise<FileOutcome> => {
   let file: ParsedActivityFile | null
   try {
-    file = await parseActivityFileBytes(bytes, path)
+    file = await ctx.deps.parseActivityFile(bytes, path, { keepFit: true })
   } catch (error) {
     return settle(ctx, path, { message: errorMessage(error), outcome: 'failed' })
   }

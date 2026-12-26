@@ -8,7 +8,6 @@ import type { ActivitySample, ParsedActivityFile } from '../activity-files/parse
 import type { ArchiveImportAdapter, ArchiveImportContext, FileOutcome } from './types.ts'
 
 import { processStravaActivity, writeStravaStreams } from '../../integrations/strava/process.ts'
-import { parseActivityFileBytes } from '../activity-files/parse.ts'
 import { errorMessage, existingOutcome, settle, unchanged } from './outcomes.ts'
 import {
   parseStravaActivitiesCsv,
@@ -347,7 +346,7 @@ export const stravaAdapter: ArchiveImportAdapter = {
     return settle(
       ctx,
       key,
-      await importRow(ctx, row, { path, read: () => parseActivityFileBytes(bytes, path) }),
+      await importRow(ctx, row, { path, read: () => ctx.deps.parseActivityFile(bytes, path) }),
     )
   },
 

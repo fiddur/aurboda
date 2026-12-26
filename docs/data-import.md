@@ -62,6 +62,13 @@ order, line ends as written, and sends part _k_ as `<path>#<k>`, the number zero
 (`scrobbles.csv#00001`). A file no larger than a part is sent whole as `<path>`. `check` is asked about `<path>`;
 the server classifies a part as the file it came from and processes each part on its own.
 
+**Large activity files are read outside the server's main thread.** A FIT, GPX or TCX file over 512 kB, or a
+gzipped one of any size, is read in a separate thread, one file at a time, so the server keeps answering
+meanwhile. A file that takes over a minute, or more memory than that thread may use, is given up on and
+fails with `took too long or too much memory to read`. Very large files still hold the server up briefly
+when their result is handed back, and reading them this way needs more memory than before: in
+measurements the server used 1.5 to 3.3 GB while reading a file at the 64 MiB limit.
+
 **Which files** a source reads is part of its entry in `archiveImportSources`: regular expressions over
 the paths inside the archive (`/` as separator, matched case-insensitively) for its **index** files
 (e.g. Strava's `activities.csv`) and its **item** files (the activity files), and for ZIP entries that
