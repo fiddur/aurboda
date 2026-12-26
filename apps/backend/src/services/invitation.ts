@@ -5,6 +5,8 @@
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
+import { deriveKey } from './derived-keys.ts'
+
 export interface InvitationPayload {
   type: 'invitation'
   iat: number // Issued at (timestamp in seconds)
@@ -26,13 +28,11 @@ export interface InvitationAuth {
 const DEFAULT_EXPIRY_HOURS = 168 // 7 days
 
 export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
-  if (!sessionSalt || Buffer.from(sessionSalt).length !== 32) {
-    throw new Error('SESSION_SECRET must be set and be exactly 32 bytes (256 bits)')
-  }
+  const key = deriveKey(sessionSalt, 'invitation')
 
   const encrypt = (payload: InvitationPayload): string => {
     const iv = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', sessionSalt, iv)
+    const cipher = createCipheriv('aes-256-gcm', key, iv)
     const json = JSON.stringify(payload)
     return (
       cipher.update(json, 'utf8', 'base64') +
@@ -41,7 +41,7 @@ export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
     )
   }
 
-  const decrypt = (token: string): InvitationPayload | null => {
+  const decryptWith = (decryptionKey: Buffer | string, token: string): InvitationPayload | null => {
     if (!token) return null
 
     const parts = token.split('-')
@@ -50,7 +50,7 @@ export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
     const [encrypted, iv, tag] = parts
 
     try {
-      const decipher = createDecipheriv('aes-256-gcm', sessionSalt, Buffer.from(iv, 'base64'))
+      const decipher = createDecipheriv('aes-256-gcm', decryptionKey, Buffer.from(iv, 'base64'))
       decipher.setAuthTag(Buffer.from(tag, 'base64'))
       const json = decipher.update(encrypted, 'base64', 'utf8') + decipher.final('utf8')
       return JSON.parse(json) as InvitationPayload
@@ -58,6 +58,10 @@ export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
       return null
     }
   }
+
+  // The raw secret opens invitations sent before they had their own key; drop it once those have run out.
+  const decrypt = (token: string): InvitationPayload | null =>
+    decryptWith(key, token) ?? decryptWith(sessionSalt, token)
 
   return {
     createInvitationToken: (expiryHours = DEFAULT_EXPIRY_HOURS): string => {

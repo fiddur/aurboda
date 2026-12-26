@@ -115,14 +115,17 @@ describe('Strava webhook router', () => {
       expect(res.body).toEqual({ 'hub.challenge': '15f7d1a91c1f40f8a748fd134752feb3' })
     })
 
-    test('responds 403 on invalid verify token', async () => {
+    test.each([
+      ['another length', 'wrong-token'],
+      ['the same length', 'test-verify-tokem'],
+    ])('responds 403 on an invalid verify token of %s', async (_label, verifyToken) => {
       const deps = createDeps()
       const app = createApp(deps)
 
       const res = await request(app).get(CALLBACK_PATH).query({
         'hub.challenge': 'abc',
         'hub.mode': 'subscribe',
-        'hub.verify_token': 'wrong-token',
+        'hub.verify_token': verifyToken,
       })
 
       expect(res.status).toBe(403)

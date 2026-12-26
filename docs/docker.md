@@ -16,7 +16,7 @@ covers running Aurboda with Docker Compose.
 ```bash
 curl -o docker-compose.yml https://raw.githubusercontent.com/fiddur/aurboda/main/docker-compose.yml
 sed -i.bak "s/REPLACE_DB_PASSWORD/$(openssl rand -hex 16)/" docker-compose.yml
-sed -i.bak "s/REPLACE_SESSION_SECRET/$(openssl rand -hex 16)/" docker-compose.yml
+sed -i.bak "s|REPLACE_SESSION_SECRET|$(openssl rand -base64 24)|" docker-compose.yml
 rm docker-compose.yml.bak
 ```
 
@@ -57,7 +57,7 @@ This mounts your source code and watches for changes.
 | `PGPORT`                                 | PostgreSQL port                                                                                                                                                                                                                                                 | `5432`                          |
 | `PGUSER`                                 | PostgreSQL user                                                                                                                                                                                                                                                 | `aurboda_service`               |
 | `PGPASSWORD`                             | PostgreSQL password                                                                                                                                                                                                                                             | (required)                      |
-| `SESSION_SECRET`                         | 32-byte secret for session encryption                                                                                                                                                                                                                           | (required)                      |
+| `SESSION_SECRET`                         | Secret for session tokens, invitation and export links, exactly 32 bytes ([Generating a Session Secret](#generating-a-session-secret))                                                                                                                          | (required)                      |
 | `WEB_HOST`                               | Public URL of the web UI: the links the server hands out (share and federation URLs), passkeys and browser push                                                                                                                                                 | `http://localhost:8080`         |
 | `API_BASE_URL`                           | Public URL of the backend, which the image serves under `/api`. OAuth redirect URIs (Oura, Strava, Garmin, Gravl, SSO) and webhook callbacks are built from it, so it must be set for those to work                                                             | `http://localhost:3000`         |
 | `ALLOW_SIGNUP`                           | Initial signup mode of a fresh install: `true`, `1`, `yes`, `on` or empty = open; `false`, `0`, `no`, `off` = closed (case-insensitive); any other value closes signups and logs a warning. After the first start the admin settings decide and this is ignored | `true`                          |
@@ -77,15 +77,24 @@ This mounts your source code and watches for changes.
 ### Generating a Session Secret
 
 ```bash
-# Generate a random 32-byte base64 string
+# 24 random bytes, which base64 writes as exactly 32 characters
 openssl rand -base64 24
 ```
 
 Store this in your `.env` file:
 
 ```bash
-SESSION_SECRET=your_generated_salt_here
+SESSION_SECRET=your_generated_secret_here
 ```
+
+It must be exactly 32 bytes (32 ASCII characters); the backend does not start with any other length.
+
+The secret encrypts session tokens directly, and signup invitation links and data export links through
+keys derived from it. The secret parts of the Strava and Garmin webhook addresses are derived from it as
+well. Changing it therefore signs everyone out, voids the invitation and export links already handed out,
+and changes the Garmin push URL, which must then be pasted again at Garmin
+([admin.md](admin.md#garmin-connect-developer-program)). The Strava webhook is registered again by the
+server itself ([strava.md](strava.md)).
 
 ## Using Pre-built Images
 
@@ -108,7 +117,7 @@ curl -o docker-compose.yml https://raw.githubusercontent.com/fiddur/aurboda/main
 
 # Generate secure secrets
 sed -i.bak "s/REPLACE_DB_PASSWORD/$(openssl rand -hex 16)/" docker-compose.yml
-sed -i.bak "s/REPLACE_SESSION_SECRET/$(openssl rand -hex 16)/" docker-compose.yml
+sed -i.bak "s|REPLACE_SESSION_SECRET|$(openssl rand -base64 24)|" docker-compose.yml
 rm docker-compose.yml.bak
 
 # Start services
@@ -430,7 +439,7 @@ If the service fails to start, check that:
 
 1. PostgreSQL is healthy: `docker compose ps`
 2. Environment variables are set correctly
-3. SESSION_SECRET is at least 32 characters
+3. `SESSION_SECRET` is exactly 32 bytes ([Generating a Session Secret](#generating-a-session-secret))
 
 ### Process crashes:
 

@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
+import { assertSessionSecret } from './services/derived-keys.ts'
+
 export interface Auth {
   createToken: (username: string, options?: TokenOptions) => string
   /** What a valid token says; throws `unauthenticated` for any other. */
@@ -76,10 +78,14 @@ export const isSessionFresh = (
 /** The issued-at of the session a password change, a reset or "Sign out everywhere" hands out: the first one still current. */
 export const sessionAfter = (validFrom: Date): Date => new Date(validFrom.getTime() + 1)
 
+// Not the signup rule, so no older account is locked out: it only has to refuse another token's JSON payload.
+const NOT_IN_A_USERNAME = /[\p{Cc}{}"]/u
+
+export const isSessionUsername = (text: string): boolean =>
+  text.length > 0 && text.length <= 63 && !NOT_IN_A_USERNAME.test(text)
+
 export function createAuth(sessionSalt: string, options: AuthOptions = {}): Auth {
-  if (!sessionSalt || Buffer.from(sessionSalt).length !== 32) {
-    throw new Error('SESSION_SECRET must be set and be exactly 32 bytes (256 bits)')
-  }
+  assertSessionSecret(sessionSalt)
   const now = options.now ?? Date.now
 
   const readToken = (token: string): SessionToken => {
@@ -99,6 +105,8 @@ export function createAuth(sessionSalt: string, options: AuthOptions = {}): Auth
     } catch {
       throw new Error('unauthenticated')
     }
+    if (!isSessionUsername(username)) throw new Error('unauthenticated')
+
     const nowMs = now()
     const session = { issuedAt: issuedAtOf(ivBuf, nowMs), renewable: isRenewableIv(ivBuf), username }
     if (
@@ -112,6 +120,7 @@ export function createAuth(sessionSalt: string, options: AuthOptions = {}): Auth
 
   return {
     createToken(username: string, { issuedAt, renewable = false }: TokenOptions = {}): string {
+      if (!isSessionUsername(username)) throw new Error('not a username')
       const iv = sessionIv(issuedAt ? issuedAt.getTime() : now(), renewable)
       const cipher = createCipheriv('aes-256-gcm', sessionSalt, iv)
       return (
