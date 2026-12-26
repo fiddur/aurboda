@@ -259,6 +259,75 @@ export const linkNextcloudContactsResponseSchema = baseResponseSchema
 
 export type LinkNextcloudContactsResponse = z.infer<typeof linkNextcloudContactsResponseSchema>
 
+const withoutTrailingSlashes = (path: string): string => path.replace(/\/+$/, '') || '/'
+
+const isFolderPath = (path: string): boolean =>
+  path === '/' ||
+  (path.startsWith('/') &&
+    !/\p{Cc}/u.test(path) &&
+    path
+      .slice(1)
+      .split('/')
+      .every((segment) => segment !== '' && segment !== '.' && segment !== '..'))
+
+export const nextcloudFolderPathSchema = z
+  .string()
+  .max(1000)
+  .trim()
+  .min(1)
+  .overwrite(withoutTrailingSlashes)
+  .refine(isFolderPath, 'Must be a path such as /Sport/Rides, starting with / and without . or .. in it')
+  .meta({
+    description: 'A folder of the user in Nextcloud, as a path below their files; `/` is all their files',
+    example: '/Sport/Rides',
+    id: 'NextcloudFolderPath',
+  })
+
+export const setNextcloudFilesFolderBodySchema = z
+  .object({
+    folder_path: nextcloudFolderPathSchema.nullable().meta({
+      description: 'The folder to import activity files from, with its subfolders; null to import none',
+    }),
+  })
+  .meta({ description: 'The Nextcloud folder to import from', id: 'SetNextcloudFilesFolderBody' })
+
+export type SetNextcloudFilesFolderBody = z.infer<typeof setNextcloudFilesFolderBodySchema>
+
+export const nextcloudFilesFolderResponseSchema = baseResponseSchema
+  .extend({
+    folder_path: z.string().nullable().meta({
+      description: 'The folder activity files are imported from, with its subfolders; null when none is',
+      example: '/Sport/Rides',
+    }),
+  })
+  .meta({ description: 'The chosen Nextcloud folder', id: 'NextcloudFilesFolderResponse' })
+
+export type NextcloudFilesFolderResponse = z.infer<typeof nextcloudFilesFolderResponseSchema>
+
+export const nextcloudFoldersQuerySchema = z
+  .object({ path: nextcloudFolderPathSchema.default('/') })
+  .meta({ description: 'The folder to look in', id: 'NextcloudFoldersQuery' })
+
+export type NextcloudFoldersQuery = z.infer<typeof nextcloudFoldersQuerySchema>
+
+export const nextcloudFolderSchema = z
+  .object({
+    name: z.string(),
+    path: z.string().meta({ description: 'Its path below the files of the user', example: '/Sport/Rides' }),
+  })
+  .meta({ description: 'A folder in Nextcloud', id: 'NextcloudFolder' })
+
+export type NextcloudFolder = z.infer<typeof nextcloudFolderSchema>
+
+export const nextcloudFoldersResponseSchema = baseResponseSchema
+  .extend({
+    folders: z.array(nextcloudFolderSchema).meta({ description: 'The folders directly in it, by name' }),
+    path: z.string().meta({ description: 'The folder that was looked in' }),
+  })
+  .meta({ description: 'The folders in a Nextcloud folder', id: 'NextcloudFoldersResponse' })
+
+export type NextcloudFoldersResponse = z.infer<typeof nextcloudFoldersResponseSchema>
+
 export const nextcloudSyncStartSchema = z.enum(['syncing', 'not_connected', 'already_syncing']).meta({
   description:
     'syncing: a sync started in the background; not_connected: no Nextcloud account is connected; already_syncing: a sync is running already',

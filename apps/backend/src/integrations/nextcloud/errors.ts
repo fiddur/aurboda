@@ -16,3 +16,14 @@ export class NextcloudInputError extends Error {
     this.name = 'NextcloudInputError'
   }
 }
+
+const OVERSIZED_ANSWER = 'NextcloudOversizedAnswerError'
+
+export const oversizedAnswer = (): NextcloudApiError =>
+  Object.assign(new NextcloudApiError('Nextcloud sent more than expected'), {
+    name: OVERSIZED_ANSWER,
+  })
+
+/** An answer that went on past what is read of it, for a file the size Nextcloud listed. */
+export const isOversizedAnswer = (error: unknown): boolean =>
+  error instanceof NextcloudApiError && error.name === OVERSIZED_ANSWER

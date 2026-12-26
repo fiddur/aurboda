@@ -36,6 +36,7 @@ import {
 } from '../integrations/home-assistant/sync.ts'
 import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { DEFAULT_SYNC_HISTORY_DAYS, syncLastFmData } from '../integrations/lastfm/sync.ts'
+import { NEXTCLOUD_FILES_DATA_TYPE } from '../integrations/nextcloud/files-sync.ts'
 import { NEXTCLOUD_CALENDARS_DATA_TYPE } from '../integrations/nextcloud/sync.ts'
 import {
   WEATHER_DATA_TYPE,
@@ -138,7 +139,7 @@ export interface SyncProviderConfig {
   dropbox?: Pick<DropboxService, 'isConnected' | 'syncNow'>
   /** Wahoo workout import (optional - if not provided, it is disabled). Its pass fires deduction itself. */
   wahoo?: Pick<WahooService, 'isConnected' | 'syncNow'>
-  /** Nextcloud calendar and contact sync (optional - if not provided, it is disabled). */
+  /** Nextcloud calendar, contact and activity file sync (optional - if not provided, it is disabled). */
   nextcloud?: Pick<NextcloudService, 'isConnected' | 'syncNow'>
   /** Weather pull from Open-Meteo (optional - if not provided, it is disabled). */
   syncWeather?: (user: string) => Promise<WeatherSyncResult>
@@ -289,8 +290,12 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         label: 'Nextcloud',
         provider: 'nextcloud',
         // Nextcloud slows down every request from an address that keeps failing to sign in.
-        stopsWhenRefused: [NEXTCLOUD_CALENDARS_DATA_TYPE, NEXTCLOUD_CONTACTS_DATA_TYPE],
-        what: 'Nextcloud calendars and contacts',
+        stopsWhenRefused: [
+          NEXTCLOUD_CALENDARS_DATA_TYPE,
+          NEXTCLOUD_CONTACTS_DATA_TYPE,
+          NEXTCLOUD_FILES_DATA_TYPE,
+        ],
+        what: 'Nextcloud calendars, contacts and activity files',
       }),
     ),
 

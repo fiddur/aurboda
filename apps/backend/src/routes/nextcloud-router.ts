@@ -7,10 +7,16 @@ import {
   type NextcloudConnectionResponse,
   type NextcloudContactsResponse,
   type NextcloudDisconnectResponse,
+  type NextcloudFilesFolderResponse,
+  type NextcloudFoldersQuery,
+  nextcloudFoldersQuerySchema,
+  type NextcloudFoldersResponse,
   type NextcloudLoginPollResponse,
   type NextcloudLoginResponse,
   type SetNextcloudCalendarsBody,
   setNextcloudCalendarsBodySchema,
+  type SetNextcloudFilesFolderBody,
+  setNextcloudFilesFolderBodySchema,
   type StartNextcloudLoginBody,
   startNextcloudLoginBodySchema,
   UUID_RE,
@@ -21,7 +27,7 @@ import type { NextcloudService } from '../services/nextcloud.ts'
 import { NextcloudApiError, NextcloudInputError } from '../integrations/nextcloud/errors.ts'
 import { CONTACT_LINK_NOT_FOUND } from '../services/nextcloud-contacts.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
-import { validateBody } from '../validation.ts'
+import { validateBody, validateQuery } from '../validation.ts'
 
 /** What the service refused, as an answer; anything else is an unexpected error and thrown on. */
 const refusal = (error: unknown): { body: { error: string; success: false }; code: 400 | 502 } => {
@@ -38,11 +44,14 @@ export const createNextcloudRouter = (
     NextcloudService,
     | 'disconnect'
     | 'getConnection'
+    | 'getFilesFolder'
     | 'linkContacts'
     | 'listCalendars'
     | 'listContacts'
+    | 'listFolders'
     | 'pollLogin'
     | 'setCalendars'
+    | 'setFilesFolder'
     | 'startLogin'
     | 'unlinkContact'
   >,
@@ -148,6 +157,42 @@ export const createNextcloudRouter = (
         return
       }
       res.status(404).json({ error: CONTACT_LINK_NOT_FOUND, success: false })
+    },
+  )
+
+  router.get<Record<string, never>, NextcloudFilesFolderResponse>(
+    '/files/folder',
+    authMiddleware,
+    async (req, res) => {
+      res.json(await nextcloud.getFilesFolder(req.user!))
+    },
+  )
+
+  router.put<Record<string, never>, NextcloudFilesFolderResponse | BaseResponse, SetNextcloudFilesFolderBody>(
+    '/files/folder',
+    authMiddleware,
+    validateBody(setNextcloudFilesFolderBodySchema),
+    async (req, res) => {
+      try {
+        res.json(await nextcloud.setFilesFolder(req.user!, req.body.folder_path))
+      } catch (error) {
+        const { body, code } = refusal(error)
+        res.status(code).json(body)
+      }
+    },
+  )
+
+  router.get<Record<string, never>, NextcloudFoldersResponse | BaseResponse, unknown, NextcloudFoldersQuery>(
+    '/files/folders',
+    authMiddleware,
+    validateQuery(nextcloudFoldersQuerySchema),
+    async (req, res) => {
+      try {
+        res.json(await nextcloud.listFolders(req.user!, req.query.path))
+      } catch (error) {
+        const { body, code } = refusal(error)
+        res.status(code).json(body)
+      }
     },
   )
 

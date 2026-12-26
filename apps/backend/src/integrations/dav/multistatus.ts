@@ -52,7 +52,7 @@ export const foundProperties = (response: unknown): XmlNode =>
       .filter(isNode),
   )
 
-const decoded = (path: string): string | undefined => {
+export const decodedPath = (path: string): string | undefined => {
   try {
     return decodeURIComponent(path)
   } catch {
@@ -62,8 +62,8 @@ const decoded = (path: string): string | undefined => {
 
 /** The href's path below the home, decoded; undefined when it leads anywhere else. */
 export const pathBelow = (href: string, homePath: string): string | undefined => {
-  const path = decoded(href)
-  const home = decoded(homePath)
+  const path = decodedPath(href)
+  const home = decodedPath(homePath)
   if (path === undefined || home === undefined || /[?#]/.test(href)) return undefined
   if (!path.startsWith(home) || path.split(/[/\\]/).some((segment) => segment === '..')) return undefined
   return path.slice(home.length).replace(/\/+$/, '') || undefined

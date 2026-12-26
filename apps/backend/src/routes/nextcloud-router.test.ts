@@ -27,15 +27,21 @@ const linked = {
   success: true,
 }
 
+const folder = { folder_path: '/Sport', success: true }
+const folders = { folders: [{ name: 'Rides', path: '/Sport/Rides' }], path: '/Sport', success: true }
+
 const buildApp = () => {
   const nextcloud = {
     disconnect: vi.fn(async () => ({ revoked: true, success: true })),
     getConnection: vi.fn(async () => ({ connected: false, success: true })),
+    getFilesFolder: vi.fn(async () => folder),
     linkContacts: vi.fn(async (_user: string, _body: LinkNextcloudContactsBody) => linked),
     listCalendars: vi.fn(async () => calendars),
     listContacts: vi.fn(async () => contacts),
+    listFolders: vi.fn(async (_user: string, _path: string) => folders),
     pollLogin: vi.fn(async () => ({ connected: false, status: 'pending' as const, success: true })),
     setCalendars: vi.fn(async (_user: string, _hrefs: string[]) => calendars),
+    setFilesFolder: vi.fn(async (_user: string, _path: string | null) => folder),
     startLogin: vi.fn(async (_user: string, _address: string) => ({
       expires_at: '2026-06-01T06:20:00.000Z',
       login_url: 'https://cloud.example.org/login/v2/flow/a',
@@ -106,11 +112,37 @@ describe('/nextcloud', () => {
     expect(await unlink(PERSON_ID)).toMatchObject({ body: missing, status: 404 })
   })
 
+  test('answers and chooses the folder of activity files', async () => {
+    const { app, nextcloud } = buildApp()
+    expect((await supertest(app).get('/nextcloud/files/folder')).body).toEqual(folder)
+    const put = (folder_path: string | null) =>
+      supertest(app).put('/nextcloud/files/folder').send({ folder_path })
+    expect((await put(' /Sport/ ')).body).toEqual(folder)
+    expect(nextcloud.setFilesFolder).toHaveBeenLastCalledWith('tester', '/Sport')
+    expect((await put(null)).status).toBe(200)
+    expect(nextcloud.setFilesFolder).toHaveBeenLastCalledWith('tester', null)
+  })
+
+  test('lists the folders of a folder, of all files without one', async () => {
+    const { app, nextcloud } = buildApp()
+    const list = (query: object) => supertest(app).get('/nextcloud/files/folders').query(query)
+    expect((await list({ path: '/Sport/2026 år' })).body).toEqual(folders)
+    expect(nextcloud.listFolders).toHaveBeenLastCalledWith('tester', '/Sport/2026 år')
+    await list({})
+    expect(nextcloud.listFolders).toHaveBeenLastCalledWith('tester', '/')
+    expect((await list({ path: '/../bob' })).status).toBe(400)
+    expect(nextcloud.listFolders).toHaveBeenCalledTimes(2)
+  })
+
   test('refuses a body that is not valid', async () => {
     const { app, nextcloud } = buildApp()
     expect((await supertest(app).post('/nextcloud/login').send({ server_url: ' ' })).status).toBe(400)
     expect((await supertest(app).put('/nextcloud/calendars').send({})).status).toBe(400)
     expect((await supertest(app).post('/nextcloud/contacts/links').send({ contacts: [] })).status).toBe(400)
+    expect((await supertest(app).put('/nextcloud/files/folder').send({ folder_path: 'Sport' })).status).toBe(
+      400,
+    )
+    expect(nextcloud.setFilesFolder).not.toHaveBeenCalled()
     expect(nextcloud.linkContacts).not.toHaveBeenCalled()
     expect(nextcloud.startLogin).not.toHaveBeenCalled()
     expect(nextcloud.setCalendars).not.toHaveBeenCalled()
@@ -127,12 +159,16 @@ describe('/nextcloud', () => {
     nextcloud.setCalendars.mockRejectedValue(error)
     nextcloud.listContacts.mockRejectedValue(error)
     nextcloud.linkContacts.mockRejectedValue(error)
+    nextcloud.setFilesFolder.mockRejectedValue(error)
+    nextcloud.listFolders.mockRejectedValue(error)
     const responses = [
       await supertest(app).post('/nextcloud/login').send({ server_url: 'x' }),
       await supertest(app).post('/nextcloud/login/poll'),
       await supertest(app).get('/nextcloud/calendars'),
       await supertest(app).put('/nextcloud/calendars').send({ hrefs: [] }),
       await supertest(app).get('/nextcloud/contacts'),
+      await supertest(app).put('/nextcloud/files/folder').send({ folder_path: '/Sport' }),
+      await supertest(app).get('/nextcloud/files/folders'),
       await supertest(app)
         .post('/nextcloud/contacts/links')
         .send({ contacts: [{ addressbook_href: HREF, uid: 'u1' }] }),

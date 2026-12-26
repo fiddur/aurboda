@@ -10,9 +10,13 @@ import {
   nextcloudConnectionResponseSchema,
   nextcloudContactsResponseSchema,
   nextcloudDisconnectResponseSchema,
+  nextcloudFilesFolderResponseSchema,
+  nextcloudFoldersQuerySchema,
+  nextcloudFoldersResponseSchema,
   nextcloudLoginPollResponseSchema,
   nextcloudLoginResponseSchema,
   setNextcloudCalendarsBodySchema,
+  setNextcloudFilesFolderBodySchema,
   startNextcloudLoginBodySchema,
 } from '../schemas/nextcloud.ts'
 import { errorResponse } from './responses.ts'
@@ -48,7 +52,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/nextcloud': {
     delete: operation({
       description:
-        'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort, `revoked` tells), and delete the connection, a pending sign-in, the chosen calendars, the links between people and contacts, and the sync state. Events already synced stay, and so do the people and their dates. The same as the disconnect_nextcloud MCP tool.',
+        'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort, `revoked` tells), and delete the connection, a pending sign-in, the chosen calendars, the links between people and contacts, the folder activity files are imported from, and the sync state. Events and activities already imported stay, and so do the people and their dates. The same as the disconnect_nextcloud MCP tool.',
       ok: 'Disconnected',
       response: nextcloudDisconnectResponseSchema,
       summary: 'Disconnect Nextcloud',
@@ -120,6 +124,43 @@ export const paths: ZodOpenApiPathsObject = {
       requestParams: { path: z.object({ person_id: z.string().uuid() }) },
     },
   },
+  '/nextcloud/files/folder': {
+    get: operation({
+      description:
+        'The folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders; null when none is chosen. Asks nothing of Nextcloud. The same as the get_nextcloud_files_folder MCP tool.',
+      ok: 'The folder',
+      response: nextcloudFilesFolderResponseSchema,
+      summary: 'Get the Nextcloud folder of activity files',
+    }),
+    put: operation({
+      body: setNextcloudFilesFolderBodySchema,
+      description:
+        'Choose the one folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders, or null to import none. Another folder is read from the start, and a file that was imported before is recognised by its content. Activities already imported stay, and nothing is ever written to Nextcloud. Does not start a sync; use `POST /sync/nextcloud`. The same as the set_nextcloud_files_folder MCP tool.',
+      errors: {
+        400: errorResponse('Nextcloud is not connected, or has no such folder'),
+        502: upstreamError(),
+      },
+      ok: 'The folder after the change',
+      response: nextcloudFilesFolderResponseSchema,
+      summary: 'Choose the Nextcloud folder of activity files',
+    }),
+  },
+  '/nextcloud/files/folders': {
+    get: {
+      ...operation({
+        description:
+          'The folders directly in a folder of the connected Nextcloud account, by name, to browse to the one to import activity files from. The same as the list_nextcloud_folders MCP tool.',
+        errors: {
+          400: errorResponse('Nextcloud is not connected, or has no such folder'),
+          502: upstreamError(),
+        },
+        ok: 'The folders',
+        response: nextcloudFoldersResponseSchema,
+        summary: 'List the folders in a Nextcloud folder',
+      }),
+      requestParams: { query: nextcloudFoldersQuerySchema },
+    },
+  },
   '/nextcloud/login': {
     post: operation({
       body: startNextcloudLoginBodySchema,
@@ -137,7 +178,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/nextcloud/login/poll': {
     post: operation({
       description:
-        'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have. Poll every couple of seconds while it answers pending. Signing in to another server or as another user forgets the chosen calendars and the links between people and contacts. The same as the poll_nextcloud_login MCP tool.',
+        'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have. Poll every couple of seconds while it answers pending. Signing in to another server or as another user forgets the chosen calendars, the links between people and contacts, and the folder activity files are imported from. The same as the poll_nextcloud_login MCP tool.',
       errors: { 400: errorResponse('Not an address Aurboda may connect to'), 502: upstreamError() },
       ok: 'How far the sign-in has come',
       response: nextcloudLoginPollResponseSchema,

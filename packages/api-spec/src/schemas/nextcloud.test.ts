@@ -3,7 +3,9 @@ import { describe, it } from 'node:test'
 
 import {
   linkNextcloudContactsBodySchema,
+  nextcloudFoldersQuerySchema,
   setNextcloudCalendarsBodySchema,
+  setNextcloudFilesFolderBodySchema,
   startNextcloudLoginBodySchema,
 } from './nextcloud.ts'
 
@@ -53,5 +55,43 @@ describe('linkNextcloudContactsBodySchema', () => {
     assert.equal(parse({ contacts: Array.from({ length: 201 }, () => contact) }), false)
     assert.equal(parse({ contacts: [{ ...contact, person_id: 'anna' }] }), false)
     assert.equal(parse({ contacts: [contact], notify_days_before: 61 }), false)
+  })
+})
+
+describe('setNextcloudFilesFolderBodySchema', () => {
+  const parse = (folder_path: unknown) => setNextcloudFilesFolderBodySchema.safeParse({ folder_path })
+
+  it('takes a path, trimmed and without a trailing slash, all files, and none', () => {
+    assert.equal(parse('/Sport/2026 år').data?.folder_path, '/Sport/2026 år')
+    assert.equal(parse('  /Sport/Rides// ').data?.folder_path, '/Sport/Rides')
+    assert.equal(parse('/').data?.folder_path, '/')
+    assert.equal(parse('//').data?.folder_path, '/')
+    assert.equal(parse('/a..b/.hidden').success, true)
+    assert.equal(parse(null).data?.folder_path, null)
+  })
+
+  it('refuses what is no path below the files', () => {
+    for (const path of [
+      '',
+      ' ',
+      'Sport',
+      '/Sport/../x',
+      '/..',
+      '/./x',
+      '/a//b',
+      '/a\nb',
+      `/${'a'.repeat(1000)}`,
+    ]) {
+      assert.equal(parse(path).success, false, JSON.stringify(path))
+    }
+    assert.equal(parse(undefined).success, false)
+  })
+})
+
+describe('nextcloudFoldersQuerySchema', () => {
+  it('looks in all files unless a folder is given', () => {
+    assert.deepEqual(nextcloudFoldersQuerySchema.parse({}), { path: '/' })
+    assert.deepEqual(nextcloudFoldersQuerySchema.parse({ path: '/Sport/' }), { path: '/Sport' })
+    assert.equal(nextcloudFoldersQuerySchema.safeParse({ path: '../x' }).success, false)
   })
 })

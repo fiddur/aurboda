@@ -1,0 +1,46 @@
+.data-sources-page {
+  .nextcloud-files-folder {
+    overflow-wrap: anywhere;
+  }
+
+  .nextcloud-folder-browser {
+    margin-bottom: 1rem;
+  }
+
+  .nextcloud-folder-breadcrumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    margin-bottom: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  .nextcloud-folder-link,
+  .nextcloud-folder {
+    border: none;
+    background: none;
+    color: var(--color-accent);
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .nextcloud-folder-link {
+    padding: 0;
+    text-decoration: underline;
+  }
+
+  .nextcloud-folders {
+    max-height: 24rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .nextcloud-folder {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+  }
+}

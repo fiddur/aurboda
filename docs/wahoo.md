@@ -83,7 +83,7 @@ them again.
 - **One import run per pass.** A pass that imports files opens one run of the activity files import, so each
   pass shows in the [import history](./data-import.md) with an outcome per file, under the path
   `wahoo/<workout id> <name>.fit`. A run abandons only an open run of its own kind (a pass, a webhook event,
-  a manual upload or a Dropbox pass), so they never close each other's.
+  a manual upload, a Dropbox or a Nextcloud pass), so they never close each other's.
 - **Rate limit.** Every Wahoo answer says how many calls are left in the day, the hour and the five minutes;
   the lowest of the three counts. When two or fewer are left, or Wahoo answers 429, the pass stops, keeps
   what it settled, and stores Wahoo's reset time as the sync state's `retry_after`, with the state

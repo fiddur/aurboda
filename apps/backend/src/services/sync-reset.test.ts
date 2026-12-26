@@ -4,14 +4,20 @@ import type * as dbIndex from '../db/index.ts'
 
 vi.mock('../db/index.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof dbIndex>()),
+  clearNextcloudFilesSeen: vi.fn(async () => {}),
   resetContactAddressbookSync: vi.fn(async () => {}),
   resetNextcloudCalendarSync: vi.fn(async () => {}),
   resetSyncState: vi.fn(async () => {}),
   upsertSyncState: vi.fn(async () => {}),
 }))
 
-const { resetContactAddressbookSync, resetNextcloudCalendarSync, resetSyncState, upsertSyncState } =
-  await import('../db/index.ts')
+const {
+  clearNextcloudFilesSeen,
+  resetContactAddressbookSync,
+  resetNextcloudCalendarSync,
+  resetSyncState,
+  upsertSyncState,
+} = await import('../db/index.ts')
 const { resetProviderSyncState } = await import('./sync-reset.ts')
 
 const idle = (provider: string, data_type: string) => ({
@@ -56,12 +62,13 @@ describe('resetProviderSyncState', () => {
     expect(upsertSyncState).not.toHaveBeenCalled()
   })
 
-  test('forgets the Nextcloud state and what was read of each calendar and address book', async () => {
+  test('forgets the Nextcloud state and what was read of each calendar, address book and file', async () => {
     await resetProviderSyncState('alice', 'nextcloud')
 
     expect(resetSyncState).toHaveBeenCalledWith('alice', 'nextcloud')
     expect(resetNextcloudCalendarSync).toHaveBeenCalledWith('alice')
     expect(resetContactAddressbookSync).toHaveBeenCalledWith('alice', 'nextcloud')
+    expect(clearNextcloudFilesSeen).toHaveBeenCalledWith('alice')
   })
 
   test.each([

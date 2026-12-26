@@ -415,6 +415,24 @@ export const systemTables: Record<string, string> = {
     )
   `,
 
+  nextcloud_files_folder: `
+    CREATE TABLE IF NOT EXISTS nextcloud_files_folder (
+      singleton    BOOLEAN PRIMARY KEY DEFAULT true,
+      folder_path  TEXT NOT NULL,
+      CHECK (singleton)
+    )
+  `,
+
+  // Files and folders of that folder a sync pass handled, by path below the user's files; a folder's ends with /
+  // and its seen_at is when everything in it was last listed.
+  nextcloud_files_seen: `
+    CREATE TABLE IF NOT EXISTS nextcloud_files_seen (
+      path     TEXT PRIMARY KEY,
+      etag     TEXT NOT NULL,
+      seen_at  TIMESTAMPTZ NOT NULL
+    )
+  `,
+
   // Wahoo workouts a sync pass settled: imported, without a file (yet), or failed with its attempt count.
   wahoo_workouts: `
     CREATE TABLE IF NOT EXISTS wahoo_workouts (
