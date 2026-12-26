@@ -8,10 +8,13 @@ import {
   contactTarget,
   differingName,
   failureText,
+  folderBreadcrumbs,
+  folderLabel,
   linkBodies,
   linkedText,
   LOGIN_POLL_INTERVAL_MS,
   loginPollInterval,
+  parentFolder,
   selectionChanged,
   shownContacts,
   storedSelection,
@@ -158,5 +161,24 @@ describe('the contacts', () => {
     const failure = { addressbook_href: '/contacts/', error: 'Person not found', uid: 'u2' }
     expect(failureText(failure, [erik, bo])).toBe('Bo: Person not found')
     expect(failureText(failure, [])).toBe('u2: Person not found')
+  })
+})
+
+describe('folders', () => {
+  test('are named by their path, and the top as all files', () => {
+    expect(folderLabel('/')).toBe('All files')
+    expect(folderLabel('/Sport/Rides')).toBe('/Sport/Rides')
+  })
+
+  test('have a way back to the top', () => {
+    expect(folderBreadcrumbs('/')).toEqual([{ name: 'All files', path: '/' }])
+    expect(folderBreadcrumbs('/Sport/2026 år')).toEqual([
+      { name: 'All files', path: '/' },
+      { name: 'Sport', path: '/Sport' },
+      { name: '2026 år', path: '/Sport/2026 år' },
+    ])
+    expect(parentFolder('/Sport/Rides')).toBe('/Sport')
+    expect(parentFolder('/Sport')).toBe('/')
+    expect(parentFolder('/')).toBe('/')
   })
 })

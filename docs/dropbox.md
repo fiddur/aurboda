@@ -73,8 +73,8 @@ activities already imported stay.
 - **A refused connection.** When Dropbox turns down the refresh token, for example after you removed the app
   under Dropbox's _Connected apps_, the [`sync_auth_failed` alert](./data-sources.md#sync-alerts) is raised;
   connect again on the page. Dropbox never raises a quiet-source alert: rides are irregular.
-- **Runs of their own.** Each run records what opened it: a manual upload, a Dropbox pass, a Wahoo pass or a
-  Wahoo webhook event. Starting a run abandons only an open run of the same kind, so a manual activity files
+- **Runs of their own.** Each run records what opened it: a manual upload, a Dropbox pass, a [Nextcloud](./nextcloud.md)
+  pass, a Wahoo pass or a Wahoo webhook event. Starting a run abandons only an open run of the same kind, so a manual activity files
   import and a Dropbox pass never close each other's.
 
 ### REST and MCP

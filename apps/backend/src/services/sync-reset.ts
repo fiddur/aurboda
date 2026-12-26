@@ -1,5 +1,6 @@
 import {
   clearDropboxCursor,
+  clearNextcloudFilesSeen,
   resetContactAddressbookSync,
   resetNextcloudCalendarSync,
   resetSyncState,
@@ -33,7 +34,8 @@ type Reset = (user: string, dataType?: string) => Promise<void>
 /**
  * Strava, Gravl and Withings set their state idle and keep the last sync time, so the next sync
  * continues from it; the others forget it, so the next sync is a first sync (Dropbox also forgets
- * its listing position, so it lists the whole folder again, and Nextcloud what it read of each calendar and address book). Wahoo keeps which workouts it settled,
+ * its listing position, so it lists the whole folder again, and Nextcloud what it read of each calendar and address book, and
+ * which activity files it has handled). Wahoo keeps which workouts it settled,
  * so a reset does not fetch them again.
  */
 const resets: Record<ResettableSyncProvider, Reset> = {
@@ -50,6 +52,7 @@ const resets: Record<ResettableSyncProvider, Reset> = {
     await resetSyncState(user, 'nextcloud')
     await resetNextcloudCalendarSync(user)
     await resetContactAddressbookSync(user, 'nextcloud')
+    await clearNextcloudFilesSeen(user)
   },
   oura: (user, dataType) => resetSyncState(user, 'oura', dataType),
   rescuetime: (user, dataType) => resetSyncState(user, 'rescuetime', dataType),

@@ -84,7 +84,7 @@ const mapItem = (row: QueryResultRow): ArchiveImportItemRecord => ({
 })
 
 /** What opened a run: a manual upload, or a server-side pass or webhook that imports on its own. */
-export type ArchiveImportOrigin = 'manual' | 'dropbox' | 'wahoo' | 'wahoo_webhook'
+export type ArchiveImportOrigin = 'manual' | 'dropbox' | 'wahoo' | 'wahoo_webhook' | 'nextcloud'
 
 /** Starts a run, abandoning any run of the same source and origin still open. */
 export const createArchiveImportRun = async (

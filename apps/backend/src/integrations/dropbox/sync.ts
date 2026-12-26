@@ -6,7 +6,6 @@
  * lists those files again; the importer recognises a file it has seen by its content. A download that
  * fails for a while (429, 5xx, network, timeout) ends the pass there, so its page is listed again next time.
  */
-import { archiveImportSourceInfo, classifyArchivePath } from '@aurboda/api-spec'
 import { addMinutes, addSeconds } from 'date-fns'
 
 import type { DropboxFolder, SyncState } from '../../db/index.ts'
@@ -21,6 +20,7 @@ import type {
 } from './client.ts'
 
 import { MAX_ACTIVITY_FILE_BYTES } from '../../services/activity-files/parse.ts'
+import { importRemoteFile, isActivityFilePath } from '../../services/activity-files/remote-import.ts'
 import { rateLimitedState } from '../../services/sync-hold.ts'
 import { DROPBOX_PROVIDER, isDropboxApiError, isOversizedDownload } from './client.ts'
 
@@ -53,10 +53,8 @@ export interface DropboxSyncResult {
   retry_after?: Date
 }
 
-const activityFiles = archiveImportSourceInfo('activity_files')
-
 const isActivityFile = (entry: DropboxEntry): entry is DropboxFileEntry =>
-  entry['.tag'] === 'file' && classifyArchivePath(activityFiles, entry.path_display ?? entry.name) === 'item'
+  entry['.tag'] === 'file' && isActivityFilePath(entry.path_display ?? entry.name)
 
 /** The activity files of a page that are small enough to import; the rest are audited and left out. */
 export const importableFiles = (
@@ -85,6 +83,8 @@ const isRateLimit = (error: unknown): error is DropboxApiError =>
 /** A download error that says nothing about the file: trying it again later may well work. */
 const isTransient = (error: unknown): boolean =>
   !isOversizedDownload(error) && (!isDropboxApiError(error) || error.status === 429 || error.status >= 500)
+
+const isFileError = (error: unknown): boolean => !isAuthFailure(error) && !isTransient(error)
 
 const syncState = (status: SyncState['status'], extra: Partial<SyncState> = {}): SyncState => ({
   data_type: DROPBOX_DATA_TYPE,
@@ -118,27 +118,16 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
     }
 
     const importOne = async (run: string, file: DropboxFileEntry): Promise<void> => {
-      const path = file.path_display ?? file.path_lower ?? file.name
-      let bytes: Uint8Array
-      try {
-        bytes = await deps.client.download(token, file.id, file.size)
-      } catch (error) {
-        if (isAuthFailure(error) || isTransient(error)) throw error
-        counts.files_failed++
-        await deps.imports.recordFailed(user, run, `dropbox:${file.id}`, `${path}: ${errorText(error)}`)
-        return
-      }
-      const imported = await deps.imports.importFile(user, run, path, bytes)
-      if (!imported.ok) {
-        if (imported.runClosed) {
-          throw new Error(`The import of this Dropbox sync was closed: ${imported.error}`)
-        }
-        counts.files_failed++
-        await deps.imports.recordFailed(user, run, `dropbox:${file.id}`, `${path}: ${imported.error}`)
-        return
-      }
-      if (imported.outcome === 'failed') counts.files_failed++
-      if (imported.outcome === 'imported' || imported.outcome === 'updated') counts.files_imported++
+      const outcome = await importRemoteFile(
+        deps.imports,
+        user,
+        () => Promise.resolve(run),
+        { key: `dropbox:${file.id}`, path: file.path_display ?? file.path_lower ?? file.name },
+        () => deps.client.download(token, file.id, file.size),
+        isFileError,
+      )
+      if (outcome === 'failed') counts.files_failed++
+      if (outcome === 'imported') counts.files_imported++
     }
 
     let page = await firstPage()

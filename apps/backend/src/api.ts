@@ -108,14 +108,19 @@ import {
   deleteContactAddressbooks,
   deleteContactLink,
   deleteNextcloudConnection,
+  deleteNextcloudFilesSeen,
+  deleteNextcloudFilesSeenBelow,
   deleteNextcloudLogin,
   getDropboxFolder,
   getNextcloudCalendars,
   getNextcloudConnection,
+  getNextcloudFilesFolder,
   getNextcloudLogin,
   listContactAddressbooks,
   listContactLinks,
+  listNextcloudFilesSeen,
   listPeople,
+  markNextcloudFileSeen,
   setContactAddressbookError,
   setContactAddressbookSynced,
   setContactLinkMissing,
@@ -123,6 +128,7 @@ import {
   setNextcloudCalendars,
   setNextcloudCalendarSynced,
   setNextcloudConnection,
+  setNextcloudFilesFolder,
   setNextcloudLogin,
   setDropboxAccountEmail,
   setDropboxCursor,
@@ -349,7 +355,8 @@ import { createLoginMethodCounter } from './services/login-methods.ts'
 import { createLoginNext } from './services/login-next.ts'
 import { createStatusDeps } from './services/mastodon/statuses.ts'
 import { createNextcloudContactsService } from './services/nextcloud-contacts.ts'
-import { createNextcloudService } from './services/nextcloud.ts'
+import { createNextcloudFilesService } from './services/nextcloud-files.ts'
+import { createNextcloudService, runParts } from './services/nextcloud.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
   notificationStore,
@@ -778,12 +785,28 @@ const main = async () => {
     unlink: (user, personId) => deleteContactLink(user, personId),
     upsertSyncState: (user, state) => upsertSyncState(user, state),
   })
+  const nextcloudFiles = createNextcloudFilesService({
+    auditInfo,
+    auditWarn,
+    client: nextcloudClient,
+    deleteSeen: (user, paths) => deleteNextcloudFilesSeen(user, paths),
+    deleteSeenBelow: (user, folderPath) => deleteNextcloudFilesSeenBelow(user, folderPath),
+    getConnection: (user) => getNextcloudConnection(user),
+    getFolder: (user) => getNextcloudFilesFolder(user),
+    imports: serverSideImports,
+    listSeen: (user) => listNextcloudFilesSeen(user),
+    markSeen: (user, seen) => markNextcloudFileSeen(user, seen),
+    now: () => new Date(),
+    setFolder: (user, path) => setNextcloudFilesFolder(user, path),
+    upsertSyncState: (user, state) => upsertSyncState(user, state),
+  })
   const nextcloudService = createNextcloudService({
     clearAuthFailures: (user) => clearSyncAuthFailures(user, [NEXTCLOUD_PROVIDER]),
     client: nextcloudClient,
     contacts: nextcloudContacts,
     deleteConnection: (user) => deleteNextcloudConnection(user),
     deleteLogin: (user) => deleteNextcloudLogin(user),
+    files: nextcloudFiles,
     getCalendars: (user) => getNextcloudCalendars(user),
     getConnection: (user) => getNextcloudConnection(user),
     getIcsCalendarNames: async (user) => ((await getSettings(user)).calendars ?? []).map(({ name }) => name),
@@ -791,22 +814,25 @@ const main = async () => {
     getVisibleSyncStates: (user, provider) => getVisibleSyncStates(user, provider),
     now: () => new Date(),
     resetSyncState: (user) => resetProviderSyncState(user, NEXTCLOUD_PROVIDER),
-    runPass: async (user) => {
-      const calendars = await syncNextcloudCalendars(user, {
-        auditWarn,
-        fetchIcs: (url, credentials) =>
-          createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url, credentials),
-        getCalendars: (u) => getNextcloudCalendars(u),
-        getConnection: (u) => getNextcloudConnection(u),
-        listCalendars: (connection) => nextcloudClient.listCalendars(connection),
-        now: () => new Date(),
-        setCalendarError: (u, href, error) => setNextcloudCalendarError(u, href, error),
-        setCalendarSynced: (u, href, read) => setNextcloudCalendarSynced(u, href, read),
-        storeFeed: (u, name, ics, options) => storeCalendarFeed(u, name, ics, options),
-        upsertSyncState: (u, state) => upsertSyncState(u, state),
-      })
-      return { ...calendars, ...(await nextcloudContacts.syncContacts(user)) }
-    },
+    runPass: (user) =>
+      runParts([
+        () =>
+          syncNextcloudCalendars(user, {
+            auditWarn,
+            fetchIcs: (url, credentials) =>
+              createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url, credentials),
+            getCalendars: (u) => getNextcloudCalendars(u),
+            getConnection: (u) => getNextcloudConnection(u),
+            listCalendars: (connection) => nextcloudClient.listCalendars(connection),
+            now: () => new Date(),
+            setCalendarError: (u, href, error) => setNextcloudCalendarError(u, href, error),
+            setCalendarSynced: (u, href, read) => setNextcloudCalendarSynced(u, href, read),
+            storeFeed: (u, name, ics, options) => storeCalendarFeed(u, name, ics, options),
+            upsertSyncState: (u, state) => upsertSyncState(u, state),
+          }),
+        () => nextcloudContacts.syncContacts(user),
+        () => nextcloudFiles.syncFiles(user),
+      ]),
     setCalendars: (user, calendars) => setNextcloudCalendars(user, calendars),
     setConnection: (user, connection) => setNextcloudConnection(user, connection),
     setLogin: (user, login) => setNextcloudLogin(user, login),

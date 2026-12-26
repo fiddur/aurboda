@@ -19,10 +19,11 @@ import type {
 } from '../db/index.ts'
 import type { ListedCalendar } from '../integrations/nextcloud/calendar-home.ts'
 import type { NextcloudClient } from '../integrations/nextcloud/client.ts'
-import type { NextcloudSyncResult } from '../integrations/nextcloud/sync.ts'
+import type { NextcloudFilesService } from './nextcloud-files.ts'
 
 import { normalizeServerUrl } from '../integrations/nextcloud/client.ts'
 import { NextcloudInputError } from '../integrations/nextcloud/errors.ts'
+import { NEXTCLOUD_FILES_DATA_TYPE } from '../integrations/nextcloud/files-sync.ts'
 import { NEXTCLOUD_CALENDARS_DATA_TYPE, NEXTCLOUD_PROVIDER } from '../integrations/nextcloud/sync.ts'
 import { createBackgroundSync } from './background-sync.ts'
 import { NEXTCLOUD_CONTACTS_DATA_TYPE, type NextcloudContactsService } from './nextcloud-contacts.ts'
@@ -32,12 +33,13 @@ const LOGIN_VALID_MINUTES = 20
 const MAX_NAME_LENGTH = 200
 
 export interface NextcloudServiceDeps {
-  client: Omit<NextcloudClient, 'listAddressBooks' | 'listContacts'>
+  client: Omit<NextcloudClient, 'downloadFile' | 'listAddressBooks' | 'listContacts' | 'listFolder'>
   contacts: Pick<
     NextcloudContactsService,
     'clearContacts' | 'linkContacts' | 'listContacts' | 'unlinkContact'
   >
-  runPass: (user: string) => Promise<NextcloudSyncResult>
+  files: Pick<NextcloudFilesService, 'clearFiles' | 'getFolder' | 'listFolders' | 'setFolder'>
+  runPass: (user: string) => Promise<unknown>
   getConnection: (user: string) => Promise<NextcloudConnection | null>
   setConnection: (user: string, connection: NextcloudConnection) => Promise<void>
   deleteConnection: (user: string) => Promise<void>
@@ -126,11 +128,27 @@ export const mergeCalendars = (
   ]
 }
 
+/**
+ * Runs the parts of a pass one after the other, each whatever became of those before it. The parts record
+ * their own failures; one that throws all the same fails the pass once every part has run.
+ */
+export const runParts = async (parts: readonly (() => Promise<unknown>)[]): Promise<void> => {
+  const errors: unknown[] = []
+  for (const part of parts) {
+    try {
+      await part()
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  if (errors.length > 0) throw errors[0]
+}
+
 export const createNextcloudService = (deps: NextcloudServiceDeps) => {
   const isConnected = async (user: string): Promise<boolean> => (await deps.getConnection(user)) !== null
 
   const sync = createBackgroundSync({
-    dataTypes: [NEXTCLOUD_CALENDARS_DATA_TYPE, NEXTCLOUD_CONTACTS_DATA_TYPE],
+    dataTypes: [NEXTCLOUD_CALENDARS_DATA_TYPE, NEXTCLOUD_CONTACTS_DATA_TYPE, NEXTCLOUD_FILES_DATA_TYPE],
     getVisibleSyncStates: deps.getVisibleSyncStates,
     isConnected,
     provider: NEXTCLOUD_PROVIDER,
@@ -153,6 +171,7 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
     if (!isSameAccount) {
       await deps.setCalendars(user, [])
       await deps.contacts.clearContacts(user)
+      await deps.files.clearFiles(user)
     }
     await deps.setConnection(user, connection)
     await deps.deleteLogin(user)
@@ -174,9 +193,12 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
   }
 
   return {
+    getFilesFolder: deps.files.getFolder,
     isConnected,
     linkContacts: deps.contacts.linkContacts,
     listContacts: deps.contacts.listContacts,
+    listFolders: deps.files.listFolders,
+    setFilesFolder: deps.files.setFolder,
     startSync: sync.startSync,
     syncNow: sync.syncNow,
     unlinkContact: deps.contacts.unlinkContact,
@@ -216,6 +238,7 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
       await deps.deleteLogin(user)
       await deps.setCalendars(user, [])
       await deps.contacts.clearContacts(user)
+      await deps.files.clearFiles(user)
       await deps.resetSyncState(user)
       return { revoked, success: true }
     },

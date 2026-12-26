@@ -21,9 +21,16 @@ import {
   parseAddressBookHome,
 } from '../carddav/addressbook.ts'
 import { type Contact, contactOf, parseVCards } from '../carddav/vcard.ts'
+import {
+  asFolderPath,
+  FOLDER_PROPFIND,
+  type FolderListing,
+  folderUrl,
+  parseFolderListing,
+} from '../dav/files.ts'
 import { basicAuthorization } from '../ical/credentials.ts'
 import { type ListedCalendar, parseCalendarHome } from './calendar-home.ts'
-import { NextcloudApiError, NextcloudInputError } from './errors.ts'
+import { NextcloudApiError, NextcloudInputError, oversizedAnswer } from './errors.ts'
 
 export type NextcloudHttp = (config: AxiosRequestConfig) => Promise<{ data: unknown; status: number }>
 
@@ -50,6 +57,9 @@ const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 
 /** A server that ignores which properties were asked for sends the photos too. */
 const MAX_CONTACTS_BYTES = 20 * 1024 * 1024
+
+const MAX_FOLDER_LISTING_BYTES = 20 * 1024 * 1024
+const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 
 /** Nextcloud names the app password after it. */
 const USER_AGENT = 'Aurboda'
@@ -78,10 +88,23 @@ const statusMessage = (status: number): string => {
 const statusError = (status: number): NextcloudApiError =>
   new NextcloudApiError(statusMessage(status), status)
 
+const fileStatusError = (status: number): NextcloudApiError => {
+  if (status === 401) return statusError(status)
+  const message =
+    status === 404 ? 'The file is no longer at Nextcloud (404)' : `Nextcloud answered ${status} for the file`
+  return new NextcloudApiError(message, status)
+}
+
 const errorCode = (error: unknown): string | undefined => {
   const code = (error as { code?: unknown } | null)?.code
   return typeof code === 'string' ? code : undefined
 }
+
+/** Axios gives the answer up at `maxContentLength` with an error that only its message tells from others. */
+const isPastMaxContentLength = (error: unknown): boolean =>
+  errorCode(error) === 'ERR_BAD_RESPONSE' &&
+  error instanceof Error &&
+  error.message.startsWith('maxContentLength')
 
 const toNextcloudError = (error: unknown): Error => {
   if (error instanceof NextcloudApiError || error instanceof NextcloudInputError) return error
@@ -91,6 +114,7 @@ const toNextcloudError = (error: unknown): Error => {
       'The Nextcloud address is private (local network or loopback); the server admin can allow it with CALENDAR_ALLOW_PRIVATE_ADDRESSES=true',
     )
   }
+  if (isPastMaxContentLength(error)) return oversizedAnswer()
   if (error instanceof SafeFetchError) return new NextcloudApiError('Could not resolve the Nextcloud host')
   return new NextcloudApiError(`Could not reach Nextcloud (${code ?? 'no response'})`)
 }
@@ -142,6 +166,12 @@ export const addressbookHomeUrl = ({
 }: Pick<NextcloudConnection, 'server_url' | 'user_id'>): string =>
   `${server_url}/remote.php/dav/addressbooks/users/${encodeURIComponent(user_id)}/`
 
+export const filesHomeUrl = ({
+  server_url,
+  user_id,
+}: Pick<NextcloudConnection, 'server_url' | 'user_id'>): string =>
+  `${server_url}/remote.php/dav/files/${encodeURIComponent(user_id)}`
+
 export const calendarExportUrl = (serverUrl: string, href: string): string =>
   `${new URL(serverUrl).origin}${href}?export`
 
@@ -163,29 +193,38 @@ export const createNextcloudClient = (deps: NextcloudClientDeps) => {
     return { ...publicOnlyAgents, proxy: false }
   }
 
-  const request = async (
+  const send = async (
     url: string,
-    { headers, ...config }: Pick<AxiosRequestConfig, 'data' | 'headers' | 'method'>,
-    maxResponseBytes = MAX_RESPONSE_BYTES,
-  ): Promise<{ body: string; status: number }> => {
+    { headers, ...config }: AxiosRequestConfig,
+  ): Promise<{ data: unknown; status: number }> => {
     try {
-      const { data, status } = await http({
+      return await http({
         ...(await reachability(url)),
+        maxBodyLength: MAX_RESPONSE_BYTES,
+        timeout: REQUEST_TIMEOUT_MS,
         ...config,
         headers: { 'User-Agent': USER_AGENT, ...headers },
-        maxBodyLength: MAX_RESPONSE_BYTES,
-        maxContentLength: maxResponseBytes,
         maxRedirects: 0,
-        responseType: 'text',
-        timeout: REQUEST_TIMEOUT_MS,
         transformResponse: (raw: unknown) => raw,
         url,
         validateStatus: () => true,
       })
-      return { body: typeof data === 'string' ? data : '', status }
     } catch (error) {
       throw toNextcloudError(error)
     }
+  }
+
+  const request = async (
+    url: string,
+    config: Pick<AxiosRequestConfig, 'data' | 'headers' | 'method'>,
+    maxResponseBytes = MAX_RESPONSE_BYTES,
+  ): Promise<{ body: string; status: number }> => {
+    const { data, status } = await send(url, {
+      ...config,
+      maxContentLength: maxResponseBytes,
+      responseType: 'text',
+    })
+    return { body: typeof data === 'string' ? data : '', status }
   }
 
   const ocs = (url: string, method: 'DELETE' | 'GET', credentials: LoginCredentials) =>
@@ -295,6 +334,38 @@ export const createNextcloudClient = (deps: NextcloudClientDeps) => {
       const cards = parseAddressBookCards(body, href)
       if (!cards) throw new NextcloudApiError('Nextcloud did not answer with a list of contacts')
       return cards.flatMap(parseVCards).flatMap((card) => contactOf(card) ?? [])
+    },
+
+    /** What is directly in a folder of the user's files. One that is a file fails with the status 207. */
+    listFolder: async (connection: NextcloudConnection, path: string): Promise<FolderListing> => {
+      const home = filesHomeUrl(connection)
+      const url = folderUrl(home, asFolderPath(path))
+      const body = await dav(connection, url, 'PROPFIND', FOLDER_PROPFIND, MAX_FOLDER_LISTING_BYTES)
+      const listing = parseFolderListing(body, new URL(home).pathname, path)
+      if (!listing) throw new NextcloudApiError('Nextcloud did not answer with a folder listing', 207)
+      return listing
+    },
+
+    /**
+     * The size is checked after the status, and the answer cut off no earlier than any other: the body of an
+     * error can be longer than a small file, and must not pass for a file that outgrew its listed size.
+     */
+    downloadFile: async (
+      connection: NextcloudConnection,
+      path: string,
+      maxBytes: number,
+    ): Promise<Uint8Array> => {
+      const { data, status } = await send(folderUrl(filesHomeUrl(connection), path), {
+        headers: { Authorization: authorizationOf(connection) },
+        maxContentLength: Math.max(maxBytes, MAX_RESPONSE_BYTES),
+        method: 'GET',
+        responseType: 'arraybuffer',
+        timeout: DOWNLOAD_TIMEOUT_MS,
+      })
+      if (status !== 200) throw fileStatusError(status)
+      if (!(data instanceof Uint8Array)) throw new NextcloudApiError('Nextcloud did not answer with a file')
+      if (data.byteLength > maxBytes) throw oversizedAnswer()
+      return data
     },
   }
 }

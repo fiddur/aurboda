@@ -122,3 +122,17 @@ export const failureText = (
   const name = contacts.find((contact) => contactKey(contact) === key)?.name ?? failure.uid
   return `${name}: ${failure.error}`
 }
+
+/** "All files" for the top, else the path. */
+export const folderLabel = (path: string): string => (path === '/' ? 'All files' : path)
+
+export const parentFolder = (path: string): string => path.slice(0, path.lastIndexOf('/')) || '/'
+
+/** The folders on the way from the top to `path`, itself last. */
+export const folderBreadcrumbs = (path: string): { name: string; path: string }[] => [
+  { name: folderLabel('/'), path: '/' },
+  ...path
+    .split('/')
+    .filter((name) => name !== '')
+    .map((name, index, names) => ({ name, path: `/${names.slice(0, index + 1).join('/')}` })),
+]

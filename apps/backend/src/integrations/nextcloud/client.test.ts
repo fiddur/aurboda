@@ -4,8 +4,10 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { publicOnlyAgents, SafeFetchError } from '../../services/safe-fetch.ts'
 import { ADDRESSBOOK_CARDS_XML, ADDRESSBOOK_HOME_XML, BOOK_PATH } from '../carddav/addressbook.fixtures.ts'
+import { SPORT_FOLDER_XML } from '../dav/files.fixtures.ts'
 import { CALENDAR_HOME_XML } from './calendar-home.fixtures.ts'
 import { createNextcloudClient, normalizeServerUrl } from './client.ts'
+import { isOversizedAnswer } from './errors.ts'
 
 const BASE = 'https://cloud.example.org'
 const APP_PASSWORD = 'app-pass-word'
@@ -26,7 +28,8 @@ const setup = (
   const http = vi.fn(async (_config: AxiosRequestConfig) => {
     if (answer instanceof Error) throw answer
     const { body = '', status = 200 } = answer
-    return { data: typeof body === 'string' ? body : JSON.stringify(body), status }
+    const data = typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body)
+    return { data, status }
   })
   const assertPublic = vi.fn(async (_url: string) => {})
   const client = createNextcloudClient({ allowPrivate: () => allowPrivate, assertPublic, http })
@@ -277,6 +280,68 @@ describe('listContacts', () => {
   })
 })
 
+describe('listFolder', () => {
+  test('asks one level deep and answers what is in the folder', async () => {
+    const { client, sent } = setup({ body: SPORT_FOLDER_XML, status: 207 })
+    const { entries, etag } = await client.listFolder(connection, '/Sport')
+    expect(etag).toBe('"6b2efde41284b"')
+    expect(entries.map(({ path }) => path)).toEqual(['/Sport/2026 år/', '/Sport/morning.fit'])
+    expect(sent()).toMatchObject({
+      headers: { Authorization: basic, Depth: '1' },
+      maxContentLength: 20 * 1024 * 1024,
+      method: 'PROPFIND',
+      url: `${BASE}/remote.php/dav/files/alice/Sport/`,
+    })
+  })
+
+  test('tells a folder that is not there from an answer that is no folder', async () => {
+    await expect(setup({ status: 404 }).client.listFolder(connection, '/x')).rejects.toMatchObject({
+      status: 404,
+    })
+    await expect(setup({ body: 'x', status: 207 }).client.listFolder(connection, '/x')).rejects.toMatchObject(
+      { message: 'Nextcloud did not answer with a folder listing', status: 207 },
+    )
+  })
+})
+
+describe('downloadFile', () => {
+  const bytes = new Uint8Array([1, 2, 3])
+  const download = (answer: Parameters<typeof setup>[0], maxBytes = 3) =>
+    setup(answer).client.downloadFile(connection, '/Sport/a.fit', maxBytes)
+
+  test('gets the bytes, with the same guard as every request', async () => {
+    const { assertPublic, client, sent } = setup({ body: bytes })
+    expect(await client.downloadFile(connection, '/Sport/2026 år/a#1.fit', 3)).toEqual(bytes)
+    const url = `${BASE}/remote.php/dav/files/alice/Sport/2026%20%C3%A5r/a%231.fit`
+    expect(assertPublic).toHaveBeenCalledWith(url)
+    expect(sent()).toMatchObject({
+      headers: { Authorization: basic, 'User-Agent': 'Aurboda' },
+      httpsAgent: publicOnlyAgents.httpsAgent,
+      maxRedirects: 0,
+      method: 'GET',
+      proxy: false,
+      responseType: 'arraybuffer',
+      timeout: 300_000,
+      url,
+    })
+  })
+
+  test('one longer than listed is told from other errors', async () => {
+    const error = await download({ body: bytes }, 2).catch((err: unknown) => err)
+    expect(isOversizedAnswer(error)).toBe(true)
+    expect(error).not.toHaveProperty('status', expect.anything())
+  })
+
+  test.each([302, 401, 404, 423, 503])(
+    'a %i is an error with that status, however long its body',
+    async (status) => {
+      const error = await download({ body: bytes, status }, 1).catch((err: unknown) => err)
+      expect(error).toMatchObject({ status })
+      expect(isOversizedAnswer(error)).toBe(false)
+    },
+  )
+})
+
 describe('what may be reached', () => {
   test('without the flag only https, on agents that stay off private addresses', async () => {
     const { assertPublic, client, http, sent } = setup({ body: started() })
@@ -329,6 +394,8 @@ test('no error message carries a credential or the URL', async () => {
       messageOf(client.listCalendars(connection)),
       messageOf(client.listAddressBooks(connection)),
       messageOf(client.listContacts(connection, BOOK_PATH)),
+      messageOf(client.listFolder(connection, '/Sport')),
+      messageOf(client.downloadFile(connection, '/Sport/a.fit', 1)),
       ...('status' in answer && answer.status === 404 ? [] : [messageOf(client.pollLogin(login))]),
     ])
     for (const message of messages) {

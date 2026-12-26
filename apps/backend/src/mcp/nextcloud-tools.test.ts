@@ -27,11 +27,14 @@ const setup = (nextcloud?: NextcloudToolService) => {
 const service = () => ({
   disconnect: vi.fn(async () => ({ revoked: true, success: true })),
   getConnection: vi.fn(async () => ({ connected: true, success: true })),
+  getFilesFolder: vi.fn(async () => ({ folder_path: '/Sport', success: true })),
   linkContacts: vi.fn(async () => ({ data: [], failed: [], success: true })),
   listCalendars: vi.fn(async () => ({ data: [], success: true })),
   listContacts: vi.fn(async () => ({ addressbooks: [], data: [], success: true })),
+  listFolders: vi.fn(async () => ({ folders: [], path: '/Sport', success: true })),
   pollLogin: vi.fn(async () => ({ connected: false, status: 'pending' as const, success: true })),
   setCalendars: vi.fn(async () => ({ data: [], success: true })),
+  setFilesFolder: vi.fn(async () => ({ folder_path: '/Sport', success: true })),
   startLogin: vi.fn(async () => ({
     expires_at: 'then',
     login_url: 'https://cloud.example.org/a',
@@ -81,6 +84,19 @@ describe('the Nextcloud tools', () => {
       isError: true,
       text: 'This person is not linked to a contact',
     })
+  })
+
+  test('read, browse to and choose the folder of activity files', async () => {
+    const nextcloud = service()
+    const call = setup(nextcloud)
+    expect(JSON.parse((await call('get_nextcloud_files_folder')).text)).toEqual({
+      folder_path: '/Sport',
+      success: true,
+    })
+    await call('list_nextcloud_folders', { path: '/Sport' })
+    expect(nextcloud.listFolders).toHaveBeenCalledWith('alice', '/Sport')
+    await call('set_nextcloud_files_folder', { folder_path: null })
+    expect(nextcloud.setFilesFolder).toHaveBeenCalledWith('alice', null)
   })
 
   test('answer an error with its reason', async () => {

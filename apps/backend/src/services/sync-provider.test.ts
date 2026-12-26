@@ -897,7 +897,7 @@ describe('createSyncProvider › syncNextcloudIfNeeded', () => {
     expect(dbIndex.getSyncState).toHaveBeenCalledWith('alice', 'nextcloud', 'calendars')
   })
 
-  test.each(['calendars', 'contacts'])(
+  test.each(['calendars', 'contacts', 'files'])(
     'waits for a new sign-in once the %s were refused',
     async (refused) => {
       vi.mocked(dbIndex.getSyncState).mockImplementation(

@@ -910,19 +910,27 @@ export {
 
 export {
   type ChosenNextcloudCalendar,
+  clearNextcloudFilesSeen,
   deleteNextcloudConnection,
+  deleteNextcloudFilesSeen,
+  deleteNextcloudFilesSeenBelow,
   deleteNextcloudLogin,
   getNextcloudCalendars,
   getNextcloudConnection,
+  getNextcloudFilesFolder,
   getNextcloudLogin,
+  listNextcloudFilesSeen,
+  markNextcloudFileSeen,
   type NextcloudCalendarRow,
   type NextcloudConnection,
+  type NextcloudFileSeen,
   type NextcloudLogin,
   resetNextcloudCalendarSync,
   setNextcloudCalendarError,
   setNextcloudCalendars,
   setNextcloudCalendarSynced,
   setNextcloudConnection,
+  setNextcloudFilesFolder,
   setNextcloudLogin,
 } from './nextcloud.ts'
 

@@ -36,6 +36,15 @@ export interface NextcloudCalendarRow {
   error: string | null
 }
 
+/** A file or folder handled by a sync pass. */
+export interface NextcloudFileSeen {
+  /** Below the user's files, decoded, starting with `/`; a folder's ends with `/`. */
+  path: string
+  etag: string
+  /** For a folder, when everything in it was last listed. */
+  seen_at: Date
+}
+
 export const getNextcloudConnection = async (user: string): Promise<NextcloudConnection | null> => {
   const result = await query<NextcloudConnection>(
     user,
@@ -142,4 +151,58 @@ export const setNextcloudCalendarError = async (user: string, href: string, erro
 
 export const resetNextcloudCalendarSync = async (user: string): Promise<void> => {
   await query(user, `UPDATE nextcloud_calendars SET ctag = NULL, last_synced_at = NULL`)
+}
+
+export const getNextcloudFilesFolder = async (user: string): Promise<string | null> => {
+  const result = await query<{ folder_path: string }>(
+    user,
+    `SELECT folder_path FROM nextcloud_files_folder WHERE singleton`,
+  )
+  return result.rows[0]?.folder_path ?? null
+}
+
+/** Another folder, or none, also forgets which files were handled. */
+export const setNextcloudFilesFolder = async (user: string, path: string | null): Promise<void> =>
+  withUserTransaction(user, async (tx) => {
+    const { rows } = await query<{ folder_path: string }>(
+      tx,
+      `SELECT folder_path FROM nextcloud_files_folder`,
+    )
+    if (path !== null && rows[0]?.folder_path === path) return
+    await query(tx, `DELETE FROM nextcloud_files_seen`)
+    await query(tx, `DELETE FROM nextcloud_files_folder`)
+    if (path !== null) await query(tx, `INSERT INTO nextcloud_files_folder (folder_path) VALUES ($1)`, [path])
+  })
+
+export const listNextcloudFilesSeen = async (user: string): Promise<NextcloudFileSeen[]> => {
+  const result = await query<NextcloudFileSeen>(
+    user,
+    `SELECT path, etag, seen_at FROM nextcloud_files_seen ORDER BY path`,
+  )
+  return result.rows
+}
+
+export const markNextcloudFileSeen = async (
+  user: string,
+  { etag, path, seen_at }: NextcloudFileSeen,
+): Promise<void> => {
+  await query(
+    user,
+    `INSERT INTO nextcloud_files_seen (path, etag, seen_at) VALUES ($1, $2, $3)
+     ON CONFLICT (path) DO UPDATE SET etag = EXCLUDED.etag, seen_at = EXCLUDED.seen_at`,
+    [path, etag, seen_at],
+  )
+}
+
+export const deleteNextcloudFilesSeen = async (user: string, paths: string[]): Promise<void> => {
+  await query(user, `DELETE FROM nextcloud_files_seen WHERE path = ANY($1::text[])`, [paths])
+}
+
+/** The folder and everything below it; its path ends with `/`. */
+export const deleteNextcloudFilesSeenBelow = async (user: string, folderPath: string): Promise<void> => {
+  await query(user, `DELETE FROM nextcloud_files_seen WHERE starts_with(path, $1)`, [folderPath])
+}
+
+export const clearNextcloudFilesSeen = async (user: string): Promise<void> => {
+  await query(user, `DELETE FROM nextcloud_files_seen`)
 }
