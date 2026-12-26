@@ -448,11 +448,35 @@ Docker images are built automatically by GitHub Actions:
   - `develop` - from `develop`: every merged PR, for beta instances
   - `<sha>` - specific commit (both branches)
 
+### Workflow permissions and secrets
+
+Every workflow in `.github/workflows/` sets `permissions:` at the top level, read-only unless it writes,
+and a job that writes more asks for it itself. Scripts get secrets through `env:`, never as `${{ }}` in the script
+text. Checkouts leave no token behind (`persist-credentials: false`) except in the two jobs that run
+`git fetch` afterwards: change detection in `ci.yml` and `release-pr.yml`.
+`apps/backend/src/github-workflows.test.ts` checks the action pins, the top-level permissions and
+that no script text holds a secret.
+
+The repository secrets each workflow needs, besides the `GITHUB_TOKEN` GitHub provides:
+
+| Workflow                                         | Secrets                                                                                             |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `docker.yml`                                     | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`                                                             |
+| `android.yml` (the `sign` job only)              | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
+| `release.yml`                                    | Those of `docker.yml` and `android.yml`, which it calls                                             |
+| `release-pr.yml`                                 | `RELEASE_PR_TOKEN`, optional: without it the release PR's checks do not start by themselves         |
+| `ci.yml`, `android-emulator.yml` and `audit.yml` | None                                                                                                |
+
 ### Dependency updates
 
 Dependabot (`.github/dependabot.yml`) opens pull requests against `develop` every week for the npm,
 GitHub Actions, Gradle and Docker dependencies: one per ecosystem collecting the minor and patch
-updates, and one for each major. `.github/workflows/audit.yml` runs
+updates, and one for each major. Actions are pinned to a full commit SHA with the version as a trailing
+comment (`uses: actions/checkout@<sha> # v7.0.1`), since a tag can be moved to other code; Dependabot moves
+the SHA and the comment together. npm and GitHub Actions updates wait until a version is three days old.
+The Gradle wrapper checks its download against `distributionSha256Sum` in
+`apps/android/gradle/wrapper/gradle-wrapper.properties`, which changes with the Gradle version.
+`.github/workflows/audit.yml` runs
 `pnpm audit --prod --audit-level high` weekly and on demand; it is separate from `ci.yml`, so a newly
 published advisory does not turn open pull requests red. Versions forced on transitive dependencies are
 under `overrides` in `pnpm-workspace.yaml`, each with its reason, and the advisories the audit passes
