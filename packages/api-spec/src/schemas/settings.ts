@@ -160,10 +160,14 @@ export const itemIconsSchema = z.record(z.string(), z.string()).meta({
   id: 'ItemIcons',
 })
 
+const calendarRefPattern = z
+  .string()
+  .regex(/^[0-9a-f]{16}$/, { message: 'A calendar ref is 16 lowercase hex characters' })
+
 export const calendarConfigSchema = z
   .object({
     name: z.string().min(1).meta({ description: 'Display name for the calendar' }),
-    ref: z.string().meta({
+    ref: calendarRefPattern.meta({
       description:
         'Identifies the stored calendar without revealing its address: 16 hex characters derived from its URL, which stay the same as long as the URL does. Send it back in an update to keep this calendar.',
     }),
@@ -197,14 +201,10 @@ export const calendarConfigInputSchema = z
       description:
         'ICS URL for the calendar. Write-only: never returned by the settings API. Left out keeps the stored URL of the calendar that has this `ref` and name, or this name when `ref` is left out too, and is refused when no stored calendar matches. A user name and password in it (https://user:pass@host/…) are moved to `username` and `password` when those are left out.',
     }),
-    ref: z
-      .string()
-      .regex(/^[0-9a-f]{16}$/, { message: 'A calendar ref is 16 lowercase hex characters' })
-      .optional()
-      .meta({
-        description:
-          "The `ref` the settings answer gives for a stored calendar, which says whose URL to keep when `url` is left out. The name must be that calendar's too. Needed only when several stored calendars share a name; ignored when `url` is given.",
-      }),
+    ref: calendarRefPattern.optional().meta({
+      description:
+        "The `ref` the settings answer gives for a stored calendar, which says whose URL to keep when `url` is left out. The name must be that calendar's too. Needed only when several stored calendars share a name; ignored when `url` is given.",
+    }),
     username: z
       .string()
       .trim()

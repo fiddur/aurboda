@@ -48,6 +48,22 @@ fun originOf(url: String): String? {
     return "$scheme://$host$port"
 }
 
+/**
+ * Whether [url] is on [origin], compared as a WebView's `allowedOriginRules` are: a server URL is
+ * kept the way it was typed, while the WebView gives a lower-case host and no default port.
+ */
+fun isOnOrigin(url: String?, origin: String?): Boolean {
+    val page = originParts(url) ?: return false
+    return page == originParts(origin)
+}
+
+private fun originParts(url: String?): Triple<String, String, Int>? {
+    val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    return Triple(scheme, host, effectivePort(scheme, uri.port))
+}
+
 /** The web app's sign-in and one-time pages, from the routes in `apps/web/src/index.tsx`. */
 private val UNRESTORABLE_PATHS = setOf(
     "/login",

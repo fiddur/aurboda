@@ -132,6 +132,13 @@ describe("a calendar's sign-in", () => {
     assert.deepEqual(calendarConfigSchema.parse(shown), { ...shown, password_set: false })
     assert.equal('password' in calendarConfigSchema.shape, false)
   })
+
+  it('reads back with a ref of 16 lowercase hex characters only', () => {
+    for (const ref of ['', '0123456789abcde', '0123456789ABCDEF', '0123456789abcdeg', undefined]) {
+      const shown = { host: 'cloud.example.org', name: 'Home', ref }
+      assert.equal(calendarConfigSchema.safeParse(shown).success, false, JSON.stringify(ref))
+    }
+  })
 })
 
 describe('calendar names', () => {

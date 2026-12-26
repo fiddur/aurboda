@@ -1157,7 +1157,7 @@ class SensorService : Service() {
       is PhoneSensorUploadOutcome.Failed -> {
         // A 404 is a server without the route, so the samples wait for it; another refusal would refuse them forever.
         val refused = outcome.status != 404 && isPermanentRefusal(outcome.status)
-        Log.w(TAG, "Treadmill backend sync failed: ${outcome.status} ${outcome.message}${if (refused) ", dropping them" else ""}")
+        Log.w(TAG, "Treadmill backend sync failed: ${outcome.status ?: "no answer"}${if (refused) ", dropping them" else ""}")
         refused
       }
     }
