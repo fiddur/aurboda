@@ -148,6 +148,12 @@ describe('routeErrorMessage', () => {
       'an error caused by a database error',
       new Error('Saving failed: relation "x"', { cause: pgError('x') }),
     ],
+    ['a dropped database connection', new Error('Connection terminated unexpectedly')],
+    ['an exhausted database pool', new Error('timeout exceeded when trying to connect')],
+    [
+      'an error caused by a dropped database connection',
+      new Error('Saving failed', { cause: new Error('Connection terminated') }),
+    ],
     ['an error without a message', withFields('x', { message: '' })],
     ['a string', 'connect ECONNREFUSED 10.0.3.7:5432'],
     ['undefined', undefined],
@@ -159,6 +165,7 @@ describe('routeErrorMessage', () => {
 
   it.each([
     ['a plain Error', new Error('Oura is not connected')],
+    ['an error worded like a database connection one', new Error('Connection to Garmin failed')],
     ['an httpError', httpError(503, 'Garmin push processing is not available')],
     ['an integration error', new NextcloudInputError('Connect Nextcloud first')],
     ["an error with a provider's own code", withFields('Grant refused', { code: 'invalid_grant' })],

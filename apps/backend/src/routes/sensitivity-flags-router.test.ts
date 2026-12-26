@@ -63,6 +63,7 @@ describe('POST /sensitivity-flags', () => {
     vi.mocked(dbBarrel.insertSensitivityFlag).mockRejectedValue(err)
     const res = await supertest(buildApp()).post('/sensitivity-flags').send({ name: 'dairy' })
     expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'A sensitivity flag with that name already exists', success: false })
   })
 
   test('returns 500 on unrelated errors', async () => {
@@ -98,6 +99,7 @@ describe('PATCH /sensitivity-flags/:id', () => {
     vi.mocked(dbBarrel.updateSensitivityFlag).mockRejectedValue(err)
     const res = await supertest(buildApp()).patch(`/sensitivity-flags/${id}`).send({ name: 'dup' })
     expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'A sensitivity flag with that name already exists', success: false })
   })
 })
 

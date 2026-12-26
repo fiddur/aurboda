@@ -525,6 +525,49 @@ describe('joinChallenge on a QuantPub host', () => {
   })
 })
 
+describe('a challenge host that cannot be reached', () => {
+  const challengeUrl = 'https://qs.example/u/freja/nov'
+  const webHost = 'https://home.example'
+  const join = () =>
+    joinChallenge({ apiBaseUrl: 'https://home.example/api', challengeUrl, user: 'ola', webHost })
+  const preview = () => previewChallenge({ challengeUrl, webHost })
+
+  test.each([
+    ['join', join, 'Failed to join challenge', 'Joining the challenge at https://qs.example failed:'],
+    [
+      'preview',
+      preview,
+      'Failed to read the challenge',
+      'Reading the challenge at https://qs.example failed:',
+    ],
+  ])('%s hides a network error and logs it', async (_name, run, message, label) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.3.7:443'), {
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+    })
+    vi.mocked(safeFetch.safeFetchGet).mockRejectedValue(refused)
+
+    await expect(run()).rejects.toMatchObject({ kind: 'federation', message })
+    expect(logged.mock.calls).toEqual([[label, refused]])
+    logged.mockRestore()
+  })
+
+  test.each([
+    ['join', join],
+    ['preview', preview],
+  ])('%s keeps the message of a refused address', async (_name, run) => {
+    vi.mocked(safeFetch.safeFetchGet).mockRejectedValue(
+      new safeFetch.SafeFetchError('Refusing to fetch a private address', 'private_address'),
+    )
+
+    await expect(run()).rejects.toMatchObject({
+      kind: 'federation',
+      message: 'Refusing to fetch a private address',
+    })
+  })
+})
+
 describe('joinChallenge idempotency', () => {
   const deps = {
     apiBaseUrl: 'https://home.example/api',

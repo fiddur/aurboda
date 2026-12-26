@@ -665,3 +665,7 @@ The MCP server returns standard JSON-RPC error responses:
 - Invalid date formats will prompt for ISO 8601 format
 - Authentication errors return HTTP 401
 - Session mismatch errors return HTTP 403
+
+A tool that fails answers with a message written for the caller, such as "Activity not found". An internal
+failure (database, network or a bug) answers "Internal server error", or a short text such as "Merge failed",
+and the real error is logged on the server only.

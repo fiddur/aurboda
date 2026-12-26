@@ -1042,6 +1042,45 @@ describe('MCP Server', () => {
     })
   })
 
+  describe('a tool that throws', () => {
+    const callLatestSleep = async () => {
+      const response = await mcpPost(createTestApp())
+        .set('Authorization', `Bearer ${auth.createToken('testuser')}`)
+        .send({
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: { arguments: { tz: 'UTC' }, name: 'get_latest_sleep' },
+        })
+      return (parseSSEResponse(response.text) as { result: unknown }).result
+    }
+
+    test('answers a database failure with a generic error and logs it', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const error = Object.assign(new Error('relation "activities" does not exist'), {
+        code: '42P01',
+        severity: 'ERROR',
+      })
+      vi.mocked(latestSleep.getLatestSleep).mockRejectedValueOnce(error)
+
+      expect(await callLatestSleep()).toEqual({
+        content: [{ text: 'Internal server error', type: 'text' }],
+        isError: true,
+      })
+      expect(logged).toHaveBeenCalledWith('MCP tool get_latest_sleep failed:', error)
+      logged.mockRestore()
+    })
+
+    test('answers a failure written for the user with its message', async () => {
+      vi.mocked(latestSleep.getLatestSleep).mockRejectedValueOnce(new Error('No sleep source is connected'))
+
+      expect(await callLatestSleep()).toEqual({
+        content: [{ text: 'No sleep source is connected', type: 'text' }],
+        isError: true,
+      })
+    })
+  })
+
   describe('Tool: get_latest_sleep', () => {
     const callTool = async (app: express.Express, token: string) => {
       const response = await mcpPost(app)

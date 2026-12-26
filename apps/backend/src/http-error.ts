@@ -45,6 +45,21 @@ const PROGRAMMING_ERRORS = new Set([
 ])
 const SYSTEM_ERROR_CODE = /^(E[A-Z0-9_]+|UND_ERR_[A-Z_]+|ERR_[A-Z0-9_]+)$/
 
+/** What `pg` and `pg-pool` raise as plain Errors, without a code, when a connection fails. */
+const PG_CONNECTION_MESSAGES = new Set([
+  'Cannot use a pool after calling end on the pool',
+  'Client has encountered a connection error and is not queryable',
+  'Client was closed and is not queryable',
+  'Connection terminated',
+  'Connection terminated due to connection timeout',
+  'Connection terminated unexpectedly',
+  'Query read timeout',
+  'The server does not support SSL connections',
+  'There was an error establishing an SSL connection',
+  'timeout exceeded when trying to connect',
+  'timeout expired',
+])
+
 type ErrorFields = Error & { code?: unknown; isAxiosError?: unknown; response?: unknown; syscall?: unknown }
 
 const isDatabaseErrorLike = (error: ErrorFields): boolean =>
@@ -63,7 +78,10 @@ const isSystemErrorLike = (error: ErrorFields): boolean =>
 
 const isInternalError = (error: unknown): boolean =>
   error instanceof Error &&
-  (isDatabaseErrorLike(error) || isSystemErrorLike(error) || PROGRAMMING_ERRORS.has(error.name))
+  (isDatabaseErrorLike(error) ||
+    isSystemErrorLike(error) ||
+    PROGRAMMING_ERRORS.has(error.name) ||
+    PG_CONNECTION_MESSAGES.has(error.message))
 
 export const isClientFacingError = (error: unknown): error is Error =>
   error instanceof Error &&
@@ -81,11 +99,14 @@ export const routeErrorMessage = (error: unknown, fallback = 'Internal server er
 const loggable = (error: unknown): unknown =>
   error instanceof Error && (isAxiosErrorLike(error) || isAxiosErrorLike(error.cause)) ? error.stack : error
 
+/** Logs an error whose message is kept from the client. */
+export const logHiddenError = (label: string, error: unknown): void => {
+  if (!isClientFacingError(error)) console.error(`${label} failed:`, loggable(error))
+}
+
 /** Answers a route's caught error with a 500, and logs it when its message is kept from the client. */
 export const sendRouteFailure = (res: Response, error: unknown, fallback?: string): void => {
-  if (!isClientFacingError(error)) {
-    const { baseUrl, method, route } = res.req
-    console.error(`${method} ${baseUrl}${route?.path ?? ''} failed:`, loggable(error))
-  }
+  const { baseUrl, method, route } = res.req
+  logHiddenError(`${method} ${baseUrl}${route?.path ?? ''}`, error)
   res.status(500).json({ error: routeErrorMessage(error, fallback), success: false })
 }

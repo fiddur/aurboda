@@ -12,6 +12,7 @@ import { getCustomMetrics } from '../services/mutations.ts'
 import { getUserTimezone } from '../services/settings.ts'
 import { getTrend } from '../services/trends.ts'
 import { jsonResponse, type McpServer } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerTrendTools = (server: McpServer, user: string) => {
   server.tool(
@@ -95,8 +96,7 @@ Common half-life values:
         })
         return jsonResponse({ data: result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('get_trend', error), success: false })
       }
     },
   )

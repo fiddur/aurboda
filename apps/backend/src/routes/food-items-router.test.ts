@@ -452,6 +452,7 @@ describe('PUT /food-items/:id/sensitivities', () => {
       .put(`/food-items/${FOOD_ID}/sensitivities`)
       .send({ sensitivity_flag_ids: [FLAG_ID] })
     expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'One or more of the sensitivity flags do not exist', success: false })
   })
 
   test('500 on unrelated db errors', async () => {
