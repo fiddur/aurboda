@@ -240,7 +240,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/nextcloud': {
     post: {
       description:
-        'Sync the chosen Nextcloud calendars: each that changed since the last sync, and each at least once a day, is read and stored like an ICS calendar. Then the address books with contacts that people are linked to: each that changed is read, and its birthdays and dates are carried to those people. Runs in the background: the answer is 202 with `status` syncing, already_syncing when a sync is running already, or not_connected. Follow it with `GET /sync/nextcloud/status`. The same as the sync_nextcloud MCP tool.',
+        'Sync the chosen Nextcloud calendars: each that changed since the last sync, and each at least once a day, is read and stored like an ICS calendar. Then the address books with contacts that people are linked to: each that changed is read, and its birthdays and dates are carried to those people. Then the folder of activity files, when one is chosen: each FIT, GPX and TCX file in it or below it that is new or changed goes through an archive import of the source activity_files, one run per sync. Runs in the background: the answer is 202 with `status` syncing, already_syncing when a sync is running already, or not_connected. Follow it with `GET /sync/nextcloud/status`. The same as the sync_nextcloud MCP tool.',
       responses: {
         202: {
           content: { 'application/json': { schema: nextcloudSyncResponseSchema } },
@@ -250,7 +250,7 @@ export const paths: ZodOpenApiPathsObject = {
         400: errorResponse('Nextcloud integration unavailable'),
       },
       security: [{ bearerAuth: [] }],
-      summary: 'Sync Nextcloud calendars and contacts',
+      summary: 'Sync Nextcloud calendars, contacts and activity files',
       tags: ['Sync'],
     },
   },

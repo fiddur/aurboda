@@ -2,16 +2,23 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
+  clearNextcloudFilesSeen,
   deleteNextcloudConnection,
+  deleteNextcloudFilesSeen,
+  deleteNextcloudFilesSeenBelow,
   deleteNextcloudLogin,
   getNextcloudCalendars,
   getNextcloudConnection,
+  getNextcloudFilesFolder,
   getNextcloudLogin,
+  listNextcloudFilesSeen,
+  markNextcloudFileSeen,
   resetNextcloudCalendarSync,
   setNextcloudCalendarError,
   setNextcloudCalendars,
   setNextcloudCalendarSynced,
   setNextcloudConnection,
+  setNextcloudFilesFolder,
   setNextcloudLogin,
 } from './nextcloud.ts'
 
@@ -143,5 +150,55 @@ describe('Nextcloud integration', () => {
       { ctag: null, last_synced_at: null, name: 'Personal' },
       { ctag: null, last_synced_at: null, name: 'Work (Nextcloud)' },
     ])
+  })
+
+  const markAll = (user: string, paths: string[]) =>
+    Promise.all(paths.map((path) => markNextcloudFileSeen(user, { etag: 'e1', path, seen_at: syncedAt })))
+
+  const seenPaths = async (user: string) => (await listNextcloudFilesSeen(user)).map(({ path }) => path)
+
+  test('another folder, or none, forgets the files handled; the same one keeps them', async () => {
+    const user = getTestUser()
+    expect(await getNextcloudFilesFolder(user)).toBeNull()
+    await setNextcloudFilesFolder(user, '/Sport')
+    expect(await getNextcloudFilesFolder(user)).toBe('/Sport')
+
+    await markAll(user, ['/Sport/a.fit'])
+    await setNextcloudFilesFolder(user, '/Sport')
+    expect(await seenPaths(user)).toEqual(['/Sport/a.fit'])
+
+    await setNextcloudFilesFolder(user, '/')
+    expect(await getNextcloudFilesFolder(user)).toBe('/')
+    expect(await seenPaths(user)).toEqual([])
+
+    await markAll(user, ['/Sport/a.fit'])
+    await setNextcloudFilesFolder(user, null)
+    expect(await getNextcloudFilesFolder(user)).toBeNull()
+    expect(await seenPaths(user)).toEqual([])
+  })
+
+  test('a file handled again replaces what was remembered of it', async () => {
+    const user = getTestUser()
+    await markAll(user, ['/a.fit'])
+    const later = { etag: 'e2', path: '/a.fit', seen_at: new Date('2026-06-02T07:00:00Z') }
+    await markNextcloudFileSeen(user, later)
+    expect(await listNextcloudFilesSeen(user)).toEqual([later])
+  })
+
+  test('forgets given files, a folder with all below it, and everything', async () => {
+    const user = getTestUser()
+    await markAll(user, [
+      '/50%_a/',
+      '/50%_a/x.fit',
+      '/50%_a/b/y.fit',
+      '/50%_ab.fit',
+      '/50 _a/z.fit',
+      '/c.fit',
+    ])
+    await deleteNextcloudFilesSeen(user, ['/c.fit', '/not-there.fit'])
+    await deleteNextcloudFilesSeenBelow(user, '/50%_a/')
+    expect((await seenPaths(user)).toSorted()).toEqual(['/50 _a/z.fit', '/50%_ab.fit'])
+    await clearNextcloudFilesSeen(user)
+    expect(await seenPaths(user)).toEqual([])
   })
 })

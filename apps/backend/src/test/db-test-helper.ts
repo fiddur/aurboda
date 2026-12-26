@@ -114,6 +114,8 @@ export const cleanTestDb = async (): Promise<void> => {
     'nextcloud_connection',
     'nextcloud_login',
     'nextcloud_calendars',
+    'nextcloud_files_folder',
+    'nextcloud_files_seen',
     'archive_import_items',
     'archive_import_runs',
     'food_item_sensitivities',

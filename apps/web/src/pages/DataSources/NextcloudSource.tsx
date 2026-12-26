@@ -30,6 +30,7 @@ import {
   withToggled,
 } from './nextcloud'
 import { NEXTCLOUD_CONTACTS_KEY, NextcloudContactsSection } from './NextcloudContacts'
+import { NEXTCLOUD_FILES_FOLDER_KEY, NEXTCLOUD_FOLDERS_KEY, NextcloudFilesSection } from './NextcloudFiles'
 import { syncStartText, syncStatusQueryKey } from './oauthSource'
 import {
   type DataTypeItem,
@@ -50,6 +51,7 @@ const DATA_TYPES: DataTypeItem[] = [
   { label: 'Calendar events (imported as tags)' },
   { label: 'Event titles and times' },
   { label: 'Birthdays and anniversaries of contacts (added to People)' },
+  { label: 'Activities from FIT, GPX and TCX files (gzipped or not) in one folder and its subfolders' },
 ]
 
 const CALENDARS_KEY = ['nextcloudCalendars']
@@ -404,21 +406,24 @@ function ConnectedSections() {
     await queryClient.invalidateQueries({ queryKey: syncStatusQueryKey('nextcloud') })
   }, [queryClient])
 
-  const failures = syncStatus?.states?.filter(({ status }) => status === 'error') ?? []
+  const failures = new Set(
+    syncStatus?.states?.filter(({ status }) => status === 'error').map(({ error_message }) => error_message),
+  )
 
   return (
     <>
       <section class="settings-section">
         <SyncStatusBar states={syncStatus?.states} isLoading={isLoading} onSyncNow={syncNow} />
         {message && <p class="garmin-sync-message">{message}</p>}
-        {failures.map(({ error_message }) => (
-          <p key={error_message} class="garmin-sync-message error">
-            {error_message}
+        {[...failures].map((failure) => (
+          <p key={failure} class="garmin-sync-message error">
+            {failure}
           </p>
         ))}
       </section>
       <NextcloudCalendarsSection onSaved={syncNow} />
       <NextcloudContactsSection />
+      <NextcloudFilesSection onSaved={syncNow} />
       <SyncIntervalField provider="nextcloud" />
     </>
   )
@@ -441,9 +446,14 @@ export function NextcloudSource() {
   const refresh = useCallback(async () => {
     await invalidateSourceQueries(queryClient)
     await Promise.all(
-      [NEXTCLOUD_CONNECTION_KEY, CALENDARS_KEY, NEXTCLOUD_CONTACTS_KEY, syncStatusQueryKey('nextcloud')].map(
-        (queryKey) => queryClient.invalidateQueries({ queryKey }),
-      ),
+      [
+        NEXTCLOUD_CONNECTION_KEY,
+        CALENDARS_KEY,
+        NEXTCLOUD_CONTACTS_KEY,
+        NEXTCLOUD_FILES_FOLDER_KEY,
+        NEXTCLOUD_FOLDERS_KEY,
+        syncStatusQueryKey('nextcloud'),
+      ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     )
   }, [queryClient])
 
@@ -465,8 +475,8 @@ export function NextcloudSource() {
           </a>{' '}
           and choose which of its calendars to import. Their events appear in trends and correlation analysis,
           just like those of <a href="/data-sources/calendars">calendars added with a link</a>. The birthdays
-          and anniversaries of the contacts you pick go into <a href="/people">People</a>. Aurboda only reads
-          from your Nextcloud.
+          and anniversaries of the contacts you pick go into <a href="/people">People</a>, and the activity
+          files in a folder you choose are imported as activities. Aurboda only reads from your Nextcloud.
         </p>
 
         <DataTypesList types={DATA_TYPES} />

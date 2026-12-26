@@ -25,12 +25,15 @@ import type {
   NextcloudConnectionResponse,
   NextcloudContactsResponse,
   NextcloudDisconnectResponse,
+  NextcloudFilesFolderResponse,
+  NextcloudFoldersResponse,
   NextcloudLoginPollResponse,
   NextcloudLoginResponse,
   NextcloudSyncResponse,
   NextcloudSyncStatusResponse,
   SetDropboxFolderBody,
   SetNextcloudCalendarsBody,
+  SetNextcloudFilesFolderBody,
   StartNextcloudLoginBody,
   SyncWeatherBody,
   WahooSyncResponse,
@@ -455,6 +458,34 @@ export const unlinkNextcloudContact = async (personId: string): Promise<void> =>
   await axios.delete<BaseResponse>(`${API_URL}/nextcloud/contacts/links/${encodeURIComponent(personId)}`, {
     headers: { Authorization: `Bearer ${token}` },
   })
+}
+
+export const fetchNextcloudFilesFolder = async (): Promise<NextcloudFilesFolderResponse> => {
+  const { token } = auth.value
+  const response = await axios.get<NextcloudFilesFolderResponse>(`${API_URL}/nextcloud/files/folder`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const updateNextcloudFilesFolder = async (
+  folderPath: string | null,
+): Promise<NextcloudFilesFolderResponse> => {
+  const { token } = auth.value
+  const body: SetNextcloudFilesFolderBody = { folder_path: folderPath }
+  const response = await axios.put<NextcloudFilesFolderResponse>(`${API_URL}/nextcloud/files/folder`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const fetchNextcloudFolders = async (path: string): Promise<NextcloudFoldersResponse> => {
+  const { token } = auth.value
+  const response = await axios.get<NextcloudFoldersResponse>(`${API_URL}/nextcloud/files/folders`, {
+    headers: { Authorization: `Bearer ${token}` },
+    params: { path },
+  })
+  return response.data
 }
 
 interface ProviderSyncResponses {

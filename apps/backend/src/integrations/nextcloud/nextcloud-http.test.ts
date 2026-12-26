@@ -1,12 +1,15 @@
 import http, { type IncomingMessage } from 'node:http'
 import { afterEach, expect, test } from 'vitest'
 
+import { SPORT_FOLDER_XML } from '../dav/files.fixtures.ts'
 import { basicAuthorization } from '../ical/credentials.ts'
 import { createFetchIcs } from '../ical/fetch.ts'
 import { CALENDAR_HOME_XML } from './calendar-home.fixtures.ts'
 import { calendarExportUrl, createNextcloudClient } from './client.ts'
+import { isOversizedAnswer } from './errors.ts'
 
 const ICS = 'BEGIN:VCALENDAR\nEND:VCALENDAR'
+const FIT = Buffer.from([0x0e, 0xff, 0x00, 0x80])
 const credentials = { password: 'app-pass-wörd', username: 'alice@example.org' }
 const servers: http.Server[] = []
 
@@ -46,6 +49,13 @@ const serveNextcloud = async () => {
       return res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' }).end(CALENDAR_HOME_XML)
     }
     if (route === 'GET /remote.php/dav/calendars/alice/personal/?export') return res.end(ICS)
+    if (route === 'PROPFIND /remote.php/dav/files/alice/Sport/' && req.headers.depth === '1') {
+      return res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' }).end(SPORT_FOLDER_XML)
+    }
+    if (route === 'GET /remote.php/dav/files/alice/Sport/morning.fit') return res.end(FIT)
+    if (route === 'GET /remote.php/dav/files/alice/Sport/endless.fit') {
+      return res.end(Buffer.alloc(6 * 1024 * 1024))
+    }
     res.writeHead(404).end()
   })
   servers.push(server)
@@ -87,4 +97,19 @@ test('signs in, lists the calendars and exports one over real HTTP', async () =>
     'PROPFIND /remote.php/dav/calendars/alice/',
     'GET /remote.php/dav/calendars/alice/personal/?export',
   ])
+})
+
+test('lists a folder and downloads a file byte for byte over real HTTP', async () => {
+  const { base } = await serveNextcloud()
+  const client = createNextcloudClient({ allowPrivate: () => true })
+  const { password, username } = credentials
+  const connection = { app_password: password, login_name: username, server_url: base, user_id: 'alice' }
+
+  const { entries } = await client.listFolder(connection, '/Sport')
+  expect(entries.map(({ path }) => path)).toEqual(['/Sport/2026 år/', '/Sport/morning.fit'])
+  expect(Buffer.from(await client.downloadFile(connection, '/Sport/morning.fit', FIT.length))).toEqual(FIT)
+
+  const error = await client.downloadFile(connection, '/Sport/endless.fit', 10).catch((err: unknown) => err)
+  expect(isOversizedAnswer(error)).toBe(true)
+  await expect(client.downloadFile(connection, '/Sport/gone.fit', 1)).rejects.toMatchObject({ status: 404 })
 })

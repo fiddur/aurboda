@@ -8,9 +8,8 @@ import type {
   NextcloudLogin,
 } from '../db/index.ts'
 import type { ListedCalendar } from '../integrations/nextcloud/calendar-home.ts'
-import type { NextcloudSyncResult } from '../integrations/nextcloud/sync.ts'
 
-import { chooseCalendars, createNextcloudService, type NextcloudServiceDeps } from './nextcloud.ts'
+import { chooseCalendars, createNextcloudService, type NextcloudServiceDeps, runParts } from './nextcloud.ts'
 
 const NOW = new Date('2026-06-01T06:00:00Z')
 const BASE = 'https://cloud.example.org'
@@ -76,6 +75,12 @@ const setup = ({
       listContacts: vi.fn(async () => ({ addressbooks: [], data: [], success: true })),
       unlinkContact: vi.fn(async () => true),
     },
+    files: {
+      clearFiles: vi.fn(async () => {}),
+      getFolder: vi.fn(async () => ({ folder_path: null, success: true })),
+      listFolders: vi.fn(async () => ({ folders: [], path: '/', success: true })),
+      setFolder: vi.fn(async () => ({ folder_path: null, success: true })),
+    },
     deleteConnection: vi.fn(async () => void (stored.connection = null)),
     deleteLogin: vi.fn(async () => void (stored.login = null)),
     getCalendars: async () => stored.calendars,
@@ -85,7 +90,7 @@ const setup = ({
     getVisibleSyncStates: async () => [],
     now: () => now,
     resetSyncState: vi.fn(async () => {}),
-    runPass: vi.fn(async () => ({}) as NextcloudSyncResult),
+    runPass: vi.fn(async () => {}),
     setCalendars: vi.fn(async (_user: string, chosen: ChosenNextcloudCalendar[]) => {
       stored.calendars = chosen.map(
         ({ color, display_name, href, name }) =>
@@ -191,6 +196,7 @@ describe('signing in', () => {
     expect(stored.connection?.app_password).toBe('new-secret')
     expect(stored.calendars).toHaveLength(1)
     expect(deps.contacts.clearContacts).not.toHaveBeenCalled()
+    expect(deps.files.clearFiles).not.toHaveBeenCalled()
   })
 
   test.each([
@@ -205,6 +211,7 @@ describe('signing in', () => {
     await service.pollLogin('alice')
     expect(stored.calendars).toEqual([])
     expect(deps.contacts.clearContacts).toHaveBeenCalledExactlyOnceWith('alice')
+    expect(deps.files.clearFiles).toHaveBeenCalledExactlyOnceWith('alice')
   })
 })
 
@@ -219,6 +226,7 @@ describe('disconnect', () => {
     expect(await service.disconnect('alice')).toEqual({ revoked, success: true })
     expect(stored).toEqual({ calendars: [], connection: null, login: null })
     expect(deps.contacts.clearContacts).toHaveBeenCalledWith('alice')
+    expect(deps.files.clearFiles).toHaveBeenCalledWith('alice')
     expect(deps.resetSyncState).toHaveBeenCalledWith('alice')
   })
 
@@ -337,4 +345,18 @@ test('a sync starts only while connected', async () => {
   const { deps, service } = setup({ connected: connection })
   expect(await service.startSync('alice')).toBe('syncing')
   expect(deps.runPass).toHaveBeenCalledWith('alice')
+})
+
+describe('runParts', () => {
+  test('runs every part in order, and fails with the first error once all have run', async () => {
+    const ran: string[] = []
+    const part = (name: string, error?: string) => async () => {
+      ran.push(name)
+      if (error) throw new Error(error)
+    }
+    await expect(runParts([part('a', 'first'), part('b'), part('c', 'second')])).rejects.toThrow('first')
+    expect(ran).toEqual(['a', 'b', 'c'])
+    await runParts([part('d')])
+    expect(ran).toEqual(['a', 'b', 'c', 'd'])
+  })
 })

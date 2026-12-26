@@ -193,6 +193,8 @@ export const tableCreationOrder = [
   'nextcloud_connection',
   'nextcloud_login',
   'nextcloud_calendars',
+  'nextcloud_files_folder',
+  'nextcloud_files_seen',
   'uploaded_icons',
   'custom_metrics',
   'custom_metrics_indexes',

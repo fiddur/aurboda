@@ -1,6 +1,8 @@
 import {
   linkNextcloudContactsBodySchema,
+  nextcloudFoldersQuerySchema,
   setNextcloudCalendarsBodySchema,
+  setNextcloudFilesFolderBodySchema,
   startNextcloudLoginBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
@@ -42,14 +44,14 @@ export const registerNextcloudTools = (server: McpServer, user: string, nextclou
 
   server.tool(
     'poll_nextcloud_login',
-    'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have: pending, connected, expired (after 20 minutes, start again) or not_started. Signing in to another server or as another user forgets the chosen calendars and the links between people and contacts. The same as POST /nextcloud/login/poll.',
+    'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have: pending, connected, expired (after 20 minutes, start again) or not_started. Signing in to another server or as another user forgets the chosen calendars, the links between people and contacts, and the folder activity files are imported from. The same as POST /nextcloud/login/poll.',
     {},
     () => answer((service) => service.pollLogin(user)),
   )
 
   server.tool(
     'disconnect_nextcloud',
-    'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort; when `revoked` is false, the user removes the app password named Aurboda in their security settings in Nextcloud), and delete the connection, the chosen calendars, the links between people and contacts, and the sync state. Events already synced stay, and so do the people and their dates. The same as DELETE /nextcloud.',
+    'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort; when `revoked` is false, the user removes the app password named Aurboda in their security settings in Nextcloud), and delete the connection, the chosen calendars, the links between people and contacts, the folder activity files are imported from, and the sync state. Events and activities already imported stay, and so do the people and their dates. The same as DELETE /nextcloud.',
     {},
     () => answer((service) => service.disconnect(user)),
   )
@@ -96,8 +98,29 @@ export const registerNextcloudTools = (server: McpServer, user: string, nextclou
   )
 
   server.tool(
+    'get_nextcloud_files_folder',
+    'The folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders; null when none is chosen. Asks nothing of Nextcloud. The same as GET /nextcloud/files/folder.',
+    {},
+    () => answer((service) => service.getFilesFolder(user)),
+  )
+
+  server.tool(
+    'list_nextcloud_folders',
+    'List the folders directly in a folder of the connected Nextcloud account, by name, to find the one to import activity files from; without `path`, those at the top of their files. The same as GET /nextcloud/files/folders.',
+    { ...nextcloudFoldersQuerySchema.shape },
+    ({ path }) => answer((service) => service.listFolders(user, path)),
+  )
+
+  server.tool(
+    'set_nextcloud_files_folder',
+    'Choose the one folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders, by a path such as `/Sport/Rides` (`/` for all files, null to import none). Another folder is read from the start, and a file imported before is recognised by its content. Activities already imported stay, and nothing is ever written to Nextcloud. Call sync_nextcloud afterwards to read it now. The same as PUT /nextcloud/files/folder.',
+    { ...setNextcloudFilesFolderBodySchema.shape },
+    ({ folder_path }) => answer((service) => service.setFilesFolder(user, folder_path)),
+  )
+
+  server.tool(
     'sync_nextcloud',
-    'Sync the chosen Nextcloud calendars, each that changed since the last sync and each at least once a day, and the contacts that people are linked to. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider nextcloud). The same as POST /sync/nextcloud.',
+    'Sync the chosen Nextcloud calendars, each that changed since the last sync and each at least once a day, the contacts that people are linked to, and the new and changed activity files in the chosen folder. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider nextcloud). The same as POST /sync/nextcloud.',
     {},
     () => answer(async (service) => ({ status: await service.startSync(user), success: true })),
   )
