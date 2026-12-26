@@ -842,14 +842,15 @@ class SensorService : Service() {
   }
 
   private fun logTreadmillActivity(finished: FinishedTreadmillSession) {
-    val payload = autoLoggedTreadmillActivity(finished) ?: return
     val enabled = TreadmillAutoLogPrefs.isEnabled(this)
     val outcome = treadmillSessionOutcome(finished, logged = enabled) ?: return
     val stored = TreadmillAutoLogPrefs.outcomes(this)
     TreadmillAutoLogPrefs.saveOutcomes(this, outcomesAfterSession(stored, outcome, System.currentTimeMillis()))
     val verdict = if (enabled) "logged" else "not logged, the switch is off"
-    Log.d(TAG, "Treadmill session ended, ${payload.start_time} to ${payload.end_time}: $verdict")
+    val start = Instant.ofEpochMilli(finished.start_millis)
+    Log.d(TAG, "Treadmill session ended, $start to ${Instant.ofEpochMilli(finished.end_millis)}: $verdict")
     if (!enabled) return
+    val payload = autoLoggedTreadmillActivity(finished) ?: return
     val entry = queueTreadmillActivity(this, payload)
     flushScope.launch { sendQueuedTreadmillActivity(this@SensorService, httpClient, entry) }
   }

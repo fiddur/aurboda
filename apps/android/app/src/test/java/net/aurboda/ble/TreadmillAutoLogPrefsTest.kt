@@ -26,8 +26,8 @@ class TreadmillAutoLogPrefsTest {
   }
 
   @Test
-  fun `off by default with no open session`() {
-    assertFalse(TreadmillAutoLogPrefs.isEnabled(context))
+  fun `on by default with no open session`() {
+    assertTrue(TreadmillAutoLogPrefs.isEnabled(context))
     assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
   }
 
@@ -104,6 +104,22 @@ class TreadmillAutoLogPrefsTest {
 
     TreadmillAutoLogPrefs.saveOutcomes(context, emptyList())
     assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
+    assertFalse(stored.contains("outcomes"))
+  }
+
+  @Test
+  fun `pruning removes the outcomes past their day and keeps the rest`() {
+    val now = 100 * AUTO_LOG_OUTCOME_SHOWN_MS
+    val longAgo = now - AUTO_LOG_OUTCOME_SHOWN_MS - 1_000
+    val old = outcome.copy(start_millis = longAgo - 60_000, end_millis = longAgo)
+    val recent = outcome.copy(start_millis = now - 120_000, end_millis = now - 60_000)
+    TreadmillAutoLogPrefs.saveOutcomes(context, listOf(old, recent))
+
+    assertEquals(listOf(recent), TreadmillAutoLogPrefs.pruneOutcomes(context, now))
+    assertEquals(listOf(recent), TreadmillAutoLogPrefs.outcomes(context))
+
+    val later = now + 2 * AUTO_LOG_OUTCOME_SHOWN_MS
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.pruneOutcomes(context, later))
     assertFalse(stored.contains("outcomes"))
   }
 

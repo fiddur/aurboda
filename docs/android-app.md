@@ -616,6 +616,12 @@ and steps, the sync state (with **Enable HC** while Health Connect writes are no
 RR intervals, with a five-minute chart) once enough intervals are in. The **Phone Step Counter**
 card counts steps from the phone's own step sensor instead.
 
+While a sensor is connected and the Live screen is the one showing, the phone's screen stays on, so
+a heart rate can be watched through a whole session. A sensor that drops out keeps it on for two
+more minutes while the app waits for it to come back; **Stop**, and a last **Disconnect** unless
+the phone step counter is counting, let it go at once. With no sensor connected, on another screen
+or with the app in the background, the screen sleeps as usual.
+
 Treadmills that speak the Fitness Machine profile (FTMS service `0x1826`, Treadmill Data
 characteristic `0x2ACD`, e.g. a Star Trac OpenHub console once its Bluetooth button is pressed)
 connect the same way; a device that offers FTMS as well as heart rate or RSC is taken as a
@@ -635,7 +641,7 @@ distance of its own, the distance integrated from the speed samples. Distance an
 themselves are not stored, and the console's own heart rate is not used.
 
 The treadmill card's **Log activity automatically** switch logs an activity from the belt speed
-(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and off by
+(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and on by
 default. A session starts at the first moving reading and ends when the belt has stood still, or the
 treadmill has been out of reach, for more than 5 minutes, or at once when the treadmill disconnects
 without auto-reconnect or the sensors stop. The activity ends where the movement ended, not when the
