@@ -22,6 +22,7 @@ would notice gets no line.
 - **Sign out everywhere.** Settings has a Sessions section that ends the account's other sessions, and a browser that is not used for 30 days is signed out. [Read more](docs/account-recovery.md#sign-out-everywhere)
 - **A changed account email tells the old address.** The previous address gets a mail, and the new one can recover the account only after three days. [Read more](docs/account-recovery.md)
 - **The Android app keeps its place.** Rotating the phone or switching between light and dark no longer sends you back to a tab's first page. [Read more](docs/android-app.md#rotation-and-recreation)
+- **The Android app takes an unencrypted server only on your own network.** An http address on a home network shows a warning, and one on a public host is refused. [Read more](docs/android-app.md#server-url-and-unencrypted-servers)
 - **API tokens and connected assistants can do less.** Deleting the account, exporting the database, pairing a device and changing how people sign in now need a signed-in session. [Read more](docs/mcp-server.md#what-needs-a-signed-in-session)
 - **Joining a challenge from a link takes a click.** The join page shows the challenge first and joins only on its Join button. [Read more](docs/features/challenges.md#using-it-in-the-web-app)
 - **Behind an auth proxy, fetch the open paths again.** Strava's webhook moved to a secret path, and apps that sign in with Aurboda need theirs let through. [Read more](docs/api-endpoints.md#proxy-path-patterns)
