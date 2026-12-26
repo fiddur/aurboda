@@ -37,6 +37,8 @@ updates:
     commit-message:
       prefix: chore(deps)
     labels: []
+    cooldown:
+      default-days: 3
     groups:
       github-actions-minor-and-patch:
         update-types:

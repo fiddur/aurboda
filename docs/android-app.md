@@ -933,6 +933,19 @@ git ref resolution (`git fetch origin develop` would fetch the tag). `versionCod
 every release builds the APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the
 release's Docker image tag (`.github/workflows/release.yml`); its release notes are the release PR's change list.
 
+`android.yml` has three jobs, so that third-party setup actions and npm and Gradle dependencies never run beside the
+signing key, nor either beside the token that publishes:
+
+| Job       | Does                                                                                                     | Holds                                        |
+| --------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `build`   | Builds the unsigned release APK and runs the unit tests; on a push also writes `version.json`            | No secrets, a read-only token                |
+| `sign`    | Aligns and signs the APK, verifies it and logs the certificate's SHA-256; artifact `aurboda-release-apk` | The four `ANDROID_*` secrets, no permissions |
+| `publish` | Creates the GitHub release with `aurboda.apk` and `version.json`; on a push only                         | A token that can write releases              |
+
+A manual run (_Actions → Build Android APK → Run workflow_) builds and signs without publishing, which is how
+to test a change to the pipeline before it merges. The secrets are listed in
+[Docker setup](docker.md#workflow-permissions-and-secrets).
+
 ## Emulator runs
 
 A cloud session has no emulator of its own (its VM has no hardware virtualization), so
