@@ -61,6 +61,7 @@ const build = () => {
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
     passwordOnly: none<PasswordOnlyAccounts>(),
+    serviceRole: undefined,
     sessionRevocation: none<SessionRevocation>(),
     signupBudget: none<SignupBudget>(),
     unauthorized: new Error('Unauthorized'),

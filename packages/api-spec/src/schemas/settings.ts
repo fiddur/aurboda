@@ -163,6 +163,10 @@ export const itemIconsSchema = z.record(z.string(), z.string()).meta({
 export const calendarConfigSchema = z
   .object({
     name: z.string().min(1).meta({ description: 'Display name for the calendar' }),
+    ref: z.string().meta({
+      description:
+        'Identifies the stored calendar without revealing its address: 16 hex characters derived from its URL, which stay the same as long as the URL does. Send it back in an update to keep this calendar.',
+    }),
     host: z.string().meta({
       description:
         'Host name of the ICS URL, with its port if any; empty when the stored URL has none. The settings API never returns the URL itself, since a private calendar address is enough to read the calendar.',
@@ -178,7 +182,7 @@ export type CalendarConfig = z.infer<typeof calendarConfigSchema>
 
 export const calendarsSchema = z.array(calendarConfigSchema).meta({
   description:
-    'The calendars added by ICS URL, by name and host; the URLs and passwords are never returned. The list can be sent back as it is in an update, which keeps them.',
+    'The calendars added by ICS URL, by name, host and `ref`; the URLs and passwords are never returned. The list can be sent back as it is in an update, which keeps them.',
   id: 'Calendars',
 })
 
@@ -191,8 +195,16 @@ export const calendarConfigInputSchema = z
       .meta({ description: 'Display name for the calendar, different from the other calendars' }),
     url: z.string().url().optional().meta({
       description:
-        'ICS URL for the calendar. Write-only: never returned by the settings API. Left out keeps the stored URL of the calendar with the same name, and is refused when no stored calendar has that name. A user name and password in it (https://user:pass@host/…) are moved to `username` and `password` when those are left out.',
+        'ICS URL for the calendar. Write-only: never returned by the settings API. Left out keeps the stored URL of the calendar that has this `ref` and name, or this name when `ref` is left out too, and is refused when no stored calendar matches. A user name and password in it (https://user:pass@host/…) are moved to `username` and `password` when those are left out.',
     }),
+    ref: z
+      .string()
+      .regex(/^[0-9a-f]{16}$/, { message: 'A calendar ref is 16 lowercase hex characters' })
+      .optional()
+      .meta({
+        description:
+          "The `ref` the settings answer gives for a stored calendar, which says whose URL to keep when `url` is left out. The name must be that calendar's too. Needed only when several stored calendars share a name; ignored when `url` is given.",
+      }),
     username: z
       .string()
       .trim()
@@ -228,7 +240,7 @@ export const calendarsInputSchema = z
   })
   .meta({
     description:
-      'The whole list of calendars: a calendar left out is removed. A calendar already stored needs only its name and user name, which keeps its URL and password. Names must be unique, since stored events are told apart by calendar name.',
+      'The whole list of calendars: a calendar left out is removed. A calendar already stored needs only its name, `ref` and user name, which keeps its URL and password. Names must be unique, since stored events are told apart by calendar name.',
     id: 'CalendarsInput',
   })
 
@@ -461,7 +473,7 @@ export const updateSettingsInputSchema = z
     }),
     calendars: calendarsInputSchema.nullable().optional().meta({
       description:
-        'The whole list of calendars, each with a unique name, an ICS URL and an optional user name and password (set to null to clear all). A calendar left out is removed. One sent without its URL keeps the stored URL of the calendar with that name, and one sent without its password keeps the stored password while its URL and user name are the same.',
+        'The whole list of calendars, each with a unique name, an ICS URL and an optional user name and password (set to null to clear all). A calendar left out is removed. One sent without its URL keeps the stored URL of the calendar with its `ref` and name (or only its name, when `ref` is left out too), and one sent without its password keeps the stored password while its URL and user name are the same.',
     }),
     dashboard: dashboardConfigSchema.nullable().optional().meta({
       description: 'Dashboard configuration (set to null to reset to defaults)',
@@ -752,7 +764,7 @@ export const userSettingsResponseSchema = baseResponseSchema
     birth_date: z.string().nullable().default(null).meta({ description: 'Birth date in YYYY-MM-DD format' }),
     calendars: calendarsSchema.default([]).meta({
       description:
-        'The calendars added by ICS URL, by name and host; the URLs and passwords are never returned. The list can be sent back as it is in an update, which keeps them.',
+        'The calendars added by ICS URL, by name, host and `ref`; the URLs and passwords are never returned. The list can be sent back as it is in an update, which keeps them.',
     }),
     dashboard: dashboardConfigSchema
       .nullable()

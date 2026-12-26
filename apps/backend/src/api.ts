@@ -2126,6 +2126,7 @@ const main = async () => {
 
   const authMiddleware = createAuthMiddleware(bearerUser, unauthorized, isDeletedUser, accountGate)
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
+  const serviceRole = process.env.PGUSER
 
   registerAuthRoutes({
     httpd,
@@ -2135,6 +2136,7 @@ const main = async () => {
     failedLogins: rateLimits.failedLogins,
     invitationAuth,
     passwordOnly,
+    serviceRole,
     sessionRevocation,
     signupBudget,
     userDb,
@@ -2261,6 +2263,7 @@ const main = async () => {
       insertPlace,
       loginToUserDb,
       resolveApiToken: resolveUserApiToken,
+      serviceRole,
       userExists: (username) => userExists(userDb, username),
       readOnlyRefusal: (user) => safeRefusal(accountGate, user),
       onLocationInserted: (user, time) => {

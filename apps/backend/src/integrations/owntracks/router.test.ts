@@ -1,6 +1,6 @@
 import express, { json } from 'express'
 import request from 'supertest'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createRateLimits } from '../../api/rate-limit-middleware.ts'
 import {
@@ -91,6 +91,7 @@ describe('OwnTracks Router', () => {
     loginToUserDb: vi.fn(),
     onLocationInserted: vi.fn(),
     resolveApiToken: vi.fn(async (token: string) => (token === 'aur_pat_alice' ? 'alice' : null)),
+    serviceRole: 'aurboda_service',
     userExists: vi.fn(async (user: string) => user !== 'nodatabase'),
   }
 
@@ -107,10 +108,6 @@ describe('OwnTracks Router', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-  })
-
-  afterEach(() => {
-    vi.unstubAllEnvs()
   })
 
   describe('Authentication', () => {
@@ -180,7 +177,6 @@ describe('OwnTracks Router', () => {
       ['the service role', 'aurboda_service'],
       ['a role without a database', 'nodatabase'],
     ])('answers %s as a wrong password, without attempting a login', async (_name, username) => {
-      vi.stubEnv('PGUSER', 'aurboda_service')
       const app = createTestApp()
       const attempt = () =>
         request(app)

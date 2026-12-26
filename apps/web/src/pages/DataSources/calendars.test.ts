@@ -11,16 +11,22 @@ import {
   withSignInRemoved,
 } from './calendars'
 
-const work: CalendarConfig = { host: 'cal.example.org', name: 'Work', password_set: false }
+const work: CalendarConfig = {
+  host: 'cal.example.org',
+  name: 'Work',
+  password_set: false,
+  ref: '0123456789abcdef',
+}
 const home: CalendarConfig = {
   host: 'cloud.example.org',
   name: 'Home',
   password_set: true,
+  ref: 'fedcba9876543210',
   username: 'alice',
 }
 const calendars = [work, home]
-const sentWork = { name: 'Work' }
-const sentHome = { name: 'Home', username: 'alice' }
+const sentWork = { name: 'Work', ref: work.ref }
+const sentHome = { name: 'Home', ref: home.ref, username: 'alice' }
 
 describe('newCalendarNameError', () => {
   it('refuses a name already in the list, trimmed', () => {
@@ -44,7 +50,7 @@ describe('the list a save sends', () => {
       sentHome,
       { name: 'Gym', password: ' pw ', url: 'https://cal.example.org/gym.ics', username: 'bob' },
     ])
-    expect(Object.keys(sent[1]).sort()).toEqual(['name', 'username'])
+    expect(Object.keys(sent[1]).sort()).toEqual(['name', 'ref', 'username'])
   })
 
   it('leaves a blank sign-in out', () => {
@@ -59,6 +65,12 @@ describe('the list a save sends', () => {
 
   it('removes a calendar', () => {
     expect(withCalendarRemoved(calendars, 0)).toEqual([sentHome])
+  })
+
+  it('removes one of two calendars sharing a name, naming the other by its ref', () => {
+    const pair = [work, { ...home, name: 'Work' }]
+    expect(withCalendarRemoved(pair, 0)).toEqual([{ ...sentHome, name: 'Work' }])
+    expect(withCalendarRemoved(pair, 1)).toEqual([sentWork])
   })
 
   it('changes one sign-in, where an empty password keeps the saved one', () => {

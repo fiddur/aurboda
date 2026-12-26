@@ -1,3 +1,9 @@
+export interface SignInAccountDeps {
+  /** The Postgres role the backend itself connects as (`PGUSER`). */
+  serviceRole: string | undefined
+  userExists: (username: string) => Promise<boolean>
+}
+
 /**
  * Whether a password may be checked for `name` at all. Every account has its own database. A Postgres
  * role without one, the backend's own service role above all, must be refused before the check:
@@ -6,5 +12,5 @@
  */
 export const isSignInAccount = async (
   name: string,
-  userExists: (username: string) => Promise<boolean>,
-): Promise<boolean> => name !== process.env.PGUSER && (await userExists(name))
+  { serviceRole, userExists }: SignInAccountDeps,
+): Promise<boolean> => name !== serviceRole && (await userExists(name))

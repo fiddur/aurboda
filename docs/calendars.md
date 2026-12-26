@@ -12,7 +12,7 @@ Calendar events are stored as **tags** with:
 
 A **recurring event** becomes one event per occurrence, from the first one up to a year ahead (at most the latest 5,000 per event). An event whose rule cannot be expanded is skipped. Excluded dates are left out, and an occurrence that was moved, renamed or cancelled on its own is stored that way.
 
-Events that are **cancelled or removed** from the calendar are removed from Aurboda at the next sync, and come back if the calendar has them again. The removal is a soft delete. A published calendar that only covers a recent window keeps its older events in Aurboda: an event the calendar no longer mentions is only removed when it ends within or after the period the calendar still covers, which begins where the earliest of its non-recurring events ends. A calendar that has no non-recurring event at all removes just what it names: a cancelled or changed occurrence, never an event it no longer mentions. An event you deleted in Aurboda stays deleted. Calendar names must differ: settings refuse a repeated name, also that of a calendar chosen from a connected [Nextcloud](./nextcloud.md), and two calendars that already share one do not remove events until one is renamed (through the API, sending both with their URLs).
+Events that are **cancelled or removed** from the calendar are removed from Aurboda at the next sync, and come back if the calendar has them again. The removal is a soft delete. A published calendar that only covers a recent window keeps its older events in Aurboda: an event the calendar no longer mentions is only removed when it ends within or after the period the calendar still covers, which begins where the earliest of its non-recurring events ends. A calendar that has no non-recurring event at all removes just what it names: a cancelled or changed occurrence, never an event it no longer mentions. An event you deleted in Aurboda stays deleted. Calendar names must differ: settings refuse a repeated name, also that of a calendar chosen from a connected [Nextcloud](./nextcloud.md), and two calendars that already share one do not remove events until only one of them is left: **Remove** one on the settings page, and add it again under another name if you want both. [Through the API](#through-the-api), send the one to keep with its `ref`.
 
 A calendar may expand to at most 50,000 events, and may take at most about 5 seconds to expand. Past either limit its sync fails, and nothing is stored or removed.
 
@@ -44,9 +44,10 @@ The ICS URL and the password are stored on the server and never shown again, sin
 
 ### Through the API
 
-`GET /api/user/settings` and the MCP tool `get_user_settings` list each calendar as `name`, `host`, `username` (when it has one) and `password_set`. `PATCH /api/user/settings` and `update_user_settings` take `calendars` as the **whole list**: a calendar left out is removed, and `null` removes them all. For each calendar in it:
+`GET /api/user/settings` and the MCP tool `get_user_settings` list each calendar as `name`, `ref`, `host`, `username` (when it has one) and `password_set`. `PATCH /api/user/settings` and `update_user_settings` take `calendars` as the **whole list**: a calendar left out is removed, and `null` removes them all. For each calendar in it:
 
-- **`url`** left out keeps the stored URL of the calendar with the same `name`. When no stored calendar has that name the whole update is refused, so a new or renamed calendar needs its URL. A given `url` replaces the stored one.
+- **`url`** left out keeps the stored URL of the calendar with the same `ref` and `name`, or the same `name` when no `ref` is sent. When no stored calendar matches, or several with different URLs share the name and no `ref` is sent, the whole update is refused, so a new or renamed calendar needs its URL. A given `url` replaces the stored one.
+- **`ref`** is the one the calendar was listed with. It is derived from the URL without revealing it, so it changes only when the URL does, and it is ignored when a `url` is given.
 - **`username`** left out, empty or `null` means no sign-in, and drops the stored password.
 - **`password`** left out or empty keeps the stored password while the URL and the user name are the same; `null` removes it.
 
