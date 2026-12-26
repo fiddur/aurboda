@@ -131,13 +131,29 @@ showing. Only a page of the signed-in server comes back this way, and never a si
 (`restorablePageUrl`); otherwise the destination's own page loads. The page's back history is not kept:
 back on a restored page other than the destination's own first goes to the destination's page, and the
 next back leaves it. Signed
-out, the saved place is dropped and the login screen shows. An embedded page's saved URL is kept per
+out, the saved place is dropped and the login screen shows; only a [shared recipe](#shared-recipe-pages)
+is kept for the login (`navigationToRestore`). An embedded page's saved URL is kept per
 account, so the same account signing in again in that restored task finds its tab on the page it was
 showing, and another account does not.
 
 `uiMode` is left out of `configChanges` on purpose: an embedded page's `prefers-color-scheme` follows
 the theme its WebView was built with, and that theme is not resolved again unless the activity is
 rebuilt.
+
+## Shared recipe pages
+
+`MainActivity` is a share target for `text/plain` (`ACTION_SEND`), so the browser's **Share** offers Aurboda
+for a page. The share opens the embedded [`/meals/share`](features/recipes.md#sharing-a-page-to-aurboda) in
+the More tab, where the recipe is added to a meal.
+
+Any app can send a share, so only one thing of it is passed on: the first `https://` address in the shared
+text, encoded as the `url` parameter of that one page (`sharedRecipeLink` in `AppState.kt`). The rest of the
+text, a subject, files and `http://` addresses are not. A text without such an address opens the page empty,
+which asks for one; a share without any text only opens the app.
+
+The shared text is removed from the intent once taken, so neither a rebuilt activity nor a task reopened from
+Recents repeats the share. Signed out, the login screen comes first and the share page after it. A token that
+the server turns out to refuse logs the app out and drops the share, which then has to be made again.
 
 ## Notifications
 
@@ -1032,6 +1048,10 @@ a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
 Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
 Back. Without its arguments the test is skipped, so a local `connectedAndroidTest` passes.
+
+`ShareRecipeTest` starts the app with a shared page while signed out, logs in, and checks that the embedded
+page is `/meals/share` with the address (`share-…-after-login`); a second share then reaches the running app
+(`share-…-while-running`).
 
 `PasskeyTest` creates passkeys in the app: from the login screen it opens **Create an account**,
 chooses **Continue without email** on the embedded signup page, types a fresh `pk…` username and

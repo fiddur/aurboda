@@ -43,6 +43,8 @@ interface ImportRequest {
 interface RecipeCardProps {
   url: string
   mealLabel: string
+  /** Shown in the page instead of as a dialog over it. */
+  inline?: boolean
   onAdd: (detail: FoodItemDetail, row: RecipeMealRow) => void
   /** `unread` when the address gave no recipe, so the caller can leave the text there to be corrected. */
   onClose: (reason: 'closed' | 'unread') => void
@@ -363,25 +365,26 @@ function RecipeHead({ preview }: { preview: RecipePreview }) {
   )
 }
 
-function useDialogFocus(onClose: () => void) {
+function useDialogFocus(active: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
   useEffect(() => {
+    if (!active) return
     dialogRef.current?.focus()
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [active])
 
   return dialogRef
 }
 
 /** What a recipe's address gives, and how much of it goes on the meal. See docs/features/recipes.md. */
-export function RecipeCard({ url, mealLabel, onAdd, onClose: onCloseWith }: RecipeCardProps) {
+export function RecipeCard({ url, mealLabel, inline = false, onAdd, onClose: onCloseWith }: RecipeCardProps) {
   const { data: preview, error: previewError } = useQuery({
     // A kept preview would miss that the recipe has since become a food item.
     gcTime: 0,
@@ -391,7 +394,7 @@ export function RecipeCard({ url, mealLabel, onAdd, onClose: onCloseWith }: Reci
     retry: false,
   })
   const onClose = () => onCloseWith(previewError && !preview ? 'unread' : 'closed')
-  const dialogRef = useDialogFocus(onClose)
+  const dialogRef = useDialogFocus(!inline, onClose)
 
   const importMutation = useMutation({
     mutationFn: async ({ body, rowFor }: ImportRequest) => {
@@ -418,6 +421,50 @@ export function RecipeCard({ url, mealLabel, onAdd, onClose: onCloseWith }: Reci
     preview,
   }
 
+  const title = <h2 id="recipe-card-title">{preview?.title ?? 'Recipe'}</h2>
+  const content = (
+    <>
+      {!preview && !previewError && <p role="status">Reading the recipe…</p>}
+
+      {!preview && previewError && (
+        <>
+          <p class="share-dialog-error" role="alert">
+            {messageOf(previewError)}
+          </p>
+          <div class="share-dialog-actions">
+            <button type="button" class="btn-secondary" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </>
+      )}
+
+      {choice && (
+        <>
+          <RecipeHead preview={choice.preview} />
+          {importMutation.error && (
+            <p class="share-dialog-error" role="alert">
+              {messageOf(importMutation.error)}
+            </p>
+          )}
+          {modes.length > 0 ? <AmountChoice {...choice} modes={modes} /> : <NoNumbersChoice {...choice} />}
+          <p class="recipe-card-credit">
+            <RecipeCredit source={choice.preview} />
+          </p>
+        </>
+      )}
+    </>
+  )
+
+  if (inline) {
+    return (
+      <section class="recipe-card recipe-card--inline" aria-labelledby="recipe-card-title">
+        <div class="share-dialog-header">{title}</div>
+        {content}
+      </section>
+    )
+  }
+
   return createPortal(
     <div class="share-dialog-backdrop" onClick={onClose}>
       <div
@@ -430,41 +477,12 @@ export function RecipeCard({ url, mealLabel, onAdd, onClose: onCloseWith }: Reci
         onClick={(e) => e.stopPropagation()}
       >
         <div class="share-dialog-header">
-          <h2 id="recipe-card-title">{preview?.title ?? 'Recipe'}</h2>
+          {title}
           <button type="button" class="share-dialog-close" onClick={onClose} aria-label="Close">
             ×
           </button>
         </div>
-
-        {!preview && !previewError && <p role="status">Reading the recipe…</p>}
-
-        {!preview && previewError && (
-          <>
-            <p class="share-dialog-error" role="alert">
-              {messageOf(previewError)}
-            </p>
-            <div class="share-dialog-actions">
-              <button type="button" class="btn-secondary" onClick={onClose}>
-                Close
-              </button>
-            </div>
-          </>
-        )}
-
-        {choice && (
-          <>
-            <RecipeHead preview={choice.preview} />
-            {importMutation.error && (
-              <p class="share-dialog-error" role="alert">
-                {messageOf(importMutation.error)}
-              </p>
-            )}
-            {modes.length > 0 ? <AmountChoice {...choice} modes={modes} /> : <NoNumbersChoice {...choice} />}
-            <p class="recipe-card-credit">
-              <RecipeCredit source={choice.preview} />
-            </p>
-          </>
-        )}
+        {content}
       </div>
     </div>,
     document.body,

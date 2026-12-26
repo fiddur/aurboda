@@ -1,6 +1,7 @@
 package net.aurboda
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +57,32 @@ private fun isAllowedMorePath(path: String, allowedAbsoluteUrls: Set<String>): B
     if (!path.startsWith("http://") && !path.startsWith("https://")) return false
     val normalized = path.trimEnd('/')
     return allowedAbsoluteUrls.any { it.trimEnd('/') == normalized }
+}
+
+private const val SHARED_RECIPE_PATH = "/meals/share"
+private val SHARED_ADDRESS = Regex("""https://[^\s<>"]+""", RegexOption.IGNORE_CASE)
+private const val SENTENCE_END = ".,;:!?'*]}»”’…"
+
+/**
+ * The page a share to the app opens; null for any other intent.
+ *
+ * Any app can send a share, so all it can choose is the `url` parameter of the one page: the first https
+ * address in [text]. Without one the page asks for the address. The rest of the text is not passed on.
+ */
+fun sharedRecipeLink(action: String?, type: String?, text: String?): DeepLink? {
+    if (action != Intent.ACTION_SEND || type != "text/plain") return null
+    val address = SHARED_ADDRESS.find(text.orEmpty())?.value?.withoutSentenceEnd()
+    return DeepLink(MainTab.More, SHARED_RECIPE_PATH + address?.let { "?url=${urlEncode(it)}" }.orEmpty())
+}
+
+/** Drops the punctuation of the sentence an address stands in. A bracket opened in the address stays. */
+private fun String.withoutSentenceEnd(): String {
+    var address = this
+    while (true) {
+        val closesOutside = address.endsWith(')') && address.count { it == ')' } > address.count { it == '(' }
+        if (!closesOutside && address.last() !in SENTENCE_END) return address
+        address = address.dropLast(1)
+    }
 }
 
 class AppState(
@@ -229,6 +256,16 @@ fun restoredNavigation(saved: List<String>): Pair<MainTab, MoreDestination?> {
     return tab to more
 }
 
+/**
+ * Signed out, the saved place is dropped, so a later login does not land on it. Only a shared recipe is
+ * kept: it still waits for that login.
+ */
+fun navigationToRestore(saved: List<String>, signedIn: Boolean): Pair<MainTab, MoreDestination?> {
+    val place = restoredNavigation(saved)
+    val isShare = (place.second as? MoreDestination.Web)?.path?.startsWith(SHARED_RECIPE_PATH) == true
+    return if (signedIn || isShare) place else MainTab.Home to null
+}
+
 private fun newAppState(context: Context, tab: MainTab, more: MoreDestination?): AppState =
     AppState(
         context = context,
@@ -237,13 +274,11 @@ private fun newAppState(context: Context, tab: MainTab, more: MoreDestination?):
         initialMoreDestination = more
     )
 
-/** Signed out, the saved place is dropped, so a later login does not land on it. */
 private fun appStateSaver(context: Context): Saver<AppState, Any> =
     listSaver(
         save = { savedNavigation(it.currentTab, it.moreDestination) },
         restore = { saved ->
-            val (tab, more) =
-                if (CredentialsManager.hasCredentials(context)) restoredNavigation(saved) else MainTab.Home to null
+            val (tab, more) = navigationToRestore(saved, signedIn = CredentialsManager.hasCredentials(context))
             newAppState(context, tab, more)
         }
     )

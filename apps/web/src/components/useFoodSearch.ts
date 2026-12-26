@@ -88,6 +88,8 @@ export const useFoodSearch = ({
   useEffect(() => {
     if (addressOnly) return
     if (trimmed.length < MIN_QUERY_LENGTH) {
+      // Drops the answer of a search still on its way.
+      answeredRef.current = ++startedRef.current
       setSuggestions([])
       return
     }

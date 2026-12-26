@@ -29,6 +29,13 @@
   }
 }
 
+.recipe-card--inline {
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
 .recipe-card-picture {
   display: block;
   width: 100%;

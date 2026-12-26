@@ -95,6 +95,39 @@ The food item page shows the site with a link, the label, when the recipe was re
 before the values in `minimum_fields`. The mark says what the recipe was read as, and it stays on a value
 that is typed over by hand.
 
+### Sharing a page to Aurboda
+
+While looking at a recipe in a browser, share the page to Aurboda:
+
+- **Android app:** the browser's **Share** offers Aurboda (see
+  [Android app](../android-app.md#shared-recipe-pages)).
+- **Installed web app:** a browser that supports share targets, such as Chrome on Android, offers the site
+  once it is [installed](#installing-the-web-app).
+- **iPhone and iPad:** there is no way. Safari does not offer installed web apps as share targets, and there
+  is no iOS app. Paste the address instead.
+
+The share opens `/meals/share?url=…&text=…&title=…`, which uses the first web address in `url`, else in
+`text`, else in `title`. Someone who is not signed in signs in first and comes back to it. The page has the
+meal on top and the recipe's card under it:
+
+- The date is today. The meal is one of the person's meal slots, the one whose hour is nearest now. Without
+  slots of their own the known meal types are offered and the clock proposes breakfast before 10, lunch
+  before 15, a snack before 17, dinner before 21 and a snack after that. Both can be changed.
+- **Add to `<meal>`** imports the recipe and appends the amount to the latest meal of that type on that day.
+  When there is none, a meal is created: at the current time when it is the proposed meal of today, else at
+  the hour of its slot. Then the meal opens and says what was added, with **Undo**.
+- **Cancel** goes to the meals without adding.
+
+When nothing that was shared looks like a web address, the page says so and has a field to paste one.
+
+#### Installing the web app
+
+The site has a web app manifest (`apps/web/public/manifest.webmanifest`), so a browser that supports it can
+install Aurboda from its menu (**Install app** or **Add to home screen**), where it opens in a window of its
+own. It works the same on a self-hosted instance, which has to be reached over `https://`. The manifest is
+what declares the share target; it needs no service worker, and installing changes nothing else: Aurboda
+still needs a connection.
+
 ### Recent recipes
 
 The Add to `<meal>` page lists the five imported recipes used last, each with its picture, its site and its

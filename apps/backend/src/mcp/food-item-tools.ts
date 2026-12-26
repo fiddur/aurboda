@@ -187,7 +187,7 @@ export const registerFoodItemTools = (
     'list_recent_recipes',
     [
       "List the user's food items that were imported from a recipe page, the latest used first; one that was never logged is placed by when it was read.",
-      '`calories` are for `default_quantity` of `unit`, and a minimum ("at least") when `calories_is_minimum` is true.',
+      '`calories` are for `default_quantity` of `default_unit`, and a minimum ("at least") when `calories_is_minimum` is true.',
       'To log one, pass its `food_item_id` to add_meal.',
     ].join(' '),
     { ...recentRecipesQuerySchema.shape },

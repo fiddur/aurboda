@@ -24,13 +24,13 @@ describe('recentRecipeFromRow', () => {
       calories: 90,
       calories_is_minimum: true,
       default_quantity: 1,
+      default_unit: 'st',
       fetched_at: '2026-12-20T10:00:00.000Z',
       food_item_id: '11111111-1111-4111-8111-111111111111',
       host: 'byggvir.example',
       last_used_at: '2026-12-24T12:00:00.000Z',
       name: 'Moon buns',
       nutrition_state: 'at_least',
-      unit: 'st',
       url: 'https://byggvir.example/r/moon-buns',
     })
   })

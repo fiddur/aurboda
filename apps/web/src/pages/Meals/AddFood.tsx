@@ -18,18 +18,12 @@ import {
   fetchMeal,
   fetchRecentRecipesApi,
   findFoodByBarcodeApi,
-  updateMealApi,
 } from '../../state/api'
 import { rememberAdded, returnToMeal } from './addedNotice'
 import './addFood.scss'
+import { appendToMeal, useLeftRef } from './addToMeal'
 import { FoodAmountFields, FoodMacros } from './FoodAmount'
-import {
-  defaultAmountPatch,
-  type FoodItemEdit,
-  mealItemsPlusOne,
-  pickedFoodToEdit,
-  recipeItemToEdit,
-} from './mealItems'
+import { defaultAmountPatch, type FoodItemEdit, pickedFoodToEdit, recipeItemToEdit } from './mealItems'
 import { mealLabelOf, mealTypeLabel } from './mealTypes'
 
 interface PickedFood {
@@ -142,8 +136,8 @@ function RecipePicture({ url }: { url: string | undefined }) {
   )
 }
 
-const servedAs = ({ default_quantity = 1, unit = 'portion' }: RecentRecipe): string =>
-  default_quantity === 1 ? unit : `${default_quantity} ${unit}`
+const servedAs = ({ default_quantity = 1, default_unit = 'portion' }: RecentRecipe): string =>
+  default_quantity === 1 ? default_unit : `${default_quantity} ${default_unit}`
 
 function RecentRecipes({ onPick }: { onPick: (food: PickedFood) => void }) {
   const { data: recipes = [] } = useQuery({
@@ -294,63 +288,35 @@ function AmountPanel({
 }
 
 /** Stores the food on the meal, then goes to the meal, which tells what was added. */
-const useAddToMeal = (mealId: string, cameFromMeal: boolean) => {
+const useAddToMeal = (mealId: string) => {
   const queryClient = useQueryClient()
   const { route } = useLocation()
-  const leftRef = useRef(false)
-  useEffect(
-    () => () => {
-      leftRef.current = true
-    },
-    [],
-  )
+  const leftRef = useLeftRef()
 
   const mutation = useMutation({
-    mutationFn: async (item: FoodItemEdit) => {
-      const current = await fetchMeal(mealId)
-      // The person went back while the meal was read, which is to not add.
-      if (leftRef.current) return null
-      const food_items = mealItemsPlusOne(current.food_items, item)
-      const saved = await updateMealApi(mealId, { food_items })
-      await queryClient.cancelQueries({ queryKey: ['meal', mealId] })
-      queryClient.setQueryData(['meal', mealId], { ...saved, journal_entries: current.journal_entries })
-      void queryClient.invalidateQueries({ queryKey: ['meals'] })
-      void queryClient.invalidateQueries({ queryKey: ['recentRecipes'] })
-      void queryClient.invalidateQueries({ queryKey: ['frequentFoodItems'] })
-      return food_items.length - 1
-    },
+    mutationFn: (item: FoodItemEdit) => appendToMeal(queryClient, mealId, item, () => leftRef.current),
   })
 
   // A callback given to `mutate` is dropped when the page closes, so it does not navigate later.
   const add = (item: FoodItemEdit) =>
     mutation.mutate(item, {
-      onSuccess: (index) => {
-        if (index === null) return
-        rememberAdded(mealId, index)
-        returnToMeal(mealId, cameFromMeal, route)
+      onSuccess: (row) => {
+        if (row === null) return
+        rememberAdded(mealId, row.index)
+        returnToMeal(mealId, route)
       },
     })
 
   return { add, error: mutation.error, item: mutation.variables, pending: mutation.isPending }
 }
 
-function AddFoodToMeal({
-  mealId,
-  label,
-  mealType,
-  cameFromMeal,
-}: {
-  mealId: string
-  label: string
-  mealType?: string
-  cameFromMeal: boolean
-}) {
+function AddFoodToMeal({ mealId, label, mealType }: { mealId: string; label: string; mealType?: string }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
   const [picked, setPicked] = useState<PickedFood | null>(null)
   const [recipeUrl, setRecipeUrl] = useState<string | null>(null)
   const fieldRef = useRef<HTMLInputElement>(null)
-  const { add, error, item: tried, pending } = useAddToMeal(mealId, cameFromMeal)
+  const { add, error, item: tried, pending } = useAddToMeal(mealId)
   const search = useFoodSearch({
     active: true,
     onCreate: createFood,
@@ -453,10 +419,9 @@ function AddFoodToMeal({
 
 /** Adding a food to a meal on a phone. Wide screens add a row on the meal's page instead. */
 export function AddFood() {
-  const { params, query } = useRoute()
+  const { params } = useRoute()
   const { route } = useLocation()
   const id = params.id
-  const cameFromMeal = query.from === 'meal'
   const { data: meal, isLoading } = useQuery({ queryFn: () => fetchMeal(id), queryKey: ['meal', id] })
   const label = mealLabelOf(meal?.name, meal?.meal_type)
 
@@ -470,22 +435,14 @@ export function AddFood() {
           e.preventDefault()
           // The router listens on the window and ignores preventDefault.
           e.stopPropagation()
-          returnToMeal(id, cameFromMeal, route)
+          returnToMeal(id, route)
         }}
       >
         ‹ {meal ? label : 'Back'}
       </a>
       {isLoading && <p role="status">Loading…</p>}
       {!isLoading && !meal && <p>Meal not found.</p>}
-      {meal && (
-        <AddFoodToMeal
-          key={id}
-          mealId={id}
-          label={label}
-          mealType={meal.meal_type}
-          cameFromMeal={cameFromMeal}
-        />
-      )}
+      {meal && <AddFoodToMeal key={id} mealId={id} label={label} mealType={meal.meal_type} />}
     </div>
   )
 }
