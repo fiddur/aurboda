@@ -22,6 +22,7 @@ import express, { type Request, type Response } from 'express'
 
 import type { CentralDb } from '../services/central-db.ts'
 
+import { logHiddenError, routeErrorMessage } from '../http-error.ts'
 import {
   exchangeAuthorizationCode,
   isOAuthRefusal,
@@ -51,11 +52,12 @@ const AUTHORIZE_PARAMS = [
 ] as const
 
 const refuseToken = (res: Response<OAuthError>, error: unknown): void => {
-  const message = error instanceof Error ? error.message : 'Token exchange failed'
+  logHiddenError('POST /token', error)
   const invalidClient = isOAuthRefusal(error) && error.oauth_error === 'invalid_client'
-  res
-    .status(invalidClient ? 401 : 400)
-    .json({ error: invalidClient ? 'invalid_client' : 'invalid_grant', error_description: message })
+  res.status(invalidClient ? 401 : 400).json({
+    error: invalidClient ? 'invalid_client' : 'invalid_grant',
+    error_description: routeErrorMessage(error, 'Token exchange failed'),
+  })
 }
 
 export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { parseFitBuffer, sportActivity } from './fit-parser.ts'
+import { fitHeaderProblem, parseFitBuffer, sportActivity } from './fit-parser.ts'
 
 describe('parseFitBuffer', () => {
   it('parses a QZ treadmill FIT file', async () => {
@@ -43,7 +43,56 @@ describe('parseFitBuffer', () => {
   })
 
   it('throws for empty buffer', async () => {
-    await expect(parseFitBuffer(Buffer.alloc(0))).rejects.toThrow()
+    await expect(parseFitBuffer(Buffer.alloc(0))).rejects.toEqual(
+      new Error('File too small to be a FIT file'),
+    )
+  })
+
+  it('refuses a header that declares more data than the file holds, without parsing it', async () => {
+    const started = performance.now()
+    await expect(parseFitBuffer(Buffer.from('Just a plain text file.\n'))).rejects.toEqual(
+      new Error('Not a FIT file: incorrect header size'),
+    )
+    const header = Buffer.alloc(14)
+    header[0] = 14
+    header.writeUInt32LE(0x7fffffff, 4)
+    header.write('.FIT', 8, 'latin1')
+    await expect(parseFitBuffer(header)).rejects.toEqual(
+      new Error('The FIT file is shorter than its header says'),
+    )
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+})
+
+describe('fitHeaderProblem', () => {
+  const header = (size: number, dataLength: number, mark = '.FIT'): Buffer => {
+    const bytes = Buffer.alloc(size)
+    bytes[0] = size
+    bytes.writeUInt32LE(dataLength, 4)
+    bytes.write(mark, 8, 'latin1')
+    return bytes
+  }
+
+  it('accepts the sample file', async () => {
+    expect(fitHeaderProblem(await readFile(join(__dirname, '__fixtures__/sample.fit')))).toBeNull()
+  })
+
+  it.each([
+    ['fewer than 12 bytes', Buffer.from('hi\n'), 'File too small to be a FIT file'],
+    [
+      'a header size that is neither 12 nor 14',
+      Buffer.alloc(40, 0x20),
+      'Not a FIT file: incorrect header size',
+    ],
+    ['no .FIT mark', header(12, 0, 'RIFF'), "Not a FIT file: missing '.FIT' in the header"],
+    ['a declared length past the end', header(14, 1), 'The FIT file is shorter than its header says'],
+    ['a declared length of 4 GB', header(12, 0xffffffff), 'The FIT file is shorter than its header says'],
+  ])('refuses %s', (_case, bytes, problem) => {
+    expect(fitHeaderProblem(bytes)).toBe(problem)
+  })
+
+  it('accepts a header whose data fits the file', () => {
+    expect(fitHeaderProblem(Buffer.concat([header(12, 4), Buffer.alloc(6)]))).toBeNull()
   })
 })
 

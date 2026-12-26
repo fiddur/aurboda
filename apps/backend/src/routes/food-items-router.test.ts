@@ -714,6 +714,29 @@ describe('PUT /food-items/:id/ingredients — portions', () => {
     expect(dbBarrel.setIngredients).not.toHaveBeenCalled()
   })
 
+  test('500 with a generic message when looking the portion up fails, logging the error', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const dbError = Object.assign(new Error('relation "food_item_portions" does not exist'), {
+      code: '42P01',
+      severity: 'ERROR',
+    })
+    vi.mocked(dbPortions.getFoodItemPortionById).mockRejectedValueOnce(dbError)
+
+    const res = await supertest(buildApp(fakeCentral()))
+      .put(`/food-items/${PARENT}/ingredients`)
+      .send({
+        ingredients: [
+          { ingredient_food_item_id: INGREDIENT, food_item_portion_id: PORTION, portion_count: 2 },
+        ],
+      })
+
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'Internal server error', success: false })
+    expect(log.mock.calls).toEqual([['PUT /food-items/:id/ingredients failed:', dbError]])
+    expect(dbBarrel.setIngredients).not.toHaveBeenCalled()
+    log.mockRestore()
+  })
+
   test('200 persists the portion ingredient with display columns filled from the portion', async () => {
     vi.mocked(dbPortions.getFoodItemPortionById).mockResolvedValue(portionRow(INGREDIENT))
     const res = await supertest(buildApp(fakeCentral()))

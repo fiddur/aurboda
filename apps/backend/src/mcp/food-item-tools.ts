@@ -199,7 +199,7 @@ export const registerFoodItemTools = (
       try {
         prepared = await prepareIngredientInputs(user, ingredients)
       } catch (err) {
-        return errorResponse(toolErrorMessage('set_food_item_ingredients', err, 'Invalid ingredient portion'))
+        return errorResponse(toolErrorMessage('set_food_item_ingredients', err))
       }
       await setIngredients(user, id, prepared)
       await cacheCompositeNutrients(user, centralDb, id)

@@ -72,7 +72,7 @@ import {
   setSharedFoodItemOverride,
   type SharedFoodItemOverride as DbSharedFoodItemOverride,
 } from '../db/shared-food-item-overrides.ts'
-import { sendRouteFailure } from '../http-error.ts'
+import { isClientFacingError, sendRouteFailure } from '../http-error.ts'
 import {
   addPortion,
   deletePortion,
@@ -342,10 +342,8 @@ export const createFoodItemsRouter = (
       try {
         prepared = await prepareIngredientInputs(user, ingredients)
       } catch (err) {
-        return res.status(400).json({
-          error: err instanceof Error ? err.message : 'Invalid ingredient portion',
-          success: false,
-        })
+        if (!isClientFacingError(err)) return sendRouteFailure(res, err)
+        return res.status(400).json({ error: err.message, success: false })
       }
       await dbSetIngredients(user, id, prepared)
       // Refresh the cached derived nutrients on this row + every parent
