@@ -7,7 +7,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -96,46 +95,47 @@ class TreadmillAutoLogPrefsTest {
     )
 
   @Test
-  fun `the last outcome is kept until it is cleared`() {
-    assertNull(TreadmillAutoLogPrefs.lastOutcome(context))
+  fun `the outcomes are kept until they are cleared`() {
+    val outcomes = listOf(outcome, outcome.copy(logged = true))
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
 
-    TreadmillAutoLogPrefs.saveLastOutcome(context, outcome)
-    assertEquals(outcome, TreadmillAutoLogPrefs.lastOutcome(context))
+    TreadmillAutoLogPrefs.saveOutcomes(context, outcomes)
+    assertEquals(outcomes, TreadmillAutoLogPrefs.outcomes(context))
 
-    TreadmillAutoLogPrefs.saveLastOutcome(context, null)
-    assertNull(TreadmillAutoLogPrefs.lastOutcome(context))
-    assertFalse(stored.contains("last_outcome"))
+    TreadmillAutoLogPrefs.saveOutcomes(context, emptyList())
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
+    assertFalse(stored.contains("outcomes"))
   }
 
   @Test
-  fun `the last outcome survives the open sessions and the switch being saved`() {
-    TreadmillAutoLogPrefs.saveLastOutcome(context, outcome)
+  fun `the outcomes survive the open sessions and the switch being saved`() {
+    TreadmillAutoLogPrefs.saveOutcomes(context, listOf(outcome))
 
     TreadmillAutoLogPrefs.saveOpenSessions(context, mapOf("AA:01" to session))
     TreadmillAutoLogPrefs.saveOpenSessions(context, emptyMap())
     TreadmillAutoLogPrefs.setEnabled(context, true)
 
-    assertEquals(outcome, TreadmillAutoLogPrefs.lastOutcome(context))
+    assertEquals(listOf(outcome), TreadmillAutoLogPrefs.outcomes(context))
   }
 
   @Test
-  fun `a last outcome that does not parse is none`() {
-    stored.edit().putString("last_outcome", "not json").commit()
-    assertNull(TreadmillAutoLogPrefs.lastOutcome(context))
+  fun `outcomes that do not parse are none`() {
+    stored.edit().putString("outcomes", "not json").commit()
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
   }
 
   @Test
-  fun `writes to the last outcome are reported until the observer stops, other writes are not`() {
+  fun `writes to the outcomes are reported until the observer stops, other writes are not`() {
     var changes = 0
-    val stop = TreadmillAutoLogPrefs.observeLastOutcome(context) { changes++ }
+    val stop = TreadmillAutoLogPrefs.observeOutcomes(context) { changes++ }
 
     TreadmillAutoLogPrefs.setEnabled(context, true)
-    TreadmillAutoLogPrefs.saveLastOutcome(context, outcome)
+    TreadmillAutoLogPrefs.saveOutcomes(context, listOf(outcome))
     shadowOf(Looper.getMainLooper()).idle()
     assertEquals(1, changes)
 
     stop()
-    TreadmillAutoLogPrefs.saveLastOutcome(context, null)
+    TreadmillAutoLogPrefs.saveOutcomes(context, emptyList())
     shadowOf(Looper.getMainLooper()).idle()
     assertEquals(1, changes)
   }

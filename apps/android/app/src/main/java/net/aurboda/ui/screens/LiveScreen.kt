@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
@@ -83,12 +83,12 @@ import net.aurboda.ble.autoLogOutcomeText
 import net.aurboda.ble.hasBlePermissions
 import net.aurboda.ble.isBleEnabled
 import net.aurboda.ble.isBleSupported
-import net.aurboda.ble.loggedNow
+import net.aurboda.ble.outcomesAfterLogging
 import net.aurboda.ble.paceMinPerKm
 import net.aurboda.ble.queueTreadmillActivity
 import net.aurboda.ble.scanForSensors
 import net.aurboda.ble.sendQueuedTreadmillActivity
-import net.aurboda.ble.shownOutcome
+import net.aurboda.ble.shownOutcomes
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -101,7 +101,7 @@ fun LiveScreen(modifier: Modifier = Modifier) {
   var bleEnabled by remember { mutableStateOf(isBleEnabled(context)) }
   val bleSupported = remember { isBleSupported(context) }
   var autoLogEnabled by remember { mutableStateOf(TreadmillAutoLogPrefs.isEnabled(context)) }
-  var lastOutcome by remember { mutableStateOf(TreadmillAutoLogPrefs.lastOutcome(context)) }
+  var outcomes by remember { mutableStateOf(TreadmillAutoLogPrefs.outcomes(context)) }
   val scope = rememberCoroutineScope()
   val httpClient =
     remember {
@@ -111,8 +111,8 @@ fun LiveScreen(modifier: Modifier = Modifier) {
     }
 
   DisposableEffect(context) {
-    lastOutcome = TreadmillAutoLogPrefs.lastOutcome(context)
-    val stop = TreadmillAutoLogPrefs.observeLastOutcome(context) { lastOutcome = TreadmillAutoLogPrefs.lastOutcome(context) }
+    outcomes = TreadmillAutoLogPrefs.outcomes(context)
+    val stop = TreadmillAutoLogPrefs.observeOutcomes(context) { outcomes = TreadmillAutoLogPrefs.outcomes(context) }
     onDispose { stop() }
   }
 
@@ -234,6 +234,7 @@ fun LiveScreen(modifier: Modifier = Modifier) {
     modifier =
       modifier
         .fillMaxSize()
+        .verticalScroll(rememberScrollState())
         .padding(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -242,6 +243,24 @@ fun LiveScreen(modifier: Modifier = Modifier) {
       style = MaterialTheme.typography.headlineMedium,
       modifier = Modifier.padding(bottom = 16.dp),
     )
+
+    shownOutcomes(outcomes, System.currentTimeMillis()).forEach { outcome ->
+      TreadmillOutcomeCard(
+        outcome = outcome,
+        onLog = {
+          // Queued inside the coroutine: a claim taken before it would never be released if it is cancelled unstarted.
+          // The stored outcomes, not the shown ones, so a second tap finds it logged.
+          scope.launch {
+            val (updated, payload) = outcomesAfterLogging(TreadmillAutoLogPrefs.outcomes(context), outcome) ?: return@launch
+            TreadmillAutoLogPrefs.saveOutcomes(context, updated)
+            val entry = queueTreadmillActivity(context, payload)
+            sendQueuedTreadmillActivity(context.applicationContext, httpClient, entry)
+          }
+        },
+        onDismiss = { TreadmillAutoLogPrefs.saveOutcomes(context, TreadmillAutoLogPrefs.outcomes(context) - outcome) },
+      )
+      Spacer(modifier = Modifier.height(12.dp))
+    }
 
     if (!bleSupported) {
       Text(
@@ -301,24 +320,6 @@ fun LiveScreen(modifier: Modifier = Modifier) {
         }
       }
       return@Column
-    }
-
-    shownOutcome(lastOutcome, System.currentTimeMillis())?.let { outcome ->
-      TreadmillOutcomeCard(
-        outcome = outcome,
-        onLog = {
-          // Queued inside the coroutine: a claim taken before it would never be released if it is cancelled unstarted.
-          // The stored outcome, not the shown one, so a second tap finds it logged.
-          scope.launch {
-            val (logged, payload) = TreadmillAutoLogPrefs.lastOutcome(context)?.let { loggedNow(it) } ?: return@launch
-            TreadmillAutoLogPrefs.saveLastOutcome(context, logged)
-            val entry = queueTreadmillActivity(context, payload)
-            sendQueuedTreadmillActivity(context.applicationContext, httpClient, entry)
-          }
-        },
-        onDismiss = { TreadmillAutoLogPrefs.saveLastOutcome(context, null) },
-      )
-      Spacer(modifier = Modifier.height(12.dp))
     }
 
     if (connectedDevices.isNotEmpty()) {
@@ -965,10 +966,10 @@ private fun ScannerSection(
         modifier = Modifier.padding(bottom = 8.dp),
       )
 
-      LazyColumn(
+      Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        items(discoveredDevices) { device ->
+        discoveredDevices.forEach { device ->
           DiscoveredDeviceItem(
             device = device,
             onConnect = { onConnectDevice(device) },

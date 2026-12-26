@@ -220,10 +220,31 @@ fun loggedNow(outcome: TreadmillSessionOutcome): Pair<TreadmillSessionOutcome, P
     autoLoggedTreadmillActivity(outcome.finished())?.let { outcome.copy(logged = true) to it }
   }
 
-fun shownOutcome(
-  outcome: TreadmillSessionOutcome?,
+fun shownOutcomes(
+  outcomes: List<TreadmillSessionOutcome>,
   nowMillis: Long,
-): TreadmillSessionOutcome? = outcome?.takeIf { nowMillis - it.end_millis <= AUTO_LOG_OUTCOME_SHOWN_MS }
+): List<TreadmillSessionOutcome> =
+  outcomes
+    .filter { nowMillis - it.end_millis <= AUTO_LOG_OUTCOME_SHOWN_MS }
+    .sortedBy { it.end_millis }
+
+/** Sessions still to log are kept, while only the latest logged one is confirmed. */
+fun outcomesAfterSession(
+  outcomes: List<TreadmillSessionOutcome>,
+  ended: TreadmillSessionOutcome,
+  nowMillis: Long,
+): List<TreadmillSessionOutcome> = shownOutcomes(outcomes, nowMillis).filterNot { it.logged } + ended
+
+/** Null when [missed] is logged already or no longer in [outcomes], so a second tap logs nothing. */
+fun outcomesAfterLogging(
+  outcomes: List<TreadmillSessionOutcome>,
+  missed: TreadmillSessionOutcome,
+): Pair<List<TreadmillSessionOutcome>, PendingActivityPayload>? {
+  val index = outcomes.indexOf(missed)
+  if (index < 0) return null
+  val (logged, payload) = loggedNow(missed) ?: return null
+  return outcomes.mapIndexed { i, outcome -> if (i == index) logged else outcome } to payload
+}
 
 private fun clockTime(
   time: Instant,
@@ -267,7 +288,7 @@ fun autoLogCaption(
 private const val PREFS_NAME = "treadmill_auto_log"
 private const val KEY_ENABLED = "enabled"
 private const val KEY_OPEN_SESSIONS = "open_sessions"
-private const val KEY_LAST_OUTCOME = "last_outcome"
+private const val KEY_OUTCOMES = "outcomes"
 
 /** Where versions with one session for all treadmills kept it, without an address. */
 private const val KEY_LEGACY_OPEN_SESSION = "open_session"
@@ -315,37 +336,37 @@ object TreadmillAutoLogPrefs {
     editor.apply()
   }
 
-  fun lastOutcome(context: Context): TreadmillSessionOutcome? {
-    val raw = prefs(context).getString(KEY_LAST_OUTCOME, null) ?: return null
+  fun outcomes(context: Context): List<TreadmillSessionOutcome> {
+    val raw = prefs(context).getString(KEY_OUTCOMES, null) ?: return emptyList()
     return try {
-      json.decodeFromString<TreadmillSessionOutcome>(raw)
+      json.decodeFromString<List<TreadmillSessionOutcome>>(raw)
     } catch (e: Exception) {
-      Log.e(AUTO_LOG_TAG, "Failed to parse the last treadmill session's outcome", e)
-      null
+      Log.e(AUTO_LOG_TAG, "Failed to parse the treadmill sessions' outcomes", e)
+      emptyList()
     }
   }
 
-  fun saveLastOutcome(
+  fun saveOutcomes(
     context: Context,
-    outcome: TreadmillSessionOutcome?,
+    outcomes: List<TreadmillSessionOutcome>,
   ) {
     val editor = prefs(context).edit()
-    if (outcome == null) {
-      editor.remove(KEY_LAST_OUTCOME)
+    if (outcomes.isEmpty()) {
+      editor.remove(KEY_OUTCOMES)
     } else {
-      editor.putString(KEY_LAST_OUTCOME, json.encodeToString(outcome))
+      editor.putString(KEY_OUTCOMES, json.encodeToString(outcomes))
     }
     editor.apply()
   }
 
   /** Returns the call that stops it, which holds the listener: SharedPreferences keeps listeners only weakly. */
-  fun observeLastOutcome(
+  fun observeOutcomes(
     context: Context,
     onChange: () -> Unit,
   ): () -> Unit {
     val prefs = prefs(context)
     val listener =
-      SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == KEY_LAST_OUTCOME) onChange() }
+      SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == KEY_OUTCOMES) onChange() }
     prefs.registerOnSharedPreferenceChangeListener(listener)
     return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
   }

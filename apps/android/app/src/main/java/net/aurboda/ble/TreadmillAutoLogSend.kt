@@ -3,6 +3,8 @@ package net.aurboda.ble
 import android.content.Context
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
@@ -33,9 +35,10 @@ suspend fun sendQueuedTreadmillActivity(
   context: Context,
   httpClient: HttpClient,
   entry: PendingEntry,
+  credentials: (Context) -> CredentialsManager.Credentials? = CredentialsManager::getCredentials,
 ) {
   try {
-    withContext(Dispatchers.IO) { sendClaimedActivity(context, httpClient, entry) }
+    withContext(Dispatchers.IO) { sendClaimedActivity(context, httpClient, entry, credentials(context) ?: return@withContext) }
   } finally {
     releasePendingEntry(entry.id)
   }
@@ -45,9 +48,9 @@ private suspend fun sendClaimedActivity(
   context: Context,
   httpClient: HttpClient,
   entry: PendingEntry,
+  credentials: CredentialsManager.Credentials,
 ) {
   val payload = (entry.data as? PendingPayload.Activity)?.payload ?: return
-  val credentials = CredentialsManager.getCredentials(context) ?: return
   val outcome =
     sendPendingActivity(
       id = entry.id,
@@ -58,8 +61,11 @@ private suspend fun sendClaimedActivity(
       saveActivityId = {},
     )
   when (outcome) {
-    is PendingActivityOutcome.ActivityFailed ->
+    is PendingActivityOutcome.ActivityFailed -> {
+      // postActivity returns a cancellation as an error too, and that says nothing about the entry.
+      currentCoroutineContext().ensureActive()
       markPendingEntryFailed(context, entry.id, outcome.error.message, outcome.error.statusCode)
+    }
     PendingActivityOutcome.Sent, is PendingActivityOutcome.CommentFailed -> removePendingEntry(context, entry.id)
   }
 }

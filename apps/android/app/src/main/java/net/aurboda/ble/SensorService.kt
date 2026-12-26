@@ -844,7 +844,9 @@ class SensorService : Service() {
   private fun logTreadmillActivity(finished: FinishedTreadmillSession) {
     val payload = autoLoggedTreadmillActivity(finished) ?: return
     val enabled = TreadmillAutoLogPrefs.isEnabled(this)
-    TreadmillAutoLogPrefs.saveLastOutcome(this, treadmillSessionOutcome(finished, logged = enabled))
+    val outcome = treadmillSessionOutcome(finished, logged = enabled) ?: return
+    val stored = TreadmillAutoLogPrefs.outcomes(this)
+    TreadmillAutoLogPrefs.saveOutcomes(this, outcomesAfterSession(stored, outcome, System.currentTimeMillis()))
     val verdict = if (enabled) "logged" else "not logged, the switch is off"
     Log.d(TAG, "Treadmill session ended, ${payload.start_time} to ${payload.end_time}: $verdict")
     if (!enabled) return
