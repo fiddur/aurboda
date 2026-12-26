@@ -33,7 +33,7 @@ The bundled nginx serves the backend under `/api`, so on aurboda.net these are
 
 | Endpoint                                | Called by | Authentication                   | Purpose                     |
 | --------------------------------------- | --------- | -------------------------------- | --------------------------- |
-| `POST /health-bridge/pairings`          | you       | signed in (session or API token) | Create a pairing invitation |
+| `POST /health-bridge/pairings`          | you       | signed in, not with an API token | Create a pairing invitation |
 | `GET /health-bridge/devices`            | you       | signed in                        | List the paired iPhones     |
 | `DELETE /health-bridge/devices/:id`     | you       | signed in                        | Revoke a paired iPhone      |
 | `POST /health-bridge/v1/pairing/redeem` | the app   | none: the invitation secret      | Redeem an invitation        |
@@ -42,7 +42,9 @@ The bundled nginx serves the backend under `/api`, so on aurboda.net these are
 | `GET /health-bridge/health`             | the app   | none                             | Health probe                |
 
 The three signed-in operations are MCP tools too: `create_health_bridge_pairing`,
-`list_health_bridge_devices` and `revoke_health_bridge_device`. The app's four endpoints answer the
+`list_health_bridge_devices` and `revoke_health_bridge_device`. Creating a pairing needs a signed-in
+session: `POST /health-bridge/pairings` answers `403` to an API token, and the tool answers an error to an
+API token or a connected MCP client. The app's four endpoints answer the
 app's own protocol shapes (for example `{"error":"pairing_invitation_invalid"}`), not Aurboda's
 `{ success, … }` envelope, and have no MCP twin. A failure on the server is
 `500 {"error":"internal_error"}` (the batch upload has its own, below). The capabilities say

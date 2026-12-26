@@ -182,7 +182,8 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
       ) : (
         <p>
           <strong>{client.client_name}</strong> wants to access your Aurboda account{' '}
-          <strong>{username}</strong>. It will be able to read and change your data, the same as you can.
+          <strong>{username}</strong>. It will be able to read and change your data, but not to change how you
+          sign in, export all your data at once or delete your account.
         </p>
       )}
       <p>

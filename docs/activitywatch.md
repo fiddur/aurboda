@@ -231,7 +231,7 @@ The token is a named API token, called `ActivityWatch`. It is shown once, so cop
 under **Settings → API tokens**, with when it was last used, and can be revoked there; a revoked token
 stops working at once.
 
-> Keep this token secure — it grants full access to your Aurboda account.
+> Keep this token secure — it reads and writes all the data in your Aurboda account.
 
 #### 3. Set up the push agent
 

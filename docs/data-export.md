@@ -37,10 +37,12 @@ again, and reconnect integrations whose tokens belong to the old server's OAuth 
 ## Getting the dump
 
 - **Web and Android**: Settings → _Export all data_ → _Download export_. Android saves it to Downloads.
-- **REST**: `POST /api/export/dump-link` with your bearer token answers `{ success, url, expires_at }`;
+- **REST**: `POST /api/export/dump-link` with a session token as the bearer token answers `{ success, url, expires_at }`;
   download `url` (it carries its own token and needs no `Authorization` header). The link works for
-  ten minutes and is spent once a download completes.
-- **MCP**: the `export_data_dump` tool returns the same link.
+  ten minutes and is spent once a download completes. An API token is answered `403`: the dump holds
+  your stored credentials, so the link needs a signed-in session.
+- **MCP**: the `export_data_dump` tool returns the same link, also for a session token only. To an API
+  token or a connected MCP client such as Claude it answers that this needs a signed-in session.
 
 One export per user runs at a time (a second answers `409`). The link's single use and that limit
 are kept in the backend process's memory, so with more than one backend process (an overlapping

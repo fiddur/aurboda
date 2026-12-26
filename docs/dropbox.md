@@ -33,7 +33,7 @@ The server needs a Dropbox app. One app serves every user of the server.
 4. On the **Settings** tab, add the redirect URI `{API_BASE_URL}/auth/dropboxcb`, for example
    `https://aurboda.example.com/api/auth/dropboxcb`. The admin settings page shows the exact value.
 5. Copy the **App key** and **App secret** into **Admin settings → Dropbox** (or `PATCH /api/admin/settings`
-   with `dropbox_app_key` and `dropbox_app_secret`).
+   with `dropbox_app_key` and `dropbox_app_secret`; it needs a signed-in session, not an API token).
 
 ## User setup
 

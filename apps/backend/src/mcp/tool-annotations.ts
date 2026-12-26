@@ -7,7 +7,8 @@ import { registeredTools } from './tool-catalogue.ts'
 
 /**
  * MCP tool annotations, decided from the tool's name. Read vs write is `isMutatingMcpTool`, the same
- * split the read-only account gate and usage recording use, so the three never disagree. Only tools
+ * split the read-only account gate and usage recording use, with the exceptions named in
+ * `CREDENTIAL_TOOLS`. Only tools
  * that lose data are destructive: an edit (`update_`, `set_`, `rename_`) can be undone by another
  * edit, a delete or a merge cannot. Read tools spell out `destructiveHint: false` although the spec
  * ignores it beside `readOnlyHint`: Gemini applies the spec's default of `true` and files them as
@@ -18,7 +19,6 @@ export const READ_ONLY_TOOL_PREFIXES = [
   'check_',
   'describe_',
   'discover_',
-  'export_',
   'find_',
   'get_',
   'list_',
@@ -26,6 +26,11 @@ export const READ_ONLY_TOOL_PREFIXES = [
   'query_',
   'search_',
 ] as const
+
+export const READ_ONLY_TOOLS = new Set(['export_article_markdown'])
+
+/** They change no data, so an expired plan still allows them, but what they answer is a credential. */
+export const CREDENTIAL_TOOLS = new Set(['export_data_dump'])
 
 export const DESTRUCTIVE_TOOL_PREFIXES = [
   'clear_',
@@ -145,7 +150,7 @@ const isOpenWorld = (name: string): boolean =>
 
 export const toolAnnotations = (name: string): ToolAnnotations | undefined => {
   const openWorldHint = isOpenWorld(name)
-  if (isMutatingMcpTool(name)) {
+  if (isMutatingMcpTool(name) || CREDENTIAL_TOOLS.has(name)) {
     return {
       destructiveHint: DESTRUCTIVE_TOOLS.has(name) || startsWithAny(name, DESTRUCTIVE_TOOL_PREFIXES),
       idempotentHint: startsWithAny(name, IDEMPOTENT_TOOL_PREFIXES),
@@ -153,7 +158,7 @@ export const toolAnnotations = (name: string): ToolAnnotations | undefined => {
       readOnlyHint: false,
     }
   }
-  if (startsWithAny(name, READ_ONLY_TOOL_PREFIXES)) {
+  if (READ_ONLY_TOOLS.has(name) || startsWithAny(name, READ_ONLY_TOOL_PREFIXES)) {
     return { destructiveHint: false, idempotentHint: true, openWorldHint, readOnlyHint: true }
   }
   return undefined

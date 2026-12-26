@@ -355,7 +355,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        'Create a named API token. It has full access to the account’s data, but cannot change how the account is signed in to (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
+        'Create a named API token. It reads and writes the account’s data, but cannot change how the account is signed in to, export the whole database, delete the account or change the server’s settings (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
       requestBody: { content: { 'application/json': { schema: createApiTokenBodySchema } } },
       responses: {
         200: {

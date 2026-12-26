@@ -13,6 +13,7 @@ import {
 
 import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
 
+import { sessionOnly } from '../api/session-only.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
@@ -37,6 +38,7 @@ export const createAdminOidcRouter = (
     '/',
     authMiddleware,
     adminMiddleware,
+    sessionOnly,
     validateBody(addOidcProviderBodySchema),
     async (req, res) => {
       const result = await providers.add(req.body)
@@ -49,6 +51,7 @@ export const createAdminOidcRouter = (
     '/:id',
     authMiddleware,
     adminMiddleware,
+    sessionOnly,
     validateBody(updateOidcProviderBodySchema),
     async (req, res) => {
       const result = await providers.update(req.params.id, req.body)
@@ -61,6 +64,7 @@ export const createAdminOidcRouter = (
     '/:id',
     authMiddleware,
     adminMiddleware,
+    sessionOnly,
     validateQuery(deleteOidcProviderQuerySchema),
     async (req, res) => {
       const result = await providers.remove(req.params.id, req.query.force === true)

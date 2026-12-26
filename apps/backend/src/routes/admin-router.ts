@@ -239,6 +239,7 @@ export const createAdminRouter = (
     '/settings',
     authMiddleware,
     adminMiddleware,
+    sessionOnly,
     validateBody(updateAdminSettingsBodySchema),
     // eslint-disable-next-line complexity -- sequential independent setting updates
     async (req, res) => {
@@ -399,6 +400,7 @@ export const createAdminRouter = (
     '/invitations',
     authMiddleware,
     adminMiddleware,
+    sessionOnly,
     validateBody(createInvitationBodySchema),
     async (req, res) => {
       const { expiry_hours } = req.body
@@ -460,6 +462,7 @@ export const createAdminRouter = (
       '/users/:username',
       authMiddleware,
       adminMiddleware,
+      sessionOnly,
       validateBody(deleteAccountBodySchema),
       async (req, res) => {
         const result = await deleteAccount(req.params.username, {

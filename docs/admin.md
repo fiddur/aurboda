@@ -143,7 +143,10 @@ Health Bridge devices keep working (see [account-recovery.md](account-recovery.m
 
 **Admin settings → Sign-in** holds how people get in. Its switches are also
 `GET`/`PATCH /admin/sign-in-settings` and the MCP tools `get_sign_in_settings` and
-`update_sign_in_settings`, and every change is written to the admin's audit log.
+`update_sign_in_settings`, and every change is written to the admin's audit log. Changing them, the
+[sign-in providers](sso.md) or any other server setting (`PATCH /admin/settings`), and creating an
+invitation (`POST /admin/invitations`), needs a signed-in session: an API token is answered `403`, and a
+connected MCP client a tool error.
 
 - **Allow password sign-in**, on by default. Off, there is no password signup, change or reset; an
   account with only a password keeps signing in with it and is asked to add a passkey or link a
@@ -241,7 +244,8 @@ A user deletes their own account at the bottom of Settings; an admin deletes any
 that user's page (`/admin/users/<username>`). Either way the username has to be typed again to
 confirm, and the deletion cannot be undone. REST: `DELETE /account` and
 `DELETE /admin/users/:username`, each with `{ "confirm_username": "<username>" }`; MCP:
-`delete_my_account` and the admin-only `delete_user`. Point the user at
+`delete_my_account` and the admin-only `delete_user`. All need a signed-in session, not an API token or a
+connected MCP client. Point the user at
 [the data export](data-export.md) first if they want to keep their data.
 
 Deleting an account, in order:
