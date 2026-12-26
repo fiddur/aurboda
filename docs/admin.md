@@ -146,9 +146,9 @@ Health Bridge devices keep working (see [account-recovery.md](account-recovery.m
 **Admin settings → Sign-in** holds how people get in. Its switches are also
 `GET`/`PATCH /admin/sign-in-settings` and the MCP tools `get_sign_in_settings` and
 `update_sign_in_settings`, and every change is written to the admin's audit log. Changing them, the
-[sign-in providers](sso.md) or any other server setting (`PATCH /admin/settings`), and creating an
-invitation (`POST /admin/invitations`), needs a signed-in session: an API token is answered `403`, and a
-connected MCP client a tool error.
+[sign-in providers](sso.md) or any other server setting (`PATCH /admin/settings`), and creating or
+cancelling [invitations](#invitations) (`POST /admin/invitations`, `POST /admin/invitations/cancel`),
+needs a signed-in session: an API token is answered `403`, and a connected MCP client a tool error.
 
 - **Allow password sign-in**, on by default. Off, there is no password signup, change or reset; an
   account with only a password keeps signing in with it and is asked to add a passkey or link a
@@ -166,6 +166,18 @@ connected MCP client a tool error.
   issuer. A provider found from an email can be shown on the login page, which keeps it for good and
   lets it sign up and link whatever the dynamic-registration switch says. Setup per provider, the
   redirect URI and the rules are in [sso.md](sso.md).
+
+## Invitations
+
+With the signup mode on **Invite Only**, Admin Settings → **Invitations** creates the links people sign
+up with. A link lasts 7 days; over REST (`POST /admin/invitations`) `expiry_hours` sets another life, at
+most 720 hours (30 days). It is not used up by a signup: anyone who has it can create an account until it
+expires.
+
+**Cancel outstanding invitations** (`POST /admin/invitations/cancel`) stops every invitation created
+before that moment, for example after a link leaked; a signup with one is answered "This invitation has
+been cancelled". Invitations created afterwards work. The page shows when it was last done
+(`invitations_cancelled_at` in the settings). A single invitation cannot be cancelled on its own.
 
 ## Usage counters
 

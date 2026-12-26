@@ -205,7 +205,7 @@ const setup = ({
     dynamicEnabled: vi.fn(async () => dynamicEnabled),
     ensureRegistered: vi.fn(async (p: OidcProviderRecord) => p),
     invitationAuth: {
-      validateInvitationToken: (token: string) =>
+      validateInvitationToken: async (token: string) =>
         validInvitations.includes(token) ? { valid: true } : { expired: false, valid: false },
     } as never,
     log: { error: vi.fn(), warn: vi.fn() },

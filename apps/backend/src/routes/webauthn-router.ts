@@ -32,7 +32,6 @@ import { randomBytes, randomUUID } from 'node:crypto'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
-import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginMethodCounter } from '../services/login-methods.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
@@ -43,6 +42,7 @@ import { sessionOnly } from '../api/session-only.ts'
 import { dropUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { insertWebAuthnCredential } from '../db/webauthn.ts'
 import { recordNewAccount } from '../services/account-plan.ts'
+import { type InvitationAuth, invitationRefusalMessage } from '../services/invitation.ts'
 import { LAST_LOGIN_METHOD_ERROR } from '../services/login-methods.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { type SignupBudget, tooManySignupsMessage } from '../services/rate-limit.ts'
@@ -111,10 +111,11 @@ export const createWebAuthnRouter = ({
             .json({ error: 'An invitation is required to sign up', success: false, options_json: '' })
           return
         }
-        const validation = invitationAuth.validateInvitationToken(invitation)
+        const validation = await invitationAuth.validateInvitationToken(invitation)
         if (!validation.valid) {
-          const errorMsg = validation.expired ? 'Invitation has expired' : 'Invalid invitation'
-          res.status(403).json({ error: errorMsg, success: false, options_json: '' })
+          res
+            .status(403)
+            .json({ error: invitationRefusalMessage(validation), success: false, options_json: '' })
           return
         }
       }

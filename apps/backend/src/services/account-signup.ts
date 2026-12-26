@@ -1,9 +1,9 @@
 import type { SignupProfile } from '@aurboda/api-spec'
 
 import type { CentralDb } from './central-db.ts'
-import type { InvitationAuth } from './invitation.ts'
 
 import { recordNewAccount } from './account-plan.ts'
+import { type InvitationAuth, invitationRefusalMessage } from './invitation.ts'
 import { type SignupBudget, tooManySignupsMessage } from './rate-limit.ts'
 import { saveSignupProfile, type SignupProfileDeps } from './signup-profile.ts'
 
@@ -81,8 +81,8 @@ export const signupGateRefusal = async (
   if (mode === 'closed') return 'Signup is currently closed'
   if (mode === 'invite_only') {
     if (!invitation) return 'An invitation is required to sign up'
-    const validation = deps.invitationAuth.validateInvitationToken(invitation)
-    if (!validation.valid) return validation.expired ? 'Invitation has expired' : 'Invalid invitation'
+    const validation = await deps.invitationAuth.validateInvitationToken(invitation)
+    if (!validation.valid) return invitationRefusalMessage(validation)
   }
   return null
 }

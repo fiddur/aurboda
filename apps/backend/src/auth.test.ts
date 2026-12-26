@@ -176,7 +176,9 @@ describe('auth', () => {
     })
 
     test('a new invitation is refused', () => {
-      const token = createInvitationAuth(VALID_SALT).createInvitationToken()
+      const token = createInvitationAuth(VALID_SALT, {
+        cancelledAt: async () => null,
+      }).createInvitationToken()
       expect(() => auth.getUsernameFromToken(token)).toThrow('unauthenticated')
     })
 

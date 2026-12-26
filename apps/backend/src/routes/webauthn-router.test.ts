@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
-import type { InvitationAuth } from '../services/invitation.ts'
+import type { InvitationAuth, InvitationValidationResult } from '../services/invitation.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 
 import * as dbIndex from '../db/index.ts'
@@ -43,6 +43,7 @@ const buildApp = (
     auth?: Partial<Auth>
     centralDb?: Partial<CentralDb>
     authenticatedUser?: string | null
+    invitation?: InvitationValidationResult
     loginMethods?: number
     recordPasskeyCount?: (username: string) => Promise<void>
     signupBudget?: SignupBudget
@@ -75,7 +76,7 @@ const buildApp = (
         ...options.centralDb,
       } as unknown as CentralDb,
       invitationAuth: {
-        validateInvitationToken: vi.fn(() => ({ valid: true })),
+        validateInvitationToken: vi.fn(async () => options.invitation ?? { valid: true }),
       } as unknown as InvitationAuth,
       loginMethods: options.loginMethods === undefined ? undefined : async () => options.loginMethods!,
       recordPasskeyCount: options.recordPasskeyCount,
@@ -89,6 +90,33 @@ const buildApp = (
 
 beforeEach(() => {
   vi.clearAllMocks()
+})
+
+describe('POST /webauthn/signup/options on an invite-only server', () => {
+  const signupOptions = (invitation: InvitationValidationResult) => {
+    const getSignupOptions = vi.fn(async () => ({ challenge: 's1' }) as never)
+    const app = buildApp(
+      { getSignupOptions },
+      { centralDb: { getSignupMode: async () => 'invite_only' }, invitation },
+    )
+    return supertest(app).post('/webauthn/signup/options').send({ invitation: 'token', username: 'admin' })
+  }
+
+  test.each([
+    [{ cancelled: true, valid: false }, 'This invitation has been cancelled'],
+    [{ expired: true, valid: false }, 'Invitation has expired'],
+    [{ valid: false }, 'Invalid invitation'],
+  ])('403 for %o', async (invitation, error) => {
+    const res = await signupOptions(invitation)
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({ error, options_json: '', success: false })
+  })
+
+  test('a valid invitation gets past the gate, to the username rule', async () => {
+    const res = await signupOptions({ valid: true })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toBe('This username is reserved')
+  })
 })
 
 describe('POST /webauthn/auth/options', () => {

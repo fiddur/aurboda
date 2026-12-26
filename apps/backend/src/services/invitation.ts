@@ -5,29 +5,58 @@
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
+import type { CentralDb } from './central-db.ts'
+
 import { deriveKey } from './derived-keys.ts'
 
 export interface InvitationPayload {
   type: 'invitation'
   iat: number // Issued at (timestamp in seconds)
+  /** Issued at in milliseconds, to order it against a cancellation; absent on older invitations. */
+  iat_ms?: number
   exp: number // Expiration (timestamp in seconds)
 }
 
 export interface InvitationValidationResult {
   valid: boolean
   expired?: boolean
+  cancelled?: boolean
   error?: string
 }
 
 export interface InvitationAuth {
   createInvitationToken: (expiryHours?: number) => string
-  validateInvitationToken: (token: string) => InvitationValidationResult
+  validateInvitationToken: (token: string) => Promise<InvitationValidationResult>
   getTokenExpiry: (token: string) => Date | null
+}
+
+export interface InvitationAuthDeps {
+  /** Invitations issued at or before this moment are refused; null when none were ever cancelled. */
+  cancelledAt: () => Promise<Date | null>
+  now?: () => number
 }
 
 const DEFAULT_EXPIRY_HOURS = 168 // 7 days
 
-export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
+export const readInvitationsCancelledAt = async (
+  centralDb: Pick<CentralDb, 'getServerSetting'>,
+): Promise<Date | null> => {
+  const cancelledAt = await centralDb.getServerSetting('invitations_cancelled_at')
+  return cancelledAt ? new Date(cancelledAt) : null
+}
+
+export const invitationRefusalMessage = (
+  result: Pick<InvitationValidationResult, 'cancelled' | 'expired'>,
+): string => {
+  if (result.expired) return 'Invitation has expired'
+  if (result.cancelled) return 'This invitation has been cancelled'
+  return 'Invalid invitation'
+}
+
+export const createInvitationAuth = (
+  sessionSalt: string,
+  { cancelledAt, now = Date.now }: InvitationAuthDeps,
+): InvitationAuth => {
   const key = deriveKey(sessionSalt, 'invitation')
 
   const encrypt = (payload: InvitationPayload): string => {
@@ -65,10 +94,12 @@ export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
 
   return {
     createInvitationToken: (expiryHours = DEFAULT_EXPIRY_HOURS): string => {
-      const now = Math.floor(Date.now() / 1000)
+      const issuedAtMs = now()
+      const iat = Math.floor(issuedAtMs / 1000)
       const payload: InvitationPayload = {
-        exp: now + expiryHours * 60 * 60,
-        iat: now,
+        exp: iat + expiryHours * 60 * 60,
+        iat,
+        iat_ms: issuedAtMs,
         type: 'invitation',
       }
       return encrypt(payload)
@@ -80,7 +111,7 @@ export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
       return new Date(payload.exp * 1000)
     },
 
-    validateInvitationToken: (token: string): InvitationValidationResult => {
+    validateInvitationToken: async (token: string): Promise<InvitationValidationResult> => {
       const payload = decrypt(token)
 
       if (!payload) {
@@ -91,9 +122,13 @@ export const createInvitationAuth = (sessionSalt: string): InvitationAuth => {
         return { error: 'Invalid token type', valid: false }
       }
 
-      const now = Math.floor(Date.now() / 1000)
-      if (payload.exp < now) {
+      if (payload.exp < Math.floor(now() / 1000)) {
         return { error: 'Token expired', expired: true, valid: false }
+      }
+
+      const cancelled = await cancelledAt()
+      if (cancelled && (payload.iat_ms ?? payload.iat * 1000) <= cancelled.getTime()) {
+        return { cancelled: true, error: 'Invitation cancelled', valid: false }
       }
 
       return { valid: true }

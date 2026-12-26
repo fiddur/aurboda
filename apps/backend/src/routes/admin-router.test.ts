@@ -17,6 +17,7 @@ import { garminPushUrl } from '../integrations/garmin/push.ts'
 import { gravlRedirectUri } from '../integrations/gravl/client.ts'
 import { wahooRedirectUri, wahooWebhookUrl } from '../integrations/wahoo/client.ts'
 import { withingsNotifyUrl, withingsRedirectUri } from '../integrations/withings/client.ts'
+import { createInvitationAuth, readInvitationsCancelledAt } from '../services/invitation.ts'
 import { createTokenBucketLimiter } from '../services/rate-limit.ts'
 import { createAdminRouter } from './admin-router.ts'
 
@@ -223,6 +224,74 @@ const buildApp = (adminMiddleware: RequestHandler = pass) => {
   )
   return app
 }
+
+describe('invitations', () => {
+  const buildInvitationApp = (adminMiddleware: RequestHandler = pass) => {
+    const settings: Record<string, unknown> = {}
+    const db = {
+      ...centralDb,
+      getServerSetting: vi.fn(async (key: string) => settings[key] ?? null),
+      setServerSetting: vi.fn(async (key: string, value: unknown) => {
+        settings[key] = value
+      }),
+    } as unknown as CentralDb
+    const invitationAuth = createInvitationAuth('test-secret-key-32-bytes-long!!!', {
+      cancelledAt: () => readInvitationsCancelledAt(db),
+    })
+    const app = express()
+    app.use(express.json())
+    app.use(
+      '/admin',
+      createAdminRouter(
+        pass,
+        adminMiddleware,
+        db,
+        adminUsers,
+        invitationAuth,
+        'https://web.example.test',
+        redirectUris,
+        async () => true,
+      ),
+    )
+    return { app, db, invitationAuth }
+  }
+
+  test('cancelling refuses the invitations created before, and the settings show when', async () => {
+    const { app, invitationAuth } = buildInvitationApp()
+    expect((await supertest(app).get('/admin/settings')).body.invitations_cancelled_at).toBeNull()
+    const { token } = (await supertest(app).post('/admin/invitations').send({})).body
+    expect(await invitationAuth.validateInvitationToken(token)).toEqual({ valid: true })
+
+    const res = await supertest(app).post('/admin/invitations/cancel')
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ cancelled_at: expect.any(String), success: true })
+    expect(await invitationAuth.validateInvitationToken(token)).toMatchObject({ cancelled: true })
+    const settings = await supertest(app).get('/admin/settings')
+    expect(settings.body.invitations_cancelled_at).toBe(res.body.cancelled_at)
+  })
+
+  test('cancelling needs an admin with a session', async () => {
+    const asUser = buildInvitationApp(forbid)
+    expect((await supertest(asUser.app).post('/admin/invitations/cancel')).status).toBe(403)
+    expect(asUser.db.setServerSetting).not.toHaveBeenCalled()
+
+    const withApiToken = buildInvitationApp()
+    const res = await supertest(withApiToken.app)
+      .post('/admin/invitations/cancel')
+      .set('Authorization', 'Bearer aur_pat_anything')
+    expect(res.status).toBe(403)
+    expect(withApiToken.db.setServerSetting).not.toHaveBeenCalled()
+  })
+
+  test('an invitation lasts at most 30 days', async () => {
+    const { app } = buildInvitationApp()
+    const res = await supertest(app).post('/admin/invitations').send({ expiry_hours: 721 })
+    expect(res.status).toBe(400)
+    expect(JSON.stringify(res.body)).toContain('An invitation lasts at most 30 days (720 hours)')
+    expect((await supertest(app).post('/admin/invitations').send({ expiry_hours: 720 })).status).toBe(200)
+  })
+})
 
 describe('admin settings', () => {
   test('GET returns the absolute Gravl redirect URI the OAuth flow uses', async () => {
