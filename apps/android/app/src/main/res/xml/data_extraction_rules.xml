@@ -1,21 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- The key of the two encrypted stores stays in this device's Keystore, so a restored copy cannot be read.
+         PendingDataStore, the data still to upload, moves only in a direct device transfer. -->
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
         <exclude domain="sharedpref" path="ActivityWatchLocalSecrets.xml"/>
+        <exclude domain="sharedpref" path="AurbodaSecurePrefs.xml"/>
+        <exclude domain="sharedpref" path="PendingDataStore.xml"/>
     </cloud-backup>
     <device-transfer>
-        <!--
-        <include .../>
-        <exclude .../>
-        -->
         <exclude domain="sharedpref" path="ActivityWatchLocalSecrets.xml"/>
+        <exclude domain="sharedpref" path="AurbodaSecurePrefs.xml"/>
     </device-transfer>
 </data-extraction-rules>

@@ -352,7 +352,8 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
   and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
   in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
-  updates the bridge and dispatches a window event, `aurboda-native-auth`, on a trusted page; the web
+  updates the bridge and dispatches a window event, `aurboda-native-auth`, only while the page shown is on
+  the server's own origin (the refresh carries the token); the web
   app reads the bridge again and applies it as at startup, without a reload. This
   works because both the web app (localStorage) and the Android app
   (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app's token is a
@@ -594,6 +595,15 @@ passkey signup the page hands the new token back, the app checks it and signs in
   retried, counted as "Failed Nx". A queued activity with a comment whose answer
   names no created activity is refused the same way, with its own reason and a
   `422`, since sending it again would add the activity twice.
+
+## Backups
+
+The app leaves its sign-in store (`AurbodaSecurePrefs`) and the local ActivityWatch key out of Android's
+cloud backup and device transfer: both are encrypted with a key that never leaves the device, so a copy
+could not be read elsewhere. A restored or transferred install asks to sign in again. Data still queued for
+upload (`PendingDataStore`) is left out of cloud backup but moves with a direct device transfer on Android
+12 and newer. The rules are `res/xml/data_extraction_rules.xml`, and `res/xml/backup_rules.xml` for Android
+11 and older, whose one rule set covers both kinds, so there the queued data does not move either.
 
 ## Live sensors
 

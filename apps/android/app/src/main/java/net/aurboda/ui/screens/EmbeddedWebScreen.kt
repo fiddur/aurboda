@@ -123,7 +123,8 @@ private fun installAuthBridge(webView: WebView, authJson: String, origin: String
 
 /**
  * Hands a changed [authJson] to a WebView that already has the bridge: later page loads get it (a
- * new document-start script, or the value [AuthBridge] reads), and the open page is told now.
+ * new document-start script, or the value [AuthBridge] reads), and the open page is told now if it is
+ * on [origin]: the refresh script carries the token.
  */
 private fun updateAuthBridge(
     webView: WebView,
@@ -140,7 +141,9 @@ private fun updateAuthBridge(
             WebViewCompat.addDocumentStartJavaScript(webView, authBridgeScript(authJson), setOf(origin))
         }.getOrNull()
     }
-    webView.evaluateJavascript(authRefreshScript(authJson, reassignBridge = previous != null), null)
+    if (isOnOrigin(webView.url, origin)) {
+        webView.evaluateJavascript(authRefreshScript(authJson, reassignBridge = previous != null), null)
+    }
 }
 
 /**
