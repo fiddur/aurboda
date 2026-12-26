@@ -649,6 +649,11 @@ once log two activities that overlap in time. A session is tracked whatever the 
 switch is read when it ends, so turning it on mid-run logs from the belt's start. The open sessions
 are stored every five seconds, so they survive the system killing the service.
 
+The Live screen, also with Bluetooth off, keeps a note for a day for each session of a minute or more
+of movement that was not logged because the switch was off, until **Log it** logs it through the same
+queue or **Dismiss** removes the note. A logged session is confirmed by a note too, which the next
+session's end, **Dismiss** or a day removes.
+
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
 seconds the service sends the new samples to the backend as Health Connect records

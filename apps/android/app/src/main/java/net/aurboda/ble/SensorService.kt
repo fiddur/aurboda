@@ -40,24 +40,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import net.aurboda.CredentialsManager
-import net.aurboda.DataResult
 import net.aurboda.MainActivity
-import net.aurboda.PendingActivityOutcome
-import net.aurboda.PendingActivityPayload
-import net.aurboda.PendingEntry
-import net.aurboda.PendingPayload
 import net.aurboda.R
-import net.aurboda.addPendingEntry
 import net.aurboda.appJson
-import net.aurboda.getCachedActivityTypes
 import net.aurboda.isPermanentRefusal
-import net.aurboda.markPendingEntryFailed
 import net.aurboda.phonesensors.PhoneSensorUploadOutcome
 import net.aurboda.phonesensors.postPhoneSensorReadings
-import net.aurboda.postActivity
-import net.aurboda.releasePendingEntry
-import net.aurboda.removePendingEntry
-import net.aurboda.sendPendingActivity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -854,32 +842,16 @@ class SensorService : Service() {
   }
 
   private fun logTreadmillActivity(finished: FinishedTreadmillSession) {
-    if (!TreadmillAutoLogPrefs.isEnabled(this)) return
     val payload = autoLoggedTreadmillActivity(finished) ?: return
-    val entry = PendingEntry(data = PendingPayload.Activity(payload), created_at = Instant.now().toString())
-    addPendingEntry(this, entry, claim = true)
-    flushScope.launch { sendTreadmillActivity(entry.id, payload) }.invokeOnCompletion { releasePendingEntry(entry.id) }
-  }
-
-  private suspend fun sendTreadmillActivity(
-    entryId: String,
-    payload: PendingActivityPayload,
-  ) {
-    val credentials = CredentialsManager.getCredentials(this) ?: return
-    val outcome =
-      sendPendingActivity(
-        id = entryId,
-        payload = payload,
-        types = getCachedActivityTypes(this),
-        sendActivity = { body -> postActivity(httpClient, credentials.apiUrl, credentials.authToken, body) },
-        sendComment = { _, _ -> DataResult.Success(Unit) },
-        saveActivityId = {},
-      )
-    when (outcome) {
-      is PendingActivityOutcome.ActivityFailed ->
-        markPendingEntryFailed(this, entryId, outcome.error.message, outcome.error.statusCode)
-      PendingActivityOutcome.Sent, is PendingActivityOutcome.CommentFailed -> removePendingEntry(this, entryId)
-    }
+    val enabled = TreadmillAutoLogPrefs.isEnabled(this)
+    val outcome = treadmillSessionOutcome(finished, logged = enabled) ?: return
+    val stored = TreadmillAutoLogPrefs.outcomes(this)
+    TreadmillAutoLogPrefs.saveOutcomes(this, outcomesAfterSession(stored, outcome, System.currentTimeMillis()))
+    val verdict = if (enabled) "logged" else "not logged, the switch is off"
+    Log.d(TAG, "Treadmill session ended, ${payload.start_time} to ${payload.end_time}: $verdict")
+    if (!enabled) return
+    val entry = queueTreadmillActivity(this, payload)
+    flushScope.launch { sendQueuedTreadmillActivity(this@SensorService, httpClient, entry) }
   }
 
   private fun startSyncLoop() {
