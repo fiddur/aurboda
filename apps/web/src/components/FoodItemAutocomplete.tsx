@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import type { RecipeSiteSearch } from '@aurboda/api-spec'
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import type { FoodItemEntity } from '../state/api'
 
@@ -30,6 +32,7 @@ interface FoodItemAutocompleteProps {
    * When provided and the typed text is a web address, the dropdown offers a
    * "Get the recipe from …" row. With `https://` in front it is the only row and
    * no food search is run; without, the text may be a food's name and is searched too.
+   * The recipes that the person's recipe sites have for other text are offered as well.
    */
   onPickRecipe?: (url: string) => void
   placeholder?: string
@@ -55,6 +58,7 @@ export function FoodItemAutocomplete({
   // for its pre-filled value and pop its dropdown — N food items in a meal
   // = N dropdowns opening simultaneously on page load.
   const [hasFocus, setHasFocus] = useState(false)
+  const [typedText, setTypedText] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -63,28 +67,58 @@ export function FoodItemAutocomplete({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const { addressOnly, barcodeLookup, create, creating, recipe, showCreate, suggestions, trimmed } =
-    useFoodSearch({
-      // Re-focusing a populated field also re-fetches.
-      active: hasFocus,
-      onCreate,
-      onLookupBarcode,
-      onResults: (results) => {
-        // Open whenever there's a row to pick: with explicit-create enabled, zero
-        // matches still means there's a "+ Create" row.
-        setOpen(results.length > 0 || !!onCreate || recipe !== null || barcodeLookup.barcode !== null)
-        setActiveIndex(-1)
-      },
-      takesRecipes: !!onPickRecipe,
-      text: value,
-    })
+  const {
+    addressOnly,
+    barcodeLookup,
+    create,
+    creating,
+    recipe,
+    searchSitesNow,
+    showCreate,
+    siteGroups,
+    suggestions,
+    trimmed,
+  } = useFoodSearch({
+    // Re-focusing a populated field also re-fetches.
+    active: hasFocus,
+    onCreate,
+    onLookupBarcode,
+    onResults: (results) => {
+      // Open whenever there's a row to pick: with explicit-create enabled, zero
+      // matches still means there's a "+ Create" row, and recipe sites answer later.
+      setOpen(results.length > 0 || !!onCreate || !!onPickRecipe || barcodeLookup.barcode !== null)
+      setActiveIndex(-1)
+    },
+    takesRecipes: !!onPickRecipe,
+    text: value,
+    typed: value === typedText,
+  })
   const { barcode } = barcodeLookup
   const scannable = !!onLookupBarcode && canScanBarcodes()
-  const { barcodeIndex, createIndex, optionCount, recipeIndex } = optionLayout(suggestions.length, {
-    barcode: !!barcode,
-    create: showCreate,
-    recipe: recipe !== null,
-  })
+  const siteResults = siteGroups.flatMap(({ results }) => results)
+  const { barcodeIndex, createIndex, optionCount, recipeIndex } = optionLayout(
+    suggestions.length,
+    siteResults.length,
+    { barcode: !!barcode, create: showCreate, recipe: recipe !== null },
+  )
+  const siteRowsRef = useRef(0)
+  const movedByKeyRef = useRef(false)
+
+  // The sites answer after the foods, above the rows below them: the active row stays the same one.
+  useLayoutEffect(() => {
+    const before = siteRowsRef.current
+    siteRowsRef.current = siteResults.length
+    setActiveIndex((i) => {
+      if (i < suggestions.length) return i
+      return i < suggestions.length + before ? -1 : i - before + siteResults.length
+    })
+  }, [siteResults.length])
+
+  useEffect(() => {
+    if (!movedByKeyRef.current) return
+    movedByKeyRef.current = false
+    ref.current?.querySelector('.autocomplete-option.active')?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeIndex])
 
   useEffect(() => {
     if (!addressOnly) return
@@ -106,6 +140,7 @@ export function FoodItemAutocomplete({
   }, [open])
 
   const handleSelect = (item: FoodItemEntity) => {
+    setTypedText(null)
     onChange(item.name)
     onSelect(item)
     setOpen(false)
@@ -121,10 +156,10 @@ export function FoodItemAutocomplete({
     if (item) handleSelect(item)
   }
 
-  const handlePickRecipe = () => {
-    if (!recipe) return
+  const handlePickRecipe = (url: string | undefined) => {
+    if (url === undefined) return
     setOpen(false)
-    onPickRecipe?.(recipe.url)
+    onPickRecipe?.(url)
   }
 
   const handleScan = async (code: string) => {
@@ -134,26 +169,38 @@ export function FoodItemAutocomplete({
     if (item) handleSelect(item)
   }
 
+  const pickActive = () => {
+    if (activeIndex === createIndex) {
+      void handleCreate()
+    } else if (activeIndex === barcodeIndex) {
+      void handleLookupBarcode()
+    } else if (activeIndex === recipeIndex) {
+      handlePickRecipe(recipe?.url)
+    } else if (activeIndex >= suggestions.length) {
+      handlePickRecipe(siteResults[activeIndex - suggestions.length]?.url)
+    } else {
+      handleSelect(suggestions[activeIndex])
+    }
+  }
+
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && (!open || activeIndex < 0)) {
+      if (searchSitesNow()) setOpen(true)
+      return
+    }
     if (!open || optionCount === 0) return
 
     if (e.key === 'ArrowDown') {
       e.preventDefault()
+      movedByKeyRef.current = true
       setActiveIndex((i) => Math.min(i + 1, optionCount - 1))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
+      movedByKeyRef.current = true
       setActiveIndex((i) => Math.max(i - 1, 0))
-    } else if (e.key === 'Enter' && activeIndex >= 0) {
+    } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (activeIndex === createIndex) {
-        void handleCreate()
-      } else if (activeIndex === barcodeIndex) {
-        void handleLookupBarcode()
-      } else if (activeIndex === recipeIndex) {
-        handlePickRecipe()
-      } else {
-        handleSelect(suggestions[activeIndex])
-      }
+      pickActive()
     } else if (e.key === 'Escape') {
       setOpen(false)
     }
@@ -166,7 +213,11 @@ export function FoodItemAutocomplete({
         type="text"
         value={value}
         placeholder={placeholder ?? 'Food name'}
-        onInput={(e) => onChange((e.target as HTMLInputElement).value)}
+        onInput={(e) => {
+          const text = (e.target as HTMLInputElement).value
+          setTypedText(text)
+          onChange(text)
+        }}
         onKeyDown={handleKeyDown}
         onFocus={() => {
           setHasFocus(true)
@@ -185,7 +236,7 @@ export function FoodItemAutocomplete({
       {scannable && (
         <ScanBarcodeButton variant="icon" class="ac-scan" onCode={(code) => void handleScan(code)} />
       )}
-      {open && optionCount > 0 && (
+      {open && (optionCount > 0 || siteGroups.length > 0) && (
         <ul class="autocomplete-dropdown">
           {suggestions.map((item, i) => (
             <li
@@ -196,10 +247,17 @@ export function FoodItemAutocomplete({
             >
               <span class="ac-name">{item.name}</span>
               <span class="ac-cal">
-                {item.calories !== undefined ? `${item.calories} kcal` : '(no data)'}
+                {item.calories !== undefined ? `${Math.round(item.calories)} kcal` : '(no data)'}
               </span>
             </li>
           ))}
+          <SiteOptions
+            groups={siteGroups}
+            firstIndex={suggestions.length}
+            activeIndex={activeIndex}
+            onHover={setActiveIndex}
+            onPick={handlePickRecipe}
+          />
           {barcode && (
             <BarcodeOption
               barcode={barcode}
@@ -214,7 +272,7 @@ export function FoodItemAutocomplete({
             host={recipe?.host}
             active={recipeIndex === activeIndex}
             onHover={() => setActiveIndex(recipeIndex)}
-            onPick={handlePickRecipe}
+            onPick={() => handlePickRecipe(recipe?.url)}
           />
           {showCreate && (
             <li
@@ -290,17 +348,61 @@ function RecipeOption({
   )
 }
 
-/** Suggestions first, then the barcode or recipe row, then the create row; -1 for a row that is not shown. */
+function SiteOptions({
+  groups,
+  firstIndex,
+  activeIndex,
+  onHover,
+  onPick,
+}: {
+  groups: RecipeSiteSearch[]
+  firstIndex: number
+  activeIndex: number
+  onHover: (index: number) => void
+  onPick: (url: string) => void
+}) {
+  let next = firstIndex
+  return (
+    <>
+      {groups.flatMap(({ results, site, status }) => [
+        <li key={site.id} class="autocomplete-site">
+          {status === 'failed' ? `Could not search ${site.name}` : site.name}
+        </li>,
+        ...results.map(({ food_item_id, title, url }) => {
+          const index = next++
+          return (
+            <li
+              key={`${site.id} ${url}`}
+              class={`autocomplete-option ${index === activeIndex ? 'active' : ''}`}
+              onMouseEnter={() => onHover(index)}
+              onClick={() => onPick(url)}
+            >
+              <span class="ac-name">{title}</span>
+              {food_item_id && <span class="ac-cal">In your foods</span>}
+            </li>
+          )
+        }),
+      ])}
+    </>
+  )
+}
+
+/**
+ * Suggestions first, then what the recipe sites have, then the barcode or recipe row, then the create row;
+ * -1 for a row that is not shown.
+ */
 const optionLayout = (
   suggestionCount: number,
+  siteResultCount: number,
   rows: { barcode: boolean; create: boolean; recipe: boolean },
 ) => {
   // A text is never both a barcode and an address.
-  const afterLookup = suggestionCount + (rows.barcode || rows.recipe ? 1 : 0)
+  const found = suggestionCount + siteResultCount
+  const afterLookup = found + (rows.barcode || rows.recipe ? 1 : 0)
   return {
-    barcodeIndex: rows.barcode ? suggestionCount : -1,
+    barcodeIndex: rows.barcode ? found : -1,
     createIndex: rows.create ? afterLookup : -1,
     optionCount: afterLookup + (rows.create ? 1 : 0),
-    recipeIndex: rows.recipe ? suggestionCount : -1,
+    recipeIndex: rows.recipe ? found : -1,
   }
 }

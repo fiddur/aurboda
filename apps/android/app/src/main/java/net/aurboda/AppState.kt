@@ -63,26 +63,36 @@ private const val SHARED_RECIPE_PATH = "/meals/share"
 private val SHARED_ADDRESS = Regex("""https://[^\s<>"]+""", RegexOption.IGNORE_CASE)
 private const val SENTENCE_END = ".,;:!?'*]}»”’…"
 
+/** Any app can send a text of any length, and it is read on the main thread. */
+private const val SHARED_TEXT_READ = 4000
+
 /**
  * The page a share to the app opens; null for any other intent.
  *
  * Any app can send a share, so all it can choose is the `url` parameter of the one page: the first https
- * address in [text]. Without one the page asks for the address. The rest of the text is not passed on.
+ * address in the first [SHARED_TEXT_READ] characters of [text]. Without one the page asks for the address. The rest of
+ * the text is not passed on.
  */
 fun sharedRecipeLink(action: String?, type: String?, text: String?): DeepLink? {
     if (action != Intent.ACTION_SEND || type != "text/plain") return null
-    val address = SHARED_ADDRESS.find(text.orEmpty())?.value?.withoutSentenceEnd()
+    val address = SHARED_ADDRESS.find(text.orEmpty().take(SHARED_TEXT_READ))?.value?.withoutSentenceEnd()
     return DeepLink(MainTab.More, SHARED_RECIPE_PATH + address?.let { "?url=${urlEncode(it)}" }.orEmpty())
 }
 
 /** Drops the punctuation of the sentence an address stands in. A bracket opened in the address stays. */
 private fun String.withoutSentenceEnd(): String {
-    var address = this
-    while (true) {
-        val closesOutside = address.endsWith(')') && address.count { it == ')' } > address.count { it == '(' }
-        if (!closesOutside && address.last() !in SENTENCE_END) return address
-        address = address.dropLast(1)
+    var closedOutside = count { it == ')' } - count { it == '(' }
+    var end = length
+    while (end > 0) {
+        val last = this[end - 1]
+        if (last == ')' && closedOutside > 0) {
+            closedOutside--
+        } else if (last !in SENTENCE_END) {
+            break
+        }
+        end--
     }
+    return take(end)
 }
 
 class AppState(

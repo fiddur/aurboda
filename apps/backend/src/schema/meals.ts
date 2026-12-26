@@ -221,6 +221,22 @@ export const mealsTables: Record<string, string> = {
       ON food_item_recipe_sources (host, site_recipe_id) WHERE site_recipe_id IS NOT NULL
   `,
 
+  recipe_sites: `
+    CREATE TABLE IF NOT EXISTS recipe_sites (
+      id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      origin      TEXT NOT NULL,
+      host        TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      kind        TEXT NOT NULL,
+      search_kind TEXT,
+      sort_order  INTEGER NOT NULL DEFAULT 0,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  recipe_sites_indexes: `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_recipe_sites_origin ON recipe_sites (origin)
+  `,
+
   // Fuzzy/accent-insensitive search support: pg_trgm + unaccent extensions,
   // an IMMUTABLE wrapper around unaccent so it can index, and a GIN trigram
   // index over the unaccented name. Both extensions are "trusted" in PG13+,

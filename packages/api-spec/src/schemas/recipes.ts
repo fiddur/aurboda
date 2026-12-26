@@ -190,3 +190,158 @@ export const recentRecipesResponseSchema = createDataArrayResponseSchema(recentR
 })
 
 export type RecentRecipesResponse = z.infer<typeof recentRecipesResponseSchema>
+
+export const recipeSiteKindSchema = z.enum(['byggvir', 'site']).meta({
+  description: '`byggvir`: a Byggvir collection. `site`: any other site.',
+  id: 'RecipeSiteKind',
+})
+
+export type RecipeSiteKind = z.infer<typeof recipeSiteKindSchema>
+
+export const recipeSiteSearchKindSchema = z.enum(['byggvir']).meta({
+  description: "How the site is searched. `byggvir`: through Byggvir's API, its public recipes.",
+  id: 'RecipeSiteSearchKind',
+})
+
+export type RecipeSiteSearchKind = z.infer<typeof recipeSiteSearchKindSchema>
+
+export const recipeSiteSchema = z
+  .object({
+    created_at: iso8601DateTimeSchema,
+    host: z.string(),
+    id: z.string().uuid().meta({ description: 'Recipe site ID' }),
+    kind: recipeSiteKindSchema,
+    name: z.string(),
+    origin: z.string().meta({ description: '`https://host`, with the port when there is one' }),
+    search_kind: recipeSiteSearchKindSchema
+      .nullable()
+      .meta({ description: 'How the site is searched; null when it is only listed' }),
+    sort_order: z.number().int().meta({ description: 'The list is sorted by it, lowest first' }),
+  })
+  .meta({ description: 'A recipe site the person keeps in their list', id: 'RecipeSite' })
+
+export type RecipeSite = z.infer<typeof recipeSiteSchema>
+
+export const recipeSitesResponseSchema = createDataArrayResponseSchema(recipeSiteSchema).meta({
+  id: 'RecipeSitesResponse',
+})
+
+export type RecipeSitesResponse = z.infer<typeof recipeSitesResponseSchema>
+
+export const recipeSiteResponseSchema = createDataResponseSchema(recipeSiteSchema).meta({
+  id: 'RecipeSiteResponse',
+})
+
+export type RecipeSiteResponse = z.infer<typeof recipeSiteResponseSchema>
+
+export const addRecipeSiteBodySchema = z
+  .object({
+    url: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .meta({ description: 'Any https address at the site. Only its origin is kept.' }),
+  })
+  .meta({ description: 'Add a recipe site by its address', id: 'AddRecipeSiteBody' })
+
+export type AddRecipeSiteBody = z.infer<typeof addRecipeSiteBodySchema>
+
+export const RECIPE_SITE_NAME_MAX = 80
+
+export const updateRecipeSiteBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(RECIPE_SITE_NAME_MAX).optional(),
+    sort_order: z.number().int().min(0).max(1_000_000).optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Give at least one field to change',
+    path: ['name'],
+  })
+  .meta({ description: 'Fields of a recipe site to change; at least one', id: 'UpdateRecipeSiteBody' })
+
+export type UpdateRecipeSiteBody = z.infer<typeof updateRecipeSiteBodySchema>
+
+export const RECIPE_SEARCH_MIN = 3
+export const RECIPE_SEARCH_MAX = 100
+
+export const recipeSearchQuerySchema = z
+  .object({
+    q: z
+      .string()
+      .trim()
+      .min(RECIPE_SEARCH_MIN)
+      .max(RECIPE_SEARCH_MAX)
+      .meta({ description: 'What to look for' }),
+    site_id: z
+      .string()
+      .uuid()
+      .optional()
+      .meta({ description: 'Search only this site. Without it, every site that can be searched.' }),
+  })
+  .meta({ description: "Search the person's recipe sites", id: 'RecipeSearchQuery' })
+
+export type RecipeSearchQuery = z.infer<typeof recipeSearchQuerySchema>
+
+export const recipeSearchResultSchema = z
+  .object({
+    description: z.string().optional(),
+    food_item_id: z.string().uuid().optional().meta({
+      description: 'The food item this recipe already is in the library. Absent when it is not imported.',
+    }),
+    image_url: z.string().optional(),
+    title: z.string(),
+    url: z.string().meta({ description: "The recipe's page, to preview or import it by" }),
+  })
+  .meta({ description: 'A recipe found at a site', id: 'RecipeSearchResult' })
+
+export type RecipeSearchResult = z.infer<typeof recipeSearchResultSchema>
+
+export const recipeSiteSearchSchema = z
+  .object({
+    results: z.array(recipeSearchResultSchema).meta({ description: 'At most ten; empty when it failed' }),
+    site: recipeSiteSchema,
+    status: z.enum(['ok', 'failed']).meta({ description: '`failed`: the site could not be searched now' }),
+  })
+  .meta({ description: 'What one site answered', id: 'RecipeSiteSearch' })
+
+export type RecipeSiteSearch = z.infer<typeof recipeSiteSearchSchema>
+
+export const recipeSearchSchema = z
+  .object({
+    rate_limited: z.boolean().optional().meta({
+      description: 'True when sites were not asked since too many recipes were read within a minute',
+    }),
+    sites: z
+      .array(recipeSiteSearchSchema)
+      .meta({ description: 'One per searched site, in the order of the list' }),
+  })
+  .meta({ description: 'What the recipe sites answered, by site', id: 'RecipeSearch' })
+
+export type RecipeSearch = z.infer<typeof recipeSearchSchema>
+
+export const recipeSearchResponseSchema = createDataResponseSchema(recipeSearchSchema).meta({
+  id: 'RecipeSearchResponse',
+})
+
+export type RecipeSearchResponse = z.infer<typeof recipeSearchResponseSchema>
+
+export const recipeSiteSuggestionSchema = z
+  .object({
+    host: z.string(),
+    last_used_at: iso8601DateTimeSchema.meta({ description: 'When a recipe was last imported from it' }),
+    origin: z.string().meta({ description: 'The address to add it by' }),
+    recipe_count: z.number().int().meta({ description: 'How many of the foods are recipes from it' }),
+  })
+  .meta({
+    description: 'A site the person has imported recipes from and not listed',
+    id: 'RecipeSiteSuggestion',
+  })
+
+export type RecipeSiteSuggestion = z.infer<typeof recipeSiteSuggestionSchema>
+
+export const recipeSiteSuggestionsResponseSchema = createDataArrayResponseSchema(
+  recipeSiteSuggestionSchema,
+).meta({ id: 'RecipeSiteSuggestionsResponse' })
+
+export type RecipeSiteSuggestionsResponse = z.infer<typeof recipeSiteSuggestionsResponseSchema>

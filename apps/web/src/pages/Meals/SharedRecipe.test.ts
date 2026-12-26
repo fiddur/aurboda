@@ -191,6 +191,20 @@ describe('SharedRecipe', () => {
     expect(sessionStorage.getItem('mealAdded')).toBe(JSON.stringify({ index: 0, mealId: id }))
   })
 
+  it('adds nothing while there is no date', async () => {
+    await open(SHARE)
+    await change('input[type=date]', '', 'input')
+    expect((root.querySelector('input[type=date]') as HTMLInputElement).value).toBe('')
+    expect(button('Add to Lunch').disabled).toBe(true)
+    expect(texts('[role=alert]')).toEqual(['Choose a date'])
+    await change('input[type=date]', '2026-12-24', 'input')
+    expect(texts('[role=alert]')).toEqual([])
+    await click(button('Add to Lunch'))
+    expect(mocks.addMealApi).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ time: new Date(2026, 11, 24, 12).toISOString() }),
+    )
+  })
+
   it('keeps the recipe when the meal could not be saved, to try again', async () => {
     mocks.addMealApi.mockRejectedValueOnce(new Error('Offline.'))
     await open(SHARE)

@@ -38,16 +38,19 @@ const messageOf = (error: unknown): string =>
 
 function Row({
   note,
+  picture,
   onClick,
   children,
 }: {
   note?: ComponentChildren
+  picture?: string
   onClick: () => void
   children: ComponentChildren
 }) {
   return (
     <li>
       <button type="button" class="add-food-row" onClick={onClick}>
+        <RecipePicture url={picture} />
         <span class="add-food-row-text">
           <span>{children}</span>
           {note && <span class="add-food-row-note">{note}</span>}
@@ -67,7 +70,8 @@ function SearchResults({
   onPickRecipe: (url: string) => void
 }) {
   const [createError, setCreateError] = useState<string | null>(null)
-  const { barcodeLookup, create, creating, recipe, searched, showCreate, suggestions, trimmed } = search
+  const { barcodeLookup, create, creating, recipe, searched, showCreate, siteGroups, suggestions, trimmed } =
+    search
   const { barcode } = barcodeLookup
 
   useEffect(() => setCreateError(null), [trimmed])
@@ -92,12 +96,35 @@ function SearchResults({
         {suggestions.map((food) => (
           <Row
             key={food.id}
-            note={food.calories === undefined ? '(no data)' : `${food.calories} kcal`}
+            note={food.calories === undefined ? '(no data)' : `${Math.round(food.calories)} kcal`}
             onClick={() => onPick(food)}
           >
             {food.name}
           </Row>
         ))}
+      </ul>
+      {siteGroups.map(({ results, site, status }) => (
+        <section key={site.id}>
+          {status === 'failed' ? (
+            <p class="add-food-site-failed">Could not search {site.name}</p>
+          ) : (
+            <h2>{site.name}</h2>
+          )}
+          <ul class="add-food-list">
+            {results.map(({ food_item_id, image_url, title, url }) => (
+              <Row
+                key={url}
+                picture={image_url}
+                note={food_item_id && 'In your foods'}
+                onClick={() => onPickRecipe(url)}
+              >
+                {title}
+              </Row>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <ul class="add-food-list">
         {barcode && (
           <Row onClick={() => void pickBarcode()}>
             {barcodeLookup.lookingUp
@@ -353,7 +380,8 @@ function AddFoodToMeal({ mealId, label, mealType }: { mealId: string; label: str
 
   const closeRecipe = (reason: 'closed' | 'unread') => {
     setRecipeUrl(null)
-    if (reason === 'closed') setText('')
+    // Text that is no address found the recipe at a site, and may find another.
+    if (reason === 'closed' && search.recipe) setText('')
   }
 
   return (
@@ -367,6 +395,9 @@ function AddFoodToMeal({ mealId, label, mealType }: { mealId: string; label: str
         placeholder="Search foods or paste a recipe address"
         value={text}
         onInput={(e) => changeText((e.target as HTMLInputElement).value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') search.searchSitesNow()
+        }}
       />
       {error && tried && (
         <p class="add-food-error" role="alert">
@@ -402,6 +433,9 @@ function AddFoodToMeal({ mealId, label, mealType }: { mealId: string; label: str
               Paste a recipe address
             </button>
           </div>
+          <p class="add-food-sites-link">
+            <a href="/recipe-sites">Recipe sites</a>
+          </p>
           {search.trimmed === '' && (
             <>
               <RecentRecipes onPick={setPicked} />

@@ -416,6 +416,28 @@ a.btn-add-item {
   overflow-wrap: normal;
 }
 
+.meal-site-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.meal-site-offer > span {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.meal-site-offer a {
+  color: var(--color-accent);
+}
+
+.meal-site-offer-error {
+  color: var(--color-danger-text);
+}
+
 .detail-food-items,
 .detail-sensitivities {
   display: flex;

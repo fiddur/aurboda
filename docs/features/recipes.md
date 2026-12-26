@@ -71,8 +71,8 @@ With `https://` or `http://` in front that is the only row and the foods are not
 may also be a food's name, so it is searched as usual and the recipe row comes after the foods found.
 Choosing the row opens a card with the recipe's picture, title, site, label and the energy, protein,
 carbohydrate, fat and fiber of the chosen amount. **Add to `<meal>`** imports the recipe and puts that amount
-on the meal. Closing the card without adding empties the field, unless the address could not be read: then it
-stays, to be corrected.
+on the meal. Closing the card without adding empties the field, unless the address could not be read (then it
+stays, to be corrected) or the recipe was found by [searching the sites](#recipe-sites).
 
 The amount is counted in one of three ways, of which the card shows those the recipe allows:
 
@@ -117,6 +117,7 @@ meal on top and the recipe's card under it:
   When there is none, a meal is created: at the current time when it is the proposed meal of today, else at
   the hour of its slot. Then the meal opens and says what was added, with **Undo**.
 - **Cancel** goes to the meals without adding.
+- While the date field is empty nothing can be added.
 
 When nothing that was shared looks like a web address, the page says so and has a field to paste one.
 
@@ -134,6 +135,67 @@ The Add to `<meal>` page lists the five imported recipes used last, each with it
 energy per default amount (**≥** in front when that is a minimum). They come from
 `GET /food-items/recent-recipes`: the person's food items that have a recipe source, ordered by the time of
 the latest meal with the food, else by when the recipe was read.
+
+## Recipe sites
+
+A person keeps a list of the recipe sites they use, and the food search also searches those of them that can
+be searched. There is no built-in list. The list is on `/recipe-sites`, linked from the Add to `<meal>` page
+and the Food items page.
+
+### What is stored
+
+A row in `recipe_sites`: the origin of the address that was given (`https://host`, once per person), a name,
+the kind, how the site is searched and its place in the list. The name is the page's `og:site_name`, else its
+`<title>`, else the host, and it can be changed.
+
+| `kind`    | `search_kind` | Shown as                      |
+| --------- | ------------- | ----------------------------- |
+| `byggvir` | `byggvir`     | Byggvir collection · searched |
+| `site`    | null          | Search is not set up          |
+
+A person can list at most 20 sites; a further one is refused until one is removed.
+
+A site is taken for a Byggvir collection by what it answers, not by its host:
+
+1. `GET <origin>/api/recipes?limit=1` answers JSON with a `recipes` list, and
+2. the data of its first recipe, `<origin>/r/<slug>.json`, has the format `byggvir-recipe`; or, when the
+   collection is empty, `<origin>/.well-known/oauth-authorization-server` names the origin as its `issuer`.
+
+Anything else is listed as a plain site, provided its start page can be read. The kind is decided when the site
+is added; to have it looked at again, remove the site and add it.
+
+### Searching them
+
+Only Byggvir collections are searched, and without signing in, so only their public recipes are found:
+`GET <origin>/api/recipes?q=<text>&limit=10`.
+
+- The web app searches when the typing pauses for 600 ms or on Enter, for a text of 3 to 100 characters that is
+  neither a barcode nor an address, and only when the person has a site that can be searched. In the food field
+  of a meal, a name that was there already or was picked from the list is searched on Enter only.
+- All sites are asked at once and have five seconds each. The results come after the person's own foods, one
+  group per site. A site that fails says "Could not search `<name>`" and does not hide the others; one that finds
+  nothing is left out.
+- A recipe that is in the person's foods already says **In your foods** (`food_item_id` in the answer). This is
+  looked up for each search, by the address, so it also holds for a kept answer.
+- Picking a recipe opens its card, as for a pasted address. The results themselves have no nutrition.
+- An answer is kept in memory for five minutes per person, site and text; a failure is not kept.
+- A search that has to ask at least one site counts as one of the 30 recipes a person can read a minute (see
+  [Fetching](#fetching)), however many sites it asks. Past that, the sites whose answer is not kept are `failed`
+  and the answer has `rate_limited: true`. Adding a site counts as one too.
+
+### The page and the offer
+
+`/recipe-sites` shows the list with **Rename** and **Remove** (with **Undo**, which adds the site again with its
+name and place), a field to add a site by its address, and **From your log**: the sites recipes were imported
+from that are not in the list.
+
+After a recipe was added to a meal, the meal page asks once per site and browser whether to add its site to the
+list, unless it is there already.
+
+### What Byggvir could add
+
+Not needed, but it would make this better: the energy and the nutrition state of each recipe in the search
+results, and a public answer with the collection's name.
 
 ## Minimums in meals
 
@@ -155,27 +217,34 @@ the mark existed get it when they are re-snapshotted.
 
 ## Endpoints and tools
 
-| REST                              | MCP                   | Body                                 | Answer                                         |
-| --------------------------------- | --------------------- | ------------------------------------ | ---------------------------------------------- |
-| `POST /food-items/recipe-preview` | `preview_recipe`      | `{ url }`                            | The recipe; stores nothing                     |
-| `POST /food-items/from-recipe`    | `import_recipe`       | `{ url, name?, nutrients? }`         | The food item detail, as `GET /food-items/:id` |
-| `GET /food-items/recent-recipes`  | `list_recent_recipes` | `limit` in the query (5, at most 20) | The recipes used last; reads no page           |
+| REST                              | MCP                            | Body                                 | Answer                                         |
+| --------------------------------- | ------------------------------ | ------------------------------------ | ---------------------------------------------- |
+| `POST /food-items/recipe-preview` | `preview_recipe`               | `{ url }`                            | The recipe; stores nothing                     |
+| `POST /food-items/from-recipe`    | `import_recipe`                | `{ url, name?, nutrients? }`         | The food item detail, as `GET /food-items/:id` |
+| `GET /food-items/recent-recipes`  | `list_recent_recipes`          | `limit` in the query (5, at most 20) | The recipes used last; reads no page           |
+| `GET /recipe-sites`               | `list_recipe_sites`            |                                      | The recipe sites, in their order               |
+| `POST /recipe-sites`              | `add_recipe_site`              | `{ url }`                            | The site; 201 when new, 200 when it was listed |
+| `PATCH /recipe-sites/:id`         | `update_recipe_site`           | `{ name?, sort_order? }`             | The site                                       |
+| `DELETE /recipe-sites/:id`        | `remove_recipe_site`           |                                      |                                                |
+| `GET /recipe-sites/suggestions`   | `list_recipe_site_suggestions` |                                      | Sites imported from that are not listed        |
+| `GET /recipe-sites/search`        | `search_recipes`               | `q` and `site_id?` in the query      | What each site found, with its `status`        |
 
 `nutrients` are values per portion, used only when the page has no usable numbers.
 
-| Status | Message                                               |
-| ------ | ----------------------------------------------------- |
-| 400    | Only public https addresses can be read               |
-| 422    | No recipe was found on the page                       |
-| 429    | Too many recipes read at once. Try again in a minute. |
-| 502    | The page could not be read                            |
+| Status | Message                                                        |
+| ------ | -------------------------------------------------------------- |
+| 400    | Only public https addresses can be read                        |
+| 409    | You have 20 recipe sites, which is the most. Remove one first. |
+| 422    | No recipe was found on the page                                |
+| 429    | Too many recipes read at once. Try again in a minute.          |
+| 502    | The page could not be read                                     |
 
 ## Fetching
 
 The server fetches the page, as `Aurboda/1.0 (+https://aurboda.net; recipe reader)`. Only `https`, only
 public addresses (checked again at each redirect), at most 3 redirects and 5 seconds per request. The first
 2 MB of a page are read, and a JSON of at most 512 kB. A person can read 30 recipes a minute, REST and MCP
-together.
+together, counting the recipe sites added and searched.
 
 ## Credit
 

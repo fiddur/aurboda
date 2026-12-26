@@ -1,14 +1,27 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { h, render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ searchFoodItemsApi: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  fetchRecipeSitesApi: vi.fn(),
+  searchFoodItemsApi: vi.fn(),
+  searchRecipeSitesApi: vi.fn(),
+}))
 vi.mock('../state/api', () => mocks)
 
 import { type FoodSearchOptions, useFoodSearch } from './useFoodSearch'
 
+const siteOf = (name: string, search_kind: 'byggvir' | null = 'byggvir') => ({
+  host: `${name.toLowerCase()}.example`,
+  id: name,
+  name,
+  search_kind,
+})
+
 const root = document.createElement('div')
+let client: QueryClient
 let search: ReturnType<typeof useFoodSearch>
 const onCreate = vi.fn()
 const onLookupBarcode = vi.fn()
@@ -20,13 +33,22 @@ function Probe(props: FoodSearchOptions) {
 
 const show = (text: string, options: Partial<FoodSearchOptions> = {}) =>
   act(() =>
-    render(h(Probe, { active: true, onCreate, onLookupBarcode, takesRecipes: true, text, ...options }), root),
+    render(
+      h(
+        QueryClientProvider,
+        { client },
+        h(Probe, { active: true, onCreate, onLookupBarcode, takesRecipes: true, text, ...options }),
+      ),
+      root,
+    ),
   )
-const wait = () => act(async () => void (await vi.advanceTimersByTimeAsync(400)))
+const wait = (ms = 400) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
 describe('useFoodSearch', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    client = new QueryClient()
+    mocks.fetchRecipeSitesApi.mockResolvedValue([])
     mocks.searchFoodItemsApi.mockResolvedValue([{ id: 'a', name: 'Bun' }])
   })
   afterEach(() => {
@@ -117,5 +139,108 @@ describe('useFoodSearch', () => {
     answer([{ id: 'a', name: 'Bun' }])
     await wait()
     expect(search.suggestions).toEqual([])
+  })
+
+  describe('the recipe sites', () => {
+    const buns = { title: 'Moon buns', url: 'https://moon.example/r/moon-buns' }
+    const answerOf = (...results: unknown[]) => ({ sites: [{ results, site: siteOf('Moon'), status: 'ok' }] })
+    const searched = () => mocks.searchRecipeSitesApi.mock.calls.map(([text]) => text)
+
+    /** The list of sites has to be there before the pause is counted. */
+    const pause = async () => {
+      for (const ms of [0, 0, 700, 0, 0]) await wait(ms)
+    }
+
+    beforeEach(() => {
+      mocks.fetchRecipeSitesApi.mockResolvedValue([siteOf('Moon'), siteOf('Plain', null)])
+      mocks.searchRecipeSitesApi.mockResolvedValue(answerOf(buns))
+    })
+
+    it('are searched when the typing pauses, for three characters or more', async () => {
+      show('bu')
+      await pause()
+      for (const text of ['bun', 'bunz', 'buns']) {
+        show(text)
+        await wait(500)
+      }
+      expect(searched()).toEqual([])
+      await wait(200)
+      await wait(0)
+      expect(searched()).toEqual(['buns'])
+      expect(search.siteGroups).toEqual(answerOf(buns).sites)
+      expect(mocks.fetchRecipeSitesApi).toHaveBeenCalledTimes(1)
+    })
+
+    it('are searched at once on request, and not again after the pause', async () => {
+      show('buns')
+      await wait(0)
+      act(() => void search.searchSitesNow())
+      await wait(0)
+      expect(searched()).toEqual(['buns'])
+      await pause()
+      expect(searched()).toEqual(['buns'])
+    })
+
+    it('are not searched when none can be, nor for a barcode or an address, nor where recipes are not taken', async () => {
+      for (const text of [
+        '3017624010701',
+        'https://moon.example/r/buns',
+        'moon.example/r/buns?key=k',
+        'a'.repeat(101),
+      ]) {
+        show(text)
+        await pause()
+        expect(search.searchSitesNow()).toBe(false)
+      }
+      show('buns', { takesRecipes: false })
+      await pause()
+      mocks.fetchRecipeSitesApi.mockResolvedValue([siteOf('Plain', null)])
+      await act(() => client.invalidateQueries())
+      show('buns')
+      await pause()
+      expect(searched()).toEqual([])
+    })
+
+    it('are not asked for at all where recipes are not taken', async () => {
+      show('buns', { takesRecipes: false })
+      await pause()
+      expect(mocks.fetchRecipeSitesApi).not.toHaveBeenCalled()
+    })
+
+    it('are searched only on request for a text that was filled in', async () => {
+      show('buns', { typed: false })
+      await pause()
+      expect(searched()).toEqual([])
+      act(() => void search.searchSitesNow())
+      await wait(0)
+      expect(searched()).toEqual(['buns'])
+    })
+
+    it('drop an answer that comes after the text changed', async () => {
+      let answer: (found: unknown) => void = () => {}
+      mocks.searchRecipeSitesApi.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      show('buns')
+      await pause()
+      show('bunss')
+      answer(answerOf(buns))
+      await wait(0)
+      expect(search.siteGroups).toEqual([])
+    })
+
+    it('leave out a site that found nothing and keep one that failed', async () => {
+      const failed = { results: [], site: siteOf('Fog'), status: 'failed' }
+      mocks.searchRecipeSitesApi.mockResolvedValue({ sites: [...answerOf().sites, failed] })
+      show('buns')
+      await pause()
+      expect(search.siteGroups).toEqual([failed])
+    })
+
+    it('all failed when the search itself did', async () => {
+      mocks.searchRecipeSitesApi.mockRejectedValue(new Error('Offline.'))
+      show('buns')
+      await pause()
+      expect(search.siteGroups).toEqual([{ results: [], site: siteOf('Moon'), status: 'failed' }])
+      expect(search.suggestions).toHaveLength(1)
+    })
   })
 })
