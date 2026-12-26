@@ -6,17 +6,33 @@ import java.net.URI
  * Whether [target] points outside the origin of [base] and should therefore open
  * in the external browser instead of the embedded WebView.
  *
- * A different host is external; non-http(s) schemes (mailto:, tel:, intent:) are
- * external too. Relative or unparseable targets have no host of their own and
- * stay in the WebView. Host comparison ignores case and port.
+ * A different scheme, host or port is external, a missing port counting as the scheme's
+ * default; so are non-http(s) schemes (mailto:, tel:, intent:). Relative or unparseable
+ * targets have no host of their own and stay in the WebView. Case is ignored.
+ *
+ * One exception: a server stored as `http://host` that redirects to `https://host` on the
+ * default ports stays in the WebView, where it was before this compared more than the host.
  */
 fun isExternalLink(base: String, target: String): Boolean {
-    val baseHost = runCatching { URI(base).host }.getOrNull() ?: return false
+    val baseUri = runCatching { URI(base) }.getOrNull() ?: return false
+    val baseScheme = baseUri.scheme?.lowercase() ?: return false
+    val baseHost = baseUri.host ?: return false
     val targetUri = runCatching { URI(target) }.getOrNull() ?: return false
-    val scheme = targetUri.scheme?.lowercase()
-    if (scheme != null && scheme != "http" && scheme != "https") return true
+    val scheme = targetUri.scheme?.lowercase() ?: baseScheme
+    if (scheme != "http" && scheme != "https") return true
     val targetHost = targetUri.host ?: return false
-    return !targetHost.equals(baseHost, ignoreCase = true)
+    if (!targetHost.equals(baseHost, ignoreCase = true)) return true
+    val basePort = effectivePort(baseScheme, baseUri.port)
+    val targetPort = effectivePort(scheme, targetUri.port)
+    val upgrade = baseScheme == "http" && scheme == "https" && basePort == 80 && targetPort == 443
+    return !upgrade && (scheme != baseScheme || targetPort != basePort)
+}
+
+internal fun effectivePort(scheme: String, port: Int): Int = when {
+    port != -1 -> port
+    scheme == "https" -> 443
+    scheme == "http" -> 80
+    else -> -1
 }
 
 /**

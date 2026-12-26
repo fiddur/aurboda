@@ -104,6 +104,25 @@ class UpdateCheckerTest {
         assertTrue(result is UpdateCheckResult.Error)
     }
 
+    private val httpDownload =
+        """{"versionCode": 100, "versionName": "1.0.100", "downloadUrl": "http://example.com/app.apk"}"""
+
+    @Test
+    fun `checkForUpdate refuses an unencrypted download`() = runTest {
+        val client = createMockClient(httpDownload)
+        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
+
+        assertTrue(result is UpdateCheckResult.Error)
+    }
+
+    @Test
+    fun `checkForUpdate takes an unencrypted download from an unencrypted channel`() = runTest {
+        val client = createMockClient(httpDownload)
+        val result = checkForUpdate(client, "http://127.0.0.1:9/version.json", currentVersionCode = 50)
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+    }
+
     @Test
     fun `VersionInfo parses JSON correctly`() {
         val jsonString = """

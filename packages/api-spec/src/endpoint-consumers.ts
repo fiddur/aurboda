@@ -754,7 +754,7 @@ export const ANDROID_NOT_CALLS: readonly { file: string; text: string; why: stri
   },
   {
     file: 'ui/screens/LoginScreen.kt',
-    text: "${serverUrl.trimEnd('/')}/recover-request",
+    text: '$url/recover-request',
     why: 'Opens the web page for account recovery in the browser',
   },
   {

@@ -34,6 +34,8 @@ This starts:
 3. Open the web frontend at `http://localhost:8080` and create your account. The first account on a
    fresh server is its admin. To serve it under its own domain, set `WEB_HOST` in the compose file
    to the public URL and `API_BASE_URL` to the same URL with `/api` (see [Production Deployment](#production-deployment)).
+   The Android app takes an `http://` server only at an address on your own network, see
+   [Server URL and unencrypted servers](android-app.md#server-url-and-unencrypted-servers).
 
 ### Development Mode
 

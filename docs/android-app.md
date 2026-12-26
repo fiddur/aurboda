@@ -303,7 +303,8 @@ already offers the system picker and the camera.
 `RECORD_AUDIO`) — never anything else a page asks for — and only those whose app
 permission is held, asking for the missing ones together (`captureResources`). It
 answers only a request whose origin has the scheme, host and port of the signed-in
-server (`isSameOrigin`). A page that is not on that origin (a challenge on another
+server (`isSameOrigin`) and is `https://` or on the phone itself (`isCaptureOrigin`): a browser
+offers neither device to a page from an unencrypted server elsewhere, the home network included. A page that is not on that origin (a challenge on another
 instance) gets a chrome client that denies every such request. A request still
 pending when the screen leaves is denied.
 
@@ -415,7 +416,11 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
 ### External links
 
 Links inside an embedded page that point **outside the server's origin** open in
-the external browser (via `ACTION_VIEW`); same-origin links stay in the WebView.
+the external browser (via `ACTION_VIEW`); same-origin links stay in the WebView. The
+origin is the scheme, host and port, so a link to the server's own host over `http://`
+or on another port opens in the browser too, and so does a redirect there. The one exception is a
+server stored as `http://host` that redirects to `https://host` on the default ports: that stays in
+the WebView.
 The decision is a pure, unit-tested helper: `ui/screens/WebLink.kt`
 (`isExternalLink`). Non-http(s) schemes (`mailto:`, `tel:`, …) are treated as
 external.
@@ -470,6 +475,35 @@ pair across the two steps. The providers load with the email check, half a secon
 failed to load (offline, or the server failing) is tried again on each `ON_RESUME` and each time a
 network becomes available, so coming back to the app or online brings the buttons and the recovery
 link.
+
+### Server URL and unencrypted servers
+
+The **Server URL** field on the login screen and on **More → Account & server** takes an address that
+`checkServerUrl` (`ServerUrl.kt`, a pure function with its own tests) allows. An address typed without
+a scheme gets `https://`, and trailing slashes are dropped.
+
+- `https://` to any host is allowed.
+- `http://` is allowed only to a host that is local by its name or address, never by a DNS lookup:
+  `localhost`, a name without a dot (`nas`), a name ending in `.localhost`, `.local`, `.lan`,
+  `.internal` or `.home.arpa`, and the private, link-local and shared ranges (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `127.0.0.0/8`, `::1`,
+  `fc00::/7`, `fe80::/10`). Unless it is the phone itself, the field then says "Not encrypted: others
+  on this network can read your password and data. Use only on a network you trust."
+- `http://` to any other host is refused: the buttons are disabled, the server is not asked for its
+  providers, and the field says "This address is not encrypted. Use https://, or an address on your
+  own network."
+
+The rule applies where an address is entered. An install already signed in to an `http://` server
+that would now be refused stays signed in, and its sync, widgets and embedded pages go on; signing in
+again needs an allowed address. If such a server redirects `http://` to `https://`, its embedded
+pages load without the app's sign-in (see [External links](#external-links)) until the Server URL is
+changed to the `https://` address.
+
+The manifest still permits cleartext traffic (`usesCleartextTraffic`), because servers on a home
+network and [ActivityWatch](activitywatch.md) on `http://localhost:5600` need it and a network security
+config cannot list address ranges. So the app holds the rule, not the platform.
+
+### Answers and provider sign-in
 
 A login the server refuses shows the server's own `error` (`AuthApi.login` reads it from any non-2xx
 answer), such as the sentence a server with passwords off gives an account that has another way in.
@@ -930,7 +964,8 @@ called from `SelfUpdate` in `src/github/java/net/aurboda/update/`). CI bakes the
 
 A stable install therefore only ever updates to the next main release; a beta install
 (APK from the `beta` pre-release) follows develop. Local builds default to the beta
-channel. The tag is `beta`, not `develop`: a tag named like a branch shadows the branch in
+channel. A `downloadUrl` that is not `https://` is refused as a failed check, unless the build's
+`VERSION_JSON_URL` is itself `http://`. The tag is `beta`, not `develop`: a tag named like a branch shadows the branch in
 git ref resolution (`git fetch origin develop` would fetch the tag). `versionCode` is `git rev-list --count HEAD` (`scripts/release-version.sh`), monotonic within each channel. On `main`
 every release builds the APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the
 release's Docker image tag (`.github/workflows/release.yml`); its release notes are the release PR's change list.
@@ -959,7 +994,9 @@ The job builds the backend image from the same commit, starts it with a throwawa
 (`tryouts/docker-compose.yml`) on port 8080 and signs up the user `emulator`. It then builds the
 `github` debug APK and its tests, boots an API 34 `google_apis` x86_64 emulator (Pixel 6 profile,
 AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the server, user and
-password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`.
+password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`,
+so the login screenshots show the "Not encrypted" line under the server URL
+([Server URL and unencrypted servers](#server-url-and-unencrypted-servers)).
 The self-updater points at an unreachable URL, so no update prompt covers the screens.
 
 `SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at

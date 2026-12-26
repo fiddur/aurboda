@@ -211,6 +211,62 @@ class LoginScreenTest {
     }
 
     @Test
+    fun `a public http server is refused and never asked anything`() {
+        val mockAuthApi = authApiMock()
+        showLogin(mockAuthApi, initialServerUrl = "http://example.com")
+        composeTestRule.onNodeWithText("Username or email").performScrollTo().performTextInput("testuser")
+        composeTestRule.mainClock.advanceTimeBy(1_000)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(PUBLIC_UNENCRYPTED_MESSAGE).assertExists()
+        composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Sign in with passkey").assertIsNotEnabled()
+        coVerify(exactly = 0) { mockAuthApi.loginStatus(any()) }
+        coVerify(exactly = 0) { mockAuthApi.oidcProviders(any()) }
+    }
+
+    @Test
+    fun `an http server on the own network is allowed with a warning`() {
+        val mockAuthApi = authApiMock()
+        showLogin(mockAuthApi, initialServerUrl = "http://192.168.1.5:3000/")
+
+        composeTestRule.onNodeWithText(LOCAL_UNENCRYPTED_MESSAGE).assertExists()
+        continueAs("testuser")
+
+        waitForText("Signing in as testuser")
+        coVerify { mockAuthApi.loginNext("http://192.168.1.5:3000", "testuser") }
+    }
+
+    @Test
+    fun `an encrypted server or one on this device shows no warning`() {
+        showLogin()
+
+        for (url in listOf("https://other.example", "http://localhost:8080")) {
+            composeTestRule.onNodeWithText("Server URL").performTextReplacement(url)
+            composeTestRule.waitForIdle()
+            composeTestRule.onAllNodesWithText(LOCAL_UNENCRYPTED_MESSAGE).assertCountEquals(0)
+            composeTestRule.onAllNodesWithText(PUBLIC_UNENCRYPTED_MESSAGE).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun `a server typed without a scheme is reached over https`() {
+        val mockAuthApi = authApiMock()
+        var savedUrl: String? = null
+        coEvery { mockAuthApi.login(any(), any(), any()) } returns LoginResult.Success("token")
+        showLogin(mockAuthApi, initialServerUrl = "example.com", onSaveCredentials = { url, _, _ -> savedUrl = url })
+
+        continueAs("testuser")
+        waitForText("Signing in as testuser")
+        composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput("testpass")
+        composeTestRule.onNodeWithText("Login").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        coVerify { mockAuthApi.loginNext("https://example.com", "testuser") }
+        assertEquals("https://example.com", savedUrl)
+    }
+
+    @Test
     fun `Change goes back to the field with what was typed`() {
         showLogin()
         continueAs("testuser")
