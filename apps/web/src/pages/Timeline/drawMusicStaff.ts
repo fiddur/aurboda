@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import type { Scrobble } from '../../state/api'
 
 import { TIMELINE_COLORS } from '../../theme'
+import { escapeHtml } from './formatting'
 
 const TRACK_DURATION_MS = 3.5 * 60 * 1000 // ~3.5 minutes per scrobble
 
@@ -405,9 +406,6 @@ export const drawVerticalMusicSessions = (
     }
   }
 }
-
-const escapeHtml = (text: string): string =>
-  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 
 export const buildMusicTooltipHtml = (session: MusicSession): string => {
   const startStr = formatTime(session.start)

@@ -9,6 +9,7 @@ import type { ouraClient } from '../integrations/oura/client.ts'
 import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { ActivityNotifier } from './deduction-queue.ts'
 import type { DropboxService } from './dropbox.ts'
+import type { NextcloudService } from './nextcloud.ts'
 import type { SyncProvider } from './queries/index.ts'
 import type { WahooService } from './wahoo.ts'
 
@@ -35,6 +36,8 @@ import {
 } from '../integrations/home-assistant/sync.ts'
 import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { DEFAULT_SYNC_HISTORY_DAYS, syncLastFmData } from '../integrations/lastfm/sync.ts'
+import { NEXTCLOUD_FILES_DATA_TYPE } from '../integrations/nextcloud/files-sync.ts'
+import { NEXTCLOUD_CALENDARS_DATA_TYPE } from '../integrations/nextcloud/sync.ts'
 import {
   WEATHER_DATA_TYPE,
   WEATHER_DEFAULT_INTERVAL_MINUTES,
@@ -60,6 +63,7 @@ import {
   WITHINGS_MIN_INTERVAL_MINUTES,
 } from '../integrations/withings/sync.ts'
 import { auditError, auditInfo, auditWarn } from './audit-log.ts'
+import { NEXTCLOUD_CONTACTS_DATA_TYPE } from './nextcloud-contacts.ts'
 import { getSettings } from './settings.ts'
 import { isRateLimited } from './sync-hold.ts'
 import { syncWithingsForUser } from './withings-sync.ts'
@@ -82,6 +86,7 @@ export type SchedulableProvider =
   | 'gravl'
   | 'home_assistant'
   | 'lastfm'
+  | 'nextcloud'
   | 'oura'
   | 'rescuetime'
   | 'wahoo'
@@ -134,6 +139,8 @@ export interface SyncProviderConfig {
   dropbox?: Pick<DropboxService, 'isConnected' | 'syncNow'>
   /** Wahoo workout import (optional - if not provided, it is disabled). Its pass fires deduction itself. */
   wahoo?: Pick<WahooService, 'isConnected' | 'syncNow'>
+  /** Nextcloud calendar, contact and activity file sync (optional - if not provided, it is disabled). */
+  nextcloud?: Pick<NextcloudService, 'isConnected' | 'syncNow'>
   /** Weather pull from Open-Meteo (optional - if not provided, it is disabled). */
   syncWeather?: (user: string) => Promise<WeatherSyncResult>
   /**
@@ -190,7 +197,14 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
     service:
       | { isConnected: (user: string) => Promise<boolean>; syncNow: (user: string) => Promise<unknown> }
       | undefined,
-    source: { provider: SchedulableProvider; dataType: string; label: string; what: string },
+    source: {
+      provider: SchedulableProvider
+      dataType: string
+      label: string
+      what: string
+      /** Data types whose refused sign-in holds the pass until a new one, instead of a try at every tick. */
+      stopsWhenRefused?: readonly string[]
+    },
   ): Promise<void> => {
     if (!service) return
     try {
@@ -198,6 +212,11 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
       const settings = await getSettings(user)
       const syncState = await getSyncState(user, source.provider, source.dataType)
       if (isRateLimited(syncState)) return
+      for (const dataType of source.stopsWhenRefused ?? []) {
+        const state =
+          dataType === source.dataType ? syncState : await getSyncState(user, source.provider, dataType)
+        if (state?.auth_failed_at) return
+      }
       const thresholdTime = subMinutes(new Date(), thresholdFor(settings.sync_intervals, source.provider))
       if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) return
 
@@ -262,6 +281,21 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         label: 'Wahoo',
         provider: 'wahoo',
         what: 'Wahoo workouts',
+      }),
+    ),
+
+    syncNextcloudIfNeeded: debounced('syncNextcloudIfNeeded', (user: string) =>
+      syncWhenDue(user, config.nextcloud, {
+        dataType: NEXTCLOUD_CALENDARS_DATA_TYPE,
+        label: 'Nextcloud',
+        provider: 'nextcloud',
+        // Nextcloud slows down every request from an address that keeps failing to sign in.
+        stopsWhenRefused: [
+          NEXTCLOUD_CALENDARS_DATA_TYPE,
+          NEXTCLOUD_CONTACTS_DATA_TYPE,
+          NEXTCLOUD_FILES_DATA_TYPE,
+        ],
+        what: 'Nextcloud calendars, contacts and activity files',
       }),
     ),
 

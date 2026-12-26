@@ -110,7 +110,7 @@ A "Zone 2 (Weekly)" metric card can be added to the Dashboard to track your Zone
 
 ### Android Widget
 
-The Android home screen widget shows goal progress including zone targets. It updates every 15 minutes and after each background sync. Each goal row shows the current value, a progress bar (green when met, amber when below target), and how much time will drop off the rolling window tomorrow.
+The Android home screen widget shows goal progress including zone targets. It updates every 15 minutes and after each background sync. Each goal row shows the current value, a progress bar (from orange through amber to yellow as the goal gets closer, green once met), and how much time will drop off the rolling window tomorrow.
 
 ### Workout Efforts
 

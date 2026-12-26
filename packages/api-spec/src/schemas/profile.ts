@@ -53,6 +53,10 @@ export const accountEmailResponseSchema = baseResponseSchema
       description:
         'Whether this server sends email. When false, nothing is sent and the address stays unverified.',
     }),
+    recovery_available_at: z.string().nullable().meta({
+      description:
+        'ISO timestamp from which the account can be recovered by email: replacing or clearing a verified address holds recovery for three days. Null when there is no hold or it has lapsed.',
+    }),
     verified: z.boolean().meta({
       description:
         'Whether the address was confirmed by its emailed link. Only a verified address gets account mail (password reset and recovery links); changing the address clears it.',

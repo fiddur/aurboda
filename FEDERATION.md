@@ -24,7 +24,10 @@ feature.
   the human-facing `/u/<username>` pages) so actor requests never collide with
   the web app's profile/dashboard routes.
 - **WebFinger:** `GET /.well-known/webfinger?resource=acct:<username>@<host>`
-  returns a JRD whose `self` link points at the actor document.
+  returns a JRD whose `self` link points at the actor document, and whose
+  `http://ostatus.org/schema/1.0/subscribe` link carries the template
+  `https://<host>/authorize_interaction?uri={uri}`: where another server sends
+  someone from here who wants to follow or answer something there.
 - **Public key:** the actor publishes an RSA (RSASSA-PKCS1-v1_5 / SHA-256)
   public key, generated per user and stored server-side, used to verify the
   signatures on activities it sends.
@@ -53,6 +56,12 @@ shared still gets it later:
   attempts, ten attempts in all (roughly two to three days). A server that keeps
   failing within minutes has its deliveries held for a while (Fedify's circuit
   breaker) instead of hammered; a held delivery is dropped after three days.
+- Deliveries, and the documents fetched from other servers, go to **public addresses only**. The
+  address is checked before connecting and the connection is made to the address that was checked;
+  each redirect is checked the same way. A delivery is cut off after 30 seconds and a document
+  fetch after 10. They connect directly, never through `HTTP_PROXY` / `HTTPS_PROXY`.
+  `FEDERATION_ALLOW_PRIVATE_ADDRESSES=true` ([`docs/docker.md`](docs/docker.md)) lifts the address
+  check. A refused address is retried like any failure, and does not count as the server being down.
 - An inbox answering `404 Not Found` or `410 Gone` is given up on at once.
 - Only outgoing activities are queued; incoming ones are processed as they
   arrive.
@@ -66,6 +75,24 @@ shared still gets it later:
 - A server without a job queue (no database credentials for pg-boss) delivers
   synchronously instead, without retries; the startup log says which mode is
   active.
+
+## Text posts
+
+A text post (the owner's plain text, nothing else) is a `Note` **without a `name`**, sent as
+`Create`, `Update` and `Delete` like every other post.
+
+- `content` is escaped HTML built from the text: a `<p>` per paragraph, `<br>` for a single line
+  break, and links for `http(s)` addresses. Markdown and HTML typed in it show as written.
+- A typed `@user@host` that resolves to an account is a `Mention` in `tag`, a `u-url mention`
+  link in `content`, and an entry in `cc`; the post is delivered to that account's inbox too. An
+  `Update` that removes a mention also goes to the account it no longer names.
+- A typed `#tag` is a `Hashtag` in `tag` and a link in `content`. No other hashtags are added.
+
+An app the owner connected can publish text posts and replies for them, through the few endpoints of
+Mastodon's client API in [`docs/mastodon-api.md`](docs/mastodon-api.md). They federate like the ones
+written in Aurboda, with one difference: the `content` of such a reply is its plain text, built as
+above, without the leading paragraph that mentions the answered author. The `Mention` in `tag` and the
+entry in `cc` are there all the same.
 
 ## Planned (tracked in #831)
 

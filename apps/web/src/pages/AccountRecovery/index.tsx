@@ -1,6 +1,7 @@
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
+import { PasswordAdvice } from '../../components/PasswordAdvice'
 import {
   apiErrorMessage,
   completeAccountRecovery,
@@ -217,6 +218,7 @@ export function Recover() {
             value={password}
             onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
           />
+          <PasswordAdvice password={password} passkey="offer" />
         </div>
         <div class="form-field">
           <label for="confirm-password">New password again</label>

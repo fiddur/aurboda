@@ -19,11 +19,9 @@ const TOKEN_URL = 'https://api.dropboxapi.com/oauth2/token'
 const API_BASE = 'https://api.dropboxapi.com/2'
 const CONTENT_BASE = 'https://content.dropboxapi.com/2'
 const REQUEST_TIMEOUT_MS = 30_000
-/** Up to the 256 MB an activity file may have. */
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 export const DROPBOX_SCOPES = ['files.metadata.read', 'files.content.read', 'account_info.read'] as const
 
-/** The admin-configured Dropbox app (its app key and secret), or null when the server has none. */
 export type DropboxCredentialGetter = OAuth2CredentialGetter
 
 export interface DropboxFileEntry {

@@ -13,24 +13,20 @@ const VERIFICATION_ERRORS = {
 export const registerAccountEmailTools = (server: McpServer, user: string, deps: AccountEmailDeps) => {
   server.tool(
     'get_my_email',
-    "Get your account's email address (null when none is set), whether it is verified, and whether this server sends email (email_enabled). It is private: only you and the server's admins see it, and it is never public or federated.",
+    "Get your account's email address (null when none is set), whether it is verified, whether this server sends email (email_enabled), and from when the address can recover the account after a change (recovery_available_at, null when nothing holds it back). It is private: only you and the server's admins see it, and it is never public or federated.",
     {},
     async () => jsonResponse({ ...(await getAccountEmail(deps, user)), success: true }),
   )
 
   server.tool(
     'set_my_email',
-    "Set or clear your account's email address (null or an empty string clears it). It is private: only you and the server's admins see it, and it is never public or federated. A new address is unverified: when the server sends email, a verification link goes to it, and only a verified address is used for password reset and account recovery.",
+    "Set or clear your account's email address (null or an empty string clears it). It is private: only you and the server's admins see it, and it is never public or federated. A new address is unverified: when the server sends email, a verification link goes to it, and only a verified address is used for password reset and account recovery. Replacing or clearing a verified address mails a notice to it and holds account recovery by email for three days (recovery_available_at). Not available to API tokens or connected MCP clients; needs a signed-in session.",
     { ...updateAccountEmailBodySchema.shape },
     async ({ email }) => {
       const result = await setAccountEmail(deps, user, email)
       if (!result.ok) return errorResponse(result.error)
-      return jsonResponse({
-        email: result.email,
-        email_enabled: result.email_enabled,
-        success: true,
-        verified: result.verified,
-      })
+      const { email: stored, email_enabled, recovery_available_at, verified } = result
+      return jsonResponse({ email: stored, email_enabled, recovery_available_at, success: true, verified })
     },
   )
 

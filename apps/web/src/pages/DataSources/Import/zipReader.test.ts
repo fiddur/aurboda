@@ -1,7 +1,7 @@
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import { describe, expect, test } from 'vitest'
 
-import { fileStream } from './archiveEntries'
+import { fileStream, type ZipEntryLike } from './archiveEntries'
 import { textOf } from './xmlSplit'
 import { zipFromBlob } from './zipReader'
 
@@ -13,6 +13,8 @@ const zipOf = async (
   for (const [path, text] of Object.entries(files)) await writer.add(path, new TextReader(text))
   return writer.close()
 }
+
+const streamed = (entry: ZipEntryLike): Promise<string> => new Response(fileStream(entry)).text()
 
 describe('zipFromBlob', () => {
   test('streams an entry a piece at a time, and reads it whole', async () => {
@@ -63,6 +65,18 @@ describe('zipFromBlob', () => {
   test.each([
     ['AES', false],
     ['ZipCrypto', true],
+  ])('streams a %s-encrypted entry, or says why not', async (_name, zipCrypto) => {
+    const blob = await zipOf({ 'data/firestore.json': '[]' }, { password: 'secret', zipCrypto })
+    const stream = async (password?: string) => streamed((await zipFromBlob(blob, password).entries())[0])
+
+    await expect(stream('secret')).resolves.toBe('[]')
+    await expect(stream('guess')).rejects.toThrow('Wrong password for this ZIP.')
+    await expect(stream()).rejects.toThrow('This ZIP is encrypted: enter its password and choose it again.')
+  })
+
+  test.each([
+    ['AES', false],
+    ['ZipCrypto', true],
   ])('checks the password of a %s-encrypted entry without reading it', async (_name, zipCrypto) => {
     const blob = await zipOf({ 'data/firestore.json': '[]' }, { password: 'secret', zipCrypto })
     const check = async (password?: string) => (await zipFromBlob(blob, password).entries())[0].check?.()
@@ -103,7 +117,9 @@ describe('zipFromBlob', () => {
       throw new Error('No wrong password passed the check')
     }
 
-    await expect((await passing()).read()).rejects.toThrow('Wrong password for this ZIP.')
+    const entry = await passing()
+    await expect(entry.read()).rejects.toThrow('Wrong password for this ZIP.')
+    await expect(streamed(entry)).rejects.toThrow('Wrong password for this ZIP.')
   })
 
   test('a password is ignored by a ZIP that is not encrypted', async () => {

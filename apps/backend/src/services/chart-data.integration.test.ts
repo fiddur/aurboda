@@ -213,6 +213,20 @@ describe('chart data local-time buckets', () => {
   const values = (buckets: unknown[]) =>
     (buckets as { bucket_start: string; value: number }[]).map((b) => [b.bucket_start, b.value])
 
+  test('tag: an invalid pattern is a 400', async () => {
+    const user = getTestUser()
+    await seed(user)
+    await expect(
+      getChartData(user, {
+        ...window,
+        aggregation: 'count',
+        bucket_size: '1d',
+        pattern: 'coffee(',
+        source_type: 'tag',
+      }),
+    ).rejects.toMatchObject({ message: 'Not a valid pattern', status: 400 })
+  })
+
   for (const src of sources) {
     test(`${src.source_type}: daily buckets split at local midnight with tz, UTC midnight without`, async () => {
       const user = getTestUser()

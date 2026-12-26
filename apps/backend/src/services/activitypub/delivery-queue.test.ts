@@ -57,6 +57,16 @@ describe('deliveryErrorLine', () => {
     expect(deliveryErrorLine(error)).toEqual({ line: 'TypeError: ECONNREFUSED', status: null })
   })
 
+  test('a network failure wrapped by Fedify still names its error code', () => {
+    const fetchFailed = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }),
+    })
+    const error = Object.assign(new Error(`${INBOX}: fetch failed`, { cause: fetchFailed }), {
+      name: 'FetchError',
+    })
+    expect(deliveryErrorLine(error)).toEqual({ line: 'FetchError: ECONNREFUSED', status: null })
+  })
+
   test('otherwise the first line of the message, at most 200 characters', () => {
     const { line } = deliveryErrorLine(new Error(`${'x'.repeat(300)}\nsecond line`))
     expect(line).toHaveLength(200)
@@ -103,6 +113,34 @@ describe('delivery observer', () => {
     expect(store.recordDeliveryFailure).toHaveBeenCalledWith(
       expect.objectContaining({ inbox_host: 'down.example', last_inbox: INBOX, last_status: null }),
     )
+  })
+
+  test('a refused private address is logged once an hour per host, never recorded', async () => {
+    const store = fakeStore()
+    const logWarning = vi.fn()
+    let now = 0
+    const observer = createDeliveryObserver({ logWarning, now: () => now, store })
+    const refusal = Object.assign(new Error('Invalid or private address: 10.0.0.5'), { name: 'UrlError' })
+    const deliver = await listening(observer, () => async () => {
+      await observer.onOutboxError(refusal, null)
+    })
+    await deliver(outbox)
+    now = 59 * 60 * 1000
+    await deliver(outbox)
+    expect(logWarning).toHaveBeenCalledOnce()
+    expect(logWarning).toHaveBeenCalledWith(expect.stringContaining('down.example'))
+    expect(logWarning).toHaveBeenCalledWith(
+      expect.stringContaining('FEDERATION_ALLOW_PRIVATE_ADDRESSES=true'),
+    )
+
+    await deliver({ inbox: 'http://10.0.0.6/inbox', type: 'outbox' })
+    expect(logWarning).toHaveBeenCalledTimes(2)
+    now = 60 * 60 * 1000
+    await deliver(outbox)
+    expect(logWarning).toHaveBeenCalledTimes(3)
+
+    expect(store.recordDeliveryFailure).not.toHaveBeenCalled()
+    expect(store.recordDeliverySuccess).not.toHaveBeenCalled()
   })
 
   test('an attempt that neither failed nor was put back counts as a success', async () => {

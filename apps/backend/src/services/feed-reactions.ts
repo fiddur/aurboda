@@ -18,7 +18,7 @@
  * A reply is neither: it is a feed POST of kind `reply` (an AS2
  * `Create{Note inReplyTo}` that `Mention`s the author), so it federates through
  * the shared feed-post delivery hook rather than these builders — see
- * `reply` at the bottom of this module.
+ * `createReplyPublisher` at the bottom of this module.
  *
  * Delivery is best-effort and synchronous, like `followActor`: a failed POST is
  * logged and the local state stands, so the card never lies about what the user
@@ -31,6 +31,7 @@ import type {
   FeedPost,
   FeedPostReaction,
   FeedReactionKind,
+  FeedVisibility,
   ReplyToPostBody,
   TimelineEntry,
 } from '@aurboda/api-spec'
@@ -42,7 +43,9 @@ import { Announce, isActor, Like, Undo } from '@fedify/fedify/vocab'
 import type {
   FeedPostQuoteRecord,
   FeedPostReactionRecord,
+  FeedPostRecord,
   FeedReactionRecord,
+  ReplyPostInput,
   TimelineEntryRecord,
 } from '../db/index.ts'
 import type { FeedDeliver } from '../routes/feed-router.ts'
@@ -63,10 +66,15 @@ import { actorUriToHandle } from './activitypub/reply-object.ts'
 import { signedFetchOptions } from './activitypub/signed-lookup.ts'
 import { dateToTemporalInstant } from './activitypub/temporal-interop.ts'
 import { serializeFeedPost } from './feed.ts'
+import { getLinkCards } from './link-cards/index.ts'
+import { requestOwnPostCard } from './link-cards/own-post.ts'
 import { resolvePostTags } from './post-tags.ts'
 import {
   loadReactionsForRows,
   loadTagByBooster,
+  ownActorName,
+  ownActorUri,
+  ownInbox,
   ownObjectPrefix,
   reactionTarget,
   serializeTimelineEntry,
@@ -83,6 +91,8 @@ export interface ReactionDeps {
   federation: Federation<void>
   /** Canonical web origin, e.g. `https://aurboda.net`. */
   origin: string
+  /** Whether `username` is an account of this server that has not been deleted. */
+  hasLocalAccount: (username: string) => Promise<boolean>
 }
 
 /**
@@ -192,8 +202,9 @@ const cachedAuthorInbox = async (
 }
 
 /**
- * Where to deliver a reaction to `authorUri`: the cached `feed_following` row
- * when we follow them (no network at all), else a bounded actor lookup. A
+ * Where to deliver a reaction to `authorUri`: known without asking for a person of
+ * this server (which may not reach its own public address), the cached `feed_following`
+ * row when we follow them (no network at all), else a bounded actor lookup. A
  * `Like`/`Announce` we can't address is a 502 — the row is never written, so the
  * card doesn't claim a reaction that never left the instance.
  */
@@ -202,6 +213,8 @@ const resolveAuthorInbox = async (
   user: string,
   authorUri: string,
 ): Promise<{ inbox_uri: string; shared_inbox_uri: string | null } | null> => {
+  const local = ownActorName(deps.origin, authorUri)
+  if (local != null) return (await deps.hasLocalAccount(local)) ? ownInbox(deps.origin, local) : null
   const cached = await cachedAuthorInbox(user, authorUri)
   if (cached != null) return cached
   const ctx = await deps.federation.createContext(new URL(deps.origin))
@@ -234,7 +247,7 @@ const rowRecipient = (row: FeedReactionRecord) => ({
  * reaction state so the returned card is authoritative (the client replaces its
  * optimistic patch with it).
  */
-const entryWithReactions = async (
+export const entryWithReactions = async (
   user: string,
   origin: string,
   record: TimelineEntryRecord,
@@ -243,7 +256,8 @@ const entryWithReactions = async (
     loadReactionsForRows(user, [record]),
     loadTagByBooster(user, [record]),
   ])
-  return serializeTimelineEntry(record, ownObjectPrefix(origin, user), reactions, tagByBooster)
+  const entry = serializeTimelineEntry(record, ownObjectPrefix(origin, user), reactions, tagByBooster)
+  return { ...entry, card: await getLinkCards().cardFor(record) }
 }
 
 /**
@@ -433,48 +447,94 @@ export const listPostReactions = async (
     .slice(0, MAX_POST_REACTIONS)
 }
 
+/** The post a reply answers, resolved on the server: never taken from the request. */
+export interface ReplyTarget {
+  object_uri: string
+  actor_uri: string
+  /** The author's `@user@host`, naming the federated `Mention`; null derives it from the actor URI. */
+  handle: string | null
+}
+
+/** Stores the reply; `created: false` when it was stored before, and so is not delivered again. */
+export type StoreReply = (
+  user: string,
+  input: ReplyPostInput,
+) => Promise<{ record: FeedPostRecord; created: boolean }>
+
+export type PublishReplyResult =
+  | { ok: true; record: FeedPostRecord }
+  | { ok: false; status: number; error: string }
+
+export type PublishReply = (
+  user: string,
+  target: ReplyTarget,
+  body: { message: string; visibility: FeedVisibility },
+  store?: StoreReply,
+) => Promise<PublishReplyResult>
+
+const storeOwnReply: StoreReply = async (user, input) => ({
+  created: true,
+  record: await createReplyPost(user, input),
+})
+
 /**
- * Reply to the post a home-timeline card shows: store a `reply` feed post whose
- * target is resolved from the card (never from the request), then fan the
- * `Create{Note inReplyTo}` out through the same delivery hook every other post
- * kind uses.
- *
- * The target of a BOOST card is the ORIGINAL Note and its original author
- * (`reactionTarget` / the entry's author columns), exactly as a like or boost
- * resolves it — replying to a boost replies to the post it shows.
+ * Store a `reply` feed post to a known target and fan its `Create{Note inReplyTo}` out through the
+ * delivery hook every other post kind uses.
  *
  * The author's inbox is resolved BEFORE the row is written (cached followee row
  * first, else a bounded actor lookup): a reply we can't address is a 502, so no
  * post is left claiming to answer someone who was never told. That resolved
  * inbox is handed to the delivery hook, which would otherwise resolve it again.
+ * A reply to one's own post has nobody to tell but the followers.
+ */
+export const createReplyPublisher =
+  (deps: ReactionDeps, deliver?: Pick<FeedDeliver, 'createdReply'>): PublishReply =>
+  async (user, target, { message, visibility }, store = storeOwnReply) => {
+    const own = target.actor_uri === ownActorUri(deps.origin, user)
+    const authorInbox = own ? undefined : await resolveAuthorInbox(deps, user, target.actor_uri)
+    if (authorInbox === null) {
+      return { error: 'Couldn’t reach the author’s server. Please try again later.', ok: false, status: 502 }
+    }
+    const { created, record } = await store(user, {
+      in_reply_to_actor_uri: target.actor_uri,
+      in_reply_to_handle: target.handle ?? actorUriToHandle(target.actor_uri),
+      in_reply_to_uri: target.object_uri,
+      message,
+      tags: await resolvePostTags(user, { reply: true, texts: [message] }),
+      visibility,
+    })
+    if (created) {
+      requestOwnPostCard(user, record, deps.origin)
+      deliver?.createdReply(user, record, authorInbox)
+    }
+    return { ok: true, record }
+  }
+
+/**
+ * Reply to the post a home-timeline card shows, its target resolved from the card.
+ *
+ * The target of a BOOST card is the ORIGINAL Note and its original author
+ * (`reactionTarget` / the entry's author columns), exactly as a like or boost
+ * resolves it — replying to a boost replies to the post it shows.
  */
 const reply = async (
   deps: ReactionDeps,
   user: string,
   entryId: string,
   body: ReplyToPostBody,
-  deliver?: FeedDeliver,
+  publish: PublishReply,
 ): Promise<ReplyResult> => {
   const entry = await getTimelineEntryById(user, entryId)
   if (entry == null) return { error: 'Timeline entry not found', ok: false, status: 404 }
   const message = body.message.trim()
   if (message === '') return { error: 'A reply needs some text.', ok: false, status: 400 }
-  const authorInbox = await resolveAuthorInbox(deps, user, entry.actor_uri)
-  if (authorInbox == null) {
-    return { error: 'Couldn’t reach the author’s server. Please try again later.', ok: false, status: 502 }
-  }
-  const record = await createReplyPost(user, {
-    in_reply_to_actor_uri: entry.actor_uri,
-    // The handle names the federated `Mention`; the ingest-time snapshot when we
-    // have one, else derived from the actor URI (an unnamed mention is worse).
-    in_reply_to_handle: entry.handle ?? actorUriToHandle(entry.actor_uri),
-    in_reply_to_uri: reactionTarget(entry),
-    message,
-    tags: await resolvePostTags(user, { reply: true, texts: [message] }),
-    visibility: body.visibility,
-  })
-  deliver?.createdReply(user, record, authorInbox)
-  return { ok: true, post: await serializeFeedPost(user, record, { webHost: deps.origin }) }
+  const published = await publish(
+    user,
+    { actor_uri: entry.actor_uri, handle: entry.handle, object_uri: reactionTarget(entry) },
+    { message, visibility: body.visibility },
+  )
+  if (!published.ok) return published
+  return { ok: true, post: await serializeFeedPost(user, published.record, { webHost: deps.origin }) }
 }
 
 /**
@@ -482,10 +542,13 @@ const reply = async (
  * in `api.ts`). `deliver` is the shared feed-post delivery hook, so a reply
  * federates through exactly the same fire-and-forget boundary as a share.
  */
-export const createReactionActions = (deps: ReactionDeps, deliver?: FeedDeliver): ReactionActions => ({
-  boost: (user, entryId) => react(deps, user, entryId, 'announce'),
-  like: (user, entryId) => react(deps, user, entryId, 'like'),
-  reply: (user, entryId, body) => reply(deps, user, entryId, body, deliver),
-  unboost: (user, entryId) => unreact(deps, user, entryId, 'announce'),
-  unlike: (user, entryId) => unreact(deps, user, entryId, 'like'),
-})
+export const createReactionActions = (deps: ReactionDeps, deliver?: FeedDeliver): ReactionActions => {
+  const publish = createReplyPublisher(deps, deliver)
+  return {
+    boost: (user, entryId) => react(deps, user, entryId, 'announce'),
+    like: (user, entryId) => react(deps, user, entryId, 'like'),
+    reply: (user, entryId, body) => reply(deps, user, entryId, body, publish),
+    unboost: (user, entryId) => unreact(deps, user, entryId, 'announce'),
+    unlike: (user, entryId) => unreact(deps, user, entryId, 'like'),
+  }
+}

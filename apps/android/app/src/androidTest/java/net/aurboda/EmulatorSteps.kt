@@ -15,12 +15,16 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.web.assertion.WebViewAssertions.webMatches
+import androidx.test.espresso.web.model.Atoms.getCurrentUrl
 import androidx.test.espresso.web.sugar.Web.WebInteraction
 import androidx.test.espresso.web.sugar.Web.onWebView
 import org.hamcrest.CoreMatchers.allOf
+import org.hamcrest.CoreMatchers.containsString
 import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
 
@@ -140,13 +144,13 @@ class EmulatorSteps(
       enterText(IDENTIFIER_LABEL, username)
       if (screenshots && attempt == 0) screenshot("login")
       if (!holdsServerUrl(serverUrl)) return@repeat
-      compose.onNode(hasText("Continue") and hasClickAction()).performClick()
+      compose.onNode(hasText("Continue") and hasClickAction()).performScrollTo().performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isPasswordStep() || isEmptyLoginForm() }
       if (!isPasswordStep()) return@repeat
       enterText("Password", password)
       if (screenshots && attempt == 0) screenshot("login-password")
       if (!isPasswordStep() || !holdsServerUrl(serverUrl)) return@repeat
-      compose.onNode(hasText("Login") and hasClickAction()).performClick()
+      compose.onNode(hasText("Login") and hasClickAction()).performScrollTo().performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { done() || isEmptyLoginForm() }
       if (done()) return
     }
@@ -184,6 +188,10 @@ class EmulatorSteps(
         Thread.sleep(RETRY_MS)
       }
     }
+  }
+
+  fun assertPageUrlContains(path: String) = inPage {
+    webView().check(webMatches(getCurrentUrl(), containsString(path)))
   }
 
   fun screenshot(name: String) {

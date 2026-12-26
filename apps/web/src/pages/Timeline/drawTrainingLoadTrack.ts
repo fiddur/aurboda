@@ -7,6 +7,7 @@ import type { BarLayoutResult } from './barLayout'
 
 import { TRAINING_LOAD_COLORS } from '../../theme'
 import { RECOVERY_ZONE_LABELS, recoveryZone } from '../../utils/trainingLoad'
+import { escapeHtml } from './formatting'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SvgGroup = d3.Selection<any, unknown, null, undefined>
@@ -471,7 +472,7 @@ export const buildTrainingLoadTooltipHtml = (
   }
 
   for (const w of workoutsNearby) {
-    const title = w.title ?? 'Workout'
+    const title = escapeHtml(w.title ?? 'Workout')
     const basisStr =
       w.trimp_basis === 'duration_estimate'
         ? ' (estimated from duration)'

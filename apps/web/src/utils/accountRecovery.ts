@@ -25,5 +25,19 @@ export const emailStatus = (state: EmailState | undefined): 'verified' | 'unveri
 export const canResendVerification = (state: EmailState | undefined): boolean =>
   emailStatus(state) === 'unverified' && state?.email_enabled === true
 
+/** From when the account can be recovered by email, while a change of address still holds that back. */
+export const recoveryHoldText = (
+  state: Pick<AccountEmailResponse, 'email' | 'recovery_available_at'> | undefined,
+): string | null => {
+  if (!state?.recovery_available_at) return null
+  const from = new Date(state.recovery_available_at).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+  return state.email
+    ? `Can be used to recover the account from ${from}.`
+    : `An address added now can be used to recover the account from ${from}.`
+}
+
 /** The path the "Sign in and add a new passkey" choice goes to. */
 export const PASSKEY_RECOVERY_PATH = '/settings?recovered=passkey#passkeys'

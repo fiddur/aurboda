@@ -20,6 +20,7 @@ import type {
 
 import { listFeedFollowedTagActors, listFeedReactionsForObjects, listTimelineEntries } from '../db/index.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
+import { getLinkCards, type LinkCards } from './link-cards/index.ts'
 import { getSettings } from './settings.ts'
 
 /**
@@ -113,6 +114,19 @@ export const ownObjectPrefix = (origin: string, user: string): string =>
 export const ownActorUri = (origin: string, user: string): string =>
   `${origin.replace(/\/+$/, '')}/users/${encodeURIComponent(user)}`
 
+/** The user an actor URI of this instance names, or null for anyone else's. */
+export const ownActorName = (origin: string, actorUri: string): string | null => {
+  const prefix = `${origin.replace(/\/+$/, '')}/users/`
+  const name = actorUri.startsWith(prefix) ? actorUri.slice(prefix.length) : ''
+  return /^[^/?#]+$/.test(name) ? decodeURIComponent(name) : null
+}
+
+/** A local user's inbox, at the path the federation's inbox listener is set on. Their actor names no shared one. */
+export const ownInbox = (origin: string, user: string): { inbox_uri: string; shared_inbox_uri: null } => ({
+  inbox_uri: `${ownActorUri(origin, user)}/inbox`,
+  shared_inbox_uri: null,
+})
+
 /** Batched "which of these objects have I reacted to" lookup — one query per page. */
 export type ReactionsFetcher = (user: string, objectUris: string[]) => Promise<FeedReactionState[]>
 
@@ -132,6 +146,8 @@ export interface TimelinePageOpts {
   tag?: string
   /** Injected followed-tag-actor lookup (defaults to the real one) for offline tests. */
   fetchTagFollows?: (user: string) => Promise<FeedFollowedTagActor[]>
+  /** Injected link preview reader (defaults to the configured one) for offline tests. */
+  linkCards?: Pick<LinkCards, 'attach'>
 }
 
 /** `actor_uri → tag` of the reader's followed tag actors, best-effort like the reactions. */
@@ -189,7 +205,10 @@ export const getTimelinePage = async (
     loadTagByBooster(user, page, opts.fetchTagFollows),
   ])
   return {
-    entries: page.map((row) => serializeTimelineEntry(row, prefix, reactions, tagByBooster)),
+    entries: await (opts.linkCards ?? getLinkCards()).attach(
+      page.map((row) => serializeTimelineEntry(row, prefix, reactions, tagByBooster)),
+      page,
+    ),
     next_cursor: hasMore && last ? encodeKeysetCursor(last.cursor_ts, last.id) : null,
   }
 }

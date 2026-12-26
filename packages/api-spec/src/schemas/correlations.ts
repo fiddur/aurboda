@@ -13,6 +13,7 @@ import {
 } from './common.ts'
 import { flaggedExclusionSchema, includeFlaggedBodySchema, includeFlaggedSchema } from './flagged-windows.ts'
 import { ianaTimezoneSchema } from './timezone.ts'
+import { MAX_MATCH_PATTERN_LENGTH, matchPatternSchema } from './user-regex.ts'
 
 export const hrvStatsSchema = z
   .object({
@@ -957,9 +958,10 @@ export const eventProbabilityBodySchema = z
       .array(z.string())
       .optional()
       .meta({ description: 'Time windows to analyze', example: ['12h', '24h', '36h', '48h'] }),
-    outcome_pattern: z
-      .string()
-      .meta({ description: 'Regex pattern for outcome tag', example: 'painkiller|headache' }),
+    outcome_pattern: matchPatternSchema.meta({
+      description: 'Regex pattern for outcome tag',
+      example: 'painkiller|headache',
+    }),
     period_days: periodDaysInputSchema
       .optional()
       .meta({ description: 'Days to analyze (default 365)', example: 365 }),
@@ -1060,7 +1062,7 @@ export const triggerConditionSchema = z
       example: 3,
     }),
     nutrient: nutrientKeySchema.optional().meta({ description: 'Nutrient to use when type is "nutrition"' }),
-    pattern: z.string().optional().meta({
+    pattern: matchPatternSchema.optional().meta({
       description:
         'Pattern to match (regex for tags, exact match for activity types). Omit for nutrition and people triggers.',
       example: 'meditation',
@@ -1085,7 +1087,10 @@ export type TriggerCondition = z.infer<typeof triggerConditionSchema>
 
 export const tagOutcomeSchema = z
   .object({
-    pattern: z.string().meta({ description: 'Regex pattern for outcome tag', example: 'headache|migraine' }),
+    pattern: matchPatternSchema.meta({
+      description: 'Regex pattern for outcome tag',
+      example: 'headache|migraine',
+    }),
     type: z.literal('tag'),
   })
   .meta({ id: 'TagOutcome' })
@@ -1109,8 +1114,10 @@ export type MetricOutcome = z.infer<typeof metricOutcomeSchema>
 
 export const productivityOutcomeSchema = z
   .object({
-    app: z.string().optional().meta({ description: 'Specific app to measure time in', example: 'vscode' }),
-    category: z.string().optional().meta({
+    app: matchPatternSchema
+      .optional()
+      .meta({ description: 'Specific app to measure time in', example: 'vscode' }),
+    category: matchPatternSchema.optional().meta({
       description: 'Category to measure time in',
       example: 'Software Development',
     }),
@@ -1135,7 +1142,7 @@ export const eventOutcomeSchema = z
       description: 'Metric name when source is "metric" (e.g. headache)',
       example: 'headache',
     }),
-    pattern: z.string().optional().meta({
+    pattern: matchPatternSchema.optional().meta({
       description: 'Regex for the outcome tag when source is "tag"',
       example: 'migraine',
     }),
@@ -1169,6 +1176,8 @@ export const denominatorSchema = z.enum(['known', 'all']).meta({
 
 export type CorrelationDenominator = z.infer<typeof denominatorSchema>
 
+export const MAX_CORRELATION_TRIGGERS = 20
+
 export const genericCorrelationBodySchema = z
   .object({
     denominator: denominatorSchema.optional().meta({
@@ -1195,7 +1204,7 @@ export const genericCorrelationBodySchema = z
       description: 'Inclusive start of the analysis regime (YYYY-MM-DD). Scopes to a behavioural era.',
       example: '2019-09-28',
     }),
-    triggers: z.array(triggerConditionSchema).min(1).meta({
+    triggers: z.array(triggerConditionSchema).min(1).max(MAX_CORRELATION_TRIGGERS).meta({
       description: 'Trigger conditions (all must be satisfied for a match)',
     }),
   })
@@ -1453,9 +1462,9 @@ export const eventProbabilityInputSchema = z
       description:
         'Time windows to analyze (e.g., ["12h", "24h", "36h", "48h"]). Uses hours (h) or days (d).',
     }),
-    outcome_pattern: z
-      .string()
-      .meta({ description: 'Regex pattern for outcome tags (e.g., "headache|migraine", "good_sleep")' }),
+    outcome_pattern: matchPatternSchema.meta({
+      description: 'Regex pattern for outcome tags (e.g., "headache|migraine", "good_sleep")',
+    }),
     period_days: periodDaysInputSchema
       .optional()
       .meta({ description: 'Number of days to analyze. Defaults to 365.' }),
@@ -1595,6 +1604,22 @@ export const selectorSchema = z
 
 export type CorrelationSelector = z.infer<typeof selectorSchema>
 
+export const hasMatchPatternWithinLimit = (selector: CorrelationSelector): boolean =>
+  !('pattern' in selector) || selector.pattern.length <= MAX_MATCH_PATTERN_LENGTH
+
+export const MATCH_PATTERN_TOO_LONG = `A selector pattern may have at most ${MAX_MATCH_PATTERN_LENGTH} characters`
+
+/**
+ * `selectorSchema` for a request; that one also parses stored and federated articles, so it has no
+ * limit. A pipe, as a refined copy would lose the reference to `CorrelationSelector` in the OpenAPI
+ * document.
+ */
+const selectorInputSchema = selectorSchema.pipe(
+  z.custom<CorrelationSelector>((value) => hasMatchPatternWithinLimit(value as CorrelationSelector), {
+    message: MATCH_PATTERN_TOO_LONG,
+  }),
+)
+
 /**
  * The names a published selector reads by, by id: the sensitivity flags' and the people's. Resolved
  * at read time and never stored; an id missing here reads generically.
@@ -1698,11 +1723,11 @@ export const continuousCorrelationBodySchema = z
     nutrition_completeness: nutritionCompletenessSchema
       .optional()
       .meta({ description: 'Filter for partial nutrition days (default: all)' }),
-    outcome: selectorSchema.meta({ description: 'Outcome dimension' }),
+    outcome: selectorInputSchema.meta({ description: 'Outcome dimension' }),
     period_days: periodDaysInputSchema.optional().meta({ description: 'Days to analyze (default: 90)' }),
     period_end: z.string().optional().meta({ description: 'Inclusive regime end (YYYY-MM-DD)' }),
     period_start: z.string().optional().meta({ description: 'Inclusive regime start (YYYY-MM-DD)' }),
-    trigger: selectorSchema.meta({ description: 'Trigger / predictor dimension' }),
+    trigger: selectorInputSchema.meta({ description: 'Trigger / predictor dimension' }),
   })
   .meta({ id: 'ContinuousCorrelationBody' })
 

@@ -21,110 +21,8 @@
   gap: 1.5rem;
 }
 
-.goal-progress {
-  background: var(--bg-secondary, var(--color-surface-sunken-2));
-  border-radius: 8px;
-  padding: 1rem;
-}
-
 .goal-progress.loading {
   opacity: 0.6;
-}
-
-.goal-header {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.goal-label {
-  font-weight: 600;
-  font-size: 1rem;
-}
-
-.goal-window {
-  font-weight: 400;
-  font-size: 0.85rem;
-  color: var(--color-text-subtle);
-}
-
-.losing-tomorrow {
-  color: var(--color-text-subtle);
-  font-size: 0.85rem;
-}
-
-.goal-value {
-  margin-left: auto;
-  font-weight: 600;
-  font-size: 1.1rem;
-}
-
-.progress-container {
-  position: relative;
-  height: 24px;
-  background: var(--neutral-l87);
-  border-radius: 12px;
-  overflow: hidden;
-  margin-bottom: 0.25rem;
-}
-
-.progress-container.overflow {
-  height: 16px;
-  margin-top: 4px;
-  opacity: 0.8;
-}
-
-.progress-bar {
-  height: 100%;
-  border-radius: 12px;
-  transition: width 0.3s ease;
-}
-
-.progress-bar.below-min {
-  background: linear-gradient(90deg, var(--amber-500), var(--amber-600));
-}
-
-.progress-bar.in-range {
-  background: linear-gradient(90deg, var(--green-l49), var(--green-l45));
-}
-
-.progress-bar.met {
-  background: linear-gradient(90deg, var(--green-l49), var(--green-l45));
-}
-
-.progress-bar.over-max {
-  background: linear-gradient(90deg, var(--red-l58), var(--red-l51));
-}
-
-.progress-bar.neutral {
-  background: linear-gradient(90deg, var(--blue-l54), var(--blue-l46));
-}
-
-.progress-bar.loading {
-  background: var(--neutral-l80);
-}
-
-.min-marker {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--white);
-  opacity: 0.8;
-  box-shadow: 0 0 4px var(--black-a30);
-}
-
-.goal-targets {
-  display: flex;
-  gap: 1rem;
-  font-size: 0.8rem;
-  color: var(--color-text-muted-3);
-}
-
-.target-label {
-  font-weight: 500;
 }
 
 .goals-footer {
@@ -136,23 +34,6 @@
 
 .goals-footer a {
   color: var(--color-accent);
-}
-
-@media (prefers-color-scheme: dark) {
-  .progress-container {
-    background: var(--neutral-l27);
-  }
-}
-
-@media (max-width: 639px) {
-  .goal-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .goal-value {
-    margin-left: 0;
-  }
 }
 
 .goal-card {

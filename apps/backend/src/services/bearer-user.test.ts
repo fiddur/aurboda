@@ -45,6 +45,19 @@ describe('createBearerUser', () => {
     expect(await bearerUser(request('Bearer garbage'))).toBeNull()
   })
 
+  test('an OAuth access token, an app’s scoped one included, is not a credential for the REST API', async () => {
+    const calls: string[] = []
+    const bearerUser = createBearerUser({
+      auth: createAuth('x'.repeat(32)),
+      resolveApiToken: async (token) => {
+        calls.push(token)
+        return 'alice'
+      },
+    })
+    expect(await bearerUser(request('Bearer aur_at_an-app-token'))).toBeNull()
+    expect(calls).toEqual([])
+  })
+
   test('no header is null', async () => {
     const { bearerUser, calls } = setup()
     expect(await bearerUser(request())).toBeNull()
@@ -101,13 +114,15 @@ describe('createBearerUser with sessions valid-from', () => {
   })
 
   test('a session token issued before valid-from is refused', async () => {
-    const token = auth.createToken('alice', new Date(validFrom.getTime() - 1))
+    const token = auth.createToken('alice', { issuedAt: new Date(validFrom.getTime() - 1) })
     expect(await bearerUser(request(`Bearer ${token}`))).toBeNull()
   })
 
   test('a session token issued after valid-from is accepted', async () => {
     expect(
-      await bearerUser(request(`Bearer ${auth.createToken('alice', new Date(validFrom.getTime() + 1))}`)),
+      await bearerUser(
+        request(`Bearer ${auth.createToken('alice', { issuedAt: new Date(validFrom.getTime() + 1) })}`),
+      ),
     ).toBe('alice')
   })
 

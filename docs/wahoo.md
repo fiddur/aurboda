@@ -33,7 +33,8 @@ The server needs a Wahoo API app. One app serves every user of the server.
 3. Add the redirect URI `{API_BASE_URL}/auth/wahoocb`, for example
    `https://aurboda.example.com/api/auth/wahoocb`. The admin settings page shows the exact value.
 4. Copy the **Client ID** and **Client secret** into **Admin settings → Wahoo API** (or
-   `PATCH /api/admin/settings` with `wahoo_client_id` and `wahoo_client_secret`).
+   `PATCH /api/admin/settings` with `wahoo_client_id` and `wahoo_client_secret`; it needs a
+   signed-in session, not an API token).
 5. For [webhooks](#webhooks), enter the webhook URL `{API_BASE_URL}/webhooks/wahoo` (for example
    `https://aurboda.example.com/api/webhooks/wahoo`; the admin settings page shows it) in the app's settings,
    choose a webhook token there, and save the same token as **Webhook token** in **Admin settings → Wahoo
@@ -82,7 +83,7 @@ them again.
 - **One import run per pass.** A pass that imports files opens one run of the activity files import, so each
   pass shows in the [import history](./data-import.md) with an outcome per file, under the path
   `wahoo/<workout id> <name>.fit`. A run abandons only an open run of its own kind (a pass, a webhook event,
-  a manual upload or a Dropbox pass), so they never close each other's.
+  a manual upload, a Dropbox or a Nextcloud pass), so they never close each other's.
 - **Rate limit.** Every Wahoo answer says how many calls are left in the day, the hour and the five minutes;
   the lowest of the three counts. When two or fewer are left, or Wahoo answers 429, the pass stops, keeps
   what it settled, and stores Wahoo's reset time as the sync state's `retry_after`, with the state
@@ -90,10 +91,11 @@ them again.
   after a restart the first call finds the limit again). The next pass goes on from the page the stop
   happened on. A stop past the first page also marks the history incomplete again, so the next pass reads on
   from there past the settled pages before it; a stop on the first page leaves its unsettled workouts first
-  in the list, where the next pass finds them anyway.
+  in the list, where the next pass finds them anyway. A pass that fails on a page past the first, for example
+  because Wahoo answers 500, leaves that page for the next pass in the same way.
 - **Bounds.** A pass lists at most 2000 pages (60,000 workouts); the next one goes on from the page it stopped
   on. A call to Wahoo is given up after 30 seconds, which ends the pass, and a file download after 5 minutes
-  or once it passes the 256 MB an activity file may have, which fails that workout.
+  or once it passes the 64 MB an activity file may have, which fails that workout.
 - **Tokens.** Wahoo allows ten live tokens per user and app, so Aurboda uses the stored access token until it
   expires and only then refreshes it, keeping the new refresh token Wahoo hands out each time.
 - **Reset** (`DELETE /api/sync/wahoo/state`, MCP `reset_sync_state` with `provider: "wahoo"`) forgets the
@@ -148,5 +150,9 @@ instead of at the next poll.
 | Sync now    | `POST /api/sync/wahoo`         | `sync_wahoo`                                |
 | Sync status | `GET /api/sync/wahoo/status`   | `get_sync_status` with `provider: "wahoo"`  |
 | Reset       | `DELETE /api/sync/wahoo/state` | `reset_sync_state` with `provider: "wahoo"` |
+
+Both statuses tell how far the history has been listed (`history_complete`, `history_next_page`); over MCP, and
+in `GET /api/sync/status`, the two are under `wahoo_history` (left out of a status for all sources when Wahoo
+has never synced).
 
 Connecting and disconnecting go through the browser (`/auth/wahoo/connect`, `/auth/wahoo/disconnect`).

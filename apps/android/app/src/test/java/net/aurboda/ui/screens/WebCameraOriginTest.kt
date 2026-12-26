@@ -47,6 +47,26 @@ class WebCameraOriginTest {
     }
 
     @Test
+    fun `an encrypted server or one on this device may capture`() {
+        for (url in listOf("https://aurboda.net", "https://192.168.1.5:3000", "http://localhost:8080", "http://127.0.0.1")) {
+            assertTrue(url, isCaptureOrigin(Uri.parse("$url/"), url))
+        }
+    }
+
+    @Test
+    fun `an unencrypted server elsewhere may not capture`() {
+        for (url in listOf("http://192.168.1.5:3000", "http://nas.local", "http://aurboda.net")) {
+            assertFalse(url, isCaptureOrigin(Uri.parse("$url/"), url))
+        }
+    }
+
+    @Test
+    fun `another origin may not capture`() {
+        assertFalse(isCaptureOrigin(Uri.parse("https://evil.example/"), "https://aurboda.net"))
+        assertFalse(isCaptureOrigin(Uri.parse("http://localhost:8080/"), "https://aurboda.net"))
+    }
+
+    @Test
     fun `an unparseable base or an origin without a host does not match`() {
         assertFalse(isSameOrigin(Uri.parse("https://aurboda.net/"), "not a url"))
         assertFalse(isSameOrigin(Uri.parse("about:blank"), "https://aurboda.net"))

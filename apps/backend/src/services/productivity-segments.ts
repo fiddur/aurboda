@@ -8,7 +8,7 @@ import {
   getProductivitySegmentSources,
   replaceProductivitySegments,
 } from '../db/productivity-segments.ts'
-import { type CompiledRule, resolveCategory } from './screentime-rules.ts'
+import { type CategoryResolver, categoryToStore } from './screentime-rules.ts'
 
 export interface RecordPart {
   offset_sec: number
@@ -71,22 +71,33 @@ export const recordParts = (record: {
   })
 }
 
-export const desiredSegmentRows = (
-  record: ProductivitySegmentSource,
-  compiledRules: CompiledRule[],
-): ProductivitySegmentRow[] =>
-  recordParts(record).map((part) => {
-    const start = new Date(record.start_time.getTime() + part.offset_sec * 1000)
-    return {
-      context: part.context,
-      duration_sec: part.duration_sec,
-      end_time: new Date(start.getTime() + part.duration_sec * 1000),
-      productivity_id: record.id,
-      resolved_category: resolveCategory(record.activity, part.title, compiledRules, part.match),
-      start_time: start,
-      title: part.title,
-    }
-  })
+/** The parts each record should have stored, in the order of the records. */
+export const desiredSegmentRows = async (
+  records: ProductivitySegmentSource[],
+  { resolve }: Pick<CategoryResolver, 'resolve'>,
+): Promise<ProductivitySegmentRow[][]> => {
+  const parts = records.map(recordParts)
+  const categories = await resolve(
+    records.flatMap(({ activity }, i) =>
+      parts[i].map(({ match, title }) => ({ activity, extra: match, title })),
+    ),
+  )
+  let next = 0
+  return records.map((record, i) =>
+    parts[i].map((part) => {
+      const start = new Date(record.start_time.getTime() + part.offset_sec * 1000)
+      return {
+        context: part.context,
+        duration_sec: part.duration_sec,
+        end_time: new Date(start.getTime() + part.duration_sec * 1000),
+        productivity_id: record.id,
+        resolved_category: categories[next++],
+        start_time: start,
+        title: part.title,
+      }
+    }),
+  )
+}
 
 export const toProductivityParts = (recordStart: Date, rows: ProductivitySegmentRow[]): ProductivityPart[] =>
   rows.map((row) => ({
@@ -110,11 +121,28 @@ const rowKey = (row: ProductivitySegmentRow) =>
 export const sameSegmentRows = (a: ProductivitySegmentRow[], b: ProductivitySegmentRow[]): boolean =>
   a.length === b.length && a.every((row, i) => rowKey(row) === rowKey(b[i]))
 
+const partKey = ({ context, start_time, title }: ProductivitySegmentRow) =>
+  JSON.stringify([start_time.getTime(), context ?? null, title ?? null])
+
+/** `desired`, where a part that was stored before may keep its category: see {@link categoryToStore}. */
+export const keepStoredCategories = (
+  desired: ProductivitySegmentRow[],
+  stored: ProductivitySegmentRow[],
+  timedOut: boolean,
+): ProductivitySegmentRow[] => {
+  if (!timedOut) return desired
+  const categories = new Map(stored.map((row) => [partKey(row), row.resolved_category]))
+  return desired.map((row) => ({
+    ...row,
+    resolved_category: categoryToStore(categories.get(partKey(row)) ?? null, row.resolved_category, true),
+  }))
+}
+
 /** Rebuilds the stored parts of these records from their current state; returns the ids that changed. */
 export const syncProductivitySegments = async (
   tx: Queryable,
   ids: string[],
-  compiledRules: CompiledRule[],
+  resolver: Pick<CategoryResolver, 'resolve' | 'timedOut'>,
 ): Promise<string[]> => {
   if (ids.length === 0) return []
   const sources = await getProductivitySegmentSources(tx, ids)
@@ -127,9 +155,12 @@ export const syncProductivitySegments = async (
   }
   const changed: string[] = []
   const rows: ProductivitySegmentRow[] = []
-  for (const source of sources) {
-    const desired = desiredSegmentRows(source, compiledRules)
-    if (sameSegmentRows(desired, storedById.get(source.id) ?? [])) continue
+  const desiredRows = await desiredSegmentRows(sources, resolver)
+  const timedOut = resolver.timedOut()
+  for (const [i, source] of sources.entries()) {
+    const before = storedById.get(source.id) ?? []
+    const desired = keepStoredCategories(desiredRows[i], before, timedOut)
+    if (sameSegmentRows(desired, before)) continue
     changed.push(source.id)
     rows.push(...desired)
   }

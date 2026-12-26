@@ -5,6 +5,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { useEffect, useState } from 'preact/hooks'
 
 import { ConfirmButton } from '../../components/ConfirmButton'
+import { RemoteHtml } from '../../components/RemoteHtml'
 import {
   apiErrorMessage,
   deleteFeedPost,
@@ -12,6 +13,7 @@ import {
   setChallengePostFollowing,
   updateFeedPost,
 } from '../../state/api'
+import { httpLink } from '../../utils/http-link'
 import { ActorName } from '../Feed/ActorName'
 import { FALLBACK_AVATAR } from '../Feed/TimelineEntryHead'
 import {
@@ -32,6 +34,7 @@ function EntryHead({ entry }: { entry: ChallengeThreadReply }) {
   const time = (
     <time title={published.toLocaleString()}>{formatDistanceToNow(published, { addSuffix: true })}</time>
   )
+  const href = httpLink(entry.url)
   const kind = kindLabel(entry.kind)
   const badge = audienceBadge(entry.audience)
   return (
@@ -44,8 +47,8 @@ function EntryHead({ entry }: { entry: ChallengeThreadReply }) {
         </span>
         <span class="feed-post-handle">
           {author.handle && <>{author.handle} · </>}
-          {entry.url ? (
-            <a href={entry.url} target="_blank" rel="noopener noreferrer nofollow">
+          {href ? (
+            <a href={href} target="_blank" rel="noopener noreferrer nofollow">
               {time}
             </a>
           ) : (
@@ -264,11 +267,7 @@ function EntryBody({
           onCancel={() => setEditing(false)}
         />
       ) : (
-        /* Sanitised server-side (the shared feed sanitiser, challenge-thread service) — safe to render. */
-        <div
-          class="feed-post-content challenge-comment-content"
-          dangerouslySetInnerHTML={{ __html: entry.content }}
-        />
+        <RemoteHtml class="feed-post-content challenge-comment-content" html={entry.content} />
       )}
       {actions && !editing && (
         <EntryActionsRow

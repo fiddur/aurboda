@@ -93,6 +93,7 @@ describe('/account/email', () => {
   const account = (email: string | null, verified = false): UserAccount => ({
     created_at: null,
     email,
+    email_recovery_from: null,
     email_verified_at: verified ? new Date('2026-11-02T00:00:00Z') : null,
     inserted_at: new Date('2026-11-01T00:00:00Z'),
     paid_until: null,
@@ -102,6 +103,9 @@ describe('/account/email', () => {
     trial_ends_at: null,
     username: 'alice',
   })
+
+  const NOW = new Date('2026-12-25T12:00:00Z')
+  const HELD_UNTIL = '2026-12-28T12:00:00.000Z'
 
   const buildEmailApp = (
     initial: string | null,
@@ -115,9 +119,14 @@ describe('/account/email', () => {
     let stored = account(initial, verified)
     const centralDb = {
       getUserAccount: vi.fn(async (_username: string) => (hasRow ? stored : null)),
-      setUserEmail: vi.fn(async (_username: string, email: string | null) => {
+      setUserEmail: vi.fn(async (_username: string, email: string | null, recoveryFrom: Date) => {
         if (!hasRow) return null
-        stored = account(email, email === stored.email && stored.email_verified_at !== null)
+        const wasVerified = stored.email_verified_at !== null
+        const same = email === stored.email
+        stored = {
+          ...account(email, same && wasVerified),
+          email_recovery_from: wasVerified && !same ? recoveryFrom : stored.email_recovery_from,
+        }
         return stored
       }),
     }
@@ -127,8 +136,11 @@ describe('/account/email', () => {
     app.use(
       '/account',
       createAccountRouter(asAlice, vi.fn<AccountDeleter>(), undefined, {
+        audit: async () => {},
         centralDb,
         emailEnabled: async () => emailEnabled,
+        now: () => NOW,
+        sendChangeNotice: async () => {},
         sendVerification,
       }),
     )
@@ -139,10 +151,22 @@ describe('/account/email', () => {
     expect(
       (await supertest(buildEmailApp('alice@example.com', { verified: true }).app).get('/account/email'))
         .body,
-    ).toEqual({ email: 'alice@example.com', email_enabled: true, success: true, verified: true })
+    ).toEqual({
+      email: 'alice@example.com',
+      email_enabled: true,
+      recovery_available_at: null,
+      success: true,
+      verified: true,
+    })
     expect(
       (await supertest(buildEmailApp(null, { emailEnabled: false }).app).get('/account/email')).body,
-    ).toEqual({ email: null, email_enabled: false, success: true, verified: false })
+    ).toEqual({
+      email: null,
+      email_enabled: false,
+      recovery_available_at: null,
+      success: true,
+      verified: false,
+    })
   })
 
   test('PUT stores the trimmed address as typed and sends it a verification link', async () => {
@@ -153,10 +177,11 @@ describe('/account/email', () => {
     expect(res.body).toEqual({
       email: 'Alice@Example.com',
       email_enabled: true,
+      recovery_available_at: null,
       success: true,
       verified: false,
     })
-    expect(centralDb.setUserEmail).toHaveBeenCalledWith('alice', 'Alice@Example.com')
+    expect(centralDb.setUserEmail).toHaveBeenCalledWith('alice', 'Alice@Example.com', new Date(HELD_UNTIL))
     expect(sendVerification).toHaveBeenCalledWith('alice')
   })
 
@@ -173,8 +198,14 @@ describe('/account/email', () => {
     const res = await supertest(app).put('/account/email').send({ email })
 
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ email: null, email_enabled: true, success: true, verified: false })
-    expect(centralDb.setUserEmail).toHaveBeenCalledWith('alice', null)
+    expect(res.body).toEqual({
+      email: null,
+      email_enabled: true,
+      recovery_available_at: HELD_UNTIL,
+      success: true,
+      verified: false,
+    })
+    expect(centralDb.setUserEmail).toHaveBeenCalledWith('alice', null, new Date(HELD_UNTIL))
     expect(sendVerification).not.toHaveBeenCalled()
   })
 

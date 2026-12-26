@@ -1,6 +1,7 @@
 /** Mirrors the REST `/feed` and `/feed/following` capabilities. */
 import {
   createArticleBodySchema,
+  createTextPostBodySchema,
   createArticleDraftBodySchema,
   feedPostsQuerySchema,
   shareChallengeBodySchema,
@@ -16,6 +17,7 @@ import {
   previewArticleBodySchema,
   publishArticleDraftBodySchema,
   replyToPostBodySchema,
+  resolveFediverseBodySchema,
   shareActivityBodySchema,
   timelineQuerySchema,
   updateArticleBodySchema,
@@ -29,6 +31,7 @@ import type { FeedDeliver } from '../routes/feed-router.ts'
 import type { ArticleMentionDeps } from '../services/article-mentions.ts'
 import type { ArticlePreviewer } from '../services/article-preview.ts'
 import type { ReactionActions, ReactionResult, ReplyResult } from '../services/feed-reactions.ts'
+import type { ResolveFediverse } from '../services/feed-resolve.ts'
 import type { FollowerActions } from '../services/followers.ts'
 import type { FollowActions } from '../services/following.ts'
 import type { PublicTagActions } from '../services/public-tags.ts'
@@ -41,7 +44,6 @@ import {
   createExercisePost,
   createFeedPost,
   deleteArticleDraft,
-  deleteFeedPostWithQuotes,
   getActivityById,
   getArticleDraft,
   getFeedPostById,
@@ -76,12 +78,6 @@ import { autoshareSharedByHand } from '../services/autoshare-pending.ts'
 import { publishChallengeShare } from '../services/challenge-share.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'
 import {
-  followPostDeleteInThread,
-  followPostEditInThread,
-  THREAD_VISIBILITY_LOCKED_MESSAGE,
-  threadVisibilityLocked,
-} from '../services/challenge-thread.ts'
-import {
   dashboardShareTags,
   previewDashboardShare,
   resolveDashboardShare,
@@ -92,6 +88,7 @@ import {
   previewExerciseShare,
   resolveExerciseShare,
 } from '../services/feed-exercise-share.ts'
+import { editFeedPost, removeFeedPost } from '../services/feed-post-edit.ts'
 import { listPostReactions } from '../services/feed-reactions.ts'
 import {
   getFeedPage,
@@ -102,16 +99,11 @@ import {
 } from '../services/feed.ts'
 import { serializeFollower } from '../services/followers.ts'
 import { serializeFollowedTag, serializeFollowing, setFollowedTagNotify } from '../services/following.ts'
-import { resolveEditedPostMentions, resolvePostMentions } from '../services/post-mentions.ts'
-import {
-  activityKindTag,
-  articleTexts,
-  loadEditedPostTags,
-  resolvePostTags,
-  retagPost,
-} from '../services/post-tags.ts'
+import { resolvePostMentions } from '../services/post-mentions.ts'
+import { activityKindTag, articleTexts, resolvePostTags, retagPost } from '../services/post-tags.ts'
 import { getSettings } from '../services/settings.ts'
 import { DEFAULT_TAG_ACTOR_HOST } from '../services/tag-actor-host.ts'
+import { createTextPostFor } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
@@ -130,6 +122,8 @@ export interface FeedToolsOptions {
   followerActions?: FollowerActions
   /** Outbound like ⭐ / boost 🔄 / reply 🗨 actions; absent → those tools report unavailable. */
   reactionActions?: ReactionActions
+  /** Looks up a remote post or account by URL; absent, `resolve_fediverse_url` reports unavailable. */
+  resolveFediverse?: ResolveFediverse
   apiBaseUrl?: string
   retroEnrichTimeline?: RetroEnrichTrigger
   /** Canonical web origin, to build a shared challenge's public URL (#994). */
@@ -156,6 +150,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     previewArticle,
     publicTagActions,
     reactionActions,
+    resolveFediverse,
     retroEnrichTimeline,
     tagActorHost = async () => DEFAULT_TAG_ACTOR_HOST,
     threadFederation,
@@ -262,38 +257,14 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'update_feed_post',
-    'Update a feed post (scalar metric selection, series opt-in, visibility, attachments, message, hashtags, mentioned people of an activity share). Only provided fields change.',
+    'Update a feed post (scalar metric selection, series opt-in, visibility, attachments, message, hashtags, mentioned people of an activity share). Only provided fields change. For a text post only `message` and `visibility` apply: `message` is its whole text, it cannot be cleared, and the handles and hashtags typed in the new text replace its mentions and tags.',
     { id: z.string().uuid().describe('Feed post ID'), ...updateFeedPostBodySchema.shape },
-    async ({ id, ...body }) => {
-      const message = normalizeFeedMessage(body.message)
+    async ({ id, ...sent }) => {
       const existing = await getFeedPostById(user, id)
       if (!existing) return errorResponse('Feed post not found')
-      if (threadVisibilityLocked(existing, body.visibility)) {
-        return errorResponse(THREAD_VISIBILITY_LOCKED_MESSAGE)
-      }
-      const mentioned =
-        body.mention_people === undefined
-          ? undefined
-          : await resolveEditedPostMentions(user, existing.activity_id, body.mention_people)
-      if (mentioned && !mentioned.ok) return errorResponse(mentioned.error)
-      const retag = await loadEditedPostTags(user, id, { message, tags: body.tags })
-      if (!retag.found) return errorResponse('Feed post not found')
-      const record = await updateFeedPost(user, id, {
-        include_chart: body.include_chart,
-        include_exercise_trends: body.include_exercise_trends,
-        include_exercises: body.include_exercises,
-        include_map: body.include_map,
-        included_metrics: body.included_metrics,
-        mentions: mentioned?.mentions,
-        message,
-        series_metrics: body.series_metrics,
-        tags: retag.tags,
-        visibility: body.visibility,
-      })
-      if (!record) return errorResponse('Feed post not found')
-      deliverFeedPostEdit(deliver, user, record, existing)
-      await followPostEditInThread(thread, user, record)
-      return jsonResponse(await serializeFeedPost(user, record, { webHost }))
+      const edited = await editFeedPost({ articleMentions, deliver, thread }, user, existing, sent)
+      if (!edited.ok) return errorResponse(edited.refusal.error)
+      return jsonResponse(await serializeFeedPost(user, edited.record, { webHost }))
     },
   )
 
@@ -364,6 +335,17 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
       const preview = await previewDashboardShare(user, body, webHost)
       if (!preview.ok) return errorResponse(preview.error)
       return jsonResponse({ content: preview.content, structured: preview.structured, tags: preview.tags })
+    },
+  )
+
+  server.tool(
+    'create_text_post',
+    'Publish a short TEXT POST to your feed: nothing but plain text, up to 2000 characters. It is public by default and federates immediately to your followers on Mastodon and other fediverse servers. The text is not markdown: line breaks are kept, web addresses become links, a typed `@user@host` that resolves to an account mentions (and notifies) it, and typed `#tags` become the hashtags of the post; no hashtags are added automatically. Edit it with `update_feed_post` and delete it with `delete_feed_post`. For a titled piece with formatting or charts use `create_article`; to share one activity use `share_activity`.',
+    { ...createTextPostBodySchema.shape },
+    async (body) => {
+      const record = await createTextPostFor(articleMentions, user, body)
+      deliver?.createdText(user, record)
+      return jsonResponse(await serializeFeedPost(user, record, { webHost }))
     },
   )
 
@@ -563,11 +545,9 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     { id: z.string().uuid().describe('Feed post ID') },
     async ({ id }) => {
       const existing = await getFeedPostById(user, id)
-      if (!existing) return errorResponse('Feed post not found')
-      const stamps = await deleteFeedPostWithQuotes(user, id)
-      // Retract from followers with a Delete{Tombstone}, same as the REST route.
-      deliver?.deleted(user, existing, stamps ?? [])
-      await followPostDeleteInThread(thread, user, existing)
+      if (!existing || !(await removeFeedPost({ deliver, thread }, user, existing))) {
+        return errorResponse('Feed post not found')
+      }
       return jsonResponse({ deleted: true, id })
     },
   )
@@ -584,7 +564,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'list_timeline',
-    'List your home timeline: posts received from the actors and hashtags you follow, newest first. Pass `cursor` (from a previous call) to page, and `tag` to list only posts carrying that hashtag. Each entry has its `tags`; a card boosted by a followed tag actor has `boosted_by.tag`.',
+    'List your home timeline: posts received from the actors and hashtags you follow, newest first. Pass `cursor` (from a previous call) to page, and `tag` to list only posts carrying that hashtag. Each entry has its `tags`; a card boosted by a followed tag actor has `boosted_by.tag`, and one linking to a web page may have its preview in `card`.',
     { ...timelineQuerySchema.shape },
     async ({ cursor, limit, tag }) => {
       const page = await getTimelinePage(user, limit, cursor, { origin: webHost, tag })
@@ -692,6 +672,22 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     async ({ id }) => {
       if ((await getFeedPostById(user, id)) == null) return errorResponse('Feed post not found')
       return jsonResponse(await listPostReactions(user, id, await tagActorHost()))
+    },
+  )
+
+  server.tool(
+    'resolve_fediverse_url',
+    "Open a post or account on another server by its URL, or an account by its handle. Only looks it up, and stores a post (outside your home timeline) so it can be acted on: nothing is followed, liked or sent. `kind` is `account` (then `follow_actor` with the account's `actor_uri` follows it) or `post` (then `like_timeline_post`, `boost_timeline_post` and `reply_to_timeline_post` take the entry's `id`).",
+    { ...resolveFediverseBodySchema.shape },
+    async ({ uri }) => {
+      if (!resolveFediverse) return errorResponse('Looking up remote posts is not available')
+      const result = await resolveFediverse(user, uri)
+      if (!result.ok) return errorResponse(result.error)
+      return jsonResponse(
+        result.kind === 'account'
+          ? { account: result.account, kind: result.kind }
+          : { entry: result.entry, kind: result.kind },
+      )
     },
   )
 

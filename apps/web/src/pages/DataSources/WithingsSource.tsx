@@ -16,6 +16,7 @@ import {
   SyncStatusBar,
 } from './shared'
 import { useOAuthSource } from './useOAuthSource'
+import { withingsSyncError } from './withings'
 import './style.css'
 
 const DATA_TYPES: DataTypeItem[] = [
@@ -99,8 +100,10 @@ function WithingsConnection({
   const [syncMessage, setSyncMessage] = useState<string>('')
 
   const handleSyncNow = useCallback(async () => {
-    await syncProvider('withings', { full_resync: false })
+    const response = await syncProvider('withings', { full_resync: false })
     await queryClient.invalidateQueries({ queryKey: syncStatusQueryKey('withings') })
+    const error = withingsSyncError(response)
+    if (error) throw new Error(error)
   }, [queryClient])
 
   const handleFullResync = useCallback(async () => {
@@ -115,7 +118,7 @@ function WithingsConnection({
         )
       } else {
         setSyncStatus('error')
-        setSyncMessage(response.result?.error ?? response.error ?? 'Sync failed')
+        setSyncMessage(withingsSyncError(response) ?? '')
       }
       await queryClient.invalidateQueries()
     } catch (err) {

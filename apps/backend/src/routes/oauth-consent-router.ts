@@ -1,4 +1,6 @@
 import {
+  type BaseResponse,
+  type ConnectedAppsResponse,
   type OAuthAuthorizationBody,
   oauthAuthorizationBodySchema,
   type OAuthAuthorizationResponse,
@@ -9,15 +11,21 @@ import type { OAuthDeps } from '../services/oauth.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
 
 import { sessionOnly } from '../api/session-only.ts'
-import { authorizeClient, getClientInfo } from '../services/oauth.ts'
+import { auditInfo } from '../services/audit-log.ts'
+import { authorizeClient, disconnectClient, getClientInfo, listConnections } from '../services/oauth.ts'
 import { typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
 
 /**
- * The web app's consent page for an MCP client: `/authorize` sends the browser there, and the
- * signed-in user allows the client here, so every way of signing in works for MCP too.
+ * The web app's consent page for an MCP client or an app: `/authorize` sends the browser there, and
+ * the signed-in user allows the client here, so every way of signing in works for it too. The
+ * clients allowed are listed and disconnected here as well.
  */
-export const createOAuthConsentRouter = (authMiddleware: AnyMiddleware, deps: OAuthDeps): TypedRouter => {
+export const createOAuthConsentRouter = (
+  authMiddleware: AnyMiddleware,
+  deps: OAuthDeps,
+  audit: typeof auditInfo = auditInfo,
+): TypedRouter => {
   const router = typedRouter()
 
   router.get<{ client_id: string }, OAuthClientInfoResponse>(
@@ -45,6 +53,28 @@ export const createOAuthConsentRouter = (authMiddleware: AnyMiddleware, deps: OA
         return
       }
       res.json({ redirect_url: result.redirect_url, success: true })
+    },
+  )
+
+  router.get<Record<string, never>, ConnectedAppsResponse>(
+    '/connections',
+    authMiddleware,
+    async (req, res) => {
+      res.json({ apps: await listConnections(deps, req.user!), success: true })
+    },
+  )
+
+  router.delete<{ client_id: string }, BaseResponse>(
+    '/connections/:client_id',
+    authMiddleware,
+    async (req, res) => {
+      const { client_id } = req.params
+      if (!(await disconnectClient(deps, req.user!, client_id))) {
+        res.status(404).json({ error: 'No such connected app', success: false })
+        return
+      }
+      void audit(req.user!, 'auth', 'Connected app disconnected', { client_id })
+      res.json({ success: true })
     },
   )
 

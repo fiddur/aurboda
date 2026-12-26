@@ -16,8 +16,9 @@ import {
 import { lockActivityWatchSpans, reconcileActivityWatchSpans } from '../../services/activitywatch-spans.ts'
 import { adoptLegacyActivityWatchSpans } from '../../services/adopt-legacy-activitywatch-spans.ts'
 import { syncProductivitySegments } from '../../services/productivity-segments.ts'
-import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
+import { categorizeRecords } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
+import { categoryResolver } from '../../services/screentime-rules.ts'
 
 const ACTIVITY_MAX_CHARS = 255
 
@@ -100,22 +101,25 @@ export const processActivityWatchEvents = async (
   notifyAdoption?: ActivityNotifier,
 ): Promise<ActivityWatchSyncResult & { changed?: SpanWindow }> => {
   const { intervals, records } = recordsAndIntervals(events, deviceName, isMobile)
-  const { legacyPending, result, spansChanged } = await withUserTransaction(user, async (tx) => {
+  const { legacyPending, resolver, result, spansChanged } = await withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     const categories = await getScreentimeCategories(tx)
     if (categories.some((c) => !c.activity_type_name)) {
       await ensureAllCategoriesHaveTypes(user, categories, tx)
     }
-    const rules = compileRules(categories)
-    categorizeRecords(records, rules)
-    const changed = await insertProductivity(tx, records, true)
+    const categoryRules = categoryResolver(user, categories)
+    await categorizeRecords(records, categoryRules)
+    const changed = await insertProductivity(tx, records, {
+      preserveHeartbeats: true,
+      ruleTimedOut: categoryRules.timedOut(),
+    })
     const superseded = await supersedeClippedProductivity(tx, deviceName, intervals)
     const segmented = await getSegmentedProductivityIds(
       tx,
       deviceName,
       records.map((r) => r.start_time),
     )
-    const segmentsChanged = await syncProductivitySegments(tx, segmented, rules)
+    const segmentsChanged = await syncProductivitySegments(tx, segmented, categoryRules)
     const bounds =
       changed || superseded || segmentsChanged.length > 0
         ? records.reduce(
@@ -138,8 +142,14 @@ export const processActivityWatchEvents = async (
       records_stored: changed,
       status: 'success',
     }
-    return { legacyPending: spans.legacy_pending, result: acknowledgement, spansChanged: spans.changed }
+    return {
+      legacyPending: spans.legacy_pending,
+      resolver: categoryRules,
+      result: acknowledgement,
+      spansChanged: spans.changed,
+    }
   })
+  await resolver.reportFailures()
   if (legacyPending) void adoptLegacyActivityWatchSpans(user, notifyAdoption)
   return { ...result, changed: spansChanged }
 }

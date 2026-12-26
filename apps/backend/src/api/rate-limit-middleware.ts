@@ -1,12 +1,16 @@
 import type { Express, Request, RequestHandler, Response } from 'express'
 
+import { isIP, isIPv4, SocketAddress } from 'node:net'
+
 import type { BearerUser } from '../services/bearer-user.ts'
 
 import { httpError } from '../http-error.ts'
 import {
   createFailureBackoff,
+  createSignupBudget,
   createTokenBucketLimiter,
   RATE_LIMITS,
+  type SignupBudget,
   type TokenBucketLimiter,
   tooManyRequestsMessage,
 } from '../services/rate-limit.ts'
@@ -27,7 +31,22 @@ const withoutIpv4Mapping = (ip: string) => ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\
 export const isPublicAddress = (ip: string): boolean => !isBlockedAddress(withoutIpv4Mapping(ip))
 
 /**
- * The client's address for per-IP limits, or undefined to skip them. A private
+ * What per-IP limits count an address as: an IPv4 address itself, however it is written, and an IPv6
+ * address by its /64, which is one customer line.
+ */
+export const rateLimitKey = (ip: string): string => {
+  const address = ip.split('%')[0]
+  if (isIP(address) !== 6) return ip
+  const canonical = withoutIpv4Mapping(new SocketAddress({ address, family: 'ipv6' }).address)
+  if (isIPv4(canonical)) return canonical
+  const [head, tail = []] = canonical.split('::').map((part) => part.split(':').filter(Boolean))
+  const zeros = Array<string>(8 - head.length - tail.length).fill('0')
+  const network = [...head, ...zeros, ...tail].slice(0, 4).map((group) => group.padStart(4, '0'))
+  return `${network.join(':')}::/64`
+}
+
+/**
+ * The client's {@link rateLimitKey} for per-IP limits, or undefined to skip them. A private
  * address means the request came from the LAN, or through a proxy in front of
  * nginx that `trust proxy` does not cover; limiting that address would put
  * every visitor in one bucket, so the IP limits stand aside and say so once.
@@ -36,7 +55,7 @@ export const createClientIp = (warn: (message: string) => void) => {
   let warned = false
   return (req: Request): string | undefined => {
     const ip = req.ip
-    if (ip && isPublicAddress(ip)) return ip
+    if (ip && isPublicAddress(ip)) return rateLimitKey(ip)
     const forwarded = req.get('x-forwarded-for')
     if (!warned && forwarded?.split(',').some((hop) => isPublicAddress(hop.trim()))) {
       warned = true
@@ -113,9 +132,13 @@ export interface FailedLogins {
 }
 
 export interface RateLimits {
+  appRequests: RequestHandler
   authRequests: RequestHandler
   healthBridgeRedeems: RequestHandler
+  oauthRegistrations: RequestHandler
   signups: RequestHandler
+  signupBudget: SignupBudget
+  publicIcons: RequestHandler
   publicReads: RequestHandler
   uploads: RequestHandler
   failedLogins: FailedLogins
@@ -135,6 +158,7 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
   const usernameKey = (username: string) => String(username).trim().toLowerCase()
 
   return {
+    appRequests: limitBy(createTokenBucketLimiter(RATE_LIMITS.app_requests, now), clientIp),
     authRequests: limitBy(createTokenBucketLimiter(RATE_LIMITS.auth_requests, now), clientIp),
     failedLogins: {
       begin: (req, username) => {
@@ -166,7 +190,10 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
       clientIp,
       refusePairingRateLimited,
     ),
+    oauthRegistrations: limitBy(createTokenBucketLimiter(RATE_LIMITS.oauth_registrations, now), clientIp),
+    publicIcons: limitBy(createTokenBucketLimiter(RATE_LIMITS.public_icons, now), clientIp),
     publicReads: limitBy(createTokenBucketLimiter(RATE_LIMITS.public_reads, now), clientIp),
+    signupBudget: createSignupBudget(now),
     signups: limitBy(createTokenBucketLimiter(RATE_LIMITS.signups, now), clientIp),
     uploads: limitBy(uploadLimiter, accountOf),
   }
@@ -181,7 +208,7 @@ export const bearerAccount =
 
 /**
  * Every limited path in one place, mounted ahead of the routes they guard.
- * Authenticated API traffic other than uploads (the Android app's sync and
+ * Authenticated API traffic other than uploads and connected apps' (the Android app's sync and
  * notification polling among it) is deliberately absent, and so are the
  * federation inboxes, which signatures gate and remote servers retry.
  */
@@ -194,6 +221,9 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
       '/account/recovery/complete',
       '/token',
       '/register',
+      '/v1/apps',
+      '/oauth/token',
+      '/oauth/revoke',
       '/webauthn/auth/options',
       '/webauthn/auth/verify',
       '/webauthn/signup/options',
@@ -205,14 +235,29 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
     ],
     limits.authRequests,
   )
+  httpd.post(['/register', '/v1/apps'], limits.oauthRegistrations)
   httpd.get(['/auth/oidc/callback', '/auth/oidc/signup-info'], limits.authRequests)
   httpd.post(['/signup', '/webauthn/signup/verify', '/auth/oidc/signup'], limits.signups)
   httpd.post('/health-bridge/v1/pairing/redeem', limits.healthBridgeRedeems)
   httpd.post(
-    ['/profile/avatar', '/challenges/:id/banner', '/feed/images', '/notes/:id/attachments', '/uploads'],
+    [
+      '/profile/avatar',
+      '/challenges/:id/banner',
+      '/feed/images',
+      '/notes/:id/attachments',
+      '/uploads',
+      '/icons',
+    ],
     limits.uploads,
   )
   httpd.use(['/public', '/u', '/oembed'], limits.publicReads)
+  httpd.get('/icons/:user/:id', limits.publicIcons)
+  httpd.get(['/v1/statuses/:id', '/v1/statuses/:id/context', '/v2/instance'], limits.publicReads)
+  httpd.get('/v1/accounts/verify_credentials', limits.appRequests)
+  httpd.post('/v1/statuses', limits.appRequests)
+  httpd.put('/v1/statuses/:id', limits.appRequests)
+  httpd.delete('/v1/statuses/:id', limits.appRequests)
+  httpd.get('/challenge-data/:username/:token', limits.publicReads)
   httpd.put('/uploads/:user/:token', limits.publicReads)
   httpd.post('/uploads/:user/:token', limits.publicReads)
 }

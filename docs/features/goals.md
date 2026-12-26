@@ -62,7 +62,7 @@ The page at `/goals` shows a progress bar for each configured goal. Each display
 - **Metric name** (human-friendly label, e.g., "Zone 2" instead of the raw metric name)
 - **Current value** vs. target (e.g., "2h 15m / 2h 30m")
 - **Progress bar** with color coding:
-  - **Amber** -- below the minimum target, still on the way
+  - **Orange through amber to yellow** -- below the minimum target; the closer to it, the more yellow
   - **Green** -- met (min-only) or in range (between min and max)
   - **Red** -- over the maximum target
 - **Min/Max markers** on the bar showing where the thresholds fall
@@ -182,8 +182,8 @@ The Android home screen widget shows the same goal progress as the web page. Eac
 The widget:
 
 - Updates after each background sync (every 15 minutes)
-- Uses the same color coding (amber/green/red) and overflow bar, and the same green "★ 0" for a max
-  goal kept at 0
+- Uses the same color coding (orange through amber to yellow as the minimum gets closer, green once
+  met, red over the maximum) and overflow bar, and the same green "★ 0" for a max goal kept at 0
 - Respects the drag order from the web settings
 - Is resizable; it lists the goals in a scrolling list, so a taller widget shows more of them at once
 - Tapping it opens the Goals page in the app

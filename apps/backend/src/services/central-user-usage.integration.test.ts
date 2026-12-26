@@ -178,21 +178,21 @@ describe('central user_accounts', () => {
     await a.ensureUserAccount('alice', { createdAt: null, plan: 'trial', preExisting: false })
     expect(await a.getUserAccount('alice')).toMatchObject({ email: null })
 
-    const set = await a.setUserEmail('alice', 'Alice@Example.com')
+    const set = await a.setUserEmail('alice', 'Alice@Example.com', new Date())
     expect(set).toMatchObject({ email: 'Alice@Example.com', plan: 'trial', pre_existing: false })
     expect(await a.getUserAccount('alice')).toEqual(set)
     expect((await a.listUserAccounts()).map(({ email, username }) => [username, email])).toEqual([
       ['alice', 'Alice@Example.com'],
     ])
 
-    expect(await a.setUserEmail('alice', null)).toMatchObject({ email: null, plan: 'trial' })
+    expect(await a.setUserEmail('alice', null, new Date())).toMatchObject({ email: null, plan: 'trial' })
     expect(await a.getUserAccount('alice')).toMatchObject({ email: null })
   })
 
   test('setUserEmail resolves to null and inserts nothing for an account without a row', async () => {
     const a = api()
 
-    expect(await a.setUserEmail('dave', 'dave@example.com')).toBeNull()
+    expect(await a.setUserEmail('dave', 'dave@example.com', new Date())).toBeNull()
     expect(await a.getUserAccount('dave')).toBeNull()
     expect(await a.listUserAccounts()).toEqual([])
   })

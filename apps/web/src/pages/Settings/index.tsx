@@ -11,6 +11,7 @@ import type {
 
 import { ApiTokensSettings } from '../../components/ApiTokensSettings'
 import { AvatarSettings } from '../../components/AvatarSettings'
+import { ConnectedAppsSettings } from '../../components/ConnectedAppsSettings'
 import { DataExportSettings } from '../../components/DataExportSettings'
 import { DeleteAccountSettings } from '../../components/DeleteAccountSettings'
 import { JournalSettings } from '../../components/JournalSettings'
@@ -24,6 +25,7 @@ import { PlanSettings } from '../../components/PlanSettings'
 import { ProfileSettings } from '../../components/ProfileSettings'
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
 import { SearchIndexingSettings } from '../../components/SearchIndexingSettings'
+import { SessionsSettings } from '../../components/SessionsSettings'
 import { SettingsSection } from '../../components/SettingsSection'
 import { SharingSettings } from '../../components/SharingSettings'
 import { StrengthSettings } from '../../components/StrengthSettings'
@@ -407,12 +409,16 @@ export function Settings() {
 
       <PasswordSettings />
 
+      <SessionsSettings />
+
       <PasskeySettings
         recovered={query.recovered === 'passkey'}
         addLoginMethod={query.add_login_method === '1'}
       />
 
       <ApiTokensSettings />
+
+      <ConnectedAppsSettings />
 
       <LinkedProvidersSettings
         linked={query.oidc === 'linked'}

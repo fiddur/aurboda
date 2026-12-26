@@ -5,12 +5,17 @@ import {
   createAuth,
   IAT_MAX_SKEW_MS,
   IAT_SINCE_MS,
+  isRenewableIv,
   isSessionCurrent,
+  isSessionFresh,
+  isSessionUsername,
   issuedAtOf,
   SESSION_IV_LENGTH,
+  SESSION_MAX_AGE_MS,
   sessionAfter,
   sessionIv,
 } from './auth.ts'
+import { createInvitationAuth } from './services/invitation.ts'
 
 const VALID_SALT = 'test-secret-key-32-bytes-long!!!' // exactly 32 bytes
 
@@ -136,6 +141,70 @@ describe('auth', () => {
     })
   })
 
+  describe('a token whose plaintext is not a username', () => {
+    const auth = createAuth(VALID_SALT)
+
+    const encryptRaw = (plaintext: string): Buffer[] => {
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', VALID_SALT, iv)
+      const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+      return [encrypted, iv, cipher.getAuthTag()]
+    }
+    const sessionFormat = (parts: Buffer[]): string => parts.map((part) => part.toString('base64')).join('-')
+
+    const exp = Math.floor(Date.now() / 1000) + 3600
+
+    test('the helper builds tokens that are accepted for a username', () => {
+      expect(auth.getUsernameFromToken(sessionFormat(encryptRaw('ada')))).toBe('ada')
+    })
+
+    test('an invitation minted with the raw secret is refused', () => {
+      const token = sessionFormat(encryptRaw(JSON.stringify({ exp, iat: exp - 3600, type: 'invitation' })))
+      expect(() => auth.readToken(token)).toThrow('unauthenticated')
+    })
+
+    test('an export token minted with the raw secret and re-encoded is refused', () => {
+      const exportToken = encryptRaw(JSON.stringify({ exp, nonce: 'abc', type: 'export', user: 'ada' }))
+        .map((part) => part.toString('base64url'))
+        .join('.')
+      const token = sessionFormat(exportToken.split('.').map((part) => Buffer.from(part, 'base64url')))
+      expect(() => auth.readToken(token)).toThrow('unauthenticated')
+    })
+
+    test('an empty plaintext is refused', () => {
+      expect(() => auth.readToken(sessionFormat(encryptRaw('')))).toThrow('unauthenticated')
+    })
+
+    test('a new invitation is refused', () => {
+      const token = createInvitationAuth(VALID_SALT).createInvitationToken()
+      expect(() => auth.getUsernameFromToken(token)).toThrow('unauthenticated')
+    })
+
+    test('createToken refuses to mint one', () => {
+      expect(() => auth.createToken('{"a":1}')).toThrow('not a username')
+      expect(() => auth.createToken('')).toThrow('not a username')
+    })
+
+    test('isSessionUsername takes any name an account could have, but no JSON', () => {
+      for (const name of [
+        'admin',
+        'Ada',
+        '1',
+        'user@example.com',
+        'user-name',
+        '用户名',
+        'a b',
+        'a+b',
+        'a'.repeat(63),
+      ]) {
+        expect(isSessionUsername(name)).toBe(true)
+      }
+      for (const name of ['', 'a'.repeat(64), 'ada\n', '{}', '"ada"', '{"type":"invitation"}']) {
+        expect(isSessionUsername(name)).toBe(false)
+      }
+    })
+  })
+
   describe('isolation between auth instances', () => {
     test('tokens from one auth instance cannot be decoded by another', () => {
       const auth1 = createAuth('salt-one-32-bytes-exactly-here!!')
@@ -178,7 +247,7 @@ describe('auth', () => {
 
     test('issuedAtOf reads the time createToken wrote, defaulting to now', () => {
       const at = new Date(NOW - 60_000)
-      expect(issuedAtOf(ivOf(auth.createToken('ada', at)), NOW)).toBe(at.getTime())
+      expect(issuedAtOf(ivOf(auth.createToken('ada', { issuedAt: at })), NOW)).toBe(at.getTime())
       expect(issuedAtOf(ivOf(auth.createToken('ada')), NOW)).toBe(NOW)
     })
 
@@ -206,14 +275,18 @@ describe('auth', () => {
     test('a new token is refused when issued at or before valid-from, accepted after it', () => {
       const validFrom = new Date(NOW - 1000)
       const checked = createAuth(VALID_SALT, { now: () => NOW, sessionsValidFrom: () => validFrom })
-      expect(() => checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW - 1001)))).toThrow(
+      expect(() =>
+        checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: new Date(NOW - 1001) })),
+      ).toThrow('unauthenticated')
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: validFrom }))).toThrow(
         'unauthenticated',
       )
-      expect(() => checked.getUsernameFromToken(checked.createToken('ada', validFrom))).toThrow(
-        'unauthenticated',
+      expect(
+        checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: sessionAfter(validFrom) })),
+      ).toBe('ada')
+      expect(checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: new Date(NOW) }))).toBe(
+        'ada',
       )
-      expect(checked.getUsernameFromToken(checked.createToken('ada', sessionAfter(validFrom)))).toBe('ada')
-      expect(checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW)))).toBe('ada')
     })
 
     test('valid-from is looked up for the decrypted user', () => {
@@ -222,12 +295,12 @@ describe('auth', () => {
         sessionsValidFrom: (username) => (username === 'ada' ? new Date(NOW) : null),
       })
       const before = new Date(NOW - 1)
-      expect(() => checked.getUsernameFromToken(checked.createToken('ada', before))).toThrow()
-      expect(checked.getUsernameFromToken(checked.createToken('bob', before))).toBe('bob')
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', { issuedAt: before }))).toThrow()
+      expect(checked.getUsernameFromToken(checked.createToken('bob', { issuedAt: before }))).toBe('bob')
     })
 
     test('flipping a bit of the issued-at breaks the token', () => {
-      const token = auth.createToken('ada', new Date(NOW - 5000))
+      const token = auth.createToken('ada', { issuedAt: new Date(NOW - 5000) })
       const [encrypted, iv, tag] = token.split('-')
       const ivBuf = Buffer.from(iv, 'base64')
       ivBuf[7] ^= 0x01
@@ -240,6 +313,78 @@ describe('auth', () => {
       const ivs = new Set(Array.from({ length: 1000 }, () => sessionIv(NOW).toString('hex')))
       expect(ivs.size).toBe(1000)
       expect(sessionIv(NOW).subarray(8)).toHaveLength(12)
+    })
+
+    describe('renewable tokens', () => {
+      const at = (now: number, validFrom: Date | null = null) =>
+        createAuth(VALID_SALT, { now: () => now, sessionsValidFrom: () => validFrom })
+      const renewable = auth.createToken('ada', { renewable: true })
+
+      test('round trip, and the reader tells the kinds apart', () => {
+        expect(auth.getUsernameFromToken(renewable)).toBe('ada')
+        expect(auth.readToken(renewable)).toEqual({ issuedAt: NOW, renewable: true, username: 'ada' })
+        expect(auth.readToken(auth.createToken('ada'))).toEqual({
+          issuedAt: NOW,
+          renewable: false,
+          username: 'ada',
+        })
+        expect(auth.readToken(legacyToken('ada'))).toEqual({
+          issuedAt: null,
+          renewable: false,
+          username: 'ada',
+        })
+        expect(() => auth.readToken('a-b-c')).toThrow('unauthenticated')
+      })
+
+      test('a release from before them still decodes the username', () => {
+        expect(legacyDecode(renewable)).toBe('ada')
+      })
+
+      test('last 30 days to the millisecond', () => {
+        expect(SESSION_MAX_AGE_MS).toBe(30 * 86_400_000)
+        expect(at(NOW + SESSION_MAX_AGE_MS).getUsernameFromToken(renewable)).toBe('ada')
+        expect(() => at(NOW + SESSION_MAX_AGE_MS + 1).getUsernameFromToken(renewable)).toThrow(
+          'unauthenticated',
+        )
+      })
+
+      test('fixed and legacy tokens have no maximum age', () => {
+        const muchLater = at(NOW + 1000 * SESSION_MAX_AGE_MS)
+        expect(muchLater.getUsernameFromToken(auth.createToken('ada'))).toBe('ada')
+        expect(muchLater.getUsernameFromToken(legacyToken('ada'))).toBe('ada')
+      })
+
+      test('are refused when issued at or before valid-from', () => {
+        expect(() => at(NOW, new Date(NOW)).getUsernameFromToken(renewable)).toThrow('unauthenticated')
+        expect(at(NOW, new Date(NOW - 1)).getUsernameFromToken(renewable)).toBe('ada')
+      })
+
+      test('cannot be turned into a fixed one by changing the mark', () => {
+        const [encrypted, iv, tag] = renewable.split('-')
+        const ivBuf = Buffer.from(iv, 'base64')
+        expect(isRenewableIv(ivBuf)).toBe(true)
+        ivBuf[1] = 0x01
+        expect(isRenewableIv(ivBuf)).toBe(false)
+        expect(() => auth.getUsernameFromToken(`${encrypted}-${ivBuf.toString('base64')}-${tag}`)).toThrow(
+          'unauthenticated',
+        )
+      })
+
+      test('are refused with an implausible issue time', () => {
+        const future = auth.createToken('ada', {
+          issuedAt: new Date(NOW + IAT_MAX_SKEW_MS + 1),
+          renewable: true,
+        })
+        expect(() => auth.getUsernameFromToken(future)).toThrow('unauthenticated')
+      })
+
+      test('isSessionFresh', () => {
+        expect(isSessionFresh({ issuedAt: null, renewable: false }, NOW)).toBe(true)
+        expect(isSessionFresh({ issuedAt: 0, renewable: false }, NOW)).toBe(true)
+        expect(isSessionFresh({ issuedAt: null, renewable: true }, NOW)).toBe(false)
+        expect(isSessionFresh({ issuedAt: NOW - SESSION_MAX_AGE_MS, renewable: true }, NOW)).toBe(true)
+        expect(isSessionFresh({ issuedAt: NOW - SESSION_MAX_AGE_MS - 1, renewable: true }, NOW)).toBe(false)
+      })
     })
 
     test('isSessionCurrent', () => {

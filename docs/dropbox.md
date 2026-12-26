@@ -13,7 +13,7 @@ had chosen it on the Import page.
 
 - Only files whose names end in `.fit`, `.gpx` or `.tcx` (optionally `.gz`) are read; everything else in the
   folder is ignored. ZIP files are not opened.
-- A file larger than 256 MB is skipped with an audit log entry. A download that goes on past the size Dropbox
+- A file larger than 64 MB is skipped with an audit log entry. A download that goes on past the size Dropbox
   listed is cut off and recorded as failed.
 - A file already imported, by Dropbox or by hand, is recognised by its content and not stored twice;
   so is a session Aurboda already has from another source, such as Strava or Garmin.
@@ -33,7 +33,7 @@ The server needs a Dropbox app. One app serves every user of the server.
 4. On the **Settings** tab, add the redirect URI `{API_BASE_URL}/auth/dropboxcb`, for example
    `https://aurboda.example.com/api/auth/dropboxcb`. The admin settings page shows the exact value.
 5. Copy the **App key** and **App secret** into **Admin settings → Dropbox** (or `PATCH /api/admin/settings`
-   with `dropbox_app_key` and `dropbox_app_secret`).
+   with `dropbox_app_key` and `dropbox_app_secret`; it needs a signed-in session, not an API token).
 
 ## User setup
 
@@ -73,8 +73,8 @@ activities already imported stay.
 - **A refused connection.** When Dropbox turns down the refresh token, for example after you removed the app
   under Dropbox's _Connected apps_, the [`sync_auth_failed` alert](./data-sources.md#sync-alerts) is raised;
   connect again on the page. Dropbox never raises a quiet-source alert: rides are irregular.
-- **Runs of their own.** Each run records what opened it: a manual upload, a Dropbox pass, a Wahoo pass or a
-  Wahoo webhook event. Starting a run abandons only an open run of the same kind, so a manual activity files
+- **Runs of their own.** Each run records what opened it: a manual upload, a Dropbox pass, a [Nextcloud](./nextcloud.md)
+  pass, a Wahoo pass or a Wahoo webhook event. Starting a run abandons only an open run of the same kind, so a manual activity files
   import and a Dropbox pass never close each other's.
 
 ### REST and MCP

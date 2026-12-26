@@ -55,10 +55,46 @@ data class PendingEntry(
     val refused: Boolean = false,
 )
 
-fun addPendingEntry(context: Context, entry: PendingEntry) {
-    val entries = getPendingEntries(context).toMutableList()
-    entries.add(entry)
-    savePendingEntries(context, entries)
+/** Guards every read-modify-write of the queue, and [claimedEntryIds]: the UI, the sync worker and the sensor service all write. */
+private val queueLock = Any()
+
+/** The entries being sent right now, so that no two senders send one entry at once. */
+private val claimedEntryIds = mutableSetOf<String>()
+
+private fun changePendingEntries(
+    context: Context,
+    change: (List<PendingEntry>) -> List<PendingEntry>,
+): List<PendingEntry> =
+    synchronized(queueLock) {
+        change(getPendingEntries(context)).also { savePendingEntries(context, it) }
+    }
+
+/** False when another sender holds the entry. */
+fun claimPendingEntry(id: String): Boolean = synchronized(queueLock) { claimedEntryIds.add(id) }
+
+fun releasePendingEntry(id: String) {
+    synchronized(queueLock) { claimedEntryIds.remove(id) }
+}
+
+/**
+ * Runs [send] on the entry as it is queued once claimed, since the sender that held it before may
+ * have sent, removed or changed it. Null, with nothing sent, when it is claimed or gone.
+ */
+suspend inline fun <T> sendingPendingEntry(context: Context, id: String, send: (PendingEntry) -> T): T? {
+    if (!claimPendingEntry(id)) return null
+    try {
+        return getPendingEntries(context).find { it.id == id }?.let { send(it) }
+    } finally {
+        releasePendingEntry(id)
+    }
+}
+
+/** With [claim] the caller sends the entry itself, and must release it. */
+fun addPendingEntry(context: Context, entry: PendingEntry, claim: Boolean = false) {
+    val entries = synchronized(queueLock) {
+        if (claim) claimPendingEntry(entry.id)
+        changePendingEntries(context) { it + entry }
+    }
     Log.d(TAG, "Added pending entry ${entry.id}, total: ${entries.size}")
 }
 
@@ -86,15 +122,29 @@ fun observePendingEntries(context: Context, onChange: () -> Unit): () -> Unit {
 }
 
 fun removePendingEntry(context: Context, id: String) {
-    val entries = getPendingEntries(context).filter { it.id != id }
-    savePendingEntries(context, entries)
+    val entries = changePendingEntries(context) { queued -> queued.filter { it.id != id } }
     Log.d(TAG, "Removed pending entry $id, remaining: ${entries.size}")
 }
 
-fun updatePendingEntry(context: Context, updated: PendingEntry) {
-    val entries = getPendingEntries(context).map { if (it.id == updated.id) updated else it }
-    savePendingEntries(context, entries)
-    Log.d(TAG, "Updated pending entry ${updated.id}")
+private fun PendingEntry.hasCreatedActivity(): Boolean =
+    (data as? PendingPayload.Activity)?.payload?.created_activity_id != null
+
+/**
+ * An edited entry is a new create to the server, so it gets a new id: the old one may name an
+ * activity whose answer was lost, or one deleted since, and a create with it would not carry the
+ * edit. An entry that is being sent, or whose activity exists, is left as it is.
+ */
+fun editPendingEntry(context: Context, id: String, edit: (PendingEntry) -> PendingEntry) {
+    synchronized(queueLock) {
+        if (id !in claimedEntryIds) {
+            changePendingEntries(context) { queued ->
+                queued.map {
+                    if (it.id == id && !it.hasCreatedActivity()) edit(it).copy(id = UUID.randomUUID().toString()) else it
+                }
+            }
+        }
+    }
+    Log.d(TAG, "Edited pending entry $id")
 }
 
 fun PendingEntry.withCreatedActivityId(activityId: String): PendingEntry =
@@ -106,8 +156,9 @@ fun PendingEntry.withCreatedActivityId(activityId: String): PendingEntry =
 
 /** Kept before the comment is posted, so a retry after any failure posts only the comment. */
 fun recordCreatedActivity(context: Context, id: String, activityId: String) {
-    val entry = getPendingEntries(context).find { it.id == id } ?: return
-    updatePendingEntry(context, entry.withCreatedActivityId(activityId))
+    changePendingEntries(context) { queued ->
+        queued.map { if (it.id == id) it.withCreatedActivityId(activityId) else it }
+    }
 }
 
 /**
@@ -122,8 +173,9 @@ fun PendingEntry.failedWith(error: String, statusCode: Int?): PendingEntry =
     }
 
 fun markPendingEntryFailed(context: Context, id: String, error: String, statusCode: Int? = null) {
-    val entries = getPendingEntries(context).map { if (it.id == id) it.failedWith(error, statusCode) else it }
-    savePendingEntries(context, entries)
+    changePendingEntries(context) { queued ->
+        queued.map { if (it.id == id) it.failedWith(error, statusCode) else it }
+    }
     Log.d(TAG, "Marked pending entry $id as failed (error: $error, status: $statusCode)")
 }
 

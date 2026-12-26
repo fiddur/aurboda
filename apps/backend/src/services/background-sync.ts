@@ -4,9 +4,9 @@ export type BackgroundSyncStart = 'syncing' | 'not_connected' | 'already_syncing
 
 export interface BackgroundSyncDeps<Result> {
   provider: string
-  dataType: string
+  /** The data types a pass syncs, each with a sync state of its own. */
+  dataTypes: readonly string[]
   isConnected: (user: string) => Promise<boolean>
-  /** One whole pass for the user. */
   runPass: (user: string) => Promise<Result>
   /** The sync states as the status routes show them, a stale `syncing` already read as idle. */
   getVisibleSyncStates: (user: string, provider: string) => Promise<SyncState[]>
@@ -22,7 +22,7 @@ export const createBackgroundSync = <Result>(deps: BackgroundSyncDeps<Result>) =
   const isSyncing = async (user: string): Promise<boolean> =>
     running.has(user) ||
     (await deps.getVisibleSyncStates(user, deps.provider)).some(
-      (state) => state.data_type === deps.dataType && state.status === 'syncing',
+      (state) => deps.dataTypes.includes(state.data_type) && state.status === 'syncing',
     )
 
   const run = (user: string): Promise<Result> => {

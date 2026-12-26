@@ -26,6 +26,12 @@ const workout = (overrides: Partial<WorkoutTrimp>): WorkoutTrimp => ({
 })
 
 describe('buildTrainingLoadTooltipHtml', () => {
+  test('escapes a workout title', () => {
+    const html = buildTrainingLoadTooltipHtml(point, [workout({ title: '<b>x</b>' })])
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;: 30min')
+    expect(html).not.toContain('<b>')
+  })
+
   test('shows the average HR of a workout scored from heart rate', () => {
     expect(buildTrainingLoadTooltipHtml(point, [workout({ avg_hr: 151.4 })])).toContain(
       'Run: 30min, TRIMP 40 (151 bpm avg)',

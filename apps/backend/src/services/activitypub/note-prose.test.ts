@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
-import { declaredProseImages, renderNoteProse, renderProse } from './note-prose.ts'
+import { linkifyHashtags } from './hashtag-html.ts'
+import { declaredProseImages, renderNoteProse, renderProse, sanitizeArticleHtml } from './note-prose.ts'
 
 describe('renderNoteProse tables', () => {
   test('a table becomes one paragraph of labelled lines', () => {
@@ -216,5 +217,28 @@ describe('handles in prose', () => {
   test('a handle in bold or after a bold run is still found', () => {
     expect(renderNoteProse('**@delvoriah@aurboda.net**', { mentions: [mention] })).toContain(link)
     expect(renderNoteProse('**Hi** @delvoriah@aurboda.net', { mentions: [mention] })).toContain(link)
+  })
+})
+
+describe('classes in prose', () => {
+  test.each([
+    ['renderNoteProse', renderNoteProse],
+    ['renderProse', renderProse],
+  ])('%s keeps only the known classes an author typed', (_, render) => {
+    const html = render(
+      '<a class="modal-overlay mention" href="https://x.example/">x</a> <span class="modal-overlay">y</span>',
+    )
+    expect(html.trim()).toBe(
+      '<p><a class="mention" href="https://x.example/" rel="nofollow noopener noreferrer" target="_blank">x</a> <span>y</span></p>',
+    )
+  })
+
+  test('a mention and a hashtag built here keep theirs', () => {
+    const mentions = [{ actor_uri: 'https://a.example/users/ola', handle: '@ola@a.example' }]
+    const prose = renderNoteProse('@ola@a.example #run', { mentions })
+    const html = linkifyHashtags(prose, { profileUrl: 'https://a.example/u/me', tags: ['run'] })
+    expect(html).toContain('<span class="h-card"><a href="https://a.example/users/ola" class="u-url mention"')
+    expect(html).toContain('class="mention hashtag" rel="tag">#<span>run</span></a>')
+    expect(sanitizeArticleHtml(html).match(/class="[^"]*"/g)).toEqual(html.match(/class="[^"]*"/g))
   })
 })

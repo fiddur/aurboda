@@ -1,4 +1,4 @@
-import type { AccountReadOnlyResponse } from '@aurboda/api-spec'
+import { type AccountReadOnlyResponse, isAllowedWhenReadOnly } from '@aurboda/api-spec'
 
 import type { CentralDb } from './central-db.ts'
 import type { SyncProvider } from './queries/types.ts'
@@ -119,6 +119,14 @@ export const safeRefusal = async (gate: AccountGate, username: string): Promise<
   }
 }
 
+/** The refusal of a request a read-only account may not make, or null to let it through. */
+export const requestRefusal = async (
+  gate: AccountGate | undefined,
+  username: string,
+  { method, path }: { method: string; path: string },
+): Promise<ReadOnlyRefusal | null> =>
+  gate && !isAllowedWhenReadOnly(method, path) ? safeRefusal(gate, username) : null
+
 export const safeIsReadOnly = async (gate: AccountGate, username: string): Promise<boolean> =>
   (await safeRefusal(gate, username)) !== null
 
@@ -140,6 +148,7 @@ export const gateSyncProvider = (
     syncGravlIfNeeded: gated(sync.syncGravlIfNeeded),
     syncHomeAssistantIfNeeded: gated(sync.syncHomeAssistantIfNeeded),
     syncLastFmIfNeeded: gated(sync.syncLastFmIfNeeded),
+    syncNextcloudIfNeeded: gated(sync.syncNextcloudIfNeeded),
     syncOuraHistoryIfNeeded: gated(sync.syncOuraHistoryIfNeeded),
     syncOuraIfNeeded: gated(sync.syncOuraIfNeeded),
     syncRescueTimeIfNeeded: gated(sync.syncRescueTimeIfNeeded),

@@ -4,18 +4,15 @@ export const safeHttpUrl = (url: string): string | null => (/^https?:\/\//i.test
 export interface JoinRequest {
   challengeUrl: string
   safeChallengeUrl: string | null
-  /** Show the challenge and wait for a Join click, rather than joining on load. */
-  confirm: boolean
 }
 
 /**
- * `/challenges/join?challenge=<url>[&confirm=1]`. Without `confirm` the user already clicked
- * Join on the host's page ("Join from another instance"), so the page joins on load; with it
- * (the Android widget's suggestion) nothing was clicked yet.
+ * `/challenges/join?challenge=<url>`. Older links also carry `confirm=1`, which is ignored: the page
+ * always waits for a Join click, since a link from anywhere can open it.
  */
 export const parseJoinQuery = (query: Record<string, string | undefined>): JoinRequest => {
   const challengeUrl = typeof query.challenge === 'string' ? query.challenge : ''
-  return { challengeUrl, confirm: query.confirm === '1', safeChallengeUrl: safeHttpUrl(challengeUrl) }
+  return { challengeUrl, safeChallengeUrl: safeHttpUrl(challengeUrl) }
 }
 
 const splitChallengeUrl = (shareUrl: string): { base: string; username: string } | null => {
@@ -41,5 +38,5 @@ export const hostProfileUrl = (shareUrl: string): string | null => {
   return parts ? safeHttpUrl(`${parts.base}/u/${parts.username}`) : null
 }
 
-export const joinPagePath = (challengeUrl: string, confirm: boolean): string =>
-  `/challenges/join?challenge=${encodeURIComponent(challengeUrl)}${confirm ? '&confirm=1' : ''}`
+export const joinPagePath = (challengeUrl: string): string =>
+  `/challenges/join?challenge=${encodeURIComponent(challengeUrl)}`

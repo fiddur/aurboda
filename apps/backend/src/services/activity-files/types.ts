@@ -29,3 +29,16 @@ export interface ParsedActivityFile {
   calories?: number
   fit?: FitActivity
 }
+
+export interface ReadActivityFileOptions {
+  /** Whether a FIT file's result carries `fit`, which costs about as much to hand over as to decode. */
+  keepFit?: boolean
+  maxBytes?: number
+}
+
+/** `parseActivityFileBytes`, with `fit` left out unless asked for. */
+export type ActivityFileReader = (
+  raw: Uint8Array,
+  fileName: string,
+  options?: ReadActivityFileOptions,
+) => Promise<ParsedActivityFile | null>

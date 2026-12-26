@@ -234,6 +234,7 @@ export {
   softDeleteActivitiesCoveredBy,
   type CoveringActivityKey,
   softDeleteActivityByExternalId,
+  softDeleteCalendarEventsRemovedFromFeed,
   softDeleteSourceActivitiesAt,
   softDeleteSourceSleepsInSpan,
   findActivityByExternalId,
@@ -262,6 +263,7 @@ export {
   getActivitiesNeedingDetail,
   getGarminActivitiesNeedingSets,
   getEffectiveActivitiesInRange,
+  getLiveCalendarEvents,
   getScreentimeActivities,
   migrateExerciseTypes,
   getNonSleepActivitiesMerged,
@@ -297,6 +299,7 @@ export {
   pickOverrideWinner,
   blendGroupData,
   restoreActivity,
+  restoreCalendarEventsBackInFeed,
   restoreEmptyImportTombstone,
   restoreSetlessTombstone,
   rewriteItemValue,
@@ -671,9 +674,11 @@ export {
   getTimelineEntryById,
   listTimelineEntriesByActor,
   getTimelineEntryByObjectUri,
+  getTimelineEntryShowingNote,
   hasCachedActorPresentation,
   holdsBoostCardWithoutFollowing,
   isTimelineEntryVisible,
+  listPublicTimelineRepliesUnder,
   listReplyUncheckedEntries,
   listTimelineEntries,
   listTimelineRepliesTo,
@@ -687,6 +692,7 @@ export {
   type TimelineAuthor,
   type TimelineEntryInput,
   type TimelineEntryRecord,
+  type TimelineEntryVisibility,
   type TimelinePageRow,
   type TimelineReplyCount,
   type TimelineReplyFilter,
@@ -714,6 +720,9 @@ export {
   type ArticlePostInput,
   countPublicFeedPosts,
   type ChallengePostInput,
+  type AppPostInput,
+  type AppPostOrigin,
+  createAppPost,
   createArticlePost,
   createChallengePost,
   createDashboardPost,
@@ -721,6 +730,7 @@ export {
   createFeedPost,
   createFeedPostUnlessSuppressed,
   createReplyPost,
+  createTextPost,
   type DashboardPostInput,
   deleteFeedPostWithQuotes,
   type ExercisePostInput,
@@ -730,6 +740,7 @@ export {
   type FeedPostPatch,
   type FeedPostRecord,
   findCoveringSharedSeriesWindow,
+  getAppPostByIdempotencyKey,
   getFeedPostById,
   getFeedTombstone,
   listActivityPostVersions,
@@ -739,11 +750,13 @@ export {
   listPublicFeedPostsKeyset,
   listPublicFeedPostsPage,
   listPublicPostStamps,
+  listPublicReplyPostsUnder,
   listReplyPostsTo,
   listSharedActivities,
   type PublicFeedPageOpts,
   type PublicPostStamp,
   type ReplyPostInput,
+  type TextPostInput,
   touchFeedPost,
   updateFeedPost,
 } from './feed.ts'
@@ -875,6 +888,53 @@ export {
 } from './dropbox-folder.ts'
 
 export {
+  type ContactAddressbookRow,
+  type ContactDateRow,
+  type ContactLinkRow,
+  deleteContactAddressbooks,
+  deleteContactLink,
+  getContactLink,
+  getContactLinkByContact,
+  insertContactLink,
+  listContactAddressbooks,
+  listContactDates,
+  listContactLinks,
+  replaceContactDates,
+  resetContactAddressbookSync,
+  setContactAddressbookError,
+  setContactAddressbookSynced,
+  setContactLinkMissing,
+  setContactLinkSeen,
+  upsertContactAddressbook,
+} from './contact-links.ts'
+
+export {
+  type ChosenNextcloudCalendar,
+  clearNextcloudFilesSeen,
+  deleteNextcloudConnection,
+  deleteNextcloudFilesSeen,
+  deleteNextcloudFilesSeenBelow,
+  deleteNextcloudLogin,
+  getNextcloudCalendars,
+  getNextcloudConnection,
+  getNextcloudFilesFolder,
+  getNextcloudLogin,
+  listNextcloudFilesSeen,
+  markNextcloudFileSeen,
+  type NextcloudCalendarRow,
+  type NextcloudConnection,
+  type NextcloudFileSeen,
+  type NextcloudLogin,
+  resetNextcloudCalendarSync,
+  setNextcloudCalendarError,
+  setNextcloudCalendars,
+  setNextcloudCalendarSynced,
+  setNextcloudConnection,
+  setNextcloudFilesFolder,
+  setNextcloudLogin,
+} from './nextcloud.ts'
+
+export {
   deleteWahooHistory,
   getWahooHistory,
   getWahooWorkouts,
@@ -940,7 +1000,7 @@ export {
   type PendingOutboundSyncResult,
 } from './outbound-sync.ts'
 
-export { deleteIcon, getIcon, insertIcon } from './icons.ts'
+export { deleteIcon, getIcon, insertIcon, listSvgIcons, updateIconData } from './icons.ts'
 
 export {
   deleteProfileAvatar,
@@ -1366,3 +1426,5 @@ export {
   type ScorecardRecord,
   setScorecardReminded,
 } from './scorecards.ts'
+
+export { queryUserPattern } from './user-pattern.ts'

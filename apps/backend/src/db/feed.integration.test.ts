@@ -4,8 +4,10 @@ import { cleanTestDb, getTestDbClient, getTestUser, startTestDb, stopTestDb } fr
 import { deleteActivity, insertActivity } from './activities/index.ts'
 import { insertAutoshareSuppressions } from './autoshare-rules.ts'
 import {
+  type AppPostInput,
   type ArticlePostInput,
   countPublicFeedPosts,
+  createAppPost,
   createArticlePost,
   createChallengePost,
   createDashboardPost,
@@ -13,9 +15,11 @@ import {
   createFeedPost,
   createFeedPostUnlessSuppressed,
   createReplyPost,
+  createTextPost,
   deleteFeedPostWithQuotes,
   type FeedPostInput,
   findCoveringSharedSeriesWindow,
+  getAppPostByIdempotencyKey,
   getFeedPostById,
   getFeedTombstone,
   listFeedPosts,
@@ -23,6 +27,7 @@ import {
   listPublicFeedPostsKeyset,
   listPublicFeedPostsPage,
   listPublicPostStamps,
+  listPublicReplyPostsUnder,
   listReplyPostsTo,
   type ReplyPostInput,
   touchFeedPost,
@@ -755,6 +760,101 @@ describe('Feed posts integration', () => {
     })
   })
 
+  describe('text posts', () => {
+    test('round-trips the text, tags and mentions, and is listed on the profile', async () => {
+      const user = getTestUser()
+      const mentions = [{ actor_uri: 'https://example.social/users/anna', handle: '@anna@example.social' }]
+      const message = 'Hi @anna@example.social\n#reading'
+      const post = await createTextPost(user, { mentions, message, tags: ['reading'], visibility: 'public' })
+      expect(post).toMatchObject({
+        activity_id: null,
+        article: null,
+        kind: 'text',
+        mentions,
+        message,
+        tags: ['reading'],
+        visibility: 'public',
+      })
+      expect(await getFeedPostById(user, post.id)).toEqual(post)
+      const profile = await listPublicFeedPostsKeyset(user, 10, undefined, { includeReplies: false })
+      expect(profile.map((p) => p.id)).toEqual([post.id])
+    })
+
+    test('stores no tags or mentions by default', async () => {
+      const post = await createTextPost(getTestUser(), { message: 'Hello', visibility: 'followers' })
+      expect(post).toMatchObject({ mentions: [], tags: [], visibility: 'followers' })
+    })
+  })
+
+  describe('posts a connected app made', () => {
+    const APP = 'aur_app'
+    const textInput = (over: Partial<Extract<AppPostInput, { kind: 'text' }>> = {}): AppPostInput => ({
+      app_client_id: APP,
+      kind: 'text',
+      message: 'A comment',
+      visibility: 'public',
+      ...over,
+    })
+
+    test('remembers the app on a text post and on a reply, and on no other post', async () => {
+      const user = getTestUser()
+      const mentions = [{ actor_uri: 'https://example.social/users/anna', handle: '@anna@example.social' }]
+      const text = await createAppPost(user, textInput({ mentions, tags: ['reading'] }))
+      expect(text).toMatchObject({
+        created: true,
+        record: { app_client_id: APP, kind: 'text', mentions, message: 'A comment', tags: ['reading'] },
+      })
+      const target = {
+        in_reply_to_actor_uri: 'https://example.social/users/anna',
+        in_reply_to_handle: '@anna@example.social',
+        in_reply_to_uri: 'https://example.social/notes/1',
+      }
+      const reply = await createAppPost(user, {
+        app_client_id: APP,
+        kind: 'reply',
+        message: 'Yes',
+        visibility: 'unlisted',
+        ...target,
+      })
+      expect(reply.record).toMatchObject({ app_client_id: APP, kind: 'reply', message: 'Yes', ...target })
+      expect(await getFeedPostById(user, reply.record.id)).toEqual(reply.record)
+      const own = await createTextPost(user, { message: 'By hand', visibility: 'public' })
+      expect(own.app_client_id).toBeNull()
+    })
+
+    test('answers a repeated idempotency key with the first post', async () => {
+      const user = getTestUser()
+      const first = await createAppPost(user, textInput({ idempotency_key: 'k1' }))
+      const again = await createAppPost(user, textInput({ idempotency_key: 'k1', message: 'Changed' }))
+      expect(again).toEqual({ created: false, record: first.record })
+      expect(await getAppPostByIdempotencyKey(user, APP, 'k1')).toEqual(first.record)
+      expect(await getAppPostByIdempotencyKey(user, 'aur_other', 'k1')).toBeNull()
+      expect(await getAppPostByIdempotencyKey(user, APP, 'k2')).toBeNull()
+    })
+
+    test('stores one post for the same key sent many times at once', async () => {
+      const user = getTestUser()
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => createAppPost(user, textInput({ idempotency_key: 'k1' }))),
+      )
+      expect(results.filter((result) => result.created)).toHaveLength(1)
+      expect(new Set(results.map((result) => result.record.id)).size).toBe(1)
+      expect(await listFeedPosts(user, 10)).toHaveLength(1)
+    })
+
+    test('keeps apart the same key of two apps, and posts without a key', async () => {
+      const user = getTestUser()
+      const inputs = [
+        textInput({ idempotency_key: 'k1' }),
+        textInput({ app_client_id: 'aur_other', idempotency_key: 'k1' }),
+        textInput(),
+        textInput(),
+      ]
+      for (const input of inputs) expect((await createAppPost(user, input)).created).toBe(true)
+      expect(await listFeedPosts(user, 10)).toHaveLength(4)
+    })
+  })
+
   describe('reply posts', () => {
     const TARGET = 'https://mastodon.example/users/alice/statuses/9'
     const TARGET_ACTOR = 'https://mastodon.example/users/alice'
@@ -802,6 +902,23 @@ describe('Feed posts integration', () => {
 
       const replies = await listReplyPostsTo(user, TARGET)
       expect(replies.map((p) => p.id)).toEqual([first.id, second.id])
+    })
+
+    test('listPublicReplyPostsUnder returns the readable replies to any of the targets, the latest past the limit', async () => {
+      const user = getTestUser()
+      const first = await createReplyPost(user, replyInput({ message: 'one' }))
+      const second = await createReplyPost(
+        user,
+        replyInput({ in_reply_to_uri: `${TARGET}9`, message: 'two', visibility: 'public' }),
+      )
+      await createReplyPost(user, replyInput({ message: 'hidden', visibility: 'followers' }))
+      await createReplyPost(user, replyInput({ in_reply_to_uri: `${TARGET}8`, message: 'elsewhere' }))
+
+      const ids = async (uris: string[], limit = 10) =>
+        (await listPublicReplyPostsUnder(user, uris, limit)).map((p) => p.id)
+      expect(await ids([TARGET, `${TARGET}9`])).toEqual([first.id, second.id])
+      expect(await ids([TARGET, `${TARGET}9`], 1)).toEqual([second.id])
+      expect(await ids([])).toEqual([])
     })
 
     test('listReplyPostsTo is empty for a target with no replies', async () => {

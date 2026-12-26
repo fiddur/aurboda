@@ -5,6 +5,7 @@ import { useLocation } from 'preact-iso'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { OidcButtons } from '../../components/OidcButtons'
+import { PasswordAdvice } from '../../components/PasswordAdvice'
 import {
   canCreatePasskeyNatively,
   canStartNativeOidc,
@@ -137,11 +138,25 @@ function PasswordSignupForm({
   onUsePasskey: () => void
   username: string
 }) {
+  const [password, setPassword] = useState('')
+
   return (
     <form onSubmit={onSubmit} class="signup-form">
       <div class="form-field">
         <label for="pass">Password</label>
-        <input id="pass" name="pass" type="password" required autoComplete="new-password" />
+        <input
+          id="pass"
+          name="pass"
+          type="password"
+          required
+          autoComplete="new-password"
+          onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
+        />
+        <PasswordAdvice
+          password={password}
+          username={username}
+          passkey={canUsePasskey ? 'offer' : 'unavailable'}
+        />
       </div>
 
       <div class="form-field">

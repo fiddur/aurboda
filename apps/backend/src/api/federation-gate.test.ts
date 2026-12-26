@@ -57,12 +57,10 @@ describe('gateFederation', () => {
 })
 
 /**
- * Regression for the Health Connect sync hang: `integrateFederation` wraps
- * every non-GET body with `Readable.toWeb(req)`, so mounting it before
- * `express.json()` used to stall the body parser on any large non-federation
- * POST (>~64 KB — the socket buffer). Exercise the REAL `@fedify/express`
- * middleware in the production order; without the gate the large POST hangs and
- * this test times out.
+ * Regression for the Health Connect sync hang: before 2.4 `integrateFederation`
+ * drained every non-GET body, so mounting it before `express.json()` stalled the
+ * body parser on any large non-federation POST (>~64 KB — the socket buffer).
+ * Exercise the REAL `@fedify/express` middleware in the production order.
  */
 describe('federation middleware ordering (real @fedify/express)', () => {
   // Minimal stand-in for the Federation object: `integrateFederation` calls

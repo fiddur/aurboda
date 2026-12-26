@@ -33,6 +33,7 @@ import {
   createArticlePost,
   createFeedPost,
   createReplyPost,
+  createTextPost,
   deleteFeedPostWithQuotes,
   type FeedPostInput,
   getFeedTombstone,
@@ -261,6 +262,20 @@ describe('Feed federation actor + WebFinger', () => {
     expect(jrd.subject).toBe(`acct:${user}@aurboda.example`)
     const self = jrd.links.find((l) => l.rel === 'self')
     expect(self?.href).toBe(`${ORIGIN}/users/${user}`)
+  })
+
+  test('WebFinger names where other servers send this user to interact', async () => {
+    const res = await fed.fetch(
+      new Request(`${ORIGIN}/.well-known/webfinger?resource=acct:${getTestUser()}@aurboda.example`),
+      { contextData: undefined, onNotFound: notFound, onNotAcceptable: notFound },
+    )
+    const jrd = (await res.json()) as { links: { rel: string }[] }
+    expect(jrd.links.filter((l) => l.rel === 'http://ostatus.org/schema/1.0/subscribe')).toEqual([
+      {
+        rel: 'http://ostatus.org/schema/1.0/subscribe',
+        template: `${ORIGIN}/authorize_interaction?uri={uri}`,
+      },
+    ])
   })
 
   test('404s the actor for an invalid username (never touches the database)', async () => {
@@ -743,6 +758,32 @@ describe('Feed federation actor + WebFinger', () => {
     expect(JSON.stringify(tags)).toContain('@alice@mastodon.example')
   })
 
+  test('federates a text post as a Create{Note} without a name and serves its object', async () => {
+    const user = getTestUser()
+    const post = await createTextPost(user, {
+      message: 'Hello **world**\nhttps://example.org/a',
+      visibility: 'public',
+    })
+    const noteId = `${ORIGIN}/users/${user}/feed/${post.id}`
+
+    const page = (await (await fetchAs2(`/users/${user}/outbox?cursor=0`)).json()) as {
+      orderedItems?: { type: string; object: string | { id: string } }[]
+    }
+    const create = (page.orderedItems ?? [])[0]!
+    expect(create.type).toBe('Create')
+    expect(typeof create.object === 'string' ? create.object : create.object.id).toBe(noteId)
+
+    const res = await fetchAs2(`/users/${user}/feed/${post.id}`)
+    expect(res.status).toBe(200)
+    const doc = (await res.json()) as { type: string; id: string; content?: string; name?: string }
+    expect(doc.type).toBe('Note')
+    expect(doc.id).toBe(noteId)
+    expect(doc).not.toHaveProperty('name')
+    expect(doc.content).toBe(
+      '<p>Hello **world**<br><a href="https://example.org/a" rel="nofollow noopener noreferrer" target="_blank">https://example.org/a</a></p>',
+    )
+  })
+
   test('the profile listing hides replies while the outbox still lists them', async () => {
     const user = getTestUser()
     const activityId = await insertExercise(user)
@@ -979,7 +1020,7 @@ describe('Feed federation actor + WebFinger', () => {
     const res = await supertest(buildActorApp([getTestUser()]))
       .get('/users/nosuchuser')
       .set('Accept', 'text/html')
-    expect(res.status).not.toBe(302)
+    expect(res.status).toBe(404)
   })
 
   test('serves a 410 Tombstone after a public post is deleted (Fedify falls through)', async () => {
@@ -1098,16 +1139,12 @@ describe('Feed federation actor + WebFinger', () => {
     test('the follower’s actor document is fetched signed as the followed user (authorized fetch)', async () => {
       const user = getTestUser()
       await upsertUserSettings(user, { manually_approve_followers: true })
-      const base = inboxContext(fed, ORIGIN, user, aliceServes())
       const identities: unknown[] = []
-      const ctx = new Proxy(base, {
-        get: (target, prop) =>
-          prop === 'getDocumentLoader'
-            ? async (identity: unknown) => {
-                identities.push(identity)
-                return stubDocumentLoader(aliceServes())
-              }
-            : (Reflect.get(target, prop) as unknown),
+      const ctx = Object.assign(inboxContext(fed, ORIGIN, user, aliceServes()), {
+        getDocumentLoader: async (identity: unknown) => {
+          identities.push(identity)
+          return stubDocumentLoader(aliceServes())
+        },
       })
       await handleInboundFollow(ctx, followUs(user))
 
@@ -1253,13 +1290,10 @@ describe('Feed federation actor + WebFinger', () => {
         (await listNotifications(user, { limit: 50 })).map(({ link, title, type }) => ({ link, title, type }))
 
       /** An inbox context whose outgoing deliveries go nowhere (the auto-Accept of a Follow). */
-      const quietContext = (user: string) => {
-        const base = inboxContext(fed, ORIGIN, user, aliceServes())
-        return new Proxy(base, {
-          get: (target, prop) =>
-            prop === 'sendActivity' ? async () => undefined : (Reflect.get(target, prop) as unknown),
+      const quietContext = (user: string) =>
+        Object.assign(inboxContext(fed, ORIGIN, user, aliceServes()), {
+          sendActivity: async () => undefined,
         })
-      }
 
       const followAlice = async (user: string) => {
         await upsertFeedFollowing(user, {

@@ -8,7 +8,9 @@ import {
   type ArticleExportResponse,
   type BaseResponse,
   type CreateArticleBody,
+  type CreateTextPostBody,
   createArticleBodySchema,
+  createTextPostBodySchema,
   type CreateArticleDraftBody,
   type PostMention,
   createArticleDraftBodySchema,
@@ -64,7 +66,6 @@ import {
   createExercisePost,
   createFeedPost,
   deleteArticleDraft,
-  deleteFeedPostWithQuotes,
   getActivityById,
   getArticleDraft,
   getFeedPostById,
@@ -96,12 +97,6 @@ import { autoshareSharedByHand } from '../services/autoshare-pending.ts'
 import { publishChallengeShare } from '../services/challenge-share.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'
 import {
-  followPostDeleteInThread,
-  followPostEditInThread,
-  THREAD_VISIBILITY_LOCKED_MESSAGE,
-  threadVisibilityLocked,
-} from '../services/challenge-thread.ts'
-import {
   dashboardShareTags,
   previewDashboardShare,
   resolveDashboardShare,
@@ -112,6 +107,7 @@ import {
   previewExerciseShare,
   resolveExerciseShare,
 } from '../services/feed-exercise-share.ts'
+import { editFeedPost, removeFeedPost } from '../services/feed-post-edit.ts'
 import { listPostReactions } from '../services/feed-reactions.ts'
 import {
   getFeedPage,
@@ -120,16 +116,11 @@ import {
   previewActivityShare,
   serializeFeedPost,
 } from '../services/feed.ts'
-import { resolveEditedPostMentions, resolvePostMentions } from '../services/post-mentions.ts'
-import {
-  activityKindTag,
-  articleTexts,
-  loadEditedPostTags,
-  resolvePostTags,
-  retagPost,
-} from '../services/post-tags.ts'
+import { resolvePostMentions } from '../services/post-mentions.ts'
+import { activityKindTag, articleTexts, resolvePostTags, retagPost } from '../services/post-tags.ts'
 import { getSettings } from '../services/settings.ts'
 import { DEFAULT_TAG_ACTOR_HOST } from '../services/tag-actor-host.ts'
+import { createTextPostFor } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
@@ -159,6 +150,9 @@ export interface FeedDeliver {
   createdArticle: (user: string, post: FeedPostRecord) => void
   /** `droppedMentions` are the accounts the edit stopped mentioning, sent the `Update` as well. */
   updatedArticle: (user: string, post: FeedPostRecord, droppedMentions?: PostMention[]) => void
+  createdText: (user: string, post: FeedPostRecord) => void
+  /** `droppedMentions` are the accounts the edit stopped mentioning, sent the `Update` as well. */
+  updatedText: (user: string, post: FeedPostRecord, droppedMentions?: PostMention[]) => void
   createdChallenge: (user: string, post: FeedPostRecord) => void
   updatedChallenge: (user: string, post: FeedPostRecord) => void
   createdExercise: (user: string, post: FeedPostRecord) => void
@@ -639,6 +633,18 @@ export const createFeedRouter = (
     },
   )
 
+  router.post<Record<string, never>, FeedPostResponse, CreateTextPostBody>(
+    '/texts',
+    authMiddleware,
+    validateBody(createTextPostBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const record = await createTextPostFor(articleMentions, user, req.body)
+      deliver?.createdText(user, record)
+      res.json({ post: await serializeFeedPost(user, record, { webHost }), success: true })
+    },
+  )
+
   // Article posts (long-form: title + prose + inline chart/correlation blocks).
   // Create/edit have their own body shape; delete reuses `DELETE /:postId`.
   // Registered before the generic `/:postId` routes. Federated as a `Note`
@@ -781,40 +787,12 @@ export const createFeedRouter = (
     validateBody(updateFeedPostBodySchema),
     async (req, res) => {
       const user = req.user!
-      const message = normalizeFeedMessage(req.body.message)
       const existing = await getFeedPostById(user, req.params.postId)
       if (!existing) return res.status(404).json({ error: 'Feed post not found', success: false })
-      if (threadVisibilityLocked(existing, req.body.visibility)) {
-        return res.status(400).json({ error: THREAD_VISIBILITY_LOCKED_MESSAGE, success: false })
-      }
-      const mentioned =
-        req.body.mention_people === undefined
-          ? undefined
-          : await resolveEditedPostMentions(user, existing.activity_id, req.body.mention_people)
-      if (mentioned && !mentioned.ok) return res.status(400).json(refusalBody(mentioned))
-      const retag = await loadEditedPostTags(user, req.params.postId, { message, tags: req.body.tags })
-      if (!retag.found) return res.status(404).json({ error: 'Feed post not found', success: false })
-      const record = await updateFeedPost(user, req.params.postId, {
-        include_chart: req.body.include_chart,
-        include_exercise_trends: req.body.include_exercise_trends,
-        include_exercises: req.body.include_exercises,
-        include_map: req.body.include_map,
-        included_metrics: req.body.included_metrics,
-        mentions: mentioned?.mentions,
-        message,
-        series_metrics: req.body.series_metrics,
-        tags: retag.tags,
-        visibility: req.body.visibility,
-      })
-      if (!record) {
-        return res.status(404).json({ error: 'Feed post not found', success: false })
-      }
-      // Federate the edit as an Update so followers replace the stored object.
-      // Fire-and-forget: the impl resolves what it needs, so it can't 500 here.
-      deliverFeedPostEdit(deliver, user, record, existing)
-      await followPostEditInThread(thread, user, record)
+      const edited = await editFeedPost({ articleMentions, deliver, thread }, user, existing, req.body)
+      if (!edited.ok) return res.status(edited.status).json(refusalBody(edited.refusal))
       res.json({
-        post: await serializeFeedPost(user, record, { includeStructured: true, webHost }),
+        post: await serializeFeedPost(user, edited.record, { includeStructured: true, webHost }),
         success: true,
       })
     },
@@ -822,15 +800,10 @@ export const createFeedRouter = (
 
   router.delete<{ postId: string }, FeedPostResponse>('/:postId', authMiddleware, async (req, res) => {
     const user = req.user!
-    // Capture the post before deleting so its Delete can be addressed by the
-    // same visibility and reference the right object id.
     const existing = await getFeedPostById(user, req.params.postId)
-    const stamps = await deleteFeedPostWithQuotes(user, req.params.postId)
-    if (stamps == null || !existing) {
+    if (!existing || !(await removeFeedPost({ deliver, thread }, user, existing))) {
       return res.status(404).json({ error: 'Feed post not found', success: false })
     }
-    deliver?.deleted(user, existing, stamps)
-    await followPostDeleteInThread(thread, user, existing)
     res.json({ success: true })
   })
 

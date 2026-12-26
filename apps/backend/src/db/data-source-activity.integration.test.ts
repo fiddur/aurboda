@@ -8,6 +8,7 @@ import { getLastSourceData, getRecentSourceActivity } from './data-source-activi
 import { insertLocations } from './locations.ts'
 import { insertProductivity } from './productivity.ts'
 import { insertRawRecord } from './raw-records.ts'
+import { insertTimeSeries } from './time-series.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -251,6 +252,28 @@ describe('getLastSourceData', () => {
     expect(await getLastSourceData(user, { now, since })).toEqual({
       home_assistant: new Date('2026-11-21T10:00:00Z'),
       owntracks: new Date('2026-11-20T10:00:00Z'),
+    })
+  })
+
+  test('reads Withings from its time series and leaves out deleted measurements', async () => {
+    const user = getTestUser()
+    const weight = (time: string, source: DataSource = 'withings') => ({
+      metric: 'weight' as const,
+      source,
+      time: new Date(time),
+      value: 80,
+    })
+    await insertTimeSeries(user, [
+      weight('2026-10-20T10:00:00Z'),
+      weight('2026-11-20T10:00:00Z'),
+      weight('2026-11-25T10:00:00Z'),
+      weight('2026-11-26T10:00:00Z', 'aurboda'),
+      weight('2026-12-05T10:00:00Z'),
+    ])
+    await query(user, `UPDATE time_series SET deleted_at = NOW() WHERE time = '2026-11-25T10:00:00Z'`)
+
+    expect(await getLastSourceData(user, { now, since })).toEqual({
+      withings: new Date('2026-11-20T10:00:00Z'),
     })
   })
 

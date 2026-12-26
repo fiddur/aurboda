@@ -262,6 +262,29 @@ const originOf = (url: string): string | null => {
   }
 }
 
+/** Origin, query and the path up to its last segment; null when the last segment could name another path. */
+const endpointOwner = (url: string): string | null => {
+  try {
+    const { origin, pathname, search } = new URL(url)
+    const path = trimSlashes(pathname)
+    const cut = path.lastIndexOf('/')
+    // A proxy may decode %2F and resolve `..%2Fother%2Ftoken` into another user's endpoint.
+    if (cut < 0 || /%2f|%5c/i.test(path.slice(cut))) return null
+    return `${origin}${path.slice(0, cut)}${search}`
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether a legacy register-back names the same owner's data endpoint as the registered one:
+ * `…/challenge-data/<user>/<token>` with another token, which a rejoin after leaving mints.
+ */
+export const sameEndpointOwner = (registered: string | null, posted: string): boolean => {
+  const owner = registered === null ? null : endpointOwner(registered)
+  return owner !== null && owner === endpointOwner(posted)
+}
+
 /**
  * What a participation remembers of a QuantPub challenge document's thread: the object id and the
  * thread URL only when on the challenge page's own origin, and the host's actor.

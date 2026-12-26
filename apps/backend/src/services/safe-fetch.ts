@@ -1,4 +1,4 @@
-import axios, { type AxiosRequestConfig, type AxiosResponse, isAxiosError } from 'axios'
+import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse, isAxiosError } from 'axios'
 /**
  * Guarded outbound HTTP for federation (SSRF protection).
  *
@@ -6,9 +6,9 @@ import axios, { type AxiosRequestConfig, type AxiosResponse, isAxiosError } from
  * instances, some reachable via unauthenticated routes. Before fetching we
  * resolve the host and refuse private/loopback/link-local/reserved targets, and
  * we disable redirect-following so a 3xx can't bounce the request to an internal
- * address. This does not defend against DNS rebinding (TOCTOU) — acceptable for
- * v1; signed instance-to-instance requests are the longer-term hardening. A
- * caller that needs that defence gives its agent `createPublicOnlyLookup`.
+ * address. The connection is pinned too: the agents' own lookup refuses a blocked
+ * address, so a name that answers differently the second time (DNS rebinding)
+ * does not get through.
  */
 import dnsCallback from 'node:dns'
 import dns from 'node:dns/promises'
@@ -134,41 +134,60 @@ export const publicOnlyAgents = {
 
 export const MAX_RESPONSE_BYTES = 1_000_000 // federation payloads are small; cap to avoid memory exhaustion
 
-const guardedConfig = (config?: AxiosRequestConfig): AxiosRequestConfig => ({
-  timeout: DEFAULT_TIMEOUT_MS,
-  ...config,
-  // Security-critical: keep these after the spread so caller config can't relax
-  // them (a caller-set maxRedirects would re-open the redirect-to-internal SSRF).
-  maxBodyLength: MAX_RESPONSE_BYTES,
-  maxContentLength: MAX_RESPONSE_BYTES,
-  maxRedirects: 0,
-})
-
-export const safeFetchGet = async <T = unknown>(
-  url: string,
-  config?: AxiosRequestConfig,
-): Promise<AxiosResponse<T>> => {
-  await assertPublicUrl(url)
-  return axios.get<T>(url, guardedConfig(config))
+export interface SafeFetchDeps {
+  agents?: Pick<AxiosRequestConfig, 'httpAgent' | 'httpsAgent'>
+  assertPublic?: (url: string) => Promise<void>
+  http?: Pick<AxiosInstance, 'delete' | 'get' | 'post'>
 }
 
-export const safeFetchPost = async <T = unknown>(
-  url: string,
-  body: unknown,
-  config?: AxiosRequestConfig,
-): Promise<AxiosResponse<T>> => {
-  await assertPublicUrl(url)
-  return axios.post<T>(url, body, guardedConfig(config))
+/** axios wraps what the agent's lookup threw; callers tell a refusal by its `SafeFetchError`. */
+const rethrowRefusal = (error: unknown): never => {
+  throw isAxiosError(error) && error.cause instanceof SafeFetchError ? error.cause : error
 }
 
-export const safeFetchDelete = async <T = unknown>(
-  url: string,
-  body: unknown,
-  config?: AxiosRequestConfig,
-): Promise<AxiosResponse<T>> => {
-  await assertPublicUrl(url)
-  return axios.delete<T>(url, { ...guardedConfig(config), data: body })
+export const createSafeFetch = ({
+  agents = publicOnlyAgents,
+  assertPublic = assertPublicUrl,
+  http: client = axios,
+}: SafeFetchDeps = {}) => {
+  const guardedConfig = (config?: AxiosRequestConfig): AxiosRequestConfig => ({
+    timeout: DEFAULT_TIMEOUT_MS,
+    ...config,
+    // Security-critical: keep these after the spread so caller config can't relax
+    // them (a caller-set maxRedirects would re-open the redirect-to-internal SSRF).
+    // Through an environment proxy the agents would resolve the proxy, not the target.
+    ...agents,
+    maxBodyLength: MAX_RESPONSE_BYTES,
+    maxContentLength: MAX_RESPONSE_BYTES,
+    maxRedirects: 0,
+    proxy: false,
+  })
+
+  return {
+    delete: async <T = unknown>(
+      url: string,
+      body: unknown,
+      config?: AxiosRequestConfig,
+    ): Promise<AxiosResponse<T>> => {
+      await assertPublic(url)
+      return client.delete<T>(url, { ...guardedConfig(config), data: body }).catch(rethrowRefusal)
+    },
+    get: async <T = unknown>(url: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> => {
+      await assertPublic(url)
+      return client.get<T>(url, guardedConfig(config)).catch(rethrowRefusal)
+    },
+    post: async <T = unknown>(
+      url: string,
+      body: unknown,
+      config?: AxiosRequestConfig,
+    ): Promise<AxiosResponse<T>> => {
+      await assertPublic(url)
+      return client.post<T>(url, body, guardedConfig(config)).catch(rethrowRefusal)
+    },
+  }
 }
+
+export const { delete: safeFetchDelete, get: safeFetchGet, post: safeFetchPost } = createSafeFetch()
 
 /** Node network errors that mean "could not reach it right now", not "it is not Aurboda". */
 const TRANSIENT_NETWORK_CODES = new Set([

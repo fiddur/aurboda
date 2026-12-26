@@ -8,15 +8,15 @@ oauth2-proxy and the like, with Traefik or nginx); [Docker deployment](docker.md
 setup. The list is generated from the [OpenAPI spec](../packages/api-spec/src/openapi-document.ts), where
 every operation without a bearer token names its audience in `x-audience`.
 
-| Audience     | Who calls it                                                                        | Operations |
-| ------------ | ----------------------------------------------------------------------------------- | ---------- |
-| `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 33         |
-| `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 20         |
-| `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 494        |
-| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 28         |
+| Audience     | Who calls it                                                                                     | Operations |
+| ------------ | ------------------------------------------------------------------------------------------------ | ---------- |
+| `public`     | Anonymous browsers, crawlers, feed readers and link previews                                     | 44         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 36         |
+| `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
+| `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
+| `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 515        |
+| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 29         |
 
 ## How URLs map
 
@@ -34,7 +34,7 @@ that is still signing in. Let through each audience whose features you use; the
 
 ### Public pages (`public`)
 
-Anonymous browsers, crawlers, feed readers and link previews. Blocking it hides everything you share from anyone not signed in to your proxy: share pages, public profiles, blogs, Atom feeds, link previews and the pictures and charts in posts, which other servers fetch too.
+Anonymous browsers, crawlers, feed readers and link previews. Blocking it hides everything you share from anyone not signed in to your proxy: share pages, public profiles, blogs, Atom feeds, link previews and the pictures and charts in posts, which other servers fetch too, and the replies a connected comment server shows.
 
 The share pages are the web app's HTML shell, so a browser opening one also loads the app's static
 files (`/assets/*`, `/index.html`, `/config.js`, `/sw.js` and the icons at the site root), which hold no
@@ -72,6 +72,9 @@ that opening the web app still goes through the proxy login.
 | GET    | `/api/public/{username}/posts/{postId}`                          | Get a public post                                              |
 | GET    | `/api/public/{username}/{slug}`                                  | Get a public share                                             |
 | GET    | `/api/public/{username}/{slug}/standings`                        | Get public challenge standings                                 |
+| GET    | `/api/v1/statuses/{id}`                                          | Get a status                                                   |
+| GET    | `/api/v1/statuses/{id}/context`                                  | Get the thread around a status                                 |
+| GET    | `/api/v2/instance`                                               | Get what an app needs to know of this server                   |
 | GET    | `/api/welcome-page`                                              | Get the landing page                                           |
 | GET    | `/blog`                                                          | Get the blog page                                              |
 | GET    | `/oembed`                                                        | Get oEmbed for a share URL                                     |
@@ -118,12 +121,15 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/login`                                | Login                                       |
 | POST   | `/api/signup`                               | Sign up                                     |
 | GET    | `/api/status`                               | Server status                               |
+| POST   | `/api/v1/apps`                              | Register an app                             |
 | GET    | `/api/version`                              | Server version                              |
 | POST   | `/api/webauthn/auth/options`                | Get authentication options                  |
 | POST   | `/api/webauthn/auth/verify`                 | Verify authentication assertion             |
 | POST   | `/api/webauthn/signup/options`              | Begin passkey-only signup                   |
 | POST   | `/api/webauthn/signup/verify`               | Complete passkey-only signup                |
 | GET    | `/authorize`                                | Start an OAuth authorization                |
+| POST   | `/oauth/revoke`                             | Revoke an app's token                       |
+| POST   | `/oauth/token`                              | Get an app's access token                   |
 | POST   | `/register`                                 | Register an OAuth client                    |
 | POST   | `/token`                                    | Get an OAuth access token                   |
 
@@ -173,7 +179,7 @@ The ActivityPub library (Fedify) serves these too, at the site root, outside the
 
 ### Webhooks (`webhook`)
 
-Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates; the syncs that pull keep working.
+Data providers and devices pushing data, and connected apps publishing with a token of their own. Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates, and what an app you connected publishes for you; the syncs that pull keep working.
 
 | Method | Path                                                | Summary                                   |
 | ------ | --------------------------------------------------- | ----------------------------------------- |
@@ -189,11 +195,15 @@ Data providers and devices pushing data. Blocking it refuses the data Garmin, Ou
 | GET    | `/api/listenbrainz/1/user/{user_name}/playing-now`  | A user's ListenBrainz now-playing         |
 | GET    | `/api/listenbrainz/1/validate-token`                | Validate a ListenBrainz token             |
 | POST   | `/api/ownTracks`                                    | Receive an OwnTracks message              |
+| GET    | `/api/v1/accounts/verify_credentials`               | Get the account of an app token           |
+| POST   | `/api/v1/statuses`                                  | Publish a status                          |
+| DELETE | `/api/v1/statuses/{id}`                             | Delete a status                           |
+| PUT    | `/api/v1/statuses/{id}`                             | Edit a status                             |
 | POST   | `/api/webhooks/garmin/{token}`                      | Receive a Garmin push                     |
 | GET    | `/api/webhooks/oura`                                | Verify the Oura webhook subscription      |
 | POST   | `/api/webhooks/oura`                                | Receive an Oura webhook event             |
-| GET    | `/api/webhooks/strava`                              | Verify the Strava webhook subscription    |
-| POST   | `/api/webhooks/strava`                              | Receive a Strava webhook event            |
+| GET    | `/api/webhooks/strava/{token}`                      | Verify the Strava webhook subscription    |
+| POST   | `/api/webhooks/strava/{token}`                      | Receive a Strava webhook event            |
 | POST   | `/api/webhooks/wahoo`                               | Receive a Wahoo webhook event             |
 | GET    | `/api/webhooks/withings`                            | Check the Withings notify URL             |
 | POST   | `/api/webhooks/withings`                            | Receive a Withings notification           |
@@ -316,494 +326,514 @@ Which endpoints each client calls, found in its source.
 
 ### Web UI
 
-| Method | Path                                                        | Audience | Summary                                      |
-| ------ | ----------------------------------------------------------- | -------- | -------------------------------------------- |
-| DELETE | `/api/account`                                              | `user`   | Delete my account                            |
-| GET    | `/api/account/email`                                        | `user`   | Get my email                                 |
-| PUT    | `/api/account/email`                                        | `user`   | Set my email                                 |
-| POST   | `/api/account/email/verification`                           | `user`   | Resend my email verification link            |
-| POST   | `/api/account/email/verify`                                 | `login`  | Verify an email address                      |
-| POST   | `/api/account/oidc/link/complete`                           | `user`   | Complete linking a provider                  |
-| GET    | `/api/account/oidc/links`                                   | `user`   | List linked providers                        |
-| DELETE | `/api/account/oidc/links/{id}`                              | `user`   | Unlink a provider                            |
-| POST   | `/api/account/oidc/{provider}/link/start`                   | `user`   | Start linking a provider                     |
-| DELETE | `/api/account/password`                                     | `user`   | Remove my password                           |
-| POST   | `/api/account/password`                                     | `user`   | Change my password                           |
-| GET    | `/api/account/plan`                                         | `user`   | Get my plan                                  |
-| POST   | `/api/account/recovery/complete`                            | `login`  | Complete account recovery                    |
-| POST   | `/api/account/recovery/request`                             | `login`  | Request an account recovery link             |
-| GET    | `/api/activities`                                           | `user`   | Get activities                               |
-| POST   | `/api/activities`                                           | `user`   | Add activity                                 |
-| POST   | `/api/activities/merge`                                     | `user`   | Merge activities                             |
-| GET    | `/api/activities/recent`                                    | `user`   | Get the latest activities                    |
-| GET    | `/api/activities/running`                                   | `user`   | List running activities                      |
-| POST   | `/api/activities/start`                                     | `user`   | Start activity timer                         |
-| DELETE | `/api/activities/{id}`                                      | `user`   | Delete activity                              |
-| GET    | `/api/activities/{id}`                                      | `user`   | Get activity                                 |
-| PATCH  | `/api/activities/{id}`                                      | `user`   | Update activity                              |
-| GET    | `/api/activities/{id}/item-history`                         | `user`   | Get activity item history                    |
-| GET    | `/api/activities/{id}/nearby`                               | `user`   | Get nearby activities                        |
-| GET    | `/api/activities/{id}/neighbors`                            | `user`   | Get activity neighbors                       |
-| POST   | `/api/activities/{id}/restore`                              | `user`   | Restore activity                             |
-| POST   | `/api/activities/{id}/resync-detail`                        | `user`   | Re-sync Garmin activity detail               |
-| POST   | `/api/activities/{id}/stop`                                 | `user`   | Stop activity timer                          |
-| GET    | `/api/activities/{id}/track`                                | `user`   | Get activity track                           |
-| GET    | `/api/activity-type-catalog`                                | `user`   | List built-in activity type catalogue        |
-| GET    | `/api/activity-types`                                       | `user`   | List activity types                          |
-| POST   | `/api/activity-types`                                       | `user`   | Add activity type                            |
-| POST   | `/api/activity-types/merge`                                 | `user`   | Merge activity type                          |
-| PATCH  | `/api/activity-types/{name}`                                | `user`   | Update activity type                         |
-| POST   | `/api/activity-types/{name}/catalog-fields`                 | `user`   | Add catalogue fields to activity type        |
-| GET    | `/api/activity-types/{name}/field-values`                   | `user`   | List activity field values                   |
-| GET    | `/api/activity-types/{name}/item-values/aliases`            | `user`   | List item value aliases                      |
-| DELETE | `/api/activity-types/{name}/item-values/aliases/{id}`       | `user`   | Delete item value alias                      |
-| DELETE | `/api/activity-types/{name}/item-values/identity`           | `user`   | Clear item value identity                    |
-| GET    | `/api/activity-types/{name}/item-values/identity`           | `user`   | Get item value identity                      |
-| PUT    | `/api/activity-types/{name}/item-values/identity`           | `user`   | Set item value identity                      |
-| POST   | `/api/activity-types/{name}/item-values/merge`              | `user`   | Merge item values                            |
-| GET    | `/api/activity-types/{name}/item-values/unmapped`           | `user`   | List unmapped item values                    |
-| GET    | `/api/activity-types/{name}/muscle-groups`                  | `user`   | List muscle groups                           |
-| GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | `user`   | Get muscle recovery                          |
-| GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | `user`   | Get muscle recovery history                  |
-| GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | `user`   | Get muscle group history                     |
-| GET    | `/api/activity-types/{name}/records`                        | `user`   | Get activity records                         |
-| POST   | `/api/activity-types/{name}/rename`                         | `user`   | Rename activity type                         |
-| GET    | `/api/activity-types/{name}/sessions`                       | `user`   | Query activity sessions                      |
-| GET    | `/api/activity-types/{name}/strength-score`                 | `user`   | Get strength score                           |
-| GET    | `/api/activity-types/{name}/strength-score/history`         | `user`   | Get strength score history                   |
-| GET    | `/api/activity-types/{name}/summary`                        | `user`   | Get activity type summary                    |
-| POST   | `/api/admin/email/test`                                     | `admin`  | Send a test mail                             |
-| GET    | `/api/admin/federation/delivery-failures`                   | `admin`  | List failing delivery servers                |
-| GET    | `/api/admin/imports`                                        | `admin`  | List import jobs                             |
-| POST   | `/api/admin/imports/livsmedelsverket`                       | `admin`  | Start a Livsmedelsverket import              |
-| GET    | `/api/admin/imports/{id}`                                   | `admin`  | Get an import job                            |
-| POST   | `/api/admin/invitations`                                    | `admin`  | Create an invitation                         |
-| GET    | `/api/admin/oidc-providers`                                 | `admin`  | List sign-in providers (admin)               |
-| POST   | `/api/admin/oidc-providers`                                 | `admin`  | Add a sign-in provider                       |
-| DELETE | `/api/admin/oidc-providers/{id}`                            | `admin`  | Delete a sign-in provider                    |
-| PUT    | `/api/admin/oidc-providers/{id}`                            | `admin`  | Change a sign-in provider                    |
-| GET    | `/api/admin/public-tag-blocks`                              | `admin`  | List tag page blocks                         |
-| POST   | `/api/admin/public-tag-blocks`                              | `admin`  | Block an author or domain from the tag pages |
-| DELETE | `/api/admin/public-tag-blocks/{id}`                         | `admin`  | Remove a tag page block                      |
-| GET    | `/api/admin/public-tag-hidden`                              | `admin`  | List hidden tag page posts                   |
-| DELETE | `/api/admin/public-tag-hidden/{id}`                         | `admin`  | Unhide a tag page post                       |
-| DELETE | `/api/admin/public-tag-posts/{id}`                          | `admin`  | Hide a tag page post                         |
-| GET    | `/api/admin/relays`                                         | `admin`  | List relays                                  |
-| POST   | `/api/admin/relays`                                         | `admin`  | Add a relay                                  |
-| DELETE | `/api/admin/relays/{id}`                                    | `admin`  | Remove a relay                               |
-| GET    | `/api/admin/settings`                                       | `admin`  | Get server settings                          |
-| PATCH  | `/api/admin/settings`                                       | `admin`  | Update server settings                       |
-| GET    | `/api/admin/sign-in-settings`                               | `admin`  | Get sign-in settings                         |
-| PATCH  | `/api/admin/sign-in-settings`                               | `admin`  | Update sign-in settings                      |
-| GET    | `/api/admin/users`                                          | `admin`  | List users                                   |
-| DELETE | `/api/admin/users/{username}`                               | `admin`  | Delete a user                                |
-| GET    | `/api/admin/users/{username}`                               | `admin`  | Get a user's usage                           |
-| PATCH  | `/api/admin/users/{username}/plan`                          | `admin`  | Change a user's plan                         |
-| GET    | `/api/archive-imports`                                      | `user`   | List archive imports                         |
-| POST   | `/api/archive-imports`                                      | `user`   | Start archive import                         |
-| GET    | `/api/archive-imports/sources`                              | `user`   | List archive import sources                  |
-| GET    | `/api/archive-imports/{id}`                                 | `user`   | Get archive import                           |
-| POST   | `/api/archive-imports/{id}/check`                           | `user`   | Check archive import paths                   |
-| POST   | `/api/archive-imports/{id}/complete`                        | `user`   | Complete archive import                      |
-| POST   | `/api/archive-imports/{id}/files`                           | `user`   | Import archive file                          |
-| GET    | `/api/archive-imports/{id}/items`                           | `user`   | List archive import items                    |
-| POST   | `/api/auth/dropbox/complete`                                | `user`   | Finish connecting Dropbox                    |
-| GET    | `/api/auth/dropbox/connect`                                 | `user`   | Start connecting Dropbox                     |
-| POST   | `/api/auth/dropbox/disconnect`                              | `user`   | Disconnect Dropbox                           |
-| POST   | `/api/auth/garmin/disconnect`                               | `user`   | Disconnect the Garmin login                  |
-| POST   | `/api/auth/garmin/login`                                    | `user`   | Log in to Garmin Connect                     |
-| POST   | `/api/auth/garmin/mfa`                                      | `user`   | Verify a Garmin MFA code                     |
-| POST   | `/api/auth/garmin/oauth/complete`                           | `user`   | Finish connecting Garmin                     |
-| GET    | `/api/auth/garmin/oauth/connect`                            | `user`   | Start connecting Garmin                      |
-| POST   | `/api/auth/garmin/oauth/disconnect`                         | `user`   | Disconnect Connect with Garmin               |
-| POST   | `/api/auth/garmin/personal-key`                             | `user`   | Connect a Garmin Personal API key            |
-| POST   | `/api/auth/garmin/personal-key/disconnect`                  | `user`   | Disconnect the Garmin Personal API key       |
-| POST   | `/api/auth/gravl/complete`                                  | `user`   | Finish connecting Gravl                      |
-| GET    | `/api/auth/gravl/connect`                                   | `user`   | Start connecting Gravl                       |
-| POST   | `/api/auth/gravl/disconnect`                                | `user`   | Disconnect Gravl                             |
-| POST   | `/api/auth/login/next`                                      | `login`  | Choose the next sign-in step                 |
-| POST   | `/api/auth/oidc/discover`                                   | `login`  | Find the sign-in provider for an email       |
-| POST   | `/api/auth/oidc/exchange`                                   | `login`  | Finish a provider login                      |
-| GET    | `/api/auth/oidc/providers`                                  | `login`  | List sign-in providers                       |
-| POST   | `/api/auth/oidc/signup`                                     | `login`  | Sign up through a provider                   |
-| GET    | `/api/auth/oidc/signup-info`                                | `login`  | Provider signup details                      |
-| POST   | `/api/auth/oidc/{provider}/start`                           | `login`  | Start a provider sign-in                     |
-| POST   | `/api/auth/oura/complete`                                   | `user`   | Finish connecting Oura                       |
-| GET    | `/api/auth/oura/connect`                                    | `user`   | Start connecting Oura                        |
-| POST   | `/api/auth/oura/disconnect`                                 | `user`   | Disconnect Oura                              |
-| POST   | `/api/auth/strava/complete`                                 | `user`   | Finish connecting Strava                     |
-| GET    | `/api/auth/strava/connect`                                  | `user`   | Start connecting Strava                      |
-| POST   | `/api/auth/strava/disconnect`                               | `user`   | Disconnect Strava                            |
-| GET    | `/api/auth/tokens`                                          | `user`   | List API tokens                              |
-| POST   | `/api/auth/tokens`                                          | `user`   | Create an API token                          |
-| DELETE | `/api/auth/tokens/{id}`                                     | `user`   | Revoke an API token                          |
-| POST   | `/api/auth/wahoo/complete`                                  | `user`   | Finish connecting Wahoo                      |
-| GET    | `/api/auth/wahoo/connect`                                   | `user`   | Start connecting Wahoo                       |
-| POST   | `/api/auth/wahoo/disconnect`                                | `user`   | Disconnect Wahoo                             |
-| POST   | `/api/auth/withings/complete`                               | `user`   | Finish connecting Withings                   |
-| GET    | `/api/auth/withings/connect`                                | `user`   | Start connecting Withings                    |
-| POST   | `/api/auth/withings/disconnect`                             | `user`   | Disconnect Withings                          |
-| POST   | `/api/auth/withings/subscribe`                              | `user`   | Retry the Withings push subscription         |
-| GET    | `/api/autoshare-rules`                                      | `user`   | List auto-share rules                        |
-| POST   | `/api/autoshare-rules`                                      | `user`   | Add an auto-share rule                       |
-| POST   | `/api/autoshare-rules/preview`                              | `user`   | Preview an auto-share rule                   |
-| DELETE | `/api/autoshare-rules/{id}`                                 | `user`   | Delete an auto-share rule                    |
-| PATCH  | `/api/autoshare-rules/{id}`                                 | `user`   | Update an auto-share rule                    |
-| GET    | `/api/challenges`                                           | `user`   | List my challenges                           |
-| POST   | `/api/challenges`                                           | `user`   | Create a challenge                           |
-| GET    | `/api/challenges/discover`                                  | `user`   | Discover challenges from people I follow     |
-| POST   | `/api/challenges/join`                                      | `user`   | Join a challenge by URL                      |
-| GET    | `/api/challenges/participations/mine`                       | `user`   | List my challenge participations             |
-| DELETE | `/api/challenges/participations/{id}`                       | `user`   | Leave a challenge                            |
-| GET    | `/api/challenges/participations/{id}`                       | `user`   | Get a joined challenge                       |
-| GET    | `/api/challenges/preview`                                   | `user`   | Preview a challenge by URL                   |
-| GET    | `/api/challenges/thread`                                    | `user`   | Read a challenge's comment thread            |
-| POST   | `/api/challenges/thread/comments`                           | `user`   | Comment in a challenge thread                |
-| PUT    | `/api/challenges/thread/entries/{entryId}/following`        | `user`   | Follow the replies under a challenge post    |
-| DELETE | `/api/challenges/thread/entries/{entryId}/hidden`           | `user`   | Unhide a thread entry                        |
-| POST   | `/api/challenges/thread/entries/{entryId}/hidden`           | `user`   | Hide a thread entry                          |
-| DELETE | `/api/challenges/{id}`                                      | `user`   | Delete a hosted challenge                    |
-| PUT    | `/api/challenges/{id}`                                      | `user`   | Update a hosted challenge                    |
-| DELETE | `/api/challenges/{id}/banner`                               | `user`   | Remove a challenge banner                    |
-| POST   | `/api/challenges/{id}/banner`                               | `user`   | Set a challenge banner                       |
-| GET    | `/api/changelog`                                            | `public` | Get the changelog                            |
-| GET    | `/api/chart-data`                                           | `user`   | Get chart data                               |
-| GET    | `/api/chart-data/first-day`                                 | `user`   | Get the first day of a chart source          |
-| GET    | `/api/check-in-forms`                                       | `user`   | List check-in forms                          |
-| POST   | `/api/check-in-forms`                                       | `user`   | Add a check-in form                          |
-| DELETE | `/api/check-in-forms/{id}`                                  | `user`   | Delete a check-in form                       |
-| GET    | `/api/check-in-forms/{id}`                                  | `user`   | Get a check-in form                          |
-| PATCH  | `/api/check-in-forms/{id}`                                  | `user`   | Update a check-in form                       |
-| GET    | `/api/check-in-forms/{id}/adherence`                        | `user`   | Get check-in adherence                       |
-| POST   | `/api/check-in-forms/{id}/restore`                          | `user`   | Restore a check-in form                      |
-| GET    | `/api/check-in-templates`                                   | `user`   | List check-in templates                      |
-| GET    | `/api/check-ins`                                            | `user`   | List check-ins                               |
-| POST   | `/api/check-ins`                                            | `user`   | Submit a check-in                            |
-| POST   | `/api/check-ins/schedule-preview`                           | `user`   | Preview a check-in schedule                  |
-| DELETE | `/api/check-ins/{id}`                                       | `user`   | Delete a check-in                            |
-| PATCH  | `/api/check-ins/{id}`                                       | `user`   | Update a check-in                            |
-| POST   | `/api/check-ins/{id}/restore`                               | `user`   | Restore a check-in                           |
-| GET    | `/api/correlations/activity-impact/{activity}`              | `user`   | Get activity impact                          |
-| GET    | `/api/correlations/baseline`                                | `user`   | Get physiological baseline                   |
-| POST   | `/api/correlations/continuous`                              | `user`   | Get continuous correlation                   |
-| POST   | `/api/correlations/generic`                                 | `user`   | Get generic correlation                      |
-| GET    | `/api/correlations/hrv-activities`                          | `user`   | Correlate HRV with activities                |
-| GET    | `/api/correlations/impact-metrics`                          | `user`   | List impact metrics                          |
-| GET    | `/api/correlations/selectors`                               | `user`   | List correlation selectors                   |
-| GET    | `/api/dashboard`                                            | `user`   | Get dashboard configuration                  |
-| PUT    | `/api/dashboard`                                            | `user`   | Save dashboard configuration                 |
-| GET    | `/api/dashboard/data`                                       | `user`   | Get dashboard data                           |
-| GET    | `/api/dashboard/data-presence`                              | `user`   | Get data presence                            |
-| POST   | `/api/dashboard/reset`                                      | `user`   | Reset dashboard configuration                |
-| GET    | `/api/data-sources/overview`                                | `user`   | Get the data sources overview                |
-| GET    | `/api/deduction-rules`                                      | `user`   | List deduction rules                         |
-| POST   | `/api/deduction-rules`                                      | `user`   | Add a deduction rule                         |
-| POST   | `/api/deduction-rules/evaluate`                             | `user`   | Evaluate deduction rules                     |
-| POST   | `/api/deduction-rules/preview`                              | `user`   | Preview a deduction rule                     |
-| DELETE | `/api/deduction-rules/{id}`                                 | `user`   | Delete a deduction rule                      |
-| PATCH  | `/api/deduction-rules/{id}`                                 | `user`   | Update a deduction rule                      |
-| GET    | `/api/dropbox/folder`                                       | `user`   | Get the Dropbox import folder                |
-| PUT    | `/api/dropbox/folder`                                       | `user`   | Set the Dropbox import folder                |
-| GET    | `/api/due`                                                  | `user`   | List due check-ins                           |
-| GET    | `/api/events/stream`                                        | `user`   | Stream live update events                    |
-| GET    | `/api/exercise-catalog`                                     | `user`   | Search exercise catalogue                    |
-| GET    | `/api/exercise-catalog/{key}`                               | `user`   | Get exercise catalogue entry                 |
-| DELETE | `/api/exercise-timers`                                      | `user`   | Clear an exercise timer                      |
-| GET    | `/api/exercise-timers`                                      | `user`   | List exercise timers                         |
-| PUT    | `/api/exercise-timers`                                      | `user`   | Set an exercise timer                        |
-| POST   | `/api/export/dump-link`                                     | `user`   | Create a database export link                |
-| GET    | `/api/feed`                                                 | `user`   | List my posts                                |
-| POST   | `/api/feed/activities/{id}/preview`                         | `user`   | Preview sharing an activity                  |
-| POST   | `/api/feed/activities/{id}/share`                           | `user`   | Share an activity                            |
-| GET    | `/api/feed/article-drafts`                                  | `user`   | List my article drafts                       |
-| POST   | `/api/feed/article-drafts`                                  | `user`   | Create an article draft                      |
-| DELETE | `/api/feed/article-drafts/{id}`                             | `user`   | Delete an article draft                      |
-| PATCH  | `/api/feed/article-drafts/{id}`                             | `user`   | Update an article draft                      |
-| POST   | `/api/feed/article-drafts/{id}/publish`                     | `user`   | Publish an article draft                     |
-| POST   | `/api/feed/articles`                                        | `user`   | Publish an article                           |
-| POST   | `/api/feed/articles/preview`                                | `user`   | Preview an article                           |
-| PATCH  | `/api/feed/articles/{postId}`                               | `user`   | Update an article                            |
-| GET    | `/api/feed/articles/{postId}/export`                        | `user`   | Export an article as markdown                |
-| POST   | `/api/feed/challenges`                                      | `user`   | Share a challenge                            |
-| POST   | `/api/feed/dashboards`                                      | `user`   | Share a dashboard period                     |
-| POST   | `/api/feed/dashboards/preview`                              | `user`   | Preview sharing a dashboard period           |
-| POST   | `/api/feed/exercises`                                       | `user`   | Share an exercise                            |
-| POST   | `/api/feed/exercises/preview`                               | `user`   | Preview sharing an exercise                  |
-| GET    | `/api/feed/followed-tags`                                   | `user`   | List my followed hashtags                    |
-| POST   | `/api/feed/followed-tags`                                   | `user`   | Follow a hashtag                             |
-| DELETE | `/api/feed/followed-tags/{tag}`                             | `user`   | Unfollow a hashtag                           |
-| PATCH  | `/api/feed/followed-tags/{tag}`                             | `user`   | Update a followed hashtag                    |
-| GET    | `/api/feed/followers`                                       | `user`   | List my followers                            |
-| DELETE | `/api/feed/followers/{id}`                                  | `user`   | Reject or remove a follower                  |
-| POST   | `/api/feed/followers/{id}/approve`                          | `user`   | Approve a follower                           |
-| GET    | `/api/feed/following`                                       | `user`   | List who I follow                            |
-| POST   | `/api/feed/following`                                       | `user`   | Follow an account                            |
-| DELETE | `/api/feed/following/{id}`                                  | `user`   | Unfollow an account                          |
-| PATCH  | `/api/feed/following/{id}`                                  | `user`   | Update a follow                              |
-| GET    | `/api/feed/images`                                          | `user`   | List my pictures                             |
-| POST   | `/api/feed/images`                                          | `user`   | Add a picture                                |
-| DELETE | `/api/feed/images/{id}`                                     | `user`   | Delete a picture                             |
-| GET    | `/api/feed/timeline`                                        | `user`   | List the home timeline                       |
-| DELETE | `/api/feed/timeline/{id}/boost`                             | `user`   | Unboost a timeline post                      |
-| POST   | `/api/feed/timeline/{id}/boost`                             | `user`   | Boost a timeline post                        |
-| DELETE | `/api/feed/timeline/{id}/like`                              | `user`   | Unlike a timeline post                       |
-| POST   | `/api/feed/timeline/{id}/like`                              | `user`   | Like a timeline post                         |
-| GET    | `/api/feed/timeline/{id}/replies`                           | `user`   | Read a timeline post's replies               |
-| POST   | `/api/feed/timeline/{id}/reply`                             | `user`   | Reply to a timeline post                     |
-| DELETE | `/api/feed/{postId}`                                        | `user`   | Delete a post                                |
-| GET    | `/api/feed/{postId}`                                        | `user`   | Get a post                                   |
-| PATCH  | `/api/feed/{postId}`                                        | `user`   | Update a post                                |
-| GET    | `/api/feed/{postId}/reactions`                              | `user`   | List a post's reactions                      |
-| GET    | `/api/feed/{postId}/replies`                                | `user`   | List a post's replies                        |
-| GET    | `/api/food-items`                                           | `user`   | Search food items                            |
-| POST   | `/api/food-items`                                           | `user`   | Add food item                                |
-| POST   | `/api/food-items/by-barcode`                                | `user`   | Find food by barcode                         |
-| DELETE | `/api/food-items/{id}`                                      | `user`   | Delete food item                             |
-| GET    | `/api/food-items/{id}`                                      | `user`   | Get food item                                |
-| PATCH  | `/api/food-items/{id}`                                      | `user`   | Update food item                             |
-| PUT    | `/api/food-items/{id}/default-portion`                      | `user`   | Set default food item portion                |
-| POST   | `/api/food-items/{id}/duplicate`                            | `user`   | Duplicate food item                          |
-| DELETE | `/api/food-items/{id}/ingredients`                          | `user`   | Clear food item ingredients                  |
-| PUT    | `/api/food-items/{id}/ingredients`                          | `user`   | Set food item ingredients                    |
-| POST   | `/api/food-items/{id}/merge`                                | `user`   | Merge food items                             |
-| GET    | `/api/food-items/{id}/merge-preview`                        | `user`   | Preview food item merge                      |
-| DELETE | `/api/food-items/{id}/override`                             | `user`   | Clear shared food item override              |
-| PUT    | `/api/food-items/{id}/override`                             | `user`   | Set shared food item override                |
-| POST   | `/api/food-items/{id}/portions`                             | `user`   | Add food item portion                        |
-| DELETE | `/api/food-items/{id}/portions/{portionId}`                 | `user`   | Delete food item portion                     |
-| PATCH  | `/api/food-items/{id}/portions/{portionId}`                 | `user`   | Update food item portion                     |
-| DELETE | `/api/food-items/{id}/reference`                            | `user`   | Clear food item reference                    |
-| PUT    | `/api/food-items/{id}/reference`                            | `user`   | Set food item reference                      |
-| POST   | `/api/food-items/{id}/resnapshot-meals`                     | `user`   | Re-snapshot meals for food item              |
-| PUT    | `/api/food-items/{id}/sensitivities`                        | `user`   | Set food item sensitivities                  |
-| GET    | `/api/goals/progress`                                       | `user`   | Get goal progress                            |
-| GET    | `/api/goals/streaks`                                        | `user`   | Get goal streaks                             |
-| GET    | `/api/goals/{id}/history`                                   | `user`   | Get goal history                             |
-| GET    | `/api/health-bridge/devices`                                | `user`   | List Health Bridge devices                   |
-| DELETE | `/api/health-bridge/devices/{id}`                           | `user`   | Revoke a Health Bridge device                |
-| POST   | `/api/health-bridge/pairings`                               | `user`   | Create a Health Bridge pairing               |
-| GET    | `/api/home-assistant/entities`                              | `user`   | List Home Assistant tracker entities         |
-| POST   | `/api/icons`                                                | `user`   | Upload icon                                  |
-| GET    | `/api/journal-context`                                      | `user`   | Get the journal context line for a day       |
-| GET    | `/api/latest-sleep`                                         | `user`   | Get last night's sleep                       |
-| GET    | `/api/locations`                                            | `user`   | Get place visits                             |
-| POST   | `/api/locations/detected/promote`                           | `user`   | Promote detected location                    |
-| GET    | `/api/locations/detected/stored`                            | `user`   | Get stored detected locations                |
-| GET    | `/api/locations/named`                                      | `user`   | Get named locations                          |
-| POST   | `/api/locations/named`                                      | `user`   | Add named location                           |
-| DELETE | `/api/locations/named/{id}`                                 | `user`   | Delete named location                        |
-| PATCH  | `/api/locations/named/{id}`                                 | `user`   | Update named location                        |
-| GET    | `/api/locations/places-summary`                             | `user`   | Places summary                               |
-| GET    | `/api/locations/raw`                                        | `user`   | Get raw location points                      |
-| POST   | `/api/login`                                                | `login`  | Login                                        |
-| GET    | `/api/meals`                                                | `user`   | Query meals                                  |
-| PUT    | `/api/meals`                                                | `user`   | Add or replace meal                          |
-| GET    | `/api/meals/frequent`                                       | `user`   | List frequent meals                          |
-| GET    | `/api/meals/frequent-food-items`                            | `user`   | List frequent food items                     |
-| POST   | `/api/meals/import/cronometer`                              | `user`   | Import meals from Cronometer                 |
-| DELETE | `/api/meals/log-completed/{date}`                           | `user`   | Unmark day as logged                         |
-| PUT    | `/api/meals/log-completed/{date}`                           | `user`   | Mark day as logged                           |
-| GET    | `/api/meals/period-summary`                                 | `user`   | Get meal period summary                      |
-| DELETE | `/api/meals/{id}`                                           | `user`   | Delete meal                                  |
-| GET    | `/api/meals/{id}`                                           | `user`   | Get meal                                     |
-| PATCH  | `/api/meals/{id}`                                           | `user`   | Update meal                                  |
-| GET    | `/api/media/artist-kinds`                                   | `user`   | List artist kinds                            |
-| PUT    | `/api/media/artist-kinds`                                   | `user`   | Set an artist kind                           |
-| GET    | `/api/media/play`                                           | `user`   | Get a media play                             |
-| GET    | `/api/media/plays`                                          | `user`   | Query media plays                            |
-| GET    | `/api/media/plays/top`                                      | `user`   | Top artists, albums or tracks                |
-| GET    | `/api/media/summary`                                        | `user`   | Media summary                                |
-| GET    | `/api/metric-catalog`                                       | `user`   | List built-in metric catalogue               |
-| POST   | `/api/metrics`                                              | `user`   | Add manual metric                            |
-| GET    | `/api/metrics/bucketed`                                     | `user`   | Query bucketed metrics                       |
-| GET    | `/api/metrics/custom`                                       | `user`   | List custom metrics                          |
-| POST   | `/api/metrics/custom`                                       | `user`   | Add custom metric                            |
-| POST   | `/api/metrics/custom/merge`                                 | `user`   | Merge custom metric                          |
-| DELETE | `/api/metrics/custom/{name}`                                | `user`   | Delete custom metric                         |
-| PATCH  | `/api/metrics/custom/{name}`                                | `user`   | Update custom metric                         |
-| DELETE | `/api/metrics/{metric}`                                     | `user`   | Delete metric measurement                    |
-| GET    | `/api/metrics/{metric}`                                     | `user`   | Query time series metrics                    |
-| GET    | `/api/note-templates`                                       | `user`   | List entry templates                         |
-| POST   | `/api/note-templates`                                       | `user`   | Add an entry template                        |
-| DELETE | `/api/note-templates/{id}`                                  | `user`   | Delete an entry template                     |
-| PATCH  | `/api/note-templates/{id}`                                  | `user`   | Update an entry template                     |
-| POST   | `/api/note-templates/{id}/restore`                          | `user`   | Restore an entry template                    |
-| GET    | `/api/notes`                                                | `user`   | List comments                                |
-| POST   | `/api/notes`                                                | `user`   | Add a comment                                |
-| GET    | `/api/notes/deleted`                                        | `user`   | List deleted comments                        |
-| GET    | `/api/notes/search`                                         | `user`   | Search comments                              |
-| GET    | `/api/notes/tags`                                           | `user`   | List journal tags                            |
-| POST   | `/api/notes/tags/merge`                                     | `user`   | Merge journal tags                           |
-| DELETE | `/api/notes/{id}`                                           | `user`   | Delete a comment                             |
-| GET    | `/api/notes/{id}`                                           | `user`   | Get a comment                                |
-| PATCH  | `/api/notes/{id}`                                           | `user`   | Update a comment                             |
-| POST   | `/api/notes/{id}/attachments`                               | `user`   | Add an entry attachment                      |
-| DELETE | `/api/notes/{id}/attachments/{attachment_id}`               | `user`   | Delete an entry attachment                   |
-| GET    | `/api/notes/{id}/attachments/{attachment_id}`               | `user`   | Get an entry attachment                      |
-| POST   | `/api/notes/{id}/attachments/{attachment_id}/restore`       | `user`   | Restore an entry attachment                  |
-| GET    | `/api/notes/{id}/link-suggestions`                          | `user`   | Get link suggestions for a journal entry     |
-| POST   | `/api/notes/{id}/link-suggestions/dismissals`               | `user`   | Dismiss a link suggestion                    |
-| GET    | `/api/notes/{id}/neighbors`                                 | `user`   | Get the neighbouring Journal entries         |
-| POST   | `/api/notes/{id}/restore`                                   | `user`   | Restore a comment                            |
-| GET    | `/api/notes/{id}/revisions`                                 | `user`   | List comment revisions                       |
-| GET    | `/api/notifications`                                        | `user`   | List notifications                           |
-| GET    | `/api/notifications/push/config`                            | `user`   | Get the browser push configuration           |
-| GET    | `/api/notifications/push/subscriptions`                     | `user`   | List push subscriptions                      |
-| POST   | `/api/notifications/push/subscriptions`                     | `user`   | Subscribe a browser to push                  |
-| DELETE | `/api/notifications/push/subscriptions/{id}`                | `user`   | Remove a push subscription                   |
-| POST   | `/api/notifications/push/test`                              | `user`   | Send a test push                             |
-| POST   | `/api/notifications/read-all`                               | `user`   | Mark all notifications read                  |
-| GET    | `/api/notifications/types`                                  | `user`   | List notification types                      |
-| PUT    | `/api/notifications/types/{type}`                           | `user`   | Set a notification preference                |
-| POST   | `/api/notifications/{id}/actions/{key}`                     | `user`   | Run a notification action                    |
-| POST   | `/api/notifications/{id}/read`                              | `user`   | Mark a notification read                     |
-| GET    | `/api/nutrient-recommendations`                             | `user`   | List nutrient recommendations                |
-| DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Clear nutrient recommendation                |
-| PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Set nutrient recommendation                  |
-| POST   | `/api/oauth/authorizations`                                 | `user`   | Allow an MCP client                          |
-| GET    | `/api/oauth/clients/{client_id}`                            | `user`   | Get an OAuth client                          |
-| GET    | `/api/people`                                               | `user`   | List people                                  |
-| POST   | `/api/people`                                               | `user`   | Add a person                                 |
-| GET    | `/api/people/dates`                                         | `user`   | List important dates                         |
-| DELETE | `/api/people/{id}`                                          | `user`   | Delete a person                              |
-| GET    | `/api/people/{id}`                                          | `user`   | Get a person                                 |
-| PATCH  | `/api/people/{id}`                                          | `user`   | Update a person                              |
-| GET    | `/api/people/{id}/activities`                               | `user`   | List a person's activities                   |
-| POST   | `/api/people/{id}/dates`                                    | `user`   | Add a date to a person                       |
-| DELETE | `/api/people/{id}/dates/{date_id}`                          | `user`   | Delete a person's date                       |
-| PATCH  | `/api/people/{id}/dates/{date_id}`                          | `user`   | Update a person's date                       |
-| POST   | `/api/people/{id}/merge`                                    | `user`   | Merge two people                             |
-| GET    | `/api/people/{id}/posts`                                    | `user`   | List a person's posts                        |
-| POST   | `/api/people/{id}/restore`                                  | `user`   | Restore a person                             |
-| GET    | `/api/period-summary`                                       | `user`   | Get period summary                           |
-| GET    | `/api/productivity`                                         | `user`   | Get productivity data                        |
-| GET    | `/api/productivity/apps`                                    | `user`   | List apps                                    |
-| GET    | `/api/productivity/bucketed`                                | `user`   | Get bucketed screen time                     |
-| GET    | `/api/productivity/top-apps`                                | `user`   | Top apps by screen time                      |
-| GET    | `/api/productivity/uncategorized-apps`                      | `user`   | Uncategorized apps                           |
-| DELETE | `/api/productivity/{id}`                                    | `user`   | Delete a productivity record                 |
-| GET    | `/api/productivity/{id}`                                    | `user`   | Get a productivity record                    |
-| POST   | `/api/productivity/{id}/restore`                            | `user`   | Restore a productivity record                |
-| DELETE | `/api/profile/avatar`                                       | `user`   | Remove profile picture                       |
-| POST   | `/api/profile/avatar`                                       | `user`   | Upload profile picture                       |
-| GET    | `/api/public/official-feed`                                 | `public` | List the official feed                       |
-| GET    | `/api/public/official-feed.atom`                            | `public` | Atom feed of the official feed               |
-| GET    | `/api/public/tags/{tag}.atom`                               | `public` | Atom feed of a public tag page               |
-| GET    | `/api/public/tags/{tag}/posts`                              | `public` | List a public tag page                       |
-| GET    | `/api/public/{username}/articles.atom`                      | `public` | Atom feed of a user's articles               |
-| GET    | `/api/public/{username}/challenges/{slug}/thread`           | `public` | Read a challenge's public comment thread     |
-| GET    | `/api/public/{username}/dashboards`                         | `public` | Get a public profile                         |
-| GET    | `/api/public/{username}/feed/{postId}/chart.png`            | `public` | Get an activity chart (PNG)                  |
-| GET    | `/api/public/{username}/feed/{postId}/route.png`            | `public` | Get an activity route map                    |
-| GET    | `/api/public/{username}/feed/{postId}/standings.png`        | `public` | Get a challenge standings chart (PNG)        |
-| GET    | `/api/public/{username}/feed/{postId}/trend.png`            | `public` | Get an exercise trend chart (PNG)            |
-| GET    | `/api/public/{username}/posts`                              | `public` | List a user's public posts                   |
-| GET    | `/api/public/{username}/posts/{postId}`                     | `public` | Get a public post                            |
-| GET    | `/api/public/{username}/{slug}`                             | `public` | Get a public share                           |
-| GET    | `/api/public/{username}/{slug}/standings`                   | `public` | Get public challenge standings               |
-| GET    | `/api/raw-records`                                          | `user`   | Query raw sync records                       |
-| GET    | `/api/reminders`                                            | `user`   | List reminders                               |
-| POST   | `/api/reminders`                                            | `user`   | Add a reminder                               |
-| DELETE | `/api/reminders/{id}`                                       | `user`   | Delete a reminder                            |
-| PATCH  | `/api/reminders/{id}`                                       | `user`   | Update a reminder                            |
-| GET    | `/api/reports`                                              | `user`   | Query reports                                |
-| POST   | `/api/reports`                                              | `user`   | Add report                                   |
-| POST   | `/api/reports/import`                                       | `user`   | Import reports                               |
-| DELETE | `/api/reports/{id}`                                         | `user`   | Delete report                                |
-| GET    | `/api/reports/{id}`                                         | `user`   | Get report                                   |
-| PATCH  | `/api/reports/{id}`                                         | `user`   | Update report                                |
-| GET    | `/api/routes`                                               | `user`   | List routes                                  |
-| DELETE | `/api/routes/{id}`                                          | `user`   | Delete route                                 |
-| GET    | `/api/routes/{id}`                                          | `user`   | Get route                                    |
-| PATCH  | `/api/routes/{id}`                                          | `user`   | Update route                                 |
-| POST   | `/api/routes/{id}/merge`                                    | `user`   | Merge routes                                 |
-| DELETE | `/api/scorecard`                                            | `user`   | Delete fitness scorecard                     |
-| GET    | `/api/scorecard`                                            | `user`   | Get fitness scorecard                        |
-| PUT    | `/api/scorecard`                                            | `user`   | Set fitness scorecard                        |
-| GET    | `/api/scorecard-templates`                                  | `user`   | List fitness scorecard templates             |
-| POST   | `/api/scorecard/restore`                                    | `user`   | Restore fitness scorecard                    |
-| GET    | `/api/screentime-categories`                                | `user`   | List screentime categories                   |
-| POST   | `/api/screentime-categories`                                | `user`   | Add a screentime category                    |
-| GET    | `/api/screentime-categories/defaults`                       | `user`   | List default screentime categories           |
-| POST   | `/api/screentime-categories/import-activitywatch`           | `user`   | Import ActivityWatch categories              |
-| GET    | `/api/screentime-categories/recategorization`               | `user`   | Recategorization status                      |
-| DELETE | `/api/screentime-categories/{id}`                           | `user`   | Delete a screentime category                 |
-| GET    | `/api/screentime-categories/{id}`                           | `user`   | Get a screentime category                    |
-| PATCH  | `/api/screentime-categories/{id}`                           | `user`   | Update a screentime category                 |
-| PUT    | `/api/screentime-categories/{id}`                           | `user`   | Create or replace a screentime category      |
-| PATCH  | `/api/screentime-categories/{id}/move`                      | `user`   | Move a screentime category                   |
-| GET    | `/api/segments`                                             | `user`   | List segments                                |
-| POST   | `/api/segments`                                             | `user`   | Create segment                               |
-| GET    | `/api/segments/suggested`                                   | `user`   | List suggested segments                      |
-| POST   | `/api/segments/suggested/scan`                              | `user`   | Scan for suggested segments                  |
-| POST   | `/api/segments/suggested/{id}/dismiss`                      | `user`   | Dismiss suggested segment                    |
-| POST   | `/api/segments/suggested/{id}/promote`                      | `user`   | Add suggested segment                        |
-| DELETE | `/api/segments/{id}`                                        | `user`   | Delete segment                               |
-| GET    | `/api/segments/{id}`                                        | `user`   | Get segment                                  |
-| PATCH  | `/api/segments/{id}`                                        | `user`   | Update segment                               |
-| POST   | `/api/segments/{id}/match`                                  | `user`   | Match segment                                |
-| GET    | `/api/sensitivity-flags`                                    | `user`   | List sensitivity flags                       |
-| POST   | `/api/sensitivity-flags`                                    | `user`   | Add sensitivity flag                         |
-| DELETE | `/api/sensitivity-flags/{id}`                               | `user`   | Delete sensitivity flag                      |
-| PATCH  | `/api/sensitivity-flags/{id}`                               | `user`   | Update sensitivity flag                      |
-| GET    | `/api/shared-dashboards`                                    | `user`   | List shared dashboards                       |
-| POST   | `/api/shared-dashboards`                                    | `user`   | Create a shared dashboard                    |
-| DELETE | `/api/shared-dashboards/{id}`                               | `user`   | Delete a shared dashboard                    |
-| PUT    | `/api/shared-dashboards/{id}`                               | `user`   | Update a shared dashboard                    |
-| GET    | `/api/shared-dashboards/{id}/data`                          | `user`   | Get shared dashboard data                    |
-| GET    | `/api/shared-exercises`                                     | `user`   | List shared exercises                        |
-| POST   | `/api/shared-exercises`                                     | `user`   | Share an exercise                            |
-| DELETE | `/api/shared-exercises/{id}`                                | `user`   | Delete a shared exercise                     |
-| PUT    | `/api/shared-exercises/{id}`                                | `user`   | Update a shared exercise                     |
-| POST   | `/api/signup`                                               | `login`  | Sign up                                      |
-| GET    | `/api/sleep-debt`                                           | `user`   | Get sleep debt                               |
-| GET    | `/api/status`                                               | `login`  | Server status                                |
-| GET    | `/api/strength-plans`                                       | `user`   | List strength plans                          |
-| POST   | `/api/strength-plans`                                       | `user`   | Create strength plan                         |
-| DELETE | `/api/strength-plans/{id}`                                  | `user`   | Delete strength plan                         |
-| GET    | `/api/strength-plans/{id}`                                  | `user`   | Get strength plan                            |
-| PATCH  | `/api/strength-plans/{id}`                                  | `user`   | Update strength plan                         |
-| GET    | `/api/sync/activitywatch/status`                            | `user`   | Get ActivityWatch sync status                |
-| POST   | `/api/sync/dropbox`                                         | `user`   | Sync Dropbox activity files                  |
-| GET    | `/api/sync/dropbox/status`                                  | `user`   | Get Dropbox sync status                      |
-| POST   | `/api/sync/garmin`                                          | `user`   | Sync Garmin data                             |
-| GET    | `/api/sync/garmin/status`                                   | `user`   | Get Garmin sync status                       |
-| POST   | `/api/sync/gravl`                                           | `user`   | Sync Gravl workouts                          |
-| GET    | `/api/sync/gravl/status`                                    | `user`   | Get Gravl sync status                        |
-| POST   | `/api/sync/home-assistant`                                  | `user`   | Sync Home Assistant locations                |
-| GET    | `/api/sync/home-assistant/status`                           | `user`   | Get Home Assistant sync status               |
-| POST   | `/api/sync/oura`                                            | `user`   | Sync Oura data                               |
-| GET    | `/api/sync/oura/status`                                     | `user`   | Get Oura sync status                         |
-| POST   | `/api/sync/strava`                                          | `user`   | Sync Strava activities                       |
-| GET    | `/api/sync/strava/status`                                   | `user`   | Get Strava sync status                       |
-| POST   | `/api/sync/wahoo`                                           | `user`   | Sync Wahoo workouts                          |
-| GET    | `/api/sync/wahoo/status`                                    | `user`   | Get Wahoo sync status                        |
-| POST   | `/api/sync/weather`                                         | `user`   | Sync weather                                 |
-| GET    | `/api/sync/weather/status`                                  | `user`   | Get weather sync status                      |
-| POST   | `/api/sync/withings`                                        | `user`   | Sync Withings measurements                   |
-| GET    | `/api/sync/withings/status`                                 | `user`   | Get Withings sync status                     |
-| GET    | `/api/test-runs`                                            | `user`   | List test runs                               |
-| POST   | `/api/test-runs`                                            | `user`   | Save a test run                              |
-| DELETE | `/api/test-runs/{id}`                                       | `user`   | Delete a test run                            |
-| POST   | `/api/test-runs/{id}/restore`                               | `user`   | Restore a test run                           |
-| GET    | `/api/training-instructions`                                | `user`   | Get training instructions                    |
-| PUT    | `/api/training-instructions`                                | `user`   | Set training instructions                    |
-| GET    | `/api/training-load`                                        | `user`   | Get training load                            |
-| GET    | `/api/trends`                                               | `user`   | Get trend                                    |
-| GET    | `/api/user/audit-log`                                       | `user`   | Query audit log                              |
-| GET    | `/api/user/settings`                                        | `user`   | Get user settings                            |
-| PATCH  | `/api/user/settings`                                        | `user`   | Update user settings                         |
-| GET    | `/api/weather`                                              | `user`   | Get the weather for a day or span            |
-| POST   | `/api/webauthn/auth/options`                                | `login`  | Get authentication options                   |
-| POST   | `/api/webauthn/auth/verify`                                 | `login`  | Verify authentication assertion              |
-| GET    | `/api/webauthn/credentials`                                 | `user`   | List passkeys                                |
-| DELETE | `/api/webauthn/credentials/{id}`                            | `user`   | Delete passkey                               |
-| PATCH  | `/api/webauthn/credentials/{id}`                            | `user`   | Rename passkey                               |
-| POST   | `/api/webauthn/register/options`                            | `user`   | Get registration options                     |
-| POST   | `/api/webauthn/register/verify`                             | `user`   | Verify registration                          |
-| POST   | `/api/webauthn/signup/options`                              | `login`  | Begin passkey-only signup                    |
-| POST   | `/api/webauthn/signup/verify`                               | `login`  | Complete passkey-only signup                 |
-| GET    | `/u/{username}/avatar.png`                                  | `public` | Get an avatar                                |
+| Method | Path                                                        | Audience | Summary                                               |
+| ------ | ----------------------------------------------------------- | -------- | ----------------------------------------------------- |
+| DELETE | `/api/account`                                              | `user`   | Delete my account                                     |
+| GET    | `/api/account/email`                                        | `user`   | Get my email                                          |
+| PUT    | `/api/account/email`                                        | `user`   | Set my email                                          |
+| POST   | `/api/account/email/verification`                           | `user`   | Resend my email verification link                     |
+| POST   | `/api/account/email/verify`                                 | `login`  | Verify an email address                               |
+| POST   | `/api/account/oidc/link/complete`                           | `user`   | Complete linking a provider                           |
+| GET    | `/api/account/oidc/links`                                   | `user`   | List linked providers                                 |
+| DELETE | `/api/account/oidc/links/{id}`                              | `user`   | Unlink a provider                                     |
+| POST   | `/api/account/oidc/{provider}/link/start`                   | `user`   | Start linking a provider                              |
+| DELETE | `/api/account/password`                                     | `user`   | Remove my password                                    |
+| POST   | `/api/account/password`                                     | `user`   | Change my password                                    |
+| GET    | `/api/account/plan`                                         | `user`   | Get my plan                                           |
+| POST   | `/api/account/recovery/complete`                            | `login`  | Complete account recovery                             |
+| POST   | `/api/account/recovery/request`                             | `login`  | Request an account recovery link                      |
+| GET    | `/api/activities`                                           | `user`   | Get activities                                        |
+| POST   | `/api/activities`                                           | `user`   | Add activity                                          |
+| POST   | `/api/activities/merge`                                     | `user`   | Merge activities                                      |
+| GET    | `/api/activities/recent`                                    | `user`   | Get the latest activities                             |
+| GET    | `/api/activities/running`                                   | `user`   | List running activities                               |
+| POST   | `/api/activities/start`                                     | `user`   | Start activity timer                                  |
+| DELETE | `/api/activities/{id}`                                      | `user`   | Delete activity                                       |
+| GET    | `/api/activities/{id}`                                      | `user`   | Get activity                                          |
+| PATCH  | `/api/activities/{id}`                                      | `user`   | Update activity                                       |
+| GET    | `/api/activities/{id}/item-history`                         | `user`   | Get activity item history                             |
+| GET    | `/api/activities/{id}/nearby`                               | `user`   | Get nearby activities                                 |
+| GET    | `/api/activities/{id}/neighbors`                            | `user`   | Get activity neighbors                                |
+| POST   | `/api/activities/{id}/restore`                              | `user`   | Restore activity                                      |
+| POST   | `/api/activities/{id}/resync-detail`                        | `user`   | Re-sync Garmin activity detail                        |
+| POST   | `/api/activities/{id}/stop`                                 | `user`   | Stop activity timer                                   |
+| GET    | `/api/activities/{id}/track`                                | `user`   | Get activity track                                    |
+| GET    | `/api/activity-type-catalog`                                | `user`   | List built-in activity type catalogue                 |
+| GET    | `/api/activity-types`                                       | `user`   | List activity types                                   |
+| POST   | `/api/activity-types`                                       | `user`   | Add activity type                                     |
+| POST   | `/api/activity-types/merge`                                 | `user`   | Merge activity type                                   |
+| PATCH  | `/api/activity-types/{name}`                                | `user`   | Update activity type                                  |
+| POST   | `/api/activity-types/{name}/catalog-fields`                 | `user`   | Add catalogue fields to activity type                 |
+| GET    | `/api/activity-types/{name}/field-values`                   | `user`   | List activity field values                            |
+| GET    | `/api/activity-types/{name}/item-values/aliases`            | `user`   | List item value aliases                               |
+| DELETE | `/api/activity-types/{name}/item-values/aliases/{id}`       | `user`   | Delete item value alias                               |
+| DELETE | `/api/activity-types/{name}/item-values/identity`           | `user`   | Clear item value identity                             |
+| GET    | `/api/activity-types/{name}/item-values/identity`           | `user`   | Get item value identity                               |
+| PUT    | `/api/activity-types/{name}/item-values/identity`           | `user`   | Set item value identity                               |
+| POST   | `/api/activity-types/{name}/item-values/merge`              | `user`   | Merge item values                                     |
+| GET    | `/api/activity-types/{name}/item-values/unmapped`           | `user`   | List unmapped item values                             |
+| GET    | `/api/activity-types/{name}/muscle-groups`                  | `user`   | List muscle groups                                    |
+| GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | `user`   | Get muscle recovery                                   |
+| GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | `user`   | Get muscle recovery history                           |
+| GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | `user`   | Get muscle group history                              |
+| GET    | `/api/activity-types/{name}/records`                        | `user`   | Get activity records                                  |
+| POST   | `/api/activity-types/{name}/rename`                         | `user`   | Rename activity type                                  |
+| GET    | `/api/activity-types/{name}/sessions`                       | `user`   | Query activity sessions                               |
+| GET    | `/api/activity-types/{name}/strength-score`                 | `user`   | Get strength score                                    |
+| GET    | `/api/activity-types/{name}/strength-score/history`         | `user`   | Get strength score history                            |
+| GET    | `/api/activity-types/{name}/summary`                        | `user`   | Get activity type summary                             |
+| POST   | `/api/admin/email/test`                                     | `admin`  | Send a test mail                                      |
+| GET    | `/api/admin/federation/delivery-failures`                   | `admin`  | List failing delivery servers                         |
+| GET    | `/api/admin/imports`                                        | `admin`  | List import jobs                                      |
+| POST   | `/api/admin/imports/livsmedelsverket`                       | `admin`  | Start a Livsmedelsverket import                       |
+| GET    | `/api/admin/imports/{id}`                                   | `admin`  | Get an import job                                     |
+| POST   | `/api/admin/invitations`                                    | `admin`  | Create an invitation                                  |
+| GET    | `/api/admin/oidc-providers`                                 | `admin`  | List sign-in providers (admin)                        |
+| POST   | `/api/admin/oidc-providers`                                 | `admin`  | Add a sign-in provider                                |
+| DELETE | `/api/admin/oidc-providers/{id}`                            | `admin`  | Delete a sign-in provider                             |
+| PUT    | `/api/admin/oidc-providers/{id}`                            | `admin`  | Change a sign-in provider                             |
+| GET    | `/api/admin/public-tag-blocks`                              | `admin`  | List tag page blocks                                  |
+| POST   | `/api/admin/public-tag-blocks`                              | `admin`  | Block an author or domain from the tag pages          |
+| DELETE | `/api/admin/public-tag-blocks/{id}`                         | `admin`  | Remove a tag page block                               |
+| GET    | `/api/admin/public-tag-hidden`                              | `admin`  | List hidden tag page posts                            |
+| DELETE | `/api/admin/public-tag-hidden/{id}`                         | `admin`  | Unhide a tag page post                                |
+| DELETE | `/api/admin/public-tag-posts/{id}`                          | `admin`  | Hide a tag page post                                  |
+| GET    | `/api/admin/relays`                                         | `admin`  | List relays                                           |
+| POST   | `/api/admin/relays`                                         | `admin`  | Add a relay                                           |
+| DELETE | `/api/admin/relays/{id}`                                    | `admin`  | Remove a relay                                        |
+| GET    | `/api/admin/settings`                                       | `admin`  | Get server settings                                   |
+| PATCH  | `/api/admin/settings`                                       | `admin`  | Update server settings                                |
+| GET    | `/api/admin/sign-in-settings`                               | `admin`  | Get sign-in settings                                  |
+| PATCH  | `/api/admin/sign-in-settings`                               | `admin`  | Update sign-in settings                               |
+| GET    | `/api/admin/users`                                          | `admin`  | List users                                            |
+| DELETE | `/api/admin/users/{username}`                               | `admin`  | Delete a user                                         |
+| GET    | `/api/admin/users/{username}`                               | `admin`  | Get a user's usage                                    |
+| PATCH  | `/api/admin/users/{username}/plan`                          | `admin`  | Change a user's plan                                  |
+| POST   | `/api/admin/users/{username}/sessions/revoke-all`           | `admin`  | Sign a user out everywhere                            |
+| GET    | `/api/archive-imports`                                      | `user`   | List archive imports                                  |
+| POST   | `/api/archive-imports`                                      | `user`   | Start archive import                                  |
+| GET    | `/api/archive-imports/sources`                              | `user`   | List archive import sources                           |
+| GET    | `/api/archive-imports/{id}`                                 | `user`   | Get archive import                                    |
+| POST   | `/api/archive-imports/{id}/check`                           | `user`   | Check archive import paths                            |
+| POST   | `/api/archive-imports/{id}/complete`                        | `user`   | Complete archive import                               |
+| POST   | `/api/archive-imports/{id}/files`                           | `user`   | Import archive file                                   |
+| GET    | `/api/archive-imports/{id}/items`                           | `user`   | List archive import items                             |
+| POST   | `/api/auth/dropbox/complete`                                | `user`   | Finish connecting Dropbox                             |
+| GET    | `/api/auth/dropbox/connect`                                 | `user`   | Start connecting Dropbox                              |
+| POST   | `/api/auth/dropbox/disconnect`                              | `user`   | Disconnect Dropbox                                    |
+| POST   | `/api/auth/garmin/disconnect`                               | `user`   | Disconnect the Garmin login                           |
+| POST   | `/api/auth/garmin/login`                                    | `user`   | Log in to Garmin Connect                              |
+| POST   | `/api/auth/garmin/mfa`                                      | `user`   | Verify a Garmin MFA code                              |
+| POST   | `/api/auth/garmin/oauth/complete`                           | `user`   | Finish connecting Garmin                              |
+| GET    | `/api/auth/garmin/oauth/connect`                            | `user`   | Start connecting Garmin                               |
+| POST   | `/api/auth/garmin/oauth/disconnect`                         | `user`   | Disconnect Connect with Garmin                        |
+| POST   | `/api/auth/garmin/personal-key`                             | `user`   | Connect a Garmin Personal API key                     |
+| POST   | `/api/auth/garmin/personal-key/disconnect`                  | `user`   | Disconnect the Garmin Personal API key                |
+| POST   | `/api/auth/gravl/complete`                                  | `user`   | Finish connecting Gravl                               |
+| GET    | `/api/auth/gravl/connect`                                   | `user`   | Start connecting Gravl                                |
+| POST   | `/api/auth/gravl/disconnect`                                | `user`   | Disconnect Gravl                                      |
+| POST   | `/api/auth/login/next`                                      | `login`  | Choose the next sign-in step                          |
+| POST   | `/api/auth/oidc/discover`                                   | `login`  | Find the sign-in provider for an email                |
+| POST   | `/api/auth/oidc/exchange`                                   | `login`  | Finish a provider login                               |
+| GET    | `/api/auth/oidc/providers`                                  | `login`  | List sign-in providers                                |
+| POST   | `/api/auth/oidc/signup`                                     | `login`  | Sign up through a provider                            |
+| GET    | `/api/auth/oidc/signup-info`                                | `login`  | Provider signup details                               |
+| POST   | `/api/auth/oidc/{provider}/start`                           | `login`  | Start a provider sign-in                              |
+| POST   | `/api/auth/oura/complete`                                   | `user`   | Finish connecting Oura                                |
+| GET    | `/api/auth/oura/connect`                                    | `user`   | Start connecting Oura                                 |
+| POST   | `/api/auth/oura/disconnect`                                 | `user`   | Disconnect Oura                                       |
+| POST   | `/api/auth/session/renew`                                   | `user`   | Renew my session                                      |
+| POST   | `/api/auth/sessions/revoke-all`                             | `user`   | Sign out everywhere                                   |
+| POST   | `/api/auth/strava/complete`                                 | `user`   | Finish connecting Strava                              |
+| GET    | `/api/auth/strava/connect`                                  | `user`   | Start connecting Strava                               |
+| POST   | `/api/auth/strava/disconnect`                               | `user`   | Disconnect Strava                                     |
+| GET    | `/api/auth/tokens`                                          | `user`   | List API tokens                                       |
+| POST   | `/api/auth/tokens`                                          | `user`   | Create an API token                                   |
+| DELETE | `/api/auth/tokens/{id}`                                     | `user`   | Revoke an API token                                   |
+| POST   | `/api/auth/wahoo/complete`                                  | `user`   | Finish connecting Wahoo                               |
+| GET    | `/api/auth/wahoo/connect`                                   | `user`   | Start connecting Wahoo                                |
+| POST   | `/api/auth/wahoo/disconnect`                                | `user`   | Disconnect Wahoo                                      |
+| POST   | `/api/auth/withings/complete`                               | `user`   | Finish connecting Withings                            |
+| GET    | `/api/auth/withings/connect`                                | `user`   | Start connecting Withings                             |
+| POST   | `/api/auth/withings/disconnect`                             | `user`   | Disconnect Withings                                   |
+| POST   | `/api/auth/withings/subscribe`                              | `user`   | Retry the Withings push subscription                  |
+| GET    | `/api/autoshare-rules`                                      | `user`   | List auto-share rules                                 |
+| POST   | `/api/autoshare-rules`                                      | `user`   | Add an auto-share rule                                |
+| POST   | `/api/autoshare-rules/preview`                              | `user`   | Preview an auto-share rule                            |
+| DELETE | `/api/autoshare-rules/{id}`                                 | `user`   | Delete an auto-share rule                             |
+| PATCH  | `/api/autoshare-rules/{id}`                                 | `user`   | Update an auto-share rule                             |
+| GET    | `/api/challenges`                                           | `user`   | List my challenges                                    |
+| POST   | `/api/challenges`                                           | `user`   | Create a challenge                                    |
+| GET    | `/api/challenges/discover`                                  | `user`   | Discover challenges from people I follow              |
+| POST   | `/api/challenges/join`                                      | `user`   | Join a challenge by URL                               |
+| GET    | `/api/challenges/participations/mine`                       | `user`   | List my challenge participations                      |
+| DELETE | `/api/challenges/participations/{id}`                       | `user`   | Leave a challenge                                     |
+| GET    | `/api/challenges/participations/{id}`                       | `user`   | Get a joined challenge                                |
+| GET    | `/api/challenges/preview`                                   | `user`   | Preview a challenge by URL                            |
+| GET    | `/api/challenges/thread`                                    | `user`   | Read a challenge's comment thread                     |
+| POST   | `/api/challenges/thread/comments`                           | `user`   | Comment in a challenge thread                         |
+| PUT    | `/api/challenges/thread/entries/{entryId}/following`        | `user`   | Follow the replies under a challenge post             |
+| DELETE | `/api/challenges/thread/entries/{entryId}/hidden`           | `user`   | Unhide a thread entry                                 |
+| POST   | `/api/challenges/thread/entries/{entryId}/hidden`           | `user`   | Hide a thread entry                                   |
+| DELETE | `/api/challenges/{id}`                                      | `user`   | Delete a hosted challenge                             |
+| PUT    | `/api/challenges/{id}`                                      | `user`   | Update a hosted challenge                             |
+| DELETE | `/api/challenges/{id}/banner`                               | `user`   | Remove a challenge banner                             |
+| POST   | `/api/challenges/{id}/banner`                               | `user`   | Set a challenge banner                                |
+| GET    | `/api/changelog`                                            | `public` | Get the changelog                                     |
+| GET    | `/api/chart-data`                                           | `user`   | Get chart data                                        |
+| GET    | `/api/chart-data/first-day`                                 | `user`   | Get the first day of a chart source                   |
+| GET    | `/api/check-in-forms`                                       | `user`   | List check-in forms                                   |
+| POST   | `/api/check-in-forms`                                       | `user`   | Add a check-in form                                   |
+| DELETE | `/api/check-in-forms/{id}`                                  | `user`   | Delete a check-in form                                |
+| GET    | `/api/check-in-forms/{id}`                                  | `user`   | Get a check-in form                                   |
+| PATCH  | `/api/check-in-forms/{id}`                                  | `user`   | Update a check-in form                                |
+| GET    | `/api/check-in-forms/{id}/adherence`                        | `user`   | Get check-in adherence                                |
+| POST   | `/api/check-in-forms/{id}/restore`                          | `user`   | Restore a check-in form                               |
+| GET    | `/api/check-in-templates`                                   | `user`   | List check-in templates                               |
+| GET    | `/api/check-ins`                                            | `user`   | List check-ins                                        |
+| POST   | `/api/check-ins`                                            | `user`   | Submit a check-in                                     |
+| POST   | `/api/check-ins/schedule-preview`                           | `user`   | Preview a check-in schedule                           |
+| DELETE | `/api/check-ins/{id}`                                       | `user`   | Delete a check-in                                     |
+| PATCH  | `/api/check-ins/{id}`                                       | `user`   | Update a check-in                                     |
+| POST   | `/api/check-ins/{id}/restore`                               | `user`   | Restore a check-in                                    |
+| GET    | `/api/correlations/activity-impact/{activity}`              | `user`   | Get activity impact                                   |
+| GET    | `/api/correlations/baseline`                                | `user`   | Get physiological baseline                            |
+| POST   | `/api/correlations/continuous`                              | `user`   | Get continuous correlation                            |
+| POST   | `/api/correlations/generic`                                 | `user`   | Get generic correlation                               |
+| GET    | `/api/correlations/hrv-activities`                          | `user`   | Correlate HRV with activities                         |
+| GET    | `/api/correlations/impact-metrics`                          | `user`   | List impact metrics                                   |
+| GET    | `/api/correlations/selectors`                               | `user`   | List correlation selectors                            |
+| GET    | `/api/dashboard`                                            | `user`   | Get dashboard configuration                           |
+| PUT    | `/api/dashboard`                                            | `user`   | Save dashboard configuration                          |
+| GET    | `/api/dashboard/data`                                       | `user`   | Get dashboard data                                    |
+| GET    | `/api/dashboard/data-presence`                              | `user`   | Get data presence                                     |
+| POST   | `/api/dashboard/reset`                                      | `user`   | Reset dashboard configuration                         |
+| GET    | `/api/data-sources/overview`                                | `user`   | Get the data sources overview                         |
+| GET    | `/api/deduction-rules`                                      | `user`   | List deduction rules                                  |
+| POST   | `/api/deduction-rules`                                      | `user`   | Add a deduction rule                                  |
+| POST   | `/api/deduction-rules/evaluate`                             | `user`   | Evaluate deduction rules                              |
+| POST   | `/api/deduction-rules/preview`                              | `user`   | Preview a deduction rule                              |
+| DELETE | `/api/deduction-rules/{id}`                                 | `user`   | Delete a deduction rule                               |
+| PATCH  | `/api/deduction-rules/{id}`                                 | `user`   | Update a deduction rule                               |
+| GET    | `/api/dropbox/folder`                                       | `user`   | Get the Dropbox import folder                         |
+| PUT    | `/api/dropbox/folder`                                       | `user`   | Set the Dropbox import folder                         |
+| GET    | `/api/due`                                                  | `user`   | List due check-ins                                    |
+| GET    | `/api/events/stream`                                        | `user`   | Stream live update events                             |
+| GET    | `/api/exercise-catalog`                                     | `user`   | Search exercise catalogue                             |
+| GET    | `/api/exercise-catalog/{key}`                               | `user`   | Get exercise catalogue entry                          |
+| DELETE | `/api/exercise-timers`                                      | `user`   | Clear an exercise timer                               |
+| GET    | `/api/exercise-timers`                                      | `user`   | List exercise timers                                  |
+| PUT    | `/api/exercise-timers`                                      | `user`   | Set an exercise timer                                 |
+| POST   | `/api/export/dump-link`                                     | `user`   | Create a database export link                         |
+| GET    | `/api/feed`                                                 | `user`   | List my posts                                         |
+| POST   | `/api/feed/activities/{id}/preview`                         | `user`   | Preview sharing an activity                           |
+| POST   | `/api/feed/activities/{id}/share`                           | `user`   | Share an activity                                     |
+| GET    | `/api/feed/article-drafts`                                  | `user`   | List my article drafts                                |
+| POST   | `/api/feed/article-drafts`                                  | `user`   | Create an article draft                               |
+| DELETE | `/api/feed/article-drafts/{id}`                             | `user`   | Delete an article draft                               |
+| PATCH  | `/api/feed/article-drafts/{id}`                             | `user`   | Update an article draft                               |
+| POST   | `/api/feed/article-drafts/{id}/publish`                     | `user`   | Publish an article draft                              |
+| POST   | `/api/feed/articles`                                        | `user`   | Publish an article                                    |
+| POST   | `/api/feed/articles/preview`                                | `user`   | Preview an article                                    |
+| PATCH  | `/api/feed/articles/{postId}`                               | `user`   | Update an article                                     |
+| GET    | `/api/feed/articles/{postId}/export`                        | `user`   | Export an article as markdown                         |
+| POST   | `/api/feed/challenges`                                      | `user`   | Share a challenge                                     |
+| POST   | `/api/feed/dashboards`                                      | `user`   | Share a dashboard period                              |
+| POST   | `/api/feed/dashboards/preview`                              | `user`   | Preview sharing a dashboard period                    |
+| POST   | `/api/feed/exercises`                                       | `user`   | Share an exercise                                     |
+| POST   | `/api/feed/exercises/preview`                               | `user`   | Preview sharing an exercise                           |
+| GET    | `/api/feed/followed-tags`                                   | `user`   | List my followed hashtags                             |
+| POST   | `/api/feed/followed-tags`                                   | `user`   | Follow a hashtag                                      |
+| DELETE | `/api/feed/followed-tags/{tag}`                             | `user`   | Unfollow a hashtag                                    |
+| PATCH  | `/api/feed/followed-tags/{tag}`                             | `user`   | Update a followed hashtag                             |
+| GET    | `/api/feed/followers`                                       | `user`   | List my followers                                     |
+| DELETE | `/api/feed/followers/{id}`                                  | `user`   | Reject or remove a follower                           |
+| POST   | `/api/feed/followers/{id}/approve`                          | `user`   | Approve a follower                                    |
+| GET    | `/api/feed/following`                                       | `user`   | List who I follow                                     |
+| POST   | `/api/feed/following`                                       | `user`   | Follow an account                                     |
+| DELETE | `/api/feed/following/{id}`                                  | `user`   | Unfollow an account                                   |
+| PATCH  | `/api/feed/following/{id}`                                  | `user`   | Update a follow                                       |
+| GET    | `/api/feed/images`                                          | `user`   | List my pictures                                      |
+| POST   | `/api/feed/images`                                          | `user`   | Add a picture                                         |
+| DELETE | `/api/feed/images/{id}`                                     | `user`   | Delete a picture                                      |
+| POST   | `/api/feed/resolve`                                         | `user`   | Open a remote post or account                         |
+| GET    | `/api/feed/timeline`                                        | `user`   | List the home timeline                                |
+| DELETE | `/api/feed/timeline/{id}/boost`                             | `user`   | Unboost a timeline post                               |
+| POST   | `/api/feed/timeline/{id}/boost`                             | `user`   | Boost a timeline post                                 |
+| DELETE | `/api/feed/timeline/{id}/like`                              | `user`   | Unlike a timeline post                                |
+| POST   | `/api/feed/timeline/{id}/like`                              | `user`   | Like a timeline post                                  |
+| GET    | `/api/feed/timeline/{id}/replies`                           | `user`   | Read a timeline post's replies                        |
+| POST   | `/api/feed/timeline/{id}/reply`                             | `user`   | Reply to a timeline post                              |
+| DELETE | `/api/feed/{postId}`                                        | `user`   | Delete a post                                         |
+| GET    | `/api/feed/{postId}`                                        | `user`   | Get a post                                            |
+| PATCH  | `/api/feed/{postId}`                                        | `user`   | Update a post                                         |
+| GET    | `/api/feed/{postId}/reactions`                              | `user`   | List a post's reactions                               |
+| GET    | `/api/feed/{postId}/replies`                                | `user`   | List a post's replies                                 |
+| GET    | `/api/food-items`                                           | `user`   | Search food items                                     |
+| POST   | `/api/food-items`                                           | `user`   | Add food item                                         |
+| POST   | `/api/food-items/by-barcode`                                | `user`   | Find food by barcode                                  |
+| DELETE | `/api/food-items/{id}`                                      | `user`   | Delete food item                                      |
+| GET    | `/api/food-items/{id}`                                      | `user`   | Get food item                                         |
+| PATCH  | `/api/food-items/{id}`                                      | `user`   | Update food item                                      |
+| PUT    | `/api/food-items/{id}/default-portion`                      | `user`   | Set default food item portion                         |
+| POST   | `/api/food-items/{id}/duplicate`                            | `user`   | Duplicate food item                                   |
+| DELETE | `/api/food-items/{id}/ingredients`                          | `user`   | Clear food item ingredients                           |
+| PUT    | `/api/food-items/{id}/ingredients`                          | `user`   | Set food item ingredients                             |
+| POST   | `/api/food-items/{id}/merge`                                | `user`   | Merge food items                                      |
+| GET    | `/api/food-items/{id}/merge-preview`                        | `user`   | Preview food item merge                               |
+| DELETE | `/api/food-items/{id}/override`                             | `user`   | Clear shared food item override                       |
+| PUT    | `/api/food-items/{id}/override`                             | `user`   | Set shared food item override                         |
+| POST   | `/api/food-items/{id}/portions`                             | `user`   | Add food item portion                                 |
+| DELETE | `/api/food-items/{id}/portions/{portionId}`                 | `user`   | Delete food item portion                              |
+| PATCH  | `/api/food-items/{id}/portions/{portionId}`                 | `user`   | Update food item portion                              |
+| DELETE | `/api/food-items/{id}/reference`                            | `user`   | Clear food item reference                             |
+| PUT    | `/api/food-items/{id}/reference`                            | `user`   | Set food item reference                               |
+| POST   | `/api/food-items/{id}/resnapshot-meals`                     | `user`   | Re-snapshot meals for food item                       |
+| PUT    | `/api/food-items/{id}/sensitivities`                        | `user`   | Set food item sensitivities                           |
+| GET    | `/api/goals/progress`                                       | `user`   | Get goal progress                                     |
+| GET    | `/api/goals/streaks`                                        | `user`   | Get goal streaks                                      |
+| GET    | `/api/goals/{id}/history`                                   | `user`   | Get goal history                                      |
+| GET    | `/api/health-bridge/devices`                                | `user`   | List Health Bridge devices                            |
+| DELETE | `/api/health-bridge/devices/{id}`                           | `user`   | Revoke a Health Bridge device                         |
+| POST   | `/api/health-bridge/pairings`                               | `user`   | Create a Health Bridge pairing                        |
+| GET    | `/api/home-assistant/entities`                              | `user`   | List Home Assistant tracker entities                  |
+| POST   | `/api/icons`                                                | `user`   | Upload icon                                           |
+| GET    | `/api/journal-context`                                      | `user`   | Get the journal context line for a day                |
+| GET    | `/api/latest-sleep`                                         | `user`   | Get last night's sleep                                |
+| GET    | `/api/locations`                                            | `user`   | Get place visits                                      |
+| POST   | `/api/locations/detected/promote`                           | `user`   | Promote detected location                             |
+| GET    | `/api/locations/detected/stored`                            | `user`   | Get stored detected locations                         |
+| GET    | `/api/locations/named`                                      | `user`   | Get named locations                                   |
+| POST   | `/api/locations/named`                                      | `user`   | Add named location                                    |
+| DELETE | `/api/locations/named/{id}`                                 | `user`   | Delete named location                                 |
+| PATCH  | `/api/locations/named/{id}`                                 | `user`   | Update named location                                 |
+| GET    | `/api/locations/places-summary`                             | `user`   | Places summary                                        |
+| GET    | `/api/locations/raw`                                        | `user`   | Get raw location points                               |
+| POST   | `/api/login`                                                | `login`  | Login                                                 |
+| GET    | `/api/meals`                                                | `user`   | Query meals                                           |
+| PUT    | `/api/meals`                                                | `user`   | Add or replace meal                                   |
+| GET    | `/api/meals/frequent`                                       | `user`   | List frequent meals                                   |
+| GET    | `/api/meals/frequent-food-items`                            | `user`   | List frequent food items                              |
+| POST   | `/api/meals/import/cronometer`                              | `user`   | Import meals from Cronometer                          |
+| DELETE | `/api/meals/log-completed/{date}`                           | `user`   | Unmark day as logged                                  |
+| PUT    | `/api/meals/log-completed/{date}`                           | `user`   | Mark day as logged                                    |
+| GET    | `/api/meals/period-summary`                                 | `user`   | Get meal period summary                               |
+| DELETE | `/api/meals/{id}`                                           | `user`   | Delete meal                                           |
+| GET    | `/api/meals/{id}`                                           | `user`   | Get meal                                              |
+| PATCH  | `/api/meals/{id}`                                           | `user`   | Update meal                                           |
+| GET    | `/api/media/artist-kinds`                                   | `user`   | List artist kinds                                     |
+| PUT    | `/api/media/artist-kinds`                                   | `user`   | Set an artist kind                                    |
+| GET    | `/api/media/play`                                           | `user`   | Get a media play                                      |
+| GET    | `/api/media/plays`                                          | `user`   | Query media plays                                     |
+| GET    | `/api/media/plays/top`                                      | `user`   | Top artists, albums or tracks                         |
+| GET    | `/api/media/summary`                                        | `user`   | Media summary                                         |
+| GET    | `/api/metric-catalog`                                       | `user`   | List built-in metric catalogue                        |
+| POST   | `/api/metrics`                                              | `user`   | Add manual metric                                     |
+| GET    | `/api/metrics/bucketed`                                     | `user`   | Query bucketed metrics                                |
+| GET    | `/api/metrics/custom`                                       | `user`   | List custom metrics                                   |
+| POST   | `/api/metrics/custom`                                       | `user`   | Add custom metric                                     |
+| POST   | `/api/metrics/custom/merge`                                 | `user`   | Merge custom metric                                   |
+| DELETE | `/api/metrics/custom/{name}`                                | `user`   | Delete custom metric                                  |
+| PATCH  | `/api/metrics/custom/{name}`                                | `user`   | Update custom metric                                  |
+| DELETE | `/api/metrics/{metric}`                                     | `user`   | Delete metric measurement                             |
+| GET    | `/api/metrics/{metric}`                                     | `user`   | Query time series metrics                             |
+| DELETE | `/api/nextcloud`                                            | `user`   | Disconnect Nextcloud                                  |
+| GET    | `/api/nextcloud`                                            | `user`   | Get the Nextcloud connection                          |
+| GET    | `/api/nextcloud/calendars`                                  | `user`   | List the Nextcloud calendars                          |
+| PUT    | `/api/nextcloud/calendars`                                  | `user`   | Choose the Nextcloud calendars to sync                |
+| GET    | `/api/nextcloud/contacts`                                   | `user`   | List the Nextcloud contacts                           |
+| POST   | `/api/nextcloud/contacts/links`                             | `user`   | Link Nextcloud contacts to people                     |
+| DELETE | `/api/nextcloud/contacts/links/{person_id}`                 | `user`   | Unlink a person from their Nextcloud contact          |
+| GET    | `/api/nextcloud/files/folder`                               | `user`   | Get the Nextcloud folder of activity files            |
+| PUT    | `/api/nextcloud/files/folder`                               | `user`   | Choose the Nextcloud folder of activity files         |
+| GET    | `/api/nextcloud/files/folders`                              | `user`   | List the folders in a Nextcloud folder                |
+| POST   | `/api/nextcloud/login`                                      | `user`   | Start signing in to Nextcloud                         |
+| POST   | `/api/nextcloud/login/poll`                                 | `user`   | Check a Nextcloud sign-in                             |
+| GET    | `/api/note-templates`                                       | `user`   | List entry templates                                  |
+| POST   | `/api/note-templates`                                       | `user`   | Add an entry template                                 |
+| DELETE | `/api/note-templates/{id}`                                  | `user`   | Delete an entry template                              |
+| PATCH  | `/api/note-templates/{id}`                                  | `user`   | Update an entry template                              |
+| POST   | `/api/note-templates/{id}/restore`                          | `user`   | Restore an entry template                             |
+| GET    | `/api/notes`                                                | `user`   | List comments                                         |
+| POST   | `/api/notes`                                                | `user`   | Add a comment                                         |
+| GET    | `/api/notes/deleted`                                        | `user`   | List deleted comments                                 |
+| GET    | `/api/notes/search`                                         | `user`   | Search comments                                       |
+| GET    | `/api/notes/tags`                                           | `user`   | List journal tags                                     |
+| POST   | `/api/notes/tags/merge`                                     | `user`   | Merge journal tags                                    |
+| DELETE | `/api/notes/{id}`                                           | `user`   | Delete a comment                                      |
+| GET    | `/api/notes/{id}`                                           | `user`   | Get a comment                                         |
+| PATCH  | `/api/notes/{id}`                                           | `user`   | Update a comment                                      |
+| POST   | `/api/notes/{id}/attachments`                               | `user`   | Add an entry attachment                               |
+| DELETE | `/api/notes/{id}/attachments/{attachment_id}`               | `user`   | Delete an entry attachment                            |
+| GET    | `/api/notes/{id}/attachments/{attachment_id}`               | `user`   | Get an entry attachment                               |
+| POST   | `/api/notes/{id}/attachments/{attachment_id}/restore`       | `user`   | Restore an entry attachment                           |
+| GET    | `/api/notes/{id}/link-suggestions`                          | `user`   | Get link suggestions for a journal entry              |
+| POST   | `/api/notes/{id}/link-suggestions/dismissals`               | `user`   | Dismiss a link suggestion                             |
+| GET    | `/api/notes/{id}/neighbors`                                 | `user`   | Get the neighbouring Journal entries                  |
+| POST   | `/api/notes/{id}/restore`                                   | `user`   | Restore a comment                                     |
+| GET    | `/api/notes/{id}/revisions`                                 | `user`   | List comment revisions                                |
+| GET    | `/api/notifications`                                        | `user`   | List notifications                                    |
+| GET    | `/api/notifications/push/config`                            | `user`   | Get the browser push configuration                    |
+| GET    | `/api/notifications/push/subscriptions`                     | `user`   | List push subscriptions                               |
+| POST   | `/api/notifications/push/subscriptions`                     | `user`   | Subscribe a browser to push                           |
+| DELETE | `/api/notifications/push/subscriptions/{id}`                | `user`   | Remove a push subscription                            |
+| POST   | `/api/notifications/push/test`                              | `user`   | Send a test push                                      |
+| POST   | `/api/notifications/read-all`                               | `user`   | Mark all notifications read                           |
+| GET    | `/api/notifications/types`                                  | `user`   | List notification types                               |
+| PUT    | `/api/notifications/types/{type}`                           | `user`   | Set a notification preference                         |
+| POST   | `/api/notifications/{id}/actions/{key}`                     | `user`   | Run a notification action                             |
+| POST   | `/api/notifications/{id}/read`                              | `user`   | Mark a notification read                              |
+| GET    | `/api/nutrient-recommendations`                             | `user`   | List nutrient recommendations                         |
+| DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Clear nutrient recommendation                         |
+| PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Set nutrient recommendation                           |
+| POST   | `/api/oauth/authorizations`                                 | `user`   | Allow an MCP client or an app                         |
+| GET    | `/api/oauth/clients/{client_id}`                            | `user`   | Get an OAuth client                                   |
+| GET    | `/api/oauth/connections`                                    | `user`   | List connected apps                                   |
+| DELETE | `/api/oauth/connections/{client_id}`                        | `user`   | Disconnect an app                                     |
+| GET    | `/api/people`                                               | `user`   | List people                                           |
+| POST   | `/api/people`                                               | `user`   | Add a person                                          |
+| GET    | `/api/people/dates`                                         | `user`   | List important dates                                  |
+| DELETE | `/api/people/{id}`                                          | `user`   | Delete a person                                       |
+| GET    | `/api/people/{id}`                                          | `user`   | Get a person                                          |
+| PATCH  | `/api/people/{id}`                                          | `user`   | Update a person                                       |
+| GET    | `/api/people/{id}/activities`                               | `user`   | List a person's activities                            |
+| POST   | `/api/people/{id}/dates`                                    | `user`   | Add a date to a person                                |
+| DELETE | `/api/people/{id}/dates/{date_id}`                          | `user`   | Delete a person's date                                |
+| PATCH  | `/api/people/{id}/dates/{date_id}`                          | `user`   | Update a person's date                                |
+| POST   | `/api/people/{id}/merge`                                    | `user`   | Merge two people                                      |
+| GET    | `/api/people/{id}/posts`                                    | `user`   | List a person's posts                                 |
+| POST   | `/api/people/{id}/restore`                                  | `user`   | Restore a person                                      |
+| GET    | `/api/period-summary`                                       | `user`   | Get period summary                                    |
+| GET    | `/api/productivity`                                         | `user`   | Get productivity data                                 |
+| GET    | `/api/productivity/apps`                                    | `user`   | List apps                                             |
+| GET    | `/api/productivity/bucketed`                                | `user`   | Get bucketed screen time                              |
+| GET    | `/api/productivity/top-apps`                                | `user`   | Top apps by screen time                               |
+| GET    | `/api/productivity/uncategorized-apps`                      | `user`   | Uncategorized apps                                    |
+| DELETE | `/api/productivity/{id}`                                    | `user`   | Delete a productivity record                          |
+| GET    | `/api/productivity/{id}`                                    | `user`   | Get a productivity record                             |
+| POST   | `/api/productivity/{id}/restore`                            | `user`   | Restore a productivity record                         |
+| DELETE | `/api/profile/avatar`                                       | `user`   | Remove profile picture                                |
+| POST   | `/api/profile/avatar`                                       | `user`   | Upload profile picture                                |
+| GET    | `/api/public/official-feed`                                 | `public` | List the official feed                                |
+| GET    | `/api/public/official-feed.atom`                            | `public` | Atom feed of the official feed                        |
+| GET    | `/api/public/tags/{tag}.atom`                               | `public` | Atom feed of a public tag page                        |
+| GET    | `/api/public/tags/{tag}/posts`                              | `public` | List a public tag page                                |
+| GET    | `/api/public/{username}/articles.atom`                      | `public` | Atom feed of a user's articles                        |
+| GET    | `/api/public/{username}/challenges/{slug}/thread`           | `public` | Read a challenge's public comment thread              |
+| GET    | `/api/public/{username}/dashboards`                         | `public` | Get a public profile                                  |
+| GET    | `/api/public/{username}/feed/{postId}/chart.png`            | `public` | Get an activity chart (PNG)                           |
+| GET    | `/api/public/{username}/feed/{postId}/route.png`            | `public` | Get an activity route map                             |
+| GET    | `/api/public/{username}/feed/{postId}/standings.png`        | `public` | Get a challenge standings chart (PNG)                 |
+| GET    | `/api/public/{username}/feed/{postId}/trend.png`            | `public` | Get an exercise trend chart (PNG)                     |
+| GET    | `/api/public/{username}/posts`                              | `public` | List a user's public posts                            |
+| GET    | `/api/public/{username}/posts/{postId}`                     | `public` | Get a public post                                     |
+| GET    | `/api/public/{username}/{slug}`                             | `public` | Get a public share                                    |
+| GET    | `/api/public/{username}/{slug}/standings`                   | `public` | Get public challenge standings                        |
+| GET    | `/api/raw-records`                                          | `user`   | Query raw sync records                                |
+| GET    | `/api/reminders`                                            | `user`   | List reminders                                        |
+| POST   | `/api/reminders`                                            | `user`   | Add a reminder                                        |
+| DELETE | `/api/reminders/{id}`                                       | `user`   | Delete a reminder                                     |
+| PATCH  | `/api/reminders/{id}`                                       | `user`   | Update a reminder                                     |
+| GET    | `/api/reports`                                              | `user`   | Query reports                                         |
+| POST   | `/api/reports`                                              | `user`   | Add report                                            |
+| POST   | `/api/reports/import`                                       | `user`   | Import reports                                        |
+| DELETE | `/api/reports/{id}`                                         | `user`   | Delete report                                         |
+| GET    | `/api/reports/{id}`                                         | `user`   | Get report                                            |
+| PATCH  | `/api/reports/{id}`                                         | `user`   | Update report                                         |
+| GET    | `/api/routes`                                               | `user`   | List routes                                           |
+| DELETE | `/api/routes/{id}`                                          | `user`   | Delete route                                          |
+| GET    | `/api/routes/{id}`                                          | `user`   | Get route                                             |
+| PATCH  | `/api/routes/{id}`                                          | `user`   | Update route                                          |
+| POST   | `/api/routes/{id}/merge`                                    | `user`   | Merge routes                                          |
+| DELETE | `/api/scorecard`                                            | `user`   | Delete fitness scorecard                              |
+| GET    | `/api/scorecard`                                            | `user`   | Get fitness scorecard                                 |
+| PUT    | `/api/scorecard`                                            | `user`   | Set fitness scorecard                                 |
+| GET    | `/api/scorecard-templates`                                  | `user`   | List fitness scorecard templates                      |
+| POST   | `/api/scorecard/restore`                                    | `user`   | Restore fitness scorecard                             |
+| GET    | `/api/screentime-categories`                                | `user`   | List screentime categories                            |
+| POST   | `/api/screentime-categories`                                | `user`   | Add a screentime category                             |
+| GET    | `/api/screentime-categories/defaults`                       | `user`   | List default screentime categories                    |
+| POST   | `/api/screentime-categories/import-activitywatch`           | `user`   | Import ActivityWatch categories                       |
+| GET    | `/api/screentime-categories/recategorization`               | `user`   | Recategorization status                               |
+| DELETE | `/api/screentime-categories/{id}`                           | `user`   | Delete a screentime category                          |
+| GET    | `/api/screentime-categories/{id}`                           | `user`   | Get a screentime category                             |
+| PATCH  | `/api/screentime-categories/{id}`                           | `user`   | Update a screentime category                          |
+| PUT    | `/api/screentime-categories/{id}`                           | `user`   | Create or replace a screentime category               |
+| PATCH  | `/api/screentime-categories/{id}/move`                      | `user`   | Move a screentime category                            |
+| GET    | `/api/segments`                                             | `user`   | List segments                                         |
+| POST   | `/api/segments`                                             | `user`   | Create segment                                        |
+| GET    | `/api/segments/suggested`                                   | `user`   | List suggested segments                               |
+| POST   | `/api/segments/suggested/scan`                              | `user`   | Scan for suggested segments                           |
+| POST   | `/api/segments/suggested/{id}/dismiss`                      | `user`   | Dismiss suggested segment                             |
+| POST   | `/api/segments/suggested/{id}/promote`                      | `user`   | Add suggested segment                                 |
+| DELETE | `/api/segments/{id}`                                        | `user`   | Delete segment                                        |
+| GET    | `/api/segments/{id}`                                        | `user`   | Get segment                                           |
+| PATCH  | `/api/segments/{id}`                                        | `user`   | Update segment                                        |
+| POST   | `/api/segments/{id}/match`                                  | `user`   | Match segment                                         |
+| GET    | `/api/sensitivity-flags`                                    | `user`   | List sensitivity flags                                |
+| POST   | `/api/sensitivity-flags`                                    | `user`   | Add sensitivity flag                                  |
+| DELETE | `/api/sensitivity-flags/{id}`                               | `user`   | Delete sensitivity flag                               |
+| PATCH  | `/api/sensitivity-flags/{id}`                               | `user`   | Update sensitivity flag                               |
+| GET    | `/api/shared-dashboards`                                    | `user`   | List shared dashboards                                |
+| POST   | `/api/shared-dashboards`                                    | `user`   | Create a shared dashboard                             |
+| DELETE | `/api/shared-dashboards/{id}`                               | `user`   | Delete a shared dashboard                             |
+| PUT    | `/api/shared-dashboards/{id}`                               | `user`   | Update a shared dashboard                             |
+| GET    | `/api/shared-dashboards/{id}/data`                          | `user`   | Get shared dashboard data                             |
+| GET    | `/api/shared-exercises`                                     | `user`   | List shared exercises                                 |
+| POST   | `/api/shared-exercises`                                     | `user`   | Share an exercise                                     |
+| DELETE | `/api/shared-exercises/{id}`                                | `user`   | Delete a shared exercise                              |
+| PUT    | `/api/shared-exercises/{id}`                                | `user`   | Update a shared exercise                              |
+| POST   | `/api/signup`                                               | `login`  | Sign up                                               |
+| GET    | `/api/sleep-debt`                                           | `user`   | Get sleep debt                                        |
+| GET    | `/api/status`                                               | `login`  | Server status                                         |
+| GET    | `/api/strength-plans`                                       | `user`   | List strength plans                                   |
+| POST   | `/api/strength-plans`                                       | `user`   | Create strength plan                                  |
+| DELETE | `/api/strength-plans/{id}`                                  | `user`   | Delete strength plan                                  |
+| GET    | `/api/strength-plans/{id}`                                  | `user`   | Get strength plan                                     |
+| PATCH  | `/api/strength-plans/{id}`                                  | `user`   | Update strength plan                                  |
+| GET    | `/api/sync/activitywatch/status`                            | `user`   | Get ActivityWatch sync status                         |
+| POST   | `/api/sync/dropbox`                                         | `user`   | Sync Dropbox activity files                           |
+| GET    | `/api/sync/dropbox/status`                                  | `user`   | Get Dropbox sync status                               |
+| POST   | `/api/sync/garmin`                                          | `user`   | Sync Garmin data                                      |
+| GET    | `/api/sync/garmin/status`                                   | `user`   | Get Garmin sync status                                |
+| POST   | `/api/sync/gravl`                                           | `user`   | Sync Gravl workouts                                   |
+| GET    | `/api/sync/gravl/status`                                    | `user`   | Get Gravl sync status                                 |
+| POST   | `/api/sync/home-assistant`                                  | `user`   | Sync Home Assistant locations                         |
+| GET    | `/api/sync/home-assistant/status`                           | `user`   | Get Home Assistant sync status                        |
+| POST   | `/api/sync/nextcloud`                                       | `user`   | Sync Nextcloud calendars, contacts and activity files |
+| GET    | `/api/sync/nextcloud/status`                                | `user`   | Get Nextcloud sync status                             |
+| POST   | `/api/sync/oura`                                            | `user`   | Sync Oura data                                        |
+| GET    | `/api/sync/oura/status`                                     | `user`   | Get Oura sync status                                  |
+| POST   | `/api/sync/strava`                                          | `user`   | Sync Strava activities                                |
+| GET    | `/api/sync/strava/status`                                   | `user`   | Get Strava sync status                                |
+| POST   | `/api/sync/wahoo`                                           | `user`   | Sync Wahoo workouts                                   |
+| GET    | `/api/sync/wahoo/status`                                    | `user`   | Get Wahoo sync status                                 |
+| POST   | `/api/sync/weather`                                         | `user`   | Sync weather                                          |
+| GET    | `/api/sync/weather/status`                                  | `user`   | Get weather sync status                               |
+| POST   | `/api/sync/withings`                                        | `user`   | Sync Withings measurements                            |
+| GET    | `/api/sync/withings/status`                                 | `user`   | Get Withings sync status                              |
+| GET    | `/api/test-runs`                                            | `user`   | List test runs                                        |
+| POST   | `/api/test-runs`                                            | `user`   | Save a test run                                       |
+| DELETE | `/api/test-runs/{id}`                                       | `user`   | Delete a test run                                     |
+| POST   | `/api/test-runs/{id}/restore`                               | `user`   | Restore a test run                                    |
+| GET    | `/api/training-instructions`                                | `user`   | Get training instructions                             |
+| PUT    | `/api/training-instructions`                                | `user`   | Set training instructions                             |
+| GET    | `/api/training-load`                                        | `user`   | Get training load                                     |
+| GET    | `/api/trends`                                               | `user`   | Get trend                                             |
+| GET    | `/api/user/audit-log`                                       | `user`   | Query audit log                                       |
+| GET    | `/api/user/settings`                                        | `user`   | Get user settings                                     |
+| PATCH  | `/api/user/settings`                                        | `user`   | Update user settings                                  |
+| GET    | `/api/weather`                                              | `user`   | Get the weather for a day or span                     |
+| POST   | `/api/webauthn/auth/options`                                | `login`  | Get authentication options                            |
+| POST   | `/api/webauthn/auth/verify`                                 | `login`  | Verify authentication assertion                       |
+| GET    | `/api/webauthn/credentials`                                 | `user`   | List passkeys                                         |
+| DELETE | `/api/webauthn/credentials/{id}`                            | `user`   | Delete passkey                                        |
+| PATCH  | `/api/webauthn/credentials/{id}`                            | `user`   | Rename passkey                                        |
+| POST   | `/api/webauthn/register/options`                            | `user`   | Get registration options                              |
+| POST   | `/api/webauthn/register/verify`                             | `user`   | Verify registration                                   |
+| POST   | `/api/webauthn/signup/options`                              | `login`  | Begin passkey-only signup                             |
+| POST   | `/api/webauthn/signup/verify`                               | `login`  | Complete passkey-only signup                          |
+| GET    | `/u/{username}/avatar.png`                                  | `public` | Get an avatar                                         |
 
 ### Android app (native)
 
@@ -871,437 +901,456 @@ endpoints too.
 Each MCP tool and its REST twin, the endpoint that does the same. MCP clients call `POST /mcp` with a
 bearer token, so a proxy sees only that path.
 
-| Tool                                | Method | Path                                                        | Summary                                      |
-| ----------------------------------- | ------ | ----------------------------------------------------------- | -------------------------------------------- |
-| `ack_outbound_sync`                 | POST   | `/api/sync/outbound/ack`                                    | Acknowledge outbound sync entries            |
-| `add_activity`                      | POST   | `/api/activities`                                           | Add activity                                 |
-| `add_activity_type`                 | POST   | `/api/activity-types`                                       | Add activity type                            |
-| `add_activity_type_catalog_fields`  | POST   | `/api/activity-types/{name}/catalog-fields`                 | Add catalogue fields to activity type        |
-| `add_autoshare_rule`                | POST   | `/api/autoshare-rules`                                      | Add an auto-share rule                       |
-| `add_challenge_comment`             | POST   | `/api/challenges/thread/comments`                           | Comment in a challenge thread                |
-| `add_check_in_form`                 | POST   | `/api/check-in-forms`                                       | Add a check-in form                          |
-| `add_custom_metric`                 | POST   | `/api/metrics/custom`                                       | Add custom metric                            |
-| `add_deduction_rule`                | POST   | `/api/deduction-rules`                                      | Add a deduction rule                         |
-| `add_feed_image`                    | POST   | `/api/feed/images`                                          | Add a picture                                |
-| `add_food_item`                     | POST   | `/api/food-items`                                           | Add food item                                |
-| `add_food_item_portion`             | POST   | `/api/food-items/{id}/portions`                             | Add food item portion                        |
-| `add_meal`                          | POST   | `/api/meals`                                                | Add meal                                     |
-| `add_metric`                        | POST   | `/api/metrics`                                              | Add manual metric                            |
-| `add_metrics_bulk`                  | POST   | `/api/metrics/bulk`                                         | Add metrics in bulk                          |
-| `add_named_location`                | POST   | `/api/locations/named`                                      | Add named location                           |
-| `add_note`                          | POST   | `/api/notes`                                                | Add a comment                                |
-| `add_note_attachment`               | POST   | `/api/notes/{id}/attachments`                               | Add an entry attachment                      |
-| `add_note_template`                 | POST   | `/api/note-templates`                                       | Add an entry template                        |
-| `add_oidc_provider`                 | POST   | `/api/admin/oidc-providers`                                 | Add a sign-in provider                       |
-| `add_person`                        | POST   | `/api/people`                                               | Add a person                                 |
-| `add_person_date`                   | POST   | `/api/people/{id}/dates`                                    | Add a date to a person                       |
-| `add_public_tag_block`              | POST   | `/api/admin/public-tag-blocks`                              | Block an author or domain from the tag pages |
-| `add_relay`                         | POST   | `/api/admin/relays`                                         | Add a relay                                  |
-| `add_reminder`                      | POST   | `/api/reminders`                                            | Add a reminder                               |
-| `add_report`                        | POST   | `/api/reports`                                              | Add report                                   |
-| `add_screentime_category`           | POST   | `/api/screentime-categories`                                | Add a screentime category                    |
-| `add_sensitivity_flag`              | POST   | `/api/sensitivity-flags`                                    | Add sensitivity flag                         |
-| `approve_follower`                  | POST   | `/api/feed/followers/{id}/approve`                          | Approve a follower                           |
-| `backfill_activity_tracks`          | POST   | `/api/tracks/backfill`                                      | Backfill activity tracks                     |
-| `boost_timeline_post`               | POST   | `/api/feed/timeline/{id}/boost`                             | Boost a timeline post                        |
-| `check_archive_import_paths`        | POST   | `/api/archive-imports/{id}/check`                           | Check archive import paths                   |
-| `clear_exercise_timer`              | DELETE | `/api/exercise-timers`                                      | Clear an exercise timer                      |
-| `clear_food_item_ingredients`       | DELETE | `/api/food-items/{id}/ingredients`                          | Clear food item ingredients                  |
-| `clear_item_value_identity`         | DELETE | `/api/activity-types/{name}/item-values/identity`           | Clear item value identity                    |
-| `clear_nutrient_recommendation`     | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | Clear nutrient recommendation                |
-| `clear_shared_food_item_override`   | DELETE | `/api/food-items/{id}/override`                             | Clear shared food item override              |
-| `complete_archive_import`           | POST   | `/api/archive-imports/{id}/complete`                        | Complete archive import                      |
-| `create_article`                    | POST   | `/api/feed/articles`                                        | Publish an article                           |
-| `create_article_draft`              | POST   | `/api/feed/article-drafts`                                  | Create an article draft                      |
-| `create_challenge`                  | POST   | `/api/challenges`                                           | Create a challenge                           |
-| `create_health_bridge_pairing`      | POST   | `/api/health-bridge/pairings`                               | Create a Health Bridge pairing               |
-| `create_segment`                    | POST   | `/api/segments`                                             | Create segment                               |
-| `create_shared_dashboard`           | POST   | `/api/shared-dashboards`                                    | Create a shared dashboard                    |
-| `create_shared_exercise`            | POST   | `/api/shared-exercises`                                     | Share an exercise                            |
-| `create_strength_plan`              | POST   | `/api/strength-plans`                                       | Create strength plan                         |
-| `create_upload_url`                 | POST   | `/api/uploads`                                              | Create an upload URL                         |
-| `delete_activity`                   | DELETE | `/api/activities/{id}`                                      | Delete activity                              |
-| `delete_activity_type`              | DELETE | `/api/activity-types/{name}`                                | Delete activity type                         |
-| `delete_article_draft`              | DELETE | `/api/feed/article-drafts/{id}`                             | Delete an article draft                      |
-| `delete_autoshare_rule`             | DELETE | `/api/autoshare-rules/{id}`                                 | Delete an auto-share rule                    |
-| `delete_challenge`                  | DELETE | `/api/challenges/{id}`                                      | Delete a hosted challenge                    |
-| `delete_check_in`                   | DELETE | `/api/check-ins/{id}`                                       | Delete a check-in                            |
-| `delete_check_in_form`              | DELETE | `/api/check-in-forms/{id}`                                  | Delete a check-in form                       |
-| `delete_custom_metric`              | DELETE | `/api/metrics/custom/{name}`                                | Delete custom metric                         |
-| `delete_deduction_rule`             | DELETE | `/api/deduction-rules/{id}`                                 | Delete a deduction rule                      |
-| `delete_feed_image`                 | DELETE | `/api/feed/images/{id}`                                     | Delete a picture                             |
-| `delete_feed_post`                  | DELETE | `/api/feed/{postId}`                                        | Delete a post                                |
-| `delete_food_item`                  | DELETE | `/api/food-items/{id}`                                      | Delete food item                             |
-| `delete_food_item_portion`          | DELETE | `/api/food-items/{id}/portions/{portionId}`                 | Delete food item portion                     |
-| `delete_item_value_alias`           | DELETE | `/api/activity-types/{name}/item-values/aliases/{id}`       | Delete item value alias                      |
-| `delete_meal`                       | DELETE | `/api/meals/{id}`                                           | Delete meal                                  |
-| `delete_metric`                     | DELETE | `/api/metrics/{metric}`                                     | Delete metric measurement                    |
-| `delete_metric_data`                | DELETE | `/api/metrics/{metric}/data`                                | Delete manual metric data                    |
-| `delete_my_account`                 | DELETE | `/api/account`                                              | Delete my account                            |
-| `delete_named_location`             | DELETE | `/api/locations/named/{id}`                                 | Delete named location                        |
-| `delete_note`                       | DELETE | `/api/notes/{id}`                                           | Delete a comment                             |
-| `delete_note_attachment`            | DELETE | `/api/notes/{id}/attachments/{attachment_id}`               | Delete an entry attachment                   |
-| `delete_note_template`              | DELETE | `/api/note-templates/{id}`                                  | Delete an entry template                     |
-| `delete_oidc_provider`              | DELETE | `/api/admin/oidc-providers/{id}`                            | Delete a sign-in provider                    |
-| `delete_person`                     | DELETE | `/api/people/{id}`                                          | Delete a person                              |
-| `delete_person_date`                | DELETE | `/api/people/{id}/dates/{date_id}`                          | Delete a person's date                       |
-| `delete_push_subscription`          | DELETE | `/api/notifications/push/subscriptions/{id}`                | Remove a push subscription                   |
-| `delete_reminder`                   | DELETE | `/api/reminders/{id}`                                       | Delete a reminder                            |
-| `delete_report`                     | DELETE | `/api/reports/{id}`                                         | Delete report                                |
-| `delete_route`                      | DELETE | `/api/routes/{id}`                                          | Delete route                                 |
-| `delete_scorecard`                  | DELETE | `/api/scorecard`                                            | Delete fitness scorecard                     |
-| `delete_screentime_category`        | DELETE | `/api/screentime-categories/{id}`                           | Delete a screentime category                 |
-| `delete_segment`                    | DELETE | `/api/segments/{id}`                                        | Delete segment                               |
-| `delete_sensitivity_flag`           | DELETE | `/api/sensitivity-flags/{id}`                               | Delete sensitivity flag                      |
-| `delete_shared_dashboard`           | DELETE | `/api/shared-dashboards/{id}`                               | Delete a shared dashboard                    |
-| `delete_shared_exercise`            | DELETE | `/api/shared-exercises/{id}`                                | Delete a shared exercise                     |
-| `delete_strength_plan`              | DELETE | `/api/strength-plans/{id}`                                  | Delete strength plan                         |
-| `delete_test_run`                   | DELETE | `/api/test-runs/{id}`                                       | Delete a test run                            |
-| `delete_user`                       | DELETE | `/api/admin/users/{username}`                               | Delete a user                                |
-| `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow     |
-| `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                    |
-| `dismiss_suggested_segment`         | POST   | `/api/segments/suggested/{id}/dismiss`                      | Dismiss suggested segment                    |
-| `duplicate_food_item`               | POST   | `/api/food-items/{id}/duplicate`                            | Duplicate food item                          |
-| `evaluate_deduction_rules`          | POST   | `/api/deduction-rules/evaluate`                             | Evaluate deduction rules                     |
-| `export_article_markdown`           | GET    | `/api/feed/articles/{postId}/export`                        | Export an article as markdown                |
-| `export_data_dump`                  | POST   | `/api/export/dump-link`                                     | Create a database export link                |
-| `find_food_by_barcode`              | POST   | `/api/food-items/by-barcode`                                | Find food by barcode                         |
-| `follow_actor`                      | POST   | `/api/feed/following`                                       | Follow an account                            |
-| `follow_tag`                        | POST   | `/api/feed/followed-tags`                                   | Follow a hashtag                             |
-| `get_activity_detail`               | GET    | `/api/activities/{id}/full`                                 | Get activity detail                          |
-| `get_activity_impact`               | GET    | `/api/correlations/activity-impact/{activity}`              | Get activity impact                          |
-| `get_activity_item_history`         | GET    | `/api/activities/{id}/item-history`                         | Get activity item history                    |
-| `get_activity_neighbors`            | GET    | `/api/activities/{id}/neighbors`                            | Get activity neighbors                       |
-| `get_activity_records`              | GET    | `/api/activity-types/{name}/records`                        | Get activity records                         |
-| `get_activity_track`                | GET    | `/api/activities/{id}/track`                                | Get activity track                           |
-| `get_activity_type_summary`         | GET    | `/api/activity-types/{name}/summary`                        | Get activity type summary                    |
-| `get_archive_import`                | GET    | `/api/archive-imports/{id}`                                 | Get archive import                           |
-| `get_article_draft`                 | GET    | `/api/feed/article-drafts/{id}`                             | Get an article draft                         |
-| `get_baseline`                      | GET    | `/api/correlations/baseline`                                | Get physiological baseline                   |
-| `get_challenge`                     | GET    | `/api/challenges/{id}`                                      | Get a hosted challenge                       |
-| `get_challenge_members`             | GET    | `/api/challenges/{id}/members`                              | List challenge members                       |
-| `get_challenge_standings`           | GET    | `/api/challenges/{id}/standings`                            | Get challenge standings                      |
-| `get_challenge_thread`              | GET    | `/api/challenges/thread`                                    | Read a challenge's comment thread            |
-| `get_changelog`                     | GET    | `/api/changelog`                                            | Get the changelog                            |
-| `get_chart_first_day`               | GET    | `/api/chart-data/first-day`                                 | Get the first day of a chart source          |
-| `get_check_in_adherence`            | GET    | `/api/check-in-forms/{id}/adherence`                        | Get check-in adherence                       |
-| `get_check_in_form`                 | GET    | `/api/check-in-forms/{id}`                                  | Get a check-in form                          |
-| `get_daily_summary`                 | GET    | `/api/daily-summary`                                        | Get daily summary                            |
-| `get_dashboard_data`                | GET    | `/api/dashboard/data`                                       | Get dashboard data                           |
-| `get_dashboard_data`                | GET    | `/api/shared-dashboards/{id}/data`                          | Get shared dashboard data                    |
-| `get_dashboard_layout`              | GET    | `/api/dashboard`                                            | Get dashboard configuration                  |
-| `get_data_presence`                 | GET    | `/api/dashboard/data-presence`                              | Get data presence                            |
-| `get_data_sources_overview`         | GET    | `/api/data-sources/overview`                                | Get the data sources overview                |
-| `get_detected_locations`            | GET    | `/api/locations/detected`                                   | Get detected locations                       |
-| `get_dropbox_folder`                | GET    | `/api/dropbox/folder`                                       | Get the Dropbox import folder                |
-| `get_event_probability`             | POST   | `/api/correlations/event-probability`                       | Get event probability                        |
-| `get_exercise_catalog_entry`        | GET    | `/api/exercise-catalog/{key}`                               | Get exercise catalogue entry                 |
-| `get_feed_post`                     | GET    | `/api/feed/{postId}`                                        | Get a post                                   |
-| `get_feed_post_replies`             | GET    | `/api/feed/{postId}/replies`                                | List a post's replies                        |
-| `get_food_item`                     | GET    | `/api/food-items/{id}`                                      | Get food item                                |
-| `get_generic_correlation`           | POST   | `/api/correlations/generic`                                 | Get generic correlation                      |
-| `get_goal_history`                  | GET    | `/api/goals/{id}/history`                                   | Get goal history                             |
-| `get_goal_progress`                 | GET    | `/api/goals/progress`                                       | Get goal progress                            |
-| `get_goal_streaks`                  | GET    | `/api/goals/streaks`                                        | Get goal streaks                             |
-| `get_hrv_activities_correlation`    | GET    | `/api/correlations/hrv-activities`                          | Correlate HRV with activities                |
-| `get_impact_metrics`                | GET    | `/api/correlations/impact-metrics`                          | List impact metrics                          |
-| `get_import_job`                    | GET    | `/api/admin/imports/{id}`                                   | Get an import job                            |
-| `get_item_value_identity`           | GET    | `/api/activity-types/{name}/item-values/identity`           | Get item value identity                      |
-| `get_joined_challenge`              | GET    | `/api/challenges/participations/{id}`                       | Get a joined challenge                       |
-| `get_journal_context`               | GET    | `/api/journal-context`                                      | Get the journal context line for a day       |
-| `get_latest_metric`                 | GET    | `/api/metrics/latest/{metric}`                              | Get latest metric value                      |
-| `get_latest_sleep`                  | GET    | `/api/latest-sleep`                                         | Get last night's sleep                       |
-| `get_location_summary`              | GET    | `/api/locations/summary`                                    | Get location summary                         |
-| `get_meal`                          | GET    | `/api/meals/{id}`                                           | Get meal                                     |
-| `get_media_play`                    | GET    | `/api/media/play`                                           | Get a media play                             |
-| `get_media_summary`                 | GET    | `/api/media/summary`                                        | Media summary                                |
-| `get_metric_correlation`            | POST   | `/api/correlations/continuous`                              | Get continuous correlation                   |
-| `get_muscle_group_history`          | GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | Get muscle group history                     |
-| `get_muscle_recovery`               | GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | Get muscle recovery                          |
-| `get_muscle_recovery_history`       | GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | Get muscle recovery history                  |
-| `get_my_email`                      | GET    | `/api/account/email`                                        | Get my email                                 |
-| `get_my_plan`                       | GET    | `/api/account/plan`                                         | Get my plan                                  |
-| `get_named_locations`               | GET    | `/api/locations/named`                                      | Get named locations                          |
-| `get_note`                          | GET    | `/api/notes/{id}`                                           | Get a comment                                |
-| `get_note_attachment`               | GET    | `/api/notes/{id}/attachments/{attachment_id}`               | Get an entry attachment                      |
-| `get_note_link_suggestions`         | GET    | `/api/notes/{id}/link-suggestions`                          | Get link suggestions for a journal entry     |
-| `get_note_neighbors`                | GET    | `/api/notes/{id}/neighbors`                                 | Get the neighbouring Journal entries         |
-| `get_notes`                         | GET    | `/api/notes`                                                | List comments                                |
-| `get_nutrient_recommendations`      | GET    | `/api/nutrient-recommendations`                             | List nutrient recommendations                |
-| `get_outbound_sync`                 | GET    | `/api/sync/outbound`                                        | Get pending outbound sync entries            |
-| `get_outbound_sync_history`         | GET    | `/api/sync/outbound/history`                                | Get outbound sync history                    |
-| `get_person`                        | GET    | `/api/people/{id}`                                          | Get a person                                 |
-| `get_places_summary`                | GET    | `/api/locations/places-summary`                             | Places summary                               |
-| `get_raw_locations`                 | GET    | `/api/locations/raw`                                        | Get raw location points                      |
-| `get_recent_activities`             | GET    | `/api/activities/recent`                                    | Get the latest activities                    |
-| `get_report`                        | GET    | `/api/reports/{id}`                                         | Get report                                   |
-| `get_route`                         | GET    | `/api/routes/{id}`                                          | Get route                                    |
-| `get_scorecard`                     | GET    | `/api/scorecard`                                            | Get fitness scorecard                        |
-| `get_segment`                       | GET    | `/api/segments/{id}`                                        | Get segment                                  |
-| `get_shared_dashboard`              | GET    | `/api/shared-dashboards/{id}`                               | Get a shared dashboard                       |
-| `get_shared_exercise`               | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                        |
-| `get_sign_in_settings`              | GET    | `/api/admin/sign-in-settings`                               | Get sign-in settings                         |
-| `get_sleep_debt`                    | GET    | `/api/sleep-debt`                                           | Get sleep debt                               |
-| `get_stored_detected_locations`     | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                |
-| `get_strength_plan`                 | GET    | `/api/strength-plans/{id}`                                  | Get strength plan                            |
-| `get_strength_score`                | GET    | `/api/activity-types/{name}/strength-score`                 | Get strength score                           |
-| `get_strength_score_history`        | GET    | `/api/activity-types/{name}/strength-score/history`         | Get strength score history                   |
-| `get_sync_status`                   | GET    | `/api/sync/status`                                          | Get sync status                              |
-| `get_tag_mappings`                  | GET    | `/api/user/settings`                                        | Get user settings                            |
-| `get_timeline_replies`              | GET    | `/api/feed/timeline/{id}/replies`                           | Read a timeline post's replies               |
-| `get_training_instructions`         | GET    | `/api/training-instructions`                                | Get training instructions                    |
-| `get_training_load`                 | GET    | `/api/training-load`                                        | Get training load                            |
-| `get_trend`                         | GET    | `/api/trends`                                               | Get trend                                    |
-| `get_unique_tags`                   | GET    | `/api/activity-types`                                       | List activity types                          |
-| `get_user_settings`                 | GET    | `/api/user/settings`                                        | Get user settings                            |
-| `get_user_usage`                    | GET    | `/api/admin/users/{username}`                               | Get a user's usage                           |
-| `get_weather`                       | GET    | `/api/weather`                                              | Get the weather for a day or span            |
-| `hide_challenge_comment`            | POST   | `/api/challenges/thread/entries/{entryId}/hidden`           | Hide a thread entry                          |
-| `hide_public_tag_post`              | DELETE | `/api/admin/public-tag-posts/{id}`                          | Hide a tag page post                         |
-| `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories              |
-| `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                          |
-| `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                 |
-| `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                               |
-| `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                      |
-| `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                            |
-| `like_timeline_post`                | POST   | `/api/feed/timeline/{id}/like`                              | Like a timeline post                         |
-| `list_activity_field_values`        | GET    | `/api/activity-types/{name}/field-values`                   | List activity field values                   |
-| `list_activity_type_catalog`        | GET    | `/api/activity-type-catalog`                                | List built-in activity type catalogue        |
-| `list_activity_types`               | GET    | `/api/activity-types`                                       | List activity types                          |
-| `list_archive_import_items`         | GET    | `/api/archive-imports/{id}/items`                           | List archive import items                    |
-| `list_archive_import_sources`       | GET    | `/api/archive-imports/sources`                              | List archive import sources                  |
-| `list_archive_imports`              | GET    | `/api/archive-imports`                                      | List archive imports                         |
-| `list_article_drafts`               | GET    | `/api/feed/article-drafts`                                  | List my article drafts                       |
-| `list_autoshare_rules`              | GET    | `/api/autoshare-rules`                                      | List auto-share rules                        |
-| `list_challenges`                   | GET    | `/api/challenges`                                           | List my challenges                           |
-| `list_check_in_forms`               | GET    | `/api/check-in-forms`                                       | List check-in forms                          |
-| `list_check_in_templates`           | GET    | `/api/check-in-templates`                                   | List check-in templates                      |
-| `list_correlation_selectors`        | GET    | `/api/correlations/selectors`                               | List correlation selectors                   |
-| `list_custom_metrics`               | GET    | `/api/metrics/custom`                                       | List custom metrics                          |
-| `list_deduction_rules`              | GET    | `/api/deduction-rules`                                      | List deduction rules                         |
-| `list_deleted_note_attachments`     | GET    | `/api/notes/{id}/attachments`                               | List entry attachments                       |
-| `list_deleted_notes`                | GET    | `/api/notes/deleted`                                        | List deleted comments                        |
-| `list_due`                          | GET    | `/api/due`                                                  | List due check-ins                           |
-| `list_exercise_timers`              | GET    | `/api/exercise-timers`                                      | List exercise timers                         |
-| `list_federation_delivery_failures` | GET    | `/api/admin/federation/delivery-failures`                   | List failing delivery servers                |
-| `list_feed`                         | GET    | `/api/feed`                                                 | List my posts                                |
-| `list_feed_images`                  | GET    | `/api/feed/images`                                          | List my pictures                             |
-| `list_feed_post_reactions`          | GET    | `/api/feed/{postId}/reactions`                              | List a post's reactions                      |
-| `list_followed_tags`                | GET    | `/api/feed/followed-tags`                                   | List my followed hashtags                    |
-| `list_followers`                    | GET    | `/api/feed/followers`                                       | List my followers                            |
-| `list_following`                    | GET    | `/api/feed/following`                                       | List who I follow                            |
-| `list_food_item_portions`           | GET    | `/api/food-items/{id}/portions`                             | List food item portions                      |
-| `list_health_bridge_devices`        | GET    | `/api/health-bridge/devices`                                | List Health Bridge devices                   |
-| `list_hidden_public_tag_posts`      | GET    | `/api/admin/public-tag-hidden`                              | List hidden tag page posts                   |
-| `list_home_assistant_entities`      | GET    | `/api/home-assistant/entities`                              | List Home Assistant tracker entities         |
-| `list_import_jobs`                  | GET    | `/api/admin/imports`                                        | List import jobs                             |
-| `list_important_dates`              | GET    | `/api/people/dates`                                         | List important dates                         |
-| `list_item_value_aliases`           | GET    | `/api/activity-types/{name}/item-values/aliases`            | List item value aliases                      |
-| `list_joined_challenges`            | GET    | `/api/challenges/participations/mine`                       | List my challenge participations             |
-| `list_media_artist_kinds`           | GET    | `/api/media/artist-kinds`                                   | List artist kinds                            |
-| `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue               |
-| `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                           |
-| `list_note_link_suggestions`        | GET    | `/api/notes/link-suggestions`                               | List link suggestions over journal entries   |
-| `list_note_revisions`               | GET    | `/api/notes/{id}/revisions`                                 | List comment revisions                       |
-| `list_note_tags`                    | GET    | `/api/notes/tags`                                           | List journal tags                            |
-| `list_note_templates`               | GET    | `/api/note-templates`                                       | List entry templates                         |
-| `list_notification_types`           | GET    | `/api/notifications/types`                                  | List notification types                      |
-| `list_notifications`                | GET    | `/api/notifications`                                        | List notifications                           |
-| `list_oidc_providers`               | GET    | `/api/admin/oidc-providers`                                 | List sign-in providers (admin)               |
-| `list_people`                       | GET    | `/api/people`                                               | List people                                  |
-| `list_person_activities`            | GET    | `/api/people/{id}/activities`                               | List a person's activities                   |
-| `list_person_posts`                 | GET    | `/api/people/{id}/posts`                                    | List a person's posts                        |
-| `list_public_tag_blocks`            | GET    | `/api/admin/public-tag-blocks`                              | List tag page blocks                         |
-| `list_public_tag_posts`             | GET    | `/api/public/tags/{tag}/posts`                              | List a public tag page                       |
-| `list_push_subscriptions`           | GET    | `/api/notifications/push/subscriptions`                     | List push subscriptions                      |
-| `list_relays`                       | GET    | `/api/admin/relays`                                         | List relays                                  |
-| `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                               |
-| `list_routes`                       | GET    | `/api/routes`                                               | List routes                                  |
-| `list_running_activities`           | GET    | `/api/activities/running`                                   | List running activities                      |
-| `list_scorecard_templates`          | GET    | `/api/scorecard-templates`                                  | List fitness scorecard templates             |
-| `list_screentime_categories`        | GET    | `/api/screentime-categories`                                | List screentime categories                   |
-| `list_segments`                     | GET    | `/api/segments`                                             | List segments                                |
-| `list_sensitivity_flags`            | GET    | `/api/sensitivity-flags`                                    | List sensitivity flags                       |
-| `list_shared_dashboards`            | GET    | `/api/shared-dashboards`                                    | List shared dashboards                       |
-| `list_shared_exercises`             | GET    | `/api/shared-exercises`                                     | List shared exercises                        |
-| `list_strength_plans`               | GET    | `/api/strength-plans`                                       | List strength plans                          |
-| `list_suggested_segments`           | GET    | `/api/segments/suggested`                                   | List suggested segments                      |
-| `list_timeline`                     | GET    | `/api/feed/timeline`                                        | List the home timeline                       |
-| `list_unmapped_item_values`         | GET    | `/api/activity-types/{name}/item-values/unmapped`           | List unmapped item values                    |
-| `list_users`                        | GET    | `/api/admin/users`                                          | List users                                   |
-| `mark_all_notifications_read`       | POST   | `/api/notifications/read-all`                               | Mark all notifications read                  |
-| `mark_notification_read`            | POST   | `/api/notifications/{id}/read`                              | Mark a notification read                     |
-| `match_routes`                      | POST   | `/api/routes/match`                                         | Match routes                                 |
-| `match_segment`                     | POST   | `/api/segments/{id}/match`                                  | Match segment                                |
-| `merge_activities`                  | POST   | `/api/activities/merge`                                     | Merge activities                             |
-| `merge_activity_type`               | POST   | `/api/activity-types/merge`                                 | Merge activity type                          |
-| `merge_custom_metric`               | POST   | `/api/metrics/custom/merge`                                 | Merge custom metric                          |
-| `merge_food_items`                  | POST   | `/api/food-items/{id}/merge`                                | Merge food items                             |
-| `merge_item_values`                 | POST   | `/api/activity-types/{name}/item-values/merge`              | Merge item values                            |
-| `merge_note_tags`                   | POST   | `/api/notes/tags/merge`                                     | Merge journal tags                           |
-| `merge_people`                      | POST   | `/api/people/{id}/merge`                                    | Merge two people                             |
-| `merge_routes`                      | POST   | `/api/routes/{id}/merge`                                    | Merge routes                                 |
-| `preview_activity_share`            | POST   | `/api/feed/activities/{id}/preview`                         | Preview sharing an activity                  |
-| `preview_article`                   | POST   | `/api/feed/articles/preview`                                | Preview an article                           |
-| `preview_autoshare_rule`            | POST   | `/api/autoshare-rules/preview`                              | Preview an auto-share rule                   |
-| `preview_challenge`                 | GET    | `/api/challenges/preview`                                   | Preview a challenge by URL                   |
-| `preview_check_in_schedule`         | POST   | `/api/check-ins/schedule-preview`                           | Preview a check-in schedule                  |
-| `preview_dashboard_period_share`    | POST   | `/api/feed/dashboards/preview`                              | Preview sharing a dashboard period           |
-| `preview_deduction_rule`            | POST   | `/api/deduction-rules/preview`                              | Preview a deduction rule                     |
-| `preview_exercise_share`            | POST   | `/api/feed/exercises/preview`                               | Preview sharing an exercise                  |
-| `preview_food_item_merge`           | GET    | `/api/food-items/{id}/merge-preview`                        | Preview food item merge                      |
-| `promote_detected_location`         | POST   | `/api/locations/detected/promote`                           | Promote detected location                    |
-| `promote_suggested_segment`         | POST   | `/api/segments/suggested/{id}/promote`                      | Add suggested segment                        |
-| `publish_article_draft`             | POST   | `/api/feed/article-drafts/{id}/publish`                     | Publish an article draft                     |
-| `query_activities`                  | GET    | `/api/activities`                                           | Get activities                               |
-| `query_activity_sessions`           | GET    | `/api/activity-types/{name}/sessions`                       | Query activity sessions                      |
-| `query_audit_log`                   | GET    | `/api/user/audit-log`                                       | Query audit log                              |
-| `query_chart_data`                  | GET    | `/api/chart-data`                                           | Get chart data                               |
-| `query_check_ins`                   | GET    | `/api/check-ins`                                            | List check-ins                               |
-| `query_frequent_food_items`         | GET    | `/api/meals/frequent-food-items`                            | List frequent food items                     |
-| `query_frequent_meals`              | GET    | `/api/meals/frequent`                                       | List frequent meals                          |
-| `query_locations`                   | GET    | `/api/locations`                                            | Get place visits                             |
-| `query_meals`                       | GET    | `/api/meals`                                                | Query meals                                  |
-| `query_meals_period_summary`        | GET    | `/api/meals/period-summary`                                 | Get meal period summary                      |
-| `query_media_plays`                 | GET    | `/api/media/plays`                                          | Query media plays                            |
-| `query_metrics`                     | GET    | `/api/metrics/{metric}`                                     | Query time series metrics                    |
-| `query_metrics_bucketed`            | GET    | `/api/metrics/bucketed`                                     | Query bucketed metrics                       |
-| `query_notes`                       | GET    | `/api/notes`                                                | List comments                                |
-| `query_overnight_stays`             | GET    | `/api/locations/overnight-stays`                            | Get overnight stays                          |
-| `query_period_summary`              | GET    | `/api/period-summary`                                       | Get period summary                           |
-| `query_productivity`                | GET    | `/api/productivity`                                         | Get productivity data                        |
-| `query_productivity_bucketed`       | GET    | `/api/productivity/bucketed`                                | Get bucketed screen time                     |
-| `query_raw_records`                 | GET    | `/api/raw-records`                                          | Query raw sync records                       |
-| `query_reports`                     | GET    | `/api/reports`                                              | Query reports                                |
-| `query_tags`                        | GET    | `/api/activities`                                           | Get activities                               |
-| `query_test_runs`                   | GET    | `/api/test-runs`                                            | List test runs                               |
-| `query_top_apps`                    | GET    | `/api/productivity/top-apps`                                | Top apps by screen time                      |
-| `query_top_media`                   | GET    | `/api/media/plays/top`                                      | Top artists, albums or tracks                |
-| `query_uncategorized_apps`          | GET    | `/api/productivity/uncategorized-apps`                      | Uncategorized apps                           |
-| `recalculate_calories`              | POST   | `/api/metrics/recalculate-calories`                         | Recalculate calories                         |
-| `recategorize_screentime`           | POST   | `/api/screentime-categories/recategorize`                   | Recategorize screen time                     |
-| `reject_follower`                   | DELETE | `/api/feed/followers/{id}`                                  | Reject or remove a follower                  |
-| `remove_challenge_banner`           | DELETE | `/api/challenges/{id}/banner`                               | Remove a challenge banner                    |
-| `remove_challenge_member`           | DELETE | `/api/challenges/{id}/members/{memberId}`                   | Remove a challenge member                    |
-| `remove_public_tag_block`           | DELETE | `/api/admin/public-tag-blocks/{id}`                         | Remove a tag page block                      |
-| `remove_relay`                      | DELETE | `/api/admin/relays/{id}`                                    | Remove a relay                               |
-| `rename_activity_type`              | POST   | `/api/activity-types/{name}/rename`                         | Rename activity type                         |
-| `reply_to_timeline_post`            | POST   | `/api/feed/timeline/{id}/reply`                             | Reply to a timeline post                     |
-| `reprocess_garmin_pushes`           | POST   | `/api/sync/garmin/reprocess-pushes`                         | Process Garmin pushes again                  |
-| `requeue_outbound_sync`             | POST   | `/api/sync/outbound/requeue`                                | Re-queue an outbound sync entry              |
-| `resend_post_updates`               | POST   | `/api/admin/federation/resend-post-updates`                 | Re-send post Updates                         |
-| `reset_dashboard_layout`            | POST   | `/api/dashboard/reset`                                      | Reset dashboard configuration                |
-| `reset_sync_state`                  | DELETE | `/api/sync/calendars/state`                                 | Reset calendar sync state                    |
-| `reset_sync_state`                  | DELETE | `/api/sync/dropbox/state`                                   | Reset Dropbox sync state                     |
-| `reset_sync_state`                  | DELETE | `/api/sync/garmin/state`                                    | Reset Garmin sync state                      |
-| `reset_sync_state`                  | DELETE | `/api/sync/gravl/state`                                     | Reset Gravl sync state                       |
-| `reset_sync_state`                  | DELETE | `/api/sync/home-assistant/state`                            | Reset Home Assistant sync state              |
-| `reset_sync_state`                  | DELETE | `/api/sync/lastfm/state`                                    | Reset Last.fm sync state                     |
-| `reset_sync_state`                  | DELETE | `/api/sync/oura/state`                                      | Reset Oura sync state                        |
-| `reset_sync_state`                  | DELETE | `/api/sync/rescuetime/state`                                | Reset RescueTime sync state                  |
-| `reset_sync_state`                  | DELETE | `/api/sync/strava/state`                                    | Reset Strava sync state                      |
-| `reset_sync_state`                  | DELETE | `/api/sync/wahoo/state`                                     | Reset Wahoo sync state                       |
-| `reset_sync_state`                  | DELETE | `/api/sync/weather/state`                                   | Reset weather sync state                     |
-| `reset_sync_state`                  | DELETE | `/api/sync/withings/state`                                  | Reset Withings sync state                    |
-| `resnapshot_meals_for_food_item`    | POST   | `/api/food-items/{id}/resnapshot-meals`                     | Re-snapshot meals for food item              |
-| `restore_activity`                  | POST   | `/api/activities/{id}/restore`                              | Restore activity                             |
-| `restore_check_in`                  | POST   | `/api/check-ins/{id}/restore`                               | Restore a check-in                           |
-| `restore_check_in_form`             | POST   | `/api/check-in-forms/{id}/restore`                          | Restore a check-in form                      |
-| `restore_note`                      | POST   | `/api/notes/{id}/restore`                                   | Restore a comment                            |
-| `restore_note_attachment`           | POST   | `/api/notes/{id}/attachments/{attachment_id}/restore`       | Restore an entry attachment                  |
-| `restore_note_template`             | POST   | `/api/note-templates/{id}/restore`                          | Restore an entry template                    |
-| `restore_person`                    | POST   | `/api/people/{id}/restore`                                  | Restore a person                             |
-| `restore_scorecard`                 | POST   | `/api/scorecard/restore`                                    | Restore fitness scorecard                    |
-| `restore_test_run`                  | POST   | `/api/test-runs/{id}/restore`                               | Restore a test run                           |
-| `resync_garmin_activity_detail`     | POST   | `/api/activities/{id}/resync-detail`                        | Re-sync Garmin activity detail               |
-| `revoke_health_bridge_device`       | DELETE | `/api/health-bridge/devices/{id}`                           | Revoke a Health Bridge device                |
-| `run_notification_action`           | POST   | `/api/notifications/{id}/actions/{key}`                     | Run a notification action                    |
-| `scan_suggested_segments`           | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                  |
-| `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                    |
-| `search_food_items`                 | GET    | `/api/food-items`                                           | Search food items                            |
-| `search_notes`                      | GET    | `/api/notes/search`                                         | Search comments                              |
-| `send_email_verification`           | POST   | `/api/account/email/verification`                           | Resend my email verification link            |
-| `send_test_push`                    | POST   | `/api/notifications/push/test`                              | Send a test push                             |
-| `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post    |
-| `set_dashboard_layout`              | PUT    | `/api/dashboard`                                            | Save dashboard configuration                 |
-| `set_default_food_item_portion`     | PUT    | `/api/food-items/{id}/default-portion`                      | Set default food item portion                |
-| `set_dropbox_folder`                | PUT    | `/api/dropbox/folder`                                       | Set the Dropbox import folder                |
-| `set_exercise_timer`                | PUT    | `/api/exercise-timers`                                      | Set an exercise timer                        |
-| `set_followed_tag_notify`           | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                    |
-| `set_following_notify`              | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                              |
-| `set_food_item_ingredients`         | PUT    | `/api/food-items/{id}/ingredients`                          | Set food item ingredients                    |
-| `set_food_item_reference`           | PUT    | `/api/food-items/{id}/reference`                            | Set food item reference                      |
-| `set_food_item_sensitivities`       | PUT    | `/api/food-items/{id}/sensitivities`                        | Set food item sensitivities                  |
-| `set_item_value_identity`           | PUT    | `/api/activity-types/{name}/item-values/identity`           | Set item value identity                      |
-| `set_media_artist_kind`             | PUT    | `/api/media/artist-kinds`                                   | Set an artist kind                           |
-| `set_my_email`                      | PUT    | `/api/account/email`                                        | Set my email                                 |
-| `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                |
-| `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                  |
-| `set_scorecard`                     | PUT    | `/api/scorecard`                                            | Set fitness scorecard                        |
-| `set_shared_food_item_override`     | PUT    | `/api/food-items/{id}/override`                             | Set shared food item override                |
-| `set_tag_mapping`                   | PUT    | `/api/user/tag-mappings/{tag_key}`                          | Set a tag mapping                            |
-| `set_training_instructions`         | PUT    | `/api/training-instructions`                                | Set training instructions                    |
-| `set_user_plan`                     | PATCH  | `/api/admin/users/{username}/plan`                          | Change a user's plan                         |
-| `share_activity`                    | POST   | `/api/feed/activities/{id}/share`                           | Share an activity                            |
-| `share_challenge`                   | POST   | `/api/feed/challenges`                                      | Share a challenge                            |
-| `share_dashboard_period`            | POST   | `/api/feed/dashboards`                                      | Share a dashboard period                     |
-| `share_exercise`                    | POST   | `/api/feed/exercises`                                       | Share an exercise                            |
-| `skip_autoshare`                    | POST   | `/api/autoshare-rules/skips`                                | Skip auto-sharing an activity                |
-| `start_activity`                    | POST   | `/api/activities/start`                                     | Start activity timer                         |
-| `start_archive_import`              | POST   | `/api/archive-imports`                                      | Start archive import                         |
-| `start_livsmedelsverket_import`     | POST   | `/api/admin/imports/livsmedelsverket`                       | Start a Livsmedelsverket import              |
-| `stop_activity`                     | POST   | `/api/activities/{id}/stop`                                 | Stop activity timer                          |
-| `submit_check_in`                   | POST   | `/api/check-ins`                                            | Submit a check-in                            |
-| `subscribe_withings_push`           | POST   | `/api/auth/withings/subscribe`                              | Retry the Withings push subscription         |
-| `sync_calendars`                    | POST   | `/api/sync/calendars`                                       | Sync calendars                               |
-| `sync_dropbox`                      | POST   | `/api/sync/dropbox`                                         | Sync Dropbox activity files                  |
-| `sync_garmin`                       | POST   | `/api/sync/garmin`                                          | Sync Garmin data                             |
-| `sync_gravl`                        | POST   | `/api/sync/gravl`                                           | Sync Gravl workouts                          |
-| `sync_home_assistant`               | POST   | `/api/sync/home-assistant`                                  | Sync Home Assistant locations                |
-| `sync_lastfm`                       | POST   | `/api/sync/lastfm`                                          | Sync Last.fm scrobbles                       |
-| `sync_oura`                         | POST   | `/api/sync/oura`                                            | Sync Oura data                               |
-| `sync_rescuetime`                   | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                         |
-| `sync_strava`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                       |
-| `sync_wahoo`                        | POST   | `/api/sync/wahoo`                                           | Sync Wahoo workouts                          |
-| `sync_weather`                      | POST   | `/api/sync/weather`                                         | Sync weather                                 |
-| `sync_withings`                     | POST   | `/api/sync/withings`                                        | Sync Withings measurements                   |
-| `unboost_timeline_post`             | DELETE | `/api/feed/timeline/{id}/boost`                             | Unboost a timeline post                      |
-| `unfollow_actor`                    | DELETE | `/api/feed/following/{id}`                                  | Unfollow an account                          |
-| `unfollow_tag`                      | DELETE | `/api/feed/followed-tags/{tag}`                             | Unfollow a hashtag                           |
-| `unhide_challenge_comment`          | DELETE | `/api/challenges/thread/entries/{entryId}/hidden`           | Unhide a thread entry                        |
-| `unhide_public_tag_post`            | DELETE | `/api/admin/public-tag-hidden/{id}`                         | Unhide a tag page post                       |
-| `unlike_timeline_post`              | DELETE | `/api/feed/timeline/{id}/like`                              | Unlike a timeline post                       |
-| `update_activity`                   | PATCH  | `/api/activities/{id}`                                      | Update activity                              |
-| `update_activity_type`              | PATCH  | `/api/activity-types/{name}`                                | Update activity type                         |
-| `update_article`                    | PATCH  | `/api/feed/articles/{postId}`                               | Update an article                            |
-| `update_article_draft`              | PATCH  | `/api/feed/article-drafts/{id}`                             | Update an article draft                      |
-| `update_autoshare_rule`             | PATCH  | `/api/autoshare-rules/{id}`                                 | Update an auto-share rule                    |
-| `update_challenge`                  | PUT    | `/api/challenges/{id}`                                      | Update a hosted challenge                    |
-| `update_check_in`                   | PATCH  | `/api/check-ins/{id}`                                       | Update a check-in                            |
-| `update_check_in_form`              | PATCH  | `/api/check-in-forms/{id}`                                  | Update a check-in form                       |
-| `update_custom_metric`              | PATCH  | `/api/metrics/custom/{name}`                                | Update custom metric                         |
-| `update_deduction_rule`             | PATCH  | `/api/deduction-rules/{id}`                                 | Update a deduction rule                      |
-| `update_feed_post`                  | PATCH  | `/api/feed/{postId}`                                        | Update a post                                |
-| `update_food_item`                  | PATCH  | `/api/food-items/{id}`                                      | Update food item                             |
-| `update_food_item_portion`          | PATCH  | `/api/food-items/{id}/portions/{portionId}`                 | Update food item portion                     |
-| `update_meal`                       | PATCH  | `/api/meals/{id}`                                           | Update meal                                  |
-| `update_named_location`             | PATCH  | `/api/locations/named/{id}`                                 | Update named location                        |
-| `update_note`                       | PATCH  | `/api/notes/{id}`                                           | Update a comment                             |
-| `update_note_template`              | PATCH  | `/api/note-templates/{id}`                                  | Update an entry template                     |
-| `update_oidc_provider`              | PUT    | `/api/admin/oidc-providers/{id}`                            | Change a sign-in provider                    |
-| `update_person`                     | PATCH  | `/api/people/{id}`                                          | Update a person                              |
-| `update_person_date`                | PATCH  | `/api/people/{id}/dates/{date_id}`                          | Update a person's date                       |
-| `update_reminder`                   | PATCH  | `/api/reminders/{id}`                                       | Update a reminder                            |
-| `update_report`                     | PATCH  | `/api/reports/{id}`                                         | Update report                                |
-| `update_route`                      | PATCH  | `/api/routes/{id}`                                          | Update route                                 |
-| `update_screentime_category`        | PATCH  | `/api/screentime-categories/{id}`                           | Update a screentime category                 |
-| `update_segment`                    | PATCH  | `/api/segments/{id}`                                        | Update segment                               |
-| `update_sensitivity_flag`           | PATCH  | `/api/sensitivity-flags/{id}`                               | Update sensitivity flag                      |
-| `update_shared_dashboard`           | PUT    | `/api/shared-dashboards/{id}`                               | Update a shared dashboard                    |
-| `update_shared_exercise`            | PUT    | `/api/shared-exercises/{id}`                                | Update a shared exercise                     |
-| `update_sign_in_settings`           | PATCH  | `/api/admin/sign-in-settings`                               | Update sign-in settings                      |
-| `update_strength_plan`              | PATCH  | `/api/strength-plans/{id}`                                  | Update strength plan                         |
-| `update_user_settings`              | PATCH  | `/api/user/settings`                                        | Update user settings                         |
+| Tool                                | Method | Path                                                        | Summary                                               |
+| ----------------------------------- | ------ | ----------------------------------------------------------- | ----------------------------------------------------- |
+| `ack_outbound_sync`                 | POST   | `/api/sync/outbound/ack`                                    | Acknowledge outbound sync entries                     |
+| `add_activity`                      | POST   | `/api/activities`                                           | Add activity                                          |
+| `add_activity_type`                 | POST   | `/api/activity-types`                                       | Add activity type                                     |
+| `add_activity_type_catalog_fields`  | POST   | `/api/activity-types/{name}/catalog-fields`                 | Add catalogue fields to activity type                 |
+| `add_autoshare_rule`                | POST   | `/api/autoshare-rules`                                      | Add an auto-share rule                                |
+| `add_challenge_comment`             | POST   | `/api/challenges/thread/comments`                           | Comment in a challenge thread                         |
+| `add_check_in_form`                 | POST   | `/api/check-in-forms`                                       | Add a check-in form                                   |
+| `add_custom_metric`                 | POST   | `/api/metrics/custom`                                       | Add custom metric                                     |
+| `add_deduction_rule`                | POST   | `/api/deduction-rules`                                      | Add a deduction rule                                  |
+| `add_feed_image`                    | POST   | `/api/feed/images`                                          | Add a picture                                         |
+| `add_food_item`                     | POST   | `/api/food-items`                                           | Add food item                                         |
+| `add_food_item_portion`             | POST   | `/api/food-items/{id}/portions`                             | Add food item portion                                 |
+| `add_meal`                          | POST   | `/api/meals`                                                | Add meal                                              |
+| `add_metric`                        | POST   | `/api/metrics`                                              | Add manual metric                                     |
+| `add_metrics_bulk`                  | POST   | `/api/metrics/bulk`                                         | Add metrics in bulk                                   |
+| `add_named_location`                | POST   | `/api/locations/named`                                      | Add named location                                    |
+| `add_note`                          | POST   | `/api/notes`                                                | Add a comment                                         |
+| `add_note_attachment`               | POST   | `/api/notes/{id}/attachments`                               | Add an entry attachment                               |
+| `add_note_template`                 | POST   | `/api/note-templates`                                       | Add an entry template                                 |
+| `add_oidc_provider`                 | POST   | `/api/admin/oidc-providers`                                 | Add a sign-in provider                                |
+| `add_person`                        | POST   | `/api/people`                                               | Add a person                                          |
+| `add_person_date`                   | POST   | `/api/people/{id}/dates`                                    | Add a date to a person                                |
+| `add_public_tag_block`              | POST   | `/api/admin/public-tag-blocks`                              | Block an author or domain from the tag pages          |
+| `add_relay`                         | POST   | `/api/admin/relays`                                         | Add a relay                                           |
+| `add_reminder`                      | POST   | `/api/reminders`                                            | Add a reminder                                        |
+| `add_report`                        | POST   | `/api/reports`                                              | Add report                                            |
+| `add_screentime_category`           | POST   | `/api/screentime-categories`                                | Add a screentime category                             |
+| `add_sensitivity_flag`              | POST   | `/api/sensitivity-flags`                                    | Add sensitivity flag                                  |
+| `approve_follower`                  | POST   | `/api/feed/followers/{id}/approve`                          | Approve a follower                                    |
+| `backfill_activity_tracks`          | POST   | `/api/tracks/backfill`                                      | Backfill activity tracks                              |
+| `boost_timeline_post`               | POST   | `/api/feed/timeline/{id}/boost`                             | Boost a timeline post                                 |
+| `check_archive_import_paths`        | POST   | `/api/archive-imports/{id}/check`                           | Check archive import paths                            |
+| `clear_exercise_timer`              | DELETE | `/api/exercise-timers`                                      | Clear an exercise timer                               |
+| `clear_food_item_ingredients`       | DELETE | `/api/food-items/{id}/ingredients`                          | Clear food item ingredients                           |
+| `clear_item_value_identity`         | DELETE | `/api/activity-types/{name}/item-values/identity`           | Clear item value identity                             |
+| `clear_nutrient_recommendation`     | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | Clear nutrient recommendation                         |
+| `clear_shared_food_item_override`   | DELETE | `/api/food-items/{id}/override`                             | Clear shared food item override                       |
+| `complete_archive_import`           | POST   | `/api/archive-imports/{id}/complete`                        | Complete archive import                               |
+| `create_article`                    | POST   | `/api/feed/articles`                                        | Publish an article                                    |
+| `create_article_draft`              | POST   | `/api/feed/article-drafts`                                  | Create an article draft                               |
+| `create_challenge`                  | POST   | `/api/challenges`                                           | Create a challenge                                    |
+| `create_health_bridge_pairing`      | POST   | `/api/health-bridge/pairings`                               | Create a Health Bridge pairing                        |
+| `create_segment`                    | POST   | `/api/segments`                                             | Create segment                                        |
+| `create_shared_dashboard`           | POST   | `/api/shared-dashboards`                                    | Create a shared dashboard                             |
+| `create_shared_exercise`            | POST   | `/api/shared-exercises`                                     | Share an exercise                                     |
+| `create_strength_plan`              | POST   | `/api/strength-plans`                                       | Create strength plan                                  |
+| `create_text_post`                  | POST   | `/api/feed/texts`                                           | Publish a text post                                   |
+| `create_upload_url`                 | POST   | `/api/uploads`                                              | Create an upload URL                                  |
+| `delete_activity`                   | DELETE | `/api/activities/{id}`                                      | Delete activity                                       |
+| `delete_activity_type`              | DELETE | `/api/activity-types/{name}`                                | Delete activity type                                  |
+| `delete_article_draft`              | DELETE | `/api/feed/article-drafts/{id}`                             | Delete an article draft                               |
+| `delete_autoshare_rule`             | DELETE | `/api/autoshare-rules/{id}`                                 | Delete an auto-share rule                             |
+| `delete_challenge`                  | DELETE | `/api/challenges/{id}`                                      | Delete a hosted challenge                             |
+| `delete_check_in`                   | DELETE | `/api/check-ins/{id}`                                       | Delete a check-in                                     |
+| `delete_check_in_form`              | DELETE | `/api/check-in-forms/{id}`                                  | Delete a check-in form                                |
+| `delete_custom_metric`              | DELETE | `/api/metrics/custom/{name}`                                | Delete custom metric                                  |
+| `delete_deduction_rule`             | DELETE | `/api/deduction-rules/{id}`                                 | Delete a deduction rule                               |
+| `delete_feed_image`                 | DELETE | `/api/feed/images/{id}`                                     | Delete a picture                                      |
+| `delete_feed_post`                  | DELETE | `/api/feed/{postId}`                                        | Delete a post                                         |
+| `delete_food_item`                  | DELETE | `/api/food-items/{id}`                                      | Delete food item                                      |
+| `delete_food_item_portion`          | DELETE | `/api/food-items/{id}/portions/{portionId}`                 | Delete food item portion                              |
+| `delete_item_value_alias`           | DELETE | `/api/activity-types/{name}/item-values/aliases/{id}`       | Delete item value alias                               |
+| `delete_meal`                       | DELETE | `/api/meals/{id}`                                           | Delete meal                                           |
+| `delete_metric`                     | DELETE | `/api/metrics/{metric}`                                     | Delete metric measurement                             |
+| `delete_metric_data`                | DELETE | `/api/metrics/{metric}/data`                                | Delete manual metric data                             |
+| `delete_my_account`                 | DELETE | `/api/account`                                              | Delete my account                                     |
+| `delete_named_location`             | DELETE | `/api/locations/named/{id}`                                 | Delete named location                                 |
+| `delete_note`                       | DELETE | `/api/notes/{id}`                                           | Delete a comment                                      |
+| `delete_note_attachment`            | DELETE | `/api/notes/{id}/attachments/{attachment_id}`               | Delete an entry attachment                            |
+| `delete_note_template`              | DELETE | `/api/note-templates/{id}`                                  | Delete an entry template                              |
+| `delete_oidc_provider`              | DELETE | `/api/admin/oidc-providers/{id}`                            | Delete a sign-in provider                             |
+| `delete_person`                     | DELETE | `/api/people/{id}`                                          | Delete a person                                       |
+| `delete_person_date`                | DELETE | `/api/people/{id}/dates/{date_id}`                          | Delete a person's date                                |
+| `delete_push_subscription`          | DELETE | `/api/notifications/push/subscriptions/{id}`                | Remove a push subscription                            |
+| `delete_reminder`                   | DELETE | `/api/reminders/{id}`                                       | Delete a reminder                                     |
+| `delete_report`                     | DELETE | `/api/reports/{id}`                                         | Delete report                                         |
+| `delete_route`                      | DELETE | `/api/routes/{id}`                                          | Delete route                                          |
+| `delete_scorecard`                  | DELETE | `/api/scorecard`                                            | Delete fitness scorecard                              |
+| `delete_screentime_category`        | DELETE | `/api/screentime-categories/{id}`                           | Delete a screentime category                          |
+| `delete_segment`                    | DELETE | `/api/segments/{id}`                                        | Delete segment                                        |
+| `delete_sensitivity_flag`           | DELETE | `/api/sensitivity-flags/{id}`                               | Delete sensitivity flag                               |
+| `delete_shared_dashboard`           | DELETE | `/api/shared-dashboards/{id}`                               | Delete a shared dashboard                             |
+| `delete_shared_exercise`            | DELETE | `/api/shared-exercises/{id}`                                | Delete a shared exercise                              |
+| `delete_strength_plan`              | DELETE | `/api/strength-plans/{id}`                                  | Delete strength plan                                  |
+| `delete_test_run`                   | DELETE | `/api/test-runs/{id}`                                       | Delete a test run                                     |
+| `delete_user`                       | DELETE | `/api/admin/users/{username}`                               | Delete a user                                         |
+| `disconnect_app`                    | DELETE | `/api/oauth/connections/{client_id}`                        | Disconnect an app                                     |
+| `disconnect_nextcloud`              | DELETE | `/api/nextcloud`                                            | Disconnect Nextcloud                                  |
+| `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow              |
+| `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                             |
+| `dismiss_suggested_segment`         | POST   | `/api/segments/suggested/{id}/dismiss`                      | Dismiss suggested segment                             |
+| `duplicate_food_item`               | POST   | `/api/food-items/{id}/duplicate`                            | Duplicate food item                                   |
+| `evaluate_deduction_rules`          | POST   | `/api/deduction-rules/evaluate`                             | Evaluate deduction rules                              |
+| `export_article_markdown`           | GET    | `/api/feed/articles/{postId}/export`                        | Export an article as markdown                         |
+| `export_data_dump`                  | POST   | `/api/export/dump-link`                                     | Create a database export link                         |
+| `find_food_by_barcode`              | POST   | `/api/food-items/by-barcode`                                | Find food by barcode                                  |
+| `follow_actor`                      | POST   | `/api/feed/following`                                       | Follow an account                                     |
+| `follow_tag`                        | POST   | `/api/feed/followed-tags`                                   | Follow a hashtag                                      |
+| `get_activity_detail`               | GET    | `/api/activities/{id}/full`                                 | Get activity detail                                   |
+| `get_activity_impact`               | GET    | `/api/correlations/activity-impact/{activity}`              | Get activity impact                                   |
+| `get_activity_item_history`         | GET    | `/api/activities/{id}/item-history`                         | Get activity item history                             |
+| `get_activity_neighbors`            | GET    | `/api/activities/{id}/neighbors`                            | Get activity neighbors                                |
+| `get_activity_records`              | GET    | `/api/activity-types/{name}/records`                        | Get activity records                                  |
+| `get_activity_track`                | GET    | `/api/activities/{id}/track`                                | Get activity track                                    |
+| `get_activity_type_summary`         | GET    | `/api/activity-types/{name}/summary`                        | Get activity type summary                             |
+| `get_archive_import`                | GET    | `/api/archive-imports/{id}`                                 | Get archive import                                    |
+| `get_article_draft`                 | GET    | `/api/feed/article-drafts/{id}`                             | Get an article draft                                  |
+| `get_baseline`                      | GET    | `/api/correlations/baseline`                                | Get physiological baseline                            |
+| `get_challenge`                     | GET    | `/api/challenges/{id}`                                      | Get a hosted challenge                                |
+| `get_challenge_members`             | GET    | `/api/challenges/{id}/members`                              | List challenge members                                |
+| `get_challenge_standings`           | GET    | `/api/challenges/{id}/standings`                            | Get challenge standings                               |
+| `get_challenge_thread`              | GET    | `/api/challenges/thread`                                    | Read a challenge's comment thread                     |
+| `get_changelog`                     | GET    | `/api/changelog`                                            | Get the changelog                                     |
+| `get_chart_first_day`               | GET    | `/api/chart-data/first-day`                                 | Get the first day of a chart source                   |
+| `get_check_in_adherence`            | GET    | `/api/check-in-forms/{id}/adherence`                        | Get check-in adherence                                |
+| `get_check_in_form`                 | GET    | `/api/check-in-forms/{id}`                                  | Get a check-in form                                   |
+| `get_daily_summary`                 | GET    | `/api/daily-summary`                                        | Get daily summary                                     |
+| `get_dashboard_data`                | GET    | `/api/dashboard/data`                                       | Get dashboard data                                    |
+| `get_dashboard_data`                | GET    | `/api/shared-dashboards/{id}/data`                          | Get shared dashboard data                             |
+| `get_dashboard_layout`              | GET    | `/api/dashboard`                                            | Get dashboard configuration                           |
+| `get_data_presence`                 | GET    | `/api/dashboard/data-presence`                              | Get data presence                                     |
+| `get_data_sources_overview`         | GET    | `/api/data-sources/overview`                                | Get the data sources overview                         |
+| `get_detected_locations`            | GET    | `/api/locations/detected`                                   | Get detected locations                                |
+| `get_dropbox_folder`                | GET    | `/api/dropbox/folder`                                       | Get the Dropbox import folder                         |
+| `get_event_probability`             | POST   | `/api/correlations/event-probability`                       | Get event probability                                 |
+| `get_exercise_catalog_entry`        | GET    | `/api/exercise-catalog/{key}`                               | Get exercise catalogue entry                          |
+| `get_feed_post`                     | GET    | `/api/feed/{postId}`                                        | Get a post                                            |
+| `get_feed_post_replies`             | GET    | `/api/feed/{postId}/replies`                                | List a post's replies                                 |
+| `get_food_item`                     | GET    | `/api/food-items/{id}`                                      | Get food item                                         |
+| `get_generic_correlation`           | POST   | `/api/correlations/generic`                                 | Get generic correlation                               |
+| `get_goal_history`                  | GET    | `/api/goals/{id}/history`                                   | Get goal history                                      |
+| `get_goal_progress`                 | GET    | `/api/goals/progress`                                       | Get goal progress                                     |
+| `get_goal_streaks`                  | GET    | `/api/goals/streaks`                                        | Get goal streaks                                      |
+| `get_hrv_activities_correlation`    | GET    | `/api/correlations/hrv-activities`                          | Correlate HRV with activities                         |
+| `get_impact_metrics`                | GET    | `/api/correlations/impact-metrics`                          | List impact metrics                                   |
+| `get_import_job`                    | GET    | `/api/admin/imports/{id}`                                   | Get an import job                                     |
+| `get_item_value_identity`           | GET    | `/api/activity-types/{name}/item-values/identity`           | Get item value identity                               |
+| `get_joined_challenge`              | GET    | `/api/challenges/participations/{id}`                       | Get a joined challenge                                |
+| `get_journal_context`               | GET    | `/api/journal-context`                                      | Get the journal context line for a day                |
+| `get_latest_metric`                 | GET    | `/api/metrics/latest/{metric}`                              | Get latest metric value                               |
+| `get_latest_sleep`                  | GET    | `/api/latest-sleep`                                         | Get last night's sleep                                |
+| `get_location_summary`              | GET    | `/api/locations/summary`                                    | Get location summary                                  |
+| `get_meal`                          | GET    | `/api/meals/{id}`                                           | Get meal                                              |
+| `get_media_play`                    | GET    | `/api/media/play`                                           | Get a media play                                      |
+| `get_media_summary`                 | GET    | `/api/media/summary`                                        | Media summary                                         |
+| `get_metric_correlation`            | POST   | `/api/correlations/continuous`                              | Get continuous correlation                            |
+| `get_muscle_group_history`          | GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | Get muscle group history                              |
+| `get_muscle_recovery`               | GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | Get muscle recovery                                   |
+| `get_muscle_recovery_history`       | GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | Get muscle recovery history                           |
+| `get_my_email`                      | GET    | `/api/account/email`                                        | Get my email                                          |
+| `get_my_plan`                       | GET    | `/api/account/plan`                                         | Get my plan                                           |
+| `get_named_locations`               | GET    | `/api/locations/named`                                      | Get named locations                                   |
+| `get_nextcloud_connection`          | GET    | `/api/nextcloud`                                            | Get the Nextcloud connection                          |
+| `get_nextcloud_files_folder`        | GET    | `/api/nextcloud/files/folder`                               | Get the Nextcloud folder of activity files            |
+| `get_note`                          | GET    | `/api/notes/{id}`                                           | Get a comment                                         |
+| `get_note_attachment`               | GET    | `/api/notes/{id}/attachments/{attachment_id}`               | Get an entry attachment                               |
+| `get_note_link_suggestions`         | GET    | `/api/notes/{id}/link-suggestions`                          | Get link suggestions for a journal entry              |
+| `get_note_neighbors`                | GET    | `/api/notes/{id}/neighbors`                                 | Get the neighbouring Journal entries                  |
+| `get_notes`                         | GET    | `/api/notes`                                                | List comments                                         |
+| `get_nutrient_recommendations`      | GET    | `/api/nutrient-recommendations`                             | List nutrient recommendations                         |
+| `get_outbound_sync`                 | GET    | `/api/sync/outbound`                                        | Get pending outbound sync entries                     |
+| `get_outbound_sync_history`         | GET    | `/api/sync/outbound/history`                                | Get outbound sync history                             |
+| `get_person`                        | GET    | `/api/people/{id}`                                          | Get a person                                          |
+| `get_places_summary`                | GET    | `/api/locations/places-summary`                             | Places summary                                        |
+| `get_raw_locations`                 | GET    | `/api/locations/raw`                                        | Get raw location points                               |
+| `get_recent_activities`             | GET    | `/api/activities/recent`                                    | Get the latest activities                             |
+| `get_report`                        | GET    | `/api/reports/{id}`                                         | Get report                                            |
+| `get_route`                         | GET    | `/api/routes/{id}`                                          | Get route                                             |
+| `get_scorecard`                     | GET    | `/api/scorecard`                                            | Get fitness scorecard                                 |
+| `get_segment`                       | GET    | `/api/segments/{id}`                                        | Get segment                                           |
+| `get_shared_dashboard`              | GET    | `/api/shared-dashboards/{id}`                               | Get a shared dashboard                                |
+| `get_shared_exercise`               | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                                 |
+| `get_sign_in_settings`              | GET    | `/api/admin/sign-in-settings`                               | Get sign-in settings                                  |
+| `get_sleep_debt`                    | GET    | `/api/sleep-debt`                                           | Get sleep debt                                        |
+| `get_stored_detected_locations`     | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                         |
+| `get_strength_plan`                 | GET    | `/api/strength-plans/{id}`                                  | Get strength plan                                     |
+| `get_strength_score`                | GET    | `/api/activity-types/{name}/strength-score`                 | Get strength score                                    |
+| `get_strength_score_history`        | GET    | `/api/activity-types/{name}/strength-score/history`         | Get strength score history                            |
+| `get_sync_status`                   | GET    | `/api/sync/status`                                          | Get sync status                                       |
+| `get_tag_mappings`                  | GET    | `/api/user/settings`                                        | Get user settings                                     |
+| `get_timeline_replies`              | GET    | `/api/feed/timeline/{id}/replies`                           | Read a timeline post's replies                        |
+| `get_training_instructions`         | GET    | `/api/training-instructions`                                | Get training instructions                             |
+| `get_training_load`                 | GET    | `/api/training-load`                                        | Get training load                                     |
+| `get_trend`                         | GET    | `/api/trends`                                               | Get trend                                             |
+| `get_unique_tags`                   | GET    | `/api/activity-types`                                       | List activity types                                   |
+| `get_user_settings`                 | GET    | `/api/user/settings`                                        | Get user settings                                     |
+| `get_user_usage`                    | GET    | `/api/admin/users/{username}`                               | Get a user's usage                                    |
+| `get_weather`                       | GET    | `/api/weather`                                              | Get the weather for a day or span                     |
+| `hide_challenge_comment`            | POST   | `/api/challenges/thread/entries/{entryId}/hidden`           | Hide a thread entry                                   |
+| `hide_public_tag_post`              | DELETE | `/api/admin/public-tag-posts/{id}`                          | Hide a tag page post                                  |
+| `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories                       |
+| `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                                   |
+| `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                          |
+| `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                                        |
+| `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                               |
+| `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                                     |
+| `like_timeline_post`                | POST   | `/api/feed/timeline/{id}/like`                              | Like a timeline post                                  |
+| `link_nextcloud_contacts`           | POST   | `/api/nextcloud/contacts/links`                             | Link Nextcloud contacts to people                     |
+| `list_activity_field_values`        | GET    | `/api/activity-types/{name}/field-values`                   | List activity field values                            |
+| `list_activity_type_catalog`        | GET    | `/api/activity-type-catalog`                                | List built-in activity type catalogue                 |
+| `list_activity_types`               | GET    | `/api/activity-types`                                       | List activity types                                   |
+| `list_archive_import_items`         | GET    | `/api/archive-imports/{id}/items`                           | List archive import items                             |
+| `list_archive_import_sources`       | GET    | `/api/archive-imports/sources`                              | List archive import sources                           |
+| `list_archive_imports`              | GET    | `/api/archive-imports`                                      | List archive imports                                  |
+| `list_article_drafts`               | GET    | `/api/feed/article-drafts`                                  | List my article drafts                                |
+| `list_autoshare_rules`              | GET    | `/api/autoshare-rules`                                      | List auto-share rules                                 |
+| `list_challenges`                   | GET    | `/api/challenges`                                           | List my challenges                                    |
+| `list_check_in_forms`               | GET    | `/api/check-in-forms`                                       | List check-in forms                                   |
+| `list_check_in_templates`           | GET    | `/api/check-in-templates`                                   | List check-in templates                               |
+| `list_connected_apps`               | GET    | `/api/oauth/connections`                                    | List connected apps                                   |
+| `list_correlation_selectors`        | GET    | `/api/correlations/selectors`                               | List correlation selectors                            |
+| `list_custom_metrics`               | GET    | `/api/metrics/custom`                                       | List custom metrics                                   |
+| `list_deduction_rules`              | GET    | `/api/deduction-rules`                                      | List deduction rules                                  |
+| `list_deleted_note_attachments`     | GET    | `/api/notes/{id}/attachments`                               | List entry attachments                                |
+| `list_deleted_notes`                | GET    | `/api/notes/deleted`                                        | List deleted comments                                 |
+| `list_due`                          | GET    | `/api/due`                                                  | List due check-ins                                    |
+| `list_exercise_timers`              | GET    | `/api/exercise-timers`                                      | List exercise timers                                  |
+| `list_federation_delivery_failures` | GET    | `/api/admin/federation/delivery-failures`                   | List failing delivery servers                         |
+| `list_feed`                         | GET    | `/api/feed`                                                 | List my posts                                         |
+| `list_feed_images`                  | GET    | `/api/feed/images`                                          | List my pictures                                      |
+| `list_feed_post_reactions`          | GET    | `/api/feed/{postId}/reactions`                              | List a post's reactions                               |
+| `list_followed_tags`                | GET    | `/api/feed/followed-tags`                                   | List my followed hashtags                             |
+| `list_followers`                    | GET    | `/api/feed/followers`                                       | List my followers                                     |
+| `list_following`                    | GET    | `/api/feed/following`                                       | List who I follow                                     |
+| `list_food_item_portions`           | GET    | `/api/food-items/{id}/portions`                             | List food item portions                               |
+| `list_health_bridge_devices`        | GET    | `/api/health-bridge/devices`                                | List Health Bridge devices                            |
+| `list_hidden_public_tag_posts`      | GET    | `/api/admin/public-tag-hidden`                              | List hidden tag page posts                            |
+| `list_home_assistant_entities`      | GET    | `/api/home-assistant/entities`                              | List Home Assistant tracker entities                  |
+| `list_import_jobs`                  | GET    | `/api/admin/imports`                                        | List import jobs                                      |
+| `list_important_dates`              | GET    | `/api/people/dates`                                         | List important dates                                  |
+| `list_item_value_aliases`           | GET    | `/api/activity-types/{name}/item-values/aliases`            | List item value aliases                               |
+| `list_joined_challenges`            | GET    | `/api/challenges/participations/mine`                       | List my challenge participations                      |
+| `list_media_artist_kinds`           | GET    | `/api/media/artist-kinds`                                   | List artist kinds                                     |
+| `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue                        |
+| `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                                    |
+| `list_nextcloud_calendars`          | GET    | `/api/nextcloud/calendars`                                  | List the Nextcloud calendars                          |
+| `list_nextcloud_contacts`           | GET    | `/api/nextcloud/contacts`                                   | List the Nextcloud contacts                           |
+| `list_nextcloud_folders`            | GET    | `/api/nextcloud/files/folders`                              | List the folders in a Nextcloud folder                |
+| `list_note_link_suggestions`        | GET    | `/api/notes/link-suggestions`                               | List link suggestions over journal entries            |
+| `list_note_revisions`               | GET    | `/api/notes/{id}/revisions`                                 | List comment revisions                                |
+| `list_note_tags`                    | GET    | `/api/notes/tags`                                           | List journal tags                                     |
+| `list_note_templates`               | GET    | `/api/note-templates`                                       | List entry templates                                  |
+| `list_notification_types`           | GET    | `/api/notifications/types`                                  | List notification types                               |
+| `list_notifications`                | GET    | `/api/notifications`                                        | List notifications                                    |
+| `list_oidc_providers`               | GET    | `/api/admin/oidc-providers`                                 | List sign-in providers (admin)                        |
+| `list_people`                       | GET    | `/api/people`                                               | List people                                           |
+| `list_person_activities`            | GET    | `/api/people/{id}/activities`                               | List a person's activities                            |
+| `list_person_posts`                 | GET    | `/api/people/{id}/posts`                                    | List a person's posts                                 |
+| `list_public_tag_blocks`            | GET    | `/api/admin/public-tag-blocks`                              | List tag page blocks                                  |
+| `list_public_tag_posts`             | GET    | `/api/public/tags/{tag}/posts`                              | List a public tag page                                |
+| `list_push_subscriptions`           | GET    | `/api/notifications/push/subscriptions`                     | List push subscriptions                               |
+| `list_relays`                       | GET    | `/api/admin/relays`                                         | List relays                                           |
+| `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                                        |
+| `list_routes`                       | GET    | `/api/routes`                                               | List routes                                           |
+| `list_running_activities`           | GET    | `/api/activities/running`                                   | List running activities                               |
+| `list_scorecard_templates`          | GET    | `/api/scorecard-templates`                                  | List fitness scorecard templates                      |
+| `list_screentime_categories`        | GET    | `/api/screentime-categories`                                | List screentime categories                            |
+| `list_segments`                     | GET    | `/api/segments`                                             | List segments                                         |
+| `list_sensitivity_flags`            | GET    | `/api/sensitivity-flags`                                    | List sensitivity flags                                |
+| `list_shared_dashboards`            | GET    | `/api/shared-dashboards`                                    | List shared dashboards                                |
+| `list_shared_exercises`             | GET    | `/api/shared-exercises`                                     | List shared exercises                                 |
+| `list_strength_plans`               | GET    | `/api/strength-plans`                                       | List strength plans                                   |
+| `list_suggested_segments`           | GET    | `/api/segments/suggested`                                   | List suggested segments                               |
+| `list_timeline`                     | GET    | `/api/feed/timeline`                                        | List the home timeline                                |
+| `list_unmapped_item_values`         | GET    | `/api/activity-types/{name}/item-values/unmapped`           | List unmapped item values                             |
+| `list_users`                        | GET    | `/api/admin/users`                                          | List users                                            |
+| `mark_all_notifications_read`       | POST   | `/api/notifications/read-all`                               | Mark all notifications read                           |
+| `mark_notification_read`            | POST   | `/api/notifications/{id}/read`                              | Mark a notification read                              |
+| `match_routes`                      | POST   | `/api/routes/match`                                         | Match routes                                          |
+| `match_segment`                     | POST   | `/api/segments/{id}/match`                                  | Match segment                                         |
+| `merge_activities`                  | POST   | `/api/activities/merge`                                     | Merge activities                                      |
+| `merge_activity_type`               | POST   | `/api/activity-types/merge`                                 | Merge activity type                                   |
+| `merge_custom_metric`               | POST   | `/api/metrics/custom/merge`                                 | Merge custom metric                                   |
+| `merge_food_items`                  | POST   | `/api/food-items/{id}/merge`                                | Merge food items                                      |
+| `merge_item_values`                 | POST   | `/api/activity-types/{name}/item-values/merge`              | Merge item values                                     |
+| `merge_note_tags`                   | POST   | `/api/notes/tags/merge`                                     | Merge journal tags                                    |
+| `merge_people`                      | POST   | `/api/people/{id}/merge`                                    | Merge two people                                      |
+| `merge_routes`                      | POST   | `/api/routes/{id}/merge`                                    | Merge routes                                          |
+| `poll_nextcloud_login`              | POST   | `/api/nextcloud/login/poll`                                 | Check a Nextcloud sign-in                             |
+| `preview_activity_share`            | POST   | `/api/feed/activities/{id}/preview`                         | Preview sharing an activity                           |
+| `preview_article`                   | POST   | `/api/feed/articles/preview`                                | Preview an article                                    |
+| `preview_autoshare_rule`            | POST   | `/api/autoshare-rules/preview`                              | Preview an auto-share rule                            |
+| `preview_challenge`                 | GET    | `/api/challenges/preview`                                   | Preview a challenge by URL                            |
+| `preview_check_in_schedule`         | POST   | `/api/check-ins/schedule-preview`                           | Preview a check-in schedule                           |
+| `preview_dashboard_period_share`    | POST   | `/api/feed/dashboards/preview`                              | Preview sharing a dashboard period                    |
+| `preview_deduction_rule`            | POST   | `/api/deduction-rules/preview`                              | Preview a deduction rule                              |
+| `preview_exercise_share`            | POST   | `/api/feed/exercises/preview`                               | Preview sharing an exercise                           |
+| `preview_food_item_merge`           | GET    | `/api/food-items/{id}/merge-preview`                        | Preview food item merge                               |
+| `promote_detected_location`         | POST   | `/api/locations/detected/promote`                           | Promote detected location                             |
+| `promote_suggested_segment`         | POST   | `/api/segments/suggested/{id}/promote`                      | Add suggested segment                                 |
+| `publish_article_draft`             | POST   | `/api/feed/article-drafts/{id}/publish`                     | Publish an article draft                              |
+| `query_activities`                  | GET    | `/api/activities`                                           | Get activities                                        |
+| `query_activity_sessions`           | GET    | `/api/activity-types/{name}/sessions`                       | Query activity sessions                               |
+| `query_audit_log`                   | GET    | `/api/user/audit-log`                                       | Query audit log                                       |
+| `query_chart_data`                  | GET    | `/api/chart-data`                                           | Get chart data                                        |
+| `query_check_ins`                   | GET    | `/api/check-ins`                                            | List check-ins                                        |
+| `query_frequent_food_items`         | GET    | `/api/meals/frequent-food-items`                            | List frequent food items                              |
+| `query_frequent_meals`              | GET    | `/api/meals/frequent`                                       | List frequent meals                                   |
+| `query_locations`                   | GET    | `/api/locations`                                            | Get place visits                                      |
+| `query_meals`                       | GET    | `/api/meals`                                                | Query meals                                           |
+| `query_meals_period_summary`        | GET    | `/api/meals/period-summary`                                 | Get meal period summary                               |
+| `query_media_plays`                 | GET    | `/api/media/plays`                                          | Query media plays                                     |
+| `query_metrics`                     | GET    | `/api/metrics/{metric}`                                     | Query time series metrics                             |
+| `query_metrics_bucketed`            | GET    | `/api/metrics/bucketed`                                     | Query bucketed metrics                                |
+| `query_notes`                       | GET    | `/api/notes`                                                | List comments                                         |
+| `query_overnight_stays`             | GET    | `/api/locations/overnight-stays`                            | Get overnight stays                                   |
+| `query_period_summary`              | GET    | `/api/period-summary`                                       | Get period summary                                    |
+| `query_productivity`                | GET    | `/api/productivity`                                         | Get productivity data                                 |
+| `query_productivity_bucketed`       | GET    | `/api/productivity/bucketed`                                | Get bucketed screen time                              |
+| `query_raw_records`                 | GET    | `/api/raw-records`                                          | Query raw sync records                                |
+| `query_reports`                     | GET    | `/api/reports`                                              | Query reports                                         |
+| `query_tags`                        | GET    | `/api/activities`                                           | Get activities                                        |
+| `query_test_runs`                   | GET    | `/api/test-runs`                                            | List test runs                                        |
+| `query_top_apps`                    | GET    | `/api/productivity/top-apps`                                | Top apps by screen time                               |
+| `query_top_media`                   | GET    | `/api/media/plays/top`                                      | Top artists, albums or tracks                         |
+| `query_uncategorized_apps`          | GET    | `/api/productivity/uncategorized-apps`                      | Uncategorized apps                                    |
+| `recalculate_calories`              | POST   | `/api/metrics/recalculate-calories`                         | Recalculate calories                                  |
+| `recategorize_screentime`           | POST   | `/api/screentime-categories/recategorize`                   | Recategorize screen time                              |
+| `reject_follower`                   | DELETE | `/api/feed/followers/{id}`                                  | Reject or remove a follower                           |
+| `remove_challenge_banner`           | DELETE | `/api/challenges/{id}/banner`                               | Remove a challenge banner                             |
+| `remove_challenge_member`           | DELETE | `/api/challenges/{id}/members/{memberId}`                   | Remove a challenge member                             |
+| `remove_public_tag_block`           | DELETE | `/api/admin/public-tag-blocks/{id}`                         | Remove a tag page block                               |
+| `remove_relay`                      | DELETE | `/api/admin/relays/{id}`                                    | Remove a relay                                        |
+| `rename_activity_type`              | POST   | `/api/activity-types/{name}/rename`                         | Rename activity type                                  |
+| `reply_to_timeline_post`            | POST   | `/api/feed/timeline/{id}/reply`                             | Reply to a timeline post                              |
+| `reprocess_garmin_pushes`           | POST   | `/api/sync/garmin/reprocess-pushes`                         | Process Garmin pushes again                           |
+| `requeue_outbound_sync`             | POST   | `/api/sync/outbound/requeue`                                | Re-queue an outbound sync entry                       |
+| `resend_post_updates`               | POST   | `/api/admin/federation/resend-post-updates`                 | Re-send post Updates                                  |
+| `reset_dashboard_layout`            | POST   | `/api/dashboard/reset`                                      | Reset dashboard configuration                         |
+| `reset_sync_state`                  | DELETE | `/api/sync/calendars/state`                                 | Reset calendar sync state                             |
+| `reset_sync_state`                  | DELETE | `/api/sync/dropbox/state`                                   | Reset Dropbox sync state                              |
+| `reset_sync_state`                  | DELETE | `/api/sync/garmin/state`                                    | Reset Garmin sync state                               |
+| `reset_sync_state`                  | DELETE | `/api/sync/gravl/state`                                     | Reset Gravl sync state                                |
+| `reset_sync_state`                  | DELETE | `/api/sync/home-assistant/state`                            | Reset Home Assistant sync state                       |
+| `reset_sync_state`                  | DELETE | `/api/sync/lastfm/state`                                    | Reset Last.fm sync state                              |
+| `reset_sync_state`                  | DELETE | `/api/sync/nextcloud/state`                                 | Reset Nextcloud sync state                            |
+| `reset_sync_state`                  | DELETE | `/api/sync/oura/state`                                      | Reset Oura sync state                                 |
+| `reset_sync_state`                  | DELETE | `/api/sync/rescuetime/state`                                | Reset RescueTime sync state                           |
+| `reset_sync_state`                  | DELETE | `/api/sync/strava/state`                                    | Reset Strava sync state                               |
+| `reset_sync_state`                  | DELETE | `/api/sync/wahoo/state`                                     | Reset Wahoo sync state                                |
+| `reset_sync_state`                  | DELETE | `/api/sync/weather/state`                                   | Reset weather sync state                              |
+| `reset_sync_state`                  | DELETE | `/api/sync/withings/state`                                  | Reset Withings sync state                             |
+| `resnapshot_meals_for_food_item`    | POST   | `/api/food-items/{id}/resnapshot-meals`                     | Re-snapshot meals for food item                       |
+| `resolve_fediverse_url`             | POST   | `/api/feed/resolve`                                         | Open a remote post or account                         |
+| `restore_activity`                  | POST   | `/api/activities/{id}/restore`                              | Restore activity                                      |
+| `restore_check_in`                  | POST   | `/api/check-ins/{id}/restore`                               | Restore a check-in                                    |
+| `restore_check_in_form`             | POST   | `/api/check-in-forms/{id}/restore`                          | Restore a check-in form                               |
+| `restore_note`                      | POST   | `/api/notes/{id}/restore`                                   | Restore a comment                                     |
+| `restore_note_attachment`           | POST   | `/api/notes/{id}/attachments/{attachment_id}/restore`       | Restore an entry attachment                           |
+| `restore_note_template`             | POST   | `/api/note-templates/{id}/restore`                          | Restore an entry template                             |
+| `restore_person`                    | POST   | `/api/people/{id}/restore`                                  | Restore a person                                      |
+| `restore_scorecard`                 | POST   | `/api/scorecard/restore`                                    | Restore fitness scorecard                             |
+| `restore_test_run`                  | POST   | `/api/test-runs/{id}/restore`                               | Restore a test run                                    |
+| `resync_garmin_activity_detail`     | POST   | `/api/activities/{id}/resync-detail`                        | Re-sync Garmin activity detail                        |
+| `revoke_health_bridge_device`       | DELETE | `/api/health-bridge/devices/{id}`                           | Revoke a Health Bridge device                         |
+| `revoke_user_sessions`              | POST   | `/api/admin/users/{username}/sessions/revoke-all`           | Sign a user out everywhere                            |
+| `run_notification_action`           | POST   | `/api/notifications/{id}/actions/{key}`                     | Run a notification action                             |
+| `scan_suggested_segments`           | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                           |
+| `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                             |
+| `search_food_items`                 | GET    | `/api/food-items`                                           | Search food items                                     |
+| `search_notes`                      | GET    | `/api/notes/search`                                         | Search comments                                       |
+| `send_email_verification`           | POST   | `/api/account/email/verification`                           | Resend my email verification link                     |
+| `send_test_push`                    | POST   | `/api/notifications/push/test`                              | Send a test push                                      |
+| `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post             |
+| `set_dashboard_layout`              | PUT    | `/api/dashboard`                                            | Save dashboard configuration                          |
+| `set_default_food_item_portion`     | PUT    | `/api/food-items/{id}/default-portion`                      | Set default food item portion                         |
+| `set_dropbox_folder`                | PUT    | `/api/dropbox/folder`                                       | Set the Dropbox import folder                         |
+| `set_exercise_timer`                | PUT    | `/api/exercise-timers`                                      | Set an exercise timer                                 |
+| `set_followed_tag_notify`           | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                             |
+| `set_following_notify`              | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                                       |
+| `set_food_item_ingredients`         | PUT    | `/api/food-items/{id}/ingredients`                          | Set food item ingredients                             |
+| `set_food_item_reference`           | PUT    | `/api/food-items/{id}/reference`                            | Set food item reference                               |
+| `set_food_item_sensitivities`       | PUT    | `/api/food-items/{id}/sensitivities`                        | Set food item sensitivities                           |
+| `set_item_value_identity`           | PUT    | `/api/activity-types/{name}/item-values/identity`           | Set item value identity                               |
+| `set_media_artist_kind`             | PUT    | `/api/media/artist-kinds`                                   | Set an artist kind                                    |
+| `set_my_email`                      | PUT    | `/api/account/email`                                        | Set my email                                          |
+| `set_nextcloud_calendars`           | PUT    | `/api/nextcloud/calendars`                                  | Choose the Nextcloud calendars to sync                |
+| `set_nextcloud_files_folder`        | PUT    | `/api/nextcloud/files/folder`                               | Choose the Nextcloud folder of activity files         |
+| `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                         |
+| `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                           |
+| `set_scorecard`                     | PUT    | `/api/scorecard`                                            | Set fitness scorecard                                 |
+| `set_shared_food_item_override`     | PUT    | `/api/food-items/{id}/override`                             | Set shared food item override                         |
+| `set_tag_mapping`                   | PUT    | `/api/user/tag-mappings/{tag_key}`                          | Set a tag mapping                                     |
+| `set_training_instructions`         | PUT    | `/api/training-instructions`                                | Set training instructions                             |
+| `set_user_plan`                     | PATCH  | `/api/admin/users/{username}/plan`                          | Change a user's plan                                  |
+| `share_activity`                    | POST   | `/api/feed/activities/{id}/share`                           | Share an activity                                     |
+| `share_challenge`                   | POST   | `/api/feed/challenges`                                      | Share a challenge                                     |
+| `share_dashboard_period`            | POST   | `/api/feed/dashboards`                                      | Share a dashboard period                              |
+| `share_exercise`                    | POST   | `/api/feed/exercises`                                       | Share an exercise                                     |
+| `skip_autoshare`                    | POST   | `/api/autoshare-rules/skips`                                | Skip auto-sharing an activity                         |
+| `start_activity`                    | POST   | `/api/activities/start`                                     | Start activity timer                                  |
+| `start_archive_import`              | POST   | `/api/archive-imports`                                      | Start archive import                                  |
+| `start_livsmedelsverket_import`     | POST   | `/api/admin/imports/livsmedelsverket`                       | Start a Livsmedelsverket import                       |
+| `start_nextcloud_login`             | POST   | `/api/nextcloud/login`                                      | Start signing in to Nextcloud                         |
+| `stop_activity`                     | POST   | `/api/activities/{id}/stop`                                 | Stop activity timer                                   |
+| `submit_check_in`                   | POST   | `/api/check-ins`                                            | Submit a check-in                                     |
+| `subscribe_withings_push`           | POST   | `/api/auth/withings/subscribe`                              | Retry the Withings push subscription                  |
+| `sync_calendars`                    | POST   | `/api/sync/calendars`                                       | Sync calendars                                        |
+| `sync_dropbox`                      | POST   | `/api/sync/dropbox`                                         | Sync Dropbox activity files                           |
+| `sync_garmin`                       | POST   | `/api/sync/garmin`                                          | Sync Garmin data                                      |
+| `sync_gravl`                        | POST   | `/api/sync/gravl`                                           | Sync Gravl workouts                                   |
+| `sync_home_assistant`               | POST   | `/api/sync/home-assistant`                                  | Sync Home Assistant locations                         |
+| `sync_lastfm`                       | POST   | `/api/sync/lastfm`                                          | Sync Last.fm scrobbles                                |
+| `sync_nextcloud`                    | POST   | `/api/sync/nextcloud`                                       | Sync Nextcloud calendars, contacts and activity files |
+| `sync_oura`                         | POST   | `/api/sync/oura`                                            | Sync Oura data                                        |
+| `sync_rescuetime`                   | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                                  |
+| `sync_strava`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                                |
+| `sync_wahoo`                        | POST   | `/api/sync/wahoo`                                           | Sync Wahoo workouts                                   |
+| `sync_weather`                      | POST   | `/api/sync/weather`                                         | Sync weather                                          |
+| `sync_withings`                     | POST   | `/api/sync/withings`                                        | Sync Withings measurements                            |
+| `unboost_timeline_post`             | DELETE | `/api/feed/timeline/{id}/boost`                             | Unboost a timeline post                               |
+| `unfollow_actor`                    | DELETE | `/api/feed/following/{id}`                                  | Unfollow an account                                   |
+| `unfollow_tag`                      | DELETE | `/api/feed/followed-tags/{tag}`                             | Unfollow a hashtag                                    |
+| `unhide_challenge_comment`          | DELETE | `/api/challenges/thread/entries/{entryId}/hidden`           | Unhide a thread entry                                 |
+| `unhide_public_tag_post`            | DELETE | `/api/admin/public-tag-hidden/{id}`                         | Unhide a tag page post                                |
+| `unlike_timeline_post`              | DELETE | `/api/feed/timeline/{id}/like`                              | Unlike a timeline post                                |
+| `unlink_nextcloud_contact`          | DELETE | `/api/nextcloud/contacts/links/{person_id}`                 | Unlink a person from their Nextcloud contact          |
+| `update_activity`                   | PATCH  | `/api/activities/{id}`                                      | Update activity                                       |
+| `update_activity_type`              | PATCH  | `/api/activity-types/{name}`                                | Update activity type                                  |
+| `update_article`                    | PATCH  | `/api/feed/articles/{postId}`                               | Update an article                                     |
+| `update_article_draft`              | PATCH  | `/api/feed/article-drafts/{id}`                             | Update an article draft                               |
+| `update_autoshare_rule`             | PATCH  | `/api/autoshare-rules/{id}`                                 | Update an auto-share rule                             |
+| `update_challenge`                  | PUT    | `/api/challenges/{id}`                                      | Update a hosted challenge                             |
+| `update_check_in`                   | PATCH  | `/api/check-ins/{id}`                                       | Update a check-in                                     |
+| `update_check_in_form`              | PATCH  | `/api/check-in-forms/{id}`                                  | Update a check-in form                                |
+| `update_custom_metric`              | PATCH  | `/api/metrics/custom/{name}`                                | Update custom metric                                  |
+| `update_deduction_rule`             | PATCH  | `/api/deduction-rules/{id}`                                 | Update a deduction rule                               |
+| `update_feed_post`                  | PATCH  | `/api/feed/{postId}`                                        | Update a post                                         |
+| `update_food_item`                  | PATCH  | `/api/food-items/{id}`                                      | Update food item                                      |
+| `update_food_item_portion`          | PATCH  | `/api/food-items/{id}/portions/{portionId}`                 | Update food item portion                              |
+| `update_meal`                       | PATCH  | `/api/meals/{id}`                                           | Update meal                                           |
+| `update_named_location`             | PATCH  | `/api/locations/named/{id}`                                 | Update named location                                 |
+| `update_note`                       | PATCH  | `/api/notes/{id}`                                           | Update a comment                                      |
+| `update_note_template`              | PATCH  | `/api/note-templates/{id}`                                  | Update an entry template                              |
+| `update_oidc_provider`              | PUT    | `/api/admin/oidc-providers/{id}`                            | Change a sign-in provider                             |
+| `update_person`                     | PATCH  | `/api/people/{id}`                                          | Update a person                                       |
+| `update_person_date`                | PATCH  | `/api/people/{id}/dates/{date_id}`                          | Update a person's date                                |
+| `update_reminder`                   | PATCH  | `/api/reminders/{id}`                                       | Update a reminder                                     |
+| `update_report`                     | PATCH  | `/api/reports/{id}`                                         | Update report                                         |
+| `update_route`                      | PATCH  | `/api/routes/{id}`                                          | Update route                                          |
+| `update_screentime_category`        | PATCH  | `/api/screentime-categories/{id}`                           | Update a screentime category                          |
+| `update_segment`                    | PATCH  | `/api/segments/{id}`                                        | Update segment                                        |
+| `update_sensitivity_flag`           | PATCH  | `/api/sensitivity-flags/{id}`                               | Update sensitivity flag                               |
+| `update_shared_dashboard`           | PUT    | `/api/shared-dashboards/{id}`                               | Update a shared dashboard                             |
+| `update_shared_exercise`            | PUT    | `/api/shared-exercises/{id}`                                | Update a shared exercise                              |
+| `update_sign_in_settings`           | PATCH  | `/api/admin/sign-in-settings`                               | Update sign-in settings                               |
+| `update_strength_plan`              | PATCH  | `/api/strength-plans/{id}`                                  | Update strength plan                                  |
+| `update_user_settings`              | PATCH  | `/api/user/settings`                                        | Update user settings                                  |
 
 ## Proxy path patterns
 
@@ -1311,13 +1360,13 @@ the query string); `[^/]+` stands for a path parameter.
 ### `public`
 
 ```text
-^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/info-pages/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/robots\.txt|/sitemap\.xml|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)/?$
+^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/info-pages/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/v1/statuses/[^/]+|/api/v1/statuses/[^/]+/context|/api/v2/instance|/api/welcome-page|/blog|/oembed|/robots\.txt|/sitemap\.xml|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)/?$
 ```
 
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
 ```
 
 ### `federation`
@@ -1329,7 +1378,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/wahoo|/api/webhooks/withings)/?$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/v1/accounts/verify_credentials|/api/v1/statuses|/api/v1/statuses/[^/]+|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava/[^/]+|/api/webhooks/wahoo|/api/webhooks/withings)/?$
 ```
 
 ### `token_url`

@@ -14,13 +14,14 @@
  * Fedify integration, rewrites such a request's `Accept` to the actor type so
  * Fedify answers it. `createActorHtmlRouter`, mounted AFTER it, redirects a
  * request whose best match is HTML and answers `406` when an existing actor has
- * no acceptable representation. An unknown actor falls through to its 404 in
- * every case. A post or challenge id of an existing account redirects a
+ * no acceptable representation. An unknown actor is a 404 in every case: answered
+ * here rather than by falling through, since `@fedify/express` turns Express's own
+ * 404 page into a 406 for a request Fedify had no representation for. A post or challenge id of an existing account redirects a
  * browser whatever the post's or challenge's visibility or existence — the
  * page says when there is nothing to show — so the answer leaks nothing; it
  * never answers 406.
  */
-import { Router, type RequestHandler } from 'express'
+import { Router, type RequestHandler, type Response } from 'express'
 
 import { isValidUsername } from '../api/auth-routes.ts'
 import { buildPostUrl, buildProfileUrl, buildShareUrl } from '../services/share-urls.ts'
@@ -92,6 +93,10 @@ export const createActorAcceptNormalizer = (): RequestHandler => (req, res, next
   next()
 }
 
+const unknownActor = (res: Response) => {
+  res.status(404).type('text').send('Not found')
+}
+
 export const createActorHtmlRouter = (deps: ActorHtmlDeps): Router => {
   const router = Router()
 
@@ -103,7 +108,7 @@ export const createActorHtmlRouter = (deps: ActorHtmlDeps): Router => {
     void deps
       .userExists(username)
       .then((exists) => {
-        if (!exists) return next()
+        if (!exists) return unknownActor(res)
         // The answer depends on the Accept header, so a shared cache must not
         // serve it to a client asking for the same URL with another one.
         res.setHeader('Vary', 'Accept')
@@ -120,7 +125,7 @@ export const createActorHtmlRouter = (deps: ActorHtmlDeps): Router => {
     void deps
       .userExists(username)
       .then((exists) => {
-        if (!exists) return next()
+        if (!exists) return unknownActor(res)
         res.setHeader('Vary', 'Accept')
         res.redirect(302, buildPostUrl(deps.origin, username, postId))
       })
@@ -134,7 +139,7 @@ export const createActorHtmlRouter = (deps: ActorHtmlDeps): Router => {
     void deps
       .userExists(username)
       .then((exists) => {
-        if (!exists) return next()
+        if (!exists) return unknownActor(res)
         res.setHeader('Vary', 'Accept')
         res.redirect(302, buildShareUrl(deps.origin, username, slug))
       })

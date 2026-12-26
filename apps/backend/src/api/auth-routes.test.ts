@@ -7,8 +7,8 @@ import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { httpError, isHttpError } from '../http-error.ts'
-import { createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
-import { createRateLimits } from './rate-limit-middleware.ts'
+import { createSignupBudget, createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
+import { createRateLimits, mountRateLimits, type RateLimits } from './rate-limit-middleware.ts'
 
 vi.mock('../db/index.ts', () => ({
   getNotificationPreference: vi.fn(async () => null),
@@ -50,6 +50,7 @@ const createFailedLogins = (now: () => number = Date.now) =>
 
 const buildApp = ({
   blogUsername = null,
+  limits,
   failedLogins = createFailedLogins(),
   signupMode = 'closed',
   settings = {},
@@ -57,6 +58,8 @@ const buildApp = ({
   passwordOnly = async () => false,
 }: {
   blogUsername?: string | null
+  /** Mounts these limits ahead of the routes, as the server does. */
+  limits?: RateLimits
   failedLogins?: ReturnType<typeof createFailedLogins>
   signupMode?: string
   settings?: Record<string, unknown>
@@ -64,6 +67,7 @@ const buildApp = ({
   passwordOnly?: (username: string) => Promise<boolean>
 } = {}) => {
   const httpd = express()
+  if (limits) mountRateLimits(httpd, limits)
   httpd.use(express.json())
 
   registerAuthRoutes({
@@ -87,6 +91,8 @@ const buildApp = ({
     httpd,
     invitationAuth: {} as never,
     passwordOnly: { isPasswordOnly: vi.fn(passwordOnly) },
+    sessionRevocation: {} as never,
+    signupBudget: limits?.signupBudget ?? createSignupBudget(Date.now),
     unauthorized: httpError(401, 'Unauthorized'),
     userDb: {} as never,
     userExists: async (username) => users.includes(username),
@@ -400,6 +406,70 @@ describe('POST /signup with password sign-in off', () => {
   })
 })
 
+describe('POST /signup and the ceiling on new accounts', () => {
+  const { capacity } = RATE_LIMITS.signups_total
+  const setup = (withClientIp = true) => {
+    vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
+    const limits = createRateLimits({
+      accountOf: () => undefined,
+      clientIp: (req) => (withClientIp ? req.get('x-client-ip') : undefined),
+      now: () => 0,
+      uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
+    })
+    const http = supertest(buildApp({ limits, signupMode: 'open' }))
+    let sent = 0
+    const signup = (username = `user${sent}`, ip = `client-${sent++}`) =>
+      http.post('/signup').set('X-Client-IP', ip).send({ password: 'secret', username })
+    const create = async (times: number) => {
+      for (let i = 0; i < times; i++) expect((await signup()).status).toBe(200)
+    }
+    return { create, signup }
+  }
+
+  test.each([true, false])('refuses the account after the last one (client IP known: %s)', async (known) => {
+    const { create, signup } = setup(known)
+    await create(capacity)
+    vi.mocked(db.makeNewUserDb).mockClear()
+
+    const refused = await signup()
+
+    expect(refused.status).toBe(429)
+    expect(refused.headers['retry-after']).toBe('120')
+    expect(refused.body).toEqual({
+      error: 'Signups are temporarily limited. Try again in 120 seconds.',
+      success: false,
+    })
+    expect(db.makeNewUserDb).not.toHaveBeenCalled()
+  })
+
+  test('100 refused signups from as many addresses leave it full', async () => {
+    const { create, signup } = setup()
+    for (let i = 0; i < 100; i++) expect((await signup(i % 2 ? 'admin' : 'x')).status).toBe(400)
+    await create(capacity)
+    expect((await signup()).status).toBe(429)
+  })
+
+  test('a signup that fails while its account is made leaves it as it was', async () => {
+    const { create, signup } = setup()
+    vi.mocked(db.makeNewUserDb).mockRejectedValueOnce(pgError('42710'))
+    expect((await signup()).status).toBe(409)
+    vi.mocked(db.makeNewUserDb).mockRejectedValueOnce(new Error('disk full'))
+    expect((await signup()).status).toBe(500)
+    await create(capacity)
+    expect((await signup()).status).toBe(429)
+  })
+
+  test('a signup refused for its IP leaves it as it was', async () => {
+    const { create, signup } = setup()
+    for (let i = 0; i < RATE_LIMITS.signups.capacity; i++) {
+      expect((await signup(`mine${i}`, 'one-ip')).status).toBe(200)
+    }
+    for (let i = 0; i < 10; i++) expect((await signup(`more${i}`, 'one-ip')).status).toBe(429)
+    await create(capacity - RATE_LIMITS.signups.capacity)
+    expect((await signup()).status).toBe(429)
+  })
+})
+
 describe('POST /signup', () => {
   test('trims the username but keeps the password exactly as typed', async () => {
     vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
@@ -490,7 +560,7 @@ describe('POST /signup', () => {
 
     expect(response.status).toBe(200)
     expect(db.upsertUserSettings).toHaveBeenCalledWith('ada', { display_name: 'Ada' })
-    expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com')
+    expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com', expect.any(Date))
   })
 
   test('stores neither without them', async () => {
@@ -660,6 +730,8 @@ describe('API tokens', () => {
       httpd,
       invitationAuth: {} as never,
       passwordOnly: { isPasswordOnly: async () => false },
+      sessionRevocation: {} as never,
+      signupBudget: createSignupBudget(Date.now),
       unauthorized: httpError(401, 'Unauthorized'),
       userDb: {} as never,
       userExists: async () => true,
@@ -743,6 +815,8 @@ describe('GET /auth/session', () => {
       httpd,
       invitationAuth: {} as never,
       passwordOnly: { isPasswordOnly: async () => false },
+      sessionRevocation: {} as never,
+      signupBudget: createSignupBudget(Date.now),
       unauthorized: httpError(401, 'Unauthorized'),
       userDb: {} as never,
       userExists: async () => true,

@@ -31,7 +31,6 @@ import {
   type ActivityWatchSyncResponse,
   type ActivityWatchSyncResult,
   type ActivityWatchSyncStatusResponse,
-  type CalendarConfig,
   type CalendarSyncResponse,
   type CalendarSyncResult,
   type CalendarSyncStatusResponse,
@@ -94,6 +93,9 @@ import {
   type DropboxSyncResponse,
   type DropboxSyncStart,
   type DropboxSyncStatusResponse,
+  type NextcloudSyncResponse,
+  type NextcloudSyncStart,
+  type NextcloudSyncStatusResponse,
   type WahooSyncResponse,
   type WahooSyncStart,
   type WahooSyncStatusResponse,
@@ -103,14 +105,14 @@ import {
   type WeatherSyncStatusResponse,
 } from '@aurboda/api-spec'
 
-import type { HealthConnectBatchResult } from './db/index.ts'
+import type { CalendarConfig, HealthConnectBatchResult } from './db/index.ts'
 import type { SpanWindow } from './services/activitywatch-spans.ts'
 import type { Rejection } from './services/plausibility.ts'
 import type { SourceArrival } from './services/source-identity.ts'
 import type { SyncStatus } from './services/sync-status.ts'
 
 import { maxOf, minOf } from './services/numeric-extremes.ts'
-import { serializeSyncStatus } from './services/sync-status.ts'
+import { serializeSyncStatus, serializeWahooHistory } from './services/sync-status.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from './typed-router.ts'
 import { validateBody, validateQuery } from './validation.ts'
 
@@ -310,6 +312,10 @@ export interface SyncRouterDeps {
   startDropboxSync?: (user: string) => Promise<DropboxSyncStart>
   getDropboxSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetDropboxSyncState?: (user: string) => Promise<void>
+  /** Absent when the Nextcloud integration is not wired (tests). */
+  startNextcloudSync?: (user: string) => Promise<NextcloudSyncStart>
+  getNextcloudSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
+  resetNextcloudSyncState?: (user: string) => Promise<void>
   /** Absent when the Wahoo integration is not wired (tests). */
   startWahooSync?: (user: string) => Promise<WahooSyncStart>
   getWahooSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
@@ -915,7 +921,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
           startDate: start_date ? new Date(start_date) : undefined,
         })
         return result
-          ? { body: { result, success: true }, code: 200 }
+          ? { body: { result, success: result.status === 'success' }, code: 200 }
           : { body: { error: 'Withings is not connected', success: false }, code: 400 }
       },
       status: async (user) => ({ ...(await deps.getWithingsSyncStatus(user)), success: true }),
@@ -1044,6 +1050,23 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
     },
   )
 
+  mountProviderSyncRoutes<unknown, NextcloudSyncResponse, NextcloudSyncStatusResponse>(
+    router,
+    authMiddleware,
+    'nextcloud',
+    {
+      reset: async (user) => deps.resetNextcloudSyncState?.(user),
+      start: async (user) =>
+        deps.startNextcloudSync
+          ? { body: { status: await deps.startNextcloudSync(user), success: true }, code: 202 }
+          : { body: { error: 'Nextcloud integration is not available', success: false }, code: 400 },
+      status: async (user) => ({
+        states: deps.getNextcloudSyncStates ? await deps.getNextcloudSyncStates(user) : [],
+        success: true,
+      }),
+    },
+  )
+
   mountProviderSyncRoutes<unknown, WahooSyncResponse, WahooSyncStatusResponse>(
     router,
     authMiddleware,
@@ -1060,7 +1083,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         return {
           states,
           success: true,
-          ...(history ? { history_complete: history.complete, history_next_page: history.next_page } : {}),
+          ...(history ? serializeWahooHistory(history) : {}),
         }
       },
     },

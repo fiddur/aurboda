@@ -11,6 +11,7 @@ import type { TimelineEntry } from '@aurboda/api-spec'
 import { formatDistanceToNow } from 'date-fns'
 
 import { FALLBACK_AVATAR_COLORS } from '../../theme'
+import { httpLink } from '../../utils/http-link'
 import { ActorName } from './ActorName'
 import { entryMarkers } from './entry-markers'
 
@@ -28,6 +29,7 @@ export const FALLBACK_AVATAR =
 export function TimelineEntryHead({ entry, compact = false }: { entry: TimelineEntry; compact?: boolean }) {
   const when = formatDistanceToNow(new Date(entry.published_at), { addSuffix: true })
   const name = entry.display_name ?? entry.handle ?? entry.actor_uri
+  const href = httpLink(entry.url)
   const size = compact ? 28 : 44
   return (
     <header class="feed-post-head">
@@ -45,8 +47,8 @@ export function TimelineEntryHead({ entry, compact = false }: { entry: TimelineE
         </span>
         <span class="feed-post-handle">
           {entry.handle && <>{entry.handle} · </>}
-          {entry.url ? (
-            <a href={entry.url} target="_blank" rel="noopener noreferrer nofollow">
+          {href ? (
+            <a href={href} target="_blank" rel="noopener noreferrer nofollow">
               <time title={new Date(entry.published_at).toLocaleString()}>{when}</time>
             </a>
           ) : (

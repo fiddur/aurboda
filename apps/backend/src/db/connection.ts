@@ -1,11 +1,11 @@
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
-import { Client, type QueryResultRow } from 'pg'
+import { Client, type QueryResult, type QueryResultRow } from 'pg'
 import format from 'pg-format'
 
 import { createTableStatements, schemaFingerprint, tableCreationOrder } from '../schema.ts'
 import { normalizeStructuredActivity } from '../services/activitypub/quant-wire.ts'
 import { rekeyStoredItemIcons } from './item-icons-migration.ts'
-import { createRolePool, type Queryable, type UserDb, withTransaction } from './pool.ts'
+import { createRolePool, type MakePool, type Queryable, type UserDb, withTransaction } from './pool.ts'
 import { repairGarminSleepStages } from './repair-garmin-sleep-stages.ts'
 import { repairGarminSleepTimes } from './repair-garmin-sleep-times.ts'
 import { preparedPassword, scramSha256Verifier } from './scram.ts'
@@ -308,11 +308,16 @@ export const userExists = async (client: Client, user: string): Promise<boolean>
  * The user's pool, created once and shared by every caller. It connects as the
  * service role (PG* env) and applies `SET ROLE <user>` on each physical
  * connection. The cached value is a promise so concurrent first callers can
- * never each build a pool.
+ * never each build a pool. A name without a database is forgotten on its first
+ * failed connect, since public routes look up whatever username they are given.
  */
-export const getDbForUser = (user: string): Promise<UserDb> => {
-  return dbByUser.getOrInsertComputed(user, () =>
-    Promise.resolve(
+export const getDbForUser = (
+  user: string,
+  /** @internal Override the pool factory for testing. */
+  makePool?: MakePool,
+): Promise<UserDb> =>
+  dbByUser.getOrInsertComputed(user, () => {
+    const db: Promise<UserDb> = Promise.resolve(
       createRolePool(
         {
           connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS,
@@ -321,10 +326,14 @@ export const getDbForUser = (user: string): Promise<UserDb> => {
           max: USER_POOL_MAX,
         },
         user,
+        makePool,
+        () => {
+          if (dbByUser.get(user) === db) dbByUser.delete(user)
+        },
       ),
-    ),
-  )
-}
+    )
+    return db
+  })
 
 /** Ends every cached user pool. A later `getDbForUser` builds a fresh one. */
 export const closeAllUserPools = async (): Promise<void> => {
@@ -346,6 +355,22 @@ export const createUserListenClient = (user: string): Client =>
  */
 export const withUserTransaction = async <T>(user: string, fn: (tx: Queryable) => Promise<T>): Promise<T> =>
   withTransaction(await getDbForUser(user), fn)
+
+/**
+ * Run one statement that Postgres cancels after `limitMs` (`isStatementTimeout`). The limit is set
+ * per statement, not on the pool: the same pool runs `migrateSchema`, whose steps take minutes on a
+ * database with years of data.
+ */
+export const queryWithTimeLimit = <T extends QueryResultRow = QueryResultRow>(
+  user: string,
+  sql: string,
+  params: unknown[],
+  limitMs: number,
+): Promise<QueryResult<T>> =>
+  withUserTransaction(user, async (tx) => {
+    await query(tx, `SET LOCAL statement_timeout = ${Math.trunc(limitMs)}`)
+    return query<T>(tx, sql, params)
+  })
 
 /**
  * PostGIS extension is created in makeNewUserDb before this is called.

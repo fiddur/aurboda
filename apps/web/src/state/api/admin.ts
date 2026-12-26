@@ -106,6 +106,16 @@ export const deleteAdminUser = async (username: string, body: DeleteAccountBody)
   })
 }
 
+/** Ends every session of a user; their API tokens and MCP clients keep working. Admin-only. */
+export const revokeAdminUserSessions = async (username: string): Promise<void> => {
+  const { token } = auth.value
+  await axios.post<BaseResponse>(
+    `${API_URL}/admin/users/${encodeURIComponent(username)}/sessions/revoke-all`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+}
+
 /** Changes a user's plan, paid-until date, trial end or note. Admin-only. */
 export const updateAdminUserPlan = async (
   username: string,

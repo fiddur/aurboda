@@ -15,6 +15,18 @@ vi.mock('../integrations/lastfm/sync.ts', () => ({
   syncLastFmData: vi.fn(),
 }))
 
+vi.mock('../integrations/ical/sync.ts', () => ({ syncAllCalendars: vi.fn() }))
+
+vi.mock('../services/sync-states.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof SyncStates>()),
+  getVisibleSyncStates: vi.fn(async () => []),
+}))
+
+vi.mock('../db/index.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof Db>()),
+  getWahooHistory: vi.fn(async () => ({ complete: false, next_page: 4 })),
+}))
+
 vi.mock('../services/garmin-resync-detail.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof GarminResync>()),
   resyncGarminActivityDetail: vi.fn(),
@@ -26,11 +38,15 @@ vi.mock('../integrations/garmin/sync.ts', () => ({
   syncAllGarminData: vi.fn(),
 }))
 
+import type * as Db from '../db/index.ts'
 import type * as GarminResync from '../services/garmin-resync-detail.ts'
+import type * as SyncStates from '../services/sync-states.ts'
 
 import { garminDetailResync } from '../integrations/garmin/sync.ts'
+import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { syncLastFmData } from '../integrations/lastfm/sync.ts'
 import { resyncGarminActivityDetail } from '../services/garmin-resync-detail.ts'
+import { getSettings } from '../services/settings.ts'
 import { registerSyncTools } from './sync-tools.ts'
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
@@ -71,6 +87,24 @@ describe('MCP sync_lastfm tool', () => {
     await tools.get('sync_lastfm')!({})
 
     expect(notifier).not.toHaveBeenCalled()
+  })
+})
+
+describe('MCP sync_calendars tool', () => {
+  test('answers the events stored and removed per calendar', async () => {
+    const results = [
+      { calendar: 'Work', events_processed: 12, events_removed: 3, status: 'success' as const },
+    ]
+    vi.mocked(getSettings).mockResolvedValueOnce({
+      calendars: [{ name: 'Work', url: 'https://example.com/cal.ics' }],
+    })
+    vi.mocked(syncAllCalendars).mockResolvedValueOnce(results)
+    const { server, tools } = buildFakeServer()
+    registerSyncTools(server, 'alice')
+
+    const result = await tools.get('sync_calendars')!({})
+
+    expect(JSON.parse(result.content[0]!.text)).toEqual({ results, success: true })
   })
 })
 
@@ -172,5 +206,26 @@ describe('MCP sync_weather tool', () => {
     const response = await tools.get('sync_weather')!({})
 
     expect(JSON.parse(response.content[0].text).success).toBe(false)
+  })
+})
+
+describe('MCP get_sync_status tool', () => {
+  const statusOf = async (provider: string) => {
+    const { server, tools } = buildFakeServer()
+    registerSyncTools(server, 'alice')
+    const response = await tools.get('get_sync_status')!({ provider })
+    return JSON.parse(response.content[0].text)
+  }
+
+  test('tells how far the Wahoo history has been listed', async () => {
+    expect(await statusOf('wahoo')).toEqual({
+      states: { wahoo: [] },
+      success: true,
+      wahoo_history: { history_complete: false, history_next_page: 4 },
+    })
+  })
+
+  test('leaves the Wahoo history out for another provider', async () => {
+    expect(await statusOf('oura')).toEqual({ states: { oura: [] }, success: true })
   })
 })

@@ -15,11 +15,14 @@
  */
 import { escapeXml } from '../charts/chart-svg.ts'
 import { renderNoteProse } from './note-prose.ts'
+import { renderTextPostHtml } from './text-object.ts'
 
 export interface ReplyContentSource {
   message: string | null
   in_reply_to_actor_uri: string | null
   in_reply_to_handle: string | null
+  /** Set for a reply a connected app made, whose message is plain text shown as it was sent. */
+  app_client_id?: string | null
 }
 
 /**
@@ -73,13 +76,22 @@ const httpActorUri = (actorUri: string): string | null => {
   }
 }
 
+/** An app's reply: its text alone, the answered author's handle linked where the text types it. */
+const renderAppReply = (post: ReplyContentSource): string => {
+  const actor_uri = post.in_reply_to_actor_uri == null ? null : httpActorUri(post.in_reply_to_actor_uri)
+  const mentions = actor_uri == null ? [] : [{ actor_uri, handle: replyMentionName(post) }]
+  return renderTextPostHtml(post.message ?? '', mentions)
+}
+
 /**
  * The Note `content` HTML for a reply: the mention as its own leading
  * paragraph (`h-card` / `u-url mention`, matching the `Mention` tag the Note
  * carries), then the author's markdown. A reply whose target has no linkable
- * actor URI renders as bare prose rather than a dangling or unsafe link.
+ * actor URI renders as bare prose rather than a dangling or unsafe link. A reply a connected app
+ * made is its plain text instead.
  */
 export const renderReplyContent = (post: ReplyContentSource): string => {
+  if (post.app_client_id != null) return renderAppReply(post)
   const parts: string[] = []
   const href = post.in_reply_to_actor_uri == null ? null : httpActorUri(post.in_reply_to_actor_uri)
   if (href != null) {

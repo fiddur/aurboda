@@ -16,3 +16,27 @@ minimumReleaseAgeExclude:
 # URL tarballs). Direct deps in our own package.json are unaffected. Default is
 # true in pnpm 10.26+; pinned here to make the policy explicit.
 blockExoticSubdeps: true
+
+# Patched versions of transitive dependencies whose parent pins a vulnerable one.
+# Drop an entry once the parent's own range reaches the patched version.
+overrides:
+  # GHSA-8988-4f7v-96qf, via @fedify/fedify > @opentelemetry/sdk-metrics
+  '@opentelemetry/core': '>=2.8.0 <3'
+  # GHSA-mc5p-3gj7-h877, via @fedify/fedify
+  es-toolkit: '>=1.53.1 <2'
+  # GHSA-px8p-9vwx-vf98
+  satori>fflate: '>=0.7.5 <0.8'
+  # Not an advisory: 1.4.7 and up throw on an invalid RRULE inside node-ical, which fails the whole
+  # calendar feed instead of the one series. node-ical is pinned with it, as 0.25.6 needs ^1.4.7.
+  node-ical>rrule-temporal: 1.4.5
+
+# Advisories the weekly audit (.github/workflows/audit.yml) passes over, each until its upgrade
+# lands. Remove an entry with the upgrade.
+auditConfig:
+  ignoreGhsas:
+    # zod <4.6.6. 4.6 changes what z.iso.datetime() accepts and the generated models, so it is its
+    # own change. Request bodies are size-limited before they are parsed.
+    - GHSA-mrhx-c7xc-m3w5
+    # parse5 <8.1.1, via jsdom 26 (the SVG icon sanitizer). Fixed by a jsdom major upgrade. The
+    # sanitizer runs in a worker, and an error there refuses the upload.
+    - GHSA-wp8c-jm64-5g84

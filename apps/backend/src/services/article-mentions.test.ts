@@ -2,7 +2,12 @@ import type { ArticleContent } from '@aurboda/api-spec'
 
 import { describe, expect, test, vi } from 'vitest'
 
-import { type ArticleMentionDeps, keepTypedMentions, resolveArticleMentions } from './article-mentions.ts'
+import {
+  type ArticleMentionDeps,
+  keepTypedMentions,
+  resolveArticleMentions,
+  resolveTextMentions,
+} from './article-mentions.ts'
 
 const article = (...markdowns: string[]): Pick<ArticleContent, 'blocks'> => ({
   blocks: markdowns.map((markdown) => ({ markdown, type: 'prose' as const })),
@@ -86,6 +91,20 @@ describe('resolveArticleMentions', () => {
     const text = Array.from({ length: 12 }, (_, i) => `@u${i}@example.org`).join(' ')
     expect(await resolveArticleMentions(d, 'alice', article(text))).toHaveLength(10)
     expect(d.resolveRemote).toHaveBeenCalledTimes(10)
+  })
+})
+
+describe('resolveTextMentions', () => {
+  test('resolves the handles typed across plain texts, keeping a stored account', async () => {
+    const d = deps()
+    const stored = [{ actor_uri: 'https://example.org/users/bo', handle: '@bo@example.org' }]
+    expect(
+      await resolveTextMentions(d, 'alice', ['Hi @anna@example.social', 'and @bo@example.org'], stored),
+    ).toEqual([
+      { actor_uri: 'https://example.social/users/anna', handle: '@anna@example.social' },
+      { actor_uri: 'https://example.org/users/bo', handle: '@bo@example.org' },
+    ])
+    expect(d.resolveRemote).toHaveBeenCalledTimes(1)
   })
 })
 

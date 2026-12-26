@@ -606,6 +606,9 @@ describe('central-db', () => {
         'Test Client',
         '["https://example.com/cb"]',
         'none',
+        null,
+        null,
+        null,
       ])
     })
   })
@@ -647,12 +650,13 @@ describe('central-db', () => {
         redirect_uri: 'https://example.com/cb',
         code_challenge: 'challenge',
         code_challenge_method: 'S256',
+        scope: null,
         expires_at: expiresAt,
       })
 
       expect(mockClient.query).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO oauth_authorization_codes'),
-        ['test-code', 'aur_test', 'testuser', 'https://example.com/cb', 'challenge', 'S256', expiresAt],
+        ['test-code', 'aur_test', 'testuser', 'https://example.com/cb', 'challenge', 'S256', expiresAt, null],
       )
     })
   })
@@ -702,6 +706,7 @@ describe('central-db', () => {
         expires_at: now,
         revoked: false,
         parent_token: null,
+        scope: null,
         created_at: now,
       })
 
@@ -712,6 +717,7 @@ describe('central-db', () => {
         'testuser',
         now,
         false,
+        null,
         null,
       ])
     })
@@ -731,7 +737,7 @@ describe('central-db', () => {
       }
       mockClient.query.mockResolvedValue({ rows: [row] })
 
-      const result = await centralDb.getOAuthToken('aur_at_test')
+      const result = await centralDb.getOAuthToken(['aur_at_test'])
 
       expect(result).toEqual(row)
     })
@@ -739,7 +745,7 @@ describe('central-db', () => {
     test('returns null for revoked/expired token', async () => {
       mockClient.query.mockResolvedValue({ rows: [] })
 
-      const result = await centralDb.getOAuthToken('revoked')
+      const result = await centralDb.getOAuthToken(['revoked'])
 
       expect(result).toBeNull()
     })
@@ -749,7 +755,7 @@ describe('central-db', () => {
     test('returns true when token revoked', async () => {
       mockClient.query.mockResolvedValue({ rowCount: 1 })
 
-      const result = await centralDb.revokeOAuthToken('aur_at_test')
+      const result = await centralDb.revokeOAuthToken(['aur_at_test'])
 
       expect(result).toBe(true)
     })
@@ -757,7 +763,7 @@ describe('central-db', () => {
     test('returns false when token not found', async () => {
       mockClient.query.mockResolvedValue({ rowCount: 0 })
 
-      const result = await centralDb.revokeOAuthToken('unknown')
+      const result = await centralDb.revokeOAuthToken(['unknown'])
 
       expect(result).toBe(false)
     })

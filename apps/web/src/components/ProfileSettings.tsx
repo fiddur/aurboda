@@ -9,7 +9,12 @@ import {
   updateMyEmail,
   updateUserSettings,
 } from '../state/api'
-import { canResendVerification, type EmailState, emailStatus } from '../utils/accountRecovery'
+import {
+  canResendVerification,
+  type EmailState,
+  emailStatus,
+  recoveryHoldText,
+} from '../utils/accountRecovery'
 import { apiErrorText } from '../utils/profile'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
@@ -86,6 +91,7 @@ export function ProfileSettings() {
   const storedEmail = emailData?.email ?? ''
   const nameValue = displayName ?? storedName
   const emailValue = email ?? storedEmail
+  const holdText = recoveryHoldText(emailData)
 
   const save = async (run: () => Promise<void>) => {
     setStatus({ status: 'saving' })
@@ -149,6 +155,7 @@ export function ProfileSettings() {
           onBlur={onEmailBlur}
         />
         {email === null && <EmailVerificationLine key={emailData?.email ?? ''} state={emailData} />}
+        {email === null && holdText && <p class="email-status">{holdText}</p>}
         <p class="field-description">
           Private: only you and the server&apos;s admins see it.{' '}
           {emailData?.email_enabled

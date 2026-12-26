@@ -17,7 +17,7 @@
  * post) means a later edit to the underlying activities stays reflected, per the
  * repo's "reference by id, resolve at query time" principle.
  */
-import { activityHeadline, type FeedPost, type PostMention } from '@aurboda/api-spec'
+import { activityHeadline, type FeedPost, type LinkCard, type PostMention } from '@aurboda/api-spec'
 
 import type {
   Activity,
@@ -40,6 +40,8 @@ import { renderExerciseShareHtml } from './activitypub/exercise-object.ts'
 import { resolveActivityScalars } from './activitypub/feed-activity.ts'
 import { type HashtagLinks, hashtagLinks, linkifyHashtags } from './activitypub/hashtag-html.ts'
 import { feedPostContent, formatActivityWindow } from './activitypub/object.ts'
+import { renderReplyContent } from './activitypub/reply-object.ts'
+import { renderTextPostHtml } from './activitypub/text-object.ts'
 import { resolveInChallenge } from './challenge-thread.ts'
 import {
   formatExerciseLines,
@@ -55,6 +57,8 @@ import {
 import { resolveStructuredDashboard } from './feed-structured-dashboard.ts'
 import { resolveStructuredExercise } from './feed-structured-exercise.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
+import { getLinkCards, type LinkCards } from './link-cards/index.ts'
+import { ownPostCards, ownPostCardSource } from './link-cards/own-post.ts'
 import { activityKindTag, autoPostTags, computePostTags } from './post-tags.ts'
 import { resolveActivityWindow } from './queries/index.ts'
 import { getSettings, getUserTimezone } from './settings.ts'
@@ -83,6 +87,13 @@ export interface SerializeFeedPostOpts {
    * federated Note does; absent, `content` shows them as plain text.
    */
   webHost?: string
+  /** Injected link preview reader (defaults to the configured one) for offline tests. */
+  linkCards?: Pick<LinkCards, 'attach' | 'cardFor'>
+  /**
+   * The cards of the page this post is listed on, by post id, from `ownPostCards`. A listing
+   * passes it so that a page is one lookup; left out, the post looks its own card up.
+   */
+  cards?: ReadonlyMap<string, LinkCard>
 }
 
 /**
@@ -276,6 +287,27 @@ const resolveDashboardPresentation = async (
   }
 }
 
+const textPresentation = (
+  user: string,
+  record: FeedPostRecord,
+  opts: SerializeFeedPostOpts,
+): Pick<FeedPost, 'content'> => ({
+  content: linkifyHashtags(
+    renderTextPostHtml(record.message ?? '', record.mentions),
+    postHashtags(user, record, opts),
+  ),
+})
+
+/** Only an app's reply has a `content`: any other is shown from its markdown `message`. */
+const replyPresentation = (
+  user: string,
+  record: FeedPostRecord,
+  opts: SerializeFeedPostOpts,
+): Pick<FeedPost, 'content'> =>
+  record.app_client_id == null
+    ? {}
+    : { content: linkifyHashtags(renderReplyContent(record), postHashtags(user, record, opts)) }
+
 /** The `content` and `structured` of a post kind that shares no activity; none for the rest. */
 const resolveSharePresentation = (
   user: string,
@@ -286,7 +318,13 @@ const resolveSharePresentation = (
     ? resolveExercisePresentation(user, record, opts)
     : record.kind === 'dashboard'
       ? resolveDashboardPresentation(user, record, opts)
-      : Promise.resolve({})
+      : Promise.resolve(
+          record.kind === 'text'
+            ? textPresentation(user, record, opts)
+            : record.kind === 'reply'
+              ? replyPresentation(user, record, opts)
+              : {},
+        )
 
 /**
  * What a `reply` post answers — the target object, its author, and the handle
@@ -315,6 +353,16 @@ const inChallengeOf = async (
     ? resolveInChallenge(opts.webHost, record.challenge_uri, user)
     : undefined
 
+const linkCardOf = async (
+  user: string,
+  record: FeedPostRecord,
+  opts: SerializeFeedPostOpts,
+): Promise<FeedPost['card']> => {
+  if (opts.cards) return opts.cards.get(record.id)
+  const source = ownPostCardSource(user, record, opts.webHost)
+  return source ? (opts.linkCards ?? getLinkCards()).cardFor(source) : undefined
+}
+
 /**
  * Serialise a stored feed post for the owner-facing REST/MCP surface, enriching
  * it with the shared activity's title/type, the **merged-span** window, and the
@@ -336,7 +384,10 @@ export const serializeFeedPost = async (
   const { content, metrics, structured } = activity
     ? await resolveActivityPresentation(user, record, activity, opts)
     : { ...(await resolveSharePresentation(user, record, opts)), metrics: undefined }
-  const inChallenge = await inChallengeOf(user, record, opts)
+  const [inChallenge, card] = await Promise.all([
+    inChallengeOf(user, record, opts),
+    linkCardOf(user, record, opts),
+  ])
   return {
     activity_end_time: activity?.end_time?.toISOString(),
     activity_id: record.activity_id,
@@ -347,6 +398,7 @@ export const serializeFeedPost = async (
     // for `article` posts, which carry no activity and so no resolved `content`.
     article: record.article ?? undefined,
     autoshare_rule_id: record.autoshare_rule_id ?? undefined,
+    card,
     // The stored challenge link payload; present only for `challenge` posts.
     challenge: record.challenge ?? undefined,
     content,
@@ -463,10 +515,13 @@ const serializeCountedFeedPosts = async (
   fetchReactionCounts: FeedReactionCountsFetcher,
   fetchReplyCounts: FeedReplyCountsFetcher,
 ): Promise<FeedPost[]> => {
+  const webHost = opts.webHost ?? opts.origin
+  const cards = await ownPostCards(
+    records.map((post) => ({ post, user })),
+    { linkCards: opts.linkCards, webHost },
+  )
   const posts = await Promise.all(
-    records.map((record) =>
-      serializeFeedPost(user, record, { ...opts, webHost: opts.webHost ?? opts.origin }),
-    ),
+    records.map((record) => serializeFeedPost(user, record, { ...opts, cards, webHost })),
   )
   const counted = await withReactionCounts(
     user,

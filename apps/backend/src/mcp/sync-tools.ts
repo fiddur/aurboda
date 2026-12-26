@@ -241,7 +241,7 @@ export const registerSyncTools = (
 
   server.tool(
     'sync_calendars',
-    'Sync events from configured calendar ICS URLs. Fetches ICS data and stores events as tags for correlation analysis.',
+    'Sync events from configured calendar ICS URLs. Fetches ICS data and stores events as tags for correlation analysis. A recurring event is expanded into one event per occurrence, and events that were cancelled or are gone from the calendar are removed.',
     { ...syncCalendarsBodySchema.shape },
     async () => {
       const settings = await getSettings(user)
@@ -256,6 +256,7 @@ export const registerSyncTools = (
           calendar: r.calendar,
           error: r.error,
           events_processed: r.events_processed,
+          events_removed: r.events_removed,
           status: r.status,
         }))
 
@@ -488,15 +489,15 @@ export const registerSyncTools = (
 
   server.tool(
     'get_sync_status',
-    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox, Withings and Wahoo data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
+    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox, Withings, Wahoo and Nextcloud data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs). For Wahoo, `wahoo_history` tells whether the whole workout history has been listed and which page the next sync goes on from.',
     {
       provider: syncProviderSchema.optional().describe('Which provider to check. Defaults to "all".'),
       tz: tzSchema,
     },
     async ({ provider = 'all', tz }) => {
       try {
-        const { states, strava_queue } = await getSyncStatus(user, provider, stravaQueue)
-        return tzJsonResponse({ states, success: true, ...(strava_queue ? { strava_queue } : {}) }, tz)
+        const status = await getSyncStatus(user, provider, stravaQueue)
+        return tzJsonResponse({ ...status, success: true }, tz)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
         return jsonResponse({ error: message, success: false })
@@ -506,7 +507,7 @@ export const registerSyncTools = (
 
   server.tool(
     'reset_sync_state',
-    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava, Gravl and Withings are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again; Wahoo keeps which workouts it imported).',
+    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava, Gravl and Withings are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again; Nextcloud reads every chosen calendar and every address book with linked contacts again, and lists its whole folder of activity files again; Wahoo keeps which workouts it imported).',
     {
       data_type: z
         .string()

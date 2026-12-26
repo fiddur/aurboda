@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { McpServer } from './helpers.ts'
 
+import { httpError } from '../http-error.ts'
+import { getChartData } from '../services/chart-data.ts'
 import { getChartFirstDay } from '../services/chart-first-day.ts'
 import { registerChartTools } from './chart-tools.ts'
 
@@ -22,8 +24,8 @@ const buildTool = (name: string): ToolHandler => {
   return tools.get(name)!
 }
 
-const call = async (params: Record<string, unknown>) =>
-  JSON.parse((await buildTool('get_chart_first_day')(params)).content[0].text)
+const call = async (params: Record<string, unknown>, tool = 'get_chart_first_day') =>
+  JSON.parse((await buildTool(tool)(params)).content[0].text)
 
 describe('MCP get_chart_first_day', () => {
   beforeEach(() => {
@@ -48,6 +50,16 @@ describe('MCP get_chart_first_day', () => {
       data: {},
       success: true,
     })
+  })
+
+  test('answers a pattern the database refused as a tool error, as query_chart_data does', async () => {
+    const refusal = httpError(400, 'Not a valid pattern')
+    vi.mocked(getChartFirstDay).mockRejectedValue(refusal)
+    vi.mocked(getChartData).mockRejectedValue(refusal)
+    const params = { pattern: '(', source_type: 'tag', tz: 'UTC' }
+    const expected = { error: 'Not a valid pattern', success: false }
+    expect(await call(params)).toEqual(expected)
+    expect(await call(params, 'query_chart_data')).toEqual(expected)
   })
 
   test('refuses journal filters on another source', async () => {

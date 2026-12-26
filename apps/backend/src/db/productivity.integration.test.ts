@@ -15,6 +15,7 @@ import {
   supersedeClippedProductivity,
 } from '../db/index.ts'
 import { syncProductivitySegments } from '../services/productivity-segments.ts'
+import { categoryResolver } from '../services/screentime-rules.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { withUserTransaction } from './connection.ts'
 
@@ -75,6 +76,35 @@ describe('Productivity Integration Tests', () => {
       )
       expect(records).toHaveLength(1)
       expect(records[0].resolved_category).toEqual(['Work', 'Programming'])
+    })
+
+    test('keeps a deeper stored category only after a rule timed out, and only for the same title', async () => {
+      const user = getTestUser()
+      const store = async (
+        options: { ruleTimedOut?: boolean },
+        partial: Partial<ProductivityRecord>,
+      ): Promise<string[] | undefined> => {
+        await insertProductivity(
+          user,
+          [makeRecord({ activity: 'vscode', title: 'main.ts', ...partial })],
+          options,
+        )
+        const [record] = await getProductivity(
+          user,
+          new Date('2024-01-15T00:00:00Z'),
+          new Date('2024-01-15T23:59:59Z'),
+        )
+        return record.resolved_category
+      }
+      const timedOut = { ruleTimedOut: true }
+
+      expect(await store(timedOut, { resolved_category: ['Work', 'Code'] })).toEqual(['Work', 'Code'])
+      expect(await store(timedOut, {})).toEqual(['Work', 'Code'])
+      expect(await store(timedOut, { resolved_category: ['Work'] })).toEqual(['Work', 'Code'])
+      expect(await store(timedOut, { resolved_category: ['Media', 'TV'] })).toEqual(['Media', 'TV'])
+      expect(await store(timedOut, { title: 'other.ts' })).toBeUndefined()
+      expect(await store(timedOut, { resolved_category: ['Work'], title: 'other.ts' })).toEqual(['Work'])
+      expect(await store({}, { title: 'other.ts' })).toBeUndefined()
     })
 
     test('inserts records with single-element resolved_category', async () => {
@@ -605,7 +635,7 @@ describe('Productivity Integration Tests', () => {
         syncProductivitySegments(
           tx,
           (await getAllProductivityForCategorization(user)).map((r) => r.id),
-          [],
+          categoryResolver(user, []),
         ),
       )
 

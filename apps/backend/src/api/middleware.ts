@@ -1,6 +1,5 @@
+import type { AccountReadOnlyResponse } from '@aurboda/api-spec'
 import type { RequestHandler } from 'express'
-
-import { type AccountReadOnlyResponse, isAllowedWhenReadOnly } from '@aurboda/api-spec'
 
 import type { AccountGate } from '../services/account-gate.ts'
 import type { BearerUser } from '../services/bearer-user.ts'
@@ -9,13 +8,14 @@ import type { AnyMiddleware } from '../typed-router.ts'
 
 import { migrateSchemaIfNeeded } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
-import { safeRefusal } from '../services/account-gate.ts'
+import { requestRefusal } from '../services/account-gate.ts'
 import { auditError, auditInfo, auditWarn } from '../services/audit-log.ts'
 import { backfillMealFoodItemNames } from '../services/backfill-meal-food-item-names.ts'
 import { backfillScreentimeActivities } from '../services/backfill-screentime-activities.ts'
 import { reconcileExportedSharedFoodItems } from '../services/exported-shared-food.ts'
 import { redactGarminLoginAudit } from '../services/redact-garmin-login-audit.ts'
 import { retypeLegacyScreentime } from '../services/retype-legacy-screentime.ts'
+import { sanitizeStoredSvgIcons } from '../services/sanitize-stored-svg-icons.ts'
 import { auditErrorType, auditOperation, summarizeAuditBody, trackRouteTemplate } from './audit-body.ts'
 
 /**
@@ -98,6 +98,9 @@ export const createAuthMiddleware = (
                 await redactGarminLoginAudit(user).catch((err) =>
                   console.error(`⚠️ Garmin login audit redaction failed for ${user}:`, err),
                 )
+                await sanitizeStoredSvgIcons(user).catch((err) =>
+                  console.error(`⚠️ SVG icon sanitization failed for ${user}:`, err),
+                )
               })()
             })
             .catch((err) => console.error(`⚠️ Migration failed for ${user}:`, err))
@@ -107,13 +110,14 @@ export const createAuthMiddleware = (
           await migratedUsers.get(user)
         }
 
-        if (accountGate && !isAllowedWhenReadOnly(req.method, req.baseUrl + req.path)) {
-          const refusal = await safeRefusal(accountGate, user)
-          if (refusal) {
-            const body: AccountReadOnlyResponse = { ...refusal, success: false }
-            res.status(402).json(body)
-            return
-          }
+        const refusal = await requestRefusal(accountGate, user, {
+          method: req.method,
+          path: req.baseUrl + req.path,
+        })
+        if (refusal) {
+          const body: AccountReadOnlyResponse = { ...refusal, success: false }
+          res.status(402).json(body)
+          return
         }
 
         return next()

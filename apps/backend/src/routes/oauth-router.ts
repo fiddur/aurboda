@@ -6,6 +6,7 @@
  * sign-in and consent page.
  */
 import {
+  type OAuthAppTokenResponse,
   type OAuthAuthorizationServerMetadata,
   type OAuthAuthorizeQuery,
   type OAuthClientRegistrationBody,
@@ -13,6 +14,7 @@ import {
   type OAuthClientRegistrationResponse,
   type OAuthError,
   type OAuthProtectedResourceMetadata,
+  oauthScopes,
   type OAuthTokenBody,
   type OAuthTokenResponse,
 } from '@aurboda/api-spec'
@@ -20,12 +22,23 @@ import express, { type Request, type Response } from 'express'
 
 import type { CentralDb } from '../services/central-db.ts'
 
-import { exchangeAuthorizationCode, refreshAccessToken, registerClient } from '../services/oauth.ts'
+import {
+  exchangeAuthorizationCode,
+  isOAuthRefusal,
+  refreshAccessToken,
+  registerClient,
+} from '../services/oauth.ts'
 import { type TypedRouter, typedRouter } from '../typed-router.ts'
 
 export interface OAuthRouterDeps {
   centralDb: CentralDb
   webHost: string
+}
+
+const INVALID_CLIENT_METADATA: OAuthError = {
+  error: 'invalid_client_metadata',
+  error_description:
+    'client_name (at most 200 characters) and redirect_uris (1 to 10 web or app-scheme URIs of at most 2000 characters each) are required',
 }
 
 const AUTHORIZE_PARAMS = [
@@ -34,7 +47,16 @@ const AUTHORIZE_PARAMS = [
   'state',
   'code_challenge',
   'code_challenge_method',
+  'scope',
 ] as const
+
+const refuseToken = (res: Response<OAuthError>, error: unknown): void => {
+  const message = error instanceof Error ? error.message : 'Token exchange failed'
+  const invalidClient = isOAuthRefusal(error) && error.oauth_error === 'invalid_client'
+  res
+    .status(invalidClient ? 401 : 400)
+    .json({ error: invalidClient ? 'invalid_client' : 'invalid_grant', error_description: message })
+}
 
 export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
   const { centralDb, webHost } = deps
@@ -64,6 +86,9 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
+        scopes_supported: [...oauthScopes],
+        revocation_endpoint: `${issuer}/oauth/revoke`,
+        revocation_endpoint_auth_methods_supported: ['client_secret_post'],
       })
     },
   )
@@ -94,68 +119,61 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
     },
   )
 
-  router.post<Record<string, never>, OAuthError | OAuthTokenResponse, Partial<OAuthTokenBody>>(
-    '/token',
-    express.urlencoded({ extended: false }),
-    async (req, res) => {
-      const body = req.body ?? {}
-      const { grant_type } = body
-      if (!grant_type) {
-        res.status(400).json({ error: 'invalid_request', error_description: 'Missing grant_type' })
-        return
-      }
+  router.post<
+    Record<string, never>,
+    OAuthAppTokenResponse | OAuthError | OAuthTokenResponse,
+    Partial<OAuthTokenBody>
+  >('/token', express.urlencoded({ extended: false }), async (req, res) => {
+    const body = req.body ?? {}
+    const { grant_type } = body
+    if (!grant_type) {
+      res.status(400).json({ error: 'invalid_request', error_description: 'Missing grant_type' })
+      return
+    }
 
-      try {
-        if (grant_type === 'authorization_code') {
-          const { code, client_id, redirect_uri, code_verifier } = body
-          if (!code || !client_id || !redirect_uri || !code_verifier) {
-            res
-              .status(400)
-              .json({ error: 'invalid_request', error_description: 'Missing required parameters' })
-            return
-          }
-
-          const result = await exchangeAuthorizationCode(oauthDeps, {
-            code,
-            client_id,
-            redirect_uri,
-            code_verifier,
-          })
-
-          res.json(result)
-        } else if (grant_type === 'refresh_token') {
-          const { refresh_token, client_id } = body
-          if (!refresh_token || !client_id) {
-            res
-              .status(400)
-              .json({ error: 'invalid_request', error_description: 'Missing required parameters' })
-            return
-          }
-
-          const result = await refreshAccessToken(oauthDeps, { refresh_token, client_id })
-          res.json(result)
-        } else {
-          res.status(400).json({ error: 'unsupported_grant_type' })
+    try {
+      if (grant_type === 'authorization_code') {
+        const { code, client_id, client_secret, redirect_uri, code_verifier } = body
+        if (!code || !client_id || !redirect_uri || !code_verifier) {
+          res.status(400).json({ error: 'invalid_request', error_description: 'Missing required parameters' })
+          return
         }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Token exchange failed'
-        res.status(400).json({ error: 'invalid_grant', error_description: message })
+
+        const result = await exchangeAuthorizationCode(oauthDeps, {
+          code,
+          client_id,
+          ...(typeof client_secret === 'string' ? { client_secret } : {}),
+          redirect_uri,
+          code_verifier,
+        })
+
+        res.json(result)
+      } else if (grant_type === 'refresh_token') {
+        const { refresh_token, client_id } = body
+        if (!refresh_token || !client_id) {
+          res.status(400).json({ error: 'invalid_request', error_description: 'Missing required parameters' })
+          return
+        }
+
+        const result = await refreshAccessToken(oauthDeps, { refresh_token, client_id })
+        res.json(result)
+      } else {
+        res.status(400).json({ error: 'unsupported_grant_type' })
       }
-    },
-  )
+    } catch (error) {
+      refuseToken(res, error)
+    }
+  })
 
   // Dynamic client registration (RFC 7591)
   router.post<
     Record<string, never>,
     OAuthClientRegistrationResponse | OAuthError,
     OAuthClientRegistrationBody
-  >('/register', express.json(), async (req, res) => {
+  >('/register', express.json({ limit: '16kb' }), async (req, res) => {
     const parsed = oauthClientRegistrationBodySchema.safeParse(req.body)
     if (!parsed.success) {
-      res.status(400).json({
-        error: 'invalid_client_metadata',
-        error_description: 'client_name and redirect_uris are required',
-      })
+      res.status(400).json(INVALID_CLIENT_METADATA)
       return
     }
 
@@ -165,8 +183,10 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
 
       res.status(201).json(result)
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Registration failed'
-      res.status(400).json({ error: 'invalid_client_metadata', error_description: message })
+      console.error('OAuth client registration failed:', error)
+      res
+        .status(400)
+        .json({ error: 'invalid_client_metadata', error_description: 'The client could not be registered' })
     }
   })
 

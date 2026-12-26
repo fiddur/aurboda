@@ -16,7 +16,7 @@ covers running Aurboda with Docker Compose.
 ```bash
 curl -o docker-compose.yml https://raw.githubusercontent.com/fiddur/aurboda/main/docker-compose.yml
 sed -i.bak "s/REPLACE_DB_PASSWORD/$(openssl rand -hex 16)/" docker-compose.yml
-sed -i.bak "s/REPLACE_SESSION_SECRET/$(openssl rand -hex 16)/" docker-compose.yml
+sed -i.bak "s|REPLACE_SESSION_SECRET|$(openssl rand -base64 24)|" docker-compose.yml
 rm docker-compose.yml.bak
 ```
 
@@ -34,6 +34,8 @@ This starts:
 3. Open the web frontend at `http://localhost:8080` and create your account. The first account on a
    fresh server is its admin. To serve it under its own domain, set `WEB_HOST` in the compose file
    to the public URL and `API_BASE_URL` to the same URL with `/api` (see [Production Deployment](#production-deployment)).
+   The Android app takes an `http://` server only at an address on your own network, see
+   [Server URL and unencrypted servers](android-app.md#server-url-and-unencrypted-servers).
 
 ### Development Mode
 
@@ -55,7 +57,7 @@ This mounts your source code and watches for changes.
 | `PGPORT`                                 | PostgreSQL port                                                                                                                                                                                                                                                 | `5432`                          |
 | `PGUSER`                                 | PostgreSQL user                                                                                                                                                                                                                                                 | `aurboda_service`               |
 | `PGPASSWORD`                             | PostgreSQL password                                                                                                                                                                                                                                             | (required)                      |
-| `SESSION_SECRET`                         | 32-byte secret for session encryption                                                                                                                                                                                                                           | (required)                      |
+| `SESSION_SECRET`                         | Secret for session tokens, invitation and export links, exactly 32 bytes ([Generating a Session Secret](#generating-a-session-secret))                                                                                                                          | (required)                      |
 | `WEB_HOST`                               | Public URL of the web UI: the links the server hands out (share and federation URLs), passkeys and browser push                                                                                                                                                 | `http://localhost:8080`         |
 | `API_BASE_URL`                           | Public URL of the backend, which the image serves under `/api`. OAuth redirect URIs (Oura, Strava, Garmin, Gravl, SSO) and webhook callbacks are built from it, so it must be set for those to work                                                             | `http://localhost:3000`         |
 | `ALLOW_SIGNUP`                           | Initial signup mode of a fresh install: `true`, `1`, `yes`, `on` or empty = open; `false`, `0`, `no`, `off` = closed (case-insensitive); any other value closes signups and logs a warning. After the first start the admin settings decide and this is ignored | `true`                          |
@@ -67,22 +69,32 @@ This mounts your source code and watches for changes.
 | `ANDROID_APP_PACKAGE`                    | Android app package name in `assetlinks.json`                                                                                                                                                                                                                   | `net.aurboda`                   |
 | `ANDROID_APP_FINGERPRINTS`               | Comma-separated SHA-256 cert fingerprints (32 colon-separated hex bytes) of further Android APKs you trust, listed after the official release key; malformed entries are skipped with a warning ([passkeys.md](passkeys.md))                                    | (none — only the official key)  |
 | `HOME_ASSISTANT_ALLOW_PRIVATE_ADDRESSES` | `true` lets users' [Home Assistant](./home-assistant.md) URLs point at private/loopback addresses and plain `http` (for a server on the same LAN as Home Assistant)                                                                                             | `false` (public https only)     |
-| `CALENDAR_ALLOW_PRIVATE_ADDRESSES`       | `true` lets users' [calendar ICS](./calendars.md) URLs point at private/loopback addresses (for a server on the same LAN as the calendar server)                                                                                                                | `false` (public addresses only) |
+| `CALENDAR_ALLOW_PRIVATE_ADDRESSES`       | `true` lets users' [calendar ICS](./calendars.md) URLs and [Nextcloud](./nextcloud.md) address point at private/loopback addresses (for a server on the same LAN as the calendar server), and their user names and passwords go out over plain http             | `false` (public addresses only) |
 | `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`  | `true` lets the [ActivityWatch category import](./features/screentime-categories.md#import-from-activitywatch) fetch from private/loopback addresses, `http://localhost:5600` included (for a server on the same machine or LAN as ActivityWatch)               | `false` (public addresses only) |
+| `FEDERATION_ALLOW_PRIVATE_ADDRESSES`     | `true` lets fediverse deliveries and lookups reach private/loopback addresses; needed when this server's own name leads to a private address from where it runs ([admin.md](admin.md#federation))                                                               | `false` (public addresses only) |
 | `TRUST_PROXY`                            | Proxies whose `X-Forwarded-For` the backend trusts, in Express `trust proxy` form ([Behind your own proxy](#behind-your-own-proxy))                                                                                                                             | `loopback` (the bundled nginx)  |
 
 ### Generating a Session Secret
 
 ```bash
-# Generate a random 32-byte base64 string
+# 24 random bytes, which base64 writes as exactly 32 characters
 openssl rand -base64 24
 ```
 
 Store this in your `.env` file:
 
 ```bash
-SESSION_SECRET=your_generated_salt_here
+SESSION_SECRET=your_generated_secret_here
 ```
+
+It must be exactly 32 bytes (32 ASCII characters); the backend does not start with any other length.
+
+The secret encrypts session tokens directly, and signup invitation links and data export links through
+keys derived from it. The secret parts of the Strava and Garmin webhook addresses are derived from it as
+well. Changing it therefore signs everyone out, voids the invitation and export links already handed out,
+and changes the Garmin push URL, which must then be pasted again at Garmin
+([admin.md](admin.md#garmin-connect-developer-program)). The Strava webhook is registered again by the
+server itself ([strava.md](strava.md)).
 
 ## Using Pre-built Images
 
@@ -105,7 +117,7 @@ curl -o docker-compose.yml https://raw.githubusercontent.com/fiddur/aurboda/main
 
 # Generate secure secrets
 sed -i.bak "s/REPLACE_DB_PASSWORD/$(openssl rand -hex 16)/" docker-compose.yml
-sed -i.bak "s/REPLACE_SESSION_SECRET/$(openssl rand -hex 16)/" docker-compose.yml
+sed -i.bak "s|REPLACE_SESSION_SECRET|$(openssl rand -base64 24)|" docker-compose.yml
 rm docker-compose.yml.bak
 
 # Start services
@@ -149,6 +161,12 @@ previous release runs against a database the newer one has migrated: every colum
 still there. Migrations are not undone, though, and the older release ignores whatever the newer
 one stored only in its new columns, so back up before upgrading (see
 [PostgreSQL Data](#postgresql-data)) if you may want to return to exactly where you were.
+
+Rolling back past the release that brought renewable web sessions (see
+[account-recovery.md](account-recovery.md#how-long-a-session-lasts)) can sign browsers out: an older
+release reads such a session as one without an issue time, and refuses it for an account whose sessions
+were ended once (a password change or reset, or **Sign out everywhere**). Sign in again; the Android app,
+API tokens and data are not affected.
 
 ### Using existing PostgreSQL
 
@@ -421,7 +439,7 @@ If the service fails to start, check that:
 
 1. PostgreSQL is healthy: `docker compose ps`
 2. Environment variables are set correctly
-3. SESSION_SECRET is at least 32 characters
+3. `SESSION_SECRET` is exactly 32 bytes ([Generating a Session Secret](#generating-a-session-secret))
 
 ### Process crashes:
 
@@ -440,6 +458,52 @@ Docker images are built automatically by GitHub Actions:
   - `v1.0.<n>` - from `main`: one release, never moved (the same number as its Android release)
   - `develop` - from `develop`: every merged PR, for beta instances
   - `<sha>` - specific commit (both branches)
+
+### Workflow permissions and secrets
+
+Every workflow in `.github/workflows/` sets `permissions:` at the top level, read-only unless it writes,
+and a job that writes more asks for it itself. Scripts get secrets through `env:`, never as `${{ }}` in the script
+text. Checkouts leave no token behind (`persist-credentials: false`) except in the two jobs that run
+`git fetch` afterwards: change detection in `ci.yml` and `release-pr.yml`.
+`apps/backend/src/github-workflows.test.ts` checks the action pins, the top-level permissions and
+that no script text holds a secret.
+
+The repository secrets each workflow needs, besides the `GITHUB_TOKEN` GitHub provides:
+
+| Workflow                                         | Secrets                                                                                             |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `docker.yml`                                     | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`                                                             |
+| `android.yml` (the `sign` job only)              | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
+| `release.yml`                                    | Those of `docker.yml` and `android.yml`, which it calls                                             |
+| `release-pr.yml`                                 | `RELEASE_PR_TOKEN`, optional: without it the release PR's checks do not start by themselves         |
+| `ci.yml`, `android-emulator.yml` and `audit.yml` | None                                                                                                |
+
+### Dependency updates
+
+Dependabot (`.github/dependabot.yml`) opens pull requests against `develop` every week for the npm,
+GitHub Actions, Gradle and Docker dependencies: one per ecosystem collecting the minor and patch
+updates, and one for each major. Actions are pinned to a full commit SHA with the version as a trailing
+comment (`uses: actions/checkout@<sha> # v7.0.1`), since a tag can be moved to other code; Dependabot moves
+the SHA and the comment together. npm and GitHub Actions updates wait until a version is three days old.
+The Gradle wrapper checks its download against `distributionSha256Sum` in
+`apps/android/gradle/wrapper/gradle-wrapper.properties`, which changes with the Gradle version.
+`.github/workflows/audit.yml` runs
+`pnpm audit --prod --audit-level high` weekly and on demand; it is separate from `ci.yml`, so a newly
+published advisory does not turn open pull requests red. Versions forced on transitive dependencies are
+under `overrides` in `pnpm-workspace.yaml`, each with its reason, and the advisories the audit passes
+over until their upgrade lands are under `auditConfig.ignoreGhsas` there.
+
+Some packages are held at an exact version in `package.json`, and Dependabot ignores them
+(`.github/dependabot.yml`). Upgrading one is its own pull request:
+
+| Package                               | Held at | Why                                                                                               |
+| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `pg`                                  | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
+| `pg-boss`                             | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
+| `node-ical` (with `rrule-temporal` 1) | 0.25.1  | Later versions fail a whole calendar feed on one invalid recurrence rule                          |
+| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin and TypeScript models        |
+| `oxfmt`                               | 0.41.0  | A newer formatter reformats files across the repository                                           |
+| `@openapitools/openapi-generator-cli` | 2.28.0  | A newer wrapper picks another generator version, which changes the generated Kotlin models        |
 
 ### Cutting a release
 
@@ -489,3 +553,12 @@ also carry `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Option
 no other site can frame them and have a click land on a button underneath, such as **Allow** on the
 MCP consent page. Nothing in the app is meant to be embedded on another site. A reverse proxy should
 pass these through too.
+
+Every response also carries `X-Content-Type-Options: nosniff`, so a browser never runs or renders a
+file as another type than the one it was sent with. The backend sets it as well, for requests that
+reach it without this nginx.
+
+The web app's pages also carry a full policy in `Content-Security-Policy-Report-Only`. It blocks nothing: a
+browser only writes what it would have blocked to its console, and nothing is sent anywhere. Turning
+it on means moving that policy into `Content-Security-Policy`, next to `frame-ancestors`, once every
+part of the app runs with a clean console.

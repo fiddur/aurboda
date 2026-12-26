@@ -126,19 +126,27 @@ describe('describePost', () => {
     expect(long.title.length).toBeLessThanOrEqual(80)
   })
 
+  test('a text post: its first line and its whole text', () => {
+    expect(describePost('fiddur', record({ kind: 'text', message: 'New book!\n\nOut today.' }))).toEqual({
+      description: 'New book! Out today.',
+      title: 'New book!',
+    })
+  })
+
   test('a reply without a message falls back to its author', () => {
     expect(describePost('fiddur', record())).toEqual({ description: '', title: 'Post by fiddur' })
   })
 })
 
 describe('postEyebrow', () => {
-  test('names the kind, and a reply is a post', () => {
+  test('names the kind, and a reply or a text post is a post', () => {
     expect(postEyebrow('activity')).toBe('Activity')
     expect(postEyebrow('article')).toBe('Article')
     expect(postEyebrow('exercise')).toBe('Exercise')
     expect(postEyebrow('dashboard')).toBe('Dashboard')
     expect(postEyebrow('challenge')).toBe('Challenge')
     expect(postEyebrow('reply')).toBe('Post')
+    expect(postEyebrow('text')).toBe('Post')
   })
 })
 

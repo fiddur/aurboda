@@ -136,6 +136,9 @@ export const createOidcRouter = (
     validateBody(oidcSignupBodySchema),
     async (req, res) => {
       const result = await oidc.signup(req.body)
+      if (!result.ok && result.status === 429) {
+        return sendTooManyRequests(res, result.retry_after_seconds, result.error)
+      }
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
       res.json({ is_admin: result.is_admin, success: true, token: result.token, username: result.username })
     },

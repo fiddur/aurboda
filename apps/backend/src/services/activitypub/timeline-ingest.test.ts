@@ -1,5 +1,5 @@
-import { Document, Hashtag, Image, Link, Mention, Note } from '@fedify/fedify/vocab'
-import { describe, expect, test } from 'vitest'
+import { Document, Hashtag, Image, Link, Mention, Note, PUBLIC_COLLECTION } from '@fedify/fedify/vocab'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { FeedFollowingRecord } from '../../db/index.ts'
 
@@ -53,6 +53,31 @@ describe('sanitizeRemoteHtml', () => {
     expect(out).toContain('rel="nofollow noopener noreferrer"')
     expect(out).toContain('target="_blank"')
   })
+
+  test('keeps only the known classes on links and spans', () => {
+    expect(
+      sanitizeRemoteHtml(
+        '<span class="h-card modal-overlay" translate="no">' +
+          '<a href="https://ex.ample/@a" class="u-url  share-dialog-backdrop mention" translate="no">@a</a></span>' +
+          '<span class="invisible">https://</span><span class="ellipsis">ex.ample</span>',
+      ),
+    ).toBe(
+      '<span class="h-card" translate="no">' +
+        '<a href="https://ex.ample/@a" class="u-url mention" translate="no" rel="nofollow noopener noreferrer" target="_blank">@a</a></span>' +
+        '<span class="invisible">https://</span><span class="ellipsis">ex.ample</span>',
+    )
+  })
+
+  test('drops the class attribute when no known class is left', () => {
+    expect(
+      sanitizeRemoteHtml(
+        '<a class="modal-overlay" href="https://ex.ample">x</a><span class="modal-overlay">y</span>' +
+          '<p class="mention">z</p>',
+      ),
+    ).toBe(
+      '<a href="https://ex.ample" rel="nofollow noopener noreferrer" target="_blank">x</a><span>y</span><p>z</p>',
+    )
+  })
 })
 
 describe('noteToTimelineInput', () => {
@@ -87,6 +112,38 @@ describe('noteToTimelineInput', () => {
     expect(input?.content).not.toContain('<script')
     expect(input?.published_at.toISOString()).toBe('2026-07-02T08:30:00.000Z')
     expect(input?.url).toBe('https://mastodon.example/@alice/1')
+  })
+
+  test.each([
+    ['public', { ccs: [`${author.actor_uri}/followers`], tos: [PUBLIC_COLLECTION.href] }],
+    ['unlisted', { ccs: [PUBLIC_COLLECTION.href], tos: [`${author.actor_uri}/followers`] }],
+    ['private', { ccs: [], tos: [`${author.actor_uri}/followers`] }],
+    ['private', { ccs: [], tos: ['https://aurboda.example/users/fiddur'] }],
+  ])('is %s when addressed %j', (visibility, { ccs, tos }) => {
+    const note = new Note({
+      attribution: new URL(author.actor_uri),
+      ccs: ccs.map((uri) => new URL(uri)),
+      content: '<p>x</p>',
+      id: new URL('https://mastodon.example/notes/2'),
+      published: published('2026-07-02T09:00:00Z'),
+      tos: tos.map((uri) => new URL(uri)),
+    })
+    expect(noteToTimelineInput(note, author)?.visibility).toBe(visibility)
+  })
+
+  test.each([
+    ['2026-07-02T09:30:00Z', new Date('2026-07-02T09:30:00Z')],
+    ['2026-07-02T09:00:00Z', null],
+    [null, null],
+  ])('with `updated` %s is edited at %s', (updated, edited_at) => {
+    const note = new Note({
+      attribution: new URL(author.actor_uri),
+      content: '<p>x</p>',
+      id: new URL('https://mastodon.example/notes/2'),
+      published: published('2026-07-02T09:00:00Z'),
+      updated: updated == null ? null : published(updated),
+    })
+    expect(noteToTimelineInput(note, author)?.edited_at).toEqual(edited_at)
   })
 
   test('falls back to the object id when the Note has no url', () => {
@@ -356,6 +413,52 @@ describe('noteMentionsActor', () => {
 
   test('false for a Note with no tags at all', async () => {
     expect(await noteMentionsActor(noteWithTags([]), ME)).toBe(false)
+  })
+})
+
+describe('tags given as URLs', () => {
+  const ME = 'https://aurboda.example/users/freja'
+  const noteFrom = async (tag: unknown[]) => {
+    const documentLoader = vi.fn(async (url: string) => {
+      throw new Error(`fetched ${url}`)
+    })
+    const note = await Note.fromJsonLd(
+      {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: 'https://mastodon.example/statuses/3',
+        tag,
+        type: 'Note',
+      },
+      { documentLoader },
+    )
+    return { documentLoader, note }
+  }
+  const urls = Array.from({ length: 200 }, (_, i) => `https://victim.example/tags/${i}`)
+
+  test('are never fetched', async () => {
+    const { documentLoader, note } = await noteFrom(urls)
+    expect(await noteMentionsActor(note, ME)).toBe(false)
+    expect(await noteHashtags(note)).toEqual([])
+    expect(documentLoader).not.toHaveBeenCalled()
+  })
+
+  test('nor is an embedded tag whose id is on another origin', async () => {
+    const { documentLoader, note } = await noteFrom([
+      { href: ME, id: 'https://victim.example/mention', type: 'Mention' },
+    ])
+    expect(await noteMentionsActor(note, ME)).toBe(false)
+    expect(documentLoader).not.toHaveBeenCalled()
+  })
+
+  test('do not hide the embedded ones after them', async () => {
+    const { documentLoader, note } = await noteFrom([
+      ...urls,
+      { href: ME, name: '@freja', type: 'Mention' },
+      { name: '#running', type: 'as:Hashtag' },
+    ])
+    expect(await noteMentionsActor(note, ME)).toBe(true)
+    expect(await noteHashtags(note)).toEqual(['running'])
+    expect(documentLoader).not.toHaveBeenCalled()
   })
 })
 

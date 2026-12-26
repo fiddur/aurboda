@@ -48,7 +48,13 @@ queued entry, and then the comment is posted, so a comment that fails is retried
 creates a second activity. Such an entry shows as "Comment for" and its type in the pending list, and the
 form says "Activity added. The comment will be sent later." If the server adds the activity but does not
 say which one, the comment cannot be attached: the entry is kept as refused, saying so, and a sync never
-sends it again (that would add a second activity); the comment is added on the web.
+sends it again (the answer would be the same); the comment is added on the web.
+
+An entry's own id goes with the activity (`AddActivityBody.id`), so sending it again after a lost answer
+cannot add it twice, and while one sender (the form, **Retry**, the background sync or the treadmill
+log) is sending an entry, the others leave it alone.
+**Edit time** gives the entry a new id, since the edited entry is a new activity to the server: after a
+lost answer that can leave the first one there too, where it shows and can be deleted.
 
 The pending list follows the queue as it changes: an entry queued by a submit, marked failed, or sent
 by Retry or by the background sync shows up or goes away without leaving the tab.
@@ -113,6 +119,25 @@ below).
 
 A tab can move from embedded to native later (e.g. if the feed becomes a heavily
 used, interaction-rich screen) without affecting the other tabs.
+
+### Rotation and recreation
+
+`MainActivity` handles rotation, resizing and keyboard changes itself (`android:configChanges` in the
+manifest): nothing is rebuilt, so an embedded page keeps its state, route and history. A light/dark
+switch, a font size or language change, and a task restored after the system killed the process still
+rebuild the activity. `rememberAppState` then restores the saved tab and More destination (a restored
+place wins over the deep link the app was started with), and the embedded page reloads at the URL it was
+showing. Only a page of the signed-in server comes back this way, and never a sign-in or one-time page
+(`restorablePageUrl`); otherwise the destination's own page loads. The page's back history is not kept:
+back on a restored page other than the destination's own first goes to the destination's page, and the
+next back leaves it. Signed
+out, the saved place is dropped and the login screen shows. An embedded page's saved URL is kept per
+account, so the same account signing in again in that restored task finds its tab on the page it was
+showing, and another account does not.
+
+`uiMode` is left out of `configChanges` on purpose: an embedded page's `prefers-color-scheme` follows
+the theme its WebView was built with, and that theme is not resolved again unless the activity is
+rebuilt.
 
 ## Notifications
 
@@ -278,7 +303,8 @@ already offers the system picker and the camera.
 `RECORD_AUDIO`) — never anything else a page asks for — and only those whose app
 permission is held, asking for the missing ones together (`captureResources`). It
 answers only a request whose origin has the scheme, host and port of the signed-in
-server (`isSameOrigin`). A page that is not on that origin (a challenge on another
+server (`isSameOrigin`) and is `https://` or on the phone itself (`isCaptureOrigin`): a browser
+offers neither device to a page from an unencrypted server elsewhere, the home network included. A page that is not on that origin (a challenge on another
 instance) gets a chrome client that denies every such request. A request still
 pending when the screen leaves is denied.
 
@@ -329,7 +355,9 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   updates the bridge and dispatches a window event, `aurboda-native-auth`, on a trusted page; the web
   app reads the bridge again and applies it as at startup, without a reload. This
   works because both the web app (localStorage) and the Android app
-  (EncryptedSharedPreferences) authenticate with the same stateless bearer token.
+  (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app's token is a
+  fixed one, which does not expire by age; an embedded page never renews it
+  ([account-recovery.md](account-recovery.md#how-long-a-session-lasts)).
   The bridge is installed as a **document-start script scoped to the trusted
   origin** (`WebViewCompat.addDocumentStartJavaScript` with `allowedOriginRules`),
   so the token reaches only that origin's frames — a cross-origin iframe never
@@ -388,7 +416,11 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
 ### External links
 
 Links inside an embedded page that point **outside the server's origin** open in
-the external browser (via `ACTION_VIEW`); same-origin links stay in the WebView.
+the external browser (via `ACTION_VIEW`); same-origin links stay in the WebView. The
+origin is the scheme, host and port, so a link to the server's own host over `http://`
+or on another port opens in the browser too, and so does a redirect there. The one exception is a
+server stored as `http://host` that redirects to `https://host` on the default ports: that stays in
+the WebView.
 The decision is a pure, unit-tested helper: `ui/screens/WebLink.kt`
 (`isExternalLink`). Non-http(s) schemes (`mailto:`, `tel:`, …) are treated as
 external.
@@ -444,6 +476,35 @@ failed to load (offline, or the server failing) is tried again on each `ON_RESUM
 network becomes available, so coming back to the app or online brings the buttons and the recovery
 link.
 
+### Server URL and unencrypted servers
+
+The **Server URL** field on the login screen and on **More → Account & server** takes an address that
+`checkServerUrl` (`ServerUrl.kt`, a pure function with its own tests) allows. An address typed without
+a scheme gets `https://`, and trailing slashes are dropped.
+
+- `https://` to any host is allowed.
+- `http://` is allowed only to a host that is local by its name or address, never by a DNS lookup:
+  `localhost`, a name without a dot (`nas`), a name ending in `.localhost`, `.local`, `.lan`,
+  `.internal` or `.home.arpa`, and the private, link-local and shared ranges (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `127.0.0.0/8`, `::1`,
+  `fc00::/7`, `fe80::/10`). Unless it is the phone itself, the field then says "Not encrypted: others
+  on this network can read your password and data. Use only on a network you trust."
+- `http://` to any other host is refused: the buttons are disabled, the server is not asked for its
+  providers, and the field says "This address is not encrypted. Use https://, or an address on your
+  own network."
+
+The rule applies where an address is entered. An install already signed in to an `http://` server
+that would now be refused stays signed in, and its sync, widgets and embedded pages go on; signing in
+again needs an allowed address. If such a server redirects `http://` to `https://`, its embedded
+pages load without the app's sign-in (see [External links](#external-links)) until the Server URL is
+changed to the `https://` address.
+
+The manifest still permits cleartext traffic (`usesCleartextTraffic`), because servers on a home
+network and [ActivityWatch](activitywatch.md) on `http://localhost:5600` need it and a network security
+config cannot list address ranges. So the app holds the rule, not the platform.
+
+### Answers and provider sign-in
+
 A login the server refuses shows the server's own `error` (`AuthApi.login` reads it from any non-2xx
 answer), such as the sentence a server with passwords off gives an account that has another way in.
 A password login on such a server that answers `add_login_method: true` (a password-only account)
@@ -456,9 +517,9 @@ verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and op
 Custom Tab (`androidx.browser`), falling back to `ACTION_VIEW`. The server sends the browser back to
 `net.aurboda.oidc://callback?code=…` (or `?error=…`), which `MainActivity` claims with an intent
 filter. `MainActivity` hands the callback to `OidcLogin.callback` and clears the intent's data so a
-rotation does not replay it; when the browser started a second `MainActivity` on top of its tab, that
-copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen trades
-the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
+recreated activity does not replay it; when the browser started a second `MainActivity` on top of its
+tab, that copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen
+trades the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
 
 A `?signup_code=…` (an unlinked identity on a provider that allows signup, when the server's signup
 mode lets it in) replaces the form with a native username step (`ui/screens/OidcSignupStep.kt`):
@@ -497,7 +558,7 @@ passkey signup the page hands the new token back, the app checks it and signs in
   sensors) install `tokenRefusalPlugin` (`SessionRefusal.kt`): a `401` to a
   request whose bearer token is the stored one clears the credentials and flags
   the session as refused. That is what happens after the account's password is
-  changed or reset elsewhere ([account-recovery.md](account-recovery.md#existing-sessions)).
+  changed or reset elsewhere, or after **Sign out everywhere** ([account-recovery.md](account-recovery.md#existing-sessions)).
   The app then shows the login screen with "You were signed out, for example
   because the account's password was changed or reset. Please log in again." — at
   once when it is open, otherwise on the next open. When background work (sync,
@@ -562,6 +623,21 @@ Sensors** or another treadmill start it afresh. A treadmill activity in the same
 shows the average speed, the pace, the climb as its elevation gain and, when the activity has no
 distance of its own, the distance integrated from the speed samples. Distance and incline
 themselves are not stored, and the console's own heart rate is not used.
+
+The treadmill card's **Log activity automatically** switch logs an activity from the belt speed
+(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and off by
+default. A session starts at the first moving reading and ends when the belt has stood still, or the
+treadmill has been out of reach, for more than 5 minutes, or at once when the treadmill disconnects
+without auto-reconnect or the sensors stop. The activity ends where the movement ended, not when the
+pause ran out, and a drop that auto-reconnect recovers within 5 minutes keeps one activity. It is
+`running_treadmill` when the belt ran at 6.5 km/h or faster for at least a fifth of the moving time,
+else `walking`, with the `distance` in metres integrated from the speed; under a minute of movement
+logs nothing. The activity is created with `POST /activities` when the session ends, through the
+pending entries queue: one that could not be sent is listed under the Add tab's pending entries and
+retried by the next sync. Each connected treadmill has a session of its own, so two belts moving at
+once log two activities that overlap in time. A session is tracked whatever the switch says and the
+switch is read when it ends, so turning it on mid-run logs from the belt's start. The open sessions
+are stored every five seconds, so they survive the system killing the service.
 
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
@@ -674,7 +750,8 @@ These `AppWidgetProvider`s live in `widget/`:
   `GET /challenges/discover` and renders the first result as a **suggestion**
   ("Join a challenge?" + name, host, window; tap opens the user's own
   `/challenges/join?challenge=<share url>&confirm=1` — `challengeJoinConfirmPath` —
-  which shows the challenge and joins it on a Join click; the host's page would only
+  which shows the challenge and joins it on a Join click (`confirm=1` matters only to
+  servers from before the page always waited for the click); the host's page would only
   offer "Join from another instance", the user not being logged in there),
   falling back to the finished challenge's final standings when there is none,
   or to "No open challenges — tap to pick one" (opens the picker) when there
@@ -887,10 +964,24 @@ called from `SelfUpdate` in `src/github/java/net/aurboda/update/`). CI bakes the
 
 A stable install therefore only ever updates to the next main release; a beta install
 (APK from the `beta` pre-release) follows develop. Local builds default to the beta
-channel. The tag is `beta`, not `develop`: a tag named like a branch shadows the branch in
+channel. A `downloadUrl` that is not `https://` is refused as a failed check, unless the build's
+`VERSION_JSON_URL` is itself `http://`. The tag is `beta`, not `develop`: a tag named like a branch shadows the branch in
 git ref resolution (`git fetch origin develop` would fetch the tag). `versionCode` is `git rev-list --count HEAD` (`scripts/release-version.sh`), monotonic within each channel. On `main`
 every release builds the APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the
 release's Docker image tag (`.github/workflows/release.yml`); its release notes are the release PR's change list.
+
+`android.yml` has three jobs, so that third-party setup actions and npm and Gradle dependencies never run beside the
+signing key, nor either beside the token that publishes:
+
+| Job       | Does                                                                                                     | Holds                                        |
+| --------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `build`   | Builds the unsigned release APK and runs the unit tests; on a push also writes `version.json`            | No secrets, a read-only token                |
+| `sign`    | Aligns and signs the APK, verifies it and logs the certificate's SHA-256; artifact `aurboda-release-apk` | The four `ANDROID_*` secrets, no permissions |
+| `publish` | Creates the GitHub release with `aurboda.apk` and `version.json`; on a push only                         | A token that can write releases              |
+
+A manual run (_Actions → Build Android APK → Run workflow_) builds and signs without publishing, which is how
+to test a change to the pipeline before it merges. The secrets are listed in
+[Docker setup](docker.md#workflow-permissions-and-secrets).
 
 ## Emulator runs
 
@@ -903,13 +994,18 @@ The job builds the backend image from the same commit, starts it with a throwawa
 (`tryouts/docker-compose.yml`) on port 8080 and signs up the user `emulator`. It then builds the
 `github` debug APK and its tests, boots an API 34 `google_apis` x86_64 emulator (Pixel 6 profile,
 AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the server, user and
-password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`.
+password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`,
+so the login screenshots show the "Not encrypted" line under the server URL
+([Server URL and unencrypted servers](#server-url-and-unencrypted-servers)).
 The self-updater points at an unreachable URL, so no update prompt covers the screens.
 
 `SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
 `example.invalid` to show the no-provider sentence (`login-no-provider`), then the username
 (`login`) and the password (`login-password`), opens Home, Add, Feed, Sync and More, opens
-**Notifications** as an embedded page, and then stores a token the server refuses and brings the app
+**Notifications** as an embedded page, rotates to landscape (`rotated`; the activity must be the same
+one, still on Notifications) and back, follows the page's own link to **Settings**, recreates the
+activity (`recreated`; the page must still be Settings), checking each time that More is selected, and
+then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as

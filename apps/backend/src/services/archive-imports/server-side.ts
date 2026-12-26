@@ -5,7 +5,7 @@ import type { ArchiveImportDeps } from './types.ts'
 
 import { completeArchiveImport, importArchiveBytes, startArchiveImport } from './index.ts'
 
-/** The activity files archive import as a server-side pass (Dropbox, Wahoo) drives it. */
+/** The activity files archive import as a server-side pass (Dropbox, Wahoo, Nextcloud) drives it. */
 export interface ServerSideActivityFileImports {
   /** Opens the run the pass's files go into, abandoning only an open run of the same origin; answers its id. */
   start: (user: string, origin: Exclude<ArchiveImportOrigin, 'manual'>) => Promise<string>

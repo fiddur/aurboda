@@ -16,6 +16,8 @@ import {
 } from '@fedify/fedify/vocab'
 import { describe, expect, test, vi } from 'vitest'
 
+import type { FeedPostRecord } from '../../db/index.ts'
+
 import { CHART_HEIGHT, CHART_WIDTH } from '../charts/chart-svg.ts'
 import { FIGURE_BAND_HEIGHT } from '../charts/figure-svg.ts'
 import {
@@ -30,6 +32,9 @@ import {
   buildFeedDelete,
   buildReplyNote,
   buildReplyNoteCreate,
+  buildTextNote,
+  buildTextNoteCreate,
+  buildTextNoteUpdate,
   buildThreadSignal,
   challengeImageAttachments,
   challengeMentions,
@@ -39,6 +44,7 @@ import {
   type DeliverableExercise,
   type DeliverablePost,
   type DeliverableReply,
+  type DeliverableText,
   deliverFeedArticlePost,
   deliverFeedArticleUpdate,
   deliverFeedChallengePost,
@@ -52,6 +58,8 @@ import {
   hasDrawableStandings,
   hasDrawableTrend,
   deliverFeedReplyPost,
+  deliverFeedTextPost,
+  deliverFeedTextUpdate,
   deliverThreadReply,
   deliverThreadReplyDelete,
   type FeedDeliveryDeps,
@@ -63,6 +71,7 @@ import {
   toDeliverableDashboard,
   toDeliverableExercise,
   toDeliverableReply,
+  toDeliverableText,
 } from './deliver.ts'
 import { createFeedFederation } from './federation.ts'
 
@@ -754,6 +763,16 @@ describe('buildReplyNote / buildReplyNoteCreate', () => {
     const ctx = await contextFor()
     const edited = deliverableReply('unlisted', { updated_at: new Date('2026-09-02T10:00:00Z') })
     expect(buildReplyNote(ctx, 'fiddur', edited).updated?.epochMilliseconds).toBe(edited.updated_at.getTime())
+  })
+
+  test('a reply a connected app made is its text alone, still addressed to the author it mentions', async () => {
+    const ctx = await contextFor()
+    const note = buildReplyNote(ctx, 'fiddur', deliverableReply('public', { app_client_id: 'aur_app' }))
+    expect(note.content?.toString()).toBe('<p>Nice **run**!</p>')
+    expect(hrefs([...note.ccIds])).toContain(TARGET_ACTOR)
+    const tags = []
+    for await (const tag of note.getTags()) tags.push(tag)
+    expect(tags.map((tag) => (tag instanceof Mention ? tag.href?.href : null))).toEqual([TARGET_ACTOR])
   })
 
   test('a challenge comment names its challenge thread as `context`, and nothing without one', async () => {
@@ -1991,5 +2010,104 @@ describe('edits reach local holders of a boost card (#1852)', () => {
     const { deps, sendActivity } = await fakeDeps({ listLocalBoostCardHolders: null })
     await deliverFeedArticleUpdate(deps, 'fiddur', article('public'))
     expect(sendActivity.mock.calls.map(([, r]) => r)).toEqual(['followers'])
+  })
+})
+
+describe('text posts', () => {
+  const ORIGIN = 'https://aurboda.example'
+  const contextFor = () => createFeedFederation(ORIGIN, `${ORIGIN}/api`).createContext(new URL(ORIGIN))
+  const FOLLOWERS = `${ORIGIN}/users/fiddur/followers`
+  const anna = { actor_uri: 'https://example.social/users/anna', handle: '@anna@example.social' }
+  const bo = { actor_uri: 'https://other.example/users/bo', handle: '@bo@other.example' }
+
+  const deliverableText = (over: Partial<DeliverableText> = {}): DeliverableText => ({
+    created_at: new Date('2026-12-01T00:00:00Z'),
+    id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    mentions: [anna],
+    message: 'Hi @anna@example.social #Reading',
+    tags: ['reading'],
+    updated_at: new Date('2026-12-02T00:00:00Z'),
+    visibility: 'public',
+    ...over,
+  })
+  const noteId = `${ORIGIN}/users/fiddur/feed/${deliverableText().id}`
+
+  test('toDeliverableText narrows only a text post with its text', () => {
+    const record = { ...deliverableText(), kind: 'text' } as unknown as FeedPostRecord
+    expect(toDeliverableText(record)).toEqual(deliverableText())
+    expect(toDeliverableText({ ...record, message: null })).toBeNull()
+    expect(toDeliverableText({ ...record, kind: 'reply' })).toBeNull()
+  })
+
+  test('the Note has no name, links its mention and hashtag, and addresses the mentioned account', async () => {
+    const note = buildTextNote(await contextFor(), 'fiddur', deliverableText())
+    expect(note.id?.href).toBe(noteId)
+    expect(note.name).toBeNull()
+    expect(note.content?.toString()).toBe(
+      '<p>Hi <span class="h-card"><a href="https://example.social/users/anna" class="u-url mention">@anna@example.social</a></span> ' +
+        `<a href="${ORIGIN}/u/fiddur?tag=reading" class="mention hashtag" rel="tag">#<span>Reading</span></a></p>`,
+    )
+    const tags: string[] = []
+    for await (const tag of note.getTags()) {
+      if (tag instanceof Mention) tags.push(`mention ${tag.name?.toString()} ${tag.href?.href}`)
+      if (tag instanceof Hashtag) tags.push(`hashtag ${tag.name?.toString()}`)
+    }
+    expect(tags).toEqual([`mention ${anna.handle} ${anna.actor_uri}`, 'hashtag #reading'])
+    expect(hrefs([...note.toIds])).toEqual([PUBLIC])
+    expect(hrefs([...note.ccIds])).toEqual([FOLLOWERS, anna.actor_uri])
+  })
+
+  test('a followers-only Note never addresses Public', async () => {
+    const post = deliverableText({ mentions: [], visibility: 'followers' })
+    const note = buildTextNote(await contextFor(), 'fiddur', post)
+    expect(hrefs([...note.toIds])).toEqual([FOLLOWERS])
+    expect([...note.ccIds]).toEqual([])
+  })
+
+  test('the Create and Update wrap the Note, each edit under its own id', async () => {
+    const ctx = await contextFor()
+    const post = deliverableText()
+    const create = buildTextNoteCreate(ctx, 'fiddur', post)
+    const update = buildTextNoteUpdate(ctx, 'fiddur', post)
+    expect(create.id?.href).toBe(`${noteId}#create`)
+    expect(update.id?.href).toBe(`${noteId}#update-${post.updated_at.getTime()}`)
+    for (const activity of [create, update]) {
+      expect((await activity.getObject())?.id?.href).toBe(noteId)
+      expect(hrefs([...activity.ccIds])).toContain(anna.actor_uri)
+    }
+  })
+
+  test('goes to followers and mentioned accounts; an Update also to those no longer mentioned', async () => {
+    const ctx = await contextFor()
+    const sendActivity = vi.fn().mockResolvedValue(undefined)
+    const lookupObject = vi.fn(
+      async (uri: URL) => new Person({ id: uri, inbox: new URL(`${uri.href}/inbox`) }),
+    )
+    Object.assign(ctx, { lookupObject, sendActivity })
+    const deps: FeedDeliveryDeps = {
+      apiBaseUrl: `${ORIGIN}/api`,
+      federation: { createContext: async () => ctx } as unknown as FeedDeliveryDeps['federation'],
+      origin: ORIGIN,
+    }
+    const recipientsOf = () =>
+      sendActivity.mock.calls
+        .map(([, to]) =>
+          to === 'followers'
+            ? to
+            : [to]
+                .flat()
+                .map((r) => r.id.href)
+                .join(),
+        )
+        .sort()
+
+    await deliverFeedTextPost(deps, 'fiddur', deliverableText())
+    expect(recipientsOf()).toEqual(['followers', anna.actor_uri])
+    expect(sendActivity.mock.calls[0]![2]).toBeInstanceOf(Create)
+
+    sendActivity.mockClear()
+    await deliverFeedTextUpdate(deps, 'fiddur', deliverableText(), [bo])
+    expect(recipientsOf()).toEqual(['followers', anna.actor_uri, bo.actor_uri])
+    expect(sendActivity.mock.calls[0]![2]).toBeInstanceOf(Update)
   })
 })

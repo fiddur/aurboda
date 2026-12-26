@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.aurboda.NotificationWorker
+import net.aurboda.allowedUrl
+import net.aurboda.checkServerUrl
 import net.aurboda.isPostNotificationsEnabled
 import net.aurboda.setPostNotificationsEnabled
 
@@ -55,6 +59,8 @@ fun AccountScreen(
 ) {
     var editedServerUrl by remember(serverUrl) { mutableStateOf(serverUrl) }
     val hasChanges = editedServerUrl != serverUrl
+    val serverUrlCheck = remember(editedServerUrl) { checkServerUrl(editedServerUrl) }
+    val allowedUrl = serverUrlCheck.allowedUrl()
 
     val context = LocalContext.current
     var notifyEnabled by remember { mutableStateOf(isPostNotificationsEnabled(context)) }
@@ -114,6 +120,7 @@ fun AccountScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top
@@ -146,6 +153,7 @@ fun AccountScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
+        ServerUrlNotice(serverUrlCheck)
 
         if (hasChanges) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -160,9 +168,9 @@ fun AccountScreen(
 
         if (hasChanges) {
             Button(
-                onClick = { onServerUrlChange(editedServerUrl.trimEnd('/')) },
+                onClick = { allowedUrl?.let { onServerUrlChange(it) } },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = editedServerUrl.isNotBlank()
+                enabled = allowedUrl != null
             ) {
                 Text("Save & Log Out")
             }

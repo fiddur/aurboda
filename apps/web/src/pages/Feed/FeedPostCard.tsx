@@ -13,9 +13,11 @@ import type { ComponentChildren, FunctionComponent } from 'preact'
 import { formatDistanceToNow } from 'date-fns'
 
 import { profileTagPath } from '../../components/hashtags'
+import { LinkCard } from '../../components/LinkCard'
+import { RemoteHtml } from '../../components/RemoteHtml'
 import { API_URL } from '../../config'
 import { auth } from '../../state/auth'
-import { renderMarkdown } from '../../utils/markdown'
+import { httpLink } from '../../utils/http-link'
 import { formatEntryWindow } from './activity-stats'
 import { ActivityStatGrid } from './ActivityStatGrid'
 import { articleRenderSource } from './article-render-source'
@@ -25,7 +27,7 @@ import { DashboardShareContent, DashboardShareFallback } from './DashboardShareC
 import { ExerciseShareContent, ExerciseShareFallback } from './ExerciseShareContent'
 import { postHeadline } from './post-headline'
 import { postPermalinkPath } from './post-permalink'
-import { postTagLine } from './post-tag-line'
+import { postTagLine, replyHtml } from './post-tag-line'
 import {
   structuredHasNativeExerciseChart,
   structuredHasNativeHrChart,
@@ -124,6 +126,8 @@ const ActivityPostBody = ({ post }: { post: FeedPost }) => (
  */
 const ReplyPostBody = ({ post }: { post: FeedPost }) => {
   const who = post.in_reply_to_handle ?? post.in_reply_to_actor_uri
+  const actorHref = httpLink(post.in_reply_to_actor_uri)
+  const html = replyHtml(post)
   return (
     <div class="feed-post-content">
       <p class="feed-post-reply-marker">
@@ -134,8 +138,8 @@ const ReplyPostBody = ({ post }: { post: FeedPost }) => {
         ) : (
           <>
             ↩ replying to{' '}
-            {post.in_reply_to_actor_uri ? (
-              <a href={post.in_reply_to_actor_uri} target="_blank" rel="noopener noreferrer nofollow">
+            {actorHref ? (
+              <a href={actorHref} target="_blank" rel="noopener noreferrer nofollow">
                 {who}
               </a>
             ) : (
@@ -144,7 +148,7 @@ const ReplyPostBody = ({ post }: { post: FeedPost }) => {
           </>
         )}
       </p>
-      {post.message && <div dangerouslySetInnerHTML={{ __html: renderMarkdown(post.message) }} />}
+      {html && <div dangerouslySetInnerHTML={{ __html: html }} />}
     </div>
   )
 }
@@ -159,7 +163,7 @@ const ExercisePostBody = ({ post }: { post: FeedPost }) =>
   ) : post.exercise ? (
     <ExerciseShareFallback exercise={post.exercise} message={post.message} />
   ) : post.content ? (
-    <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: post.content }} />
+    <RemoteHtml class="feed-post-content" html={post.content} profile="article" />
   ) : null
 
 /**
@@ -172,7 +176,7 @@ const DashboardPostBody = ({ post }: { post: FeedPost }) =>
   ) : post.dashboard ? (
     <DashboardShareFallback dashboard={post.dashboard} message={post.message} />
   ) : post.content ? (
-    <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: post.content }} />
+    <RemoteHtml class="feed-post-content" html={post.content} profile="article" />
   ) : null
 
 /** The kinds whose card body is their own component. */
@@ -211,11 +215,13 @@ const FeedPostBody = ({ post, visitor }: { post: FeedPost; visitor: boolean }) =
   ) : post.metrics ? (
     <ActivityPostBody post={post} />
   ) : post.content ? (
-    <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: post.content }} />
+    <RemoteHtml class="feed-post-content" html={post.content} profile="article" />
   ) : (
     <div class="feed-post-content">{postHeadline(post)}</div>
   )
 }
+
+const PostLinkCard = ({ post }: { post: FeedPost }) => (post.card ? <LinkCard card={post.card} /> : null)
 
 /** The card's permalink: the signed-in author's own feed links every visibility, a visitor's view only what is public. */
 const cardPermalink = (author: PostAuthor, post: FeedPost, visitor: boolean): string | null =>
@@ -259,6 +265,7 @@ export const FeedPostCard = ({
       </header>
 
       <FeedPostBody post={post} visitor={visitor} />
+      <PostLinkCard post={post} />
 
       {tags.length > 0 && (
         <p class="feed-post-tags">

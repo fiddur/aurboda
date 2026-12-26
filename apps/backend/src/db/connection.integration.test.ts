@@ -3,7 +3,10 @@ import { Client } from 'pg'
 import format from 'pg-format'
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
 
-import { listUserNames, userDbName, userExists } from './connection.ts'
+import { getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { listUserNames, query, queryWithTimeLimit, userDbName, userExists } from './connection.ts'
+import { isStatementTimeout } from './pg-errors.ts'
+import { queryUserPattern } from './user-pattern.ts'
 
 describe('userExists', () => {
   const user = `exists_${randomBytes(4).toString('hex')}`
@@ -33,5 +36,32 @@ describe('userExists', () => {
     expect(await userExists(admin, user.toUpperCase())).toBe(false)
     expect(await userExists(admin, user.slice(0, -1))).toBe(false)
     expect(await userExists(admin, `${user}x`)).toBe(false)
+  })
+})
+
+describe('queryWithTimeLimit', () => {
+  beforeAll(startTestDb, 120_000)
+  afterAll(stopTestDb)
+
+  test('cancels a statement over its limit; later statements have none', async () => {
+    const user = getTestUser()
+
+    await expect(queryWithTimeLimit(user, 'SELECT pg_sleep($1)', [2], 200)).rejects.toSatisfy(
+      isStatementTimeout,
+    )
+
+    expect((await query(user, 'SHOW statement_timeout')).rows).toEqual([{ statement_timeout: '0' }])
+  })
+
+  test('answers a statement within its limit', async () => {
+    const result = await queryWithTimeLimit(getTestUser(), 'SELECT $1::int AS n', [7], 5000)
+    expect(result.rows).toEqual([{ n: 7 }])
+  })
+
+  test('queryUserPattern answers a 400 for a slow pattern', async () => {
+    await expect(queryUserPattern(getTestUser(), 'SELECT pg_sleep($1)', [2], 200)).rejects.toMatchObject({
+      message: 'The pattern took too long to match',
+      status: 400,
+    })
   })
 })

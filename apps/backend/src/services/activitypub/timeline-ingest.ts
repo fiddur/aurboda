@@ -1,15 +1,15 @@
 /**
  * Remote fediverse HTML is **untrusted** and is rendered with
- * `dangerouslySetInnerHTML` on the web, so it MUST be sanitised before it is
+ * `dangerouslySetInnerHTML` on the web (through `RemoteHtml`, which sanitises it again), so it MUST be sanitised before it is
  * stored.
  */
 import type { Note } from '@fedify/fedify/vocab'
 
-import { normalizeTags, type TimelineImage } from '@aurboda/api-spec'
-import { Document, Hashtag, Image, Link, Mention } from '@fedify/fedify/vocab'
+import { normalizeTags, REMOTE_HTML_CLASSES, type TimelineImage } from '@aurboda/api-spec'
+import { Document, Hashtag, Image, Link, Mention, PUBLIC_COLLECTION } from '@fedify/fedify/vocab'
 import sanitizeHtml from 'sanitize-html'
 
-import type { TimelineAuthor, TimelineEntryInput } from '../../db/index.ts'
+import type { TimelineAuthor, TimelineEntryInput, TimelineEntryVisibility } from '../../db/index.ts'
 
 import { temporalInstantToDate } from './temporal-interop.ts'
 
@@ -17,7 +17,7 @@ import { temporalInstantToDate } from './temporal-interop.ts'
  * Sanitise untrusted remote HTML to the small tag set Mastodon-style post content
  * uses. Links are forced to `rel="nofollow noopener noreferrer"` + `target`, and
  * only `http(s)` schemes survive — so no `javascript:` URLs, inline handlers,
- * styles, scripts, iframes, or images.
+ * styles, scripts, iframes, or images. Classes are limited to `REMOTE_HTML_CLASSES`.
  */
 export const sanitizeRemoteHtml = (html: string): string =>
   sanitizeHtml(html, {
@@ -26,6 +26,7 @@ export const sanitizeRemoteHtml = (html: string): string =>
       ol: ['start'],
       span: ['class', 'translate'],
     },
+    allowedClasses: { a: [...REMOTE_HTML_CLASSES], span: [...REMOTE_HTML_CLASSES] },
     allowedSchemes: ['http', 'https', 'mailto'],
     allowedTags: [
       'p',
@@ -95,21 +96,34 @@ export interface TimelineBoostSource {
   tag: string | null
 }
 
+/** Bounds the tags walked per Note, as `MAX_ATTACHMENTS_SCANNED` does for attachments. */
+const MAX_TAGS_SCANNED = 50
+
+/**
+ * The tags embedded in a Note, as every real implementation sends its mentions and hashtags. Fedify
+ * would fetch a tag that is only a URL, so a stranger's Note could make us send any number of
+ * requests; with a loader that refuses, `suppressError` skips such a tag instead.
+ */
+const embeddedTags = (note: Note) =>
+  note.getTags({
+    documentLoader: () => Promise.reject(new Error('Tags are not fetched')),
+    suppressError: true,
+  })
+
 export const noteMentionsActor = async (note: Note, actorUri: string): Promise<boolean> => {
-  for await (const tag of note.getTags({ suppressError: true })) {
+  let scanned = 0
+  for await (const tag of embeddedTags(note)) {
+    if (++scanned > MAX_TAGS_SCANNED) break
     if (tag instanceof Mention && tag.href?.href === actorUri) return true
   }
   return false
 }
 
-/** Bounds the tags walked per Note, as `MAX_ATTACHMENTS_SCANNED` does for attachments. */
-const MAX_TAGS_SCANNED = 50
-
 /** The Note's AS2 `Hashtag` names, normalised (lowercase, no `#`, deduped, capped). */
 export const noteHashtags = async (note: Note): Promise<string[]> => {
   const names: string[] = []
   let scanned = 0
-  for await (const tag of note.getTags({ suppressError: true })) {
+  for await (const tag of embeddedTags(note)) {
     if (++scanned > MAX_TAGS_SCANNED) break
     if (!(tag instanceof Hashtag)) continue
     const name = tag.name?.toString()
@@ -126,6 +140,17 @@ export const noteLinkUrl = (note: Note, noteId: URL): string =>
   note.url instanceof URL && (note.url.protocol === 'https:' || note.url.protocol === 'http:')
     ? note.url.href
     : noteId.href
+
+/** Who the Note itself is addressed to, whatever the activity that delivered it says. */
+export const noteVisibility = (note: Note): TimelineEntryVisibility => {
+  const isPublic = (uris: readonly URL[]) => uris.some((uri) => uri.href === PUBLIC_COLLECTION.href)
+  return isPublic(note.toIds) ? 'public' : isPublic(note.ccIds) ? 'unlisted' : 'private'
+}
+
+const noteEditedAt = (note: Note): Date | null =>
+  note.updated == null || note.updated.epochMilliseconds === note.published?.epochMilliseconds
+    ? null
+    : temporalInstantToDate(note.updated)
 
 export const noteToTimelineInput = (
   note: Note,
@@ -158,11 +183,13 @@ export const noteToTimelineInput = (
         }),
     content: sanitizeRemoteHtml(note.content?.toString() ?? ''),
     display_name: author.display_name,
+    edited_at: noteEditedAt(note),
     handle: author.handle,
     in_reply_to_uri: note.replyTargetIds[0]?.href ?? null,
     object_uri: boost ? boost.announce_uri : note.id.href,
     published_at: new Date(Math.min(publishedAt.getTime(), now)),
     url: noteLinkUrl(note, note.id),
+    visibility: noteVisibility(note),
   }
 }
 

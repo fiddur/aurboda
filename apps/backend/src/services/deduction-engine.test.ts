@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { DeductionEngineDeps, EnrichOptions, TimeRange } from './deduction-engine.ts'
 
+import { inProcessUserRegex } from '../test/in-process-user-regex.ts'
 import { auditError, auditWarn } from './audit-log.ts'
 import {
   computeEnrichPatch,
@@ -841,6 +842,24 @@ describe('media conditions and play-title enrichment', () => {
       _enriched_values: { session_name: 'Yin Yoga for Healthy Hips with Meagan' },
       session_name: 'Yin Yoga for Healthy Hips with Meagan',
     })
+  })
+
+  test('a strip pattern that takes too long fails the rule and writes nothing', async () => {
+    vi.mocked(deps.getMediaPlays).mockResolvedValue([play()])
+    deps.userRegex = {
+      ...inProcessUserRegex,
+      stripMatches: async (_user, _pattern, strings) => ({ failed: 'timeout', strings: [...strings] }),
+    }
+
+    await evaluateAllRules(user, [yogaRule()], window, deps)
+
+    expect(deps.enrichActivities).not.toHaveBeenCalled()
+    expect(auditError).toHaveBeenCalledWith(
+      user,
+      'deduction',
+      'Rule "Yoga session name" failed to evaluate',
+      { error: 'strip_pattern took too long on the play titles', rule_id: 'rule-1' },
+    )
   })
 
   test('a skim does not enrich', async () => {

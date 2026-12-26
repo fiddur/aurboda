@@ -1,8 +1,10 @@
+import type { LinkCard } from '@aurboda/api-spec'
+
 import { describe, expect, test, vi } from 'vitest'
 
 import type { TimelineCursor, TimelinePageRow } from '../db/index.ts'
 
-import { getTimelinePage, serializeTimelineEntry } from './timeline.ts'
+import { getTimelinePage, ownActorName, ownInbox, serializeTimelineEntry } from './timeline.ts'
 
 const record = (over: Partial<TimelinePageRow> = {}): TimelinePageRow => ({
   actor_uri: 'https://remote.example/users/alice',
@@ -19,6 +21,7 @@ const record = (over: Partial<TimelinePageRow> = {}): TimelinePageRow => ({
   id: '00000000-0000-0000-0000-000000000001',
   images: null,
   in_reply_to_uri: null,
+  looked_up: false,
   mentions_me: false,
   object_uri: 'https://remote.example/notes/1',
   published_at: new Date('2026-07-01T08:00:00.000Z'),
@@ -168,6 +171,32 @@ describe('getTimelinePage', () => {
     expect(page.entries[0]).not.toHaveProperty('liked')
   })
 
+  test('carries the link preview the reader has for a post', async () => {
+    const card: LinkCard = {
+      description: null,
+      image_height: null,
+      image_url: null,
+      image_width: null,
+      site_name: 'Bakery',
+      title: 'Almond cake',
+      url: 'https://site.example/cake',
+    }
+    const picked: unknown[] = []
+    const page = await getTimelinePage('user', 20, undefined, {
+      fetchEntries: async () => rows(2),
+      fetchReactions: async () => [],
+      linkCards: {
+        attach: async (items, sources) => {
+          picked.push(sources)
+          return items.map((item, i) => (i === 1 ? { ...item, card } : item))
+        },
+      },
+    })
+    expect(page.entries[0]).not.toHaveProperty('card')
+    expect(page.entries[1].card).toEqual(card)
+    expect(picked).toEqual([rows(2)])
+  })
+
   test('requests limit + 1 rows and passes a decoded cursor of undefined on the first page', async () => {
     const calls: { limit: number; cursor?: TimelineCursor }[] = []
     await getTimelinePage('user', 20, undefined, {
@@ -291,5 +320,24 @@ describe('getTimelinePage', () => {
       fetchTagFollows,
     })
     expect(fetchTagFollows).not.toHaveBeenCalled()
+  })
+})
+
+describe('a person of this server', () => {
+  const origin = 'https://aurboda.example/'
+
+  test('is named by their actor URI alone', () => {
+    expect(ownActorName(origin, 'https://aurboda.example/users/bob')).toBe('bob')
+    expect(ownActorName(origin, 'https://aurboda.example/users/bob/feed/1')).toBeNull()
+    expect(ownActorName(origin, 'https://aurboda.example/users/')).toBeNull()
+    expect(ownActorName(origin, 'https://aurboda.example.evil.test/users/bob')).toBeNull()
+    expect(ownActorName(origin, 'https://mastodon.example/users/bob')).toBeNull()
+  })
+
+  test('has their inbox where the federation listens, and no shared one', () => {
+    expect(ownInbox(origin, 'bob')).toEqual({
+      inbox_uri: 'https://aurboda.example/users/bob/inbox',
+      shared_inbox_uri: null,
+    })
   })
 })

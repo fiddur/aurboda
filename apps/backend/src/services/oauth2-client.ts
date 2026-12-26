@@ -36,7 +36,6 @@ export interface OAuth2Credentials {
   clientSecret: string
 }
 
-/** The admin-configured OAuth app, or null when the server has none. */
 export type OAuth2CredentialGetter = () => Promise<OAuth2Credentials | null>
 
 export interface OAuth2TokenBody {
@@ -75,7 +74,6 @@ export const defaultOAuth2ClientDeps = (): OAuth2ClientDeps => ({
 export interface OAuth2ProviderSpec<Token extends OAuth2TokenBody = OAuth2TokenBody> {
   /** The `oauth_tokens` provider, also the `/data-sources/<provider>` page and `/auth/<provider>cb`. */
   provider: OAuthHandOverProvider
-  /** The provider's name in messages. */
   label: string
   authorizeUrl: string
   scopes: readonly string[]

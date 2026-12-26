@@ -18,9 +18,11 @@ import { isEmbedded } from './embed.js'
 import { lazyPage } from './lazyPage.js'
 import { NotFound } from './pages/_404.jsx'
 import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
-import { auth, logout } from './state/auth.js'
+import { renewSessionToken } from './state/api/sessions.js'
+import { auth, type AuthState, logout } from './state/auth.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
+import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
 import './style.scss'
 
 const ActivityTypeItem = lazyPage(() => import('./pages/ActivityTypeItem/index.jsx'), 'ActivityTypeItem')
@@ -33,6 +35,10 @@ const AdminSettings = lazyPage(() => import('./pages/AdminSettings/index.jsx'), 
 const AdminUsers = lazyPage(() => import('./pages/AdminUsers/index.jsx'), 'AdminUsers')
 const AdminUserDetail = lazyPage(() => import('./pages/AdminUsers/Detail.jsx'), 'AdminUserDetail')
 const AuditLog = lazyPage(() => import('./pages/AuditLog/index.jsx'), 'AuditLog')
+const AuthorizeInteraction = lazyPage(
+  () => import('./pages/AuthorizeInteraction/index.jsx'),
+  'AuthorizeInteraction',
+)
 const Challenges = lazyPage(() => import('./pages/Challenges/index.jsx'), 'Challenges')
 const ChallengeJoin = lazyPage(() => import('./pages/Challenges/Join.jsx'), 'ChallengeJoin')
 const JoinedChallenge = lazyPage(() => import('./pages/Challenges/JoinedChallenge.jsx'), 'JoinedChallenge')
@@ -77,6 +83,7 @@ const CronometerImport = lazyPage(
   'CronometerImport',
 )
 const LastFmSource = lazyPage(() => import('./pages/DataSources/LastFmSource.jsx'), 'LastFmSource')
+const NextcloudSource = lazyPage(() => import('./pages/DataSources/NextcloudSource.jsx'), 'NextcloudSource')
 const OuraSource = lazyPage(() => import('./pages/DataSources/OuraSource.jsx'), 'OuraSource')
 const OwnTracksSource = lazyPage(() => import('./pages/DataSources/OwnTracksSource.jsx'), 'OwnTracksSource')
 const WeatherSource = lazyPage(() => import('./pages/DataSources/WeatherSource.jsx'), 'WeatherSource')
@@ -234,6 +241,7 @@ function AppShell() {
             <Route path="/reports" component={Reports} />
             <Route path="/detail/:type/:id" component={EntityDetail} />
             <Route path="/feed" component={Feed} />
+            <Route path="/authorize_interaction" component={AuthorizeInteraction} />
             <Route path="/activity-type/:name/item/:field/:value" component={ActivityTypeItem} />
             <Route path="/activity-type/:name/muscle/:field/:group" component={MuscleGroup} />
             <Route path="/activity-type/:name/strength-score/:field" component={StrengthScore} />
@@ -283,6 +291,7 @@ function AppShell() {
             <Route path="/data-sources/home-assistant" component={HomeAssistantSource} />
             <Route path="/data-sources/weather" component={WeatherSource} />
             <Route path="/data-sources/calendars" component={CalendarsSource} />
+            <Route path="/data-sources/nextcloud" component={NextcloudSource} />
             <Route path="/data-sources/import" component={ImportIndex} />
             <Route path="/data-sources/import/cronometer" component={CronometerImport} />
             <Route path="/data-sources/import/:source" component={ArchiveImport} />
@@ -331,7 +340,7 @@ export function App() {
 
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
 
-const storedAuth = (): { token?: string } => {
+const storedAuth = (): AuthState => {
   try {
     return JSON.parse(localStorage.getItem('auth') ?? '{}') ?? {}
   } catch {
@@ -370,6 +379,27 @@ axios.interceptors.response.use(undefined, (error: unknown) => {
     checkSession(error.config?.headers?.Authorization)
   }
   return Promise.reject(error)
+})
+
+const renewSession = createSessionRenewal({
+  current: () => auth.value,
+  embedded: isEmbedded,
+  now: Date.now,
+  request: renewSessionToken,
+  store: (state) => {
+    auth.value = state
+  },
+  stored: storedAuth,
+})
+
+// Runs at once, and again for a token that comes without a renewal time: a new sign-in.
+auth.subscribe(({ token, token_renewed_at }) => {
+  if (token && token_renewed_at === undefined) void renewSession()
+})
+void renewSession()
+setInterval(() => void renewSession(), RENEWAL_CHECK_MS)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void renewSession()
 })
 
 render(<App />, document.getElementById('app')!)

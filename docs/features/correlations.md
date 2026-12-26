@@ -164,7 +164,7 @@ The most powerful analysis tool. It supports compound triggers (multiple conditi
 
 You can combine multiple conditions with AND logic. Each trigger can specify:
 
-- **What to match**: An activity type, tag, productivity category, or app name (regex patterns).
+- **What to match**: An activity type, tag, productivity category, or app name (regex patterns; see [how patterns match](../correlations.md#patterns)).
 - **Minimum count**: How many times the trigger must occur within the window (default: 1).
 - **Window**: Rolling window in days to count occurrences (default: 1 day).
 

@@ -13,11 +13,14 @@ server start with no signup date and `pre_existing` set, since their signup date
 
 The row also holds the account's optional **email** address, given at signup or later in Settings
 (**Profile**), over REST (`GET`/`PUT /account/email`, body `{ "email": "…" }`, `null` or an empty
-string clears it) or over MCP (`get_my_email`, `set_my_email`). It is private: only the user and
+string clears it) or over MCP (`get_my_email`, and `set_my_email` with a session token only, not an
+API token or a connected MCP client). It is private: only the user and
 the server's admins see it, it is never shown publicly and never federated. When the server sends
 email (see [Email (SMTP)](#email-smtp)), a new address gets a verification link and, once verified,
 lets the user reset a password or recover a passkey-only account (see
-[account-recovery.md](account-recovery.md)); `email_verified_at` on the row records when. Setting it never creates the
+[account-recovery.md](account-recovery.md)); `email_verified_at` on the row records when. Changing a
+verified address tells the previous one and holds recovery by email for three days
+(`email_recovery_from`). Setting it never creates the
 row: for an account without one (its signup could not write it; the next server start does) the
 `PUT` answers `409` and `set_my_email` a tool error, and a signup's email is dropped with a logged
 error, so a missing row still gets its trial from the backfill. The optional **display name**
@@ -53,19 +56,32 @@ app does; there is no admin setting for them.
 
 | What                                                                                                                                                                                                                                               | Keyed by     | Limit                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------ |
-| `POST /login`, the passkey sign-in and passkey signup options (`/webauthn/auth/*`, `/webauthn/signup/options`), OAuth `/token`, `/register`                                                                                                        | client IP    | 30 at once, then one every 2 s       |
+| `POST /login`, the passkey sign-in and passkey signup options (`/webauthn/auth/*`, `/webauthn/signup/options`), OAuth `/token`, `/register`, `/v1/apps`, `/oauth/token`, `/oauth/revoke`                                                           | client IP    | 30 at once, then one every 2 s       |
+| Registering an OAuth client or an app (`POST /register`, `POST /v1/apps`), on top of the limit above                                                                                                                                               | client IP    | 20 at once, then one a minute        |
 | Single sign-on: `POST /auth/login/next`, `POST /auth/oidc/:provider/start`, `POST /auth/oidc/discover`, `GET /auth/oidc/callback`, `POST /auth/oidc/exchange`, `GET /auth/oidc/signup-info`, `POST /account/oidc/link/complete` ([sso.md](sso.md)) | client IP    | shared with `POST /login` above      |
 | Finding the sign-in provider for an email (`POST /auth/oidc/discover`, or an email typed into `POST /auth/login/next`), the lookups that go out to the email's domain ([sso.md](sso.md#providers-found-from-the-email-dynamic-registration))       | client IP    | 10 at once, then one a minute        |
 | The same lookups, per email domain; when spent, the domain's own origin is still tried, without WebFinger                                                                                                                                          | email domain | 20 at once, then one every 30 s      |
 | `POST /signup`, `POST /webauthn/signup/verify`, `POST /auth/oidc/signup` (new accounts)                                                                                                                                                            | client IP    | 5 at once, then one every 10 min     |
+| Accounts created by the same three; a refused or failed signup does not count. Refused as "Signups are temporarily limited"                                                                                                                        | everyone     | 30 at once, then one every 2 min     |
 | Everything under `/public`, `/u` and `/oembed`: public posts, articles and their images, OG images, avatars, banners, dashboards, tag pages, the structured feed payload                                                                           | client IP    | 300 at once, then three a second     |
+| A participant's challenge data (`GET /challenge-data/:username/:token`), which other instances poll                                                                                                                                                | client IP    | shared with `/public` above          |
+| Statuses a connected app reads without a token (`GET /v1/statuses/:id`, `/v1/statuses/:id/context`, `/v2/instance`, [mastodon-api.md](mastodon-api.md))                                                                                            | client IP    | shared with `/public` above          |
+| What a connected app does with its tokens (`POST`, `PUT` and `DELETE` under `/v1/statuses`, `GET /v1/accounts/verify_credentials`); a comment server does it for all its people from one address                                                   | client IP    | 120 at once, then two a second       |
+| Custom icons (`GET /icons/:user/:id`)                                                                                                                                                                                                              | client IP    | 1000 at once, then 20 a second       |
 | Uploads to an upload URL (`PUT` and `POST /uploads/:user/:token`)                                                                                                                                                                                  | client IP    | shared with `/public` above          |
-| Avatar, challenge banner, feed picture and journal attachment uploads, and minting upload URLs (`POST /uploads`), REST and MCP (`add_feed_image`, `add_note_attachment`, `create_upload_url`) together                                             | account      | 30 at once, then one every 6 s       |
+| Avatar, challenge banner, custom icon, feed picture and journal attachment uploads, and minting upload URLs (`POST /uploads`), REST and MCP (`add_feed_image`, `add_note_attachment`, `create_upload_url`) together                                | account      | 30 at once, then one every 6 s       |
 | `POST /account/email/verify`, `/account/recovery/request`, `/account/recovery/complete` (the emailed links)                                                                                                                                        | client IP    | shared with `POST /login` above      |
 | Email verification links (`POST /account/email/verification`, a changed address, `send_email_verification`)                                                                                                                                        | account      | 3 an hour, then `429`                |
 | Password reset and recovery links                                                                                                                                                                                                                  | account      | 3 an hour, the rest dropped silently |
 | Admin test mails (`POST /admin/email/test`)                                                                                                                                                                                                        | admin        | 10 an hour                           |
 | Health Bridge pairing redeems (`POST /health-bridge/v1/pairing/redeem`, [health-bridge.md](health-bridge.md)); refused as `{ "error": "pairing_rate_limited" }`, the app's own shape                                                               | client IP    | 5 at once, then 5 a minute           |
+
+A client IP is an IPv4 address or, for IPv6, the whole /64 network, which is usually one customer
+line. The ceiling on accounts created by all clients together, about 700 a day, is there because
+each one creates a database; an instance that expects more should raise it in the code
+(`signups_total` in `apps/backend/src/services/rate-limit.ts`). An admin who sees "Signups are
+temporarily limited" is looking at that ceiling: about six addresses each creating their five
+accounts use it up, after which one account can be created every two minutes.
 
 **Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
 the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are
@@ -75,14 +91,15 @@ failure, and a correct password, or a password reset by an emailed link, clears 
 nobody can lock someone else out, and while it lasts even the right password is answered `429`
 (the web sign-in page shows the wait). Passkey sign-in is not slowed by failed passwords.
 
-Authenticated API traffic other than uploads (the Android app's sync and notification polling,
+Authenticated API traffic other than uploads and connected apps' (the Android app's sync and notification polling,
 MCP) is not limited, and neither are the federation inboxes, which signatures already gate.
 
 The per-IP limits need the client's real address. Behind the image's own nginx alone that works
 out of the box; behind another reverse proxy set `TRUST_PROXY` (see
 [Behind your own proxy](docker.md#behind-your-own-proxy)). Until then the backend cannot tell
 visitors apart, so it leaves the per-IP limits off rather than put everyone in one bucket, and logs
-a warning saying so once; the per-username and per-account limits still apply.
+a warning saying so once; the per-username and per-account limits and the ceiling on
+new accounts still apply.
 
 ## Email (SMTP)
 
@@ -119,14 +136,17 @@ settings it has no MCP tool. Settings are read at every send, so a change applie
 connection gives up after a few seconds. The backend logs only "Sent <kind> mail" or the SMTP error
 class, never a recipient, a link or a token.
 
-A password reset or change ends the account's other session tokens; API tokens, MCP sign-ins and
+A password reset or change, or **Sign out everywhere**, ends the account's other session tokens; API tokens, MCP sign-ins and
 Health Bridge devices keep working (see [account-recovery.md](account-recovery.md#existing-sessions)).
 
 ## Sign-in
 
 **Admin settings → Sign-in** holds how people get in. Its switches are also
 `GET`/`PATCH /admin/sign-in-settings` and the MCP tools `get_sign_in_settings` and
-`update_sign_in_settings`, and every change is written to the admin's audit log.
+`update_sign_in_settings`, and every change is written to the admin's audit log. Changing them, the
+[sign-in providers](sso.md) or any other server setting (`PATCH /admin/settings`), and creating an
+invitation (`POST /admin/invitations`), needs a signed-in session: an API token is answered `403`, and a
+connected MCP client a tool error.
 
 - **Allow password sign-in**, on by default. Off, there is no password signup, change or reset; an
   account with only a password keeps signing in with it and is asked to add a passkey or link a
@@ -168,7 +188,8 @@ The Android app's screens that embed web pages send the web app's header, so tha
 
 Counts are aggregated in memory and written about once a minute and at shutdown, so a crash can lose
 up to a minute of counts. Rows older than 400 days are deleted by the daily prune job (03:17 server
-time, alongside the audit-log prune).
+time, alongside the audit-log prune and the cleanup of expired
+[OAuth sign-ins](mcp-server.md#oauth-21-for-claudeai-custom-connectors)).
 
 ## Audit log
 
@@ -207,13 +228,24 @@ owns, such as PostGIS's `spatial_ref_sys`, are left out).
 The same data is available to admins over REST, `GET /admin/users` and
 `GET /admin/users/:username?days=90` (1–400 days), and over MCP, `list_users` and `get_user_usage`.
 
+## Signing a user out
+
+**Sign out everywhere** on a user's page (`/admin/users/<username>`) ends every session of that user:
+each browser and the Android app must sign in again. Their API tokens, MCP sign-ins and Health Bridge
+devices keep working. It is written to the user's audit log, and to the admin's with the username.
+REST: `POST /admin/users/:username/sessions/revoke-all` (`404` for an unknown user, `409` for one
+without a `user_accounts` row yet); MCP: `revoke_user_sessions`. Both need a signed-in session, not an
+API token or a connected MCP client. Used on the admin's own account it ends the calling session too;
+**Settings → Sessions** keeps it (see [account-recovery.md](account-recovery.md#sign-out-everywhere)).
+
 ## Deleting accounts
 
 A user deletes their own account at the bottom of Settings; an admin deletes any other user from
 that user's page (`/admin/users/<username>`). Either way the username has to be typed again to
 confirm, and the deletion cannot be undone. REST: `DELETE /account` and
 `DELETE /admin/users/:username`, each with `{ "confirm_username": "<username>" }`; MCP:
-`delete_my_account` and the admin-only `delete_user`. Point the user at
+`delete_my_account` and the admin-only `delete_user`. All need a signed-in session, not an API token or a
+connected MCP client. Point the user at
 [the data export](data-export.md) first if they want to keep their data.
 
 Deleting an account, in order:
@@ -429,6 +461,32 @@ run by the Social Web Foundation. The value is a bare hostname (trimmed and lowe
 path, port, `@` or whitespace is refused with `400`). Changing it affects new tag follows only:
 existing ones keep following the actor they followed. See
 [Following a hashtag](features/feed.md#hashtags).
+
+**Outgoing requests.** What Aurboda fetches from an address that a user or another server supplied
+(challenges on other servers, replies and older posts of followed accounts, calendars, the
+ActivityWatch category import, the pages posts link to, read for their
+[link previews](features/feed.md#link-previews)) or from Open Food Facts and Open-Meteo goes only to **public**
+addresses. The address is checked before the request and again when the connection is made, so a
+host name that changes to an internal address in between is refused. These requests therefore
+connect directly, never through an egress proxy set in `HTTP_PROXY` / `HTTPS_PROXY`: a server that
+reaches the internet only through such a proxy cannot make them. For calendars and ActivityWatch,
+`CALENDAR_ALLOW_PRIVATE_ADDRESSES` and `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`
+([docker.md](docker.md)) drop both the check and the direct connection.
+
+**Fediverse deliveries and lookups** go to public addresses only too, each redirect included, and
+connect directly. `FEDERATION_ALLOW_PRIVATE_ADDRESSES=true` ([docker.md](docker.md)) allows private
+ones, for both: anyone who can make this server look up or deliver to an address can then reach your
+internal network through it. Adding a relay still requires a public address. Two log warnings name
+the switch:
+
+- `Follows and posts between accounts on this server are delivered over its own address …`, once at
+  startup: the host in `WEB_HOST` leads to a private address from where the server runs. That is so
+  for `localhost` and LAN installations, and with split-horizon DNS (or a hosts entry), where the
+  public name resolves to an internal address inside your network. Accounts on the server then cannot
+  follow each other until you set the switch, or make the name resolve to its public address there.
+- `Delivery to <host> refused …`, at most once an hour per host: a follower's inbox, or a redirect
+  from it, is at a private address. Nothing is sent, and the host is not listed under _Servers that
+  could not be reached_, so it is neither paused nor loses its followers for it.
 
 **Relays** (Admin Settings → **Federation** → Relays; REST `GET/POST /admin/relays`,
 `DELETE /admin/relays/:id`; MCP `list_relays`, `add_relay`, `remove_relay`, all admin-only). A

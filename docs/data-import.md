@@ -11,7 +11,7 @@ Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#
 Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Apple Health](#apple-health) (the Health
 app's export of iPhone and Apple Watch history), [Oura](#oura), [Withings](#withings),
 [activity files](#activity-files) (FIT, GPX and TCX files from any device or app, also straight from a
-[Dropbox](./dropbox.md) folder or a [Wahoo](./wahoo.md) account), [Last.fm](#lastfm) (a CSV
+[Dropbox](./dropbox.md) or [Nextcloud](./nextcloud.md) folder or a [Wahoo](./wahoo.md) account), [Last.fm](#lastfm) (a CSV
 export of the whole scrobble history), and [Zero](#zero) (the fasting app's data export). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
@@ -62,6 +62,13 @@ order, line ends as written, and sends part _k_ as `<path>#<k>`, the number zero
 (`scrobbles.csv#00001`). A file no larger than a part is sent whole as `<path>`. `check` is asked about `<path>`;
 the server classifies a part as the file it came from and processes each part on its own.
 
+**Large activity files are read outside the server's main thread.** A FIT, GPX or TCX file over 512 kB, or a
+gzipped one of any size, is read in a separate thread, one file at a time, so the server keeps answering
+meanwhile. A file that takes over a minute, or more memory than that thread may use, is given up on and
+fails with `took too long or too much memory to read`. Very large files still hold the server up briefly
+when their result is handed back, and reading them this way needs more memory than before: in
+measurements the server used 1.5 to 3.3 GB while reading a file at the 64 MiB limit.
+
 **Which files** a source reads is part of its entry in `archiveImportSources`: regular expressions over
 the paths inside the archive (`/` as separator, matched case-insensitively) for its **index** files
 (e.g. Strava's `activities.csv`) and its **item** files (the activity files), and for ZIP entries that
@@ -71,7 +78,7 @@ serves it to other clients.
 **A run** is one import:
 
 1. `POST /archive-imports` starts it. A run of the same source still open is abandoned, unless a
-   [Dropbox](./dropbox.md) or [Wahoo](./wahoo.md) sync opened it: their runs abandon only their own kind.
+   [Dropbox](./dropbox.md), [Nextcloud](./nextcloud.md) or [Wahoo](./wahoo.md) sync opened it: their runs abandon only their own kind.
 2. The index files are sent first (`POST /archive-imports/{id}/files`). The server records every entry
    the index lists as an item with the outcome `indexed`.
 3. `POST /archive-imports/{id}/check` with the paths of the item files (up to 2000 per call) answers
@@ -92,7 +99,10 @@ server), is sent again after 5, 15 and 45 seconds before it counts as failed; th
 it waits. Sending a file again is safe: whatever the first request already stored is found as already there. A
 file the server has not finished within 25 seconds is answered 503 with `Retry-After: 5` (`Still importing
 this file: …`) while the work goes on; sending the same file again joins that work rather than starting it
-again, and answers its outcome once it is done (an outcome nobody asked for is kept ten minutes). The page
+again, and answers its outcome once it is done (an outcome nobody asked for is kept ten minutes). The
+server inflates and imports one file per account at a time, so a file sent alongside others waits its turn, and is
+answered the same 503 when that takes longer. At most 8 files per account (`MAX_ARCHIVE_FILES_IN_TURN`) wait or run
+at once; one more is not queued but answered that 503 right away, to be sent again. The page
 waits as told and sends it again, saying `Aurboda is still importing a large file`, for up to 30 minutes per
 file before it falls back to the retries above; those waits use none of them. The join is per server process,
 and is keyed by the run and the file's path, not its content: the same path sent with other bytes while the
@@ -113,7 +123,7 @@ updated, skipped and failed ones.
 
 **Transport.** A file is gzipped before it is base64-encoded unless it is gzip already (the page uses
 the browser's `CompressionStream`); the request then says `encoding: "gzip"` and the server inflates
-it, refusing more than 256 MiB. The base64 may be at most 9,500,000 characters, which keeps a request
+it, refusing more than 64 MiB (`MAX_ACTIVITY_FILE_BYTES`) with a 400. The base64 may be at most 9,500,000 characters, which keeps a request
 under the REST API's 10 MB body limit; the page counts a file over that as skipped (`Too large`)
 without sending it. Over MCP a request is limited to 4 MB.
 
@@ -907,9 +917,10 @@ keys it holds. To report a mismatch, open an issue on GitHub with those messages
 ### Getting the files
 
 Any number of activity files, from any device or app: Suunto, Coros, Wahoo, Zwift, bike computers, and the
-per-activity export most apps have. Files an app saves to Dropbox, such as Wahoo's, can arrive by themselves
-instead: [Dropbox](./dropbox.md) watches a folder and imports each new file through this import, one run per
-sync, and [Wahoo](./wahoo.md) does the same for the workouts in a Wahoo account. In Aurboda, open **Data sources → Import → Activity files** (the Add page
+per-activity export most apps have. Files an app saves to Dropbox, such as Wahoo's, or that you keep in
+Nextcloud, can arrive by themselves instead: [Dropbox](./dropbox.md) and
+[Nextcloud](./nextcloud.md#activity-files) watch a folder and import each new file through this import, one run
+per sync, and [Wahoo](./wahoo.md) does the same for the workouts in a Wahoo account. In Aurboda, open **Data sources → Import → Activity files** (the Add page
 links there too, under its activity form) and choose the files, or drop them on the page. They can be:
 
 - FIT, GPX or TCX files, gzipped (`.fit.gz`, `.gpx.gz`, `.tcx.gz`) or not. The format is told by the content,
@@ -1039,10 +1050,12 @@ starts before 2000 or lasts longer than 400 days. The message counts those as `<
 end left out`.
 
 Times may be ISO strings, epoch numbers or Firestore timestamp objects, and field names camelCase or snake_case. A
-record without its own `id` takes that of the document holding it, or the key it is under.
+record without its own `id` takes that of the document holding it, or the key it is under; when several with different
+starts share one, each gets `<id>@<start in epoch milliseconds>`, whatever order the file lists them in.
 
 There is no index: the file is one item, keyed on its path. A file where nothing looks like a fast is skipped, with
-a message saying that Zero may have changed its export, and one that is not JSON, or is larger than 64 MB, fails.
+a message saying that Zero may have changed its export, and one that is not JSON fails; a file over
+64 MB is refused like any other archive file that size.
 
 ### Not imported
 

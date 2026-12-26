@@ -380,6 +380,15 @@ export const socialTables: Record<string, string> = {
   feed_posts_exercise_trends_column: `
     ALTER TABLE feed_posts ADD COLUMN IF NOT EXISTS include_exercise_trends BOOLEAN NOT NULL DEFAULT false;
   `,
+  // The connected app that made the post (its OAuth client id) and the `Idempotency-Key` it sent, so
+  // a request repeated after a lost answer finds the post it already made. NULL for the user's own.
+  feed_posts_app_columns: `
+    ALTER TABLE feed_posts ADD COLUMN IF NOT EXISTS app_client_id TEXT;
+    ALTER TABLE feed_posts ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_feed_posts_app_idempotency
+      ON feed_posts (app_client_id, idempotency_key)
+      WHERE idempotency_key IS NOT NULL;
+  `,
   // Unpublished article drafts: private work in progress, kept out of feed_posts
   // so no feed, outbox, timeline or public listing can ever see one. Publishing
   // creates a feed_posts row and deletes the draft.
@@ -663,6 +672,17 @@ export const socialTables: Record<string, string> = {
     CREATE INDEX IF NOT EXISTS idx_timeline_entry_boost_carriers
       ON timeline_entry USING GIN (boost_carriers jsonb_path_ops)
       WHERE boost_carriers IS NOT NULL;
+  `,
+  // A post the user opened by its URL (`/authorize_interaction`): stored so it can be liked,
+  // boosted and answered, kept out of the home timeline until it arrives from someone followed.
+  timeline_entry_looked_up: `
+    ALTER TABLE timeline_entry ADD COLUMN IF NOT EXISTS looked_up BOOLEAN NOT NULL DEFAULT false
+  `,
+  // Who the Note was addressed to (`public`, `unlisted` or `private`) and when its author last
+  // edited it. A row from before these columns has a NULL visibility, which is unknown, not public.
+  timeline_entry_visibility: `
+    ALTER TABLE timeline_entry ADD COLUMN IF NOT EXISTS visibility VARCHAR(12);
+    ALTER TABLE timeline_entry ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
   `,
   // Timeline ordering / keyset pagination is by (published_at DESC, id DESC).
   timeline_entry_indexes: `

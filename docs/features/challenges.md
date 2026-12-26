@@ -171,7 +171,11 @@ On the legacy path B fetches the spec from `<A-api>/public/<user>/<slug>`, serve
 `data_endpoint_url` and `join_token`; the data endpoint echoes `aggregation`, and
 `measure`, `filter_field`, `filter_value` when the spec has them, and A refuses a
 mismatch with `409` _"Your instance does not support this challenge's measure (…);
-update Aurboda to join"_.
+update Aurboda to join"_. A also refuses with `409` once the challenge has ended, and when
+the identity is already a remote member whose registered endpoint is not the posted one's
+own: the origin and the path up to the last segment must match, so a rejoin with a new
+token works while another user's or server's endpoint, or an entry registered through
+QuantPub, is not replaced.
 
 **Leave:** leaving a challenge on a QuantPub host also sends
 `DELETE <A-api>/public/<user>/challenges/<slug>/members` with the entry URL, best
@@ -373,8 +377,8 @@ leaderboard, shown as `name · <host of url>`. `url` is your identity: to change
 **Rules for the entry URL.**
 
 - It must be `http` or `https` on a public address: localhost and private networks are
-  refused, redirects are not followed, the answer must come within 8 seconds and be
-  under 1 MB.
+  refused (checked again at the moment of connecting), redirects are not followed, the
+  answer must come within 8 seconds and be under 1 MB.
 - Make it unguessable. Only the host learns it, it never appears in any public
   response, and it is both what guards your numbers and what proves you are you when
   you change or leave, so put a random token in the path.
@@ -656,7 +660,8 @@ calling the standings final.
   so the endpoint 404s.
 - On the QuantPub path a member's `url` is its identity and its registered entry URL the
   proof: a `joinToken` holder can join, but changing or removing a member takes that
-  member's current entry URL.
+  member's current entry URL. On the legacy path, re-registering an existing remote member
+  takes an endpoint of the same owner (the registered one with another token).
 - **Trust model:** a member's instance is trusted to report honest numbers
   (Strava-style). A malicious self-hoster could serve fabricated values — accepted
   for now; instance-key signed requests are a future hardening.
@@ -691,15 +696,15 @@ the backend directly need no extra config.
   `type` and the page renders the right view.
 - **Join buttons:** logged-in users on the host instance get a one-click **Join**;
   anyone can **Join from another instance** (enter your Aurboda host → you're sent
-  to your own instance's `/challenges/join`, which does the federated join).
-- **Join page** `/challenges/join?challenge=<url>`: joins on load (the user already
-  clicked Join on the host's page), then redirects to the challenge. With `&confirm=1`
-  (the Android widget's suggestion, where nothing was clicked yet) it first shows the
-  challenge — name, host, what it counts and its window, read with
-  `GET /challenges/preview` — and joins only on its **Join** button, then stays on your
-  instance (the challenge's page when hosted here, else `/challenges`): the app's WebView
-  would hand another instance's page to the browser, where you are not logged in. Logged
-  out, it links to login and comes back to the same page, `confirm` included.
+  to your own instance's `/challenges/join`, which does the federated join once you
+  click **Join** there too: one click on the host's page, one on your own instance).
+- **Join page** `/challenges/join?challenge=<url>`: shows the challenge — name, host,
+  what it counts and its window, read with `GET /challenges/preview` — and joins only
+  on its **Join** button, never on load, since any site can link to it. It then stays on
+  your instance (the challenge's page when hosted here, else `/challenges`): the app's
+  WebView would hand another instance's page to the browser, where you are not logged in.
+  Logged out, it links to login and comes back to the same page. Older links carry
+  `&confirm=1`, which is ignored.
 - **Share to feed** (#994): every row on `/challenges` — hosted **and** joined — has a
   **Share to feed** button that publishes an invitation to the federated feed: an
   optional personal note (markdown, previewed in the dialog) plus the challenge's
@@ -735,8 +740,8 @@ soonest, else the upcoming one that starts soonest (a challenge that vanished fr
 your lists — left, or deleted by its host — is replaced right away). With nothing
 of your own open it **suggests** the first discovered challenge (see _Discovery_)
 — "Join a challenge?" with its name, host and window; a tap opens your own
-instance's join page with `confirm=1`, which shows the challenge with a Join
-button. Without a suggestion the finished challenge's result stays up.
+instance's join page, which shows the challenge with a Join button. Without a
+suggestion the finished challenge's result stays up.
 See `docs/android-app.md` → _Home-screen widgets_.
 
 The dashboard's [Challenge card](dashboard.md#challenge) is the web counterpart, keyed by the same challenge
@@ -778,9 +783,8 @@ has no MCP counterpart, as with the profile avatar.
   registering member's identity to the instance that vouches for it, closing the
   register-back gaps below.
 - Register-back is capped per challenge (`MAX_CHALLENGE_MEMBERS`) to bound growth,
-  but on the legacy path a slug+`join_token` holder can still re-register an existing
-  _remote_ member (overwriting its data-endpoint URL). The QuantPub join closes this
-  (`currentEntryUrl`); the legacy route stays as it is for older instances.
+  but a slug+`join_token` holder can still register an identity that is not a member yet
+  as its own.
 - Standings has no in-flight de-duplication, so concurrent requests on a cold/expired
   cache each fan out to every remote member (thundering herd, bounded by the TTL +
   8s per-fetch timeout). A shared in-flight promise per challenge would remove it.

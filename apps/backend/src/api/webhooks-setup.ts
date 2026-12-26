@@ -50,6 +50,11 @@ import {
 } from '../integrations/garmin/push.ts'
 import { syncOuraDataType } from '../integrations/oura/sync.ts'
 import { createStravaWebhookRouter } from '../integrations/strava/webhook-router.ts'
+import {
+  stravaWebhookCallbackUrl,
+  stravaWebhookPathToken,
+  stravaWebhookVerifyToken,
+} from '../integrations/strava/webhook-secrets.ts'
 import { importWahooWebhookWorkout } from '../integrations/wahoo/sync.ts'
 import { createWahooWebhookRouter } from '../integrations/wahoo/webhook-router.ts'
 import {
@@ -90,7 +95,8 @@ export const setupStravaWebhook = ({
   getStravaCredentials,
   isReadOnly = async () => false,
 }: StravaWebhookSetupDeps): (() => Promise<void>) => {
-  const stravaVerifyToken = `aurboda-strava-${sessionSecret.slice(0, 8)}`
+  const verifyToken = stravaWebhookVerifyToken(sessionSecret)
+  let expectedSubscriptionId: () => number | undefined = () => undefined
 
   httpd.use(
     '/webhooks/strava',
@@ -113,20 +119,22 @@ export const setupStravaWebhook = ({
         if (await isReadOnly(user)) return
         await softDeleteActivityByExternalId(user, 'strava', `strava-activity-${stravaActivityId}`)
       },
-      verifyToken: stravaVerifyToken,
+      expectedSubscriptionId: () => expectedSubscriptionId(),
+      pathToken: stravaWebhookPathToken(sessionSecret),
+      verifyToken,
     }),
   )
 
-  const stravaWebhookCallbackUrl = `${apiBaseUrl}/webhooks/strava`
   return () =>
     getStravaCredentials()
       .then(({ clientId, clientSecret }) => {
         const stravaWebhookMgr = createStravaWebhookManager({
-          callbackUrl: stravaWebhookCallbackUrl,
+          callbackUrl: stravaWebhookCallbackUrl(apiBaseUrl, sessionSecret),
           clientId,
           clientSecret,
-          verifyToken: stravaVerifyToken,
+          verifyToken,
         })
+        expectedSubscriptionId = stravaWebhookMgr.subscriptionId
         return stravaWebhookMgr.ensureSubscription()
       })
       .catch((error) => {
@@ -328,8 +336,8 @@ export const setupWithingsWebhook = ({
   const router = createWithingsWebhookRouter({
     getUsernameByWithingsUserId: (withingsUserId) => centralDb.getUsernameByWithingsUserId(withingsUserId),
     isValidToken: (username, token) => withings.isNotifyTokenValid(username, token),
+    shouldSync: async (username) => !(await isReadOnly(username)),
     syncWithingsForUser: async (username, notifiedWindow) => {
-      if (await isReadOnly(username)) return
       await syncWithingsForUser(username, withings, { notifiedWindow }, onActivitySynced)
     },
     verifyWithingsGrant: async (username) => {

@@ -86,6 +86,7 @@ import {
   verifiedRemoteActors,
 } from './challenge-thread.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
+import { requestOwnPostCard } from './link-cards/own-post.ts'
 import { notifier } from './notifications.ts'
 import { safeFetchGet } from './safe-fetch.ts'
 import { buildActorUrl, buildChallengeObjectUrl, buildPostUrl } from './share-urls.ts'
@@ -748,6 +749,7 @@ export const addRemoteChallengeComment = async (
     published_at: post.created_at,
     url: isPublic ? buildPostUrl(deps.webHost, user, post.id) : null,
   })
+  requestOwnPostCard(user, post, deps.webHost)
   if (isPublic) deps.deliver?.createdReply(user, post)
   pushBestEffort(deps, user, post, 'create', memberRecipients(participation, authorActor))
   return {

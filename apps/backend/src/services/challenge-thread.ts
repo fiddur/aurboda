@@ -60,6 +60,7 @@ import { isValidUsername } from './account-signup.ts'
 import { identityToActorUri, renderChallengeShareHtml } from './activitypub/challenge-object.ts'
 import { renderNoteProse } from './activitypub/note-prose.ts'
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts'
+import { requestOwnPostCard } from './link-cards/own-post.ts'
 import { notifier } from './notifications.ts'
 import { resolvePostTags } from './post-tags.ts'
 import {
@@ -1171,6 +1172,7 @@ export const addChallengeComment = async (
     await deps.deletePost(user, post.id)
     return ADMISSION_FAILURES[admitted.reason]
   }
+  requestOwnPostCard(user, post, deps.webHost)
   if (body.audience === 'public') deps.deliver?.createdReply(user, post)
   await pushToVerifiedMembers(deps, resolved, user, post, 'create').catch((error: unknown) => {
     console.warn(`⚠️ challenge comment push failed for post ${post.id}:`, error)

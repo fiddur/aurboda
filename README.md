@@ -52,6 +52,7 @@ Aurboda's reach is the point, so here's what it ingests today:
 | [**Last.fm**](docs/lastfm.md)                             | Music scrobbles with auto-generated tags from configurable rules                                                                                                                                                                                         | Push from scrobbler apps (ListenBrainz or Last.fm protocol); Pull (API)                           |
 | [**Media players (MPRIS)**](docs/media.md)                | Video, music and podcast plays with URL, played time and track length (Linux desktop)                                                                                                                                                                    | Push (logger script)                                                                              |
 | [**Calendars (ICS)**](docs/calendars.md)                  | Calendar events imported as tags (Google Calendar, Outlook, iCloud, Nextcloud, etc.)                                                                                                                                                                     | Pull (ICS fetch)                                                                                  |
+| [**Nextcloud**](docs/nextcloud.md)                        | Calendar events imported as tags, from the calendars you choose; birthdays and anniversaries of the contacts you choose; workouts from the FIT, GPX and TCX files in a folder you choose                                                                 | Pull (CalDAV, CardDAV, WebDAV)                                                                    |
 | [**Cronometer**](docs/features/meals.md#cronometer)       | Meals with their macros and ~50 micronutrients, and the days logged completely                                                                                                                                                                           | CSV import (Import section, REST or MCP)                                                          |
 | [**Livsmedelsverket**](docs/livsmedelsverket.md)          | Canonical food library: 2,500+ Swedish foods with macros + micros (per 100 g)                                                                                                                                                                            | One-shot bulk import (UI button)                                                                  |
 | [**Open Food Facts**](docs/openfoodfacts.md)              | Branded products by barcode (EAN/UPC): name, brand and nutrients per 100 g                                                                                                                                                                               | On demand per barcode, cached 90 days                                                             |
@@ -198,7 +199,8 @@ Example queries an AI can answer:
 - "Show me days where I hit my Zone 2 cardio goals"
 - "What's the probability of a headache the day after poor sleep?"
 
-More in the [MCP server docs](docs/mcp-server.md).
+More in the [MCP server docs](docs/mcp-server.md). Other apps can sign people in with their Aurboda account:
+see [Signing in with Aurboda](docs/mastodon-api.md).
 
 ## Correlation Analysis
 
@@ -250,7 +252,7 @@ curl -o docker-compose.yml https://raw.githubusercontent.com/fiddur/aurboda/main
 
 # Generate secure secrets (openssl ships with Git on Windows, standard on macOS/Linux)
 sed -i.bak "s/REPLACE_DB_PASSWORD/$(openssl rand -hex 16)/" docker-compose.yml
-sed -i.bak "s/REPLACE_SESSION_SECRET/$(openssl rand -hex 16)/" docker-compose.yml
+sed -i.bak "s|REPLACE_SESSION_SECRET|$(openssl rand -base64 24)|" docker-compose.yml
 rm docker-compose.yml.bak
 
 # Start services
@@ -274,7 +276,7 @@ To give your instance a blog, choose its users and hashtags under **Official Fee
 
 | Variable         | Description                                                                   | Default  |
 | ---------------- | ----------------------------------------------------------------------------- | -------- |
-| `SESSION_SECRET` | Secret for session tokens (32+ characters)                                    | Required |
+| `SESSION_SECRET` | Secret for session tokens, exactly 32 bytes                                   | Required |
 | `PGPASSWORD`     | PostgreSQL password                                                           | Required |
 | `ALLOW_SIGNUP`   | Initial signup mode of a fresh install (`false` = closed); ignored afterwards | `true`   |
 
@@ -306,6 +308,7 @@ docker-compose.yml to follow every merged PR instead (what the beta channel runs
 ## API Documentation
 
 Interactive API documentation is available at https://aurboda.net/apispec (the released version, from `main`).
+The viewer script (Scalar) is bundled in the image, so the page loads nothing from a CDN.
 
 [API endpoints](docs/api-endpoints.md) lists who calls each endpoint, for running Aurboda behind a
 forward-auth proxy.

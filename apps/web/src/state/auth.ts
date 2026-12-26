@@ -27,7 +27,13 @@ const logAuthFailure = (message: string, error: unknown) => {
 
 export type SignupMode = 'open' | 'invite_only' | 'closed'
 
-type AuthState = { user?: string; token?: string; is_admin?: boolean }
+export type AuthState = {
+  user?: string
+  token?: string
+  is_admin?: boolean
+  /** When the token was last renewed (epoch ms); without it the token is due (see session-renewal.ts). */
+  token_renewed_at?: number
+}
 
 const withNativeAuth = (fallback: AuthState): AuthState => readNativeAuth() ?? fallback
 

@@ -26,6 +26,7 @@ const noSettings: SourceSettings = {
   home_assistant_token_set: false,
   home_assistant_url: null,
   lastfm_username: null,
+  nextcloud_connected: false,
   oura_connected: false,
   rescue_time_key: null,
   strava_connected: false,
@@ -264,12 +265,13 @@ describe('buildDataSourcesOverview', () => {
     const overview = buildDataSourcesOverview(
       signals({
         calendars: [
-          { name: 'Work', url: 'https://example.org/a.ics' },
-          { name: 'Home', url: 'https://example.org/b.ics' },
+          { name: 'Work', password_set: false, url: 'https://example.org/a.ics' },
+          { name: 'Home', password_set: false, url: 'https://example.org/b.ics' },
         ],
         dropbox_connected: true,
         gravl_connection: 'token',
         lastfm_username: 'me',
+        nextcloud_connected: true,
         strava_connected: true,
         wahoo_connected: true,
       }),
@@ -283,6 +285,7 @@ describe('buildDataSourcesOverview', () => {
     expect(source(overview, 'lastfm')).toMatchObject({ detail: 'Connected', status: 'active' })
     expect(source(overview, 'strava').status).toBe('active')
     expect(source(overview, 'dropbox').status).toBe('active')
+    expect(source(overview, 'nextcloud').status).toBe('active')
     expect(source(overview, 'wahoo').status).toBe('active')
   })
 

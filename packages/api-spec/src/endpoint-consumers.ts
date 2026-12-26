@@ -79,7 +79,7 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/pages/Feed/FeedPostCard.tsx',
-    line: 66,
+    line: 68,
     operations: [
       'GET /public/{username}/feed/{postId}/chart.png',
       'GET /public/{username}/feed/{postId}/route.png',
@@ -754,7 +754,7 @@ export const ANDROID_NOT_CALLS: readonly { file: string; text: string; why: stri
   },
   {
     file: 'ui/screens/LoginScreen.kt',
-    text: "${serverUrl.trimEnd('/')}/recover-request",
+    text: '$url/recover-request',
     why: 'Opens the web page for account recovery in the browser',
   },
   {

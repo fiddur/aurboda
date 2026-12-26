@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { activityMeasureSchema } from './activity-measures.ts'
 import { chartDataBucketSchema } from './chart-data.ts'
 import { baseResponseSchema, dataFieldPathSchema, queryBooleanSchema } from './common.ts'
+import { httpUrlSchema } from './http-url.ts'
 import { shareVisibilitySchema } from './visibility.ts'
 
 /** What a challenge measures. v1: one built-in metric or activity type, summed. */
@@ -302,9 +303,9 @@ export type ChallengeResult = z.infer<typeof challengeResultSchema>
 /** Body a joining instance POSTs back to the host to register a member. */
 export const registerChallengeMemberBodySchema = z
   .object({
-    data_endpoint_url: z.string().url().meta({ description: "URL of the member's capability data endpoint" }),
+    data_endpoint_url: httpUrlSchema.meta({ description: "URL of the member's capability data endpoint" }),
     display_name: z.string().min(1).max(120),
-    identity_base_url: z.string().url().meta({ description: 'Member public profile base URL' }),
+    identity_base_url: httpUrlSchema.meta({ description: 'Member public profile base URL' }),
     join_token: z.string().min(1).meta({ description: 'Token from the challenge spec, proving spec fetch' }),
   })
   .meta({ id: 'RegisterChallengeMemberBody' })
@@ -434,7 +435,7 @@ export type ChallengeMembersResponse = z.infer<typeof challengeMembersResponseSc
 /** Body for joining a challenge by its URL (on the joining user's own instance). */
 export const joinChallengeBodySchema = z
   .object({
-    challenge_url: z.string().url().meta({ description: 'Absolute URL of the challenge to join' }),
+    challenge_url: httpUrlSchema.meta({ description: 'Absolute URL of the challenge to join' }),
   })
   .meta({ id: 'JoinChallengeBody' })
 
@@ -442,7 +443,7 @@ export type JoinChallengeBody = z.infer<typeof joinChallengeBodySchema>
 
 export const challengePreviewQuerySchema = z
   .object({
-    challenge_url: z.string().url().meta({ description: 'Absolute URL of the challenge to preview' }),
+    challenge_url: httpUrlSchema.meta({ description: 'Absolute URL of the challenge to preview' }),
   })
   .meta({ id: 'ChallengePreviewQuery' })
 

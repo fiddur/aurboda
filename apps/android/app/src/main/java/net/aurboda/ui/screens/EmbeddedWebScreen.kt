@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -192,6 +193,10 @@ private fun startDownload(
  * ask the app to run a provider sign-in ([installNativeOidc]); when a [LocalNativePasskey] is, it can
  * ask the app to create a passkey ([installNativePasskey]).
  *
+ * When the activity is rebuilt, the page comes back at the URL it was showing where
+ * [restorablePageUrl] allows it, else at [url]. Its history is not kept: back on a restored page
+ * other than [url]'s own ([isSamePage]) first goes to [url], and the next back leaves the screen.
+ *
  * @param url the web page to load (already carrying `?embed=1`)
  * @param baseUrl the server origin, used to decide which links are external and
  *   whether [url] is trusted with the auth bridge
@@ -217,6 +222,12 @@ fun EmbeddedWebScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var authBridge by remember { mutableStateOf<InstalledAuthBridge?>(null) }
+    // The explicit key holds in a rebuilt activity, where the `key` groups around this screen differ.
+    // It names the user: a value saved for one account is not restored for the next to sign in.
+    var pageUrl by rememberSaveable(key = "embedded-page:$username:$url") { mutableStateOf<String?>(null) }
+    val startUrl = remember { restorablePageUrl(pageUrl, baseUrl)?.let { embeddedPageUrl(baseUrl, it) } ?: url }
+    var backToStart by remember { mutableStateOf(!isSamePage(startUrl, url)) }
+    var clearHistoryOnLoad by remember { mutableStateOf(false) }
     val showFileChooser = rememberWebFileChooser()
     val cameraPermission = rememberWebCameraPermission(baseUrl)
 
@@ -259,8 +270,17 @@ fun EmbeddedWebScreen(
 
     // Let the WebView consume the system back gesture to walk its own history
     // before the back press falls through to leaving the screen.
-    BackHandler(enabled = canGoBack) {
-        if (leaveGuard != null) leaveGuard.confirmThen { webView?.goBack() } else webView?.goBack()
+    BackHandler(enabled = canGoBack || backToStart) {
+        val goBack: () -> Unit = {
+            if (canGoBack) {
+                webView?.goBack()
+            } else {
+                backToStart = false
+                clearHistoryOnLoad = true
+                webView?.loadUrl(url)
+            }
+        }
+        if (leaveGuard != null) leaveGuard.confirmThen(goBack) else goBack()
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -353,10 +373,18 @@ fun EmbeddedWebScreen(
 
                         override fun onPageFinished(view: WebView, url: String?) {
                             loading = false
+                            if (url != null) pageUrl = url
+                            // Not when the restored page's own load ends, cut short by the back that set this.
+                            if (clearHistoryOnLoad && (url == null || !isSamePage(url, startUrl))) {
+                                // Else the next back returns to the restored page instead of leaving.
+                                view.clearHistory()
+                                clearHistoryOnLoad = false
+                            }
                             canGoBack = view.canGoBack()
                         }
 
                         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                            if (url != null) pageUrl = url
                             // The embedded app is a client-side SPA: in-app
                             // navigation happens via pushState, which does not
                             // fire onPageFinished. Refresh here too so the back
@@ -397,7 +425,7 @@ fun EmbeddedWebScreen(
                         startDownload(context, baseOrigin, downloadUrl, contentDisposition, mimeType)
                     }
                     webView = this
-                    loadUrl(url)
+                    loadUrl(startUrl)
                 }
             },
             onRelease = { it.destroy() },

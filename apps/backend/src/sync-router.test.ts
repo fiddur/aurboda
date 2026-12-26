@@ -423,6 +423,15 @@ describe('sync router', () => {
       })
     })
 
+    test('POST /sync/withings answers 200 and success false when the sync failed', async () => {
+      const result = { error: 'Withings said no', groups_processed: 0, points_written: 0, status: 'error' }
+      const response = await request(appWith({ syncWithings: vi.fn().mockResolvedValue(result) }))
+        .post('/sync/withings')
+        .send({})
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ result, success: false })
+    })
+
     test('POST /sync/withings answers 400 when Withings is not connected', async () => {
       const response = await request(appWith({ syncWithings: vi.fn().mockResolvedValue(null) }))
         .post('/sync/withings')
@@ -570,6 +579,45 @@ describe('sync router', () => {
       expect(reset.status).toBe(200)
       expect(resetDropboxSyncState).toHaveBeenCalledWith('testuser')
       expect(mockDeps.processHealthConnectData).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('nextcloud endpoints', () => {
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    test('returns 400 when the integration is not wired', async () => {
+      const response = await request(createTestApp()).post('/sync/nextcloud').send({})
+      expect(response.status).toBe(400)
+    })
+
+    test('starts a sync, and answers and resets the sync state', async () => {
+      const states = [
+        {
+          error_message: null,
+          last_sync_time: '2026-06-01T06:00:00.000Z',
+          provider: 'nextcloud',
+          retry_after: null,
+          status: 'idle' as const,
+        },
+      ]
+      const resetNextcloudSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = appWith({
+        getNextcloudSyncStates: vi.fn().mockResolvedValue(states),
+        resetNextcloudSyncState,
+        startNextcloudSync: vi.fn().mockResolvedValue('syncing'),
+      })
+
+      const start = await request(app).post('/sync/nextcloud').send({})
+      expect(start.status).toBe(202)
+      expect(start.body).toEqual({ status: 'syncing', success: true })
+      expect((await request(app).get('/sync/nextcloud/status')).body).toEqual({ states, success: true })
+      expect((await request(app).delete('/sync/nextcloud/state')).status).toBe(200)
+      expect(resetNextcloudSyncState).toHaveBeenCalledWith('testuser')
     })
   })
 
@@ -1111,11 +1159,16 @@ describe('sync router', () => {
       vi.mocked(mockDeps.getSettings).mockResolvedValueOnce({
         calendars: [{ name: 'Work', url: 'https://example.com/cal.ics' }],
       })
+      const results = [
+        { calendar: 'Work', events_processed: 12, events_removed: 3, status: 'success' as const },
+      ]
+      vi.mocked(mockDeps.syncCalendars).mockResolvedValueOnce(results)
 
       const app = createTestApp()
       const response = await request(app).post('/sync/calendars').send({ full_resync: true })
 
       expect(response.status).toBe(200)
+      expect(response.body.results).toEqual(results)
       expect(mockDeps.syncCalendars).toHaveBeenCalledWith(
         'testuser',
         [{ name: 'Work', url: 'https://example.com/cal.ics' }],

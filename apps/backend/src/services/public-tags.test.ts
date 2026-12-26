@@ -1,7 +1,8 @@
+import type { LinkCard } from '@aurboda/api-spec'
 import type { Context, Federation } from '@fedify/fedify'
 
 import { Follow, Hashtag, Note, Person, Undo } from '@fedify/fedify/vocab'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ServerSettings } from './central-db.ts'
 import type {
@@ -12,6 +13,7 @@ import type {
 
 import { INSTANCE_ACTOR_ID } from './activitypub/instance-actor.ts'
 import { dateToTemporalInstant } from './activitypub/temporal-interop.ts'
+import { configureLinkCards, type LinkCardSource } from './link-cards/index.ts'
 import {
   applyInstanceTagFollowsAtStartup,
   applyPublicTagPages,
@@ -66,6 +68,25 @@ const record = (n: number, overrides: Partial<PublicTagPostRecord> = {}): Public
   url: null,
   ...overrides,
 })
+
+const CARD: LinkCard = {
+  description: null,
+  image_height: null,
+  image_url: null,
+  image_width: null,
+  site_name: 'Bakery',
+  title: 'Almond cake',
+  url: 'https://site.example/cake',
+}
+
+const cardReader = (request = vi.fn(async (_urls: string[]) => {})) => ({
+  attach: async <T extends LinkCardSource>(items: T[]) =>
+    items.map((item) => (item.content.includes(CARD.url) ? { ...item, card: CARD } : item)),
+  cardFor: async () => undefined,
+  request,
+})
+
+afterEach(() => configureLinkCards(null))
 
 const fakeDeps = (
   overrides: {
@@ -394,6 +415,14 @@ describe('public tag page listing', () => {
     expect(listPublicTagPosts).toHaveBeenLastCalledWith('aurboda', 5, { retentionDays: 14 })
   })
 
+  test('a post is listed with the link preview there is for it', async () => {
+    const linked = record(1, { content: `<p><a href="${CARD.url}">cake</a></p>` })
+    configureLinkCards(cardReader())
+    const { deps } = fakeDeps({ pages: ['aurboda'], posts: [linked, record(2)] })
+    const result = await createPublicTagActions(deps).page('aurboda')
+    expect(result.ok && result.page.posts.map((post) => post.card)).toEqual([CARD, undefined])
+  })
+
   test('the last page has no cursor', async () => {
     const { deps } = fakeDeps({ pages: ['aurboda'], posts: [record(1)] })
     const result = await createPublicTagActions(deps).page('aurboda')
@@ -480,6 +509,16 @@ describe('createPublicTagIngest', () => {
     })
     return { ingest, upsertPublicTagPost }
   }
+
+  test('asks for the link preview of a post it stores, and not of one it refuses', async () => {
+    const request = vi.fn(async (_urls: string[]) => {})
+    configureLinkCards(cardReader(request))
+    const linked = { ...input(1), content: `<p><a href="${CARD.url}">cake</a></p>` }
+    await ingestWith([linked.note_uri], []).ingest.upsertPublicTagPost(linked)
+    expect(request).not.toHaveBeenCalled()
+    await ingestWith([], []).ingest.upsertPublicTagPost(linked)
+    expect(request.mock.calls).toEqual([[[CARD.url]]])
+  })
 
   const input = (n: number, actor = 'https://peer.example/users/bob'): PublicTagPostInput => {
     const {

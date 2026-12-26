@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { deleteIcon, getIcon, insertIcon } from './icons.ts'
+import { query } from './connection.ts'
+import { deleteIcon, getIcon, insertIcon, listSvgIcons, updateIconData } from './icons.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -16,6 +17,7 @@ describe('Icons Integration Tests', () => {
 
   beforeEach(async () => {
     await cleanTestDb()
+    await query(getTestUser(), `DELETE FROM uploaded_icons`)
   })
 
   describe('insertIcon', () => {
@@ -46,6 +48,30 @@ describe('Icons Integration Tests', () => {
       const user = getTestUser()
       const icon = await getIcon(user, '00000000-0000-0000-0000-000000000000')
       expect(icon).toBeUndefined()
+    })
+  })
+
+  describe('listSvgIcons', () => {
+    test('lists the SVG icons only', async () => {
+      const user = getTestUser()
+      const data = Buffer.from('<svg/>')
+      const id = await insertIcon(user, 'image/svg+xml', data)
+      await insertIcon(user, 'image/png', Buffer.from('png'))
+
+      expect(await listSvgIcons(user)).toEqual([{ data, id }])
+    })
+  })
+
+  describe('updateIconData', () => {
+    test('replaces the bytes of that icon alone, keeping its type', async () => {
+      const user = getTestUser()
+      const id = await insertIcon(user, 'image/svg+xml', Buffer.from('before'))
+      const other = await insertIcon(user, 'image/svg+xml', Buffer.from('other'))
+
+      await updateIconData(user, id, Buffer.from('after'))
+
+      expect(await getIcon(user, id)).toEqual({ content_type: 'image/svg+xml', data: Buffer.from('after') })
+      expect((await getIcon(user, other))!.data).toEqual(Buffer.from('other'))
     })
   })
 

@@ -116,16 +116,21 @@ class PasskeyTest {
     throw AssertionError("signing up with a passkey did not reach Home", failure)
   }
 
-  /** Types the server URL until the server's status shows the signup button, then opens it. */
+  /**
+   * Types the server URL until the server's status shows the signup button, then opens it. A relaunch
+   * puts the default server back in the field, and that server offers signup too, so the button is
+   * only pressed while the field holds [server].
+   */
   private fun openSignup(server: String) {
     repeat(SIGNUP_ATTEMPTS) {
+      leaveSignup()
       compose.onNodeWithText("Server URL").performTextReplacement(server)
       val shown = runCatching {
         compose.waitUntil(STATUS_TIMEOUT_MS) {
           compose.onAllNodes(hasText(CREATE_ACCOUNT) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
         }
       }.isSuccess
-      if (shown) {
+      if (shown && steps.holdsServerUrl(server)) {
         compose.onAllNodes(hasText(CREATE_ACCOUNT) and hasClickAction()).onFirst().performClick()
         val opened = runCatching {
           compose.waitUntil(STATUS_TIMEOUT_MS) {
@@ -136,6 +141,13 @@ class PasskeyTest {
       }
     }
     fail("the signup screen did not open")
+  }
+
+  private fun leaveSignup() {
+    val back = compose.onAllNodes(hasText(BACK_TO_SIGN_IN) and hasClickAction())
+    if (back.fetchSemanticsNodes().isEmpty()) return
+    back.onFirst().performClick()
+    compose.waitForIdle()
   }
 
   private fun isHome(): Boolean =

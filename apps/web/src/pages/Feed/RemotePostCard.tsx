@@ -1,13 +1,15 @@
 import type { PublicTagPost } from '@aurboda/api-spec'
 
+import { LinkCard } from '../../components/LinkCard'
 import { tagLinks } from '../../components/public-tag-pages'
+import { RemoteHtml } from '../../components/RemoteHtml'
 import './FeedPostCard.css'
 import { PublicTagModerationMenu } from './PublicTagModerationMenu'
 import { TimelineEntryHead } from './TimelineEntryHead'
 
 /**
  * A public post from another server (or this one) as a public tag page or the
- * official feed shows it: the author, the received content and images, and its
+ * official feed shows it: the author, the received content, link preview and images, and its
  * tags, each linking to its public tag page when it has one. With `moderate`
  * (an admin viewing), the post carries the tag page moderation buttons.
  */
@@ -23,8 +25,8 @@ export function RemotePostCard({
   return (
     <article class="feed-post">
       <TimelineEntryHead entry={entry} />
-      {/* Sanitised server-side on ingest, as on the home timeline. */}
-      <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: entry.content }} />
+      <RemoteHtml class="feed-post-content" html={entry.content} />
+      {entry.card && <LinkCard card={entry.card} />}
       {entry.images?.map((img) => (
         <img
           key={img.url}

@@ -2,7 +2,14 @@ import type { GoalProgress } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
-import { goalFormat, goalLabel, goalValueFormat, isGoalKeptAtZero } from './goalFormat'
+import {
+  goalBarColor,
+  goalCloseness,
+  goalFormat,
+  goalLabel,
+  goalValueFormat,
+  isGoalKeptAtZero,
+} from './goalFormat'
 
 const THIN = '\u2009'
 const ID = 'a0000001-0000-4000-8000-000000000001'
@@ -214,5 +221,61 @@ describe('isGoalKeptAtZero', () => {
     expect(isGoalKeptAtZero({ current: 1, max: 2 })).toBe(false)
     expect(isGoalKeptAtZero({ current: 0, max: 2, min: 1 })).toBe(false)
     expect(isGoalKeptAtZero({ current: 0, min: 1 })).toBe(false)
+  })
+})
+
+describe('goalCloseness', () => {
+  test('goes from 0 at nothing done towards 1 near the minimum', () => {
+    expect(goalCloseness({ current: 0, min: 200 })).toBe(0)
+    expect(goalCloseness({ current: 100, min: 200 })).toBe(0.5)
+    expect(goalCloseness({ current: 199, min: 200 })).toBe(0.995)
+  })
+
+  test('is measured against the minimum also when there is a maximum', () => {
+    expect(goalCloseness({ current: 100, max: 400, min: 200 })).toBe(0.5)
+  })
+
+  test('a negative value is as far away as nothing done', () => {
+    expect(goalCloseness({ current: -5, min: 200 })).toBe(0)
+  })
+
+  test('is undefined when the goal is not below a minimum', () => {
+    expect(goalCloseness({ current: 200, min: 200 })).toBeUndefined()
+    expect(goalCloseness({ current: 300, max: 400, min: 200 })).toBeUndefined()
+    expect(goalCloseness({ current: 500, max: 400, min: 200 })).toBeUndefined()
+    expect(goalCloseness({ current: 1, max: 0, min: 2 })).toBeUndefined()
+    expect(goalCloseness({ current: 1, max: 2 })).toBeUndefined()
+    expect(goalCloseness({ current: 1 })).toBeUndefined()
+    expect(goalCloseness({ current: 0, min: 0 })).toBeUndefined()
+  })
+
+  test('a goal below a minimum of 0 or less is below, in the middle', () => {
+    expect(goalCloseness({ current: -2, min: -1 })).toBe(0.5)
+    expect(goalCloseness({ current: -1, min: 0 })).toBe(0.5)
+  })
+})
+
+describe('goalBarColor', () => {
+  test('a goal below its minimum is below-min, with or without a maximum', () => {
+    expect(goalBarColor({ current: 100, min: 200 })).toBe('below-min')
+    expect(goalBarColor({ current: 100, max: 400, min: 200 })).toBe('below-min')
+    expect(goalBarColor({ current: -2, min: -1 })).toBe('below-min')
+  })
+
+  test('a goal at or above its minimum is met, or in range when it has a maximum', () => {
+    expect(goalBarColor({ current: 200, min: 200 })).toBe('met')
+    expect(goalBarColor({ current: 300, max: 400, min: 200 })).toBe('in-range')
+    expect(goalBarColor({ current: 1, max: 2 })).toBe('in-range')
+  })
+
+  test('a goal over its maximum is over-max, also when the maximum is 0', () => {
+    expect(goalBarColor({ current: 500, max: 400, min: 200 })).toBe('over-max')
+    expect(goalBarColor({ current: 3, max: 2 })).toBe('over-max')
+    expect(goalBarColor({ current: 1, max: 0 })).toBe('over-max')
+    expect(goalBarColor({ current: 1, max: 0, min: 2 })).toBe('over-max')
+  })
+
+  test('a goal with no targets is neutral', () => {
+    expect(goalBarColor({ current: 1 })).toBe('neutral')
   })
 })

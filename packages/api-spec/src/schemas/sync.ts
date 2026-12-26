@@ -49,6 +49,7 @@ export const syncStatusQuerySchema = z
         'dropbox',
         'withings',
         'wahoo',
+        'nextcloud',
         'all',
       ])
       .optional()
@@ -75,6 +76,7 @@ export const syncProviderSchema = z
     'dropbox',
     'withings',
     'wahoo',
+    'nextcloud',
     'all',
   ])
   .meta({
@@ -528,6 +530,20 @@ export const syncStateEntrySchema = z
 
 export type SyncStateEntry = z.infer<typeof syncStateEntrySchema>
 
+export const wahooHistoryStatusSchema = z
+  .object({
+    history_complete: z.boolean().meta({
+      description:
+        'Whether the whole Wahoo workout history has been listed once; until then each sync goes on from history_next_page',
+    }),
+    history_next_page: z.number().int().meta({
+      description: 'The page of the workout list (30 workouts each, newest first) the next sync goes on from',
+    }),
+  })
+  .meta({ description: 'How far the Wahoo workout history has been listed', id: 'WahooHistoryStatus' })
+
+export type WahooHistoryStatus = z.infer<typeof wahooHistoryStatusSchema>
+
 export const syncStatusResponseSchema = baseResponseSchema
   .extend({
     states: z
@@ -537,6 +553,10 @@ export const syncStatusResponseSchema = baseResponseSchema
     strava_queue: stravaQueueStatusSchema.optional().meta({
       description:
         'Strava job queue counts; present for provider all or strava when the queue runs on this server',
+    }),
+    wahoo_history: wahooHistoryStatusSchema.optional().meta({
+      description:
+        'How far the Wahoo workout history has been listed; present for provider wahoo, and for all when Wahoo has sync states',
     }),
   })
   .meta({ id: 'SyncStatusResponse' })
@@ -770,7 +790,13 @@ export const calendarSyncResultSchema = z
   .object({
     calendar: z.string().meta({ description: 'Calendar name' }),
     error: z.string().optional().meta({ description: 'Error message if status is error' }),
-    events_processed: z.number().int().meta({ description: 'Number of events processed' }),
+    events_processed: z.number().int().meta({
+      description: 'Number of events stored, counting each occurrence of a recurring event',
+    }),
+    events_removed: z.number().int().meta({
+      description:
+        'Number of stored events removed because the feed no longer has them or they were cancelled',
+    }),
     status: syncResultStatusSchema,
   })
   .meta({ id: 'CalendarSyncResult' })

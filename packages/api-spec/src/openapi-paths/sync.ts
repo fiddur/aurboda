@@ -9,6 +9,7 @@ import {
   setDropboxFolderBodySchema,
 } from '../schemas/dropbox.ts'
 import { ownTracksResponseSchema } from '../schemas/locations.ts'
+import { nextcloudSyncResponseSchema, nextcloudSyncStatusResponseSchema } from '../schemas/nextcloud.ts'
 import {
   outboundSyncFailBodySchema,
   outboundSyncFailResponseSchema,
@@ -101,6 +102,10 @@ const agentScript = (shell: string, contentType: string): ZodOpenApiOperationObj
   summary: `Get the ActivityWatch agent installer (${shell})`,
   tags: ['Sync'],
   'x-audience': 'public',
+})
+
+const stravaWebhookPath = z.object({
+  token: z.string().meta({ description: 'The webhook secret in the callback path' }),
 })
 
 export const paths: ZodOpenApiPathsObject = {
@@ -232,6 +237,25 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/sync/dropbox/state': { delete: resetState('Dropbox') },
   '/sync/dropbox/status': { get: syncStatus('Dropbox', dropboxSyncStatusResponseSchema) },
+  '/sync/nextcloud': {
+    post: {
+      description:
+        'Sync the chosen Nextcloud calendars: each that changed since the last sync, and each at least once a day, is read and stored like an ICS calendar. Then the address books with contacts that people are linked to: each that changed is read, and its birthdays and dates are carried to those people. Then the folder of activity files, when one is chosen: each FIT, GPX and TCX file in it or below it that is new or changed goes through an archive import of the source activity_files, one run per sync. Runs in the background: the answer is 202 with `status` syncing, already_syncing when a sync is running already, or not_connected. Follow it with `GET /sync/nextcloud/status`. The same as the sync_nextcloud MCP tool.',
+      responses: {
+        202: {
+          content: { 'application/json': { schema: nextcloudSyncResponseSchema } },
+          description:
+            'Sync started in the background, one was already running, or Nextcloud is not connected',
+        },
+        400: errorResponse('Nextcloud integration unavailable'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Nextcloud calendars, contacts and activity files',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/nextcloud/state': { delete: resetState('Nextcloud') },
+  '/sync/nextcloud/status': { get: syncStatus('Nextcloud', nextcloudSyncStatusResponseSchema) },
   '/sync/wahoo': {
     post: {
       description:
@@ -387,7 +411,7 @@ export const paths: ZodOpenApiPathsObject = {
       responses: {
         200: {
           content: { 'application/json': { schema: withingsSyncResponseSchema } },
-          description: 'Sync result',
+          description: 'Sync result; `success` is false when `result.status` is anything but success',
         },
         400: errorResponse('Invalid body, Withings not connected, or the integration is not available'),
         500: errorResponse('The sync failed unexpectedly'),
@@ -472,11 +496,11 @@ export const paths: ZodOpenApiPathsObject = {
       'x-audience': 'webhook',
     },
   },
-  '/webhooks/strava': {
+  '/webhooks/strava/{token}': {
     get: {
       description:
-        "Strava's webhook subscription validation: answers `hub.challenge` when `hub.mode` is subscribe and `hub.verify_token` is this server's token.",
-      requestParams: { query: stravaWebhookChallengeQuerySchema },
+        "Strava's webhook subscription validation: answers `hub.challenge` when `hub.mode` is subscribe and `hub.verify_token` is this server's token. The path carries a server secret; any other is answered 404.",
+      requestParams: { path: stravaWebhookPath, query: stravaWebhookChallengeQuerySchema },
       responses: {
         200: {
           content: { 'application/json': { schema: stravaWebhookChallengeResponseSchema } },
@@ -484,6 +508,7 @@ export const paths: ZodOpenApiPathsObject = {
         },
         400: errorResponse('A `hub.` parameter is missing, or `hub.mode` is not subscribe'),
         403: errorResponse("The verify token is not this server's"),
+        404: errorResponse('Wrong path token'),
       },
       summary: 'Verify the Strava webhook subscription',
       tags: ['Sync'],
@@ -491,13 +516,15 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        "Strava's webhook event receiver, answered at once with EVENT_RECEIVED. An activity created or updated is queued for fetching, an activity deleted is soft-deleted, and an athlete deauthorizing disconnects Strava for that user. Events for unknown athletes are ignored.",
+        "Strava's webhook event receiver, answered at once with EVENT_RECEIVED. An activity created or updated is queued for fetching, an activity deleted is soft-deleted, and an athlete deauthorizing disconnects Strava for that user. Events for unknown athletes, or naming another subscription than this server's, are ignored. The path carries a server secret; any other is answered 404 before the body is read.",
       requestBody: { content: { 'application/json': { schema: stravaWebhookBodySchema } } },
+      requestParams: { path: stravaWebhookPath },
       responses: {
         200: {
           content: { 'text/html': { schema: z.literal('EVENT_RECEIVED') } },
           description: 'Event received',
         },
+        404: errorResponse('Wrong path token'),
       },
       summary: 'Receive a Strava webhook event',
       tags: ['Sync'],

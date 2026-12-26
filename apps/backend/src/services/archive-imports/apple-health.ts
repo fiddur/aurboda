@@ -8,7 +8,6 @@ import type { TrackPoint } from '../tracks.ts'
 import type { ArchiveImportAdapter, ArchiveImportContext, FileOutcome } from './types.ts'
 
 import { activityTrackSources, gpsPrecedenceSpan } from '../../integrations/gps-precedence.ts'
-import { parseActivityFileBytes } from '../activity-files/parse.ts'
 import { buildTrack } from '../tracks.ts'
 import {
   APPLE_HEALTH_SOURCE,
@@ -403,7 +402,7 @@ const importRoute = async (
   bytes: Uint8Array,
 ): Promise<FileOutcome> => {
   const deps = ctx.deps.appleHealth
-  const file = parseActivityFileBytes(bytes, fileNameOf(path))
+  const file = await ctx.deps.parseActivityFile(bytes, fileNameOf(path))
   if (!file) return { message: 'Not a GPX route', outcome: 'skipped' }
   const points = trackPoints(file.samples)
   if (points.length === 0) return { message: 'The route has no positions', outcome: 'skipped' }

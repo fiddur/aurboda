@@ -22,3 +22,15 @@ export const deleteIcon = async (user: string, id: string): Promise<boolean> => 
   const result = await query(user, `DELETE FROM uploaded_icons WHERE id = $1`, [id])
   return (result.rowCount ?? 0) > 0
 }
+
+export const listSvgIcons = async (user: string): Promise<{ id: string; data: Buffer }[]> => {
+  const result = await query(
+    user,
+    `SELECT id, data FROM uploaded_icons WHERE content_type = 'image/svg+xml' ORDER BY id`,
+  )
+  return result.rows.map((row) => ({ data: row.data as Buffer, id: row.id as string }))
+}
+
+export const updateIconData = async (user: string, id: string, data: Buffer): Promise<void> => {
+  await query(user, `UPDATE uploaded_icons SET data = $2 WHERE id = $1`, [id, data])
+}

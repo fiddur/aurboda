@@ -379,6 +379,60 @@ export const systemTables: Record<string, string> = {
 
   dropbox_folder_account_email: `ALTER TABLE dropbox_folder ADD COLUMN IF NOT EXISTS account_email TEXT`,
 
+  nextcloud_connection: `
+    CREATE TABLE IF NOT EXISTS nextcloud_connection (
+      singleton     BOOLEAN PRIMARY KEY DEFAULT true,
+      server_url    TEXT NOT NULL,
+      login_name    TEXT NOT NULL,
+      user_id       TEXT NOT NULL,
+      app_password  TEXT NOT NULL,
+      connected_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (singleton)
+    )
+  `,
+
+  nextcloud_login: `
+    CREATE TABLE IF NOT EXISTS nextcloud_login (
+      singleton      BOOLEAN PRIMARY KEY DEFAULT true,
+      server_url     TEXT NOT NULL,
+      poll_endpoint  TEXT NOT NULL,
+      poll_token     TEXT NOT NULL,
+      login_url      TEXT NOT NULL,
+      started_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (singleton)
+    )
+  `,
+
+  nextcloud_calendars: `
+    CREATE TABLE IF NOT EXISTS nextcloud_calendars (
+      href            TEXT PRIMARY KEY,
+      name            TEXT NOT NULL UNIQUE,
+      display_name    TEXT,
+      color           TEXT,
+      ctag            TEXT,
+      last_synced_at  TIMESTAMPTZ,
+      error           TEXT
+    )
+  `,
+
+  nextcloud_files_folder: `
+    CREATE TABLE IF NOT EXISTS nextcloud_files_folder (
+      singleton    BOOLEAN PRIMARY KEY DEFAULT true,
+      folder_path  TEXT NOT NULL,
+      CHECK (singleton)
+    )
+  `,
+
+  // Files and folders of that folder a sync pass handled, by path below the user's files; a folder's ends with /
+  // and its seen_at is when everything in it was last listed.
+  nextcloud_files_seen: `
+    CREATE TABLE IF NOT EXISTS nextcloud_files_seen (
+      path     TEXT PRIMARY KEY,
+      etag     TEXT NOT NULL,
+      seen_at  TIMESTAMPTZ NOT NULL
+    )
+  `,
+
   // Wahoo workouts a sync pass settled: imported, without a file (yet), or failed with its attempt count.
   wahoo_workouts: `
     CREATE TABLE IF NOT EXISTS wahoo_workouts (

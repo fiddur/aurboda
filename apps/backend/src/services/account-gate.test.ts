@@ -19,6 +19,7 @@ const day = (offset: number) => new Date(NOW.getTime() + offset * 86_400_000)
 const account = (username: string, trialEndsAt: Date): UserAccount => ({
   created_at: day(-200),
   email: null,
+  email_recovery_from: null,
   email_verified_at: null,
   inserted_at: day(-200),
   paid_until: null,
@@ -169,6 +170,8 @@ describe('isAllowedWhenReadOnly', () => {
     ['DELETE', '/health-bridge/devices/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'],
     ['DELETE', '/health-bridge/devices/{id}'],
     ['POST', '/oauth/authorizations'],
+    ['DELETE', '/oauth/connections/aur_client'],
+    ['DELETE', '/oauth/connections/{client_id}'],
   ])('allows %s %s', (method, path) => {
     expect(isAllowedWhenReadOnly(method, path)).toBe(true)
   })
@@ -205,6 +208,8 @@ describe('isAllowedWhenReadOnly', () => {
     ['DELETE', '/health-bridge/devices/abc/def'],
     ['POST', '/oauth/clients'],
     ['DELETE', '/oauth/authorizations'],
+    ['DELETE', '/oauth/connections'],
+    ['DELETE', '/oauth/connections/abc/def'],
   ])('refuses %s %s', (method, path) => {
     expect(isAllowedWhenReadOnly(method, path)).toBe(false)
   })
@@ -222,6 +227,7 @@ describe('gateSyncProvider', () => {
     syncRescueTimeIfNeeded: vi.fn(async () => {}),
     syncWeatherIfNeeded: vi.fn(async () => {}),
     syncDropboxIfNeeded: vi.fn(async () => {}),
+    syncNextcloudIfNeeded: vi.fn(async () => {}),
     syncWithingsIfNeeded: vi.fn(async () => {}),
     syncWahooIfNeeded: vi.fn(async () => {}),
   })
@@ -237,6 +243,7 @@ describe('gateSyncProvider', () => {
     await sync.syncRescueTimeIfNeeded(user)
     await sync.syncWeatherIfNeeded(user)
     await sync.syncDropboxIfNeeded(user)
+    await sync.syncNextcloudIfNeeded(user)
     await sync.syncWithingsIfNeeded(user)
     await sync.syncWahooIfNeeded(user)
   }

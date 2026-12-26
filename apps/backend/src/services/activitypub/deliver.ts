@@ -70,6 +70,7 @@ import { quantExerciseExtension, withQuantJsonLd } from './quant-extension.ts'
 import { type ReplyContentSource, renderReplyContent, replyMentionName } from './reply-object.ts'
 import { signedFetchOptions } from './signed-lookup.ts'
 import { dateToTemporalInstant } from './temporal-interop.ts'
+import { renderTextPostHtml } from './text-object.ts'
 
 /** A Note's hashtag links: each tag points at the author's profile on this instance, filtered by it. */
 const noteHashtags = (ctx: Context<void>, user: string, tags: readonly string[] | undefined): HashtagLinks =>
@@ -708,6 +709,104 @@ export const deliverFeedArticleUpdate = async (
   const ctx = await deps.federation.createContext(new URL(deps.origin))
   const selectorNames = await articleSelectorNames(user, post.article.blocks)
   const update = buildArticleNoteUpdate(ctx, user, post, deps.apiBaseUrl, selectorNames)
+  await fanOut(deps, ctx, user, update, {
+    mentions: [...postMentionRecipients(post), ...postMentionRecipients({ mentions: droppedMentions })],
+    relayActivity: relayEdit(ctx, user, post, update),
+  })
+}
+
+export interface DeliverableText {
+  id: string
+  visibility: FeedPostVisibility
+  created_at: Date
+  updated_at: Date
+  message: string
+  tags?: readonly string[]
+  /** The handles typed in the text that resolved: tagged, linked, addressed in `cc` and sent the post. */
+  mentions?: readonly PostMention[]
+}
+
+export const toDeliverableText = (post: FeedPostRecord): DeliverableText | null =>
+  post.kind === 'text' && post.message != null
+    ? {
+        created_at: post.created_at,
+        id: post.id,
+        mentions: post.mentions,
+        message: post.message,
+        tags: post.tags,
+        updated_at: post.updated_at,
+        visibility: post.visibility,
+      }
+    : null
+
+/** A `Note` without a `name`, so Mastodon shows it as an ordinary status. */
+export const buildTextNote = (ctx: Context<void>, user: string, post: DeliverableText): Note => {
+  const noteId = ctx.getObjectUri(Note, { identifier: user, postId: post.id })
+  const { cc, mentions, to } = activityAddressing(ctx, user, post)
+  const hashtags = noteHashtags(ctx, user, post.tags)
+  return new Note({
+    attribution: ctx.getActorUri(user),
+    ccs: cc,
+    content: linkifyHashtags(renderTextPostHtml(post.message, post.mentions), hashtags),
+    id: noteId,
+    interactionPolicy: quoteInteractionPolicy(post.visibility, ctx.getActorUri(user)),
+    published: dateToTemporalInstant(post.created_at),
+    tags: [
+      ...mentions.map((m) => new Mention({ href: m.actorUri, name: m.handle })),
+      ...hashtagObjects(hashtags),
+    ],
+    tos: to,
+    updated: dateToTemporalInstant(post.updated_at),
+    url: noteId,
+  })
+}
+
+export const buildTextNoteCreate = (ctx: Context<void>, user: string, post: DeliverableText): Create => {
+  const noteId = ctx.getObjectUri(Note, { identifier: user, postId: post.id })
+  const { cc, to } = activityAddressing(ctx, user, post)
+  return new Create({
+    actor: ctx.getActorUri(user),
+    ccs: cc,
+    id: new URL(`${noteId.href}#create`),
+    object: buildTextNote(ctx, user, post),
+    published: dateToTemporalInstant(post.created_at),
+    tos: to,
+  })
+}
+
+export const buildTextNoteUpdate = (ctx: Context<void>, user: string, post: DeliverableText): Update => {
+  const noteId = ctx.getObjectUri(Note, { identifier: user, postId: post.id })
+  const { cc, to } = activityAddressing(ctx, user, post)
+  return new Update({
+    actor: ctx.getActorUri(user),
+    ccs: cc,
+    id: new URL(`${noteId.href}#update-${post.updated_at.getTime()}`),
+    object: buildTextNote(ctx, user, post),
+    tos: to,
+  })
+}
+
+export const deliverFeedTextPost = async (
+  deps: FeedDeliveryDeps,
+  user: string,
+  post: DeliverableText,
+): Promise<void> => {
+  const ctx = await deps.federation.createContext(new URL(deps.origin))
+  const create = buildTextNoteCreate(ctx, user, post)
+  await fanOut(deps, ctx, user, create, {
+    mentions: postMentionRecipients(post),
+    relayActivity: relayCreate(post, create),
+  })
+}
+
+export const deliverFeedTextUpdate = async (
+  deps: FeedDeliveryDeps,
+  user: string,
+  post: DeliverableText,
+  droppedMentions: readonly PostMention[] = [],
+): Promise<void> => {
+  const ctx = await deps.federation.createContext(new URL(deps.origin))
+  const update = buildTextNoteUpdate(ctx, user, post)
   await fanOut(deps, ctx, user, update, {
     mentions: [...postMentionRecipients(post), ...postMentionRecipients({ mentions: droppedMentions })],
     relayActivity: relayEdit(ctx, user, post, update),
@@ -1499,6 +1598,8 @@ export interface DeliverableReply {
   tags?: readonly string[]
   /** The challenge object whose thread the reply belongs to, federated as `context`. */
   challenge_uri?: string | null
+  /** Set when a connected app made the reply: its message is then plain text. */
+  app_client_id?: string | null
   /** The actors a challenge comment is pushed to; a participants-only one is addressed to them alone. */
   thread_recipients?: readonly string[]
 }
@@ -1506,6 +1607,7 @@ export interface DeliverableReply {
 export const toDeliverableReply = (post: FeedPostRecord): DeliverableReply | null =>
   post.kind === 'reply' && post.in_reply_to_uri != null && post.in_reply_to_actor_uri != null
     ? {
+        app_client_id: post.app_client_id,
         challenge_uri: post.challenge_uri,
         created_at: post.created_at,
         id: post.id,
@@ -1570,7 +1672,7 @@ const replyAddressing = (
 
 /**
  * Build the Fedify `Note` for a reply: `inReplyTo` the answered object, the
- * mention link + the author's markdown as `content`, addressed per visibility,
+ * mention link + the author's markdown as `content` (an app's plain text as sent), addressed per visibility,
  * at the post's canonical Note id, with the target author as a `Mention` tag.
  * Synchronous — nothing to resolve.
  */

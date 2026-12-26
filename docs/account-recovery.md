@@ -15,13 +15,23 @@ three verification mails an hour). A link confirms the address only while the ac
 the address it was sent to, and a newer link replaces the older one. Clearing or changing the address
 clears the verification; saving the same address again keeps it.
 
-Only a verified address is ever used for account mail: an unverified one never gets a recovery link.
+Only a verified address is ever used for account mail, except the change notice below: an unverified
+one never gets a recovery link.
 
-Over the API: `GET /account/email` answers `{ email, verified, email_enabled }`, `PUT /account/email`
+Replacing or clearing a **verified** address sends a notice to that previous address (it does not
+name the new one), adds an entry to the account's audit log, and holds recovery by email for **three
+days**, so the owner has time to react. The new address can be verified during the hold, but no
+recovery link is sent, and one issued before the change is refused. Settings shows from when the
+address can be used. Replacing an address that was never verified starts no hold and does not end a
+running one. `user_accounts.email_recovery_from` holds the time.
+
+Over the API: `GET /account/email` answers `{ email, verified, email_enabled, recovery_available_at }`
+(the last is when the hold ends, or null without one), `PUT /account/email`
 sets the address and sends the link, `POST /account/email/verification` sends it again (`200` with
 `status` `sent` or `already_verified`; `400` without an address, `409` when the server sends no
 email, `429` past three an hour). The MCP twins are `get_my_email`, `set_my_email` and
-`send_email_verification`. `POST /account/email/verify` `{ token }`, the link's target, is public
+`send_email_verification`; `set_my_email` needs a session token, so an API token or a connected MCP
+client gets a tool error (see [mcp-server.md](mcp-server.md)). `POST /account/email/verify` `{ token }`, the link's target, is public
 and REST only, like `/login`.
 
 ## Resetting a password or recovering a passkey-only account
@@ -42,7 +52,8 @@ and REST only, like `/login`.
 4. On that page, either
    - **Set a new password** (typed twice), which also clears the account's failed sign-in count and
      makes the password a way in again for an account created through a
-     [sign-in provider](sso.md), or
+     [sign-in provider](sso.md). A weak password gets a warning but is accepted, and a passkey is
+     suggested; or
    - **Sign in and add a new passkey**, which changes nothing about the password and takes you to
      **Settings → Passkeys** to register a new one (and delete the lost ones).
 
@@ -69,7 +80,8 @@ so it can still be used to sign in.
 ## Changing the password in Settings
 
 **Settings → Password** changes the password of the signed-in account: the current password, the new
-one, and the new one again. A wrong current password counts as a failed sign-in, against the same
+one, and the new one again. A weak new password gets a warning but is accepted, and an account
+without a passkey is pointed to **Settings → Passkeys**. A wrong current password counts as a failed sign-in, against the same
 limits as the login page. An account with no password sign-in (created through a
 [sign-in provider](sso.md), or with passkeys only) is refused there; it sets its first password with a
 recovery link instead, so a stolen session cannot add a password to it. Like a reset, a change ends
@@ -98,13 +110,39 @@ Over the API it is `DELETE /account/password` `{ current_password }`, which answ
 sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
 change it needs a signed-in session and has no MCP tool.
 
+## How long a session lasts
+
+A browser signed in to the web app stays signed in for **30 days from its last renewal**, and the web
+app renews its session once a day while it is used, so only a browser left alone for 30 days has to
+sign in again. The **Android app** and **API tokens** are not subject to it: neither expires by age.
+
+How: a session token is either _fixed_ or _renewable_, a mark authenticated by its encryption like
+its issue time. Every sign-in answers a fixed token, which has no maximum age, so a client that
+cannot store a new one (the Android app, a script holding a session token) keeps working.
+`POST /auth/session/renew` swaps a valid session token for a renewable one, which is refused 30 days
+after it was issued; the web app calls it right after a sign-in and then daily. Swapping does not end
+the old token.
+
+## Sign out everywhere
+
+**Settings → Sessions → Sign out everywhere** ends every other session of the account without
+changing how it signs in, so it also works for an account that has only a passkey or a sign-in
+provider. It ends what a password change ends (below), keeps the browser that asked signed in, and
+records "Signed out everywhere; other sessions ended" in the audit log. The button is not shown on the
+Android app's own Settings page: use a browser.
+
+Over the API it is `POST /auth/sessions/revoke-all`, which answers `{ success, token }` with a
+renewable token, or `409` for an account without an account record yet. It needs a signed-in session
+and has no MCP tool. An admin can do the same for a user
+(see [admin.md](admin.md#signing-a-user-out)).
+
 ## Existing sessions
 
-Setting a new password, by a reset link or in Settings, or removing it, ends every **other session token** of the
+Setting a new password, by a reset link or in Settings, removing it, or **Sign out everywhere** ends every **other session token** of the
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
 page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
-**Settings**. A recovery sign-in without a new password (to add a passkey) ends nothing.
+**Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
 
 A browser whose session was ended goes to the login page with "You were signed out", and the
 Android app to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).

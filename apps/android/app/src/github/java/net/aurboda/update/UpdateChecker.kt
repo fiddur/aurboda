@@ -24,6 +24,11 @@ sealed class UpdateCheckResult {
 
 private val json = Json { ignoreUnknownKeys = true }
 
+/** Only `https://`, except in a build whose version file is itself read over `http://` (a test channel). */
+private fun isDownloadUrlAllowed(downloadUrl: String, versionJsonUrl: String): Boolean =
+    downloadUrl.startsWith("https://", ignoreCase = true) ||
+        versionJsonUrl.startsWith("http://", ignoreCase = true)
+
 suspend fun checkForUpdate(
     httpClient: HttpClient,
     versionJsonUrl: String,
@@ -36,10 +41,11 @@ suspend fun checkForUpdate(
         } else {
             val body = response.bodyAsText()
             val versionInfo = json.decodeFromString<VersionInfo>(body)
-            if (versionInfo.versionCode > currentVersionCode) {
-                UpdateCheckResult.UpdateAvailable(versionInfo)
-            } else {
-                UpdateCheckResult.NoUpdate
+            when {
+                versionInfo.versionCode <= currentVersionCode -> UpdateCheckResult.NoUpdate
+                !isDownloadUrlAllowed(versionInfo.downloadUrl, versionJsonUrl) ->
+                    UpdateCheckResult.Error("The download URL is not https://")
+                else -> UpdateCheckResult.UpdateAvailable(versionInfo)
             }
         }
     } catch (e: Exception) {

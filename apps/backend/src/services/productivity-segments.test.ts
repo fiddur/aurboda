@@ -2,13 +2,15 @@ import { describe, expect, test } from 'vitest'
 
 import type { ScreentimeCategory } from '../db/types.ts'
 
+import { inProcessUserRegex } from '../test/in-process-user-regex.ts'
 import {
   desiredSegmentRows,
+  keepStoredCategories,
   recordParts,
   sameSegmentRows,
   toProductivityParts,
 } from './productivity-segments.ts'
-import { compileRules } from './screentime-rules.ts'
+import { categoryResolver } from './screentime-rules.ts'
 
 const category = (name: string[], rule_regex: string): ScreentimeCategory => ({
   created_at: new Date(0),
@@ -127,7 +129,9 @@ describe('desiredSegmentRows', () => {
     start_time: start,
     title: 'Firefox window',
   }
-  const rules = compileRules([
+  const resolver = (categories: ScreentimeCategory[]) =>
+    categoryResolver('user', categories, { runner: inProcessUserRegex })
+  const rules = resolver([
     category(['Browsing'], 'Firefox'),
     category(['Browsing', 'Code'], '^git\\.example/repo$'),
     category(['Browsing', 'News'], '^/today$'),
@@ -135,8 +139,8 @@ describe('desiredSegmentRows', () => {
     category(['Video'], 'tv\\.example'),
   ])
 
-  test('matches the site, the path and site plus path; the deepest category wins, the first on a tie', () => {
-    const rows = desiredSegmentRows(record, rules)
+  test('matches the site, the path and site plus path; the deepest category wins, the first on a tie', async () => {
+    const [rows] = await desiredSegmentRows([record], rules)
     expect(rows.map((row) => [row.context ?? null, row.resolved_category])).toEqual([
       ['git.example', ['Browsing', 'Code']],
       ['news.example', ['Browsing', 'News']],
@@ -146,8 +150,8 @@ describe('desiredSegmentRows', () => {
     ])
   })
 
-  test('places each part in time and keeps a tab title', () => {
-    const rows = desiredSegmentRows(record, rules)
+  test('places each part in time and keeps a tab title', async () => {
+    const [rows] = await desiredSegmentRows([record], rules)
     expect(rows[3]).toEqual({
       context: 'tv.example',
       duration_sec: 10,
@@ -159,15 +163,38 @@ describe('desiredSegmentRows', () => {
     })
   })
 
-  test('the uncovered part falls under the app rule, or none', () => {
-    expect(
-      desiredSegmentRows(record, compileRules([category(['Video'], 'tv')])).at(-1)?.resolved_category,
-    ).toBeNull()
+  test('the uncovered part falls under the app rule, or none', async () => {
+    const [rows] = await desiredSegmentRows([record], resolver([category(['Video'], 'tv')]))
+    expect(rows.at(-1)?.resolved_category).toBeNull()
   })
 
-  test('sameSegmentRows compares every stored field', () => {
-    const rows = desiredSegmentRows(record, rules)
-    expect(sameSegmentRows(rows, desiredSegmentRows(record, rules))).toBe(true)
+  test('answers each record with its own rows', async () => {
+    const other = {
+      ...record,
+      browser_segments: [{ duration_sec: 50, hostname: 'tv.example', offset_sec: 0 }],
+      id: 'r3',
+    }
+    const rows = await desiredSegmentRows(
+      [record, { ...record, browser_segments: [], id: 'r2' }, other],
+      resolver([category(['Video'], 'tv\\.example')]),
+    )
+
+    expect(rows.map((own) => own.map((row) => [row.productivity_id, row.resolved_category]))).toEqual([
+      [
+        ['r1', null],
+        ['r1', null],
+        ['r1', null],
+        ['r1', ['Video']],
+        ['r1', null],
+      ],
+      [],
+      [['r3', ['Video']]],
+    ])
+  })
+
+  test('sameSegmentRows compares every stored field', async () => {
+    const [rows] = await desiredSegmentRows([record], rules)
+    expect(sameSegmentRows(rows, (await desiredSegmentRows([record], rules))[0])).toBe(true)
     expect(sameSegmentRows(rows, rows.slice(1))).toBe(false)
     expect(
       sameSegmentRows(
@@ -175,6 +202,38 @@ describe('desiredSegmentRows', () => {
         rows.map((row, i) => (i === 0 ? { ...row, resolved_category: null } : row)),
       ),
     ).toBe(false)
+  })
+})
+
+describe('keepStoredCategories', () => {
+  const row = (offsetSec: number, context: string, resolved_category: string[] | null, duration_sec = 60) => {
+    const start = Date.parse('2026-01-05T12:00:00Z') + offsetSec * 1000
+    return {
+      context,
+      duration_sec,
+      end_time: new Date(start + duration_sec * 1000),
+      productivity_id: 'p',
+      resolved_category,
+      start_time: new Date(start),
+    }
+  }
+  const stored = [row(0, 'git.example', ['Work', 'Code']), row(60, 'news.example', ['News'])]
+  const desired = [
+    row(0, 'git.example', null, 90),
+    row(60, 'tv.example', null),
+    row(120, 'news.example', ['News']),
+  ]
+
+  test('after a timeout a part that was stored keeps its category, also when it grew', () => {
+    expect(keepStoredCategories(desired, stored, true)).toEqual([
+      row(0, 'git.example', ['Work', 'Code'], 90),
+      row(60, 'tv.example', null),
+      row(120, 'news.example', ['News']),
+    ])
+  })
+
+  test('without a timeout the new answer stands', () => {
+    expect(keepStoredCategories(desired, stored, false)).toEqual(desired)
   })
 })
 

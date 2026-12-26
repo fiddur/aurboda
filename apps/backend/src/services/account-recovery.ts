@@ -7,6 +7,7 @@ import type { Mailer } from './email.ts'
 import type { TokenBucketLimiter } from './rate-limit.ts'
 
 import { sessionAfter } from '../auth.ts'
+import { activeRecoveryHold } from './account-email.ts'
 import {
   type RecoveryNoticeKind,
   recoveryEmail,
@@ -42,7 +43,10 @@ export interface AccountRecovery {
   sendVerification: (username: string) => Promise<VerificationSendResult>
   /** Resolves to whether the token verified the address it was sent to. */
   verifyEmail: (token: string) => Promise<boolean>
-  /** Sends a recovery link to every verified account the identifier names. Never throws. */
+  /**
+   * Sends a recovery link to every verified account the identifier names, except one whose email
+   * changed within the recovery hold. Never throws.
+   */
   requestRecovery: (identifier: string) => Promise<void>
   completeRecovery: (token: string, newPassword?: string) => Promise<RecoveryCompletion>
 }
@@ -103,6 +107,9 @@ export const createAccountRecovery = ({
   newToken = newEmailLinkToken,
   log = console,
 }: AccountRecoveryDeps): AccountRecovery => {
+  const isRecoverable = (account: UserAccount | null): account is UserAccount & { email: string } =>
+    isVerified(account) && !activeRecoveryHold(account, now())
+
   const issue = async (
     username: string,
     purpose: AccountEmailTokenPurpose,
@@ -133,12 +140,12 @@ export const createAccountRecovery = ({
     const trimmed = identifier.trim()
     if (trimmed.includes('@')) {
       const accounts = await centralDb.listAccountsByVerifiedEmail(trimmed, MAX_RECOVERY_ACCOUNTS_PER_EMAIL)
-      return accounts.filter(isVerified)
+      return accounts.filter(isRecoverable)
     }
     const username = trimmed.toLowerCase()
     if (!isValidUsername(username)) return []
     const account = await centralDb.getUserAccount(username)
-    return isVerified(account) ? [account] : []
+    return isRecoverable(account) ? [account] : []
   }
 
   const sendNotice = (email: string, username: string, kind: RecoveryNoticeKind) => {
@@ -157,7 +164,7 @@ export const createAccountRecovery = ({
         async (consumed, accounts) => {
           if (!isValidUsername(consumed.username)) return
           const found = await accounts.getUserAccount(consumed.username)
-          if (!isVerified(found) || found.email !== consumed.email) return
+          if (!isRecoverable(found) || found.email !== consumed.email) return
           if (newPassword !== undefined) {
             await setPassword(found.username, newPassword, accounts)
             // As in a password change: no await between the time and refusing older tokens here.

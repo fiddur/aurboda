@@ -10,18 +10,22 @@ import {
   jsonRpcErrorResponseSchema,
   jsonRpcMessageSchema,
   notAcceptableResponseSchema,
+  oauthAppTokenBodySchema,
+  oauthAppTokenResponseSchema,
   oauthAuthorizationServerMetadataSchema,
   oauthAuthorizeQuerySchema,
   oauthClientRegistrationBodySchema,
   oauthClientRegistrationResponseSchema,
   oauthErrorSchema,
   oauthProtectedResourceMetadataSchema,
+  oauthRevokeBodySchema,
+  oauthRevokeResponseSchema,
   oauthTokenBodySchema,
   oauthTokenResponseSchema,
   plainErrorSchema,
   quantpubContextDocumentSchema,
 } from '../schemas/site.ts'
-import { errorResponse, SITE_ROOT_SERVERS } from './responses.ts'
+import { errorResponse, SITE_ROOT_SERVERS, siteRootServers } from './responses.ts'
 
 const binary = z.string().meta({ format: 'binary' })
 const html = { 'text/html': { schema: z.string() } }
@@ -112,7 +116,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/.well-known/oauth-authorization-server': {
     get: {
       description:
-        'OAuth 2.0 authorization server metadata (RFC 8414) for MCP clients: the authorize, token and registration endpoints, PKCE S256 and public clients only. See docs/mcp-server.md. No authentication.',
+        'OAuth 2.0 authorization server metadata (RFC 8414) for MCP clients: the authorize, token and registration endpoints, PKCE S256 and public clients only. `scopes_supported` and `revocation_endpoint` are for apps registered through `POST /v1/apps`. See docs/mcp-server.md. No authentication.',
       responses: {
         200: {
           content: { 'application/json': { schema: oauthAuthorizationServerMetadataSchema } },
@@ -176,7 +180,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/authorize': {
     get: {
       description:
-        'The OAuth 2.1 authorization endpoint for MCP clients (authorization code with PKCE). It signs no one in: it redirects to the web app’s `/oauth/authorize` page carrying the five OAuth parameters, where the user signs in the way they normally do (passkey, password or a linked provider) and allows the client, which `POST /oauth/authorizations` completes. No authentication.',
+        'The OAuth 2.1 authorization endpoint for MCP clients and apps (authorization code with PKCE). It signs no one in: it redirects to the web app’s `/oauth/authorize` page carrying the OAuth parameters (`scope` among them, for an app), where the user signs in the way they normally do (passkey, password or a linked provider) and allows the client, which `POST /oauth/authorizations` completes. No authentication.',
       requestParams: { query: oauthAuthorizeQuerySchema },
       responses: {
         302: { description: 'A redirect to the web app’s `/oauth/authorize` sign-in and consent page' },
@@ -244,17 +248,72 @@ export const paths: ZodOpenApiPathsObject = {
     },
     servers: SITE_ROOT_SERVERS,
   },
+  '/oauth/revoke': {
+    post: {
+      description:
+        'An app revokes a token of its own (RFC 7009), as when the user signs out of it. A token that is unknown, already revoked or another client’s is left alone and answers the same 200. No authentication but the client’s own secret. Rate limited.',
+      requestBody: {
+        content: {
+          'application/json': { schema: oauthRevokeBodySchema },
+          'application/x-www-form-urlencoded': { schema: oauthRevokeBodySchema },
+        },
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthRevokeResponseSchema } },
+          description: 'The token does not work, or was not the app’s',
+        },
+        400: oauthError('`invalid_request`: a parameter is missing'),
+        401: oauthError('`invalid_client`: no such app, or a wrong secret'),
+        429: errorResponse('Too many requests'),
+      },
+      summary: "Revoke an app's token",
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+    servers: siteRootServers(),
+  },
+  '/oauth/token': {
+    post: {
+      description:
+        'The token endpoint of apps registered through `POST /v1/apps`: exchange an authorization code, with the client secret and the PKCE verifier, for an access token. The token has the scopes the user allowed, does not expire and has no refresh token: it lasts until the app or the user revokes it. See docs/mastodon-api.md. Rate limited.',
+      requestBody: {
+        content: {
+          'application/json': { schema: oauthAppTokenBodySchema },
+          'application/x-www-form-urlencoded': { schema: oauthAppTokenBodySchema },
+        },
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthAppTokenResponseSchema } },
+          description: 'The access token',
+        },
+        400: oauthError(
+          '`invalid_request` (a parameter missing), `unsupported_grant_type` (also `client_credentials` from a registered app), or `invalid_grant` (a bad, expired or used code, or a failed PKCE check)',
+        ),
+        401: oauthError('`invalid_client`: no such app, or a wrong secret'),
+        429: errorResponse('Too many requests'),
+      },
+      summary: "Get an app's access token",
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+    servers: siteRootServers(),
+  },
   '/register': {
     post: {
       description:
-        'OAuth dynamic client registration (RFC 7591). Every client registers as a public client: the answer is always `token_endpoint_auth_method: none` and carries no secret. Rate limited.',
+        'OAuth dynamic client registration (RFC 7591). Every client registers as a public client: the answer is always `token_endpoint_auth_method: none` and carries no secret. The name is at most 200 characters, with 1 to 10 redirect URIs of at most 2,000 characters each, in a body of at most 16 kB. A client nobody signs in with is removed after 7 days. Rate limited.',
       requestBody: { content: { 'application/json': { schema: oauthClientRegistrationBodySchema } } },
       responses: {
         201: {
           content: { 'application/json': { schema: oauthClientRegistrationResponseSchema } },
           description: 'The registered client',
         },
-        400: oauthError('`invalid_client_metadata`: no name or no redirect URI, or registration failed'),
+        400: oauthError(
+          '`invalid_client_metadata`: a name or redirect URI that is missing, too long or refused, too many redirect URIs, or registration failed',
+        ),
+        413: errorResponse('The body is over 16 kB'),
         429: errorResponse('Too many requests'),
       },
       summary: 'Register an OAuth client',
@@ -266,16 +325,19 @@ export const paths: ZodOpenApiPathsObject = {
   '/token': {
     post: {
       description:
-        'The OAuth token endpoint: exchange an authorization code (with its PKCE verifier) or a refresh token for an access token, valid an hour, and a new refresh token, valid 30 days. The access token authenticates `/mcp`. Rate limited.',
+        'The OAuth token endpoint: exchange an authorization code (with its PKCE verifier) or a refresh token for an access token, valid an hour, and a new refresh token, valid 30 days. The access token authenticates `/mcp`. A code of an app (registered through `POST /v1/apps`) takes its `client_secret` too and answers what `/oauth/token` does. Rate limited.',
       requestBody: { content: { 'application/x-www-form-urlencoded': { schema: oauthTokenBodySchema } } },
       responses: {
         200: {
-          content: { 'application/json': { schema: oauthTokenResponseSchema } },
-          description: 'The tokens',
+          content: {
+            'application/json': { schema: z.union([oauthTokenResponseSchema, oauthAppTokenResponseSchema]) },
+          },
+          description: "The tokens, or an app's one access token",
         },
         400: oauthError(
           '`invalid_request` (a parameter missing), `unsupported_grant_type`, or `invalid_grant` (a bad, expired or used code or refresh token, or a failed PKCE check)',
         ),
+        401: oauthError("`invalid_client`: an app's code without the app's right secret"),
         429: errorResponse('Too many requests'),
       },
       summary: 'Get an OAuth access token',

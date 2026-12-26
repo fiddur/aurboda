@@ -58,7 +58,8 @@ in (no usable password, no passkey, no other link), the delete is refused with t
 the admin can delete anyway.
 
 The same is available over REST (`/admin/oidc-providers`) and MCP (`list_oidc_providers`,
-`add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider`), admin-only.
+`add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider`), admin-only. All but the list need a
+signed-in session, not an API token or a connected MCP client.
 
 The list also shows the providers Aurboda [found from an email](#providers-found-from-the-email-dynamic-registration),
 marked **Found from an email**; those can only be enabled, disabled,
@@ -473,6 +474,9 @@ answer cannot cancel a link.
 | `GET`/`POST /admin/oidc-providers`        | admin  | `list_`/`add_oidc_provider`      |
 | `PUT`/`DELETE /admin/oidc-providers/:id`  | admin  | `update_`/`delete_oidc_provider` |
 | `GET`/`PATCH /admin/sign-in-settings`     | admin  | `get_`/`update_sign_in_settings` |
+
+The admin operations that change something need a signed-in session, not an API token or a connected MCP
+client; so does linking and unlinking.
 
 Signing in, signing up, linking and unlinking have no MCP tool: they run through the browser, from
 the web or the app, like `/login` and the passkey ceremonies, and so has finding the provider for

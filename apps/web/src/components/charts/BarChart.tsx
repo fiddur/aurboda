@@ -17,6 +17,7 @@ import {
   stackBuckets,
 } from './bar-chart-utils'
 import { renderTimeAxis, renderYearBreaks, type TimeAxisLayout, timeAxisLayout } from './time-axis'
+import { type TooltipLine, tooltipNodes } from './tooltip-nodes'
 import './BarChart.css'
 import { useMeasuredWidth } from './useMeasuredWidth'
 
@@ -234,13 +235,11 @@ function renderMultiSeriesBars(
     })
     const dateLabel = dateFormat(new Date(bucketIso))
     const values = bucketValues.get(bucketIso)
-    const lines = multiSeries
-      .map((s) => {
-        const v = values?.get(s.name) ?? 0
-        return `<span style="color:${s.color}">&#9679;</span> ${s.name}: ${v.toFixed(1)}`
-      })
-      .join('<br/>')
-    tooltip.innerHTML = `<strong>${dateLabel}</strong><br/>${lines}`
+    const lines = multiSeries.map((s) => ({
+      color: s.color,
+      text: `${s.name}: ${(values?.get(s.name) ?? 0).toFixed(1)}`,
+    }))
+    tooltip.replaceChildren(...tooltipNodes(dateLabel, lines))
     tooltip.style.display = 'block'
   }
 
@@ -284,16 +283,13 @@ const highlightBucket = (g: d3.Selection<SVGGElement, unknown, null, undefined>,
     return this.getAttribute('data-bucket') === bucketIso ? 0.8 : 0.3
   })
 
-const stackedTooltipHtml = (
-  dateLabel: string,
-  bucket: StackedBucket,
-  colors: Map<string, string>,
-): string => {
-  const lines = bucket.segments.map(
-    (s) => `<span style="color:${colors.get(s.name) ?? ''}">&#9679;</span> ${s.name}: ${s.value.toFixed(1)}`,
-  )
-  return `<strong>${dateLabel}</strong><br/>${[...lines, `Total: ${bucket.total.toFixed(1)}`].join('<br/>')}`
-}
+const stackedTooltipLines = (bucket: StackedBucket, colors: Map<string, string>): TooltipLine[] => [
+  ...bucket.segments.map((s) => ({
+    color: colors.get(s.name) ?? '',
+    text: `${s.name}: ${s.value.toFixed(1)}`,
+  })),
+  { text: `Total: ${bucket.total.toFixed(1)}` },
+]
 
 interface StackedBarsContext {
   g: d3.Selection<SVGGElement, unknown, null, undefined>
@@ -357,7 +353,9 @@ function renderStackedBars(
     margin,
     show: (bucket, bucketIso) => {
       highlightBucket(g, bucketIso)
-      tooltip.innerHTML = stackedTooltipHtml(dateFormat(new Date(bucketIso)), bucket, colors)
+      tooltip.replaceChildren(
+        ...tooltipNodes(dateFormat(new Date(bucketIso)), stackedTooltipLines(bucket, colors)),
+      )
       tooltip.style.display = 'block'
     },
     tooltip,

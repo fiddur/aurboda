@@ -1,9 +1,10 @@
 import { gzipSync } from 'node:zlib'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { ArchiveImportDeps, ArchiveImportResult, FileOutcome } from './types.ts'
 
 import { fakeArchiveImport } from '../../test/fake-archive-import-deps.ts'
+import { MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
 import { createInFlightWork } from './in-flight.ts'
 import {
   ARCHIVE_IMPORT_NOT_FOUND,
@@ -18,6 +19,7 @@ import {
   listArchiveImportSources,
   startArchiveImport,
 } from './index.ts'
+import { MAX_ARCHIVE_FILES_IN_TURN } from './user-turns.ts'
 
 const USER = 'alice'
 const UNKNOWN = '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
@@ -151,6 +153,42 @@ describe('archive import service', () => {
     ).toMatchObject({ ok: false, status: 400 })
   })
 
+  test('refuses gzip that inflates past the size limit', async () => {
+    const { deps } = fakeArchiveImport()
+    const run = await startArchiveImport(USER, 'strava', deps)
+    const content_base64 = base64(gzipSync(Buffer.alloc(MAX_ACTIVITY_FILE_BYTES + 1)))
+
+    expect(
+      await importArchiveFile(
+        USER,
+        run.id,
+        { content_base64, encoding: 'gzip', path: 'activities.csv' },
+        deps,
+      ),
+    ).toEqual({
+      error: 'content_base64 is not valid base64 of gzip within the size limit',
+      ok: false,
+      status: 400,
+    })
+  })
+
+  test('inflates nothing for a run that is unknown or not open', async () => {
+    const fake = fakeArchiveImport()
+    const gunzip = vi.fn(fake.deps.gunzip)
+    const deps = { ...fake.deps, gunzip }
+    const run = await startArchiveImport(USER, 'strava', deps)
+    await completeArchiveImport(USER, run.id, deps)
+    const body = {
+      content_base64: base64(gzipSync(CSV)),
+      encoding: 'gzip' as const,
+      path: 'activities.csv',
+    }
+
+    expect(await importArchiveFile(USER, UNKNOWN, body, deps)).toMatchObject({ ok: false, status: 404 })
+    expect(await importArchiveFile(USER, run.id, body, deps)).toMatchObject({ ok: false, status: 409 })
+    expect(gunzip).not.toHaveBeenCalled()
+  })
+
   test('a file the import does not read is skipped without being recorded, and answers the run', async () => {
     const fake = fakeArchiveImport()
     const run = await startArchiveImport(USER, 'strava', fake.deps)
@@ -271,7 +309,130 @@ describe('archive import service', () => {
       expect(writes).toEqual([run.id])
     })
 
-    test('two paths of one run, and one path in two runs, do not join', async () => {
+    test('a resend while the first is still inflating joins it, inflating once', async () => {
+      const slow = slowImport()
+      const { promise: inflated, resolve } = Promise.withResolvers<Uint8Array>()
+      const gunzip = vi.fn(() => inflated)
+      const deps = { ...slow.deps, gunzip }
+      const run = await startArchiveImport(USER, 'strava', deps)
+      const body = { ...index, encoding: 'gzip' as const }
+
+      const sends = [importArchiveFile(USER, run.id, body, deps), importArchiveFile(USER, run.id, body, deps)]
+      await flush()
+      resolve(new TextEncoder().encode(CSV))
+      await flush()
+      slow.releases[0]()
+
+      expect(await Promise.all(sends)).toMatchObject([{ ok: true }, { ok: true }])
+      expect(gunzip).toHaveBeenCalledTimes(1)
+      expect(slow.writes).toEqual([run.id])
+    })
+
+    test('a file waiting its turn answers 503 past the budget, and its outcome once done', async () => {
+      const { budgets, deps, releases, writes } = slowImport()
+      const run = await startArchiveImport(USER, 'strava', deps)
+      const waiting = { ...index, path: 'export/activities.csv' }
+
+      const first = importArchiveFile(USER, run.id, index, deps)
+      await flush()
+      const second = importArchiveFile(USER, run.id, waiting, deps)
+      await flush()
+      budgets[1]()
+      expect(await second).toMatchObject({ error: ARCHIVE_IMPORT_STILL_WORKING, ok: false, status: 503 })
+      expect(writes).toEqual([run.id])
+
+      releases[0]()
+      expect(await first).toMatchObject({ ok: true })
+      await flush()
+      releases[1]()
+      expect(await importArchiveFile(USER, run.id, waiting, deps)).toMatchObject({
+        ok: true,
+        value: { outcome: 'indexed', path: waiting.path },
+      })
+      expect(writes).toEqual([run.id, run.id])
+    })
+
+    test('a file whose run is closed while it waits its turn is refused, and nothing of it is inflated or imported', async () => {
+      const slow = slowImport()
+      const gunzip = vi.fn(slow.deps.gunzip)
+      const deps = { ...slow.deps, gunzip }
+      const run = await startArchiveImport(USER, 'strava', deps)
+
+      const first = importArchiveFile(USER, run.id, index, deps)
+      await flush()
+      const waiting = importArchiveFile(
+        USER,
+        run.id,
+        { content_base64: base64(gzipSync(CSV)), encoding: 'gzip', path: 'export/activities.csv' },
+        deps,
+      )
+      await flush()
+      await deps.db.updateRun(USER, run.id, { status: 'completed' })
+      slow.releases[0]()
+
+      expect(await first).toMatchObject({ ok: true })
+      expect(await waiting).toEqual({ error: ARCHIVE_IMPORT_NOT_OPEN, ok: false, status: 409 })
+      expect(gunzip).not.toHaveBeenCalled()
+      expect(slow.writes).toEqual([run.id])
+    })
+
+    test('a file past the bound is refused at once, not queued, and imported when sent after one is done', async () => {
+      const alice = slowImport()
+      const bob = slowImport()
+      const { deps, releases, writes } = alice
+      const bobsDeps = { ...bob.deps, inFlight: deps.inFlight, inUserTurn: deps.inUserTurn }
+      const run = await startArchiveImport(USER, 'strava', deps)
+      const bobs = await startArchiveImport('bob', 'strava', bobsDeps)
+      const nth = (n: number) => ({ ...index, path: `export${n}/activities.csv` })
+      const refused = { error: ARCHIVE_IMPORT_STILL_WORKING, ok: false, retry_after_seconds: 5, status: 503 }
+
+      const held = Array.from({ length: MAX_ARCHIVE_FILES_IN_TURN }, (_, n) =>
+        importArchiveFile(USER, run.id, nth(n), deps),
+      )
+      await flush()
+      const ninth = nth(MAX_ARCHIVE_FILES_IN_TURN)
+      expect(await importArchiveFile(USER, run.id, ninth, deps)).toEqual(refused)
+
+      const resend = importArchiveFile(USER, run.id, nth(1), deps)
+      const other = importArchiveFile('bob', bobs.id, index, bobsDeps)
+      await flush()
+      expect([writes, bob.writes]).toEqual([[run.id], [bobs.id]])
+      bob.releases[0]()
+      expect(await other).toMatchObject({ ok: true })
+
+      releases[0]()
+      expect(await held[0]).toMatchObject({ ok: true })
+      const again = importArchiveFile(USER, run.id, ninth, deps)
+      for (let n = 1; n <= MAX_ARCHIVE_FILES_IN_TURN; n++) {
+        await flush()
+        releases[n]()
+      }
+      expect(await again).toMatchObject({ ok: true, value: { outcome: 'indexed', path: ninth.path } })
+      expect(await resend).toMatchObject({ ok: true, value: { outcome: 'indexed' } })
+      expect(await Promise.all(held)).toHaveLength(MAX_ARCHIVE_FILES_IN_TURN)
+      expect(writes).toHaveLength(MAX_ARCHIVE_FILES_IN_TURN + 1)
+    })
+
+    test('two users import side by side', async () => {
+      const alice = slowImport()
+      const bob = slowImport()
+      const { inFlight, inUserTurn } = alice.deps
+      const bobsDeps = { ...bob.deps, inFlight, inUserTurn }
+      const alices = await startArchiveImport(USER, 'strava', alice.deps)
+      const bobs = await startArchiveImport('bob', 'strava', bobsDeps)
+
+      const sends = [
+        importArchiveFile(USER, alices.id, index, alice.deps),
+        importArchiveFile('bob', bobs.id, index, bobsDeps),
+      ]
+      await flush()
+      expect([alice.writes, bob.writes]).toEqual([[alices.id], [bobs.id]])
+
+      for (const release of [...alice.releases, ...bob.releases]) release()
+      expect(await Promise.all(sends)).toMatchObject([{ ok: true }, { ok: true }])
+    })
+
+    test('two paths of one run, and one path in two runs, do not join but take turns', async () => {
       const { deps, releases, writes } = slowImport()
       const first = await startArchiveImport(USER, 'strava', deps)
       const otherPath = { content_base64: base64(CSV), path: 'export/activities.csv' }
@@ -281,14 +442,22 @@ describe('archive import service', () => {
         importArchiveFile(USER, first.id, otherPath, deps),
       ]
       await flush()
+      expect(writes).toEqual([first.id])
+
+      releases[0]()
+      await flush()
       expect(writes).toEqual([first.id, first.id])
 
       const second = await startArchiveImport(USER, 'strava', deps)
       sends.push(importArchiveFile(USER, second.id, index, deps))
       await flush()
+      expect(writes).toEqual([first.id, first.id])
+
+      releases[1]()
+      await flush()
       expect(writes).toEqual([first.id, first.id, second.id])
 
-      for (const release of releases) release()
+      releases[2]()
       expect(await Promise.all(sends)).toMatchObject([{ ok: true }, { ok: true }, { ok: true }])
     })
 

@@ -11,6 +11,7 @@
 import { z } from 'zod'
 
 import { challengeAggregationSchema, challengeNameSchema, challengeSpecSchema } from './challenges.ts'
+import { httpUrlSchema } from './http-url.ts'
 
 const quantBucketSchema = z
   .string()
@@ -85,18 +86,14 @@ export type QuantChallengeList = z.infer<typeof quantChallengeListSchema>
 
 export const quantChallengeJoinBodySchema = z
   .object({
-    actor: z.string().url().nullable().optional().meta({ description: 'The member’s actor id, if any' }),
-    currentEntryUrl: z.string().url().optional().meta({
+    actor: httpUrlSchema.nullable().optional().meta({ description: 'The member’s actor id, if any' }),
+    currentEntryUrl: httpUrlSchema.optional().meta({
       description: 'The currently registered entry URL; required to change an existing registration',
     }),
-    entryUrl: z.string().url().meta({ description: 'Capability URL of the member’s entry' }),
+    entryUrl: httpUrlSchema.meta({ description: 'Capability URL of the member’s entry' }),
     joinToken: z.string().min(1),
     name: z.string().min(1).max(120),
-    url: z
-      .string()
-      .url()
-      .regex(/^https?:\/\//i, 'Must be an http(s) URL')
-      .meta({ description: 'The member’s public page: its identity' }),
+    url: httpUrlSchema.meta({ description: 'The member’s public page: its identity' }),
   })
   .meta({ description: 'HTTP join body (QuantPub Challenges §4.2)', id: 'QuantChallengeJoinBody' })
 
@@ -110,7 +107,7 @@ export type QuantChallengeJoinResponse = z.infer<typeof quantChallengeJoinRespon
 
 export const quantChallengeLeaveBodySchema = z
   .object({
-    entryUrl: z.string().url().meta({ description: 'The registered entry URL, proving who leaves' }),
+    entryUrl: httpUrlSchema.meta({ description: 'The registered entry URL, proving who leaves' }),
   })
   .meta({ id: 'QuantChallengeLeaveBody' })
 

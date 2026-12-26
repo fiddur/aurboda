@@ -48,9 +48,7 @@ import {
   recomputeCategoryParentType,
   syncTypeDefMetadataIfOwned,
 } from './screentime-category-sync.ts'
-import { type CompiledRule, compileRules, resolveCategory } from './screentime-rules.ts'
-
-export { type CompiledRule, compileRules, resolveCategory } from './screentime-rules.ts'
+import { type CategoryResolver, categoryResolver, categoryToStore } from './screentime-rules.ts'
 
 /** "Work > Programming" — the joined-string form stored in `activities.data.category_path`. */
 const joinPath = (name: string[]): string => name.join(' > ')
@@ -167,7 +165,7 @@ const recategorizeOnce = async (
   { rebuildSpans }: { rebuildSpans: boolean },
 ): Promise<RecategorizeResult> => {
   const categories = await getScreentimeCategories(user)
-  const compiledRules = compileRules(categories)
+  const resolver = categoryResolver(user, categories)
 
   const records = await getAllProductivityForCategorization(user)
   if (records.length === 0) {
@@ -179,12 +177,14 @@ const recategorizeOnce = async (
   const changed = new Set<string>()
 
   for (let i = 0; i < records.length; i += BATCH_SIZE) {
-    const updates = records
-      .slice(i, i + BATCH_SIZE)
-      .map((r) => ({
+    const batch = records.slice(i, i + BATCH_SIZE)
+    const resolved = await resolver.resolve(batch)
+    const timedOut = resolver.timedOut()
+    const updates = batch
+      .map((r, n) => ({
         id: r.id,
         previous: r.resolved_category,
-        resolved_category: resolveCategory(r.activity, r.title, compiledRules),
+        resolved_category: categoryToStore(r.resolved_category, resolved[n], timedOut),
       }))
       .filter((u) => !sameCategory(u.resolved_category, u.previous))
       .map(({ id, resolved_category }) => ({ id, resolved_category }))
@@ -199,10 +199,11 @@ const recategorizeOnce = async (
     const ids = segmented.slice(i, i + BATCH_SIZE)
     const synced = await withUserTransaction(user, async (tx) => {
       await lockActivityWatchSpans(tx)
-      return syncProductivitySegments(tx, ids, compiledRules)
+      return syncProductivitySegments(tx, ids, resolver)
     })
     for (const id of synced) changed.add(id)
   }
+  await resolver.reportFailures()
 
   if (changed.size === 0 && !rebuildSpans) return { records_updated: 0 }
   return { records_updated: changed.size, spans: await rebuildScreentimeSpans(user) }
@@ -285,13 +286,14 @@ export const toRecategorizeResponseFields = ({
  * Resolve categories for a batch of productivity records (for use during sync insert).
  * Mutates the records in place by setting resolved_category.
  */
-export const categorizeRecords = (
+export const categorizeRecords = async (
   records: Array<{ activity: string; title?: string; resolved_category?: string[] | null }>,
-  compiledRules: CompiledRule[],
-): void => {
-  for (const record of records) {
-    record.resolved_category = resolveCategory(record.activity, record.title, compiledRules) ?? undefined
-  }
+  { resolve }: Pick<CategoryResolver, 'resolve'>,
+): Promise<void> => {
+  const categories = await resolve(records)
+  records.forEach((record, i) => {
+    record.resolved_category = categories[i] ?? undefined
+  })
 }
 
 export const listCategories = async (user: string) => getScreentimeCategories(user)
@@ -661,7 +663,7 @@ export const createFetchAwCategories = (deps: FetchAwCategoriesDeps) => {
     try {
       if (!deps.allowPrivate) await assertPublic(url.toString())
       const response = await request(url.toString(), {
-        ...(deps.allowPrivate ? {} : publicOnlyAgents),
+        ...(deps.allowPrivate ? {} : { ...publicOnlyAgents, proxy: false }),
         headers: { Accept: 'application/json' },
         maxBodyLength: MAX_RESPONSE_BYTES,
         maxContentLength: MAX_RESPONSE_BYTES,

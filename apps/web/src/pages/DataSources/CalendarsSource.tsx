@@ -1,10 +1,20 @@
-import type { CalendarConfig } from '@aurboda/api-spec'
+import type { CalendarConfig, CalendarConfigInput } from '@aurboda/api-spec'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useState } from 'preact/hooks'
+import { useCallback, useId, useState } from 'preact/hooks'
 
-import { fetchUserSettings, type UpdateSettingsInput, updateUserSettings } from '../../state/api'
+import { apiErrorMessage, fetchUserSettings, updateUserSettings } from '../../state/api'
 import { auth } from '../../state/auth'
+import {
+  keepsSavedPassword,
+  type NewCalendarForm,
+  newCalendarNameError,
+  type SignInForm,
+  withCalendarAdded,
+  withCalendarRemoved,
+  withSignIn,
+  withSignInRemoved,
+} from './calendars'
 import {
   DataTypesList,
   LoginRequired,
@@ -19,6 +29,156 @@ import './style.css'
 
 const DATA_TYPES = ['Calendar events (imported as tags)', 'Event titles and times']
 
+const EMPTY_CALENDAR: NewCalendarForm = { name: '', password: '', url: '', username: '' }
+
+/** Resolves to whether the list was saved. */
+type SaveCalendars = (calendars: CalendarConfigInput[]) => Promise<boolean>
+
+function SignInFields({
+  value,
+  onChange,
+  label = '',
+  passwordPlaceholder,
+}: {
+  value: SignInForm
+  onChange: (change: Partial<SignInForm>) => void
+  label?: string
+  passwordPlaceholder?: string
+}) {
+  const id = useId()
+  return (
+    <>
+      <div class="form-field">
+        <label for={`${id}-username`}>User name {label}</label>
+        <input
+          id={`${id}-username`}
+          type="text"
+          value={value.username}
+          onInput={(e) => onChange({ username: e.currentTarget.value })}
+          autocomplete="off"
+          autocapitalize="none"
+        />
+      </div>
+      <div class="form-field">
+        <label for={`${id}-password`}>Password {label}</label>
+        <input
+          id={`${id}-password`}
+          type="password"
+          value={value.password}
+          onInput={(e) => onChange({ password: e.currentTarget.value })}
+          placeholder={passwordPlaceholder}
+          autocomplete="new-password"
+        />
+      </div>
+    </>
+  )
+}
+
+function CalendarSignInForm({
+  calendar,
+  isSaving,
+  onSave,
+  onRemove,
+}: {
+  calendar: CalendarConfig
+  isSaving: boolean
+  onSave: (form: SignInForm) => void
+  onRemove: () => void
+}) {
+  const [form, setForm] = useState<SignInForm>({ password: '', username: calendar.username ?? '' })
+  const keepsPassword = keepsSavedPassword(calendar, form.username)
+
+  const handleSubmit = (e: Event) => {
+    e.preventDefault()
+    onSave(form)
+  }
+
+  return (
+    <form class="calendar-sign-in-form" onSubmit={handleSubmit}>
+      <SignInFields
+        value={form}
+        onChange={(change) => setForm((current) => ({ ...current, ...change }))}
+        passwordPlaceholder={keepsPassword ? 'Leave empty to keep the saved password' : undefined}
+      />
+      <div class="garmin-button-row">
+        <button type="submit" class="connect-button" disabled={isSaving || !form.username.trim()}>
+          Save
+        </button>
+        {(calendar.username || calendar.password_set) && (
+          <button
+            type="button"
+            class="connect-button disconnect-button"
+            disabled={isSaving}
+            onClick={onRemove}
+          >
+            Remove sign-in
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}
+
+function CalendarItem({
+  calendars,
+  index,
+  isSaving,
+  onSave,
+}: {
+  calendars: CalendarConfig[]
+  index: number
+  isSaving: boolean
+  onSave: SaveCalendars
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+  const calendar = calendars[index]
+
+  const saveAndClose = async (updated: CalendarConfigInput[]) => {
+    if (await onSave(updated)) setIsOpen(false)
+  }
+
+  return (
+    <div class="calendar-item">
+      <div class="calendar-info">
+        <span class="calendar-name">{calendar.name}</span>
+        <span class="calendar-url">{calendar.url}</span>
+        {calendar.username && (
+          <span class="calendar-url">
+            User name: {calendar.username}
+            {calendar.password_set && ', password saved'}
+          </span>
+        )}
+      </div>
+      <div class="calendar-actions">
+        <button
+          type="button"
+          class="calendar-sign-in-button"
+          aria-expanded={isOpen}
+          onClick={() => setIsOpen(!isOpen)}
+        >
+          Sign-in
+        </button>
+        <button
+          type="button"
+          class="remove-calendar-button"
+          disabled={isSaving}
+          onClick={() => void onSave(withCalendarRemoved(calendars, index))}
+        >
+          Remove
+        </button>
+      </div>
+      {isOpen && (
+        <CalendarSignInForm
+          calendar={calendar}
+          isSaving={isSaving}
+          onSave={(form) => void saveAndClose(withSignIn(calendars, index, form))}
+          onRemove={() => void saveAndClose(withSignInRemoved(calendars, index))}
+        />
+      )}
+    </div>
+  )
+}
+
 export function CalendarsSource() {
   const isLoggedIn = auth.value.token
   const queryClient = useQueryClient()
@@ -29,46 +189,42 @@ export function CalendarsSource() {
     queryKey: ['userSettings'],
   })
 
-  const hasCalendars = (userSettings?.calendars ?? []).length > 0
+  const calendars = userSettings?.calendars ?? []
+  const hasCalendars = calendars.length > 0
 
-  const [newCalendarName, setNewCalendarName] = useState('')
-  const [newCalendarUrl, setNewCalendarUrl] = useState('')
+  const [newCalendar, setNewCalendar] = useState<NewCalendarForm>(EMPTY_CALENDAR)
+  const [nameError, setNameError] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ status: 'idle' })
+  const isSaving = saveStatus.status === 'saving'
 
-  const saveSection = useCallback(
-    async (params: UpdateSettingsInput, setStatus: (s: SaveStatus) => void) => {
-      setStatus({ status: 'saving' })
+  const saveCalendars: SaveCalendars = useCallback(
+    async (updated) => {
+      setSaveStatus({ status: 'saving' })
       try {
-        const result = await updateUserSettings(params)
+        const result = await updateUserSettings({ calendars: updated })
         await invalidateSourceQueries(queryClient, result)
-        setStatus({ status: 'saved' })
+        setSaveStatus({ status: 'saved' })
+        return true
       } catch (err) {
-        setStatus({
-          error: err instanceof Error ? err.message : 'Failed to save',
+        setSaveStatus({
+          error: apiErrorMessage(err, err instanceof Error ? err.message : 'Failed to save'),
           status: 'error',
         })
+        return false
       }
     },
     [queryClient],
   )
 
-  const handleAddCalendar = () => {
-    if (!newCalendarName.trim() || !newCalendarUrl.trim()) return
+  const editNewCalendar = (change: Partial<NewCalendarForm>) =>
+    setNewCalendar((current) => ({ ...current, ...change }))
 
-    const currentCalendars: CalendarConfig[] = userSettings?.calendars ?? []
-    const updatedCalendars = [
-      ...currentCalendars,
-      { name: newCalendarName.trim(), url: newCalendarUrl.trim() },
-    ]
-    saveSection({ calendars: updatedCalendars }, setSaveStatus)
-    setNewCalendarName('')
-    setNewCalendarUrl('')
-  }
-
-  const handleRemoveCalendar = (index: number) => {
-    const currentCalendars: CalendarConfig[] = userSettings?.calendars ?? []
-    const updatedCalendars = currentCalendars.filter((_, i) => i !== index)
-    saveSection({ calendars: updatedCalendars }, setSaveStatus)
+  const handleAddCalendar = async () => {
+    if (!newCalendar.name.trim() || !newCalendar.url.trim()) return
+    const error = newCalendarNameError(calendars, newCalendar.name)
+    setNameError(error)
+    if (error) return
+    if (await saveCalendars(withCalendarAdded(calendars, newCalendar))) setNewCalendar(EMPTY_CALENDAR)
   }
 
   if (!isLoggedIn) return <LoginRequired />
@@ -90,9 +246,7 @@ export function CalendarsSource() {
 
         <StatusBanner
           connected={hasCalendars}
-          label={
-            hasCalendars ? `${userSettings?.calendars?.length} calendar(s) configured` : 'No calendars added'
-          }
+          label={hasCalendars ? `${calendars.length} calendar(s) configured` : 'No calendars added'}
         />
 
         <div class="links-row">
@@ -114,25 +268,23 @@ export function CalendarsSource() {
                 <SaveStatusIndicator state={saveStatus} />
               </div>
 
-              {(userSettings?.calendars ?? []).length > 0 && (
+              {hasCalendars && (
                 <div class="calendars-list">
-                  {(userSettings?.calendars ?? []).map((cal, index) => (
-                    <div class="calendar-item" key={`${cal.name}-${index}`}>
-                      <div class="calendar-info">
-                        <span class="calendar-name">{cal.name}</span>
-                        <span class="calendar-url">{cal.url}</span>
-                      </div>
-                      <button
-                        type="button"
-                        class="remove-calendar-button"
-                        onClick={() => handleRemoveCalendar(index)}
-                      >
-                        Remove
-                      </button>
-                    </div>
+                  {calendars.map((calendar, index) => (
+                    <CalendarItem
+                      key={`${calendar.name}-${index}`}
+                      calendars={calendars}
+                      index={index}
+                      isSaving={isSaving}
+                      onSave={saveCalendars}
+                    />
                   ))}
                 </div>
               )}
+              <p class="field-description">
+                Have a Nextcloud?{' '}
+                <a href="/data-sources/nextcloud">Connect it to pick calendars without copying links</a>.
+              </p>
 
               <div class="add-calendar-form">
                 <div class="form-field">
@@ -140,26 +292,41 @@ export function CalendarsSource() {
                   <input
                     id="calendar-name"
                     type="text"
-                    value={newCalendarName}
-                    onInput={(e) => setNewCalendarName((e.target as HTMLInputElement).value)}
+                    value={newCalendar.name}
+                    onInput={(e) => {
+                      editNewCalendar({ name: e.currentTarget.value })
+                      setNameError(null)
+                    }}
                     placeholder="e.g., Work, Personal"
+                    aria-invalid={nameError !== null}
+                    aria-describedby={nameError ? 'calendar-name-error' : undefined}
                   />
+                  {nameError && (
+                    <p id="calendar-name-error" class="field-description warning" role="alert">
+                      {nameError}
+                    </p>
+                  )}
                 </div>
                 <div class="form-field">
                   <label for="calendar-url">ICS URL</label>
                   <input
                     id="calendar-url"
                     type="url"
-                    value={newCalendarUrl}
-                    onInput={(e) => setNewCalendarUrl((e.target as HTMLInputElement).value)}
+                    value={newCalendar.url}
+                    onInput={(e) => editNewCalendar({ url: e.currentTarget.value })}
                     placeholder="https://calendar.google.com/calendar/ical/..."
                   />
                 </div>
+                <SignInFields value={newCalendar} onChange={editNewCalendar} label="(optional)" />
+                <p class="field-description">
+                  Only for calendars that ask for a sign-in, such as a private Nextcloud calendar (use an app
+                  password).
+                </p>
                 <button
                   type="button"
                   class="connect-button"
-                  onClick={handleAddCalendar}
-                  disabled={!newCalendarName.trim() || !newCalendarUrl.trim()}
+                  onClick={() => void handleAddCalendar()}
+                  disabled={isSaving || !newCalendar.name.trim() || !newCalendar.url.trim()}
                 >
                   Add Calendar
                 </button>
@@ -167,7 +334,8 @@ export function CalendarsSource() {
 
               <p class="field-description">
                 For Google Calendar: Go to Settings &gt; calendar &gt; Integrate calendar &gt; copy the
-                &quot;Secret address in iCal format&quot; URL.
+                &quot;Secret address in iCal format&quot; URL. For a private Nextcloud calendar: the
+                calendar&apos;s export link, with your user name and an app password.
               </p>
             </section>
             <SyncIntervalField provider="calendar" />

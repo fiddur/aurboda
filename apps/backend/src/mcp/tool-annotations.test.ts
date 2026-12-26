@@ -2,7 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
-import { DESTRUCTIVE_TOOLS, OPEN_WORLD_TOOLS, toolAnnotations } from './tool-annotations.ts'
+import {
+  CREDENTIAL_TOOLS,
+  DESTRUCTIVE_TOOLS,
+  OPEN_WORLD_TOOLS,
+  READ_ONLY_TOOLS,
+  toolAnnotations,
+} from './tool-annotations.ts'
 
 const registeredToolNames = (): Set<string> => {
   const dir = import.meta.dirname
@@ -62,8 +68,39 @@ describe('toolAnnotations', () => {
     expect(toolAnnotations('sync_garmin')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
   })
 
+  test('disconnecting is destructive', () => {
+    expect(toolAnnotations('disconnect_nextcloud')).toEqual({
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+      readOnlyHint: false,
+    })
+  })
+
   test('matching routes writes', () => {
     expect(toolAnnotations('match_routes')).toMatchObject({ readOnlyHint: false })
+  })
+
+  test('exporting the database hands out a credential, so it is not read-only', () => {
+    expect(toolAnnotations('export_data_dump')).toEqual({
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+      readOnlyHint: false,
+    })
+  })
+
+  test('exporting an article only reads', () => {
+    expect(toolAnnotations('export_article_markdown')).toEqual({
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    })
+  })
+
+  test('an export is not read-only by its name', () => {
+    expect(toolAnnotations('export_something')).toBeUndefined()
   })
 
   test('a name matching no rule is unclassified', () => {
@@ -83,6 +120,7 @@ describe('registered tools', () => {
   })
 
   test('every explicitly named tool is registered', () => {
-    expect([...OPEN_WORLD_TOOLS, ...DESTRUCTIVE_TOOLS].filter((name) => !names.has(name))).toEqual([])
+    const named = [...OPEN_WORLD_TOOLS, ...DESTRUCTIVE_TOOLS, ...READ_ONLY_TOOLS, ...CREDENTIAL_TOOLS]
+    expect(named.filter((name) => !names.has(name))).toEqual([])
   })
 })

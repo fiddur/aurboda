@@ -45,6 +45,8 @@ describe('isToolAllowedWhenReadOnly', () => {
     'list_person_activities',
     'list_health_bridge_devices',
     'revoke_health_bridge_device',
+    'list_connected_apps',
+    'disconnect_app',
   ])('allows %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(true))
 
   test.each([

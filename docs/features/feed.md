@@ -211,6 +211,22 @@ data · October 2026`), the note, then **one line per figure widget** in config 
   MCP tool); `POST /feed/dashboards/preview` (`preview_dashboard_period_share`) returns the
   exact `Note` HTML, structured payload and tags without creating a post.
 
+- **`text`** — **a short post that is nothing but plain text** (#2588), at most 2000
+  characters, held in `message`. It is not markdown: `**x**`, `[a](b)` and HTML show as typed.
+  Blank lines separate paragraphs, single line breaks are kept, and `http(s)` addresses become
+  links. A typed `@user@host` that resolves to an account (at most ten) becomes a mention: stored in `mentions`,
+  linked, tagged on the `Note`, addressed in `cc` and delivered to that account; one that does
+  not resolve stays plain text. Typed `#tags` are its only [hashtags](#hashtags). A handle
+  inside backticks, angle brackets or a `[text](address)` pair is left as text; a tag is left as
+  text only inside backticks or inside an address.
+  Published via `POST /feed/texts` (and the `create_text_post` MCP tool), `public` unless
+  another `visibility` is given; edited via `PATCH /feed/:postId` (`update_feed_post`), which
+  takes only `message` and `visibility` for a text post (any other field is ignored), resolves
+  the mentions and tags of the new text again and refuses to clear it (400), and deleted like
+  any post. Federates as a `Note` without a `name`, so Mastodon shows an ordinary status.
+  The web shows a text post in the feed, on the public profile and on its permalink page, but
+  has no box to write or edit one yet.
+
 An **`activity`** feed post references one of the user's activities and records the
 explicit metric selection that bounds what is shared:
 
@@ -455,7 +471,7 @@ blocks; code spans, fences and URL fragments do not count):
 The list is cut at 10 in that order (automatic or explicit first, then typed), so a typed tag
 past the cap stays plain text.
 
-A **reply** gets only the tags typed in it. An [auto-share rule](auto-share-rules.md) with
+A **reply** or a **text post** gets only the tags typed in it. An [auto-share rule](auto-share-rules.md) with
 its own `tags` uses them in place of the default tags; the kind tag still follows the setting.
 Editing a post with an explicit `tags` list replaces its tags (plus those typed in the text);
 editing only the message keeps the stored tags and swaps the tags typed in the old text for
@@ -574,7 +590,8 @@ kept in pg-boss (`fedify-outbox`, with `fedify-fanout` for sends to many followe
 overlapping deploy both processes may. A failed inbox is retried by Fedify's policy: the first
 retry after one to two minutes, each wait four times the last, capped at 12 hours, ten attempts
 in all; `404` and `410` are given up on at once, and a server failing repeatedly within minutes
-has its deliveries held by Fedify's circuit breaker (dropped after three days). pg-boss never
+has its deliveries held by Fedify's circuit breaker (dropped after three days). An inbox at a private
+address is refused before any request, retried the same way, and logged instead of recorded as a failure. pg-boss never
 retries a job itself. A job is deleted the moment it is handled, because it carries the sender's
 signing key; one that a dying process left behind is gone within the hour. Deliveries from one
 account to one server go one at a time, in the order they were queued, so an edit does not
@@ -766,8 +783,10 @@ secure mode, GoToSocial) answer instead of refusing with a 401.
 
 When the followee's server answers with an `Accept`, the inbox marks the follow
 **accepted**; a `Reject` drops it. Unfollowing sends an `Undo{Follow}` to the cached inbox
-and removes the row. Local follows use the exact same path (delivered to the local inbox
-over loopback), so there is no special-casing. The `Follow` and `Undo{Follow}` go through the
+and removes the row. Local follows use the exact same path: the actor is looked up and
+the activity delivered over the server's own address (`WEB_HOST`), so there is no special-casing, and a
+server whose own name leads to a private address needs `FEDERATION_ALLOW_PRIVATE_ADDRESSES`
+([admin docs](../admin.md#federation)). The `Follow` and `Undo{Follow}` go through the
 delivery queue like the rest of the feed, so a server that is down gets them on a retry; the
 follow stays pending until the followee answers, and following again re-sends it.
 
@@ -877,7 +896,12 @@ When a `Create` or `Update` for a `Note` is delivered, the inbox:
 1. confirms the sender is an **accepted** followee (`feed_following`) — activities from
    anyone else are ignored, so an unsolicited `Create` can't inject into the timeline,
 2. **sanitises** the note's HTML content server-side (`sanitize-html`, a strict tag/attribute
-   allowlist) — remote content is untrusted, so this is the XSS boundary, then
+   allowlist) — remote content is untrusted, so this is the XSS boundary. Classes are an exact
+   list (`REMOTE_HTML_CLASSES` in `@aurboda/api-spec`: `mention`, `hashtag`, `ellipsis`,
+   `invisible`, `quote-inline`, `h-card`, `u-url`), so a post cannot borrow one of the app's own;
+   the web applies tags, attributes and classes again when it shows the post. The class list holds
+   for posts from any other account, on another server or on this one: authored prose is held to it
+   when rendered for the feed and federation, and again in the web app, then
 3. captures the note's **image attachments** (rendered chart / route map, or a Mastodon
    photo) — only inline `http(s)` images survive, then
 4. upserts a `timeline_entry` (keyed by the note's `object_uri`, so an `Update` or a
@@ -911,7 +935,7 @@ opaque `next_cursor` — the same cursor style as the outbox — via `GET /feed/
 precision (selected as text alongside the row), because the page predicate compares at that
 precision: a millisecond-rounded cursor made a row sharing that millisecond unreachable from
 every page (#1025). Cursors issued before that fix are still accepted, at their old precision.
-Because the content was sanitised on ingest, the web client renders it directly.
+The content is sanitised on ingest and again by the web client when it is shown.
 
 Two ingest guards keep the timeline honest given `object_uri` is a **globally-unique** upsert
 key: the note's id must be on the **sender's host** _and_ it must declare `attributedTo` naming
@@ -936,6 +960,82 @@ Backfill is **best-effort and bounded**: fire-and-forget (a slow or unreachable 
 blocks the follow), capped at the latest ~20 posts, and time-boxed. Backfilled posts are
 historical, so they don't trigger the live **"N new posts"** pill — they simply appear in the
 timeline on the next load, in their published order.
+
+A long link in a post from another server is shown short, as Mastodon shows it: Mastodon wraps the
+parts of a link's text in `invisible` and `ellipsis` spans, which the feed's stylesheet hides and
+ends with `…`. The link still leads to the full address.
+
+### Link previews
+
+A post whose text links to a web page shows a preview card under the text, as Mastodon does: the
+site's name (or its host), the page's title, up to two lines of its description, and its picture. The
+whole card is a link to the page. It shows on the home timeline (boosts and replies included), a
+person's posts, the replies under your own posts, [public tag pages](#public-tag-pages), the
+[official feed](#official-feed), and Aurboda's own `text` and `reply` posts, on your feed and your
+public profile. REST and MCP return it as the optional `card` of a `TimelineEntry`, `PublicTagPost`
+or `FeedPost`. Live-fetched threads and challenge comments have none.
+
+**Which link.** One card per post: the first `https` link of at most 2,000 characters that is not a
+mention, a hashtag, a quoted post's address, the post itself or its author. A post with pictures or
+a native Aurboda render gets none. Neither does a post sent in private that mentions you, which is
+or may be a direct message: its link can be one meant for you alone to open, so the server leaves
+it. A followers-only post that does not mention you gets its card.
+
+**The server reads the page, never the browser**, so the linked site does not learn who reads the
+post, only that this server asked. The request goes to public addresses only, over `https`, follows
+at most 3 redirects (each one checked), takes at most 5 seconds each and reads at most the first
+512 kB. It carries no cookie and names itself `Aurboda/1.0 (+https://aurboda.net; link preview)`.
+From the page's `<head>` it takes the Open Graph tags, else Twitter's, else `<title>` and the
+description tag, all as plain text cut to 200 (title), 400 (description) and 100 (site name)
+characters. A page without a title has no card.
+
+**The picture comes from the linked site**, like a post's own images: the reader's browser fetches
+it, without a `Referer`. Only an `https` picture is shown, and one that does not load is left out.
+
+**What is kept, and when a page is read.** The result is one row per address (without its fragment)
+in the central `link_cards` table, whoever's post links to it, so many posts with one link cost one
+read. "No preview" is kept too. A page is read in the background, one at a time, when a post linking
+to it is stored or edited, or is shown and the page was never read; a listing never waits for it, so
+a new link's card may first show the next time the post is loaded. A result more than 7 days old is
+read again when a post with it is shown, and the old card shows until then. A failed read (no
+answer, a `5xx` or a `429`) of a page without a card is tried again after an hour; where there was a
+card, it stays and the page is read again after the usual 7 days. A status that no page should
+answer with (LinkedIn's `999`, say) counts as "no preview".
+Rows not read for 30 days are deleted nightly. At most 500 addresses wait at a time, in memory: a
+restart forgets them, and showing the post asks again.
+
+### Interacting from another server
+
+Mastodon's "interact from your own server" flow asks where a visitor's account lives and sends them
+there. Every user's WebFinger document names the address, as a
+`http://ostatus.org/schema/1.0/subscribe` link with the template
+`https://<host>/authorize_interaction?uri={uri}`.
+
+The web page at `/authorize_interaction?uri=…` signs the reader in first if needed, then looks the
+address up and shows either the account with a **Follow** button (or that it is requested, followed or
+the reader's own) or the post as an ordinary timeline card to like, boost and reply to. Without a
+`uri`, or when nothing can be shown, it says so and links to the original (an `https:` URL only) and
+to the feed. An Android phone opens the link in the browser, as the app claims no `https://` links.
+
+Behind it, `POST /feed/resolve` (MCP `resolve_fediverse_url`) takes `{ uri }`, the URL of a post or
+account or a handle, and answers `kind: "account"` with `account`, or `kind: "post"` with `entry`.
+Following and reacting stay the separate actions they are elsewhere.
+
+**A looked-up post stays out of the home timeline**, as on Mastodon. It is stored as a
+`timeline_entry`, since every action addresses one by its local id, with `looked_up` set: the timeline
+listing leaves it out, and it is not a post "in the timeline" when deciding whether a reply to it
+shows, or whether a boost of it gets a card. When the same post arrives from someone followed, the
+flag is cleared; a post that was delivered is never hidden by a later lookup. A post the timeline
+already shows, directly or as a boost card, is answered with that entry and not stored again; one
+only opened before is fetched afresh, so it shows its author's edits.
+
+Any site can link to the page, so opening it sends nothing on the reader's behalf: only pressing a
+button does. The lookup accepts `https:` URLs and handles only, refuses this server's own URLs,
+never reaches a private address, redirects included (unless the admin set
+`FEDERATION_ALLOW_PRIVATE_ADDRESSES`), is time-boxed, and accepts a post only from the host that was
+asked, with an author on that same host read from their own actor document. Its fetches are signed
+as the instance actor, never as the reader: a reader's signature would tell the server behind the
+link which account opened it. A handle opens an account only.
 
 ### Likes and boosts
 
@@ -1109,6 +1209,13 @@ leaves a "Reply posted ✓" note. The same action row serves the comment cards u
 so a comment can be favourited, boosted or replied to without leaving the post. A `reply` post
 on the owner's own feed renders with a `↩ replying to <handle>` line (linked to the author) and
 the message through the shared markdown renderer.
+
+**From a connected app.** An app the owner allowed to publish ([Mastodon API](../mastodon-api.md)) makes
+`text` posts, and `reply` posts to a public or unlisted post of this server. Such a reply is plain text: its
+`content` is built like a text post's, with the answered author's handle linked where it is typed and no
+mention paragraph in front, in the Note, in the feed (which gets the `content` for it, where any other reply
+has only its `message`) and in a thread. The app can edit and delete only the posts it made; the owner can
+edit and delete them all here.
 
 ### Native charts from Aurboda peers (structured enrichment)
 
@@ -1714,11 +1821,13 @@ Owner-facing (authenticated, scoped to the caller):
 | `POST /feed/articles/preview`                     | Article **[preview](#preview)** (#1605): the Note content, figures, publish error and a Mastodon web UI emulation; creates nothing                                                                           |
 | `/feed/images` (+`/:id`)                          | [Pictures](#pictures) added to what I write: upload (multipart `image`), list, delete                                                                                                                        |
 | `GET /feed/articles/:postId/export`               | Export an article as paste-ready markdown (title + prose + one image link per block) for Reddit/text-only destinations                                                                                       |
-| `PATCH /feed/:postId`                             | Edit an activity post's selection / visibility / attachments                                                                                                                                                 |
+| `POST /feed/texts`                                | Publish a short **plain text post** (web addresses, typed `@user@host` mentions and `#tags` linked)                                                                                                          |
+| `PATCH /feed/:postId`                             | Edit an activity post's selection / visibility / attachments, or a text post's text                                                                                                                          |
 | `DELETE /feed/:postId`                            | Unpublish any post (an activity post's public series stops resolving)                                                                                                                                        |
 | `GET /feed/following`                             | List the actors I follow (accepted + pending)                                                                                                                                                                |
 | `POST /feed/following`                            | Follow an actor by handle (`@user@host` or actor URL)                                                                                                                                                        |
 | `DELETE /feed/following/:id`                      | Unfollow (sends `Undo{Follow}`)                                                                                                                                                                              |
+| `POST /feed/resolve`                              | Look up a post or account on another server by URL or handle; a post is stored outside the home timeline                                                                                                     |
 | `GET /feed/followed-tags`                         | List the [hashtags I follow](#hashtags) (accepted + pending), by tag                                                                                                                                         |
 | `POST /feed/followed-tags`                        | Follow a hashtag (`{ tag }`): follows its tag actor `<tag>@<tag_actor_host>`                                                                                                                                 |
 | `PATCH /feed/followed-tags/:tag`                  | Set a followed hashtag's notification bell (`{ notify_on_post }`)                                                                                                                                            |
@@ -1796,8 +1905,8 @@ The public profile page (`/u/:username`, from
 email is never part of the actor or any public response.
 
 The owner-facing capability is also available over MCP as `list_feed`, `get_feed_post`, `share_activity`,
-`preview_activity_share`, `share_challenge`, `share_exercise`, `preview_exercise_share`, `share_dashboard_period`, `preview_dashboard_period_share`, `create_article`, `update_article`, `preview_article`, the [article draft](#article-drafts) tools, `export_article_markdown`, `update_feed_post`,
-`delete_feed_post`, `list_following`, `follow_actor`, `unfollow_actor`, `list_followed_tags`,
+`preview_activity_share`, `share_challenge`, `share_exercise`, `preview_exercise_share`, `share_dashboard_period`, `preview_dashboard_period_share`, `create_text_post`, `create_article`, `update_article`, `preview_article`, the [article draft](#article-drafts) tools, `export_article_markdown`, `update_feed_post`,
+`delete_feed_post`, `list_following`, `follow_actor`, `unfollow_actor`, `resolve_fediverse_url`, `list_followed_tags`,
 `follow_tag`, `set_followed_tag_notify`, `unfollow_tag`, `list_followers`,
 `approve_follower`, `reject_follower`, `list_timeline`, `like_timeline_post`,
 `unlike_timeline_post`, `boost_timeline_post`, `unboost_timeline_post`,
@@ -1814,7 +1923,7 @@ toggled with the `manually_approve_followers` user setting (`get_user_settings` 
 
 Feed posts live in the user's own database in the `feed_posts` table (unpublished
 [article drafts](#article-drafts) live apart, in `article_drafts`, and [pictures](#pictures) in `feed_image`). A `kind` column
-discriminates an `activity` post from an `article`, `challenge`, `exercise`, `dashboard` or `reply` post; an
+discriminates an `activity` post from an `article`, `challenge`, `exercise`, `dashboard`, `reply` or `text` post; an
 article's content (title + default window + ordered blocks) lives in a nullable `article` JSONB
 column, a challenge share's link payload (name + canonical URL + optional host identity)
 in a nullable `challenge` JSONB column, an exercise share's pointer and opt-ins (type, item
@@ -1827,8 +1936,11 @@ columns hold what it answers — `in_reply_to_uri` (the AS2 object id), `in_repl
 taken at reply time like `timeline_entry.handle`) — with the reply text in `message`. All
 three are resolved server-side from the timeline entry being replied to, never client-supplied.
 A partial index on `(in_reply_to_uri, created_at)` backs the own-replies merge into a thread
-snapshot. A nullable `message` column holds the author's
-personal message (plain text; NULL when none was shared). `activity_id` is a
+snapshot. A post a [connected app](../mastodon-api.md) made holds the app's client id in `app_client_id`, and
+in `idempotency_key` the key it sent, unique per app, so that a repeated request finds the first post; both are
+NULL for any other post and never in an answer. A nullable `message` column holds the author's
+personal message (plain text; NULL when none was shared), and is all a **text** post has besides its
+tags and mentions. `activity_id` is a
 **soft reference** (no foreign key): activities are soft-deleted and the series lookup
 re-checks `deleted_at` at query time, so a removed activity simply stops resolving rather
 than cascading a delete. A GIN index over `series_metrics` backs the public series
@@ -1836,7 +1948,7 @@ endpoint's authorization check, and another over `tags` (`TEXT[]`, the post's
 [hashtags](#hashtags)) the profile's `?tag=` filter. Each post also holds an unguessable `image_token`
 (defaulted at insert) that gates its `followers`-only image URLs, and `mentions` (JSONB, default
 `[]`): the accounts an activity share [mentions](sharing.md#mentioning-people-in-an-activity-share),
-each `{ actor_uri, handle }`, never a person's id or name. Deleting a
+or those whose handles are typed in an article or a text post, each `{ actor_uri, handle }`, never a person's id or name. Deleting a
 `public`/`unlisted` post hard-deletes its row
 and, in the same statement, records its id in `feed_tombstone` so the object id can still
 answer `410 Gone`. Followers live in `feed_follower` (keyed by the follower's `actor_uri`,
@@ -1861,7 +1973,11 @@ image attachments (`TimelineImage[]`: url + optional media type / alt / size), r
 the fallback when a post has no native structured chart. Four nullable columns
 (`boost_of_uri`, `boosted_by_actor_uri`, `boosted_by_handle`, `boosted_by_display_name`) turn
 a row into a **boost card** — see "Likes and boosts" above; they are NULL on a direct entry.
-A `tags` `TEXT[]` column (GIN-indexed) holds the post's hashtags for the `?tag=` filter.
+A `tags` `TEXT[]` column (GIN-indexed) holds the post's hashtags for the `?tag=` filter. `looked_up`
+marks a post the user [opened by URL](#interacting-from-another-server), left out of the home timeline.
+`visibility` (`public`, `unlisted` or `private`, by where the Note's `to` and `cc` name the public collection)
+and `edited_at` (the Note's `updated`, when it differs from `published`) are for the replies a
+[connected app](../mastodon-api.md) reads; a row from before they were kept has NULL and is not among those.
 A partial index on `(in_reply_to_uri, published_at, id)` backs the **own-post comments**
 listing and the batched per-page `reply_count`, so reading a feed page never scans the whole
 timeline. An index on `actor_uri` backs every lookup of a remote actor's cached copy (the

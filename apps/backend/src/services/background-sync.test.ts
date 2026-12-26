@@ -10,7 +10,7 @@ const setup = ({
   runPass = vi.fn(async () => 'done'),
 } = {}) => {
   const deps = {
-    dataType: 'files',
+    dataTypes: ['files'],
     getVisibleSyncStates: vi.fn(async () => states),
     isConnected: vi.fn(async () => connected),
     provider: 'dropbox',

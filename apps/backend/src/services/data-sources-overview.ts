@@ -22,6 +22,7 @@ export type SourceSettings = Pick<
   | 'home_assistant_token_set'
   | 'home_assistant_url'
   | 'lastfm_username'
+  | 'nextcloud_connected'
   | 'oura_connected'
   | 'rescue_time_key'
   | 'strava_connected'
@@ -106,6 +107,7 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
   lastfm: lastFmState,
   mpris: ({ activity }) =>
     activeIf(activity.media_plays, 'Data received in the last 7 days', 'No data in the last 7 days'),
+  nextcloud: ({ settings }) => connected(settings.nextcloud_connected),
   oura: ({ settings }) => connected(settings.oura_connected),
   owntracks: ({ activity }) =>
     activeIf(

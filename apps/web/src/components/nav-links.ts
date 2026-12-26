@@ -139,6 +139,11 @@ export const DATA_SOURCE_LINKS = [
     description: 'The weather where you were, from Open-Meteo.',
   },
   { label: 'Calendars', path: '/data-sources/calendars', description: 'Events from your calendars.' },
+  {
+    label: 'Nextcloud',
+    path: '/data-sources/nextcloud',
+    description: 'Events, birthdays and activity files from your Nextcloud.',
+  },
 ]
 
 const isAlwaysShown = (path: string): boolean =>

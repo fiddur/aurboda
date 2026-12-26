@@ -5,6 +5,7 @@ import { z } from 'zod'
 import {
   authTokenResponseSchema,
   sessionInfoResponseSchema,
+  sessionTokenResponseSchema,
   signupBodySchema,
   signupResponseSchema,
 } from '../schemas/admin.ts'
@@ -21,9 +22,13 @@ import {
   oidcDiscoverResponseSchema,
 } from '../schemas/oidc.ts'
 import {
+  connectedAppsResponseSchema,
+  mastodonAppBodySchema,
+  mastodonAppResponseSchema,
   oauthAuthorizationBodySchema,
   oauthAuthorizationResponseSchema,
   oauthClientInfoResponseSchema,
+  plainErrorSchema,
 } from '../schemas/site.ts'
 import {
   authActionResponseSchema,
@@ -274,6 +279,41 @@ export const paths: ZodOpenApiPathsObject = {
       tags: ['Auth'],
     },
   },
+  '/auth/session/renew': {
+    post: {
+      description:
+        "Swap the session token for a renewable one, issued now. A renewable token stops working 30 days after it was issued, so a client that calls this must store the new token and call it again while in use (the web app does so daily). Takes a renewable token that is still valid, or the token of a sign-in, which has no maximum age: a client that cannot store a new token keeps using that one. The old token is not ended: that takes `POST /auth/sessions/revoke-all`. Allowed for a read-only account. No MCP twin: it is about the caller's own session.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: sessionTokenResponseSchema } },
+          description: 'The renewable token',
+        },
+        401: errorResponse('Not authenticated, or the renewable token expired'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Renew my session',
+      tags: ['Auth'],
+    },
+  },
+  '/auth/sessions/revoke-all': {
+    post: {
+      description:
+        "Sign out everywhere: end every other session token of the signed-in account (other browsers, the Android app, `GET /auth/token` tokens). API tokens, MCP sign-ins and Health Bridge devices keep working. The answer's token is the new session, a renewable one: the client replaces the token it holds with it. Allowed for a read-only account. No MCP twin: it is session-only.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: sessionTokenResponseSchema } },
+          description: 'The other sessions are ended; the answer carries the new session token',
+        },
+        401: errorResponse('Not authenticated'),
+        409: errorResponse(
+          "The account has no account record to store the change on (ask the server's admin)",
+        ),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sign out everywhere',
+      tags: ['Auth'],
+    },
+  },
   '/auth/strava/complete': { post: completeOperation(strava) },
   '/auth/strava/connect': { get: connectOperation(strava) },
   '/auth/strava/disconnect': {
@@ -315,7 +355,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        'Create a named API token. It has full access to the account’s data, but cannot change how the account is signed in to (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
+        'Create a named API token. It reads and writes the account’s data, but cannot change how the account is signed in to, export the whole database, delete the account or change the server’s settings (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
       requestBody: { content: { 'application/json': { schema: createApiTokenBodySchema } } },
       responses: {
         200: {
@@ -376,7 +416,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/oauth/authorizations': {
     post: {
       description:
-        'The signed-in user allows an MCP client, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. Allowed for a read-only account, since connecting a client stores none of its data.',
+        'The signed-in user allows an MCP client or an app, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. An app gets the scopes in `scope`, or all it registered when there is none; an MCP client gets the whole account whatever `scope` says. Allowed for a read-only account, since connecting a client stores none of its data.',
       requestBody: { content: { 'application/json': { schema: oauthAuthorizationBodySchema } } },
       responses: {
         200: {
@@ -384,22 +424,60 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Allowed: where to send the browser',
         },
         400: errorResponse(
-          'Invalid body, an unknown client, a redirect URI the client did not register, or a PKCE method other than S256',
+          'Invalid body, an unknown client, a redirect URI the client did not register, a scope the app did not register, or a PKCE method other than S256',
         ),
         401: errorResponse('Not authenticated'),
       },
       security: [{ bearerAuth: [] }],
-      summary: 'Allow an MCP client',
+      summary: 'Allow an MCP client or an app',
+      tags: ['Auth'],
+    },
+  },
+  '/oauth/connections': {
+    get: {
+      description:
+        'The apps and MCP clients connected to the account: each client that holds a live token for it, newest first, with what it may do.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: connectedAppsResponseSchema } },
+          description: 'The connected apps',
+        },
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List connected apps',
+      tags: ['Auth'],
+    },
+  },
+  '/oauth/connections/{client_id}': {
+    delete: {
+      description:
+        'Disconnect an app or MCP client: every token it holds for the account stops working at once. It has to ask again to connect. What it already published or stored stays. Allowed for a read-only account.',
+      requestParams: {
+        path: z.object({
+          client_id: z.string().meta({ description: 'Client ID, from `GET /oauth/connections`' }),
+        }),
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: baseResponseSchemaMeta } },
+          description: 'Disconnected',
+        },
+        401: errorResponse('Not authenticated'),
+        404: errorResponse('No such app is connected'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Disconnect an app',
       tags: ['Auth'],
     },
   },
   '/oauth/clients/{client_id}': {
     get: {
       description:
-        'A registered OAuth client (an MCP client that registered itself through `/register`): its name and redirect URIs, for the consent page to show.',
+        'A registered OAuth client, for the consent page to show: its name and redirect URIs, and for an app (registered through `POST /v1/apps`) its website and scopes. An MCP client (registered through `/register`) has no scopes.',
       requestParams: {
         path: z.object({
-          client_id: z.string().meta({ description: 'Client ID from dynamic registration' }),
+          client_id: z.string().meta({ description: 'Client ID from registration' }),
         }),
       },
       responses: {
@@ -413,6 +491,32 @@ export const paths: ZodOpenApiPathsObject = {
       security: [{ bearerAuth: [] }],
       summary: 'Get an OAuth client',
       tags: ['Auth'],
+    },
+  },
+  '/v1/apps': {
+    post: {
+      description:
+        'Register an app, the way Mastodon clients do. The app gets a client ID and a secret, asks people to connect at `/authorize` (PKCE S256 required) and exchanges the code at `/oauth/token`. Its tokens open only what their scopes name, never `/mcp` or the rest of this API. See docs/mastodon-api.md. No authentication. Rate limited.',
+      requestBody: {
+        content: {
+          'application/json': { schema: mastodonAppBodySchema },
+          'application/x-www-form-urlencoded': { schema: mastodonAppBodySchema },
+        },
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: mastodonAppResponseSchema } },
+          description: 'The registered app, with its secret',
+        },
+        422: {
+          content: { 'application/json': { schema: plainErrorSchema } },
+          description: 'No name, no usable redirect URI, too many or too long ones, or an unknown scope',
+        },
+        429: errorResponse('Too many requests'),
+      },
+      summary: 'Register an app',
+      tags: ['Auth'],
+      'x-audience': 'login',
     },
   },
   '/signup': {

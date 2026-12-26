@@ -7,6 +7,7 @@ import type { ScreentimeBucketParsed } from '../../state/api'
 
 import { SCREENTIME_COLORS } from '../../theme'
 import { type BarLayoutResult, slotPixels } from './barLayout'
+import { escapeHtml, safeCssColor } from './formatting'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SvgGroup = d3.Selection<SVGGElement, unknown, any, any>
@@ -197,15 +198,15 @@ export const buildScreentimeTooltipHtml = (
 
   for (const cat of topLevels) {
     html += `<div class="tooltip-detail" style="padding-left:8px">`
-    html += `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${cat.color};margin-right:4px"></span>`
-    html += `<strong>${cat.name}</strong> <span>${formatSec(cat.total_sec)}</span></div>`
+    html += `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${safeCssColor(cat.color)};margin-right:4px"></span>`
+    html += `<strong>${escapeHtml(cat.name)}</strong> <span>${formatSec(cat.total_sec)}</span></div>`
 
     const children = cat.children.filter((c) => c.path.length > 1).sort((a, b) => b.total_sec - a.total_sec)
 
     for (const child of children) {
       const label = child.path.slice(1).join(' > ')
       html += `<div class="tooltip-detail" style="padding-left:24px;font-size:11px;color:var(--gray-400)">`
-      html += `${label} <span>${formatSec(child.total_sec)}</span></div>`
+      html += `${escapeHtml(label)} <span>${formatSec(child.total_sec)}</span></div>`
     }
   }
 

@@ -28,7 +28,12 @@ import {
   iso8601DateTimeSchema,
   metricTypeSchema,
 } from './common.ts'
-import { activityImpactTypeSchema, selectorSchema } from './correlations.ts'
+import {
+  activityImpactTypeSchema,
+  hasMatchPatternWithinLimit,
+  MATCH_PATTERN_TOO_LONG,
+  selectorSchema,
+} from './correlations.ts'
 import { dashboardConfigSchema, periodKeySchema } from './dashboard.ts'
 import {
   feedStructuredDashboardShareSchema,
@@ -193,15 +198,16 @@ export type UpdateFeedPostBody = z.infer<typeof updateFeedPostBodySchema>
  * challenge (a personal note plus the challenge's canonical join-by-URL link);
  * `exercise` shares one exercise's progress (records, trend, recent sessions);
  * `dashboard` shares one finished period of a period dashboard; `reply` is a
- * Mastodon-style comment on another post (`inReplyTo` + a `Mention` of its author). Modelled as a post *kind* rather than a separate entity so
- * every kind reuses the whole feed (visibility, federation, home timeline, the
+ * Mastodon-style comment on another post (`inReplyTo` + a `Mention` of its author);
+ * `text` is a short post that is nothing but plain text. Modelled as a post *kind*
+ * rather than a separate entity so every kind reuses the whole feed (visibility, federation, home timeline, the
  * public-profile feed, permalinks).
  */
 export const feedPostKindSchema = z
-  .enum(['activity', 'article', 'challenge', 'exercise', 'dashboard', 'reply'])
+  .enum(['activity', 'article', 'challenge', 'exercise', 'dashboard', 'reply', 'text'])
   .meta({
     description:
-      "Feed post kind: an activity share, a long-form article, a challenge invitation, an exercise's progress, one period of a dashboard, or a reply to another post",
+      "Feed post kind: an activity share, a long-form article, a challenge invitation, an exercise's progress, one period of a dashboard, a reply to another post, or a short plain text post",
     id: 'FeedPostKind',
   })
 
@@ -232,6 +238,23 @@ export const replyToPostBodySchema = z
   .meta({ id: 'ReplyToPostBody' })
 
 export type ReplyToPostBody = z.infer<typeof replyToPostBodySchema>
+
+export const createTextPostBodySchema = z
+  .object({
+    message: z
+      .string()
+      .min(1)
+      .max(feedPostMessageMaxLength)
+      .refine((text) => text.trim().length > 0, { message: 'A text post needs its text' })
+      .meta({
+        description:
+          'The text of the post: plain text, not markdown. Line breaks are kept, web addresses are linked, a typed `@user@host` mentions that account, and typed `#tags` become the hashtags of the post. Must be non-blank after trimming.',
+      }),
+    visibility: feedVisibilitySchema.default('public'),
+  })
+  .meta({ id: 'CreateTextPostBody' })
+
+export type CreateTextPostBody = z.infer<typeof createTextPostBodySchema>
 
 /**
  * The stored payload of a `challenge` post: what the post links to. A snapshot
@@ -588,6 +611,22 @@ export const articleContentSchema = z
 
 export type ArticleContent = z.infer<typeof articleContentSchema>
 
+const nullableText = (description: string) => z.string().nullable().meta({ description })
+
+export const linkCardSchema = z
+  .object({
+    description: nullableText("The page's description as plain text, if it has one"),
+    image_height: z.number().int().nullable().meta({ description: "The picture's height in px, if known" }),
+    image_url: nullableText("The page's picture (https), served by the linked site; null when it has none"),
+    image_width: z.number().int().nullable().meta({ description: "The picture's width in px, if known" }),
+    site_name: nullableText("The site's name as the page gives it; null when it gives none (show the host)"),
+    title: z.string().meta({ description: "The page's title as plain text" }),
+    url: z.string().meta({ description: 'The linked page (https, without its fragment)' }),
+  })
+  .meta({ description: 'A preview of the page a post links to, as its server read it', id: 'LinkCard' })
+
+export type LinkCard = z.infer<typeof linkCardSchema>
+
 /** A feed post as seen by its owner. */
 export const feedPostSchema = z
   .object({
@@ -629,6 +668,10 @@ export const feedPostSchema = z
       description:
         'How many remote actors boosted (`Announce`d) this post, not counting hashtag accounts on the tag actor host; absent on share, update and public single-post responses',
     }),
+    card: linkCardSchema.optional().meta({
+      description:
+        'A preview of the first web page the text links to, on `text` and `reply` posts; absent when there is no such link, the page has no preview, or this server has not read it yet',
+    }),
     challenge: challengeShareSchema
       .optional()
       .meta({ description: 'Challenge link payload, present only for `challenge` posts' }),
@@ -641,11 +684,11 @@ export const feedPostSchema = z
     // The exact HTML `content` that federates for this post (headline + shared
     // scalar summary), so a client can render the post WYSIWYG — matching what
     // Mastodon shows — instead of reconstructing it from the metric keys. Absent
-    // when there is no resolvable activity.
-    content: z
-      .string()
-      .optional()
-      .meta({ description: 'Rendered AS2 `content` HTML for the post (as federated)' }),
+    // when an activity post has no resolvable activity.
+    content: z.string().optional().meta({
+      description:
+        'Rendered AS2 `content` HTML for the post (as federated); for a `text` post, and a `reply` made by a connected app, its text with web addresses, mentions and hashtags linked. A `reply` written in Aurboda has none: show its `message`.',
+    }),
     created_at: z.string().meta({ description: 'Creation timestamp (ISO 8601)' }),
     id: z.string().uuid().meta({ description: 'Feed post ID' }),
     include_chart: z.boolean().meta({ description: 'Whether a chart image is attached' }),
@@ -672,7 +715,8 @@ export const feedPostSchema = z
       .optional()
       .meta({ description: 'The replied-to object id, present only for `reply` posts' }),
     kind: feedPostKindSchema.meta({
-      description: 'Post kind: `activity`, `article`, `challenge`, `exercise`, `dashboard` or `reply`',
+      description:
+        'Post kind: `activity`, `article`, `challenge`, `exercise`, `dashboard`, `reply` or `text`',
     }),
     like_count: z.number().int().optional().meta({
       description:
@@ -680,16 +724,16 @@ export const feedPostSchema = z
     }),
     mentions: z.array(postMentionSchema).optional().meta({
       description:
-        'The accounts the post mentions: those an activity share names, or the handles typed in an article that resolved when it was published or edited; absent when none',
+        'The accounts the post mentions: those an activity share names, or the handles typed in an article or a text post that resolved when it was published or edited; absent when none',
     }),
     quote_count: z.number().int().optional().meta({
       description:
         'How many remote posts quote this post under an approval we granted (FEP-044f); absent on share, update and public single-post responses',
     }),
-    message: z
-      .string()
-      .optional()
-      .meta({ description: 'Personal message shared with the post (plain text), if any' }),
+    message: z.string().optional().meta({
+      description:
+        'Personal message shared with the post (plain text), if any; for a `text` post, its whole text',
+    }),
     // The resolved scalar values behind `included_metrics`, typed — the same
     // shapes the structured-enrichment payload carries — so the web can render a
     // native stat grid instead of parsing the flattened `content` HTML. Resolved
@@ -905,9 +949,22 @@ export const dashboardSharePreviewResponseSchema = baseResponseSchema
 
 export type DashboardSharePreviewResponse = z.infer<typeof dashboardSharePreviewResponseSchema>
 
+/** Limits what stored articles may exceed; publishing a draft goes through `createArticleBodySchema`. */
+const articleBlocksInputSchema = z
+  .array(articleBlockSchema)
+  .max(100)
+  .refine(
+    (blocks) =>
+      blocks.every(
+        (block) =>
+          block.type !== 'correlation' || [block.trigger, block.outcome].every(hasMatchPatternWithinLimit),
+      ),
+    { message: MATCH_PATTERN_TOO_LONG },
+  )
+
 export const createArticleBodySchema = z
   .object({
-    blocks: z.array(articleBlockSchema).max(100).default([]).meta({
+    blocks: articleBlocksInputSchema.default([]).meta({
       description: 'Ordered content blocks (prose, charts, correlations, challenges, impact charts)',
     }),
     default_end: iso8601DateTimeSchema.optional().meta({
@@ -929,11 +986,7 @@ export type CreateArticleBody = z.infer<typeof createArticleBodySchema>
 
 export const updateArticleBodySchema = z
   .object({
-    blocks: z
-      .array(articleBlockSchema)
-      .max(100)
-      .optional()
-      .meta({ description: 'Replacement ordered content blocks' }),
+    blocks: articleBlocksInputSchema.optional().meta({ description: 'Replacement ordered content blocks' }),
     default_end: iso8601DateTimeSchema.optional().meta({ description: 'Default window end (ISO 8601)' }),
     default_start: iso8601DateTimeSchema.optional().meta({ description: 'Default window start (ISO 8601)' }),
     tags: postTagsInputSchema.optional().meta({
@@ -1393,6 +1446,10 @@ export const timelineEntrySchema = z
     boosted_by: timelineBoostedBySchema.optional().meta({
       description: 'On a boost card, the followee who boosted the original post',
     }),
+    card: linkCardSchema.optional().meta({
+      description:
+        'A preview of the first web page the post links to, on a post without `images` and `structured`; absent when there is no such link, the page has no preview, or this server has not read it yet',
+    }),
     content: z
       .string()
       .meta({ description: 'The post HTML (already sanitised server-side; safe to render)' }),
@@ -1448,6 +1505,49 @@ export const timelineEntryResponseSchema = baseResponseSchema
 
 export type TimelineEntryResponse = z.infer<typeof timelineEntryResponseSchema>
 
+export const resolveFediverseBodySchema = z
+  .object({
+    uri: z.string().trim().min(1).max(2048).meta({
+      description:
+        'The URL of a post or account on another server, or a handle (`@user@host`, `acct:user@host`)',
+      example: 'https://mastodon.social/@alice/109574160582937075',
+    }),
+  })
+  .meta({ description: 'A post or account on another server to open here', id: 'ResolveFediverseBody' })
+
+export type ResolveFediverseBody = z.infer<typeof resolveFediverseBodySchema>
+
+export const resolvedAccountSchema = z
+  .object({
+    actor_uri: z
+      .string()
+      .meta({ description: "The account's ActivityPub actor URI, which `POST /feed/following` accepts" }),
+    avatar_url: z.string().nullable().meta({ description: "The account's avatar URL, if known" }),
+    display_name: z.string().nullable().meta({ description: "The account's display name, if known" }),
+    following: followingActorSchema
+      .nullable()
+      .meta({ description: 'Your follow of this account, pending or accepted; null when not followed' }),
+    handle: z.string().nullable().meta({ description: "The account's `@user@host` handle, if resolvable" }),
+    is_self: z.boolean().meta({ description: 'Whether this is your own account' }),
+    url: z.string().nullable().meta({ description: "The account's profile page (http or https), if known" }),
+  })
+  .meta({ description: 'A fediverse account looked up by its URL or handle', id: 'ResolvedAccount' })
+
+export type ResolvedAccount = z.infer<typeof resolvedAccountSchema>
+
+export const resolveFediverseResponseSchema = baseResponseSchema
+  .extend({
+    account: resolvedAccountSchema.optional().meta({ description: 'The account, when `kind` is `account`' }),
+    entry: timelineEntrySchema.optional().meta({
+      description:
+        'The post, when `kind` is `post`: like, boost and reply to it by its `id`, as to any timeline entry',
+    }),
+    kind: z.enum(['account', 'post']).optional().meta({ description: 'What the address turned out to be' }),
+  })
+  .meta({ description: 'What a fediverse address resolved to', id: 'ResolveFediverseResponse' })
+
+export type ResolveFediverseResponse = z.infer<typeof resolveFediverseResponseSchema>
+
 export const publicTagPostsQuerySchema = z
   .object({
     cursor: z.string().optional().meta({ description: "Opaque cursor from a previous page's `next_cursor`" }),
@@ -1460,6 +1560,7 @@ export const publicTagPostSchema = timelineEntrySchema
   .pick({
     actor_uri: true,
     avatar_url: true,
+    card: true,
     content: true,
     display_name: true,
     handle: true,

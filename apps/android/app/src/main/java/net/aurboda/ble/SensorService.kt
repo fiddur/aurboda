@@ -40,12 +40,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import net.aurboda.CredentialsManager
+import net.aurboda.DataResult
 import net.aurboda.MainActivity
+import net.aurboda.PendingActivityOutcome
+import net.aurboda.PendingActivityPayload
+import net.aurboda.PendingEntry
+import net.aurboda.PendingPayload
 import net.aurboda.R
+import net.aurboda.addPendingEntry
 import net.aurboda.appJson
+import net.aurboda.getCachedActivityTypes
 import net.aurboda.isPermanentRefusal
+import net.aurboda.markPendingEntryFailed
 import net.aurboda.phonesensors.PhoneSensorUploadOutcome
 import net.aurboda.phonesensors.postPhoneSensorReadings
+import net.aurboda.postActivity
+import net.aurboda.releasePendingEntry
+import net.aurboda.removePendingEntry
+import net.aurboda.sendPendingActivity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -102,6 +114,7 @@ data class SensorServiceState(
   val phoneStepCounterActive: Boolean = false,
   val phoneStepsSinceStart: Int = 0,
   val phoneStepLastUpdateTime: Instant? = null,
+  val treadmillSessionStart: Instant? = null,
 ) {
   // Convenience accessors for backward compatibility and easy access
   val hrDevice: DeviceState? get() = connectedDevices.values.find { it.device.type == SensorType.HEART_RATE }
@@ -211,6 +224,8 @@ class SensorService : Service() {
   private val speedSampleBuffer = mutableListOf<SpeedSample>()
   private var lastRecordedSpeedKmh: Float? = null
   private var carriedClimb: CarriedClimb? = null
+  private var treadmillSessions: Map<String, TreadmillSession> = emptyMap() // keyed by device address
+  private var storedTreadmillSessions: Map<String, TreadmillSession> = emptyMap()
   private val rrIntervalBuffer = ArrayDeque<Int>(RR_BUFFER_MAX_SIZE)
   private val hrChartBuffer = mutableListOf<ChartDataPoint>()
   private val hrvChartBuffer = mutableListOf<ChartDataPoint>()
@@ -240,6 +255,7 @@ class SensorService : Service() {
     super.onCreate()
     Log.d(TAG, "Service created")
     createNotificationChannel()
+    restoreTreadmillSessions()
   }
 
   override fun onStartCommand(
@@ -601,6 +617,9 @@ class SensorService : Service() {
     if (disconnectedType == SensorType.TREADMILL && manager != null) {
       carriedClimb = climbToCarry(deviceAddress, manager.climb, shouldAutoReconnect)
     }
+    if (disconnectedType == SensorType.TREADMILL && !shouldAutoReconnect) {
+      applyAutoLogSteps(onTreadmillGone(treadmillSessions, deviceAddress))
+    }
 
     manager?.close()
     connectionManagers.remove(deviceAddress)
@@ -786,6 +805,7 @@ class SensorService : Service() {
       serviceScope.launch {
         manager.treadmillReadings.collect { reading ->
           val kmh = reading.speedKmh ?: return@collect
+          applyAutoLogSteps(onTreadmillSpeed(treadmillSessions, deviceAddress, reading.timestamp.toEpochMilli(), kmh))
           synchronized(bufferLock) {
             if (shouldRecordSpeed(lastRecordedSpeedKmh, kmh)) {
               speedSampleBuffer.add(
@@ -801,12 +821,75 @@ class SensorService : Service() {
     deviceJobs[deviceAddress] = existingJobs
   }
 
+  private fun restoreTreadmillSessions() {
+    val sessions = TreadmillAutoLogPrefs.openSessions(this)
+    treadmillSessions = sessions
+    storedTreadmillSessions = sessions
+    publishTreadmillSessionStart()
+    // No sensor may connect again, and only the loop's tick ends a session the belt has left.
+    if (sessions.isNotEmpty()) startSyncLoop()
+  }
+
+  private fun applyAutoLogSteps(steps: AutoLogSteps) {
+    val startsChanged = startsOf(steps.sessions) != startsOf(treadmillSessions)
+    treadmillSessions = steps.sessions
+    steps.finished.forEach { logTreadmillActivity(it) }
+    if (startsChanged) {
+      storeTreadmillSessions()
+      publishTreadmillSessionStart()
+    }
+  }
+
+  private fun startsOf(sessions: Map<String, TreadmillSession>): Map<String, Long> = sessions.mapValues { it.value.start_millis }
+
+  private fun publishTreadmillSessionStart() {
+    val start = earliestStart(treadmillSessions)?.let { Instant.ofEpochMilli(it) }
+    updateState { it.copy(treadmillSessionStart = start) }
+  }
+
+  private fun storeTreadmillSessions() {
+    if (treadmillSessions == storedTreadmillSessions) return
+    TreadmillAutoLogPrefs.saveOpenSessions(this, treadmillSessions)
+    storedTreadmillSessions = treadmillSessions
+  }
+
+  private fun logTreadmillActivity(finished: FinishedTreadmillSession) {
+    if (!TreadmillAutoLogPrefs.isEnabled(this)) return
+    val payload = autoLoggedTreadmillActivity(finished) ?: return
+    val entry = PendingEntry(data = PendingPayload.Activity(payload), created_at = Instant.now().toString())
+    addPendingEntry(this, entry, claim = true)
+    flushScope.launch { sendTreadmillActivity(entry.id, payload) }.invokeOnCompletion { releasePendingEntry(entry.id) }
+  }
+
+  private suspend fun sendTreadmillActivity(
+    entryId: String,
+    payload: PendingActivityPayload,
+  ) {
+    val credentials = CredentialsManager.getCredentials(this) ?: return
+    val outcome =
+      sendPendingActivity(
+        id = entryId,
+        payload = payload,
+        types = getCachedActivityTypes(this),
+        sendActivity = { body -> postActivity(httpClient, credentials.apiUrl, credentials.authToken, body) },
+        sendComment = { _, _ -> DataResult.Success(Unit) },
+        saveActivityId = {},
+      )
+    when (outcome) {
+      is PendingActivityOutcome.ActivityFailed ->
+        markPendingEntryFailed(this, entryId, outcome.error.message, outcome.error.statusCode)
+      PendingActivityOutcome.Sent, is PendingActivityOutcome.CommentFailed -> removePendingEntry(this, entryId)
+    }
+  }
+
   private fun startSyncLoop() {
     syncJob?.cancel()
     syncJob =
       serviceScope.launch {
         while (true) {
           delay(SYNC_INTERVAL_MS)
+          applyAutoLogSteps(onTreadmillsTick(treadmillSessions, System.currentTimeMillis()))
+          storeTreadmillSessions()
           syncPendingSamples()
           flushHealthConnectOncePerMinute()
         }
@@ -1472,6 +1555,8 @@ class SensorService : Service() {
 
     connectionManagers.values.forEach { it.close() }
     connectionManagers.clear()
+
+    applyAutoLogSteps(onTreadmillsGone(treadmillSessions))
 
     val (heartRate, speed) =
       synchronized(bufferLock) {

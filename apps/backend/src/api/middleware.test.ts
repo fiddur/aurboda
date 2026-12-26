@@ -35,6 +35,9 @@ vi.mock('../services/retype-legacy-screentime.ts', () => ({
 vi.mock('../services/redact-garmin-login-audit.ts', () => ({
   redactGarminLoginAudit: vi.fn(async () => ({ redacted: 0, skipped: true })),
 }))
+vi.mock('../services/sanitize-stored-svg-icons.ts', () => ({
+  sanitizeStoredSvgIcons: vi.fn(async () => ({ sanitized: 0, skipped: true, unreadable: 0 })),
+}))
 vi.mock('../services/exported-shared-food.ts', () => ({
   reconcileExportedSharedFoodItems: vi.fn(async () => null),
 }))
@@ -46,12 +49,16 @@ const db = await import('../db/index.ts')
 const backfill = await import('../services/backfill-screentime-activities.ts')
 const retype = await import('../services/retype-legacy-screentime.ts')
 const redact = await import('../services/redact-garmin-login-audit.ts')
+const svgIcons = await import('../services/sanitize-stored-svg-icons.ts')
 const auditLog = await import('../services/audit-log.ts')
 const { createAuditLogMiddleware, createAuthMiddleware } = await import('./middleware.ts')
 
 /** Tokens are `token-<user>`; anything else is rejected, as a bad token is. */
 const auth: Auth = {
   createToken: (user) => `token-${user}`,
+  readToken: () => {
+    throw new Error('not used')
+  },
   getUsernameFromToken: (token) => {
     if (!token.startsWith('token-')) throw new Error('unauthenticated')
     return token.slice('token-'.length)
@@ -147,6 +154,12 @@ describe('createAuthMiddleware', () => {
     await get(buildApp(), 'alice')
 
     await vi.waitFor(() => expect(redact.redactGarminLoginAudit).toHaveBeenCalledWith('alice'))
+  })
+
+  test('sanitizes stored SVG icons in the same upkeep', async () => {
+    await get(buildApp(), 'alice')
+
+    await vi.waitFor(() => expect(svgIcons.sanitizeStoredSvgIcons).toHaveBeenCalledWith('alice'))
   })
 
   test('still serves the request when the schema check fails', async () => {
@@ -431,13 +444,17 @@ describe('createAuthMiddleware with sessions valid-from', () => {
     supertest(buildRealApp()).get('/who').set('Authorization', `Bearer ${token}`)
 
   test('refuses a session token issued before the account ended its sessions', async () => {
-    const response = await withToken(realAuth.createToken('alice', new Date(validFrom.getTime() - 1000)))
+    const response = await withToken(
+      realAuth.createToken('alice', { issuedAt: new Date(validFrom.getTime() - 1000) }),
+    )
     expect(response.status).toBe(401)
     expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
   })
 
   test('accepts one issued after', async () => {
-    const response = await withToken(realAuth.createToken('alice', new Date(validFrom.getTime() + 1000)))
+    const response = await withToken(
+      realAuth.createToken('alice', { issuedAt: new Date(validFrom.getTime() + 1000) }),
+    )
     expect(response.status).toBe(200)
     expect(response.body.user).toBe('alice')
   })

@@ -97,6 +97,7 @@ import {
   type PushedThreadDeps,
 } from '../challenge-thread-remote.ts'
 import { resolveFeedActivity } from '../feed.ts'
+import { requestLinkCard } from '../link-cards/index.ts'
 import { notifier, type RaiseNotificationInput } from '../notifications.ts'
 import { buildProfileUrl } from '../share-urls.ts'
 import {
@@ -122,6 +123,8 @@ import {
   buildFeedNote,
   buildReplyNote,
   buildReplyNoteCreate,
+  buildTextNote,
+  buildTextNoteCreate,
   contextThreadSignal,
   deliverToRelays,
   type FeedDeliveryDeps,
@@ -130,6 +133,7 @@ import {
   toDeliverableDashboard,
   toDeliverableExercise,
   toDeliverableReply,
+  toDeliverableText,
 } from './deliver.ts'
 import { orderedFrom } from './delivery-order.ts'
 import { exerciseNoteContent } from './exercise-object.ts'
@@ -154,7 +158,12 @@ import {
   handleInstanceActorUndo,
   isInstanceDelivery,
 } from './public-tag-ingest.ts'
-import { fetchActorPresentation, resolveAnnouncedNote, validateAnnounce } from './remote-lookup.ts'
+import {
+  fetchActorPresentation,
+  resolveAnnouncedNote,
+  resolveBoostAuthor,
+  validateAnnounce,
+} from './remote-lookup.ts'
 import { temporalInstantToDate } from './temporal-interop.ts'
 import { capabilityTokenFrom, createAurbodaEnricher, inboundStructuredUrl } from './timeline-enrich.ts'
 import {
@@ -272,6 +281,8 @@ export interface IngestNoteOptions {
    * `mention_only` raises it only when it is a `feed_mention`.
    */
   notify?: { source: Pick<FeedFollowingRecord, 'notify_on_post' | 'tag'> | null; mention_only?: boolean }
+  /** The recipient opened the Note by URL: it is stored, but kept out of their home timeline. */
+  lookedUp?: boolean
   /** The Note's `quant:structuredUrl`, read off the received document (see `inboundStructuredUrl`). */
   structuredUrl?: string
 }
@@ -301,7 +312,7 @@ export const ingestNoteForRecipient = async (
   enrich: (objectUri: string, token?: string) => Promise<FeedStructuredPost | null>,
   /** Web origin — the recipient's own actor URI (Mention detection) and post prefix. */
   origin: string,
-  { boost, notify, onNewEntry, structuredUrl }: IngestNoteOptions = {},
+  { boost, lookedUp, notify, onNewEntry, structuredUrl }: IngestNoteOptions = {},
 ): Promise<boolean> => {
   const input = noteToTimelineInput(note, author, Date.now(), boost)
   if (input == null) return false
@@ -325,12 +336,15 @@ export const ingestNoteForRecipient = async (
   const { id, inserted } = await upsertTimelineEntry(user, {
     ...input,
     images,
+    looked_up: lookedUp,
     mentions_me: mentionsMe,
     structured,
     tags,
   })
-  if (input.boost_of_uri == null) await deleteBoostCardsOf(user, input.object_uri)
-  if (!inserted || (onNewEntry == null && notify == null)) return true
+  if (input.boost_of_uri == null && !lookedUp) await deleteBoostCardsOf(user, input.object_uri)
+  if (!inserted) return true
+  requestLinkCard({ ...input, images, mentions_me: mentionsMe, structured })
+  if (onNewEntry == null && notify == null) return true
   const visible = await isVisibleToReader(user, id, origin)
   if (visible) onNewEntry?.(user)
   if (notify != null) {
@@ -416,28 +430,8 @@ const recordOwnPostReaction = async (
   }
 }
 
-/**
- * The boosted Note's author, for the boost card's snapshot: the cached
- * `feed_following` row when we already follow them (no network), else the actor
- * document **fetched from the attribution id**.
- *
- * Never `note.getAttribution()`: Fedify returns an actor inlined in the Note
- * without fetching anything, so a hostile booster could embed a `Person` with
- * any `preferredUsername`/`name` under a real person's id and we would store a
- * forged byline — hence `fetchActorPresentation`. An author we can't verify means
- * no boost card at all: showing someone's post under an unverified name is worse
- * than not showing it.
- */
-const resolveBoostAuthor = async (
-  ctx: InboxContext<void>,
-  me: string,
-  attributionId: URL,
-): Promise<TimelineAuthor | null> => {
-  const followed = await getFeedFollowingByActor(me, attributionId.href)
-  if (followed != null) return followed
-  const presentation = await fetchActorPresentation(ctx, me, attributionId)
-  return presentation == null ? null : { ...presentation, actor_uri: attributionId.href }
-}
+const isDirectlyInTimeline = async (me: string, noteUri: string): Promise<boolean> =>
+  (await getTimelineEntryByObjectUri(me, noteUri))?.looked_up === false
 
 const foldIfTagCard = async (me: string, tag: string | null, noteUri: string): Promise<void> => {
   if (tag != null) await foldTagBoostCards(me, noteUri)
@@ -455,7 +449,8 @@ const foldIfTagCard = async (me: string, tag: string | null, noteUri: string): P
  * **fetched from their own ids**, never taken from the activity body (see
  * `resolveAnnouncedNote`); the Note must be on the same host as the announced id
  * and declare `attributedTo`; and a post ALREADY in this timeline directly gets
- * no boost card (Mastodon hides a reblog of a post you have). A followed tag's
+ * no boost card (Mastodon hides a reblog of a post you have; one only opened by
+ * URL is not in the timeline). A followed tag's
  * `Announce` of a Note another followed tag already carded joins that card as a
  * carrier (`addTagBoostCarrier`): one card, no second notification. Two that arrive together
  * both make a card, and `foldTagBoostCards` folds them into one.
@@ -475,7 +470,7 @@ const ingestBoostedNote = async (
     if (booster == null || !booster.accepted) return
     const announced = await resolveAnnouncedNote(ctx, me, valid.objectId)
     if (announced == null) return
-    if ((await getTimelineEntryByObjectUri(me, announced.uri)) != null) return
+    if (await isDirectlyInTimeline(me, announced.uri)) return
     const carrier = {
       actor_uri: booster.actor_uri,
       announce_uri: valid.announceUri,
@@ -902,6 +897,10 @@ const ingestStrangerInvolvement = async (
   { enrich, onNewEntry, structuredUrl, timelineNotify = 'all' }: StrangerIngestOptions,
 ): Promise<boolean> => {
   if (activity.actorId == null) return false
+  // Require EXPLICIT attribution to the signing actor BEFORE the actor fetch —
+  // `noteToTimelineInput` enforces the same rule (#1018), but only after we'd
+  // have paid a network round-trip for a Note we were always going to drop.
+  if (!object.attributionIds.some((uri) => uri.href === activity.actorId?.href)) return false
   const target = object.replyTargetIds[0]?.href
   const prefix = ownObjectPrefix(origin, me)
   const postId = target?.startsWith(prefix) ? target.slice(prefix.length) : null
@@ -911,10 +910,6 @@ const ingestStrangerInvolvement = async (
     const myActor = ownActorUri(origin, me)
     if (!(await noteMentionsActor(object, myActor))) return false
   }
-  // Require EXPLICIT attribution to the signing actor BEFORE the actor fetch —
-  // `noteToTimelineInput` enforces the same rule (#1018), but only after we'd
-  // have paid a network round-trip for a Note we were always going to drop.
-  if (!object.attributionIds.some((uri) => uri.href === activity.actorId?.href)) return false
   // Fedify verified the HTTP signature as `activity.actorId`; the byline comes
   // from THAT id's own actor document, never from an actor inlined in the
   // activity (see `fetchActorPresentation`). An unreadable actor drops the Note:
@@ -1281,9 +1276,12 @@ export const createFeedFederation = (
   delivery?: QueuedDelivery,
   /** Boosts of our posts by accounts on this host are hashtag feeds listing them, not people: no notification. */
   tagActorHost: () => Promise<string> = async () => DEFAULT_TAG_ACTOR_HOST,
+  /** `allowPrivateAddress` lets both deliveries and lookups reach private addresses; Fedify has no narrower switch. */
+  { allowPrivateAddress = false }: { allowPrivateAddress?: boolean } = {},
 ): Federation<void> => {
   const federation = createFederation<void>({
     ...delivery?.options,
+    allowPrivateAddress,
     kv: new MemoryKvStore(),
     // Pin the canonical origin (the public base URL) so actor ids, WebFinger
     // self-links, inbox/outbox URIs, etc. are always built with the right
@@ -1292,6 +1290,14 @@ export const createFeedFederation = (
     origin,
   })
   if (delivery != null) federation.setOutboxPermanentFailureHandler(delivery.onPermanentFailure)
+
+  // Where other servers send a visitor from here who wants to follow or answer something there.
+  federation.setWebFingerLinksDispatcher(() => [
+    {
+      rel: 'http://ostatus.org/schema/1.0/subscribe',
+      template: `${origin.replace(/\/+$/, '')}/authorize_interaction?uri={uri}`,
+    },
+  ])
 
   // Fetches native structured data (typed metrics + series) for ingested posts
   // that come from Aurboda instances, so the web can render a native chart.
@@ -1463,6 +1469,8 @@ export const createFeedFederation = (
       }
       const reply = toDeliverableReply(post)
       if (reply != null) return buildReplyNote(ctx, identifier, reply)
+      const text = toDeliverableText(post)
+      if (text != null) return buildTextNote(ctx, identifier, text)
       if (post.activity_id == null) return null
       // Resolve the merged-span activity so the served Note matches what the user
       // shared (and what we delivered), not just the anchor sub-activity (#881).
@@ -1555,6 +1563,8 @@ export const createFeedFederation = (
             }
             const reply = toDeliverableReply(post)
             if (reply != null) return buildReplyNoteCreate(ctx, identifier, reply)
+            const text = toDeliverableText(post)
+            if (text != null) return buildTextNoteCreate(ctx, identifier, text)
             if (post.activity_id == null) return null
             const activity = await resolveFeedActivity(identifier, post.activity_id)
             return activity == null ? null : buildFeedCreate(ctx, identifier, post, activity, apiBaseUrl)

@@ -1,0 +1,50 @@
+import axios from 'axios'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { auth } from '../auth'
+import { changeMyPassword } from './account-email'
+import { renewSessionToken, signOutEverywhere } from './sessions'
+
+vi.mock('axios', () => ({ default: { post: vi.fn() } }))
+vi.mock('../../config', () => ({ API_URL: 'http://api.test' }))
+vi.mock('../auth', () => ({ auth: { value: {} } }))
+
+const headers = { headers: { Authorization: 'Bearer old' } }
+
+beforeEach(() => {
+  vi.mocked(axios.post)
+    .mockReset()
+    .mockResolvedValue({ data: { success: true, token: 'new' } })
+  auth.value = { is_admin: true, token: 'old', token_renewed_at: 5, user: 'alice' }
+})
+
+describe('signOutEverywhere', () => {
+  it('keeps this browser signed in with the token of the answer, stamped as just renewed', async () => {
+    const before = Date.now()
+    await signOutEverywhere()
+    expect(axios.post).toHaveBeenCalledWith('http://api.test/auth/sessions/revoke-all', {}, headers)
+    expect(auth.value).toMatchObject({ is_admin: true, token: 'new', user: 'alice' })
+    expect(auth.value.token_renewed_at).toBeGreaterThanOrEqual(before)
+  })
+
+  it('leaves the session alone when it fails', async () => {
+    vi.mocked(axios.post).mockRejectedValue(new Error('409'))
+    await expect(signOutEverywhere()).rejects.toThrow('409')
+    expect(auth.value.token).toBe('old')
+  })
+})
+
+describe('renewSessionToken', () => {
+  it('asks with the given token and leaves storing to the caller', async () => {
+    expect(await renewSessionToken('old')).toBe('new')
+    expect(axios.post).toHaveBeenCalledWith('http://api.test/auth/session/renew', {}, headers)
+    expect(auth.value.token).toBe('old')
+  })
+})
+
+describe('changeMyPassword', () => {
+  it('stores the token without the stamp of the one before, so it is due', async () => {
+    await changeMyPassword({ current_password: 'a', new_password: 'b' })
+    expect(auth.value).toEqual({ is_admin: true, token: 'new', token_renewed_at: undefined, user: 'alice' })
+  })
+})

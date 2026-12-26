@@ -13,7 +13,7 @@ export const apiTokenSchema = z
   })
   .meta({
     description:
-      'A named API token: a credential with full access to the account, usable as a Bearer token or as the password in HTTP Basic auth (OwnTracks). The secret itself is never listed.',
+      'A named API token: a credential that reads and writes the account’s data, usable as a Bearer token or as the password in HTTP Basic auth (OwnTracks). The secret itself is never listed.',
     id: 'ApiToken',
   })
 

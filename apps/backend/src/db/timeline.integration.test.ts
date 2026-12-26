@@ -15,9 +15,11 @@ import {
   getBoostCardAuthor,
   getTimelineEntryById,
   getTimelineEntryByObjectUri,
+  getTimelineEntryShowingNote,
   hasCachedActorPresentation,
   holdsBoostCardWithoutFollowing,
   isTimelineEntryVisible,
+  listPublicTimelineRepliesUnder,
   listReplyUncheckedEntries,
   listTimelineEntries,
   listTimelineRepliesTo,
@@ -83,6 +85,17 @@ describe('Timeline store integration', () => {
     expect(edited.inserted).toBe(false)
     expect(edited.content).toBe('<p>edited</p>')
     expect(await listTimelineEntries(user, 10)).toHaveLength(1)
+  })
+
+  test('stores who may read the post and when it was edited, and an edit replaces both', async () => {
+    const user = getTestUser()
+    const unknown = await upsertTimelineEntry(user, entry(1))
+    expect(unknown).toMatchObject({ edited_at: null, visibility: null })
+    const edited_at = new Date('2026-07-01T12:00:00Z')
+    const edited = await upsertTimelineEntry(user, entry(1, { edited_at, visibility: 'unlisted' }))
+    expect(edited).toMatchObject({ edited_at, visibility: 'unlisted' })
+    const again = await upsertTimelineEntry(user, entry(1, { visibility: 'private' }))
+    expect(again).toMatchObject({ edited_at: null, visibility: 'private' })
   })
 
   test('stores + reads back the structured payload (JSONB); plain posts are null', async () => {
@@ -310,7 +323,7 @@ describe('Timeline store integration', () => {
 
     expect(await isTimelineEntryVisible(user, hidden.id, hiding)).toBe(false)
     expect(await isTimelineEntryVisible(user, involved.id, hiding)).toBe(true)
-    // With the setting on nothing is filtered — not even a row that is gone.
+    // With the setting on no reply is filtered.
     expect(await isTimelineEntryVisible(user, hidden.id, { ...hiding, show_replies: true })).toBe(true)
   })
 
@@ -495,6 +508,67 @@ describe('Timeline store integration', () => {
     const rec = await upsertTimelineEntry(user, entry(1, { structured }))
     await setTimelineEntryStructured(user, rec.id, null)
     expect((await listTimelineEntries(user, 10))[0].structured).toEqual(structured)
+  })
+
+  describe('looked-up posts (opened by URL, never delivered)', () => {
+    const hiding = { own_object_prefix: 'https://aurboda.example/users/me/feed/', show_replies: false }
+    const listed = async (user: string) => (await listTimelineEntries(user, 10)).map((e) => e.object_uri)
+
+    test('are stored but left out of the timeline, whatever the reply setting', async () => {
+      const user = getTestUser()
+      const rec = await upsertTimelineEntry(user, entry(1, { looked_up: true }))
+      const delivered = await upsertTimelineEntry(user, entry(2))
+      expect(rec.looked_up).toBe(true)
+      expect(delivered.looked_up).toBe(false)
+      expect((await getTimelineEntryById(user, rec.id))?.looked_up).toBe(true)
+      expect(await listed(user)).toEqual([delivered.object_uri])
+      expect(await isTimelineEntryVisible(user, rec.id, hiding)).toBe(false)
+      expect(await isTimelineEntryVisible(user, rec.id, { ...hiding, show_replies: true })).toBe(false)
+      expect(await isTimelineEntryVisible(user, delivered.id, hiding)).toBe(true)
+    })
+
+    test('join the timeline once delivered', async () => {
+      const user = getTestUser()
+      const lookedUp = await upsertTimelineEntry(user, entry(1, { looked_up: true }))
+      const delivered = await upsertTimelineEntry(user, entry(1))
+      expect(delivered.id).toBe(lookedUp.id)
+      expect(delivered.looked_up).toBe(false)
+      expect(await listed(user)).toEqual([delivered.object_uri])
+    })
+
+    test('a lookup of a delivered post does not hide it', async () => {
+      const user = getTestUser()
+      await upsertTimelineEntry(user, entry(1))
+      expect((await upsertTimelineEntry(user, entry(1, { looked_up: true }))).looked_up).toBe(false)
+      expect(await listed(user)).toHaveLength(1)
+    })
+
+    test('do not make a reply to them show in the timeline', async () => {
+      const user = getTestUser()
+      const parent = entry(1)
+      const reply = await upsertTimelineEntry(user, entry(2, { in_reply_to_uri: parent.object_uri }))
+      await upsertTimelineEntry(user, { ...parent, looked_up: true })
+      expect(await isTimelineEntryVisible(user, reply.id, hiding)).toBe(false)
+      await upsertTimelineEntry(user, parent)
+      expect(await isTimelineEntryVisible(user, reply.id, hiding)).toBe(true)
+    })
+
+    test('getTimelineEntryShowingNote finds the direct entry first, else the newest boost card', async () => {
+      const user = getTestUser()
+      const note = entry(1)
+      const card = (n: number) =>
+        entry(n, {
+          boost_of_uri: note.object_uri,
+          boosted_by_actor_uri: `https://remote.example/users/b${n}`,
+          object_uri: `https://remote.example/announces/${n}`,
+        })
+      expect(await getTimelineEntryShowingNote(user, note.object_uri)).toBeNull()
+      await upsertTimelineEntry(user, card(2))
+      const newest = await upsertTimelineEntry(user, card(3))
+      expect((await getTimelineEntryShowingNote(user, note.object_uri))?.id).toBe(newest.id)
+      const direct = await upsertTimelineEntry(user, note)
+      expect((await getTimelineEntryShowingNote(user, note.object_uri))?.id).toBe(direct.id)
+    })
   })
 
   test('purges every entry from an actor (on unfollow)', async () => {
@@ -1016,6 +1090,36 @@ describe('Timeline store integration', () => {
       await upsertTimelineEntry(user, entry(1, { in_reply_to_uri: TARGET }))
       await upsertTimelineEntry(user, entry(2, { in_reply_to_uri: TARGET }))
       expect(await listTimelineRepliesTo(user, TARGET, 1)).toHaveLength(1)
+    })
+
+    test('listPublicTimelineRepliesUnder leaves out what not everyone may read, and boosts', async () => {
+      const user = getTestUser()
+      const visible = await upsertTimelineEntry(
+        user,
+        entry(2, { in_reply_to_uri: TARGET, visibility: 'public' }),
+      )
+      const unlisted = await upsertTimelineEntry(
+        user,
+        entry(1, { in_reply_to_uri: OTHER, visibility: 'unlisted' }),
+      )
+      await upsertTimelineEntry(user, entry(3, { in_reply_to_uri: TARGET, visibility: 'private' }))
+      await upsertTimelineEntry(user, entry(4, { in_reply_to_uri: TARGET }))
+      await upsertTimelineEntry(
+        user,
+        entry(5, {
+          boost_of_uri: 'https://mastodon.example/notes/2',
+          in_reply_to_uri: TARGET,
+          visibility: 'public',
+        }),
+      )
+      await upsertTimelineEntry(user, entry(6, { visibility: 'public' }))
+
+      const ids = async (uris: string[], limit = 10) =>
+        (await listPublicTimelineRepliesUnder(user, uris, limit)).map((r) => r.id)
+      expect(await ids([TARGET, OTHER])).toEqual([unlisted.id, visible.id])
+      expect(await ids([TARGET, OTHER], 1)).toEqual([visible.id])
+      expect(await ids([TARGET])).toEqual([visible.id])
+      expect(await ids([])).toEqual([])
     })
 
     test('past the limit it keeps the LATEST replies, still oldest first (#1109)', async () => {

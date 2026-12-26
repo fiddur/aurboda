@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { MetricBucketParsed } from '../../utils/chart'
 
-import { computeYScales, drawMetricsYAxes } from './drawMetricsTrack'
+import { buildTrainingLoadOnlyTooltipHtml, computeYScales, drawMetricsYAxes } from './drawMetricsTrack'
 
 const hrvBucket = (min: number, max: number): MetricBucketParsed => ({
   end: new Date('2026-01-01T01:00:00Z'),
@@ -50,5 +50,29 @@ describe('drawMetricsYAxes', () => {
     drawMetricsYAxes(g, computeYScales([hrvBucket(20, 80)], 0, 200), 500)
     drawMetricsYAxes(g, null, 500)
     expect(g.selectAll('*').size()).toBe(0)
+  })
+})
+
+describe('buildTrainingLoadOnlyTooltipHtml', () => {
+  it('escapes a workout title', () => {
+    const time = '2026-01-01T10:00:00.000Z'
+    const html = buildTrainingLoadOnlyTooltipHtml(
+      new Date(time),
+      [{ activity_impulse: 0, atl: 20, ctl: 30, time, training_impulse: 40, tsb: 10 }],
+      [
+        {
+          activity_type: 'running',
+          date: '2026-01-01',
+          duration_minutes: 30,
+          end_time: '2026-01-01T10:30:00.000Z',
+          start_time: time,
+          title: '<b>x</b>',
+          trimp: 40,
+          trimp_basis: 'hr',
+        },
+      ],
+    )
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;: 30min')
+    expect(html).not.toContain('<b>')
   })
 })

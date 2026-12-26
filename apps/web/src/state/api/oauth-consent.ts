@@ -1,4 +1,7 @@
 import type {
+  BaseResponse,
+  ConnectedApp,
+  ConnectedAppsResponse,
   OAuthAuthorizationBody,
   OAuthAuthorizationResponse,
   OAuthClientInfoResponse,
@@ -11,7 +14,7 @@ import { auth } from '../auth'
 
 const authHeaders = () => ({ Authorization: `Bearer ${auth.value.token}` })
 
-/** The MCP client asking to connect, as the consent page shows it. */
+/** The MCP client or app asking to connect, as the consent page shows it. */
 export const fetchOAuthClient = async (clientId: string): Promise<OAuthClientInfoResponse> => {
   const response = await axios.get<OAuthClientInfoResponse>(
     `${API_URL}/oauth/clients/${encodeURIComponent(clientId)}`,
@@ -20,7 +23,7 @@ export const fetchOAuthClient = async (clientId: string): Promise<OAuthClientInf
   return response.data
 }
 
-/** Allows the MCP client; answers where to send the browser, back to the client with its code. */
+/** Allows the client; answers where to send the browser, back to the client with its code. */
 export const authorizeOAuthClient = async (
   body: OAuthAuthorizationBody,
 ): Promise<OAuthAuthorizationResponse> => {
@@ -28,4 +31,17 @@ export const authorizeOAuthClient = async (
     headers: authHeaders(),
   })
   return response.data
+}
+
+export const listConnectedApps = async (): Promise<ConnectedApp[]> => {
+  const response = await axios.get<ConnectedAppsResponse>(`${API_URL}/oauth/connections`, {
+    headers: authHeaders(),
+  })
+  return response.data.apps
+}
+
+export const disconnectApp = async (clientId: string): Promise<void> => {
+  await axios.delete<BaseResponse>(`${API_URL}/oauth/connections/${encodeURIComponent(clientId)}`, {
+    headers: authHeaders(),
+  })
 }

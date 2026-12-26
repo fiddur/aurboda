@@ -1,14 +1,24 @@
 package net.aurboda
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
+import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
+import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
+import androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView
+import androidx.test.espresso.web.webdriver.Locator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import net.aurboda.api.menu.notificationsLink
+import org.junit.Assert.assertSame
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -17,8 +27,9 @@ import org.junit.runner.RunWith
 
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
- * opens every bottom tab and one embedded page, then has its token refused, with a screenshot after
- * each step. Its instrumentation arguments name the server and the user; without them it is skipped.
+ * opens every bottom tab and one embedded page, rotates the activity on that page, follows a link
+ * inside it and recreates the activity there, then has its token refused, with a screenshot after each
+ * step. Its instrumentation arguments name the server and the user; without them it is skipped.
  */
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {
@@ -59,7 +70,61 @@ class SmokeTest {
     steps.settle()
     steps.screenshot("notifications-page")
 
+    staysOnThePageWhenRotated()
+    staysOnThePageWhenRecreated()
     signedOutByTheServer()
+  }
+
+  private fun staysOnThePageWhenRotated() {
+    val before = currentActivity()
+    rotateTo(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+    assertSame("the activity after a rotation", before, currentActivity())
+    assertOnNotificationsPage()
+    steps.screenshot("rotated")
+    rotateTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+    compose.activityRule.scenario.onActivity {
+      it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    steps.settle()
+  }
+
+  private fun staysOnThePageWhenRecreated() {
+    steps.inPage {
+      steps.webView()
+        .withElement(findElement(Locator.CSS_SELECTOR, "a[href='/settings#notifications']"))
+        .perform(webScrollIntoView())
+        .perform(webClick())
+    }
+    steps.settle()
+    steps.assertPageUrlContains("/settings")
+    compose.activityRule.scenario.recreate()
+    steps.settle()
+    assertMoreSelected()
+    steps.assertPageUrlContains("/settings")
+    steps.screenshot("recreated")
+  }
+
+  private fun rotateTo(requested: Int, expected: Int) {
+    compose.activityRule.scenario.onActivity { it.requestedOrientation = requested }
+    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) {
+      currentActivity().resources.configuration.orientation == expected
+    }
+    steps.settle()
+  }
+
+  private fun currentActivity(): MainActivity {
+    lateinit var current: MainActivity
+    compose.activityRule.scenario.onActivity { current = it }
+    return current
+  }
+
+  private fun assertOnNotificationsPage() {
+    assertMoreSelected()
+    steps.assertPageUrlContains(notificationsLink.href)
+  }
+
+  private fun assertMoreSelected() {
+    compose.onNode(hasText("More") and isSelected()).assertExists()
   }
 
   /**
@@ -93,7 +158,7 @@ class SmokeTest {
   private fun noProviderForEmail(serverUrl: String): Boolean {
     steps.enterText(EmulatorSteps.IDENTIFIER_LABEL, "nobody@example.invalid")
     if (!steps.holdsServerUrl(serverUrl)) return false
-    compose.onNode(hasText("Continue") and hasClickAction()).performClick()
+    compose.onNode(hasText("Continue") and hasClickAction()).performScrollTo().performClick()
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { steps.shows(NO_PROVIDER_MESSAGE) || steps.isEmptyLoginForm() }
     if (!steps.shows(NO_PROVIDER_MESSAGE)) return false
     compose.waitForIdle()
