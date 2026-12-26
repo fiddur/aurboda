@@ -11,16 +11,16 @@ import {
   withSignInRemoved,
 } from './calendars'
 
-const work: CalendarConfig = { name: 'Work', password_set: false, url: 'https://cal.example.org/work.ics' }
+const work: CalendarConfig = { host: 'cal.example.org', name: 'Work', password_set: false }
 const home: CalendarConfig = {
+  host: 'cloud.example.org',
   name: 'Home',
   password_set: true,
-  url: 'https://cloud.example.org/home.ics',
   username: 'alice',
 }
 const calendars = [work, home]
-const sentWork = { name: 'Work', url: work.url }
-const sentHome = { name: 'Home', url: home.url, username: 'alice' }
+const sentWork = { name: 'Work' }
+const sentHome = { name: 'Home', username: 'alice' }
 
 describe('newCalendarNameError', () => {
   it('refuses a name already in the list, trimmed', () => {
@@ -31,7 +31,7 @@ describe('newCalendarNameError', () => {
 })
 
 describe('the list a save sends', () => {
-  it('adds a calendar with its sign-in, and the others without a password', () => {
+  it('adds a calendar with its sign-in, and the others without a URL or password', () => {
     const form = {
       name: ' Gym ',
       password: ' pw ',
@@ -44,12 +44,16 @@ describe('the list a save sends', () => {
       sentHome,
       { name: 'Gym', password: ' pw ', url: 'https://cal.example.org/gym.ics', username: 'bob' },
     ])
-    expect(sent[1]).not.toHaveProperty('password')
-    expect(sent[1]).not.toHaveProperty('password_set')
+    expect(Object.keys(sent[1]).sort()).toEqual(['name', 'username'])
   })
 
   it('leaves a blank sign-in out', () => {
-    const [added] = withCalendarAdded([], { name: 'Gym', password: '', url: work.url, username: ' ' })
+    const [added] = withCalendarAdded([], {
+      name: 'Gym',
+      password: '',
+      url: 'https://cal.example.org/gym.ics',
+      username: ' ',
+    })
     expect(Object.keys(added).sort()).toEqual(['name', 'url'])
   })
 

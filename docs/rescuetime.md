@@ -28,6 +28,10 @@ No server-side configuration is needed. Each user provides their own RescueTime 
 3. Paste the key and leave the field (saves automatically on blur)
 4. Settings will show "Configured" once saved
 
+The key is stored on the server and never shown again: `GET /api/user/settings` and `get_user_settings` only say
+whether one is set, as `rescue_time_key_set`. `PATCH /api/user/settings` and `update_user_settings` set a new key
+with `rescue_time_key`, or remove it with `null`.
+
 ## Sync
 
 ### Manual Sync

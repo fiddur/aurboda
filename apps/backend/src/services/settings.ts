@@ -263,7 +263,6 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   onboarding_dismissed_at: true,
   onboarding_manual_done: true,
   report_import_mapping: true,
-  rescue_time_key: true,
   search_indexing: true,
   sensitivity_areas: true,
   sex: true,
@@ -415,6 +414,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     nextcloud_connected: nextcloudConnection !== null,
     oura_configured: !!ouraClientId && !!ouraClientSecret,
     oura_connected: ouraToken !== null,
+    rescue_time_key_set: !!settings.rescue_time_key,
     strava_configured: !!stravaClientId && !!stravaClientSecret,
     strava_connected: hasAccessToken(stravaToken),
     success: true,
@@ -475,6 +475,7 @@ const buildErrorSettingsResponse = async (errorMessage: string): Promise<Setting
     garmin_session_connected: false,
     nextcloud_connected: false,
     oura_connected: false,
+    rescue_time_key_set: false,
     strava_configured: false,
     withings_configured: false,
     withings_connected: false,
@@ -603,18 +604,17 @@ const CREDENTIAL_PROVIDERS: [keyof UpdateSettingsInput, string][] = [
   ['gravl_api_token', 'gravl'],
 ]
 
-/** An update whose calendars are in their stored form: sign-ins resolved, kept passwords filled in. */
+/** An update whose calendars are in their stored form: sign-ins resolved, kept URLs and passwords filled in. */
 type ResolvedUpdate = Omit<UpdateSettingsInput, 'calendars'> & { calendars?: CalendarConfig[] | null }
 
 const resolveCalendars = (
   { calendars, ...data }: UpdateSettingsInput,
   before: UserSettings | undefined,
-): ResolvedUpdate => ({
-  ...data,
-  ...(calendars !== undefined && {
-    calendars: calendars && calendarsToStore(calendars, before?.calendars ?? []),
-  }),
-})
+): { data: ResolvedUpdate } | { refusal: string } => {
+  if (!calendars) return { data: { ...data, ...(calendars === null && { calendars }) } }
+  const resolved = calendarsToStore(calendars, before?.calendars ?? [])
+  return 'refusal' in resolved ? resolved : { data: { ...data, calendars: resolved.calendars } }
+}
 
 const calendarSignIns = (calendars: CalendarConfig[] | null | undefined): string => {
   const signIns = (calendars ?? []).map((calendar) => {
@@ -735,6 +735,17 @@ const updateRefusal = async (user: string, data: ResolvedUpdate): Promise<string
   return undefined
 }
 
+const resolveUpdate = async (
+  user: string,
+  input: UpdateSettingsInput,
+  before: UserSettings | undefined,
+): Promise<{ data: ResolvedUpdate } | { refusal: string }> => {
+  const resolved = resolveCalendars(input, before)
+  if ('refusal' in resolved) return resolved
+  const refusal = await updateRefusal(user, resolved.data)
+  return refusal ? { refusal } : resolved
+}
+
 /**
  * `onHrSettingsChanged` fires when the update changes what the activity features depend on: the
  * effective HR zones (Garmin's when chosen, custom, or from the birth date) or the low-HR ceiling (`maf_hr`).
@@ -758,9 +769,9 @@ export const validateAndUpdateSettings = async (
     parsed.data.calendars !== undefined
   const before = needsBefore ? await getSettings(user) : undefined
 
-  const data = resolveCalendars(parsed.data, before)
-  const refusal = await updateRefusal(user, data)
-  if (refusal) return buildErrorSettingsResponse(refusal)
+  const resolved = await resolveUpdate(user, parsed.data, before)
+  if ('refusal' in resolved) return buildErrorSettingsResponse(resolved.refusal)
+  const { data } = resolved
 
   if (data.goals !== undefined) await replaceGoals(user, data.goals ?? [])
 

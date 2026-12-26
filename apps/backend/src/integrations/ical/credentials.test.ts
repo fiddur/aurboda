@@ -75,18 +75,38 @@ describe('storedCalendarSignIn', () => {
 
 describe('toCalendarResponse', () => {
   test('says whether a password is set, and never shows it', () => {
-    expect(toCalendarResponse(plain)).toEqual({ ...plain, password_set: false })
-    const shown = { ...plain, password_set: true, username: 'alice' }
+    expect(toCalendarResponse(plain)).toEqual({
+      host: 'cloud.example.org',
+      name: 'Home',
+      password_set: false,
+    })
+    const shown = { host: 'cloud.example.org', name: 'Home', password_set: true, username: 'alice' }
     expect(toCalendarResponse(signedIn)).toEqual(shown)
     expect(toCalendarResponse({ name: 'Home', url: withUserinfo })).toEqual(shown)
+  })
+
+  test.each([
+    ['https://alice:pw@cal.example.org:8443/private-abc/basic.ics?token=def#x', 'cal.example.org:8443'],
+    ['webcal://cal.example.org/private-abc', 'cal.example.org'],
+    ['private-abc not a url', ''],
+  ])('shows only the host of %s', (stored, host) => {
+    const shown = toCalendarResponse({ name: 'Home', url: stored })
+    expect(shown.host).toBe(host)
+    expect(JSON.stringify(shown)).not.toMatch(/private-abc|token|def/)
   })
 })
 
 describe('calendarsToStore', () => {
+  const stored = (...args: Parameters<typeof calendarsToStore>) => {
+    const result = calendarsToStore(...args)
+    if ('refusal' in result) throw new Error(result.refusal)
+    return result.calendars
+  }
+
   test('trims, and stores a given sign-in', () => {
-    expect(
-      calendarsToStore([{ name: ' Home ', password: ' pw ', url: ` ${url} `, username: ' alice ' }], []),
-    ).toEqual([{ ...plain, password: ' pw ', username: 'alice' }])
+    expect(stored([{ name: ' Home ', password: ' pw ', url: ` ${url} `, username: ' alice ' }], [])).toEqual([
+      { ...plain, password: ' pw ', username: 'alice' },
+    ])
   })
 
   test.each([
@@ -95,42 +115,73 @@ describe('calendarsToStore', () => {
   ])('a password %s keeps the stored one for the same URL and user name', (_case, password) => {
     const incoming = [{ name: 'Renamed', password, url, username: 'alice' }]
     const kept = [{ ...signedIn, name: 'Renamed' }]
-    expect(calendarsToStore(incoming, [plain, signedIn])).toEqual(kept)
-    expect(calendarsToStore(incoming, [{ name: 'Home', url: withUserinfo }])).toEqual(kept)
+    expect(stored(incoming, [plain, signedIn])).toEqual(kept)
+    expect(stored(incoming, [{ name: 'Home', url: withUserinfo }])).toEqual(kept)
   })
 
   test('another URL or user name drops the stored password', () => {
     const elsewhere = 'https://evil.example.com/home.ics'
-    expect(calendarsToStore([{ name: 'Home', url: elsewhere, username: 'alice' }], [signedIn])).toEqual([
+    expect(stored([{ name: 'Home', url: elsewhere, username: 'alice' }], [signedIn])).toEqual([
       { name: 'Home', url: elsewhere, username: 'alice' },
     ])
-    expect(calendarsToStore([{ ...plain, username: 'bob' }], [signedIn])).toEqual([
-      { ...plain, username: 'bob' },
-    ])
+    expect(stored([{ ...plain, username: 'bob' }], [signedIn])).toEqual([{ ...plain, username: 'bob' }])
   })
 
   test('a new password replaces the stored one, and null removes it', () => {
-    expect(calendarsToStore([{ ...signedIn, password: 'new' }], [signedIn])).toEqual([
-      { ...signedIn, password: 'new' },
-    ])
-    expect(calendarsToStore([{ ...signedIn, password: null }], [signedIn])).toEqual([
-      { ...plain, username: 'alice' },
-    ])
+    expect(stored([{ ...signedIn, password: 'new' }], [signedIn])).toEqual([{ ...signedIn, password: 'new' }])
+    expect(stored([{ ...signedIn, password: null }], [signedIn])).toEqual([{ ...plain, username: 'alice' }])
   })
 
   test.each([undefined, null, ''])('stores no password without a user name (%j)', (username) => {
-    expect(calendarsToStore([{ ...plain, username }], [signedIn])).toEqual([plain])
-    expect(calendarsToStore([{ ...plain, password: 'pw', username }], [])).toEqual([plain])
+    expect(stored([{ ...plain, username }], [signedIn])).toEqual([plain])
+    expect(stored([{ ...plain, password: 'pw', username }], [])).toEqual([plain])
   })
 
   test('moves a sign-in out of the URL, where given fields win', () => {
     const pasted = { name: 'Home', url: withUserinfo }
-    expect(calendarsToStore([pasted], [])).toEqual([signedIn])
-    expect(calendarsToStore([{ ...pasted, password: 'given', username: 'alice' }], [])).toEqual([
+    expect(stored([pasted], [])).toEqual([signedIn])
+    expect(stored([{ ...pasted, password: 'given', username: 'alice' }], [])).toEqual([
       { ...signedIn, password: 'given' },
     ])
-    expect(calendarsToStore([{ ...pasted, username: 'bob' }], [])).toEqual([{ ...plain, username: 'bob' }])
-    expect(calendarsToStore([{ ...pasted, password: null, username: null }], [])).toEqual([plain])
+    expect(stored([{ ...pasted, username: 'bob' }], [])).toEqual([{ ...plain, username: 'bob' }])
+    expect(stored([{ ...pasted, password: null, username: null }], [])).toEqual([plain])
+  })
+
+  test('a URL left out keeps the one stored under the name, compared trimmed', () => {
+    const before = [
+      { ...signedIn, name: 'Home ' },
+      { name: 'Work', url: 'https://cal.example.org/w.ics' },
+    ]
+    expect(stored([{ name: ' Home', username: 'alice' }], before)).toEqual([signedIn])
+    expect(stored([{ name: 'Home', username: 'alice' }], [{ name: 'Home', url: withUserinfo }])).toEqual([
+      signedIn,
+    ])
+  })
+
+  test('the password rule holds for a kept URL', () => {
+    expect(stored([{ name: 'Home', username: 'bob' }], [signedIn])).toEqual([{ ...plain, username: 'bob' }])
+    expect(stored([{ name: 'Home' }], [signedIn])).toEqual([plain])
+    expect(stored([{ name: 'Home', password: null, username: 'alice' }], [signedIn])).toEqual([
+      { ...plain, username: 'alice' },
+    ])
+    expect(stored([{ name: 'Home', password: 'new', username: 'alice' }], [signedIn])).toEqual([
+      { ...signedIn, password: 'new' },
+    ])
+  })
+
+  test('a URL left out is refused for a name that is not stored', () => {
+    expect(calendarsToStore([signedIn, { name: ' Gym ' }], [signedIn])).toEqual({
+      refusal: 'The calendar Gym is not saved yet, so it needs its URL',
+    })
+  })
+
+  test('a URL left out is refused when calendars with different URLs share the name', () => {
+    const other = { name: 'Home', url: 'https://cal.example.org/other.ics' }
+    expect(calendarsToStore([{ name: 'Home' }], [plain, other])).toEqual({
+      refusal: 'More than one saved calendar is named Home, so send the URL of the one to keep',
+    })
+    expect(stored([other], [plain, other])).toEqual([other])
+    expect(stored([{ name: 'Home' }], [plain, plain])).toEqual([plain])
   })
 })
 

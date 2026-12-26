@@ -51,7 +51,7 @@ export function RescueTimeSource() {
   })
 
   const hasProductivity = (productivityQuery.data?.records?.length ?? 0) > 0
-  const isConfigured = !!userSettings?.rescue_time_key
+  const isConfigured = userSettings?.rescue_time_key_set ?? false
 
   const [rescueTimeKey, setRescueTimeKey] = useState<string>('')
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ status: 'idle' })

@@ -63,9 +63,14 @@ describe('a calendar URL', () => {
       'webcals://calendar.example.org/basic.ics',
     ]) {
       assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url }).success, true, url)
-      assert.equal(calendarConfigSchema.safeParse({ name: 'Home', url }).success, true, url)
     }
     assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url: 'not a url' }).success, false)
+  })
+
+  it('may be left out of an update, and is never in the answer', () => {
+    assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home' }).success, true)
+    assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url: '' }).success, false)
+    assert.equal('url' in calendarConfigSchema.shape, false)
   })
 })
 
@@ -106,7 +111,8 @@ describe("a calendar's sign-in", () => {
   })
 
   it('reads back as whether a password is set, never the password', () => {
-    assert.deepEqual(calendarConfigSchema.parse(calendar), { ...calendar, password_set: false })
+    const shown = { host: 'cloud.example.org', name: 'Home' }
+    assert.deepEqual(calendarConfigSchema.parse(shown), { ...shown, password_set: false })
     assert.equal('password' in calendarConfigSchema.shape, false)
   })
 })

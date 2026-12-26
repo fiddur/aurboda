@@ -12,7 +12,7 @@ Calendar events are stored as **tags** with:
 
 A **recurring event** becomes one event per occurrence, from the first one up to a year ahead (at most the latest 5,000 per event). An event whose rule cannot be expanded is skipped. Excluded dates are left out, and an occurrence that was moved, renamed or cancelled on its own is stored that way.
 
-Events that are **cancelled or removed** from the calendar are removed from Aurboda at the next sync, and come back if the calendar has them again. The removal is a soft delete. A published calendar that only covers a recent window keeps its older events in Aurboda: an event the calendar no longer mentions is only removed when it ends within or after the period the calendar still covers, which begins where the earliest of its non-recurring events ends. A calendar that has no non-recurring event at all removes just what it names: a cancelled or changed occurrence, never an event it no longer mentions. An event you deleted in Aurboda stays deleted. Calendar names must differ: settings refuse a repeated name, also that of a calendar chosen from a connected [Nextcloud](./nextcloud.md), and two calendars that already share one do not remove events until one is renamed.
+Events that are **cancelled or removed** from the calendar are removed from Aurboda at the next sync, and come back if the calendar has them again. The removal is a soft delete. A published calendar that only covers a recent window keeps its older events in Aurboda: an event the calendar no longer mentions is only removed when it ends within or after the period the calendar still covers, which begins where the earliest of its non-recurring events ends. A calendar that has no non-recurring event at all removes just what it names: a cancelled or changed occurrence, never an event it no longer mentions. An event you deleted in Aurboda stays deleted. Calendar names must differ: settings refuse a repeated name, also that of a calendar chosen from a connected [Nextcloud](./nextcloud.md), and two calendars that already share one do not remove events until one is renamed (through the API, sending both with their URLs).
 
 A calendar may expand to at most 50,000 events, and may take at most about 5 seconds to expand. Past either limit its sync fails, and nothing is stored or removed.
 
@@ -40,7 +40,17 @@ While it is unset, the address is checked again when the connection is made, so 
    - **ICS URL** -- The calendar's ICS feed URL
    - **User name** and **Password** (optional) -- Only for a calendar that asks for a sign-in (HTTP Basic Auth), such as a private Nextcloud calendar
 
-The password is stored on the server and never shown again: the settings page and the API only say that one is saved. A URL pasted as `https://user:pass@host/…` is split into the fields. Changing the URL or the user name without entering the password again removes the saved one. **Sign-in** on a listed calendar changes or removes its user name and password.
+The ICS URL and the password are stored on the server and never shown again, since a private calendar address is enough to read the calendar: the settings page and the API only show the URL's host and say whether a password is saved. To change a calendar's address, **Remove** it and add it again with the new one. A URL pasted as `https://user:pass@host/…` is split into the fields. Changing the URL or the user name without entering the password again removes the saved one. **Sign-in** on a listed calendar changes or removes its user name and password.
+
+### Through the API
+
+`GET /api/user/settings` and the MCP tool `get_user_settings` list each calendar as `name`, `host`, `username` (when it has one) and `password_set`. `PATCH /api/user/settings` and `update_user_settings` take `calendars` as the **whole list**: a calendar left out is removed, and `null` removes them all. For each calendar in it:
+
+- **`url`** left out keeps the stored URL of the calendar with the same `name`. When no stored calendar has that name the whole update is refused, so a new or renamed calendar needs its URL. A given `url` replaces the stored one.
+- **`username`** left out, empty or `null` means no sign-in, and drops the stored password.
+- **`password`** left out or empty keeps the stored password while the URL and the user name are the same; `null` removes it.
+
+So the list as it was read can be sent back, with a calendar added or removed, without knowing any address.
 
 ### Finding Your ICS URL
 

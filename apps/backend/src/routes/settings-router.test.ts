@@ -14,6 +14,7 @@ const store = vi.hoisted(() => ({
 vi.mock('../db/index.ts', () => ({
   getAllSyncStates: async () => [],
   getGoals: async () => [],
+  getNextcloudCalendars: async () => [],
   getNextcloudConnection: async () => null,
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
@@ -121,6 +122,29 @@ describe('GET /user/settings/menu', () => {
   test('is an empty list until set', async () => {
     const res = await supertest(app()).get('/user/settings/menu')
     expect(res.body.hidden_pages).toEqual([])
+  })
+})
+
+describe('stored secrets over GET/PATCH /user/settings', () => {
+  const work = { name: 'Work', url: 'https://cal.example.org/private-abc/basic.ics' }
+
+  test('a list read is accepted back and keeps the stored addresses; neither answer shows them', async () => {
+    store.settings = { calendars: [work], rescue_time_key: 'rt-secret' }
+    const read = await supertest(app()).get('/user/settings')
+    expect(read.body.rescue_time_key_set).toBe(true)
+    const patched = await supertest(app()).patch('/user/settings').send({ calendars: read.body.calendars })
+    expect(patched.status).toBe(200)
+    expect(store.settings.calendars).toEqual([work])
+    for (const { text } of [read, patched]) expect(text).not.toMatch(/private-abc|rt-secret/)
+  })
+
+  test('a calendar without a URL that is not stored is a 400', async () => {
+    const res = await supertest(app())
+      .patch('/user/settings')
+      .send({ calendars: [{ name: 'Gym' }] })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toBe('The calendar Gym is not saved yet, so it needs its URL')
+    expect(store.settings).toEqual({})
   })
 })
 

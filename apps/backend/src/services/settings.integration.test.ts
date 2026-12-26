@@ -208,18 +208,20 @@ describe('validateAndUpdateSettings (integration)', () => {
     expect((await getUserSettings(user))?.sync_stale_days).toBeUndefined()
   })
 
-  test('a calendar password is stored, kept by a list sent back without it, and never returned', async () => {
+  test('a calendar URL and password are stored, kept by a list sent back without them, and never returned', async () => {
     const user = getTestUser()
     const home = { name: 'Home', url: 'https://cloud.example.org/home.ics', username: 'alice' }
     await validateAndUpdateSettings(user, { calendars: [{ ...home, password: 's3cret' }] })
 
     const work = { name: 'Work', url: 'https://cal.example.org/work.ics' }
-    const result = await validateAndUpdateSettings(user, { calendars: [home, work] })
+    const result = await validateAndUpdateSettings(user, {
+      calendars: [{ name: 'Home', username: 'alice' }, work],
+    })
 
     expect((await getUserSettings(user))?.calendars).toEqual([{ ...home, password: 's3cret' }, work])
     expect(result.calendars).toEqual([
-      { ...home, password_set: true },
-      { ...work, password_set: false },
+      { host: 'cloud.example.org', name: 'Home', password_set: true, username: 'alice' },
+      { host: 'cal.example.org', name: 'Work', password_set: false },
     ])
   })
 

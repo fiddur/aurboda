@@ -163,10 +163,10 @@ export const itemIconsSchema = z.record(z.string(), z.string()).meta({
 export const calendarConfigSchema = z
   .object({
     name: z.string().min(1).meta({ description: 'Display name for the calendar' }),
-    url: z
-      .string()
-      .url()
-      .meta({ description: 'ICS URL for the calendar, without any user name or password' }),
+    host: z.string().meta({
+      description:
+        'Host name of the ICS URL, with its port if any; empty when the stored URL has none. The settings API never returns the URL itself, since a private calendar address is enough to read the calendar.',
+    }),
     username: z.string().optional().meta({ description: 'User name the calendar is fetched with' }),
     password_set: z.boolean().default(false).meta({
       description: 'Whether a password is stored (the settings API never returns the password itself)',
@@ -177,7 +177,8 @@ export const calendarConfigSchema = z
 export type CalendarConfig = z.infer<typeof calendarConfigSchema>
 
 export const calendarsSchema = z.array(calendarConfigSchema).meta({
-  description: 'Calendar ICS URL configurations',
+  description:
+    'The calendars added by ICS URL, by name and host; the URLs and passwords are never returned. The list can be sent back as it is in an update, which keeps them.',
   id: 'Calendars',
 })
 
@@ -188,9 +189,9 @@ export const calendarConfigInputSchema = z
       .trim()
       .min(1)
       .meta({ description: 'Display name for the calendar, different from the other calendars' }),
-    url: z.string().url().meta({
+    url: z.string().url().optional().meta({
       description:
-        'ICS URL for the calendar. A user name and password in it (https://user:pass@host/…) are moved to `username` and `password` when those are left out.',
+        'ICS URL for the calendar. Write-only: never returned by the settings API. Left out keeps the stored URL of the calendar with the same name, and is refused when no stored calendar has that name. A user name and password in it (https://user:pass@host/…) are moved to `username` and `password` when those are left out.',
     }),
     username: z
       .string()
@@ -205,7 +206,7 @@ export const calendarConfigInputSchema = z
       }),
     password: z.string().max(1024).nullable().optional().meta({
       description:
-        'Password for the user name; for Nextcloud, an app password. Write-only: never returned by the settings API. Left out or empty keeps the stored password of the calendar with the same URL and user name; null removes it. Changing the URL or the user name without giving the password drops the stored one.',
+        'Password for the user name; for Nextcloud, an app password. Write-only: never returned by the settings API. Left out or empty keeps the stored password of the calendar with the same URL (also one kept by leaving `url` out) and user name; null removes it. Changing the URL or the user name without giving the password drops the stored one.',
     }),
   })
   .refine(({ password, username }) => !password || !!username, {
@@ -227,7 +228,7 @@ export const calendarsInputSchema = z
   })
   .meta({
     description:
-      'The whole list of calendars: a calendar left out is removed. Names must be unique, since stored events are told apart by calendar name.',
+      'The whole list of calendars: a calendar left out is removed. A calendar already stored needs only its name and user name, which keeps its URL and password. Names must be unique, since stored events are told apart by calendar name.',
     id: 'CalendarsInput',
   })
 
@@ -460,7 +461,7 @@ export const updateSettingsInputSchema = z
     }),
     calendars: calendarsInputSchema.nullable().optional().meta({
       description:
-        'The whole list of calendar ICS URLs, each with a unique name and an optional user name and password (set to null to clear all). A calendar sent without its password keeps the stored one while its URL and user name are the same.',
+        'The whole list of calendars, each with a unique name, an ICS URL and an optional user name and password (set to null to clear all). A calendar left out is removed. One sent without its URL keeps the stored URL of the calendar with that name, and one sent without its password keeps the stored password while its URL and user name are the same.',
     }),
     dashboard: dashboardConfigSchema.nullable().optional().meta({
       description: 'Dashboard configuration (set to null to reset to defaults)',
@@ -545,7 +546,8 @@ export const updateSettingsInputSchema = z
         'The column mapping the lab report import remembers from the last import (set to null to forget it)',
     }),
     rescue_time_key: rescueTimeKeySchema.nullable().optional().meta({
-      description: 'RescueTime API key (set to null to clear)',
+      description:
+        'RescueTime API key (set to null to clear). Write-only: the settings answer only says whether one is set, as `rescue_time_key_set`.',
     }),
     search_indexing: searchIndexingSchema.partial().strict().optional().meta({
       description:
@@ -748,7 +750,10 @@ export type GarminDataSources = z.infer<typeof garminDataSourcesSchema>
 export const userSettingsResponseSchema = baseResponseSchema
   .extend({
     birth_date: z.string().nullable().default(null).meta({ description: 'Birth date in YYYY-MM-DD format' }),
-    calendars: calendarsSchema.default([]).meta({ description: 'Calendar ICS URL configurations' }),
+    calendars: calendarsSchema.default([]).meta({
+      description:
+        'The calendars added by ICS URL, by name and host; the URLs and passwords are never returned. The list can be sent back as it is in an update, which keeps them.',
+    }),
     dashboard: dashboardConfigSchema
       .nullable()
       .default(null)
@@ -892,7 +897,9 @@ export const userSettingsResponseSchema = baseResponseSchema
       description:
         'The column mapping of the last spreadsheet import of lab reports, to start the next one from (null before the first)',
     }),
-    rescue_time_key: z.string().nullable().default(null).meta({ description: 'RescueTime API key' }),
+    rescue_time_key_set: z.boolean().default(false).meta({
+      description: 'Whether a RescueTime API key is stored (the settings API never returns the key itself)',
+    }),
     strava_connected: z
       .boolean()
       .default(false)
