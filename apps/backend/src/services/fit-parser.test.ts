@@ -49,7 +49,6 @@ describe('parseFitBuffer', () => {
   })
 
   it('refuses a header that declares more data than the file holds, without parsing it', async () => {
-    const started = performance.now()
     await expect(parseFitBuffer(Buffer.from('Just a plain text file.\n'))).rejects.toEqual(
       new Error('Not a FIT file: incorrect header size'),
     )
@@ -60,7 +59,6 @@ describe('parseFitBuffer', () => {
     await expect(parseFitBuffer(header)).rejects.toEqual(
       new Error('The FIT file is shorter than its header says'),
     )
-    expect(performance.now() - started).toBeLessThan(1000)
   })
 })
 

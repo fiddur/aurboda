@@ -51,13 +51,18 @@ const AUTHORIZE_PARAMS = [
   'scope',
 ] as const
 
+/** A client drops its refresh token on `invalid_grant`, so a failure of the server's own is never one. */
 const refuseToken = (res: Response<OAuthError>, error: unknown): void => {
+  if (isOAuthRefusal(error)) {
+    res
+      .status(error.oauth_error === 'invalid_client' ? 401 : 400)
+      .json({ error: error.oauth_error, error_description: error.message })
+    return
+  }
   logHiddenError('POST /token', error)
-  const invalidClient = isOAuthRefusal(error) && error.oauth_error === 'invalid_client'
-  res.status(invalidClient ? 401 : 400).json({
-    error: invalidClient ? 'invalid_client' : 'invalid_grant',
-    error_description: routeErrorMessage(error, 'Token exchange failed'),
-  })
+  res
+    .status(500)
+    .json({ error: 'server_error', error_description: routeErrorMessage(error, 'Token exchange failed') })
 }
 
 export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {

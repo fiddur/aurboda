@@ -272,15 +272,15 @@ test.each([
     'an unreachable database',
     Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' }),
   ],
-])('/token answers %s as invalid_grant without its message, and logs it', async (_name, failure) => {
+])('/token answers %s as a 500 without its message, and logs it', async (_name, failure) => {
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
   const res = await supertest(tokenApp(() => Promise.reject(failure)))
     .post('/token')
     .type('form')
     .send(codeExchange)
 
-  expect(res.status).toBe(400)
-  expect(res.body).toEqual({ error: 'invalid_grant', error_description: 'Token exchange failed' })
+  expect(res.status).toBe(500)
+  expect(res.body).toEqual({ error: 'server_error', error_description: 'Token exchange failed' })
   expect(consoleError.mock.calls).toEqual([['POST /token failed:', failure]])
   consoleError.mockRestore()
 })

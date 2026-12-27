@@ -158,9 +158,7 @@ export const parseFitBuffer = async (buffer: ArrayBuffer | Buffer<ArrayBuffer>):
 
   const parser = new FitParser({ force: true, mode: 'list' })
 
-  const data = await parser.parseAsync(buffer).catch((reason: unknown) => {
-    throw typeof reason === 'string' ? new Error(reason) : reason
-  })
+  const data = await parser.parseAsync(buffer)
 
   const sessions = data.sessions as FitRecord[] | undefined
   if (!sessions?.length) throw new Error('No sessions found in FIT file')

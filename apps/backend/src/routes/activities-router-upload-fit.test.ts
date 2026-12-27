@@ -45,7 +45,7 @@ test('a small uploaded FIT file is read as sent', async () => {
   })
 })
 
-test('a file that is not FIT is a 400 with what the parser says, unlogged', async () => {
+test('a file that is not FIT is a 400 that says why, unlogged', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const zip = Buffer.alloc(40)
   zip.set([0x50, 0x4b, 0x03, 0x04, 0x14])
