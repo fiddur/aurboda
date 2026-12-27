@@ -52,10 +52,13 @@ describe('byggvirRecipeAddress', () => {
 describe('createSignedInReader', () => {
   test('reads the JSON of a recipe at a listed collection', async () => {
     const { read, readJson, site } = setup()
-    expect(await read('alice', `${ORIGIN}/r/moon-buns`)).toMatchObject({
-      format: 'byggvir',
-      host: 'byggvir.example',
-      url: `${ORIGIN}/r/moon-buns`,
+    expect(await read('alice', `${ORIGIN}/r/moon-buns`)).toEqual({
+      kind: 'found',
+      recipe: expect.objectContaining({
+        format: 'byggvir',
+        host: 'byggvir.example',
+        url: `${ORIGIN}/r/moon-buns`,
+      }),
     })
     expect(readJson).toHaveBeenCalledWith('alice', site, '/r/moon-buns.json')
   })
@@ -70,9 +73,13 @@ describe('createSignedInReader', () => {
     expect(plain.readJson).not.toHaveBeenCalled()
   })
 
+  test.each(['needs_sign_in', 'not_connected'] as const)('says so when the sign-in is %s', async (kind) => {
+    expect(await setup({ kind }).read('alice', `${ORIGIN}/r/moon-buns`)).toEqual({ kind: 'needs_sign_in' })
+  })
+
   test('is null when the collection gives no recipe', async () => {
     const url = `${ORIGIN}/r/moon-buns`
-    expect(await setup({ kind: 'needs_sign_in' }).read('alice', url)).toBeNull()
+    expect(await setup({ kind: 'failed' }).read('alice', url)).toBeNull()
     expect(await setup({ json: { id: 1 }, kind: 'json' }).read('alice', url)).toBeNull()
   })
 })

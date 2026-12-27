@@ -401,7 +401,7 @@ import {
   readPublicTagRetentionDays,
 } from './services/public-tags.ts'
 import { accountUploadLimiter, createTokenBucketLimiter, RATE_LIMITS } from './services/rate-limit.ts'
-import { configureRecipeSiteConnections } from './services/recipes/connection.ts'
+import { configureRecipeSiteConnections, recipeSiteConnections } from './services/recipes/connection.ts'
 import {
   createRelayActions,
   createRelayInboxHooks,
@@ -1372,6 +1372,7 @@ const main = async () => {
         },
         name: 'Nextcloud',
       },
+      { disconnect: (user) => recipeSiteConnections.disconnectAll(user), name: 'Byggvir' },
     ],
     listUsers: () => listUserNames(userDb),
     notifyAdmins: notifyAdminsOfAccountDeletion({

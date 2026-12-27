@@ -499,6 +499,15 @@ describe('completing a sign-in', () => {
     expect(revoked()).toEqual(['refresh-1'])
   })
 
+  test('counts as one recipe read each time, since a state can be sent again', async () => {
+    const { connections, start } = setup({ limit: 2 })
+    const { state } = await start()
+    expect(await connections.complete('alice', 'code', state)).toMatchObject({ kind: 'connected' })
+    requests.length = 0
+    expect(await connections.complete('alice', 'code', state)).toEqual({ kind: 'rate_limited' })
+    expect(requests).toEqual([])
+  })
+
   test('checks the collection again, so endpoints that moved since are refused', async () => {
     const answers: Record<string, Answer> = {}
     const { connections, start } = setup({ answers })
@@ -681,6 +690,16 @@ describe('signing out', () => {
     })
     await connections.disconnect('alice', ID)
     expect(revoked()).toEqual(['refresh-0', 'refresh-9'])
+  })
+
+  test('signs out of every site at once, for an account that is deleted', async () => {
+    const { connections, db, state } = setup({ row: rowOf() })
+    await connections.disconnectAll('alice')
+    expect(revoked()).toEqual(['refresh-0'])
+    expect(state.row).toBeNull()
+    expect(await db.states('alice')).toEqual([])
+    await connections.disconnectAll('alice')
+    expect(revoked()).toHaveLength(1)
   })
 
   test('is no error when not signed in, and unknown for an unknown site', async () => {

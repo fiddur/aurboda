@@ -12,7 +12,10 @@ export const byggvirRecipeAddress = (url: string): { origin: string; slug: strin
   return protocol === 'https:' && slug !== undefined ? { origin, slug } : null
 }
 
-/** Reads a recipe with the person's sign-in at its collection. Null when they have none there or it gives no recipe. */
+/** `needs_sign_in`: the recipe's collection is in the person's list, without a sign-in that works. */
+export type SignedInRead = { kind: 'found'; recipe: RecipeRead } | { kind: 'needs_sign_in' }
+
+/** Reads a recipe with the person's sign-in at its collection. Null when it gives no recipe or is not in their list. */
 export const createSignedInReader =
   ({
     getSiteByOrigin,
@@ -21,11 +24,13 @@ export const createSignedInReader =
     getSiteByOrigin: (user: string, origin: string) => Promise<RecipeSiteRow | null>
     readJson: RecipeSiteConnections['readJson']
   }) =>
-  async (user: string, url: string): Promise<RecipeRead | null> => {
+  async (user: string, url: string): Promise<SignedInRead | null> => {
     const address = byggvirRecipeAddress(url)
     const site = address && (await getSiteByOrigin(user, address.origin))
     if (!address || site?.kind !== 'byggvir') return null
     const path = `/r/${address.slug}`
     const answer = await readJson(user, site, `${path}.json`)
-    return answer.kind === 'json' ? parseByggvirRecipe(answer.json, `${site.origin}${path}`) : null
+    if (answer.kind === 'needs_sign_in' || answer.kind === 'not_connected') return { kind: 'needs_sign_in' }
+    const recipe = answer.kind === 'json' ? parseByggvirRecipe(answer.json, `${site.origin}${path}`) : null
+    return recipe && { kind: 'found', recipe }
   }

@@ -273,9 +273,9 @@ Deleting an account, in order:
 
 1. Sends a `Delete` of the actor to the user's followers on other servers, so they drop the follow
    and the cached profile.
-2. Revokes the Oura, Strava, Gravl, Dropbox and Wahoo grants upstream, cancels the Withings notification
-   subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin, Withings and Wahoo
-   user mappings.
+2. Revokes the Oura, Strava, Gravl, Dropbox and Wahoo grants upstream, and those at Byggvir collections, cancels
+   the Withings notification subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin,
+   Withings and Wahoo user mappings.
 3. Reserves the username in the central `deleted_usernames` table (with who deleted it and when).
    Signup refuses a reserved name as taken, for good: other ActivityPub servers cache an actor and
    its key by URL, so a new account under the old name would inherit its followers and trust. Until

@@ -102,6 +102,7 @@ export const paths: ZodOpenApiPathsObject = {
         400: errorResponse('Invalid body, an expired or tampered state, or an unfit collection'),
         403: errorResponse('The sign-in was started from another Aurboda account'),
         404: errorResponse('Recipe site not found'),
+        429: errorResponse('More than 30 recipes and sites read in a minute'),
         502: errorResponse('The collection did not answer or did not complete the sign-in'),
         503: errorResponse('Signing in to collections is not set up on this server'),
       },

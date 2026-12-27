@@ -68,7 +68,7 @@ const recipeReadFailures = (): ZodOpenApiResponsesObject => ({
   400: errorResponse('Invalid body, or not a public https address'),
   422: errorResponse('No recipe was found on the page'),
   429: errorResponse('More than 30 recipes read in a minute'),
-  502: errorResponse('The page could not be read'),
+  502: errorResponse('The page could not be read, or not without signing in to its collection'),
 })
 
 export const paths: ZodOpenApiPathsObject = {

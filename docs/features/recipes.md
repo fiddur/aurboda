@@ -204,10 +204,11 @@ Byggvir if needed and approves; then they are sent back, and the page says "Sign
   cannot be read without signing in. Search results say **Private** or **Draft** (`visibility`). An imported
   private recipe is a food item like any other; its source row has `needs_connection`.
 - **Signing out:** **Sign out** withdraws the access at the collection and forgets it here. Removing the site
-  does the same, and **Undo** then adds it signed out. The app can also be removed under Settings in Byggvir.
+  does the same, and **Undo** then adds it signed out. Deleting the Aurboda account signs out of every collection. The app can also be removed under Settings in Byggvir.
 - **When it ends:** when the collection no longer accepts the sign-in, the site is searched as if signed out,
   its group in the results says "Sign in again to search your private recipes" (`status: "needs_sign_in"`), and
-  the page offers **Sign in again**.
+  the page offers **Sign in again**. The address of a recipe that cannot be read there, with the sign-in ended or
+  never made, is answered with a hint to sign in.
 
 **In the Android app** the approval page opens in the phone's browser, where the person's Byggvir passkey is.
 The sign-in ends on Aurboda's page in that browser, which asks for an Aurboda login first when there is none
@@ -297,13 +298,14 @@ sign-in says why in `error`.
 | 422    | No recipe was found on the page                                |
 | 429    | Too many recipes read at once. Try again in a minute.          |
 | 502    | The page could not be read                                     |
+| 502    | The recipe could not be read. If it is private, sign in to its collection under Recipe sites. |
 
 ## Fetching
 
 The server fetches the page, as `Aurboda/1.0 (+https://aurboda.net; recipe reader)`. Only `https`, only
 public addresses (checked again at each redirect), at most 3 redirects and 5 seconds per request. The first
 2 MB of a page are read, and a JSON of at most 512 kB. A person can read 30 recipes a minute, REST and MCP
-together, counting the recipe sites added and searched and the sign-ins started. Reading a private recipe with
+together, counting the recipe sites added and searched and the sign-ins started and finished. Reading a private recipe with
 the person's sign-in after it could not be read without counts as one.
 
 ## Credit

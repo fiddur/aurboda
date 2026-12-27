@@ -18,14 +18,14 @@ import { getRecipeSiteByOrigin } from '../../db/recipe-sites.ts'
 import { createRecipeBudget, RATE_LIMITED, recipeBudget, type UserBudget } from './budget.ts'
 import { recipeSiteConnections } from './connection.ts'
 import { recipeContentHash, recipeFoodItem, recipeUrlKey } from './food-item.ts'
-import { createSignedInReader } from './read-signed-in.ts'
+import { createSignedInReader, type SignedInRead } from './read-signed-in.ts'
 import { type ReadRecipeResult, readRecipeFromWeb } from './read.ts'
 import { listRecentRecipes } from './recent.ts'
 
 const MAX_NAME = 255
 const MAX_HOST_IN_NAME = 100
 
-export type RecipeRefusal = 'no_recipe' | 'not_allowed' | 'rate_limited' | 'unreadable'
+export type RecipeRefusal = 'needs_sign_in' | 'no_recipe' | 'not_allowed' | 'rate_limited' | 'unreadable'
 
 export type RecipePreviewResult = { kind: 'found'; preview: RecipePreview } | { kind: RecipeRefusal }
 
@@ -39,13 +39,17 @@ export interface RecipesService {
 
 export interface RecipesServiceDeps {
   readRecipe: (url: string) => Promise<ReadRecipeResult>
-  /** Reads with the person's sign-in at the site what cannot be read without; null when there is none. */
-  readSignedIn?: (user: string, url: string) => Promise<RecipeRead | null>
+  /** Reads with the person's sign-in at the site what cannot be read without. */
+  readSignedIn?: (user: string, url: string) => Promise<SignedInRead | null>
   budget?: UserBudget
   now?: () => Date
 }
 
 const RECIPE_FAILURES: Readonly<Record<RecipeRefusal, { error: string; status: number }>> = {
+  needs_sign_in: {
+    error: 'The recipe could not be read. If it is private, sign in to its collection under Recipe sites.',
+    status: 502,
+  },
   no_recipe: { error: 'No recipe was found on the page', status: 422 },
   not_allowed: { error: 'Only public https addresses can be read', status: 400 },
   rate_limited: RATE_LIMITED,
@@ -119,15 +123,15 @@ export const createRecipesService = ({
     url: string,
   ): Promise<
     | { kind: 'found'; needs_connection: boolean; recipe: RecipeRead }
-    | Exclude<ReadRecipeResult, { kind: 'found' }>
-    | { kind: 'rate_limited' }
+    | { kind: RecipeRefusal }
   > => {
     if (!budget.take(user)) return { kind: 'rate_limited' }
     const result = await readRecipe(url)
     if (result.kind === 'found') return { ...result, needs_connection: false }
     if (result.kind === 'not_allowed') return result
-    const recipe = await readSignedIn(user, url)
-    return recipe ? { kind: 'found', needs_connection: true, recipe } : result
+    const signedIn = await readSignedIn(user, url)
+    if (signedIn?.kind === 'found') return { ...signedIn, needs_connection: true }
+    return result.kind === 'unreadable' && signedIn ? signedIn : result
   }
 
   return {

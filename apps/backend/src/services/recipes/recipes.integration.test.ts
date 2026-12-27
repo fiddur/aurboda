@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { CentralDb } from '../central-db.ts'
+import type { SignedInRead } from './read-signed-in.ts'
 import type { ReadRecipeResult } from './read.ts'
 import type { RecipeRead } from './types.ts'
 
@@ -45,7 +46,7 @@ const serviceFor = (result: RecipeRead | Exclude<ReadRecipeResult, { kind: 'foun
 
 const signedInServiceFor = (
   unsigned: Exclude<ReadRecipeResult, { kind: 'found' }>,
-  read: RecipeRead | null,
+  read: SignedInRead | null,
 ) => {
   const readSignedIn = vi.fn(async () => read)
   const service = createRecipesService({ now: () => NOW, readRecipe: async () => unsigned, readSignedIn })
@@ -138,7 +139,7 @@ describe('recipes service', () => {
       title: 'Secret buns',
       url: 'https://byggvir.example/r/secret-buns',
     })
-    const { readSignedIn, service } = signedInServiceFor({ kind: 'unreadable' }, secret)
+    const { readSignedIn, service } = signedInServiceFor({ kind: 'unreadable' }, { kind: 'found', recipe: secret })
     expect(await service.preview(user, secret.url)).toEqual({ kind: 'found', preview: secret })
     const id = await importedId(service)
     expect(readSignedIn).toHaveBeenLastCalledWith(user, URL_GIVEN)
@@ -147,13 +148,18 @@ describe('recipes service', () => {
 
   test('the sign-in is not used for what is read without it, nor for an address that is not allowed', async () => {
     const user = getTestUser()
-    const refused = signedInServiceFor({ kind: 'not_allowed' }, recipe())
+    const refused = signedInServiceFor({ kind: 'not_allowed' }, { kind: 'found', recipe: recipe() })
     expect(await refused.service.preview(user, URL_GIVEN)).toEqual({ kind: 'not_allowed' })
     expect(refused.readSignedIn).not.toHaveBeenCalled()
     const nothing = signedInServiceFor({ kind: 'unreadable' }, null)
     expect(await nothing.service.preview(user, URL_GIVEN)).toEqual({ kind: 'unreadable' })
+    const signedOut = signedInServiceFor({ kind: 'unreadable' }, { kind: 'needs_sign_in' })
+    expect(await signedOut.service.preview(user, URL_GIVEN)).toEqual({ kind: 'needs_sign_in' })
+    expect(await signedOut.service.import(user, { url: URL_GIVEN })).toEqual({ kind: 'needs_sign_in' })
+    const otherPage = signedInServiceFor({ kind: 'no_recipe' }, { kind: 'needs_sign_in' })
+    expect(await otherPage.service.preview(user, URL_GIVEN)).toEqual({ kind: 'no_recipe' })
 
-    const readSignedIn = vi.fn(async () => recipe())
+    const readSignedIn = vi.fn(async () => ({ kind: 'found' as const, recipe: recipe() }))
     const budget = createUserBudget({ limit: 1, now: () => NOW.getTime(), windowMs: 60_000 })
     const service = createRecipesService({
       budget,

@@ -108,6 +108,8 @@ export interface RecipeSiteConnections {
   ) => Promise<ConnectionRefusal | { kind: 'connected'; site: RecipeSite }>
   /** Null for an unknown site. */
   disconnect: (user: string, siteId: string) => Promise<RecipeSite | null>
+  /** Signs out of every site, before the account is deleted and the tokens with it. */
+  disconnectAll: (user: string) => Promise<void>
   /** Null until configured. */
   clientDocument: () => RecipeSitesClientDocument | null
   /** The person's sign-ins, by site id. */
@@ -423,6 +425,17 @@ export const createRecipeSiteConnections = ({
     }
   }
 
+  const disconnect = async (user: string, siteId: string): Promise<RecipeSite | null> => {
+    const site = UUID_RE.test(siteId) ? await db.getSite(user, siteId) : null
+    if (!site) return null
+    const row = await db.get(user, siteId)
+    if (row) await revokeRow(user, site.origin, row)
+    const deleted = await db.delete(user, siteId)
+    // A refresh that ran meanwhile replaced the token that was just revoked.
+    if (deleted && deleted.access_token !== row?.access_token) await revokeRow(user, site.origin, deleted)
+    return toRecipeSite(site)
+  }
+
   return {
     callback: (query) => {
       const { iss } = isRecord(query) ? query : {}
@@ -468,6 +481,8 @@ export const createRecipeSiteConnections = ({
       const site = await byggvirSite(user, id)
       if (!('origin' in site)) return site
       if (site.origin !== origin) return { kind: 'invalid_state' }
+      // The state can be sent again until it expires, and each time asks the collection.
+      if (!budget.take(user)) return { kind: 'rate_limited' }
       const discovery = await discover(origin)
       if ('kind' in discovery) return discovery
 
@@ -521,15 +536,10 @@ export const createRecipeSiteConnections = ({
       }
     },
 
-    disconnect: async (user, siteId) => {
-      const site = UUID_RE.test(siteId) ? await db.getSite(user, siteId) : null
-      if (!site) return null
-      const row = await db.get(user, siteId)
-      if (row) await revokeRow(user, site.origin, row)
-      const deleted = await db.delete(user, siteId)
-      // A refresh that ran meanwhile replaced the token that was just revoked.
-      if (deleted && deleted.access_token !== row?.access_token) await revokeRow(user, site.origin, deleted)
-      return toRecipeSite(site)
+    disconnect,
+
+    disconnectAll: async (user) => {
+      await Promise.all((await db.states(user)).map(({ site_id }) => disconnect(user, site_id)))
     },
 
     readJson: async (user, site, path) => {
