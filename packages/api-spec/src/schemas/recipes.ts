@@ -182,6 +182,10 @@ export const recipeIngredientsBodySchema = z.object({ url: recipeUrlSchema }).me
 
 export type RecipeIngredientsBody = z.infer<typeof recipeIngredientsBodySchema>
 
+const recipeIngredientPortionSchema = z
+  .object({ base_equivalent: z.number(), id: z.string().uuid(), label_unit: z.string() })
+  .meta({ description: 'A unit of a food, as a number of its `default_unit`', id: 'RecipeIngredientPortion' })
+
 export const recipeIngredientCandidateSchema = z
   .object({
     default_quantity: z.number().optional(),
@@ -199,7 +203,7 @@ export const recipeIngredientCandidateSchema = z
         id: 'RecipeIngredientNutrients',
       }),
     portions: z
-      .array(z.object({ base_equivalent: z.number(), id: z.string().uuid(), label_unit: z.string() }))
+      .array(recipeIngredientPortionSchema)
       .meta({ description: "The food's other units, each as a number of `default_unit`" }),
     remembered: z.boolean().meta({
       description: 'Whether the person chose this food for an ingredient of the same name before',

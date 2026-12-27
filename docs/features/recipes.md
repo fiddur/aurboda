@@ -124,8 +124,10 @@ The amount is filled in when the line and the food can be counted in the same me
 a volume as another volume (a teaspoon is 5 ml, a tablespoon 15 ml, a cup 240 ml), and pieces as pieces. The food's
 base unit is tried first, then its portions, so "2 msk" of a food with a `dl` portion is 0.3 of that. **A volume is
 never turned into a weight by a guess.** "3 dl vetemjöl" of a food in grams asks "How much is 3 dl?", and the answer is
-remembered: after 180 g, "2 dl vetemjöl" of the next recipe is filled in as 120 g. What is remembered is the last
-food chosen for a name and how much of it one measure was, in `ingredient_food_matches`.
+remembered: after 180 g, "2 dl vetemjöl" of the next recipe is filled in as 120 g. It also goes before the food's own
+units, so a clove of garlic that was corrected to 5 g is not taken for a whole one again; only a weight of a food in
+grams, or a volume of one in decilitres, is always converted as it is. What is remembered is the last food chosen for a
+name and how much of it one measure was, in `ingredient_food_matches`.
 
 A line that lacks a food or an amount, or is left out, is not counted, and the card says how many there are. The
 recipe can still be added when at least one line counts.
@@ -212,7 +214,8 @@ unit, keeps its numbers for good.
 
 The base unit also follows when it was edited by hand to another measure, as "3 dl" for what the recipe calls a
 portion. The whole of it is then taken as one portion: a refresh makes the portion the base unit and `dl` a portion of
-a third of it. A food edited to "4 bullar" of a recipe that is counted in `bullar` keeps its unit.
+a third of it. A food edited to "4 bullar" of a recipe that is counted in `bullar` keeps its unit. A food counted as
+`1 recipe` that is no composite any more gets portions in the same way, once the page has numbers.
 
 **Meals already logged keep their numbers.** To update them on purpose, press **Re-snapshot meals** on the food
 item page. Changing which foods a logged meal has, or their amounts, also works its numbers out from the foods as

@@ -77,7 +77,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/food-items/from-recipe': {
     post: {
       description:
-        "Read the recipe at a web address and store it as the person's own food item, with values per portion and with its portions. The same recipe imported again returns the food item it already is: unchanged, or with `refresh` with the numbers the page has now. Meals already logged keep theirs. For a page without usable numbers, `nutrients` takes typed values, and `ingredients` the foods the ingredients are, from which the values are worked out.",
+        "Read the recipe at a web address and store it as the person's own food item, with its portions. The values are for `default_quantity` of `default_unit`: one portion, 100 g when the page does not say how many portions the recipe makes, or the whole recipe when they are worked out from `ingredients`. The same recipe imported again returns the food item it already is: unchanged, or with `refresh` with the numbers the page has now. Meals already logged keep theirs. For a page without usable numbers, `nutrients` takes typed values, and `ingredients` the foods the ingredients are, from which the values are worked out.",
       requestBody: { content: { 'application/json': { schema: importRecipeBodySchema } } },
       responses: {
         200: {

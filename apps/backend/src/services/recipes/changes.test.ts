@@ -263,7 +263,10 @@ describe('refreshedPortions', () => {
         { base_equivalent: 20, label_unit: 'recipe' },
       ],
     })
-    expect(refreshed('recipe', []).inserted).toEqual([{ base_equivalent: 0.02, label_unit: 'g' }])
+    expect(refreshed('recipe', [], {}, { servings_text: 'recipe' })).toMatchObject({
+      has_new_base: false,
+      inserted: [{ base_equivalent: 0.02, label_unit: 'g' }],
+    })
   })
 
   test('leaves a portion of the recipe that the read no longer gives', () => {
@@ -309,6 +312,36 @@ describe('refreshedPortions', () => {
         { base_equivalent: 20, id: 'r' },
         { base_equivalent: 0.75, id: 'p' },
       ],
+    })
+  })
+
+  test('and is that weight, when the page now has numbers per 100 g', () => {
+    const change = { ...per100g, portion_weight_g: 50 }
+    expect(refreshed('dl', [], change, { default_quantity: 4 })).toMatchObject({
+      default_unit: 'g',
+      inserted: [
+        { base_equivalent: 1000, label_unit: 'recipe' },
+        { base_equivalent: 12.5, label_unit: 'dl' },
+      ],
+    })
+  })
+
+  test('a base of one whole recipe is all of its portions, once the page says how many', () => {
+    const plate = [portion('p', 'plate', 0.25)]
+    expect(refreshed('recipe', plate, {}, { servings_text: undefined })).toEqual({
+      default_unit: 'bullar',
+      has_new_base: true,
+      inserted: [
+        { base_equivalent: 0.02, label_unit: 'g' },
+        { base_equivalent: 20, label_unit: 'recipe' },
+      ],
+      removed: [],
+      updated: [{ base_equivalent: 5, id: 'p' }],
+    })
+    expect(refreshed('recipe', plate, { servings: undefined }, { servings_text: undefined })).toMatchObject({
+      default_unit: 'bullar',
+      has_new_base: true,
+      removed: ['p'],
     })
   })
 

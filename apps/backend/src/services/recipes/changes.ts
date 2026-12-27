@@ -174,17 +174,6 @@ export interface RefreshedPortions {
   updated: Omit<StoredPortion, 'label_unit'>[]
 }
 
-/** What one old base unit is in new ones, by the grams of a portion. */
-const baseFactor = (
-  isInGrams: boolean,
-  portions: StoredPortion[],
-  freshPortionWeight: number | undefined,
-): number | undefined => {
-  if (isInGrams) return freshPortionWeight && 1 / freshPortionWeight
-  const gram = sizeOf(portions, GRAM)
-  return gram === undefined ? freshPortionWeight : 1 / gram
-}
-
 /**
  * How many of its base unit one portion of the recipe is in a food whose base was edited by hand to another measure,
  * as "3 dl". Undefined for any other: one of "4 bullar" is still counted in what the recipe calls a portion.
@@ -202,14 +191,24 @@ const baseUnitsInPortion = (
     ? default_quantity
     : undefined
 
-/** How the food's units follow a fresh read. Those the person added are kept while their size can be told. */
-export const refreshedPortions = ({
-  food,
-  fresh,
-  portion_weight_g,
-  portions,
-  servings_text = DEFAULT_UNIT,
-}: {
+/** Such a food was made of its ingredients when the page did not say how many portions it makes. */
+const isWholeRecipe = ({ default_unit }: Pick<StoredFood, 'default_unit'>, portionNames: string[]): boolean =>
+  default_unit === 'recipe' && !portionNames.includes(default_unit)
+
+/** What one old base unit is in new ones; undefined when that cannot be told. */
+const baseFactor = (
+  { food, fresh, portion_weight_g, portions }: Omit<PortionsToRefresh, 'servings_text'>,
+  portionNames: string[],
+): number | undefined => {
+  if (isWholeRecipe(food, portionNames)) return sizeOf(fresh.portions, 'recipe')
+  if (food.default_unit === GRAM) return portion_weight_g && 1 / portion_weight_g
+  const unitsInPortion = baseUnitsInPortion(food, portionNames) ?? 1
+  if (fresh.default_unit !== GRAM) return 1 / unitsInPortion
+  const gram = sizeOf(portions, GRAM)
+  return gram === undefined ? portion_weight_g && portion_weight_g / unitsInPortion : 1 / gram
+}
+
+interface PortionsToRefresh {
   food: Pick<StoredFood, 'default_quantity' | 'default_unit'>
   fresh: Pick<RecipeFoodItem, 'default_unit' | 'portions'>
   /** Of the fresh read. */
@@ -217,11 +216,19 @@ export const refreshedPortions = ({
   portions: StoredPortion[]
   /** What the recipe called a portion when it was stored. */
   servings_text: string | undefined
-}): RefreshedPortions => {
-  const isInGrams = food.default_unit === GRAM
-  const inPortion =
-    fresh.default_unit === GRAM ? undefined : baseUnitsInPortion(food, [servings_text, fresh.default_unit])
-  const has_new_base = isInGrams !== (fresh.default_unit === GRAM) || inPortion !== undefined
+}
+
+/** How the food's units follow a fresh read. Those the person added are kept while their size can be told. */
+export const refreshedPortions = ({
+  servings_text = DEFAULT_UNIT,
+  ...given
+}: PortionsToRefresh): RefreshedPortions => {
+  const { food, fresh, portions } = given
+  const portionNames = [servings_text, fresh.default_unit]
+  const has_new_base =
+    (food.default_unit === GRAM) !== (fresh.default_unit === GRAM) ||
+    isWholeRecipe(food, portionNames) ||
+    baseUnitsInPortion(food, portionNames) !== undefined
   const default_unit = has_new_base ? fresh.default_unit : food.default_unit
 
   const matched = fresh.portions
@@ -235,7 +242,7 @@ export const refreshedPortions = ({
 
   const refreshed = new Set(updated.map(({ id }) => id))
   const others = portions.filter(({ id }) => !refreshed.has(id))
-  const factor = inPortion === undefined ? baseFactor(isInGrams, portions, portion_weight_g) : 1 / inPortion
+  const factor = baseFactor(given, portionNames)
   if (factor === undefined) {
     return { default_unit, has_new_base, inserted, removed: others.map(({ id }) => id), updated }
   }

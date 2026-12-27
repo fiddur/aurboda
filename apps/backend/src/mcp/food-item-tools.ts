@@ -225,9 +225,9 @@ export const registerFoodItemTools = (
     [
       "Read the recipe at a web address and store it as the user's own food item, with the same detail get_food_item returns. The same recipe imported again returns the food item it already is, unchanged unless `refresh` is true.",
       "`refresh: true` replaces the food's values, weights, `g` and `recipe` portions and picture with what the page says now, and so any edits of them by hand; a weight or number of portions the page no longer gives is kept. The food's name, icon, default amount and other portions are kept, and meals already logged keep their numbers. A food made composite is left as it is, and so is one whose page has no numbers any more.",
-      'Values are per portion (`default_quantity` 1), or per 100 g when the page does not say how many portions the recipe makes. `portions` holds `g` when the weight is known and `recipe` for the whole of it.',
+      'The values are for `default_quantity` of `default_unit`. That is one portion, or 100 g when the page does not say how many portions the recipe makes; `portions` holds `g` when the weight is known and `recipe` for the whole of it. A recipe imported with `ingredients` has the values of the whole recipe: a recipe for 4 has `default_quantity` 4, so divide by it for one portion, and one without a number of portions is 1 `recipe`.',
       'When the page has no usable numbers, `ingredients` takes the foods its lines are, from match_recipe_ingredients and confirmed by the user, and the recipe becomes a composite food; or `nutrients` takes values per portion that the user gave. Both are ignored for a page with numbers and for a recipe that is saved already.',
-      'To log it, pass the returned id to add_meal as `food_item_id`, with `food_item_portion_id` + `portion_count` for grams or a share of the recipe.',
+      'To log it, pass the returned id to add_meal as `food_item_id` with an amount: `quantity` in `default_unit` (1 for one portion, 0.25 for a quarter of 1 `recipe`), or `food_item_portion_id` + `portion_count` for grams or a share of the recipe. Without an amount all of `default_quantity` is logged.',
     ].join(' '),
     { ...importRecipeBodySchema.shape },
     async (params) => {

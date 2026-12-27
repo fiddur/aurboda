@@ -9,9 +9,7 @@ import type {
   RecipeNumbers,
 } from '@aurboda/api-spec'
 
-import { ingredientAmountFor, NUTRIENT_FIELDS } from '@aurboda/api-spec'
-
-const MACROS = NUTRIENT_FIELDS.filter(({ category }) => category === 'macro').map(({ name }) => name)
+import { ingredientAmountFor, MACRO_FIELD_NAMES } from '@aurboda/api-spec'
 
 /** The unit of an amount that is counted in the food's base unit and not in one of its portions. */
 export const BASE_UNIT = ''
@@ -45,7 +43,7 @@ export interface IngredientRow {
 
 const macrosOf = (values: Partial<Record<string, unknown>>): NutrientFields =>
   Object.fromEntries(
-    MACROS.flatMap((field) => {
+    MACRO_FIELD_NAMES.flatMap((field) => {
       const value = values[field]
       return typeof value === 'number' ? [[field, value]] : []
     }),
@@ -176,7 +174,7 @@ export const matchedNumbers = (
   if (counted.length === 0) return undefined
   const parts = counted.map((row) => ({ nutrients: row.food?.nutrients ?? {}, scale: scaleOf(row) }))
   const per_portion = Object.fromEntries(
-    MACROS.flatMap((field) => {
+    MACRO_FIELD_NAMES.flatMap((field) => {
       const values = parts.flatMap(({ nutrients, scale }) => {
         const value = nutrients[field]
         return typeof value === 'number' ? [value * scale] : []
@@ -187,7 +185,7 @@ export const matchedNumbers = (
     }),
   )
   return {
-    minimum_fields: MACROS.filter(
+    minimum_fields: MACRO_FIELD_NAMES.filter(
       (field) =>
         counted.length < rows.length || counted.some(({ food }) => food?.minimum_fields.includes(field)),
     ),

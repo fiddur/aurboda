@@ -2,7 +2,7 @@
 
 import type { RecipeIngredientCandidate, RecipeIngredientLine } from '@aurboda/api-spec'
 
-import { ingredientAmountFor, NUTRIENT_FIELDS } from '@aurboda/api-spec'
+import { ingredientAmountFor, MACRO_FIELD_NAMES } from '@aurboda/api-spec'
 
 import type { FoodItemPortionRow } from '../../db/food-item-portions.ts'
 import type { IngredientFoodMatchRow } from '../../db/ingredient-food-matches.ts'
@@ -19,8 +19,6 @@ const SEARCHED_AT_ONCE = 5
 /** More than are shown, since those that are something else or cannot be counted are left out. */
 const SEARCH_LIMIT = 20
 const MIN_SEARCHED_WORD = 3
-
-const MACROS = NUTRIENT_FIELDS.filter(({ category }) => category === 'macro').map(({ name }) => name)
 
 export interface MatchIngredientsDeps extends Pick<RecipeFoods, 'getById' | 'search'> {
   /** By the id of the food. */
@@ -49,7 +47,7 @@ const candidateOf = (
     id,
     label_unit,
   }))
-  const minimum_fields = MACROS.filter((field) => minimumFields.includes(field))
+  const minimum_fields = MACRO_FIELD_NAMES.filter((field) => minimumFields.includes(field))
   const remembered = match?.food_item_id === food.id
   const known =
     remembered && match.measure && match.base_amount !== undefined && match.base_unit
@@ -63,7 +61,7 @@ const candidateOf = (
     ...(minimum_fields.length > 0 && { minimum_fields }),
     name: food.name,
     nutrients: Object.fromEntries(
-      MACROS.flatMap((field) => (typeof food[field] === 'number' ? [[field, food[field]]] : [])),
+      MACRO_FIELD_NAMES.flatMap((field) => (typeof food[field] === 'number' ? [[field, food[field]]] : [])),
     ),
     portions,
     remembered,

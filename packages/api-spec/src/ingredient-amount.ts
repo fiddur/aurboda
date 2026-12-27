@@ -99,36 +99,55 @@ const inBaseUnit = (value: number, unit: string): IngredientAmount | undefined =
   return quantity === undefined ? undefined : { quantity, unit }
 }
 
-/**
- * How much of `food` an ingredient line is, in a unit the food has. Undefined when only a person can tell: no
- * density is guessed, so a volume becomes a weight only through the food's portion or what the person said before.
- */
-export const ingredientAmountFor = (
-  { amount, name, unit }: IngredientLineAmount,
+/** The amount in one of the food's own units of the same measure, or in the portion that has the line's name. */
+const amountInFood = (
+  { amount, name, unit }: IngredientLineAmount & { amount: number },
   { default_unit, portions }: MeasuredFood,
-  known?: KnownIngredientMeasure,
 ): IngredientAmount | undefined => {
-  if (amount === undefined || !(amount > 0)) return undefined
   const { factor, measure } = ingredientMeasure(unit)
-
   if (default_unit) {
     const base = ingredientMeasure(default_unit)
     if (base.measure === measure) return inBaseUnit((amount * factor) / base.factor, default_unit)
   }
-
   const usable = portions.filter(({ base_equivalent }) => base_equivalent > 0)
   const portion =
     usable.find(({ label_unit }) => ingredientMeasure(label_unit).measure === measure) ??
     (measure === PIECE && name
       ? usable.find(({ label_unit }) => foldedWord(label_unit) === foldedWord(name))
       : undefined)
-  if (portion) {
-    const size = ingredientMeasure(portion.label_unit)
-    const count = roundedAmount(size.measure === measure ? (amount * factor) / size.factor : amount * factor)
-    return count === undefined ? undefined : { food_item_portion_id: portion.id, portion_count: count }
-  }
+  if (!portion) return undefined
+  const size = ingredientMeasure(portion.label_unit)
+  const count = roundedAmount(size.measure === measure ? (amount * factor) / size.factor : amount * factor)
+  return count === undefined ? undefined : { food_item_portion_id: portion.id, portion_count: count }
+}
 
-  return known && default_unit && known.measure === measure && known.base_unit === default_unit
-    ? inBaseUnit(amount * factor * known.base_amount, default_unit)
-    : undefined
+const baseAmountOf = (amount: IngredientAmount, { portions }: MeasuredFood): number =>
+  'quantity' in amount
+    ? amount.quantity
+    : amount.portion_count *
+      (portions.find(({ id }) => id === amount.food_item_portion_id)?.base_equivalent ?? 0)
+
+/** More than what rounding to four decimals explains. */
+const isOtherAmount = (a: number, b: number): boolean => Math.abs(a - b) > 0.001 * Math.max(a, b)
+
+/**
+ * How much of `food` an ingredient line is, in a unit the food has. Undefined when only a person can tell: no
+ * density is guessed, so a volume becomes a weight only through the food's portion or what the person said before.
+ * What they said goes before the food's units, since "a piece" of garlic can be a clove or a head; only a weight as
+ * another weight, or a volume as another volume, is not a matter of opinion.
+ */
+export const ingredientAmountFor = (
+  { amount, name, unit }: IngredientLineAmount,
+  food: MeasuredFood,
+  known?: KnownIngredientMeasure,
+): IngredientAmount | undefined => {
+  if (amount === undefined || !(amount > 0)) return undefined
+  const inFood = amountInFood({ amount, name, unit }, food)
+  const { default_unit } = food
+  const { factor, measure } = ingredientMeasure(unit)
+  if (!known || !default_unit || known.measure !== measure || known.base_unit !== default_unit) return inFood
+  if (measure !== PIECE && ingredientMeasure(default_unit).measure === measure) return inFood
+
+  const said = amount * factor * known.base_amount
+  return inFood && !isOtherAmount(baseAmountOf(inFood, food), said) ? inFood : inBaseUnit(said, default_unit)
 }

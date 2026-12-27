@@ -6,14 +6,14 @@ import type { CentralDb } from '../central-db.ts'
 import type { ReadRecipeResult } from './read.ts'
 import type { RecipeRead } from './types.ts'
 
-import { getIngredients, setIngredients } from '../../db/food-item-ingredients.ts'
+import { clearIngredients, getIngredients, setIngredients } from '../../db/food-item-ingredients.ts'
 import { insertFoodItemPortion, listPortionsForFoodItem } from '../../db/food-item-portions.ts'
 import { getRecipeSourceByFoodItemId } from '../../db/food-item-recipe-sources.ts'
 import { getFoodItemById, listFoodItems, updateFoodItem, upsertFoodItem } from '../../db/food-items.ts'
 import { getIngredientFoodMatches } from '../../db/ingredient-food-matches.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
 import { cacheCompositeNutrients, createFoodItemsService } from '../food-items.ts'
-import { addMeal } from '../meals.ts'
+import { addMeal, getMeal, resnapshotMealsForFoodItem } from '../meals.ts'
 import { recipeFoods } from './foods.ts'
 import { createRecipesService } from './index.ts'
 import { parseIngredientLine } from './ingredient-rows.ts'
@@ -292,6 +292,30 @@ describe('a recipe worked out from its ingredients', () => {
     expect(preview).toMatchObject({ preview: { saved: { changed: false } } })
     await service.import(user, { refresh: true, url: URL_GIVEN })
     expect(await getFoodItemById(user, id)).toMatchObject({ calories: 630, is_composite: true })
+  })
+
+  test('one whole recipe that is no composite any more gets portions from a page with numbers', async () => {
+    const { lines, user } = await larder()
+    const id = await importWith([lines.flour], pancakes({ servings: undefined }))
+    const logged = await addMeal(user, {
+      food_items: [{ food_item_id: id, name: 'Pancakes', quantity: 0.5, unit: 'recipe' }],
+      time: '2026-12-26T12:00:00Z',
+    })
+    expect(logged.data?.calories).toBe(315)
+
+    await clearIngredients(user, id)
+    const { service } = serviceFor(pancakes({ nutrition_state: 'main_only', per_portion: { calories: 200 } }))
+    await service.import(user, { refresh: true, url: URL_GIVEN })
+    expect(await getFoodItemById(user, id)).toMatchObject({
+      calories: 200,
+      default_quantity: 1,
+      default_unit: 'portion',
+    })
+    expect(await listPortionsForFoodItem(user, id)).toMatchObject([
+      { base_equivalent: 4, label_unit: 'recipe' },
+    ])
+    await resnapshotMealsForFoodItem(user, id)
+    expect((await getMeal(user, logged.data?.id ?? '')).data?.calories).toBe(400)
   })
 
   test('is ignored for a page with numbers, and wins over typed ones', async () => {

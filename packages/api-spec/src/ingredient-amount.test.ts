@@ -97,14 +97,33 @@ describe('ingredientAmountFor', () => {
     )
   })
 
-  it('uses what was said before only for the same measure and base unit, and after a portion', () => {
+  it('uses what was said before only for the same measure and base unit', () => {
     const line = { amount: 2, unit: 'dl' }
     assert.deepEqual(ingredientAmountFor(line, flour, known), { quantity: 120, unit: 'g' })
     assert.equal(ingredientAmountFor({ amount: 2 }, flour, known), undefined)
     assert.equal(ingredientAmountFor(line, { ...flour, default_unit: 'portion' }, known), undefined)
-    assert.deepEqual(ingredientAmountFor(line, { ...flour, portions: [portion('dl', 55)] }, known), {
+  })
+
+  it('uses what was said before rather than a portion of another size', () => {
+    const dl = (size: number) => ({ ...flour, portions: [portion('dl', size)] })
+    const line = { amount: 2, unit: 'dl' }
+    assert.deepEqual(ingredientAmountFor(line, dl(55), known), { quantity: 120, unit: 'g' })
+    assert.deepEqual(ingredientAmountFor(line, dl(60), known), {
       food_item_portion_id: 'dl-id',
       portion_count: 2,
+    })
+  })
+
+  it('uses what a piece was said to be, but converts a weight as it is', () => {
+    const clove = { base_amount: 0.1, base_unit: 'st', measure: 'st' }
+    assert.deepEqual(ingredientAmountFor({ amount: 3 }, { default_unit: 'st', portions: [] }, clove), {
+      quantity: 0.3,
+      unit: 'st',
+    })
+    const drained = { base_amount: 0.6, base_unit: 'g', measure: 'g' }
+    assert.deepEqual(ingredientAmountFor({ amount: 400, unit: 'g' }, flour, drained), {
+      quantity: 400,
+      unit: 'g',
     })
   })
 

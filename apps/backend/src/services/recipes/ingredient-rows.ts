@@ -48,7 +48,13 @@ const EACH_IN_PARENTHESES = /(?<!\p{L})[aàá]\s*/giu
 const PURPOSE =
   /\s+(?:till|för|for|to|as)\s+(?:servering|serveringen|garnering|dekoration|stekning|fritering|formen|pensling|serve|serving|garnish|fry|frying|taste)(?!\p{L}).*$/iu
 
-const numberValue = (text: string): number => {
+/** "1,000 g" is a thousand, but nobody writes a thousand kilograms or litres in a recipe: "1,250 kg" is a decimal. */
+const hasThousandsComma = (text: string, after: string): boolean =>
+  /^[1-9]\d{0,2},\d{3}$/.test(text) && !/^\s*(?:kg|l|liters?|litres?)(?!\p{L})/iu.test(after)
+
+/** `after` is what follows the number in the line. */
+const numberValue = (text: string, after: string): number => {
+  if (hasThousandsComma(text, after)) return Number(text.replace(',', ''))
   const sum = text
     .replaceAll(/\s(?=000)/g, '')
     .replace(',', '.')
@@ -76,8 +82,8 @@ const leadingAmount = (text: string): { amount?: number; rest: string } => {
     // "7up" is a name; "200g" is an amount.
     const [, stuck] = /^(\p{L}+)/u.exec(rest) ?? []
     if (stuck !== undefined && !isIngredientUnit(stuck)) return { rest: text }
-    const to = number[2] === undefined ? undefined : numberValue(number[2])
-    return { amount: rangeValue(numberValue(number[1]), to), rest }
+    const to = number[2] === undefined ? undefined : numberValue(number[2], rest)
+    return { amount: rangeValue(numberValue(number[1], rest), to), rest }
   }
   const word = LEADING_WORD.exec(line)
   if (word) return { amount: word.groups?.half ? 0.5 : 1, rest: line.slice(word[0].length) }
@@ -97,10 +103,11 @@ const sizeAtStart = (text: string): { length: number; size: Size } | undefined =
   const line = text.replace(APPROXIMATELY, '')
   const number = LEADING_NUMBER.exec(line)
   if (!number) return undefined
-  const [matched, unit] = SIZE_UNIT.exec(line.slice(number[0].length)) ?? []
+  const after = line.slice(number[0].length)
+  const [matched, unit] = SIZE_UNIT.exec(after) ?? []
   if (matched === undefined || !isWeightOrVolume(unit)) return undefined
-  const to = number[2] === undefined ? undefined : numberValue(number[2])
-  const amount = positiveNumber(rangeValue(numberValue(number[1]), to))
+  const to = number[2] === undefined ? undefined : numberValue(number[2], after)
+  const amount = positiveNumber(rangeValue(numberValue(number[1], after), to))
   if (amount === undefined) return undefined
   return { length: text.length - line.length + number[0].length + matched.length, size: { amount, unit } }
 }
