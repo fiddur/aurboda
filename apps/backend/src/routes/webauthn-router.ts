@@ -32,6 +32,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
+import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginMethodCounter } from '../services/login-methods.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
@@ -42,7 +43,7 @@ import { sessionOnly } from '../api/session-only.ts'
 import { dropUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { insertWebAuthnCredential } from '../db/webauthn.ts'
 import { recordNewAccount } from '../services/account-plan.ts'
-import { type InvitationAuth, invitationRefusalMessage } from '../services/invitation.ts'
+import { signupGateRefusal } from '../services/account-signup.ts'
 import { LAST_LOGIN_METHOD_ERROR } from '../services/login-methods.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { type SignupBudget, tooManySignupsMessage } from '../services/rate-limit.ts'
@@ -93,31 +94,23 @@ export const createWebAuthnRouter = ({
     return (existing.rowCount ?? 0) > 0 || (await centralDb.isUsernameDeleted(username))
   }
 
+  /** Checked for the options too, but signup can be closed, or the invitation cancelled, since then. */
+  const refusalBeforeCreating = async (username: string, invitation: string | undefined) => {
+    const gate = await signupGateRefusal({ centralDb, invitationAuth }, invitation)
+    if (gate) return { error: gate, status: 403 }
+    return (await usernameTaken(username)) ? { error: 'Username already exists', status: 409 } : null
+  }
+
   router.post<Record<string, never>, WebAuthnSignupOptionsResponse, WebAuthnSignupOptionsBody>(
     '/signup/options',
     validateBody(webauthnSignupOptionsBodySchema),
     async (req, res) => {
       const { username, invitation } = req.body
 
-      const signupMode = await centralDb.getSignupMode()
-      if (signupMode === 'closed') {
-        res.status(403).json({ error: 'Signup is currently closed', success: false, options_json: '' })
+      const gate = await signupGateRefusal({ centralDb, invitationAuth }, invitation)
+      if (gate) {
+        res.status(403).json({ error: gate, options_json: '', success: false })
         return
-      }
-      if (signupMode === 'invite_only') {
-        if (!invitation) {
-          res
-            .status(403)
-            .json({ error: 'An invitation is required to sign up', success: false, options_json: '' })
-          return
-        }
-        const validation = await invitationAuth.validateInvitationToken(invitation)
-        if (!validation.valid) {
-          res
-            .status(403)
-            .json({ error: invitationRefusalMessage(validation), success: false, options_json: '' })
-          return
-        }
       }
 
       if (!USERNAME_REGEX.test(username)) {
@@ -140,7 +133,7 @@ export const createWebAuthnRouter = ({
       }
 
       const userHandleUuid = randomUUID()
-      const options = await webAuthn.getSignupOptions(username, userHandleUuid)
+      const options = await webAuthn.getSignupOptions(username, userHandleUuid, invitation)
       res.json({ options_json: JSON.stringify(options), success: true })
     },
   )
@@ -172,10 +165,11 @@ export const createWebAuthnRouter = ({
         return
       }
 
-      const { credential, userHandleUuid } = verifyResult
+      const { credential, invitation, userHandleUuid } = verifyResult
 
-      if (await usernameTaken(username)) {
-        res.status(409).json({ error: 'Username already exists', success: false, verified: true })
+      const refusal = await refusalBeforeCreating(username, invitation)
+      if (refusal) {
+        res.status(refusal.status).json({ error: refusal.error, success: false, verified: true })
         return
       }
 

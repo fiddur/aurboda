@@ -9,7 +9,7 @@ import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { Auth } from '../auth.ts'
-import type { CentralDb } from '../services/central-db.ts'
+import type { CentralDb, SignupMode } from '../services/central-db.ts'
 import type { InvitationAuth, InvitationValidationResult } from '../services/invitation.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 
@@ -70,6 +70,7 @@ const buildApp = (
         deleteUserAccount: vi.fn(async () => true),
         ensureUserAccount: vi.fn(async () => true),
         getServerSetting: vi.fn(async () => null),
+        getSignupMode: vi.fn(async () => 'open'),
         isAdmin: vi.fn(async () => false),
         isUsernameDeleted: vi.fn(async () => false),
         setPasswordLogin: vi.fn(async () => true),
@@ -343,10 +344,12 @@ describe('POST /webauthn/signup/options', () => {
     const app = buildApp(webAuthn, {
       centralDb: { getSignupMode: vi.fn(async (): Promise<'open'> => 'open') },
     })
-    const res = await supertest(app).post('/webauthn/signup/options').send({ username: 'alice' })
+    const res = await supertest(app)
+      .post('/webauthn/signup/options')
+      .send({ invitation: 'invitation-1', username: 'alice' })
     expect(res.status).toBe(200)
     expect(JSON.parse(res.body.options_json)).toEqual({ challenge: 'sign-c' })
-    expect(webAuthn.getSignupOptions).toHaveBeenCalledWith('alice', expect.any(String))
+    expect(webAuthn.getSignupOptions).toHaveBeenCalledWith('alice', expect.any(String), 'invitation-1')
   })
 })
 
@@ -384,6 +387,46 @@ describe('POST /webauthn/signup/verify', () => {
       .send({ username: 'alice', response_json: '{}' })
     expect(res.status).toBe(400)
     expect(res.body.error).toBe('Verification failed')
+  })
+
+  test.each<[string, SignupMode, string | undefined, InvitationValidationResult, string]>([
+    [
+      'the invitation was cancelled',
+      'invite_only',
+      'token',
+      { cancelled: true, valid: false },
+      'This invitation has been cancelled',
+    ],
+    ['signup was closed', 'closed', 'token', { valid: true }, 'Signup is currently closed'],
+    [
+      'an open server became invite-only',
+      'invite_only',
+      undefined,
+      { valid: true },
+      'An invitation is required to sign up',
+    ],
+  ])('403 and nothing stored when %s after options', async (_name, mode, invitation, validation, error) => {
+    const insertHandle = vi.fn(async () => {})
+    const app = buildApp(
+      {
+        verifySignup: vi.fn(async () => ({
+          ...(await verifiedSignup().verifySignup!('alice', {} as never)),
+          invitation,
+        })),
+      },
+      {
+        centralDb: { getSignupMode: async () => mode, insertWebAuthnUserHandle: insertHandle },
+        invitation: validation,
+      },
+    )
+    const res = await supertest(app)
+      .post('/webauthn/signup/verify')
+      .send({ response_json: '{}', username: 'alice' })
+
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({ error, success: false, verified: true })
+    expect(insertHandle).not.toHaveBeenCalled()
+    expect(dbIndex.makeNewUserDb).not.toHaveBeenCalled()
   })
 
   test('409 when the name was reserved by a deletion between options and verify', async () => {
