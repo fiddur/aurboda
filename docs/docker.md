@@ -494,6 +494,9 @@ published advisory does not turn open pull requests red. Versions forced on tran
 under `overrides` in `pnpm-workspace.yaml`, each with its reason, and the advisories the audit passes
 over until their upgrade lands are under `auditConfig.ignoreGhsas` there.
 
+The generator behind the Kotlin models is pinned in `packages/api-spec/openapitools.json`, whichever version
+of `@openapitools/openapi-generator-cli` runs it. Changing the pin changes the models.
+
 Some packages are held at an exact version in `package.json`, and Dependabot ignores them
 (`.github/dependabot.yml`). Upgrading one is its own pull request:
 
@@ -502,9 +505,8 @@ Some packages are held at an exact version in `package.json`, and Dependabot ign
 | `pg`                                  | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
 | `pg-boss`                             | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
 | `node-ical` (with `rrule-temporal` 1) | 0.25.1  | Later versions fail a whole calendar feed on one invalid recurrence rule                          |
-| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin and TypeScript models        |
+| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin models                       |
 | `oxfmt`                               | 0.41.0  | A newer formatter reformats files across the repository                                           |
-| `@openapitools/openapi-generator-cli` | 2.28.0  | A newer wrapper picks another generator version, which changes the generated Kotlin models        |
 
 ### Cutting a release
 

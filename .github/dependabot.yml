@@ -21,7 +21,6 @@ updates:
       - dependency-name: pg
       - dependency-name: pg-boss
       - dependency-name: zod
-      - dependency-name: '@openapitools/openapi-generator-cli'
     groups:
       npm-minor-and-patch:
         update-types:
