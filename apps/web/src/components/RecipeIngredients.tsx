@@ -163,6 +163,8 @@ interface RecipeIngredientsProps {
 /** A recipe's lines, each with the food it is, for the person to check. See docs/features/recipes.md. */
 export function RecipeIngredients({ url, children }: RecipeIngredientsProps) {
   const { data, error, isFetching, refetch } = useQuery({
+    // A food or a portion may be added before the recipe is opened again.
+    gcTime: 0,
     queryFn: () => matchRecipeIngredientsApi(url),
     queryKey: ['recipeIngredients', url],
     refetchOnWindowFocus: false,

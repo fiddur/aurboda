@@ -43,6 +43,7 @@ const checkedIngredient = async (
     ])
     if (input.quantity <= 0) return refused('the quantity must be more than 0')
     if (!food.default_quantity) return refused('it has no default quantity to count from')
+    if (typeof food.calories !== 'number') return refused('it has no energy value')
     const portion = input.food_item_portion_id
       ? await getFoodItemPortionById(user, input.food_item_portion_id)
       : null

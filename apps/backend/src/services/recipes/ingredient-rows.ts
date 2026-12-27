@@ -48,9 +48,9 @@ const EACH_IN_PARENTHESES = /(?<!\p{L})[aàá]\s*/giu
 const PURPOSE =
   /\s+(?:till|för|for|to|as)\s+(?:servering|serveringen|garnering|dekoration|stekning|fritering|formen|pensling|serve|serving|garnish|fry|frying|taste)(?!\p{L}).*$/iu
 
-/** "1,000 g" is a thousand, but nobody writes a thousand kilograms or litres in a recipe: "1,250 kg" is a decimal. */
+/** "1,000 g" is a thousand; of anything larger a recipe has no thousand, so "1,250 kg" is a decimal. */
 const hasThousandsComma = (text: string, after: string): boolean =>
-  /^[1-9]\d{0,2},\d{3}$/.test(text) && !/^\s*(?:kg|l|liters?|litres?)(?!\p{L})/iu.test(after)
+  /^[1-9]\d{0,2},\d{3}$/.test(text) && /^\s*(?:g|grams?|mg|ml)(?!\p{L})/iu.test(after)
 
 /** `after` is what follows the number in the line. */
 const numberValue = (text: string, after: string): number => {

@@ -29,6 +29,7 @@ describe('parseIngredientLine', () => {
     ['1,000 g flour', 1000, 'g', 'flour'],
     ['1,200 ml stock', 1200, 'ml', 'stock'],
     ['1,250 kg fläskkarré', 1.25, 'kg', 'fläskkarré'],
+    ['1,125 cups sugar', 1.125, 'cups', 'sugar'],
     ['0,125 l mjölk', 0.125, 'l', 'mjölk'],
     ['2 ägg', 2, undefined, 'ägg'],
     ['2 st ägg', 2, 'st', 'ägg'],

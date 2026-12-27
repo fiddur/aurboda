@@ -401,8 +401,8 @@ main nutrients that are minimums, when it has any. The line's `amount` and `unit
 line gives it. An agent shows the matches to the person and gets their yes before it imports.
 
 `ingredients` are the matched lines: `{ line, food_item_id, quantity, unit? }` or `{ line, food_item_id,
-food_item_portion_id, portion_count }`, at most 100, where `line` is the text of the recipe's line. The food needs a
-`default_quantity`, and the unit has to convert to its `default_unit`. `nutrients` are values per portion. Both are used
+food_item_portion_id, portion_count }`, at most 100, where `line` is the text of the recipe's line. The food needs an
+energy value and a `default_quantity`, and the unit has to convert to its `default_unit`. `nutrients` are values per portion. Both are used
 only when the page has no usable numbers and the recipe is not a food item yet, and `ingredients` wins over
 `nutrients`. Sending the same import again answers the food that is there. `refresh` (default false)
 puts [the page's numbers](#when-a-recipe-changes) on a recipe that is already a food item.

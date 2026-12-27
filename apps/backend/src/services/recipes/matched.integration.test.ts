@@ -336,6 +336,7 @@ describe('a recipe worked out from its ingredients', () => {
   test('says which food cannot be used, before the page is read', async () => {
     const { egg, lines, piece, user } = await larder()
     const bare = await upsertFoodItem(user, { calories: 10, name: 'Örter' })
+    const unknown = await upsertFoodItem(user, { default_quantity: 100, default_unit: 'g', name: 'Okra' })
     const missing = '11111111-1111-4111-8111-111111111111'
     const { readRecipe, service } = serviceFor()
     const before = (await listFoodItems(user, 50)).length
@@ -350,6 +351,7 @@ describe('a recipe worked out from its ingredients', () => {
         /"Ägg".*dl cannot be converted to g/,
       ],
       [{ food_item_id: bare.id, line: 'örter', quantity: 1 }, /"Örter".*default quantity/],
+      [{ food_item_id: unknown.id, line: 'okra', quantity: 50, unit: 'g' }, /"Okra".*no energy value/],
       [{ ...lines.milk, food_item_portion_id: piece.id, portion_count: 1 }, /"Mjölk".*does not belong/],
       [{ ...lines.egg, food_item_portion_id: missing }, /"Ägg".*Portion not found/],
     ] as [ImportRecipeIngredient, RegExp | string][]) {
