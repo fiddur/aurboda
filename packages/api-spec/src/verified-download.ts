@@ -20,10 +20,14 @@ const storedSha256 = async (path: string): Promise<string | undefined> => {
   }
 }
 
-/** With the cause, where `fetch` puts why a host could not be reached. */
+/**
+ * With the cause, where `fetch` puts why a host could not be reached: an `AggregateError` with a code
+ * and no message when the host has several addresses.
+ */
 const errorText = (error: unknown): string => {
   if (!(error instanceof Error)) return String(error)
-  return error.cause === undefined ? error.message : `${error.message} (${errorText(error.cause)})`
+  const text = error.message || String((error as NodeJS.ErrnoException).code ?? error.name)
+  return error.cause === undefined ? text : `${text} (${errorText(error.cause)})`
 }
 
 /** Makes sure the file at `path` has the checksum, fetching it when it is missing or differs. */

@@ -26,7 +26,7 @@ class WebNativeOidcTest {
             NativeOidcRequest.Signup("google", null),
             request("""{"action":"signup","provider_id":"google","invitation":null}"""),
         )
-        val longest = "a".repeat(2048)
+        val longest = "a".repeat(512)
         assertEquals(
             NativeOidcRequest.Signup("google", longest),
             request("""{"action":"signup","provider_id":"google","invitation":"$longest"}"""),
@@ -78,7 +78,7 @@ class WebNativeOidcTest {
 
     @Test
     fun `refuses an oversized or non-string invitation`() {
-        assertNull(request("""{"action":"signup","provider_id":"google","invitation":"${"a".repeat(2049)}"}"""))
+        assertNull(request("""{"action":"signup","provider_id":"google","invitation":"${"a".repeat(513)}"}"""))
         assertNull(request("""{"action":"signup","provider_id":"google","invitation":42}"""))
     }
 

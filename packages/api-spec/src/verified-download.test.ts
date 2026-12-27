@@ -79,12 +79,17 @@ describe('verifiedDownload', () => {
       'https://third.test/a.jar': () => {
         throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND third.test') })
       },
+      'https://fourth.test/a.jar': () => {
+        const cause = Object.assign(new Error('gone'), { code: 'ECONNREFUSED', message: '' })
+        throw new TypeError('fetch failed', { cause })
+      },
     })
-    const sources = [...urls, 'https://third.test/a.jar']
+    const sources = [...urls, 'https://third.test/a.jar', 'https://fourth.test/a.jar']
     await assert.rejects(verifiedDownload({ fetchUrl, path, sha256, urls: sources }), (error: Error) => {
       assert.match(error.message, /first\.test\/a\.jar: HTTP 429/)
       assert.match(error.message, /second\.test\/a\.jar: SHA-256 is [0-9a-f]{64}/)
       assert.match(error.message, /third\.test\/a\.jar: fetch failed \(getaddrinfo ENOTFOUND third\.test\)/)
+      assert.match(error.message, /fourth\.test\/a\.jar: fetch failed \(ECONNREFUSED\)/)
       return true
     })
     await assert.rejects(readFile(path), { code: 'ENOENT' })

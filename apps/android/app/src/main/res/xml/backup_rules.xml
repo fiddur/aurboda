@@ -4,4 +4,6 @@
     <exclude domain="sharedpref" path="ActivityWatchLocalSecrets.xml"/>
     <exclude domain="sharedpref" path="AurbodaSecurePrefs.xml"/>
     <exclude domain="sharedpref" path="PendingDataStore.xml"/>
+    <exclude domain="sharedpref" path="PhoneSensors.xml"/>
+    <exclude domain="sharedpref" path="activity_timers.xml"/>
 </full-backup-content>
