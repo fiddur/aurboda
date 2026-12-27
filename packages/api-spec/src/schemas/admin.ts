@@ -4,7 +4,7 @@ import { normalizeFediverseHandle, normalizeRedditUsername } from '../support-co
 import { baseResponseSchema, dateOnlySchema, iso8601DateTimeSchema } from './common.ts'
 import { hashtagInputSchema, officialFeedSettingSchema } from './feed.ts'
 import { adminUserPlanShape } from './plans.ts'
-import { emailInputSchema, signupProfileShape } from './profile.ts'
+import { emailInputSchema, invitationTokenSchema, signupProfileShape } from './profile.ts'
 
 export const signupModeSchema = z.enum(['open', 'invite_only', 'closed']).meta({
   description: 'Server signup mode',
@@ -83,10 +83,7 @@ export const accountPasswordSchema = z.string().min(1)
 export const signupBodySchema = z
   .object({
     ...signupProfileShape,
-    invitation: z
-      .string()
-      .optional()
-      .meta({ description: 'Invitation token (required in invite_only mode)' }),
+    invitation: invitationTokenSchema.optional(),
     password: accountPasswordSchema.meta({ description: 'User password' }),
     username: z.string().min(1).meta({ description: 'Username' }),
   })

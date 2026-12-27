@@ -266,6 +266,15 @@ describe('GET /webauthn/credentials', () => {
 })
 
 describe('POST /webauthn/signup/options', () => {
+  test('400 on an invitation too long to be one, which would be kept for the second step', async () => {
+    const getSignupOptions = vi.fn(async () => ({ challenge: 's1' }) as never)
+    const res = await supertest(buildApp({ getSignupOptions }))
+      .post('/webauthn/signup/options')
+      .send({ invitation: 'x'.repeat(513), username: 'alice' })
+    expect(res.status).toBe(400)
+    expect(getSignupOptions).not.toHaveBeenCalled()
+  })
+
   test('403 when signup is closed', async () => {
     const app = buildApp({}, { centralDb: { getSignupMode: vi.fn(async (): Promise<'closed'> => 'closed') } })
     const res = await supertest(app).post('/webauthn/signup/options').send({ username: 'alice' })

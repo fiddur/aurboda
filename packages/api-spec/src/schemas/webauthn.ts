@@ -11,7 +11,7 @@
 import { z } from 'zod'
 
 import { baseResponseSchema, iso8601DateTimeSchema } from './common.ts'
-import { signupProfileShape } from './profile.ts'
+import { invitationTokenSchema, signupProfileShape } from './profile.ts'
 
 export const webauthnRegistrationOptionsResponseSchema = baseResponseSchema
   .extend({
@@ -52,10 +52,7 @@ export type WebAuthnRegistrationVerifyResponse = z.infer<typeof webauthnRegistra
  */
 export const webauthnSignupOptionsBodySchema = z
   .object({
-    invitation: z
-      .string()
-      .optional()
-      .meta({ description: 'Invitation token (required in invite_only mode)' }),
+    invitation: invitationTokenSchema.optional(),
     username: z.string().min(1).meta({ description: 'Desired username' }),
   })
   .meta({ id: 'WebAuthnSignupOptionsBody' })
