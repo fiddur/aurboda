@@ -103,13 +103,9 @@ function SearchResults({
           </Row>
         ))}
       </ul>
-      {siteGroups.map(({ results, site, status }) => (
+      {siteGroups.map(({ failure, results, site }) => (
         <section key={site.id}>
-          {status === 'failed' ? (
-            <p class="add-food-site-failed">Could not search {site.name}</p>
-          ) : (
-            <h2>{site.name}</h2>
-          )}
+          {failure ? <p class="add-food-site-failed">{failure}</p> : <h2>{site.name}</h2>}
           <ul class="add-food-list">
             {results.map(({ food_item_id, image_url, title, url }) => (
               <Row

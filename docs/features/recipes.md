@@ -153,6 +153,9 @@ the kind, how the site is searched and its place in the list. The name is the pa
 | `byggvir` | `byggvir`     | Byggvir collection · searched |
 | `site`    | null          | Search is not set up          |
 
+When the start page only redirects between the address with and without `www.`, the one it ends at is stored,
+since that is the host its recipes get. A redirect to any other host leaves the address as it was given.
+
 A person can list at most 20 sites; a further one is refused until one is removed.
 
 A site is taken for a Byggvir collection by what it answers, not by its host:
@@ -174,20 +177,22 @@ Only Byggvir collections are searched, and without signing in, so only their pub
   of a meal, a name that was there already or was picked from the list is searched on Enter only.
 - All sites are asked at once and have five seconds each. The results come after the person's own foods, one
   group per site. A site that fails says "Could not search `<name>`" and does not hide the others; one that finds
-  nothing is left out.
+  nothing is left out. Enter asks again after a failure.
+- A recipe whose address is longer than 2000 characters is left out, since it could not be read either.
 - A recipe that is in the person's foods already says **In your foods** (`food_item_id` in the answer). This is
   looked up for each search, by the address, so it also holds for a kept answer.
 - Picking a recipe opens its card, as for a pasted address. The results themselves have no nutrition.
 - An answer is kept in memory for five minutes per person, site and text; a failure is not kept.
 - A search that has to ask at least one site counts as one of the 30 recipes a person can read a minute (see
   [Fetching](#fetching)), however many sites it asks. Past that, the sites whose answer is not kept are `failed`
-  and the answer has `rate_limited: true`. Adding a site counts as one too.
+  and the answer has `rate_limited: true`, which the web app says instead of "Could not search". Adding a site
+  counts as one too.
 
 ### The page and the offer
 
 `/recipe-sites` shows the list with **Rename** and **Remove** (with **Undo**, which adds the site again with its
-name and place), a field to add a site by its address, and **From your log**: the sites recipes were imported
-from that are not in the list.
+name and place, and says so when a collection does not answer as one just then), a field to add a site by its
+address, and **From your log**: the sites recipes were imported from that are not in the list.
 
 After a recipe was added to a meal, the meal page asks once per site and browser whether to add its site to the
 list, unless it is there already.

@@ -10,6 +10,8 @@ import type {
   UpdateRecipeSiteBody,
 } from '@aurboda/api-spec'
 
+import { RECIPE_SITE_NAME_MAX } from '@aurboda/api-spec'
+
 import type { UserBudget } from './budget.ts'
 
 import { getFoodItemIdsByRecipeUrlKeys } from '../../db/food-item-recipe-sources.ts'
@@ -33,10 +35,9 @@ import { SafeFetchError } from '../safe-fetch.ts'
 import { recipeUrlKey } from './food-item.ts'
 import { recipeBudget, recipeFailure, type RecipeRefusal } from './index.ts'
 import { fetchDocument, recipeFetches, RECIPE_REQUEST_HEADERS } from './read.ts'
-import { isRecord, MAX_TITLE, pageText } from './text.ts'
+import { httpsUrl, isRecord, MAX_TITLE, pageText } from './text.ts'
 
 const MAX_SITES = 20
-const MAX_NAME = 80
 const MAX_RESULTS = 10
 const MAX_DESCRIPTION = 160
 const ANSWER_KEPT_MS = 5 * 60_000
@@ -107,6 +108,11 @@ const recipeRows = (json: unknown): unknown[] | null =>
 const recipeAddress = (origin: string, slug: string): string =>
   `${origin}/r/${encodeURIComponent(slug.toWellFormed())}`
 
+const withoutWww = (origin: string): string => origin.replace('://www.', '://')
+
+const isSameSite = (origin: string, other: unknown): boolean =>
+  typeof other === 'string' && withoutWww(other) === withoutWww(origin)
+
 /** By what the site answers, since anyone can run a Byggvir. A request that fails means it is not one. */
 const isByggvirCollection = async (origin: string, fetch: GuardedFetch): Promise<boolean> => {
   try {
@@ -114,7 +120,7 @@ const isByggvirCollection = async (origin: string, fetch: GuardedFetch): Promise
     if (rows === null) return false
     if (rows.length === 0) {
       const discovery = await readJson(`${origin}/.well-known/oauth-authorization-server`, fetch)
-      return isRecord(discovery) && discovery.issuer === origin
+      return isRecord(discovery) && isSameSite(origin, discovery.issuer)
     }
     const [first] = rows
     if (!isRecord(first) || typeof first.slug !== 'string') return false
@@ -125,14 +131,18 @@ const isByggvirCollection = async (origin: string, fetch: GuardedFetch): Promise
   }
 }
 
-type SitePage = { kind: 'read'; name: string | null } | { kind: 'not_allowed' | 'unreadable' }
+type SitePage = { kind: 'read'; name: string | null; origin: string } | { kind: 'not_allowed' | 'unreadable' }
 
 const readSitePage = async (origin: string, fetch: GuardedFetch): Promise<SitePage> => {
   try {
     const answer = await fetchFollowingRedirects(`${origin}/`, { fetch, headers: RECIPE_REQUEST_HEADERS })
     if (!answer?.response.ok) return { kind: 'unreadable' }
     const bytes = new Uint8Array(await answer.response.arrayBuffer())
-    return { kind: 'read', name: parseSiteName(bytes, answer.response.headers.get('content-type'), MAX_NAME) }
+    return {
+      kind: 'read',
+      name: parseSiteName(bytes, answer.response.headers.get('content-type'), RECIPE_SITE_NAME_MAX),
+      origin: new URL(answer.url).origin,
+    }
   } catch (error) {
     const refused = error instanceof SafeFetchError && error.code !== 'dns'
     return { kind: refused ? 'not_allowed' : 'unreadable' }
@@ -143,13 +153,15 @@ const searchResult = (origin: string, row: unknown): RecipeSearchResult[] => {
   if (!isRecord(row) || row.is_public === false || row.is_draft === true) return []
   const title = pageText(row.title, MAX_TITLE)
   if (title === undefined || typeof row.slug !== 'string' || row.slug === '') return []
+  const url = httpsUrl(recipeAddress(origin, row.slug))
+  if (url === undefined) return []
   const image = typeof row.image_id === 'string' && row.image_id !== '' ? row.image_id : undefined
   return [
     {
       description: pageText(row.description, MAX_DESCRIPTION),
-      image_url: image && `${origin}/img/${encodeURIComponent(image.toWellFormed())}.jpg`,
+      image_url: image && httpsUrl(`${origin}/img/${encodeURIComponent(image.toWellFormed())}.jpg`),
       title,
-      url: recipeAddress(origin, row.slug),
+      url,
     },
   ]
 }
@@ -186,12 +198,15 @@ export const createRecipeSitesService = ({
   const isExpired = ({ at }: KeptAnswer, time: number) => time - at >= ANSWER_KEPT_MS
   const answers = createKeyedState<KeptAnswer>(now, isExpired, MAX_ANSWERS)
 
-  const readSite = async ({ host, origin }: URL): Promise<NewRecipeSite | 'not_allowed' | 'unreadable'> => {
+  const readSite = async (address: URL): Promise<NewRecipeSite | 'not_allowed' | 'unreadable'> => {
     const [page, isByggvir] = await Promise.all([
-      readSitePage(origin, fetchPage),
-      isByggvirCollection(origin, fetchJson),
+      readSitePage(address.origin, fetchPage),
+      isByggvirCollection(address.origin, fetchJson),
     ])
     if (page.kind !== 'read' && !isByggvir) return page.kind
+    // Its recipes are stored with the host the redirects end at, so the site is listed with that one.
+    const isMoved = page.kind === 'read' && isSameSite(address.origin, page.origin)
+    const { host, origin } = isMoved ? new URL(page.origin) : address
     const name = (page.kind === 'read' && page.name) || host
     return {
       host,
@@ -238,7 +253,7 @@ export const createRecipeSitesService = ({
       if (await isFull(user)) return { kind: 'too_many' }
       const added = await db.insert(user, read)
       if (added) return { kind: 'added', site: siteFromRow(added) }
-      const listed = await db.getByOrigin(user, address.origin)
+      const listed = await db.getByOrigin(user, read.origin)
       return listed ? { kind: 'listed', site: siteFromRow(listed) } : { kind: 'unreadable' }
     },
     list: async (user) => (await db.list(user)).map(siteFromRow),
@@ -259,7 +274,8 @@ export const createRecipeSitesService = ({
         const known = kept.get(site.id)
         const results = known ?? (mayAsk ? await searchByggvir(site.origin, q, fetchJson) : null)
         if (results === null) return { results: [], site: siteFromRow(site), status: 'failed' }
-        if (!known) answers.set(keyOf(site), { at: now(), results })
+        // A copy, since a text cut from a long one keeps all of the long one in memory.
+        if (!known) answers.set(keyOf(site), { at: now(), results: structuredClone(results) })
         return { results, site: siteFromRow(site), status: 'ok' }
       }
       return {

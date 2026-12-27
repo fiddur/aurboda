@@ -1,8 +1,7 @@
-import type { RecipeSiteSearch } from '@aurboda/api-spec'
-
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import type { FoodItemEntity } from '../state/api'
+import type { SiteGroup } from './useSiteSearch'
 
 import { canScanBarcodes } from '../utils/barcodeReader'
 import { ScanBarcodeButton } from './BarcodeScanner'
@@ -355,7 +354,7 @@ function SiteOptions({
   onHover,
   onPick,
 }: {
-  groups: RecipeSiteSearch[]
+  groups: SiteGroup[]
   firstIndex: number
   activeIndex: number
   onHover: (index: number) => void
@@ -364,9 +363,9 @@ function SiteOptions({
   let next = firstIndex
   return (
     <>
-      {groups.flatMap(({ results, site, status }) => [
+      {groups.flatMap(({ failure, results, site }) => [
         <li key={site.id} class="autocomplete-site">
-          {status === 'failed' ? `Could not search ${site.name}` : site.name}
+          {failure ?? site.name}
         </li>,
         ...results.map(({ food_item_id, title, url }) => {
           const index = next++

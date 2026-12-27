@@ -10,6 +10,16 @@ import { recipeSearchKey, useRecipeSites } from './recipeSites'
 const TYPING_PAUSE_MS = 600
 const ANSWER_FRESH_MS = 5 * 60_000
 
+export interface SiteGroup extends RecipeSiteSearch {
+  /** Why the site was not searched, ready to show. */
+  failure?: string
+}
+
+const failureText = (name: string, isLimited: boolean | undefined): string =>
+  isLimited
+    ? `Too many searches at once. ${name} can be searched again in a minute.`
+    : `Could not search ${name}`
+
 const allAnswered = (search: RecipeSearch | undefined): boolean =>
   search?.sites.every(({ status }) => status === 'ok') ?? false
 
@@ -28,7 +38,7 @@ export const useSiteSearch = ({
   /** Whether the person typed the text. One that was filled in is searched by `searchNow` only. */
   typed: boolean
   enabled: boolean
-}): { groups: RecipeSiteSearch[]; searchNow: () => boolean } => {
+}): { groups: SiteGroup[]; searchNow: () => boolean } => {
   const [asked, setAsked] = useState('')
   const { data: sites = [] } = useRecipeSites({ enabled: enabled && active })
   const searchable = sites.filter(({ search_kind }) => search_kind !== null)
@@ -42,7 +52,7 @@ export const useSiteSearch = ({
   }, [canAsk, active, typed, text])
 
   const isAsked = canAsk && asked === text
-  const { data, isError } = useQuery({
+  const { data, isError, isFetching, refetch } = useQuery({
     enabled: isAsked,
     queryFn: () => searchRecipeSitesApi(text),
     queryKey: recipeSearchKey(text),
@@ -53,14 +63,20 @@ export const useSiteSearch = ({
 
   const failed = (): RecipeSiteSearch[] =>
     searchable.map((site) => ({ results: [], site, status: 'failed' as const }))
-  const answered = data?.sites ?? (isError ? failed() : [])
+  const answered = (data?.sites ?? (isError ? failed() : [])).map(
+    (group): SiteGroup =>
+      group.status === 'failed'
+        ? { ...group, failure: failureText(group.site.name, data?.rate_limited) }
+        : group,
+  )
 
   return {
     groups: isAsked
       ? answered.filter(({ results, status }) => status === 'failed' || results.length > 0)
       : [],
     searchNow: () => {
-      if (canAsk) setAsked(text)
+      if (isAsked && !isFetching && !allAnswered(data)) void refetch()
+      else if (canAsk) setAsked(text)
       return canAsk
     },
   }

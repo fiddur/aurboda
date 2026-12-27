@@ -148,6 +148,46 @@ describe('adding a recipe site', () => {
     expect(await nameFor(`<title>${'a'.repeat(200)}</title>`)).toHaveLength(80)
   })
 
+  test('a site that only adds or drops www. is listed where its recipes are', async () => {
+    const www = 'https://www.byggvir.example'
+    const moved = (to: string) => () => new Response(null, { headers: { location: to }, status: 301 })
+    const answers = {
+      [`${ORIGIN}/`]: moved(`${www}/`),
+      [`${www}/`]: html('<title>Moon</title>'),
+      [`${www}/.well-known/oauth-authorization-server`]: json({ issuer: www }),
+      [`${www}/api/recipes?limit=1`]: json({ recipes: [] }),
+      [DISCOVERY]: moved(`${www}/.well-known/oauth-authorization-server`),
+      [FIRST_ROW]: moved(`${www}/api/recipes?limit=1`),
+    }
+    expect(await setup(answers).service.add('a', ORIGIN)).toMatchObject({
+      kind: 'added',
+      site: { host: 'www.byggvir.example', kind: 'byggvir', origin: www },
+    })
+
+    const elsewhere = setup({
+      'https://shop.example/': html('<title>Shop</title>'),
+      [`${ORIGIN}/`]: moved('https://shop.example/'),
+    })
+    expect(await elsewhere.service.add('a', ORIGIN)).toMatchObject({ site: { origin: ORIGIN } })
+  })
+
+  test('a site that turns out to be listed under www. is answered as it is', async () => {
+    const www = 'https://www.byggvir.example'
+    const rows = [siteRow(1, { origin: www })]
+    const db = { ...fakeDb(rows), insert: async () => null }
+    const fetch: GuardedFetch = async (url) =>
+      String(url) === `${ORIGIN}/`
+        ? new Response(null, { headers: { location: `${www}/` }, status: 301 })
+        : html('')()
+    const service = createRecipeSitesService({
+      budget: { take: () => true },
+      db,
+      fetchJson: fetch,
+      fetchPage: fetch,
+    })
+    expect(await service.add('a', ORIGIN)).toMatchObject({ kind: 'listed', site: { id: idOf(1) } })
+  })
+
   test('a site already listed is answered as it is, without asking it', async () => {
     const { fetch, service } = setup({}, [siteRow(1)], 0)
     expect(await service.add('a', `${ORIGIN}/r/soup`)).toMatchObject({
@@ -281,6 +321,23 @@ describe('searching the recipe sites', () => {
         },
       ],
     })
+  })
+
+  test('skips a recipe and drops a picture whose address is too long to open', async () => {
+    const long = 'ä'.repeat(400)
+    const { service } = setup(
+      {
+        [searchOf(ORIGIN)]: json({
+          recipes: [
+            { slug: long, title: 'Long' },
+            { image_id: long, slug: 'pie', title: 'Pie' },
+          ],
+        }),
+      },
+      [siteRow(1)],
+    )
+    const [{ results }] = (await service.search('a', { q: 'buns' })).sites
+    expect(results).toEqual([{ title: 'Pie', url: `${ORIGIN}/r/pie` }])
   })
 
   test('one site that fails does not hide the others, in the order of the list', async () => {

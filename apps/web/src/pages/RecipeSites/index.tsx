@@ -226,11 +226,17 @@ function SiteList() {
   const { data: sites = [], error, isLoading } = useRecipeSites()
   const [removed, setRemoved] = useState<RecipeSite | null>(null)
 
-  const restore = async ({ name, origin, sort_order }: RecipeSite) => {
+  const restore = async ({ name, origin, search_kind, sort_order }: RecipeSite) => {
     try {
       const added = await addRecipeSiteApi(origin)
-      if (added.name === name && added.sort_order === sort_order) return
-      await updateRecipeSiteApi(added.id, { ...(added.name !== name && { name }), sort_order })
+      if (added.name !== name || added.sort_order !== sort_order) {
+        await updateRecipeSiteApi(added.id, { ...(added.name !== name && { name }), sort_order })
+      }
+      if (search_kind !== null && added.search_kind === null) {
+        throw new Error(
+          `${name} is back in the list, but it did not answer as a collection that can be searched. Remove it and add it again later.`,
+        )
+      }
     } finally {
       await refreshRecipeSites(queryClient)
     }

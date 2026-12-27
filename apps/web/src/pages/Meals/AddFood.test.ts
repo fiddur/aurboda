@@ -484,6 +484,13 @@ describe('the offer to list the site of a recipe added', () => {
     expect(offer()).toEqual(['Moon kitchen is in your recipe sites.'])
   })
 
+  it('goes when the recipe is taken off the meal', async () => {
+    await addBun()
+    expect(offer()).toHaveLength(1)
+    await click(button('Undo'))
+    expect(offer()).toEqual([])
+  })
+
   it('is made once for a site', async () => {
     await addBun()
     await click(button('Not now'))

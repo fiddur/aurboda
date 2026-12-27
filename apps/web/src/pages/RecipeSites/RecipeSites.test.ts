@@ -149,6 +149,18 @@ describe('RecipeSites', () => {
     expect(root.textContent).not.toContain('Removed')
   })
 
+  it('says so when Undo brings a collection back as a site that is not searched', async () => {
+    await click('Remove moon')
+    mocks.addRecipeSiteApi.mockImplementationOnce(async () => {
+      const plain = siteOf('moon.example', 7, { kind: 'site', search_kind: null })
+      sites = [...sites, plain]
+      return plain
+    })
+    await click('Undo')
+    expect(names()).toEqual(['moon', 'plain'])
+    expect(root.textContent).toContain('moon is back in the list, but it did not answer as a collection')
+  })
+
   it('says at a suggestion why it was not added', async () => {
     const full = 'You have 20 recipe sites, which is the most. Remove one first.'
     mocks.addRecipeSiteApi.mockRejectedValueOnce(new Error(full))

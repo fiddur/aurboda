@@ -719,6 +719,7 @@ export function MealDetail() {
 
   const undoAdded = () => {
     if (!added) return
+    setAddedFoodId(null)
     commitItems(items.filter((_, i) => i !== added.index))
     itemsFlusherRef.current.flush()
   }

@@ -232,14 +232,37 @@ describe('useFoodSearch', () => {
       mocks.searchRecipeSitesApi.mockResolvedValue({ sites: [...answerOf().sites, failed] })
       show('buns')
       await pause()
-      expect(search.siteGroups).toEqual([failed])
+      expect(search.siteGroups).toEqual([{ ...failed, failure: 'Could not search Fog' }])
+    })
+
+    it('are asked again on request after a failure, but not while asking or once answered', async () => {
+      const failed = { results: [], site: siteOf('Moon'), status: 'failed' }
+      mocks.searchRecipeSitesApi.mockResolvedValueOnce({ rate_limited: true, sites: [failed] })
+      show('buns')
+      await pause()
+      expect(search.siteGroups[0].failure).toBe(
+        'Too many searches at once. Moon can be searched again in a minute.',
+      )
+      let answer: (found: unknown) => void = () => {}
+      mocks.searchRecipeSitesApi.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      act(() => void search.searchSitesNow())
+      await wait(0)
+      act(() => void search.searchSitesNow())
+      answer(answerOf(buns))
+      await wait(0)
+      expect(search.siteGroups).toEqual(answerOf(buns).sites)
+      act(() => void search.searchSitesNow())
+      await wait(0)
+      expect(searched()).toEqual(['buns', 'buns'])
     })
 
     it('all failed when the search itself did', async () => {
       mocks.searchRecipeSitesApi.mockRejectedValue(new Error('Offline.'))
       show('buns')
       await pause()
-      expect(search.siteGroups).toEqual([{ results: [], site: siteOf('Moon'), status: 'failed' }])
+      expect(search.siteGroups).toEqual([
+        { failure: 'Could not search Moon', results: [], site: siteOf('Moon'), status: 'failed' },
+      ])
       expect(search.suggestions).toHaveLength(1)
     })
   })
