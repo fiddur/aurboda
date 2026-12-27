@@ -1,7 +1,9 @@
 import { describe, expect, test, vi } from 'vitest'
 
+import type { RecipeSiteConnectionState } from '../../db/recipe-site-connections.ts'
 import type { NewRecipeSite, RecipeSiteRow } from '../../db/recipe-sites.ts'
 import type { GuardedFetch } from '../guarded-fetch.ts'
+import type { RecipeSiteConnections } from './connection.ts'
 
 import { createGuardedFetch } from '../guarded-fetch.ts'
 import { SafeFetchError } from '../safe-fetch.ts'
@@ -12,6 +14,17 @@ const ORIGIN = 'https://byggvir.example'
 const FIRST_ROW = `${ORIGIN}/api/recipes?limit=1`
 const DISCOVERY = `${ORIGIN}/.well-known/oauth-authorization-server`
 const CREATED = new Date('2026-12-26T12:00:00Z')
+
+type Connections = Pick<RecipeSiteConnections, 'disconnect' | 'readJson' | 'states'>
+
+const connectionsWith = (
+  states: RecipeSiteConnectionState[] = [],
+  readJson: RecipeSiteConnections['readJson'] = async () => ({ kind: 'not_connected' }),
+) => ({
+  disconnect: vi.fn<Connections['disconnect']>(async () => null),
+  readJson: vi.fn<Connections['readJson']>(readJson),
+  states: async () => new Map(states.map((state) => [state.site_id, state])),
+})
 
 type Answers = Record<string, () => Response>
 
@@ -59,7 +72,12 @@ const siteRow = (n: number, site: Partial<NewRecipeSite> = {}): RecipeSiteRow =>
   ...site,
 })
 
-const setup = (answers: Answers, rows: RecipeSiteRow[] = [], limit = 30) => {
+const setup = (
+  answers: Answers,
+  rows: RecipeSiteRow[] = [],
+  limit = 30,
+  connections: Connections = connectionsWith(),
+) => {
   let time = 0
   const now = () => time
   const fetch = vi.fn<GuardedFetch>(async (url) => {
@@ -70,6 +88,7 @@ const setup = (answers: Answers, rows: RecipeSiteRow[] = [], limit = 30) => {
   const imported = new Map<string, string>()
   const service = createRecipeSitesService({
     budget: createUserBudget({ limit, now, windowMs: 60_000 }),
+    connections,
     db: fakeDb(rows, imported),
     fetchJson: fetch,
     fetchPage: fetch,
@@ -90,6 +109,7 @@ describe('adding a recipe site', () => {
     expect(await service.add('a', `${ORIGIN}/r/moon-buns?key=k#top`)).toEqual({
       kind: 'added',
       site: {
+        connection: { connected: false, needs_sign_in: false },
         created_at: CREATED.toISOString(),
         host: 'byggvir.example',
         id: idOf(1),
@@ -171,16 +191,29 @@ describe('adding a recipe site', () => {
     expect(await elsewhere.service.add('a', ORIGIN)).toMatchObject({ site: { origin: ORIGIN } })
   })
 
-  test('a site that turns out to be listed under www. is answered as it is', async () => {
+  test.each([
+    ['https://www.byggvir.example', ORIGIN],
+    [ORIGIN, 'https://www.byggvir.example/r/soup'],
+  ])('a site listed as %s is not listed again as %s', async (origin, url) => {
+    const { fetch, rows, service } = setup({}, [siteRow(1, { origin })], 0)
+    expect(await service.add('a', url)).toMatchObject({ kind: 'listed', site: { id: idOf(1), origin } })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(rows).toHaveLength(1)
+  })
+
+  test('a site that was listed under www. while it was read is answered as it is', async () => {
     const www = 'https://www.byggvir.example'
     const rows = [siteRow(1, { origin: www })]
-    const db = { ...fakeDb(rows), insert: async () => null }
+    const known = fakeDb(rows)
+    let lists = 0
+    const db = { ...known, list: async () => (lists++ === 0 ? [] : rows) }
     const fetch: GuardedFetch = async (url) =>
       String(url) === `${ORIGIN}/`
         ? new Response(null, { headers: { location: `${www}/` }, status: 301 })
         : html('')()
     const service = createRecipeSitesService({
       budget: { take: () => true },
+      connections: connectionsWith(),
       db,
       fetchJson: fetch,
       fetchPage: fetch,
@@ -250,6 +283,7 @@ describe('adding a recipe site', () => {
     const guarded = createGuardedFetch()
     const real = createRecipeSitesService({
       budget: { take: () => true },
+      connections: connectionsWith(),
       db: fakeDb([]),
       fetchJson: guarded,
       fetchPage: guarded,
@@ -313,14 +347,22 @@ describe('searching the recipe sites', () => {
               image_url: `${ORIGIN}/img/img1.jpg`,
               title: 'Moon buns',
               url: `${ORIGIN}/r/moon-buns`,
+              visibility: 'public',
             },
-            { title: 'Fog', url: `${ORIGIN}/r/r%C3%A4ksm%C3%B6rg%C3%A5s%2F1` },
+            { title: 'Fog', url: `${ORIGIN}/r/r%C3%A4ksm%C3%B6rg%C3%A5s%2F1`, visibility: 'public' },
           ],
           site: expect.objectContaining({ id: idOf(1), name: 'Byggvir' }),
           status: 'ok',
         },
       ],
     })
+  })
+
+  test('takes ten results, however many the site answers', async () => {
+    const recipes = Array.from({ length: 14 }, (_, n) => ({ slug: `r${n}`, title: `Recipe ${n}` }))
+    const { service } = setup({ [searchOf(ORIGIN)]: json({ recipes }) }, [siteRow(1)])
+    const [{ results }] = (await service.search('a', { q: 'buns' })).sites
+    expect(results.map(({ title }) => title)).toEqual(recipes.slice(0, 10).map(({ title }) => title))
   })
 
   test('skips a recipe and drops a picture whose address is too long to open', async () => {
@@ -337,7 +379,7 @@ describe('searching the recipe sites', () => {
       [siteRow(1)],
     )
     const [{ results }] = (await service.search('a', { q: 'buns' })).sites
-    expect(results).toEqual([{ title: 'Pie', url: `${ORIGIN}/r/pie` }])
+    expect(results).toEqual([{ title: 'Pie', url: `${ORIGIN}/r/pie`, visibility: 'public' }])
   })
 
   test('one site that fails does not hide the others, in the order of the list', async () => {
@@ -414,7 +456,114 @@ describe('searching the recipe sites', () => {
   })
 })
 
+describe('searching a collection the person has signed in to', () => {
+  const PATH = '/api/recipes?limit=10&q=buns'
+  const PUBLIC = [{ slug: 'moon-buns', title: 'Moon buns' }]
+  const ALL = [
+    ...PUBLIC,
+    { is_public: false, slug: 'secret', title: 'Secret buns' },
+    { is_draft: true, is_public: false, slug: 'idea', title: 'Buns idea' },
+  ]
+  const signedIn = (overrides: Partial<RecipeSiteConnectionState> = {}): RecipeSiteConnectionState => ({
+    connected_at: CREATED,
+    needs_sign_in: false,
+    site_id: idOf(1),
+    ...overrides,
+  })
+  const publicAnswer: Answers = { [`${ORIGIN}${PATH}`]: json({ recipes: PUBLIC }) }
+  const summaryOf = async (service: ReturnType<typeof setup>['service']) => {
+    const [{ results, site, status: s }] = (await service.search('a', { q: 'buns' })).sites
+    return { needs: site.connection?.needs_sign_in, status: s, titles: results.map(({ title }) => title) }
+  }
+
+  test('finds the private recipes and drafts, and says which they are', async () => {
+    const connections = connectionsWith([signedIn()], async () => ({ json: { recipes: ALL }, kind: 'json' }))
+    const { fetch, rows, service } = setup({}, [siteRow(1)], 30, connections)
+    const [{ results, site, status: s }] = (await service.search('a', { q: 'buns' })).sites
+    expect(results.map(({ title, visibility }) => [title, visibility])).toEqual([
+      ['Moon buns', 'public'],
+      ['Secret buns', 'private'],
+      ['Buns idea', 'draft'],
+    ])
+    expect(s).toBe('ok')
+    expect(site.connection).toEqual({
+      connected: true,
+      connected_at: CREATED.toISOString(),
+      needs_sign_in: false,
+    })
+    expect(connections.readJson).toHaveBeenCalledWith('a', rows[0], PATH)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  test('finds the public ones and says so when the sign-in stops working, then does not try it', async () => {
+    const states = [signedIn()]
+    const connections = connectionsWith(states, async () => {
+      states[0] = signedIn({ needs_sign_in: true })
+      return { kind: 'needs_sign_in' }
+    })
+    const { fetch, pass, service } = setup(publicAnswer, [siteRow(1)], 30, connections)
+    const ended = { needs: true, status: 'needs_sign_in', titles: ['Moon buns'] }
+    expect(await summaryOf(service)).toEqual(ended)
+    expect(await summaryOf(service)).toEqual(ended)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    pass(5 * 60_000)
+    expect(await summaryOf(service)).toEqual(ended)
+    expect(connections.readJson).toHaveBeenCalledTimes(1)
+  })
+
+  test('is failed when the collection does not answer the signed-in search', async () => {
+    const connections = connectionsWith([signedIn()], async () => ({ kind: 'failed' }))
+    const { fetch, service } = setup(publicAnswer, [siteRow(1)], 30, connections)
+    expect(await summaryOf(service)).toEqual({ needs: false, status: 'failed', titles: [] })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  test('an answer kept from before a sign-in, a sign-out or a new sign-in is not used', async () => {
+    const states: RecipeSiteConnectionState[] = []
+    const connections = connectionsWith(states, async () => ({ json: { recipes: ALL }, kind: 'json' }))
+    const { fetch, service } = setup(publicAnswer, [siteRow(1)], 30, connections)
+    expect((await summaryOf(service)).titles).toHaveLength(1)
+    states.push(signedIn())
+    expect((await summaryOf(service)).titles).toHaveLength(3)
+    expect((await summaryOf(service)).titles).toHaveLength(3)
+    expect(connections.readJson).toHaveBeenCalledTimes(1)
+    states.pop()
+    expect((await summaryOf(service)).titles).toHaveLength(1)
+    states.push(signedIn({ connected_at: new Date(CREATED.getTime() + 1) }))
+    expect((await summaryOf(service)).titles).toHaveLength(3)
+    expect(connections.readJson).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the list of recipe sites', () => {
+  test('tells who is signed in, for collections only', async () => {
+    const state = { connected_at: CREATED, needs_sign_in: true, site_id: idOf(1) }
+    const rows = [siteRow(1), siteRow(2), siteRow(3, { kind: 'site', search_kind: null })]
+    const { service } = setup({}, rows, 30, connectionsWith([state]))
+    expect((await service.list('a')).map(({ connection }) => connection)).toEqual([
+      { connected: true, connected_at: CREATED.toISOString(), needs_sign_in: true },
+      { connected: false, needs_sign_in: false },
+      undefined,
+    ])
+    expect(await service.update('a', idOf(1), { name: 'Buns' })).toMatchObject({
+      connection: { connected: true },
+    })
+    expect(await service.add('a', ORIGIN)).toMatchObject({ site: { connection: { connected: true } } })
+  })
+
+  test('signs out of a site before removing it', async () => {
+    const connections = connectionsWith()
+    const { rows, service } = setup({}, [siteRow(1)], 30, connections)
+    connections.disconnect.mockImplementation(async () => {
+      expect(rows).toHaveLength(1)
+      return null
+    })
+    expect(await service.remove('a', idOf(1))).toBe(true)
+    expect(connections.disconnect).toHaveBeenCalledWith('a', idOf(1))
+    expect(rows).toEqual([])
+  })
+
   test('updates and removes by id, and knows no other id', async () => {
     const { rows, service } = setup({}, [siteRow(1)])
     expect(await service.update('a', idOf(1), { name: 'Buns' })).toMatchObject({ name: 'Buns' })

@@ -217,7 +217,7 @@ export const completeOAuthBodySchema = z
   })
   .meta({
     description:
-      'Finish a Garmin, Oura, Strava, Gravl, Dropbox, Wahoo or Withings sign-in as the signed-in user, who must be the user that started it',
+      'Finish a Garmin, Oura, Strava, Gravl, Dropbox, Wahoo, Withings or recipe site sign-in as the signed-in user, who must be the user that started it',
     id: 'CompleteOAuthBody',
   })
 

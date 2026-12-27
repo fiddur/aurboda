@@ -56,6 +56,7 @@ describe('food_item_recipe_sources integration', () => {
     const row = await insertFor('buns', {
       image_url: 'https://byggvir.example/buns.jpg',
       minimum_fields: ['iodine', 'fat'],
+      needs_connection: true,
       servings_text: 'st',
       site_recipe_id: 'a',
       source_updated_at: new Date('2026-12-20T10:00:00.500Z'),
@@ -70,6 +71,7 @@ describe('food_item_recipe_sources integration', () => {
       host: 'byggvir.example',
       image_url: 'https://byggvir.example/buns.jpg',
       minimum_fields: ['iodine', 'fat'],
+      needs_connection: true,
       nutrition_state: 'full',
       servings_text: 'st',
       site_recipe_id: 'a',
@@ -80,6 +82,7 @@ describe('food_item_recipe_sources integration', () => {
   })
 
   test('get is null for a food item without a source', async () => {
+    expect(await insertFor('soup')).toMatchObject({ needs_connection: false })
     const food = await upsertFoodItem(getTestUser(), { name: 'Apple' })
     expect(await getRecipeSourceByFoodItemId(getTestUser(), food.id)).toBeNull()
   })

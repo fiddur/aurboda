@@ -401,6 +401,7 @@ import {
   readPublicTagRetentionDays,
 } from './services/public-tags.ts'
 import { accountUploadLimiter, createTokenBucketLimiter, RATE_LIMITS } from './services/rate-limit.ts'
+import { configureRecipeSiteConnections } from './services/recipes/connection.ts'
 import {
   createRelayActions,
   createRelayInboxHooks,
@@ -552,6 +553,7 @@ const main = async () => {
     `🔎 Information pages are ${infoPagesRule.indexable ? 'indexable' : 'kept out of search engines'} (INDEX_INFO_PAGES=${process.env.INDEX_INFO_PAGES ?? 'unset'})`,
   )
   configureStructuredChallenge({ apiBaseUrl, webHost })
+  configureRecipeSiteConnections({ apiBaseUrl, sessionSecret, webHost })
   const dumpExporter = createDumpExporter()
   const dataExport = {
     exporter: dumpExporter,

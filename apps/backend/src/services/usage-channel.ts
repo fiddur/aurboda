@@ -25,6 +25,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'boost_',
   'clear_',
   'complete_',
+  'connect_',
   'create_',
   'delete_',
   'disconnect_',

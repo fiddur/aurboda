@@ -196,6 +196,37 @@ describe('FoodItemAutocomplete with recipe sites', () => {
     expect(rows()).toEqual(['Bun231 kcal', 'Moon', 'Moon bunsIn your foods', '+ Create “buns”'])
   })
 
+  it('says which recipes are private, and offers to sign in again where that has ended', async () => {
+    const found = (id: string, visibility: string) => ({
+      title: id,
+      url: `https://moon.example/r/${id}`,
+      visibility,
+    })
+    const secret = { ...found('Secret', 'private'), food_item_id: 'a' }
+    mocks.searchRecipeSitesApi.mockResolvedValue({
+      sites: [
+        {
+          results: [found('Open', 'public'), secret, found('Idea', 'draft')],
+          site: siteOf('Moon'),
+          status: 'ok',
+        },
+        { results: [], site: siteOf('Fog'), status: 'needs_sign_in' },
+      ],
+    })
+    open()
+    await typeIn('buns')
+    expect(rows()).toEqual([
+      'Bun(no data)',
+      'Moon',
+      'Open',
+      'SecretPrivate · In your foods',
+      'IdeaDraft',
+      'Fog · Sign in again to search your private recipes',
+      '+ Create “buns”',
+    ])
+    expect(root.querySelector('.autocomplete-site a')?.getAttribute('href')).toBe('/recipe-sites')
+  })
+
   it('picks a recipe with a click, after the press has blurred the field', async () => {
     open()
     await typeIn('buns')

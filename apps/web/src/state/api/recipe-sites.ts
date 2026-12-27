@@ -1,6 +1,8 @@
 import type {
   AddRecipeSiteBody,
   BaseResponse,
+  CompleteOAuthBody,
+  ConnectRecipeSiteResponse,
   RecipeSearch,
   RecipeSearchResponse,
   RecipeSite,
@@ -72,6 +74,45 @@ export const removeRecipeSiteApi = async (id: string): Promise<void> => {
     throw new Error(apiErrorMessage(error, 'The site could not be removed. Try again in a moment.'))
   }
 }
+
+/** Answers the collection's approval page to send the browser to. */
+export const connectRecipeSiteApi = async (id: string): Promise<string> => {
+  const fallback = 'The sign-in could not be started. Try again in a moment.'
+  try {
+    const { data } = await axios.post<ConnectRecipeSiteResponse>(
+      `${API_URL}/recipe-sites/${encodeURIComponent(id)}/connect`,
+      {},
+      { headers: authHeaders() },
+    )
+    if (data.data) return data.data.authorize_url
+  } catch (error) {
+    throw new Error(apiErrorMessage(error, fallback))
+  }
+  throw new Error(fallback)
+}
+
+/** Finishes a sign-in the collection's answer handed to the page, as the signed-in user. */
+export const completeRecipeSiteSignInApi = (code: string, state: string): Promise<RecipeSite> => {
+  const body: CompleteOAuthBody = { code, state }
+  return siteFrom(
+    () =>
+      axios.post<RecipeSiteResponse>(`${API_URL}/recipe-sites/oauth/complete`, body, {
+        headers: authHeaders(),
+      }),
+    'The sign-in could not be finished. Start it again.',
+  )
+}
+
+export const disconnectRecipeSiteApi = (id: string): Promise<RecipeSite> =>
+  siteFrom(
+    () =>
+      axios.post<RecipeSiteResponse>(
+        `${API_URL}/recipe-sites/${encodeURIComponent(id)}/disconnect`,
+        {},
+        { headers: authHeaders() },
+      ),
+    'You could not be signed out. Try again in a moment.',
+  )
 
 export const searchRecipeSitesApi = async (q: string): Promise<RecipeSearch> => {
   const response = await axios.get<RecipeSearchResponse>(`${API_URL}/recipe-sites/search`, {

@@ -849,9 +849,23 @@ export {
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
   listRecentRecipeRows,
+  type NewRecipeSource,
   type RecentRecipeRow,
   type RecipeSourceRow,
 } from './food-item-recipe-sources.ts'
+
+export {
+  deleteRecipeSiteConnection,
+  getRecipeSiteConnection,
+  listRecipeSiteConnectionStates,
+  markRecipeSiteNeedsSignIn,
+  type NewRecipeSiteConnection,
+  type RecipeSiteConnectionRow,
+  type RecipeSiteConnectionState,
+  type RecipeSiteTokens,
+  storeRecipeSiteConnection,
+  storeRefreshedRecipeSiteTokens,
+} from './recipe-site-connections.ts'
 
 export {
   deleteRecipeSite,

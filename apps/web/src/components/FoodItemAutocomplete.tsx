@@ -5,6 +5,8 @@ import type { SiteGroup } from './useSiteSearch'
 
 import { canScanBarcodes } from '../utils/barcodeReader'
 import { ScanBarcodeButton } from './BarcodeScanner'
+import { searchResultNote } from './recipeSites'
+import { SignInAgainLink } from './SignInAgainLink'
 import { useFoodSearch } from './useFoodSearch'
 import './FoodItemAutocomplete.css'
 
@@ -363,11 +365,19 @@ function SiteOptions({
   let next = firstIndex
   return (
     <>
-      {groups.flatMap(({ failure, results, site }) => [
+      {groups.flatMap(({ failure, results, site, status }) => [
         <li key={site.id} class="autocomplete-site">
           {failure ?? site.name}
+          {status === 'needs_sign_in' && (
+            <>
+              {' · '}
+              <SignInAgainLink />
+            </>
+          )}
         </li>,
-        ...results.map(({ food_item_id, title, url }) => {
+        ...results.map((result) => {
+          const { title, url } = result
+          const note = searchResultNote(result)
           const index = next++
           return (
             <li
@@ -377,7 +387,7 @@ function SiteOptions({
               onClick={() => onPick(url)}
             >
               <span class="ac-name">{title}</span>
-              {food_item_id && <span class="ac-cal">In your foods</span>}
+              {note && <span class="ac-cal">{note}</span>}
             </li>
           )
         }),

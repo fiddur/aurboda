@@ -12,7 +12,7 @@ import type {
 
 import { RECIPE_SITE_NAME_MAX } from '@aurboda/api-spec'
 
-import type { UserBudget } from './budget.ts'
+import type { RecipeSiteConnectionState } from '../../db/recipe-site-connections.ts'
 
 import { getFoodItemIdsByRecipeUrlKeys } from '../../db/food-item-recipe-sources.ts'
 import {
@@ -32,9 +32,12 @@ import { GUARDED_FETCH_TIMEOUT_MS, type GuardedFetch } from '../guarded-fetch.ts
 import { parseSiteName } from '../link-cards/parse-head.ts'
 import { createKeyedState } from '../rate-limit.ts'
 import { SafeFetchError } from '../safe-fetch.ts'
+import { recipeBudget, type UserBudget } from './budget.ts'
+import { type RecipeSiteConnections, recipeSiteConnections, type SignedInAnswer } from './connection.ts'
 import { recipeUrlKey } from './food-item.ts'
-import { recipeBudget, recipeFailure, type RecipeRefusal } from './index.ts'
+import { recipeFailure, type RecipeRefusal } from './index.ts'
 import { fetchDocument, recipeFetches, RECIPE_REQUEST_HEADERS } from './read.ts'
+import { isSameSite, toRecipeSite } from './site-view.ts'
 import { httpsUrl, isRecord, MAX_TITLE, pageText } from './text.ts'
 
 const MAX_SITES = 20
@@ -57,7 +60,7 @@ export interface RecipeSitesService {
   add: (user: string, url: string) => Promise<AddRecipeSiteResult>
   /** Null for an unknown id. */
   update: (user: string, id: string, body: UpdateRecipeSiteBody) => Promise<RecipeSite | null>
-  /** False for an unknown id. */
+  /** Signs out of the site first. False for an unknown id. */
   remove: (user: string, id: string) => Promise<boolean>
   suggestions: (user: string) => Promise<RecipeSiteSuggestion[]>
   search: (user: string, query: RecipeSearchQuery) => Promise<RecipeSearch>
@@ -77,6 +80,7 @@ export interface RecipeSitesDb {
 export interface RecipeSitesDeps {
   /** The person's recipe budget, shared with the reading of recipes. */
   budget: UserBudget
+  connections: Pick<RecipeSiteConnections, 'disconnect' | 'readJson' | 'states'>
   db: RecipeSitesDb
   fetchJson: GuardedFetch
   fetchPage: GuardedFetch
@@ -87,8 +91,6 @@ interface KeptAnswer {
   at: number
   results: RecipeSearchResult[]
 }
-
-const siteFromRow = (row: RecipeSiteRow): RecipeSite => ({ ...row, created_at: row.created_at.toISOString() })
 
 const siteAddress = (url: string): URL | null => {
   if (!URL.canParse(url)) return null
@@ -107,11 +109,6 @@ const recipeRows = (json: unknown): unknown[] | null =>
 
 const recipeAddress = (origin: string, slug: string): string =>
   `${origin}/r/${encodeURIComponent(slug.toWellFormed())}`
-
-const withoutWww = (origin: string): string => origin.replace('://www.', '://')
-
-const isSameSite = (origin: string, other: unknown): boolean =>
-  typeof other === 'string' && withoutWww(other) === withoutWww(origin)
 
 /** By what the site answers, since anyone can run a Byggvir. A request that fails means it is not one. */
 const isByggvirCollection = async (origin: string, fetch: GuardedFetch): Promise<boolean> => {
@@ -149,8 +146,15 @@ const readSitePage = async (origin: string, fetch: GuardedFetch): Promise<SitePa
   }
 }
 
-const searchResult = (origin: string, row: unknown): RecipeSearchResult[] => {
-  if (!isRecord(row) || row.is_public === false || row.is_draft === true) return []
+const visibilityOf = (row: Record<string, unknown>): RecipeSearchResult['visibility'] => {
+  if (row.is_draft === true) return 'draft'
+  return row.is_public === false ? 'private' : 'public'
+}
+
+const searchResult = (origin: string, row: unknown, isSignedIn: boolean): RecipeSearchResult[] => {
+  if (!isRecord(row)) return []
+  const visibility = visibilityOf(row)
+  if (visibility !== 'public' && !isSignedIn) return []
   const title = pageText(row.title, MAX_TITLE)
   if (title === undefined || typeof row.slug !== 'string' || row.slug === '') return []
   const url = httpsUrl(recipeAddress(origin, row.slug))
@@ -162,34 +166,62 @@ const searchResult = (origin: string, row: unknown): RecipeSearchResult[] => {
       image_url: image && httpsUrl(`${origin}/img/${encodeURIComponent(image.toWellFormed())}.jpg`),
       title,
       url,
+      visibility,
     },
   ]
 }
 
-/** What the site finds, or null when it could not be searched. */
+interface SiteAnswer {
+  needs_sign_in: boolean
+  /** Null when the site could not be searched. */
+  results: RecipeSearchResult[] | null
+}
+
+const resultsFrom = (origin: string, json: unknown, isSignedIn: boolean): RecipeSearchResult[] | null =>
+  recipeRows(json)
+    ?.slice(0, MAX_RESULTS)
+    .flatMap((row) => searchResult(origin, row, isSignedIn)) ?? null
+
+/** `work`, or a rejection once the signal aborts; the work itself goes on, since a refresh must not be cut short. */
+const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+  Promise.race([
+    work,
+    new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    ),
+  ])
+
+/** With `readSignedIn` the person's sign-in is used, and while it does not work the public recipes are found. */
 const searchByggvir = async (
   origin: string,
   q: string,
   fetchJson: GuardedFetch,
-): Promise<RecipeSearchResult[] | null> => {
+  readSignedIn: ((path: string) => Promise<SignedInAnswer>) | null,
+): Promise<SiteAnswer> => {
   const signal = AbortSignal.timeout(GUARDED_FETCH_TIMEOUT_MS)
-  const params = new URLSearchParams({ limit: String(MAX_RESULTS), q })
+  const path = `/api/recipes?${new URLSearchParams({ limit: String(MAX_RESULTS), q })}`
+  let needs_sign_in = false
   try {
-    const json = await readJson(`${origin}/api/recipes?${params}`, (url, init) =>
-      fetchJson(url, { ...init, signal }),
-    )
-    return (
-      recipeRows(json)
-        ?.slice(0, MAX_RESULTS)
-        .flatMap((row) => searchResult(origin, row)) ?? null
-    )
+    const signedIn = readSignedIn && (await untilAborted(readSignedIn(path), signal))
+    if (signedIn?.kind === 'json') {
+      return { needs_sign_in, results: resultsFrom(origin, signedIn.json, true) }
+    }
+    if (signedIn?.kind === 'failed') return { needs_sign_in, results: null }
+    needs_sign_in = signedIn?.kind === 'needs_sign_in'
+    const json = await readJson(`${origin}${path}`, (url, init) => fetchJson(url, { ...init, signal }))
+    return { needs_sign_in, results: resultsFrom(origin, json, false) }
   } catch {
-    return null
+    return { needs_sign_in, results: null }
   }
 }
 
+/** When the sign-in that is in use was made; an answer is kept for it alone, and `null` stands for none. */
+const signedInSince = (state: RecipeSiteConnectionState | undefined): string | null =>
+  state && !state.needs_sign_in ? state.connected_at.toISOString() : null
+
 export const createRecipeSitesService = ({
   budget,
+  connections,
   db,
   fetchJson,
   fetchPage,
@@ -223,7 +255,9 @@ export const createRecipeSitesService = ({
     return sites.filter(({ search_kind }) => search_kind !== null)
   }
 
-  const isFull = async (user: string): Promise<boolean> => (await db.list(user)).length >= MAX_SITES
+  /** A collection may answer with and without `www.`; listed as both, each search would show its recipes twice. */
+  const listedAs = (sites: RecipeSiteRow[], origin: string): RecipeSiteRow | undefined =>
+    sites.find((site) => site.origin === origin) ?? sites.find((site) => isSameSite(origin, site.origin))
 
   /** Looked up for every search, not kept with the answers, so a recipe imported just now is marked. */
   const withFoodItems = async (user: string, sites: RecipeSiteSearch[]): Promise<RecipeSiteSearch[]> => {
@@ -242,25 +276,41 @@ export const createRecipeSitesService = ({
     add: async (user, url) => {
       const address = siteAddress(url)
       if (address === null) return { kind: 'not_allowed' }
-      const known = await db.getByOrigin(user, address.origin)
-      if (known) return { kind: 'listed', site: siteFromRow(known) }
-      if (await isFull(user)) return { kind: 'too_many' }
+      const asListed = async (row: RecipeSiteRow): Promise<AddRecipeSiteResult> => ({
+        kind: 'listed',
+        site: toRecipeSite(row, (await connections.states(user)).get(row.id)),
+      })
+      const before = await db.list(user)
+      const known = listedAs(before, address.origin)
+      if (known) return asListed(known)
+      if (before.length >= MAX_SITES) return { kind: 'too_many' }
       if (!budget.take(user)) return { kind: 'rate_limited' }
 
       const read = await readSite(address)
       if (typeof read === 'string') return { kind: read }
-      // Others may have been added while the site was read.
-      if (await isFull(user)) return { kind: 'too_many' }
-      const added = await db.insert(user, read)
-      if (added) return { kind: 'added', site: siteFromRow(added) }
+      // This one or others may have been added while the site was read.
+      const meanwhile = await db.list(user)
+      const added = listedAs(meanwhile, read.origin)
+      if (added) return asListed(added)
+      if (meanwhile.length >= MAX_SITES) return { kind: 'too_many' }
+      const inserted = await db.insert(user, read)
+      if (inserted) return { kind: 'added', site: toRecipeSite(inserted) }
       const listed = await db.getByOrigin(user, read.origin)
-      return listed ? { kind: 'listed', site: siteFromRow(listed) } : { kind: 'unreadable' }
+      return listed ? asListed(listed) : { kind: 'unreadable' }
     },
-    list: async (user) => (await db.list(user)).map(siteFromRow),
-    remove: async (user, id) => UUID_RE.test(id) && db.delete(user, id),
+    list: async (user) => {
+      const [sites, states] = await Promise.all([db.list(user), connections.states(user)])
+      return sites.map((site) => toRecipeSite(site, states.get(site.id)))
+    },
+    remove: async (user, id) => {
+      if (!UUID_RE.test(id)) return false
+      await connections.disconnect(user, id)
+      return db.delete(user, id)
+    },
     search: async (user, { q, site_id }) => {
-      const sites = await sitesToSearch(user, site_id)
-      const keyOf = (site: RecipeSiteRow) => JSON.stringify([user, site.id, q.toLowerCase()])
+      const [sites, states] = await Promise.all([sitesToSearch(user, site_id), connections.states(user)])
+      const keyOf = (site: RecipeSiteRow, since = signedInSince(states.get(site.id))) =>
+        JSON.stringify([user, site.id, since, q.toLowerCase()])
       const startedAt = now()
       const kept = new Map(
         sites.flatMap((site) => {
@@ -272,11 +322,23 @@ export const createRecipeSitesService = ({
 
       const searchSite = async (site: RecipeSiteRow): Promise<RecipeSiteSearch> => {
         const known = kept.get(site.id)
-        const results = known ?? (mayAsk ? await searchByggvir(site.origin, q, fetchJson) : null)
-        if (results === null) return { results: [], site: siteFromRow(site), status: 'failed' }
-        // A copy, since a text cut from a long one keeps all of the long one in memory.
-        if (!known) answers.set(keyOf(site), { at: now(), results: structuredClone(results) })
-        return { results, site: siteFromRow(site), status: 'ok' }
+        const state = states.get(site.id)
+        const since = signedInSince(state)
+        const readSignedIn = since === null ? null : (path: string) => connections.readJson(user, site, path)
+        const answer =
+          known || !mayAsk
+            ? { needs_sign_in: false, results: known ?? null }
+            : await searchByggvir(site.origin, q, fetchJson, readSignedIn)
+        const { results } = answer
+        const needs_sign_in = answer.needs_sign_in || state?.needs_sign_in === true
+        const shown = toRecipeSite(site, state && { ...state, needs_sign_in })
+        if (results === null) return { results: [], site: shown, status: 'failed' }
+        if (!known) {
+          // A copy, since a text cut from a long one keeps all of the long one in memory.
+          const copy = { at: now(), results: structuredClone(results) }
+          answers.set(keyOf(site, needs_sign_in ? null : since), copy)
+        }
+        return { results, site: shown, status: needs_sign_in ? 'needs_sign_in' : 'ok' }
       }
       return {
         ...(!mayAsk && { rate_limited: true }),
@@ -292,7 +354,7 @@ export const createRecipeSitesService = ({
       })),
     update: async (user, id, body) => {
       const row = UUID_RE.test(id) ? await db.update(user, id, body) : null
-      return row && siteFromRow(row)
+      return row && toRecipeSite(row, (await connections.states(user)).get(row.id))
     },
   }
 }
@@ -300,6 +362,7 @@ export const createRecipeSitesService = ({
 /** One instance for REST and MCP, so the two share the kept answers. */
 export const recipeSitesService = createRecipeSitesService({
   budget: recipeBudget,
+  connections: recipeSiteConnections,
   db: {
     delete: deleteRecipeSite,
     foodItemIdsByUrlKey: getFoodItemIdsByRecipeUrlKeys,

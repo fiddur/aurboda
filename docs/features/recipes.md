@@ -148,13 +148,16 @@ A row in `recipe_sites`: the origin of the address that was given (`https://host
 the kind, how the site is searched and its place in the list. The name is the page's `og:site_name`, else its
 `<title>`, else the host, and it can be changed.
 
-| `kind`    | `search_kind` | Shown as                      |
-| --------- | ------------- | ----------------------------- |
-| `byggvir` | `byggvir`     | Byggvir collection · searched |
-| `site`    | null          | Search is not set up          |
+| `kind`    | `search_kind` | Shown as                                                                                                      |
+| --------- | ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `byggvir` | `byggvir`     | Byggvir collection · public recipes are searched, or [signed in](#signing-in-to-a-collection) when that is so |
+| `site`    | null          | Search is not set up                                                                                          |
 
 When the start page only redirects between the address with and without `www.`, the one it ends at is stored,
 since that is the host its recipes get. A redirect to any other host leaves the address as it was given.
+
+A site counts as listed with or without `www.`, also when it answers at both without redirecting: adding the
+other address answers the site that is there. "From your log" and the offer after a meal count it the same way.
 
 A person can list at most 20 sites; a further one is refused until one is removed.
 
@@ -169,8 +172,8 @@ is added; to have it looked at again, remove the site and add it.
 
 ### Searching them
 
-Only Byggvir collections are searched, and without signing in, so only their public recipes are found:
-`GET <origin>/api/recipes?q=<text>&limit=10`.
+Only Byggvir collections are searched: `GET <origin>/api/recipes?q=<text>&limit=10`. Their public recipes are
+found, and the private ones and drafts where the person has [signed in](#signing-in-to-a-collection).
 
 - The web app searches when the typing pauses for 600 ms or on Enter, for a text of 3 to 100 characters that is
   neither a barcode nor an address, and only when the person has a site that can be searched. In the food field
@@ -182,16 +185,61 @@ Only Byggvir collections are searched, and without signing in, so only their pub
 - A recipe that is in the person's foods already says **In your foods** (`food_item_id` in the answer). This is
   looked up for each search, by the address, so it also holds for a kept answer.
 - Picking a recipe opens its card, as for a pasted address. The results themselves have no nutrition.
-- An answer is kept in memory for five minutes per person, site and text; a failure is not kept.
+- An answer is kept in memory for five minutes per person, site, sign-in and text; a failure is not kept.
 - A search that has to ask at least one site counts as one of the 30 recipes a person can read a minute (see
   [Fetching](#fetching)), however many sites it asks. Past that, the sites whose answer is not kept are `failed`
   and the answer has `rate_limited: true`, which the web app says instead of "Could not search". Adding a site
   counts as one too.
 
+### Signing in to a collection
+
+**Sign in** on a Byggvir collection at `/recipe-sites` lets the search and the recipe card reach the person's
+private recipes and drafts there. It opens the collection's own approval page, where the person signs in to
+Byggvir if needed and approves; then they are sent back, and the page says "Signed in to `<name>`."
+
+- **What is asked for:** read access only (the scope `recipes:read`). Aurboda can then read every recipe the
+  person can, and cannot create or change anything. A collection whose Byggvir is too old to give read-only
+  access is refused, and so is an answer that gives more than was asked for.
+- **What is read:** the searches, and a recipe whose address is `<origin>/r/<slug>` (or its `.json`) and that
+  cannot be read without signing in. Search results say **Private** or **Draft** (`visibility`). An imported
+  private recipe is a food item like any other; its source row has `needs_connection`.
+- **Signing out:** **Sign out** withdraws the access at the collection and forgets it here. Removing the site
+  does the same, and **Undo** then adds it signed out. The app can also be removed under Settings in Byggvir.
+- **When it ends:** when the collection no longer accepts the sign-in, the site is searched as if signed out,
+  its group in the results says "Sign in again to search your private recipes" (`status: "needs_sign_in"`), and
+  the page offers **Sign in again**.
+
+**In the Android app** the approval page opens in the phone's browser, where the person's Byggvir passkey is.
+The sign-in ends on Aurboda's page in that browser, which asks for an Aurboda login first when there is none
+there. Back in the app, the Recipe sites page reads the list again and shows the result.
+
+**How Aurboda is known.** Byggvir's sign-in is OAuth 2.1 with PKCE, found through
+`<origin>/.well-known/oauth-authorization-server`
+([Private recipes](https://github.com/fiddur/byggvir/blob/main/docs/RECIPE-DATA.md#private-recipes)). Aurboda
+has no secret and registers nothing: its `client_id` is the address of a public document it serves itself,
+`GET <API_BASE_URL>/recipe-sites/oauth/client.json`, which the collection reads. So a self-hosted Aurboda has to
+be reachable from the internet over `https` with `API_BASE_URL` set to that address. When `API_BASE_URL` is not
+`https`, or the collection does not take such documents, Aurboda registers as an app at the collection instead,
+anew for each sign-in, and keeps the `client_id` it gets with the tokens.
+
+**The way back.** The collection redirects to `GET /recipe-sites/oauth/callback`, which carries no Aurboda login
+and therefore finishes nothing: it checks the sealed state (ten minutes) and hands the code to the page, where
+the signed-in person, who has to be the one who started, finishes with `POST /recipe-sites/oauth/complete`. The
+callback also refuses an answer whose `iss` is not the collection the sign-in was started at, or that lacks it
+when the collection said that it sends it (RFC 9207), so one collection cannot be handed the code of another.
+
+**The tokens** are in `recipe_site_connections` in the person's own database, written only when a sign-in is
+complete, and stored and [exported](../data-export.md) like the tokens of the other integrations. They are sent
+to the collection's own origin only: every endpoint in its discovery document has to be there, and no request
+with a token or a code follows a redirect. An access token is refreshed when it has less than a minute left, or
+once when it is refused, by one request at a time, since each refresh ends the refresh token it uses. A refresh
+that is turned down, or a second refusal, marks the row `needs_sign_in`; a network failure does not.
+
 ### The page and the offer
 
 `/recipe-sites` shows the list with **Rename** and **Remove** (with **Undo**, which adds the site again with its
-name and place, and says so when a collection does not answer as one just then), a field to add a site by its
+name and place, and says so when a collection does not answer as one just then), the
+[sign-in](#signing-in-to-a-collection) of a collection, a field to add a site by its
 address, and **From your log**: the sites recipes were imported from that are not in the list.
 
 After a recipe was added to a meal, the meal page asks once per site and browser whether to add its site to the
@@ -222,19 +270,25 @@ the mark existed get it when they are re-snapshotted.
 
 ## Endpoints and tools
 
-| REST                              | MCP                            | Body                                 | Answer                                         |
-| --------------------------------- | ------------------------------ | ------------------------------------ | ---------------------------------------------- |
-| `POST /food-items/recipe-preview` | `preview_recipe`               | `{ url }`                            | The recipe; stores nothing                     |
-| `POST /food-items/from-recipe`    | `import_recipe`                | `{ url, name?, nutrients? }`         | The food item detail, as `GET /food-items/:id` |
-| `GET /food-items/recent-recipes`  | `list_recent_recipes`          | `limit` in the query (5, at most 20) | The recipes used last; reads no page           |
-| `GET /recipe-sites`               | `list_recipe_sites`            |                                      | The recipe sites, in their order               |
-| `POST /recipe-sites`              | `add_recipe_site`              | `{ url }`                            | The site; 201 when new, 200 when it was listed |
-| `PATCH /recipe-sites/:id`         | `update_recipe_site`           | `{ name?, sort_order? }`             | The site                                       |
-| `DELETE /recipe-sites/:id`        | `remove_recipe_site`           |                                      |                                                |
-| `GET /recipe-sites/suggestions`   | `list_recipe_site_suggestions` |                                      | Sites imported from that are not listed        |
-| `GET /recipe-sites/search`        | `search_recipes`               | `q` and `site_id?` in the query      | What each site found, with its `status`        |
+| REST                                | MCP                            | Body                                 | Answer                                           |
+| ----------------------------------- | ------------------------------ | ------------------------------------ | ------------------------------------------------ |
+| `POST /food-items/recipe-preview`   | `preview_recipe`               | `{ url }`                            | The recipe; stores nothing                       |
+| `POST /food-items/from-recipe`      | `import_recipe`                | `{ url, name?, nutrients? }`         | The food item detail, as `GET /food-items/:id`   |
+| `GET /food-items/recent-recipes`    | `list_recent_recipes`          | `limit` in the query (5, at most 20) | The recipes used last; reads no page             |
+| `GET /recipe-sites`                 | `list_recipe_sites`            |                                      | The recipe sites, in their order                 |
+| `POST /recipe-sites`                | `add_recipe_site`              | `{ url }`                            | The site; 201 when new, 200 when it was listed   |
+| `PATCH /recipe-sites/:id`           | `update_recipe_site`           | `{ name?, sort_order? }`             | The site                                         |
+| `DELETE /recipe-sites/:id`          | `remove_recipe_site`           |                                      | Signs out first                                  |
+| `POST /recipe-sites/:id/connect`    | `connect_recipe_site`          |                                      | `authorize_url`, to open in the person's browser |
+| `POST /recipe-sites/:id/disconnect` | `disconnect_recipe_site`       |                                      | The site, signed out                             |
+| `GET /recipe-sites/suggestions`     | `list_recipe_site_suggestions` |                                      | Sites imported from that are not listed          |
+| `GET /recipe-sites/search`          | `search_recipes`               | `q` and `site_id?` in the query      | What each site found, with its `status`          |
 
 `nutrients` are values per portion, used only when the page has no usable numbers.
+
+The rest of the sign-in has no tool: `GET /recipe-sites/oauth/client.json`, `GET /recipe-sites/oauth/callback`
+and `POST /recipe-sites/oauth/complete` (see [Signing in to a collection](#signing-in-to-a-collection)). A refused
+sign-in says why in `error`.
 
 | Status | Message                                                        |
 | ------ | -------------------------------------------------------------- |
@@ -249,7 +303,8 @@ the mark existed get it when they are re-snapshotted.
 The server fetches the page, as `Aurboda/1.0 (+https://aurboda.net; recipe reader)`. Only `https`, only
 public addresses (checked again at each redirect), at most 3 redirects and 5 seconds per request. The first
 2 MB of a page are read, and a JSON of at most 512 kB. A person can read 30 recipes a minute, REST and MCP
-together, counting the recipe sites added and searched.
+together, counting the recipe sites added and searched and the sign-ins started. Reading a private recipe with
+the person's sign-in after it could not be read without counts as one.
 
 ## Credit
 

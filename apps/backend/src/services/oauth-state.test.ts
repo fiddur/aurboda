@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createPkcePair, openState, sealState } from './oauth-state.ts'
+import { createPkcePair, openState, type SealedState, sealState } from './oauth-state.ts'
 
 const NOW = new Date('2026-09-03T10:00:00Z')
 
@@ -27,5 +27,19 @@ describe('PKCE state', () => {
     expect(openState(tampered, 'gcs_secret', NOW)).toBeNull()
     expect(openState(sealed, 'gcs_secret', new Date(NOW.getTime() + 11 * 60 * 1000))).toBeNull()
     expect(openState('not-a-state', 'gcs_secret', NOW)).toBeNull()
+  })
+
+  it('carries the recipe site a sign-in was started at, and refuses a broken one', () => {
+    const state = { iat: NOW.getTime(), user: 'alice', verifier: 'v' }
+    const recipe_site = { client_id: 'c', id: 'site', origin: 'https://byggvir.example', sends_iss: true }
+    expect(openState(sealState({ ...state, recipe_site }, 'secret'), 'secret', NOW)).toEqual({
+      ...state,
+      recipe_site,
+    })
+    const broken = {
+      ...state,
+      recipe_site: { ...recipe_site, sends_iss: undefined },
+    } as unknown as SealedState
+    expect(openState(sealState(broken, 'secret'), 'secret', NOW)).toBeNull()
   })
 })

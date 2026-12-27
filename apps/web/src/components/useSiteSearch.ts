@@ -21,7 +21,7 @@ const failureText = (name: string, isLimited: boolean | undefined): string =>
     : `Could not search ${name}`
 
 const allAnswered = (search: RecipeSearch | undefined): boolean =>
-  search?.sites.every(({ status }) => status === 'ok') ?? false
+  search?.sites.every(({ status }) => status !== 'failed') ?? false
 
 /**
  * What the person's recipe sites have for `text`, by site; those that found nothing are left out. The sites
@@ -55,7 +55,7 @@ export const useSiteSearch = ({
   const { data, isError, isFetching, refetch } = useQuery({
     enabled: isAsked,
     queryFn: () => searchRecipeSitesApi(text),
-    queryKey: recipeSearchKey(text),
+    queryKey: recipeSearchKey(text, searchable),
     refetchOnWindowFocus: false,
     retry: false,
     staleTime: ({ state }) => (allAnswered(state.data) ? ANSWER_FRESH_MS : 0),
@@ -71,9 +71,7 @@ export const useSiteSearch = ({
   )
 
   return {
-    groups: isAsked
-      ? answered.filter(({ results, status }) => status === 'failed' || results.length > 0)
-      : [],
+    groups: isAsked ? answered.filter(({ results, status }) => status !== 'ok' || results.length > 0) : [],
     searchNow: () => {
       if (isAsked && !isFetching && !allAnswered(data)) void refetch()
       else if (canAsk) setAsked(text)

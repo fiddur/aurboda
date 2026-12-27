@@ -26,6 +26,8 @@ describe('derived keys', () => {
     expect(invitation.equals(exported)).toBe(false)
     expect(invitation.equals(Buffer.from(SECRET))).toBe(false)
     expect(exported.equals(Buffer.from(SECRET))).toBe(false)
+    const recipeSite = deriveKey(SECRET, 'recipe-site-state')
+    expect([invitation, exported, Buffer.from(SECRET)].some((key) => key.equals(recipeSite))).toBe(false)
   })
 
   test('the derivation does not change between releases', () => {

@@ -99,6 +99,16 @@ export function OAuthFinishLines({
   )
 }
 
+/** Logs in and comes back to this address, where a sign-in that was handed back to the page is then finished. */
+export function LogInToFinishLink({ providerName }: { providerName: string }) {
+  const { pathname, search } = window.location
+  return (
+    <a href={`/login?next=${encodeURIComponent(pathname + search)}`}>
+      Log in to finish connecting {providerName}
+    </a>
+  )
+}
+
 /** For a browser without a login: a sign-in handed back to the page is finished after logging in, on this page. */
 export function LoginRequiredToFinish({
   provider,
@@ -107,14 +117,11 @@ export function LoginRequiredToFinish({
   provider: OAuthProvider
   providerName: string
 }) {
-  const { pathname, search } = window.location
-  if (!oauthReturn(search, provider)) return <LoginRequired />
+  if (!oauthReturn(window.location.search, provider)) return <LoginRequired />
   return (
     <div class="page page--full data-sources-page">
       <p>
-        <a href={`/login?next=${encodeURIComponent(pathname + search)}`}>
-          Log in to finish connecting {providerName}
-        </a>
+        <LogInToFinishLink providerName={providerName} />
       </p>
     </div>
   )

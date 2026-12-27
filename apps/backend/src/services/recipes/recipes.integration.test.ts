@@ -9,6 +9,7 @@ import { getRecipeSourceByFoodItemId } from '../../db/food-item-recipe-sources.t
 import { deleteFoodItem, getFoodItemById, listFoodItems, upsertFoodItem } from '../../db/food-items.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
 import { createFoodItemsService, duplicateFoodItem } from '../food-items.ts'
+import { createUserBudget } from './budget.ts'
 import { createRecipesService } from './index.ts'
 
 const URL_GIVEN = 'https://byggvir.example/r/moon-buns?key=s3cret'
@@ -40,6 +41,15 @@ const serviceFor = (result: RecipeRead | Exclude<ReadRecipeResult, { kind: 'foun
     async (): Promise<ReadRecipeResult> => ('kind' in result ? result : { kind: 'found', recipe: result }),
   )
   return { readRecipe, service: createRecipesService({ now: () => NOW, readRecipe }) }
+}
+
+const signedInServiceFor = (
+  unsigned: Exclude<ReadRecipeResult, { kind: 'found' }>,
+  read: RecipeRead | null,
+) => {
+  const readSignedIn = vi.fn(async () => read)
+  const service = createRecipesService({ now: () => NOW, readRecipe: async () => unsigned, readSignedIn })
+  return { readSignedIn, service }
 }
 
 const importedId = async (service: ReturnType<typeof createRecipesService>, name?: string) => {
@@ -115,6 +125,44 @@ describe('recipes service', () => {
     })
     expect(await getFoodItemById(user, id)).toMatchObject({ calories: 200, name: 'Moon buns' })
     expect(await listPortionsForFoodItem(user, id)).toHaveLength(2)
+  })
+
+  test('what only the sign-in at the site can read is imported as such', async () => {
+    const user = getTestUser()
+    const open = serviceFor(recipe())
+    const openId = await importedId(open.service)
+    expect(await getRecipeSourceByFoodItemId(user, openId)).toMatchObject({ needs_connection: false })
+
+    const secret = recipe({
+      site_recipe_id: 'secret',
+      title: 'Secret buns',
+      url: 'https://byggvir.example/r/secret-buns',
+    })
+    const { readSignedIn, service } = signedInServiceFor({ kind: 'unreadable' }, secret)
+    expect(await service.preview(user, secret.url)).toEqual({ kind: 'found', preview: secret })
+    const id = await importedId(service)
+    expect(readSignedIn).toHaveBeenLastCalledWith(user, URL_GIVEN)
+    expect(await getRecipeSourceByFoodItemId(user, id)).toMatchObject({ needs_connection: true })
+  })
+
+  test('the sign-in is not used for what is read without it, nor for an address that is not allowed', async () => {
+    const user = getTestUser()
+    const refused = signedInServiceFor({ kind: 'not_allowed' }, recipe())
+    expect(await refused.service.preview(user, URL_GIVEN)).toEqual({ kind: 'not_allowed' })
+    expect(refused.readSignedIn).not.toHaveBeenCalled()
+    const nothing = signedInServiceFor({ kind: 'unreadable' }, null)
+    expect(await nothing.service.preview(user, URL_GIVEN)).toEqual({ kind: 'unreadable' })
+
+    const readSignedIn = vi.fn(async () => recipe())
+    const budget = createUserBudget({ limit: 1, now: () => NOW.getTime(), windowMs: 60_000 })
+    const service = createRecipesService({
+      budget,
+      readRecipe: async () => ({ kind: 'unreadable' }),
+      readSignedIn,
+    })
+    expect(await service.preview(user, URL_GIVEN)).toMatchObject({ kind: 'found' })
+    expect(await service.preview(user, URL_GIVEN)).toEqual({ kind: 'rate_limited' })
+    expect(readSignedIn).toHaveBeenCalledTimes(1)
   })
 
   test('without an id, the address without its key and fragment recognises the recipe', async () => {

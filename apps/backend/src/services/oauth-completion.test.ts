@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { handOverOAuthCallback } from './oauth-completion.ts'
+import { handOverOAuthCallback, handOverToPage } from './oauth-completion.ts'
 
 const accept = async () => null
 
@@ -37,6 +37,18 @@ describe('handOverOAuthCallback', () => {
     )
     expect(await handOverOAuthCallback(query, 'gravl', async () => 'not_configured')).toBe(
       '/data-sources/gravl?error=not_configured',
+    )
+  })
+})
+
+describe('handOverToPage', () => {
+  it('hands over to any page, with parameter names of its own', async () => {
+    const target = { page: '/recipe-sites', prefix: 'site' }
+    expect(await handOverToPage({ code: 'c', state: 's' }, target, accept)).toBe(
+      '/recipe-sites?site_code=c&site_state=s',
+    )
+    expect(await handOverToPage({ code: 'c', state: 's' }, target, async () => 'auth_failed')).toBe(
+      '/recipe-sites?error=auth_failed',
     )
   })
 })
