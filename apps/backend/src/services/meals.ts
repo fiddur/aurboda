@@ -475,7 +475,6 @@ const prepareFoodItems = async (
   return prepared
 }
 
-/** A refusal from `prepareFoodItems` as a result; a database or programming error is thrown on. */
 const refusedFoodItems = (error: unknown): MealResult => {
   if (!isClientFacingError(error)) throw error
   return { error: error.message, errorCode: 'invalid', success: false }
