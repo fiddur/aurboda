@@ -134,24 +134,35 @@ const sizeOfEach = (text: string, each: RegExp): { rest: string; size: Size } | 
 const plainLine = (text: string): string =>
   text.normalize('NFC').replaceAll('⁄', '/').replaceAll(/\s+/g, ' ').trim()
 
-/** Between two numbers "à" is "to", unless the second is far larger: "2 à 3 dl" is a range and "2 à 150 g" is not. */
+/** Between two numbers near each other "à" is "to": "2 à 3 dl" is a range, "2 à 150 g" and "20 à 15 g" are not. */
 const withPlainRange = (line: string): string =>
-  line.replace(RANGE_WITH_A, (whole, before: string, from: string, to: string) =>
-    numberValue(to, '') <= 4 * numberValue(from, '') ? `${before}${from}-${to}` : whole,
-  )
+  line.replace(RANGE_WITH_A, (whole, before: string, from: string, to: string) => {
+    const times = numberValue(to, '') / numberValue(from, '')
+    return times > 1 && times <= 2 ? `${before}${from}-${to}` : whole
+  })
+
+/** "(à 400 g)" is the size of each; "(4 à 125 g)" says all there is, as "(500 g)" does. */
+const sizeInParentheses = (inside: string): { each?: Size; whole?: Size } => {
+  const each = sizeOfEach(inside, EACH_IN_PARENTHESES)
+  if (!each) return { whole: sizeAtStart(inside)?.size }
+  const count = leadingAmount(each.rest.trim()).amount
+  if (count === undefined) return { each: each.size }
+  const amount = positiveNumber(count * each.size.amount)
+  return { whole: amount === undefined ? undefined : { amount, unit: each.size.unit } }
+}
 
 /** The line without its parentheses and without the size of a package, and that size. */
 const takePackageSize = (text: string): { each?: Size; rest: string; whole?: Size } => {
   const line = withPlainRange(plainLine(text))
-  const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) => withPlainRange(inside.trim()))
+  const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) =>
+    sizeInParentheses(withPlainRange(inside.trim())),
+  )
   const outside = line.replaceAll(PARENTHESES, ' ')
   const each = sizeOfEach(outside, EACH)
   return {
-    each:
-      each?.size ??
-      inParentheses.map((inside) => sizeOfEach(inside, EACH_IN_PARENTHESES)?.size).find(Boolean),
+    each: each?.size ?? inParentheses.map((size) => size.each).find(Boolean),
     rest: plainLine(each?.rest ?? outside),
-    whole: inParentheses.map((inside) => sizeAtStart(inside)?.size).find(Boolean),
+    whole: inParentheses.map((size) => size.whole).find(Boolean),
   }
 }
 
