@@ -20,7 +20,12 @@ export interface RecipeSourceRow {
   source_updated_at?: Date
   content_hash: string
   fetched_at: Date
+  /** Whether only the person's sign-in at the site could read it. */
+  needs_connection: boolean
 }
+
+export type NewRecipeSource = Omit<RecipeSourceRow, 'needs_connection'> &
+  Partial<Pick<RecipeSourceRow, 'needs_connection'>>
 
 export type RecipeIdentity = Pick<RecipeSourceRow, 'host' | 'site_recipe_id' | 'url_key'>
 
@@ -38,6 +43,7 @@ const COLUMN_NAMES = [
   'source_updated_at',
   'content_hash',
   'fetched_at',
+  'needs_connection',
 ] as const satisfies readonly (keyof RecipeSourceRow)[]
 
 const COLUMNS = COLUMN_NAMES.join(', ')
@@ -56,12 +62,14 @@ const mapRow = (row: Record<string, unknown>): RecipeSourceRow => ({
   source_updated_at: (row.source_updated_at as Date | null) ?? undefined,
   content_hash: row.content_hash as string,
   fetched_at: row.fetched_at as Date,
+  needs_connection: row.needs_connection as boolean,
 })
 
 export const insertRecipeSource = async (
   db: Queryable | string,
-  input: RecipeSourceRow,
+  { needs_connection = false, ...source }: NewRecipeSource,
 ): Promise<RecipeSourceRow> => {
+  const input: RecipeSourceRow = { ...source, needs_connection }
   const result = await query(
     db,
     `INSERT INTO food_item_recipe_sources (${COLUMNS})

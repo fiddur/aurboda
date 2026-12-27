@@ -256,6 +256,22 @@ describe('useFoodSearch', () => {
       expect(searched()).toEqual(['buns', 'buns'])
     })
 
+    it('are not asked again on request when only a sign-in has ended, but are after a new one', async () => {
+      const ended = { results: [], site: siteOf('Moon'), status: 'needs_sign_in' }
+      mocks.searchRecipeSitesApi.mockResolvedValue({ sites: [ended] })
+      show('buns')
+      await pause()
+      expect(search.siteGroups).toEqual([ended])
+      act(() => void search.searchSitesNow())
+      await wait(0)
+      expect(searched()).toEqual(['buns'])
+
+      const connection = { connected: true, connected_at: '2026-12-27T12:00:00Z', needs_sign_in: false }
+      act(() => void client.setQueryData(['recipeSites'], [{ ...siteOf('Moon'), connection }]))
+      await wait(0)
+      expect(searched()).toEqual(['buns', 'buns'])
+    })
+
     it('all failed when the search itself did', async () => {
       mocks.searchRecipeSitesApi.mockRejectedValue(new Error('Offline.'))
       show('buns')

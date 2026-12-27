@@ -6,17 +6,24 @@ import { h, render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const session = vi.hoisted(() => ({ value: { token: 't' as string | null } }))
 const mocks = vi.hoisted(() => ({
   addRecipeSiteApi: vi.fn(),
+  completeRecipeSiteSignInApi: vi.fn(),
+  connectRecipeSiteApi: vi.fn(),
+  disconnectRecipeSiteApi: vi.fn(),
   fetchRecipeSitesApi: vi.fn(),
   fetchRecipeSiteSuggestionsApi: vi.fn(),
   removeRecipeSiteApi: vi.fn(),
   updateRecipeSiteApi: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
-vi.mock('../../state/auth', () => ({ auth: { value: { token: 't' } } }))
+vi.mock('../../state/auth', () => ({ auth: session }))
 
 import { RecipeSites } from './index'
+
+const SIGNED_OUT = { connected: false, needs_sign_in: false }
+const SIGNED_IN = { connected: true, connected_at: '2026-12-27T12:00:00Z', needs_sign_in: false }
 
 const siteOf = (host: string, sort_order: number, overrides: Partial<RecipeSite> = {}): RecipeSite => ({
   created_at: '2026-12-26T12:00:00Z',
@@ -57,6 +64,13 @@ const type = async (selector: string, value: string) => {
   })
   await settle()
 }
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } })
+const open = async (url: string, client = newClient()) => {
+  act(() => render(null, root))
+  window.history.replaceState(null, '', url)
+  act(() => render(h(QueryClientProvider, { client }, h(RecipeSites, null)), root))
+  await settle()
+}
 const names = () => texts('.recipe-sites-text strong')
 
 beforeEach(async () => {
@@ -88,13 +102,12 @@ beforeEach(async () => {
   mocks.removeRecipeSiteApi.mockImplementation(async (id: string) => {
     sites = sites.filter((site) => site.id !== id)
   })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } })
-  act(() => render(h(QueryClientProvider, { client }, h(RecipeSites, null)), root))
-  await settle()
+  await open('/recipe-sites')
 })
 
 afterEach(() => {
   act(() => render(null, root))
+  session.value = { token: 't' }
   vi.useRealTimers()
   vi.resetAllMocks()
 })
@@ -102,7 +115,7 @@ afterEach(() => {
 describe('RecipeSites', () => {
   it('lists the sites with a link and whether they are searched', () => {
     expect(texts('.recipe-sites-text')).toEqual([
-      'moonmoon.exampleByggvir collection · searched',
+      'moonmoon.exampleByggvir collection · public recipes are searched',
       'plainplain.exampleSearch is not set up',
       'old.example2 recipes in your foods',
     ])
@@ -173,5 +186,110 @@ describe('RecipeSites', () => {
     expect(mocks.addRecipeSiteApi).toHaveBeenCalledWith('https://old.example')
     expect(names()).toEqual(['moon', 'plain', 'old'])
     expect(texts('h2')).toEqual([])
+  })
+})
+
+describe('signing in to a collection', () => {
+  const buttons = () => texts('.recipe-sites-list button')
+  const connectionIs = async (connection: RecipeSite['connection']) => {
+    sites = [siteOf('moon.example', 0, { connection })]
+    await open('/recipe-sites')
+  }
+
+  it('offers it for a collection only', async () => {
+    sites = [
+      siteOf('moon.example', 0, { connection: SIGNED_OUT }),
+      siteOf('plain.example', 1, { kind: 'site', search_kind: null }),
+    ]
+    await open('/recipe-sites')
+    expect(buttons()).toEqual(['Sign in', 'Rename', 'Remove', 'Rename', 'Remove', 'Add'])
+  })
+
+  it('says why it could not be started', async () => {
+    await connectionIs(SIGNED_OUT)
+    const older = 'This collection runs an older Byggvir without read-only access.'
+    mocks.connectRecipeSiteApi.mockRejectedValueOnce(new Error(older))
+    await click('Sign in to moon')
+    expect(texts('[role=alert]')).toEqual([older])
+    expect(button('Sign in to moon').disabled).toBe(false)
+  })
+
+  it('sends the browser to the approval page', async () => {
+    await connectionIs(SIGNED_OUT)
+    const assign = vi.fn()
+    vi.stubGlobal('location', { assign, search: '' })
+    mocks.connectRecipeSiteApi.mockResolvedValueOnce('https://moon.example/oauth/authorize?x=1')
+    await click('Sign in to moon')
+    vi.unstubAllGlobals()
+    expect(mocks.connectRecipeSiteApi).toHaveBeenCalledWith('moon.example-0')
+    expect(assign).toHaveBeenCalledWith('https://moon.example/oauth/authorize?x=1')
+  })
+
+  it('finishes what was handed back once, off the address before the request', async () => {
+    sites = [siteOf('moon.example', 0, { connection: SIGNED_OUT })]
+    mocks.completeRecipeSiteSignInApi.mockImplementation(async () => {
+      expect(window.location.search).toBe('?embed=1')
+      sites = [siteOf('moon.example', 0, { connection: SIGNED_IN })]
+      return sites[0]
+    })
+    await open('/recipe-sites?embed=1&site_code=c&site_state=s')
+    expect(mocks.completeRecipeSiteSignInApi).toHaveBeenCalledExactlyOnceWith('c', 's')
+    expect(texts('[role=status]')).toEqual(['Signed in to moon.'])
+    expect(root.textContent).toContain('Signed in · private recipes are searched')
+    expect(buttons()).toEqual(['Sign out', 'Rename', 'Remove', 'Add'])
+  })
+
+  it('says why it was not finished', async () => {
+    mocks.completeRecipeSiteSignInApi.mockRejectedValueOnce(new Error('The sign-in expired. Start it again.'))
+    await open('/recipe-sites?site_code=c&site_state=s')
+    expect(texts('[role=alert]')).toEqual(['The sign-in expired. Start it again.'])
+    await open('/recipe-sites?error=auth_failed')
+    expect(texts('[role=alert]')).toEqual(['Byggvir did not complete the connection. Try again.'])
+    expect(mocks.completeRecipeSiteSignInApi).toHaveBeenCalledTimes(1)
+  })
+
+  it('without a login, offers to log in and come back to finish', async () => {
+    session.value = { token: null }
+    await open('/recipe-sites?site_code=c&site_state=s')
+    expect(root.querySelector('a')?.getAttribute('href')).toBe(
+      `/login?next=${encodeURIComponent('/recipe-sites?site_code=c&site_state=s')}`,
+    )
+    expect(mocks.completeRecipeSiteSignInApi).not.toHaveBeenCalled()
+    await open('/recipe-sites')
+    expect(root.textContent).toContain('Please log in to see your recipe sites.')
+  })
+
+  it('offers to sign in again when the sign-in has ended, and to sign out', async () => {
+    await connectionIs({ ...SIGNED_IN, needs_sign_in: true })
+    expect(root.textContent).toContain('only public recipes are searched')
+    expect(buttons().slice(0, 2)).toEqual(['Sign in again', 'Sign out'])
+    mocks.disconnectRecipeSiteApi.mockImplementation(async () => {
+      sites = [siteOf('moon.example', 0, { connection: SIGNED_OUT })]
+    })
+    await click('Sign out of moon')
+    expect(mocks.disconnectRecipeSiteApi).toHaveBeenCalledWith('moon.example-0')
+    expect(buttons()[0]).toBe('Sign in')
+  })
+
+  it('says that removing a site signed out of it', async () => {
+    await connectionIs(SIGNED_IN)
+    await click('Remove moon')
+    expect(root.textContent).toContain('Removed moon and signed out.')
+  })
+
+  it('reads the list again when the page is opened, also when another page just did', async () => {
+    const client = newClient()
+    client.setQueryData(['recipeSites'], [siteOf('moon.example', 0, { connection: SIGNED_IN })])
+    sites = [siteOf('moon.example', 0, { connection: { ...SIGNED_IN, needs_sign_in: true } })]
+    await open('/recipe-sites', client)
+    expect(buttons()[0]).toBe('Sign in again')
+  })
+
+  it('reads the list again when the page is shown again', async () => {
+    await connectionIs(SIGNED_OUT)
+    sites = [siteOf('moon.example', 0, { connection: SIGNED_IN })]
+    act(() => void window.dispatchEvent(new Event('visibilitychange')))
+    await settle()
+    expect(buttons()[0]).toBe('Sign out')
   })
 })

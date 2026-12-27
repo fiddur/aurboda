@@ -199,14 +199,35 @@ export const recipeSiteKindSchema = z.enum(['byggvir', 'site']).meta({
 export type RecipeSiteKind = z.infer<typeof recipeSiteKindSchema>
 
 export const recipeSiteSearchKindSchema = z.enum(['byggvir']).meta({
-  description: "How the site is searched. `byggvir`: through Byggvir's API, its public recipes.",
+  description:
+    "How the site is searched. `byggvir`: through Byggvir's API, its public recipes, and the private ones and drafts when the person has signed in there.",
   id: 'RecipeSiteSearchKind',
 })
 
 export type RecipeSiteSearchKind = z.infer<typeof recipeSiteSearchKindSchema>
 
+export const recipeSiteConnectionSchema = z
+  .object({
+    connected: z.boolean().meta({ description: 'Whether the person has signed in to the collection' }),
+    connected_at: iso8601DateTimeSchema.optional().meta({ description: 'When they signed in' }),
+    needs_sign_in: z.boolean().meta({
+      description:
+        'True when the collection no longer accepts the sign-in: only its public recipes are reached until the person signs in again',
+    }),
+  })
+  .meta({
+    description:
+      "The person's sign-in to a Byggvir collection, which lets Aurboda read their private recipes",
+    id: 'RecipeSiteConnection',
+  })
+
+export type RecipeSiteConnection = z.infer<typeof recipeSiteConnectionSchema>
+
 export const recipeSiteSchema = z
   .object({
+    connection: recipeSiteConnectionSchema
+      .optional()
+      .meta({ description: 'Only for a Byggvir collection; other sites have no sign-in' }),
     created_at: iso8601DateTimeSchema,
     host: z.string(),
     id: z.string().uuid().meta({ description: 'Recipe site ID' }),
@@ -233,6 +254,37 @@ export const recipeSiteResponseSchema = createDataResponseSchema(recipeSiteSchem
 })
 
 export type RecipeSiteResponse = z.infer<typeof recipeSiteResponseSchema>
+
+export const connectRecipeSiteResponseSchema = createDataResponseSchema(
+  z
+    .object({
+      authorize_url: z.string().meta({
+        description:
+          'Where to send the person’s browser to approve at the collection; it works for ten minutes',
+      }),
+    })
+    .meta({ description: 'A started sign-in to a Byggvir collection', id: 'RecipeSiteSignIn' }),
+).meta({ id: 'ConnectRecipeSiteResponse' })
+
+export type ConnectRecipeSiteResponse = z.infer<typeof connectRecipeSiteResponseSchema>
+
+export const recipeSitesClientDocumentSchema = z
+  .object({
+    client_id: z.string().meta({ description: 'The address of this document' }),
+    client_name: z.string(),
+    client_uri: z.string(),
+    grant_types: z.array(z.string()),
+    redirect_uris: z.array(z.string()),
+    response_types: z.array(z.string()),
+    scope: z.string(),
+    token_endpoint_auth_method: z.string(),
+  })
+  .meta({
+    description: 'The OAuth Client ID Metadata Document Aurboda signs in to Byggvir collections with',
+    id: 'RecipeSitesClientDocument',
+  })
+
+export type RecipeSitesClientDocument = z.infer<typeof recipeSitesClientDocumentSchema>
 
 export const addRecipeSiteBodySchema = z
   .object({
@@ -292,6 +344,10 @@ export const recipeSearchResultSchema = z
     image_url: z.string().optional(),
     title: z.string(),
     url: z.string().meta({ description: "The recipe's page, to preview or import it by" }),
+    visibility: z.enum(['public', 'private', 'draft']).meta({
+      description:
+        'Who can see the recipe at the site. `private` and `draft` are found only when the person has signed in there.',
+    }),
   })
   .meta({ description: 'A recipe found at a site', id: 'RecipeSearchResult' })
 
@@ -301,7 +357,10 @@ export const recipeSiteSearchSchema = z
   .object({
     results: z.array(recipeSearchResultSchema).meta({ description: 'At most ten; empty when it failed' }),
     site: recipeSiteSchema,
-    status: z.enum(['ok', 'failed']).meta({ description: '`failed`: the site could not be searched now' }),
+    status: z.enum(['ok', 'failed', 'needs_sign_in']).meta({
+      description:
+        '`failed`: the site could not be searched now. `needs_sign_in`: the sign-in there no longer works, so the results are only its public recipes.',
+    }),
   })
   .meta({ description: 'What one site answered', id: 'RecipeSiteSearch' })
 

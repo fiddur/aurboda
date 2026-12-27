@@ -961,6 +961,7 @@ describe('POST /food-items/from-recipe', () => {
       format: 'byggvir',
       host: 'byggvir.example',
       minimum_fields: ['iodine', 'zinc'],
+      needs_connection: false,
       nutrition_state: 'full',
       url: RECIPE_URL,
       url_key: 'https://byggvir.example/r/moon-buns',

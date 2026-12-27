@@ -15,16 +15,15 @@ const single = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined
 
 /**
- * Where the callback sends the browser: the provider's page with `<provider>_code` and
- * `<provider>_state`, or with `error` when the sign-in failed, the server has no credentials or
- * the state does not verify. Makes no request to the provider and stores nothing.
+ * Where the callback sends the browser: `page` with `<prefix>_code` and `<prefix>_state`, or with
+ * `error` when the sign-in failed, the server has no credentials or the state does not verify.
+ * Makes no request to the provider and stores nothing.
  */
-export const handOverOAuthCallback = async (
+export const handOverToPage = async (
   query: unknown,
-  provider: OAuthHandOverProvider,
-  checkState: (state: string) => Promise<'not_configured' | 'invalid_state' | null>,
+  { page, prefix }: { page: string; prefix: string },
+  checkState: (state: string) => Promise<OAuthRefusal | null>,
 ): Promise<string> => {
-  const page = `/data-sources/${provider}`
   const params = (typeof query === 'object' && query !== null ? query : {}) as Record<string, unknown>
   const code = single(params.code)
   const state = single(params.state)
@@ -33,6 +32,14 @@ export const handOverOAuthCallback = async (
   const refusal = await checkState(state)
   if (refusal) return `${page}?error=${refusal}`
 
-  const handOver = new URLSearchParams({ [`${provider}_code`]: code, [`${provider}_state`]: state })
+  const handOver = new URLSearchParams({ [`${prefix}_code`]: code, [`${prefix}_state`]: state })
   return `${page}?${handOver.toString()}`
 }
+
+/** `handOverToPage` for a data source, whose page is `/data-sources/<provider>`. */
+export const handOverOAuthCallback = (
+  query: unknown,
+  provider: OAuthHandOverProvider,
+  checkState: (state: string) => Promise<'not_configured' | 'invalid_state' | null>,
+): Promise<string> =>
+  handOverToPage(query, { page: `/data-sources/${provider}`, prefix: provider }, checkState)

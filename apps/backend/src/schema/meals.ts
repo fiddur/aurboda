@@ -220,6 +220,11 @@ export const mealsTables: Record<string, string> = {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_food_item_recipe_sources_site_id
       ON food_item_recipe_sources (host, site_recipe_id) WHERE site_recipe_id IS NOT NULL
   `,
+  // True for a recipe only the person's sign-in at its site could read.
+  food_item_recipe_sources_needs_connection: `
+    ALTER TABLE food_item_recipe_sources
+      ADD COLUMN IF NOT EXISTS needs_connection BOOLEAN NOT NULL DEFAULT false
+  `,
 
   recipe_sites: `
     CREATE TABLE IF NOT EXISTS recipe_sites (
@@ -235,6 +240,21 @@ export const mealsTables: Record<string, string> = {
   `,
   recipe_sites_indexes: `
     CREATE UNIQUE INDEX IF NOT EXISTS idx_recipe_sites_origin ON recipe_sites (origin)
+  `,
+  // The person's sign-in to a Byggvir collection; the row exists only once a sign-in is complete.
+  recipe_site_connections: `
+    CREATE TABLE IF NOT EXISTS recipe_site_connections (
+      site_id             UUID PRIMARY KEY REFERENCES recipe_sites(id) ON DELETE CASCADE,
+      client_id           TEXT NOT NULL,
+      token_endpoint      TEXT NOT NULL,
+      revocation_endpoint TEXT,
+      access_token        TEXT NOT NULL,
+      refresh_token       TEXT,
+      expires_at          TIMESTAMPTZ,
+      scope               TEXT NOT NULL,
+      connected_at        TIMESTAMPTZ NOT NULL,
+      needs_sign_in       BOOLEAN NOT NULL DEFAULT false
+    )
   `,
 
   // Fuzzy/accent-insensitive search support: pg_trgm + unaccent extensions,

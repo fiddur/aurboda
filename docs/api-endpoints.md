@@ -11,11 +11,11 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                                     | Operations |
 | ------------ | ------------------------------------------------------------------------------------------------ | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                                     | 44         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 36         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 38         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 524        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 527        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -92,7 +92,7 @@ that opening the web app still goes through the proxy login.
 
 ### Sign-in (`login`)
 
-A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava, Wahoo or Withings fails at the redirect back.
+A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava, Wahoo or Withings, or signing in to a Byggvir recipe site, fails.
 
 | Method | Path                                        | Summary                                     |
 | ------ | ------------------------------------------- | ------------------------------------------- |
@@ -119,6 +119,8 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | GET    | `/api/auth/wahoocb`                         | Wahoo redirect target                       |
 | GET    | `/api/auth/withingscb`                      | Withings redirect target                    |
 | POST   | `/api/login`                                | Login                                       |
+| GET    | `/api/recipe-sites/oauth/callback`          | Recipe site redirect target                 |
+| GET    | `/api/recipe-sites/oauth/client.json`       | Get the recipe site client metadata         |
 | POST   | `/api/signup`                               | Sign up                                     |
 | GET    | `/api/status`                               | Server status                               |
 | POST   | `/api/v1/apps`                              | Register an app                             |
@@ -736,10 +738,13 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/raw-records`                                          | `user`   | Query raw sync records                                |
 | GET    | `/api/recipe-sites`                                         | `user`   | List recipe sites                                     |
 | POST   | `/api/recipe-sites`                                         | `user`   | Add recipe site                                       |
+| POST   | `/api/recipe-sites/oauth/complete`                          | `user`   | Finish signing in to a recipe site                    |
 | GET    | `/api/recipe-sites/search`                                  | `user`   | Search recipe sites                                   |
 | GET    | `/api/recipe-sites/suggestions`                             | `user`   | List recipe site suggestions                          |
 | DELETE | `/api/recipe-sites/{id}`                                    | `user`   | Remove recipe site                                    |
 | PATCH  | `/api/recipe-sites/{id}`                                    | `user`   | Update recipe site                                    |
+| POST   | `/api/recipe-sites/{id}/connect`                            | `user`   | Start signing in to a recipe site                     |
+| POST   | `/api/recipe-sites/{id}/disconnect`                         | `user`   | Sign out of a recipe site                             |
 | GET    | `/api/reminders`                                            | `user`   | List reminders                                        |
 | POST   | `/api/reminders`                                            | `user`   | Add a reminder                                        |
 | DELETE | `/api/reminders/{id}`                                       | `user`   | Delete a reminder                                     |
@@ -952,6 +957,7 @@ bearer token, so a proxy sees only that path.
 | `clear_nutrient_recommendation`     | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | Clear nutrient recommendation                         |
 | `clear_shared_food_item_override`   | DELETE | `/api/food-items/{id}/override`                             | Clear shared food item override                       |
 | `complete_archive_import`           | POST   | `/api/archive-imports/{id}/complete`                        | Complete archive import                               |
+| `connect_recipe_site`               | POST   | `/api/recipe-sites/{id}/connect`                            | Start signing in to a recipe site                     |
 | `create_article`                    | POST   | `/api/feed/articles`                                        | Publish an article                                    |
 | `create_article_draft`              | POST   | `/api/feed/article-drafts`                                  | Create an article draft                               |
 | `create_challenge`                  | POST   | `/api/challenges`                                           | Create a challenge                                    |
@@ -1002,6 +1008,7 @@ bearer token, so a proxy sees only that path.
 | `delete_user`                       | DELETE | `/api/admin/users/{username}`                               | Delete a user                                         |
 | `disconnect_app`                    | DELETE | `/api/oauth/connections/{client_id}`                        | Disconnect an app                                     |
 | `disconnect_nextcloud`              | DELETE | `/api/nextcloud`                                            | Disconnect Nextcloud                                  |
+| `disconnect_recipe_site`            | POST   | `/api/recipe-sites/{id}/disconnect`                         | Sign out of a recipe site                             |
 | `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow              |
 | `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                             |
 | `dismiss_suggested_segment`         | POST   | `/api/segments/suggested/{id}/dismiss`                      | Dismiss suggested segment                             |
@@ -1385,7 +1392,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/recipe-sites/oauth/callback|/api/recipe-sites/oauth/client\.json|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
 ```
 
 ### `federation`

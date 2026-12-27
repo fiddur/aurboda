@@ -250,7 +250,7 @@ Food items & portions:
 - `find_food_by_barcode` -- look a branded product up by barcode at [Open Food Facts](../openfoodfacts.md); returns the same detail as `get_food_item`
 - `preview_recipe` / `import_recipe` -- read the recipe at a web address / store it as a food item, see [Recipes](recipes.md)
 - `list_recent_recipes` -- the imported recipes used last, see [Recipes](recipes.md#recent-recipes)
-- `list_recipe_sites` / `add_recipe_site` / `update_recipe_site` / `remove_recipe_site` / `list_recipe_site_suggestions` -- the recipe sites the person keeps; `search_recipes` -- search those that can be searched, see [Recipes](recipes.md#recipe-sites)
+- `list_recipe_sites` / `add_recipe_site` / `update_recipe_site` / `remove_recipe_site` / `list_recipe_site_suggestions` -- the recipe sites the person keeps; `connect_recipe_site` / `disconnect_recipe_site` -- sign in to and out of a Byggvir collection, for private recipes; `search_recipes` -- search those that can be searched, see [Recipes](recipes.md#recipe-sites)
 - `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD
 - `duplicate_food_item` -- copy a food item (per-user or central) into a fresh editable per-user `"<name> (copy)"`, including ingredients, portions, reference, and sensitivities
 - `list_food_item_portions` -- list a food's portions

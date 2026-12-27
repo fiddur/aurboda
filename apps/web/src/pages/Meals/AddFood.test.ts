@@ -340,6 +340,22 @@ describe('AddFood', () => {
       expect(texts('.add-food-list li')).toContain('Moon buns')
     })
 
+    it('says which recipes are private, and offers to sign in again where that has ended', async () => {
+      const [moon, fog] = await mocks.fetchRecipeSitesApi()
+      const secret = { title: 'Secret buns', url: URL_BUNS, visibility: 'private' }
+      mocks.searchRecipeSitesApi.mockResolvedValue({
+        sites: [
+          { results: [secret], site: moon, status: 'ok' },
+          { results: [], site: fog, status: 'needs_sign_in' },
+        ],
+      })
+      await open('/meals/m1/add')
+      await type(field(), 'buns')
+      expect(texts('.add-food-list li')).toContain('Secret bunsPrivate')
+      expect(texts('h2')).toEqual(['Moon kitchen', 'Fog'])
+      expect(texts('section a')).toEqual(['Sign in again to search your private recipes'])
+    })
+
     it('marks a recipe as soon as it is in the foods, though the meal was not saved', async () => {
       mocks.importRecipeApi.mockImplementation(async () => {
         const { sites } = await mocks.searchRecipeSitesApi()

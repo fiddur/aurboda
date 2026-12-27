@@ -10,6 +10,8 @@ import type { RecipeMealRow } from '../../components/recipeAmount'
 import { AtLeast } from '../../components/AtLeast'
 import { ScanBarcodeButton } from '../../components/BarcodeScanner'
 import { RecipeCard } from '../../components/RecipeCard'
+import { searchResultNote } from '../../components/recipeSites'
+import { SignInAgainLink } from '../../components/SignInAgainLink'
 import { useFoodSearch } from '../../components/useFoodSearch'
 import {
   addFoodItemApi,
@@ -103,18 +105,23 @@ function SearchResults({
           </Row>
         ))}
       </ul>
-      {siteGroups.map(({ failure, results, site }) => (
+      {siteGroups.map(({ failure, results, site, status }) => (
         <section key={site.id}>
           {failure ? <p class="add-food-site-failed">{failure}</p> : <h2>{site.name}</h2>}
+          {status === 'needs_sign_in' && (
+            <p class="add-food-sites-link">
+              <SignInAgainLink />
+            </p>
+          )}
           <ul class="add-food-list">
-            {results.map(({ food_item_id, image_url, title, url }) => (
+            {results.map((result) => (
               <Row
-                key={url}
-                picture={image_url}
-                note={food_item_id && 'In your foods'}
-                onClick={() => onPickRecipe(url)}
+                key={result.url}
+                picture={result.image_url}
+                note={searchResultNote(result)}
+                onClick={() => onPickRecipe(result.url)}
               >
-                {title}
+                {result.title}
               </Row>
             ))}
           </ul>

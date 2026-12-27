@@ -63,6 +63,10 @@
   font-size: 0.7rem;
 }
 
+.autocomplete-site a {
+  color: var(--color-accent);
+}
+
 .autocomplete-create {
   border-top: 1px solid var(--gray-200);
 }
