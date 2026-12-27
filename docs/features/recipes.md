@@ -115,8 +115,8 @@ the numbers out from those. Nothing is stored before **Add to `<meal>`**, and ev
   ingredient is for: "1 msk smör till stekning" is "smör", and "salt to taste" is "salt".
 - **The amount** is counted in the food's base unit or in one of its portions. When the line says how large a package
   or a piece is, that is the amount: "1 burk kokosmjölk (400 ml)" is 400 ml, and "2 kycklingfiléer à 150 g" is 300 g.
-  "2 burkar (400 g)" stays two, since 400 g can be of each or of both. A line with a weight or a volume of its own
-  keeps that.
+  "2 burkar (400 g)" stays two, since 400 g can be of each or of both, and "1 paket lax (4 à 125 g)" is 500 g. A line
+  with a weight or a volume of its own keeps that. Of a range, as "2-3 dl" or "2 à 3 dl", the middle is taken.
 - **Leave out** drops a line, and **Take back** returns it. Water, also warm or as ice, has nothing to count and gets
   no row.
 

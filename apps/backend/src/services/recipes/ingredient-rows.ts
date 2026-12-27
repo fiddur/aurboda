@@ -134,24 +134,45 @@ const sizeOfEach = (text: string, each: RegExp): { rest: string; size: Size } | 
 const plainLine = (text: string): string =>
   text.normalize('NFC').replaceAll('⁄', '/').replaceAll(/\s+/g, ' ').trim()
 
-/** Between two numbers "à" is "to", unless the second is far larger: "2 à 3 dl" is a range and "2 à 150 g" is not. */
+/** "8 à 30 g" is eight of 30 g, while "2 à 3 dl", "10 à 15 g" and "50 à 150 g" are ranges. */
+const isSizeOfPieces = (count: number, size: number, after: string): boolean =>
+  isWeightOrVolume(SIZE_UNIT.exec(after)?.[1]) && count < 20 && size >= 10 && size > 2 * count
+
+/** Between two rising numbers "à" is "to", unless the second is the size of each. */
 const withPlainRange = (line: string): string =>
-  line.replace(RANGE_WITH_A, (whole, before: string, from: string, to: string) =>
-    numberValue(to, '') <= 10 * numberValue(from, '') ? `${before}${from}-${to}` : whole,
-  )
+  line.replace(RANGE_WITH_A, (whole, before: string, first: string, second: string) => {
+    const after = line.slice(whole.length)
+    const [from, to] = [numberValue(first, ''), numberValue(second, after)]
+    return from < to && !isSizeOfPieces(from, to, after) ? `${before}${first}-${second}` : whole
+  })
+
+/** "(à 400 g)" is the size of each, and "(4 à 125 g)" and "(500 g, 4 à 125 g)" are the size of the whole. */
+const sizeInParentheses = (inside: string): { each?: Size; whole?: Size } => {
+  const start = sizeAtStart(inside)
+  const each = sizeOfEach(inside, EACH_IN_PARENTHESES)
+  if (!each) return { whole: start?.size }
+  if (start) {
+    const saysHowMany = /\d/.test(each.rest.slice(start.length))
+    return { each: saysHowMany ? undefined : each.size, whole: start.size }
+  }
+  const count = leadingAmount(each.rest.trim()).amount
+  if (count === undefined) return { each: each.size }
+  const amount = positiveNumber(count * each.size.amount)
+  return { whole: amount === undefined ? undefined : { amount, unit: each.size.unit } }
+}
 
 /** The line without its parentheses and without the size of a package, and that size. */
 const takePackageSize = (text: string): { each?: Size; rest: string; whole?: Size } => {
   const line = withPlainRange(plainLine(text))
-  const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) => inside.trim())
+  const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) =>
+    sizeInParentheses(withPlainRange(inside.trim())),
+  )
   const outside = line.replaceAll(PARENTHESES, ' ')
   const each = sizeOfEach(outside, EACH)
   return {
-    each:
-      each?.size ??
-      inParentheses.map((inside) => sizeOfEach(inside, EACH_IN_PARENTHESES)?.size).find(Boolean),
+    each: each?.size ?? inParentheses.map((size) => size.each).find(Boolean),
     rest: plainLine(each?.rest ?? outside),
-    whole: inParentheses.map((inside) => sizeAtStart(inside)?.size).find(Boolean),
+    whole: each ? undefined : inParentheses.map((size) => size.whole).find(Boolean),
   }
 }
 
@@ -162,9 +183,9 @@ const takePackageSize = (text: string): { each?: Size; rest: string; whole?: Siz
 export const withPackageSize = ({ amount, unit }: Amount, text: string): Amount => {
   if (isWeightOrVolume(unit)) return { amount, unit }
   const { each, whole } = takePackageSize(text)
+  if (whole && (amount ?? 1) === 1) return whole
   const total = each && positiveNumber((amount ?? 1) * each.amount)
-  if (total !== undefined) return { amount: total, unit: each?.unit }
-  return whole && (amount ?? 1) === 1 ? whole : { amount, unit }
+  return total === undefined ? { amount, unit } : { amount: total, unit: each?.unit }
 }
 
 const nameIn = (text: string): string | undefined => {
