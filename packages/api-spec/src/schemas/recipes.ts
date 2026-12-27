@@ -114,6 +114,19 @@ export const recipeSavedSchema = z
 
 export type RecipeSaved = z.infer<typeof recipeSavedSchema>
 
+/** The numbers amounts are worked out from: those of the page, or those stored for a saved recipe. */
+export type RecipeNumbers = Pick<
+  RecipeSaved,
+  | 'minimum_fields'
+  | 'nutrition_state'
+  | 'per_100_g'
+  | 'per_portion'
+  | 'portion_weight_g'
+  | 'servings'
+  | 'servings_text'
+  | 'total_weight_g'
+>
+
 export const recipePreviewSchema = z
   .object({
     food_item_id: z.string().uuid().optional().meta({
@@ -175,7 +188,7 @@ export const importRecipeBodySchema = z
     }),
     refresh: z.boolean().default(false).meta({
       description:
-        "For a recipe that is already a food item: replace the food's values, weights and picture with what the page says now. Its name, icon, default amount and own units are kept, and so are the numbers of meals already logged. Changes nothing when the page has no numbers and none are given in `nutrients`.",
+        "For a recipe that is already a food item: replace the food's values, weights and picture with what the page says now (a weight or number of portions the page no longer gives is kept). Its name, icon, default amount and own units are kept, and so are the numbers of meals already logged. Changes nothing when the page has no numbers and none are given in `nutrients`.",
     }),
     url: recipeUrlSchema,
   })

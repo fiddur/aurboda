@@ -158,6 +158,28 @@ export const deleteFoodItemPortion = async (db: Queryable | string, id: string):
   return typeof db === 'string' ? withUserTransaction(db, deleteIn) : deleteIn(db)
 }
 
+/**
+ * Counts what was logged or put in a composite in the food's base unit in a portion of that name instead, for when
+ * the food gets another base unit. The stored amounts and nutrients stay as they are.
+ */
+export const countBaseUnitInPortion = async (
+  db: Queryable | string,
+  { food_item_id, id, label_unit }: Pick<FoodItemPortionRow, 'food_item_id' | 'id' | 'label_unit'>,
+): Promise<void> => {
+  for (const [table, foodColumn] of [
+    ['meal_food_items', 'food_item_id'],
+    ['food_item_ingredients', 'ingredient_food_item_id'],
+  ]) {
+    await query(
+      db,
+      `UPDATE ${table} SET food_item_portion_id = $1, portion_count = quantity, unit = $3
+        WHERE ${foodColumn} = $2 AND food_item_portion_id IS NULL AND quantity > 0
+          AND COALESCE(unit, $3) = $3`,
+      [id, food_item_id, label_unit],
+    )
+  }
+}
+
 /** Cascade helper called when a per-user food item is deleted. */
 export const deletePortionsForFoodItem = async (user: string, foodItemId: string): Promise<number> => {
   const result = await query(user, `DELETE FROM food_item_portions WHERE food_item_id = $1`, [foodItemId])

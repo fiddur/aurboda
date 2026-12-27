@@ -9,7 +9,7 @@ import { type RecipeSourceRow, retireRecipeUrlKey } from '../../db/food-item-rec
 import { listRecipeSites } from '../../db/recipe-sites.ts'
 import { createRecipeBudget, RATE_LIMITED, recipeBudget, type UserBudget } from './budget.ts'
 import { recipeSiteConnections } from './connection.ts'
-import { createSignedInReader, createSignInCheck, type SignedInRead } from './read-signed-in.ts'
+import { createSignedInReader, type SignedInRead } from './read-signed-in.ts'
 import { type ReadRecipeResult, readRecipeFromWeb } from './read.ts'
 import { listRecentRecipes } from './recent.ts'
 import { findSaved, findSourceByAddress, previewFromStored, savedBeside } from './saved.ts'
@@ -17,12 +17,34 @@ import { identityOf, refreshRecipe, storeRecipe } from './store.ts'
 
 export type RecipeRefusal = 'needs_sign_in' | 'no_recipe' | 'not_allowed' | 'rate_limited' | 'unreadable'
 
-type UnreadPage = Exclude<RecipeRefusal, 'not_allowed' | 'rate_limited'> | 'missing'
+/** What came of reading a page without and, where that could help, with the person's sign-in. */
+interface Unread {
+  kind: 'unread'
+  page: 'missing' | 'no_recipe' | 'unreadable'
+  signed_in?: Exclude<SignedInRead['kind'], 'found'>
+}
 
 /** A private recipe is missing to anyone else too, so without a saved one there is no more to say than this. */
-const refusalOf = (kind: RecipeRefusal | 'missing'): { kind: RecipeRefusal } => ({
-  kind: kind === 'missing' ? 'unreadable' : kind,
-})
+const refusalOf = ({ page, signed_in }: Unread): { kind: RecipeRefusal } => {
+  if (signed_in === 'needs_sign_in' && page !== 'no_recipe') return { kind: 'needs_sign_in' }
+  return { kind: page === 'missing' ? 'unreadable' : page }
+}
+
+/** Only the read with the sign-in says anything about a private recipe, and nothing about a public one. */
+const pageStatus = (
+  { needs_connection }: Pick<RecipeSourceRow, 'needs_connection'>,
+  { page, signed_in }: Unread,
+): Exclude<RecipePageStatus, 'read'> => {
+  if (!needs_connection) return page === 'unreadable' ? 'unreadable' : 'gone'
+  if (signed_in === 'missing') return 'gone'
+  return signed_in === 'failed' ? 'unreadable' : 'needs_sign_in'
+}
+
+/** When a collection's JSON fails for a moment, its page still has a few numbers, which would replace the many. */
+const isLesserRead = (
+  saved: Pick<RecipeSourceRow, 'format'>,
+  { format }: Pick<RecipeRead, 'format'>,
+): boolean => saved.format === 'byggvir' && format !== 'byggvir'
 
 export type RecipePreviewResult = { kind: 'found'; preview: RecipePreview } | { kind: RecipeRefusal }
 
@@ -38,8 +60,6 @@ export interface RecipesServiceDeps {
   readRecipe: (url: string) => Promise<ReadRecipeResult>
   /** Reads with the person's sign-in at the site what cannot be read without. */
   readSignedIn?: (user: string, url: string) => Promise<SignedInRead | null>
-  /** Whether the person has a sign-in that works where the recipe is. */
-  isSignedIn?: (user: string, url: string) => Promise<boolean>
   budget?: UserBudget
   now?: () => Date
 }
@@ -60,7 +80,6 @@ export const recipeFailure = (kind: RecipeRefusal): { error: string; status: num
 export const createRecipesService = ({
   readRecipe,
   readSignedIn = async () => null,
-  isSignedIn = async () => false,
   now = () => new Date(),
   budget = createRecipeBudget(() => now().getTime()),
 }: RecipesServiceDeps): RecipesService => {
@@ -68,40 +87,34 @@ export const createRecipesService = ({
     user: string,
     url: string,
   ): Promise<
-    { kind: 'found'; needs_connection: boolean; recipe: RecipeRead } | { kind: RecipeRefusal | 'missing' }
+    | { kind: 'found'; needs_connection: boolean; recipe: RecipeRead }
+    | { kind: 'not_allowed' | 'rate_limited' }
+    | Unread
   > => {
     if (!budget.take(user)) return { kind: 'rate_limited' }
     const result = await readRecipe(url)
     if (result.kind === 'found') return { ...result, needs_connection: false }
-    if (result.kind === 'not_allowed') return result
+    if (result.kind === 'not_allowed') return { kind: 'not_allowed' }
     const signedIn = await readSignedIn(user, url)
     if (signedIn?.kind === 'found') return { ...signedIn, needs_connection: true }
-    return result.kind !== 'no_recipe' && signedIn ? signedIn : result
-  }
-
-  const pageStatus = async (
-    user: string,
-    { needs_connection, url }: RecipeSourceRow,
-    failure: UnreadPage,
-  ): Promise<Exclude<RecipePageStatus, 'read'>> => {
-    if (needs_connection && !(await isSignedIn(user, url))) return 'needs_sign_in'
-    return failure === 'missing' || failure === 'no_recipe' ? 'gone' : 'unreadable'
+    return { kind: 'unread', page: result.kind, signed_in: signedIn?.kind }
   }
 
   /** The saved food works without its page, so its recipe can still be shown and logged. */
   const previewWithoutPage = async (
     user: string,
     url: string,
-    failure: UnreadPage,
+    unread: Unread,
   ): Promise<RecipePreview | null> => {
     const source = await findSourceByAddress(user, url)
-    return source && previewFromStored(user, source, await pageStatus(user, source, failure))
+    return source && previewFromStored(user, source, pageStatus(source, unread))
   }
 
   return {
     import: async (user, body) => {
       const result = await read(user, body.url)
-      if (result.kind !== 'found') return refusalOf(result.kind)
+      if (result.kind === 'unread') return refusalOf(result)
+      if (result.kind !== 'found') return result
       const { needs_connection, recipe } = result
       return withUserTransaction(user, async (tx) => {
         // Two imports at once would both find the recipe missing and its name free.
@@ -109,6 +122,7 @@ export const createRecipesService = ({
         const { other, saved } = await findSaved(tx, body.url, identityOf(recipe))
         const readInfo = { fetched_at: now(), needs_connection }
         if (saved) {
+          if (body.refresh && isLesserRead(saved, recipe)) return { kind: 'unreadable' }
           if (body.refresh) await refreshRecipe(tx, saved.food_item_id, recipe, body, readInfo)
           return { food_item_id: saved.food_item_id, kind: 'found' }
         }
@@ -118,14 +132,16 @@ export const createRecipesService = ({
     },
     preview: async (user, url) => {
       const result = await read(user, url)
-      if (result.kind === 'not_allowed' || result.kind === 'rate_limited') return { kind: result.kind }
-      if (result.kind !== 'found') {
-        const preview = await previewWithoutPage(user, url, result.kind)
-        return preview ? { kind: 'found', preview } : refusalOf(result.kind)
+      if (result.kind === 'unread') {
+        const preview = await previewWithoutPage(user, url, result)
+        return preview ? { kind: 'found', preview } : refusalOf(result)
       }
+      if (result.kind !== 'found') return result
       const { recipe } = result
       const source = (await findSaved(user, url, identityOf(recipe))).saved
       if (!source) return { kind: 'found', preview: recipe }
+      const stored = isLesserRead(source, recipe) && (await previewFromStored(user, source, 'unreadable'))
+      if (stored) return { kind: 'found', preview: stored }
       const saved = await savedBeside(user, source, recipe)
       return { kind: 'found', preview: { ...recipe, food_item_id: saved?.food_item_id, saved } }
     },
@@ -135,7 +151,6 @@ export const createRecipesService = ({
 
 export const recipesService = createRecipesService({
   budget: recipeBudget,
-  isSignedIn: createSignInCheck({ listSites: listRecipeSites, states: recipeSiteConnections.states }),
   readRecipe: readRecipeFromWeb,
   readSignedIn: createSignedInReader({
     listSites: listRecipeSites,

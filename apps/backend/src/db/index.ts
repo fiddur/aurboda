@@ -830,6 +830,7 @@ export {
 } from './food-item-ingredients.ts'
 
 export {
+  countBaseUnitInPortion,
   deleteFoodItemPortion,
   deletePortionsForFoodItem,
   type FoodItemPortionRow,

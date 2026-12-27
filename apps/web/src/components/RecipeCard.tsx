@@ -1,4 +1,10 @@
-import type { FoodItemDetail, ImportRecipeInput, NutrientFields, RecipePreview } from '@aurboda/api-spec'
+import type {
+  FoodItemDetail,
+  ImportRecipeInput,
+  NutrientFields,
+  RecipeNumbers,
+  RecipePreview,
+} from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -14,7 +20,6 @@ import {
   recipeAmountModes,
   recipeAmountValues,
   type RecipeMealRow,
-  type RecipeNumbers,
 } from './recipeAmount'
 import { RecipeChange } from './RecipeChange'
 import { RECIPE_NUTRITION_LABELS, RecipeCredit } from './RecipeCredit'

@@ -27,7 +27,7 @@ import { handOverToPage } from '../oauth-completion.ts'
 import { createPkcePair, openState, type SealedState, sealState } from '../oauth-state.ts'
 import { redactSecrets } from '../redact.ts'
 import { RATE_LIMITED, recipeBudget, type UserBudget } from './budget.ts'
-import { RECIPE_REQUEST_HEADERS, recipeFetches } from './read.ts'
+import { MISSING_STATUSES, RECIPE_REQUEST_HEADERS, recipeFetches } from './read.ts'
 import { isSameSite, toRecipeSite } from './site-view.ts'
 import { isRecord } from './text.ts'
 
@@ -93,7 +93,8 @@ export type SignedInAnswer =
   | { json: unknown; kind: 'json' }
   /** The collection pointed to another of its own addresses, which was not asked. */
   | { kind: 'moved'; path: string }
-  | { kind: 'failed' | 'needs_sign_in' | 'not_connected' }
+  /** `missing`: the collection has nothing there that the person can see. */
+  | { kind: 'failed' | 'missing' | 'needs_sign_in' | 'not_connected' }
 
 export interface RecipeSiteConnections {
   /** Answers the collection's approval page to send the browser to. Stores nothing. */
@@ -427,6 +428,7 @@ export const createRecipeSiteConnections = ({
           ? { kind: 'moved', path: `${target.pathname}${target.search}` }
           : { kind: 'failed' }
       }
+      if (MISSING_STATUSES.has(response.status)) return { kind: 'missing' }
       const json = await jsonOf(response)
       if (response.status === 200 && json !== undefined) return { json, kind: 'json' }
       const isRefused = response.status === 401 && errorCode(json) === 'invalid_token'

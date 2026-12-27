@@ -325,6 +325,7 @@ describe('RecipeCard', () => {
         'This recipe has changed at byggvir.example since you saved it.',
         '130 kcal per portion before, 150 kcal now.',
         'Protein changed.',
+        'Number of portions: 12 now, 10 before.',
       ])
       await click(button('Keep mine'))
       expect(notice()).toBeNull()

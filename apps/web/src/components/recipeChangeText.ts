@@ -1,6 +1,6 @@
-import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
+import type { RecipeNumbers } from '@aurboda/api-spec'
 
-import type { RecipeNumbers } from './recipeAmount'
+import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
 
 const energyOf = ({
   minimum_fields,
@@ -23,6 +23,31 @@ export const energyChangeText = (saved: RecipeNumbers, page: RecipeNumbers): str
   const was = before ? `${before.amount} ${before.base} before` : 'energy unknown before'
   if (!after) return asSentence(`${was}, unknown now`)
   return asSentence(`${was}, ${after.amount}${after.base === before?.base ? '' : ` ${after.base}`} now`)
+}
+
+const amountText = (value: number): string => String(Math.round(value * 10) / 10)
+
+/** "6 now, 4 before"; undefined when both read the same or either is unknown. */
+const nowAndBefore = (before: number | undefined, now: number | undefined, unit = ''): string | undefined => {
+  if (before === undefined || now === undefined) return undefined
+  const [was, is] = [amountText(before), amountText(now)]
+  return was === is ? undefined : `${is}${unit} now, ${was}${unit} before`
+}
+
+/** A new number of portions, which tells why the numbers changed, or what did when no nutrient has. */
+export const sizeChangeText = (
+  saved: RecipeNumbers,
+  page: RecipeNumbers,
+  changedFields: string[],
+): string | undefined => {
+  const portions = nowAndBefore(saved.servings, page.servings)
+  if (portions) return `Number of portions: ${portions}.`
+  if (changedFields.length > 0) return undefined
+  const portionWeight = nowAndBefore(saved.portion_weight_g, page.portion_weight_g, ' g')
+  if (portionWeight) return `Weight of a portion: ${portionWeight}.`
+  const totalWeight = nowAndBefore(saved.total_weight_g, page.total_weight_g, ' g')
+  if (totalWeight) return `Weight of the recipe: ${totalWeight}.`
+  return 'Only a weight, or which values are minimums, changed.'
 }
 
 const inSentence = (label: string): string =>

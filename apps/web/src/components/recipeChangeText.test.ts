@@ -1,8 +1,8 @@
+import type { RecipeNumbers } from '@aurboda/api-spec'
+
 import { describe, expect, it } from 'vitest'
 
-import type { RecipeNumbers } from './recipeAmount'
-
-import { changedNutrientsText, energyChangeText } from './recipeChangeText'
+import { changedNutrientsText, energyChangeText, sizeChangeText } from './recipeChangeText'
 
 const numbers = (overrides: Partial<RecipeNumbers> = {}): RecipeNumbers => ({
   minimum_fields: [],
@@ -31,6 +31,30 @@ describe('energyChangeText', () => {
     expect(energyChangeText(numbers(), numbers({ per_100_g: { calories: 999 } }))).toBe(
       '310 kcal per portion before, 310 kcal now.',
     )
+  })
+})
+
+describe('sizeChangeText', () => {
+  it.each<[Partial<RecipeNumbers>, Partial<RecipeNumbers>, string[], string | undefined]>([
+    [{ servings: 4 }, { servings: 6 }, ['calories'], 'Number of portions: 6 now, 4 before.'],
+    [{ servings: 4 }, { servings: 6 }, [], 'Number of portions: 6 now, 4 before.'],
+    [
+      { portion_weight_g: 120 },
+      { portion_weight_g: 150.04 },
+      [],
+      'Weight of a portion: 150 g now, 120 g before.',
+    ],
+    [
+      { total_weight_g: 900 },
+      { total_weight_g: 1000 },
+      [],
+      'Weight of the recipe: 1000 g now, 900 g before.',
+    ],
+    [{ portion_weight_g: 120 }, { portion_weight_g: 150 }, ['fat'], undefined],
+    [{ servings: 4 }, {}, ['fat'], undefined],
+    [{}, minimum, [], 'Only a weight, or which values are minimums, changed.'],
+  ])('%o to %o, with %o changed', (saved, page, fields, text) => {
+    expect(sizeChangeText(numbers(saved), numbers(page), fields)).toBe(text)
   })
 })
 

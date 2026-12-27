@@ -6,6 +6,7 @@ import type { Queryable } from '../../db/pool.ts'
 import type { RecipeRead } from './types.ts'
 
 import {
+  countBaseUnitInPortion,
   deleteFoodItemPortion,
   insertFoodItemPortion,
   listPortionsForFoodItem,
@@ -118,16 +119,24 @@ export const refreshRecipe = async (
     await insertFoodItemPortion(tx, { ...portion, food_item_id: foodItemId, sort_order: nextPlace + i })
   }
 
+  const sizes = await listPortionsForFoodItem(tx, foodItemId)
+  const formerUnit = has_new_base
+    ? sizes.find(({ label_unit }) => label_unit === food.default_unit)
+    : undefined
+  if (formerUnit) await countBaseUnitInPortion(tx, formerUnit)
   const isLoggedInBaseUnit = !food.default_portion_id || removed.includes(food.default_portion_id)
   const item = await updateFoodItem(tx, foodItemId, {
     ...Object.fromEntries(NUTRIENT_FIELD_NAMES.map((field) => [field, fresh.nutrients[field] ?? null])),
     default_quantity: fresh.default_quantity,
     default_unit,
-    ...(has_new_base && isLoggedInBaseUnit && { default_log_quantity: null }),
+    ...(has_new_base &&
+      isLoggedInBaseUnit &&
+      (formerUnit && food.default_log_quantity
+        ? { default_portion_id: formerUnit.id }
+        : { default_log_quantity: null })),
   })
   if (!item) return
   const source = sourceOf(recipe, fresh, readInfo)
-  const sizes = await listPortionsForFoodItem(tx, foodItemId)
   await updateRecipeSource(tx, {
     ...source,
     food_item_id: foodItemId,

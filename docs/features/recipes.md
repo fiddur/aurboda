@@ -146,18 +146,21 @@ again: when its card opens, or on **Check for changes** on its food item page.
 It has changed when a [new import](#how-it-is-stored) would store other numbers: a nutrient, the number of
 portions, a weight, which values are minimums or how far the numbers reach. A new title, picture, unit name or
 address is no change, and neither is a value that is only rounded differently. The time of the last edit at the
-site is not used, since the numbers can change without it. Then the energy before and now is shown, which other
-nutrients differ, and two choices:
+site is not used, since the numbers can change without it. Then the notice says what changed (the energy before and
+now, which other nutrients differ, the number of portions, or a weight) and has two choices:
 
 - **Use the new numbers** reads the page again and replaces all nutrient values (one the page lacks becomes
-  unknown), the base quantity, the `g` and `recipe` portions, the picture and the source row. When the food was
-  edited by hand since the last read, the notice says that those edits are replaced.
+  unknown), the base quantity, the `g` and `recipe` portions, the picture and the source row. When the page no
+  longer gives the weight of a portion or the number of portions, the `g` or `recipe` portion stays as it was. When
+  the food was edited by hand since the last read, the notice says that those edits are replaced.
 - **Keep mine** closes the notice. It is there again the next time.
 
 A refresh keeps the food's name, icon, default amount, the name of its base unit and the portions the person
-added. When a recipe goes from per portion to per 100 g, or the other way, the base unit follows, and the
-person's own portions are converted with the weight of a portion. Without a known weight they are removed, since
-their size would be wrong, and a default amount that counted in them or in the old base unit is cleared.
+added. When a recipe goes from per portion to per 100 g, or the other way, the base unit follows. With the weight of
+a portion, the person's own portions are converted, and the old base unit becomes a portion that meals and composite
+foods counted in it now use, so "2 bullar" stays two buns. Without a known weight the person's portions are removed,
+since their size would be wrong, a default amount that counted in them or in the old base unit is cleared, and what was
+logged in the old base unit keeps its numbers for good.
 
 **Meals already logged keep their numbers.** To update them on purpose, press **Re-snapshot meals** on the food
 item page. Changing which foods a logged meal has, or their amounts, also works its numbers out from the foods as
@@ -167,10 +170,13 @@ Some cases offer no new numbers:
 
 - **The page has no numbers any more**: that is said, and the stored ones stay, also when a refresh is asked for.
 - **A composite food**: its values come from its ingredients, so there is nothing to replace.
-- **Typed numbers** stand for as long as the page has none.
+- **The page never had numbers**: what the person typed, or nothing, stands for as long as the page has none.
 - **The page cannot be read.** The card shows what is stored and can add it, and says why: the recipe is no longer
-  at the site (`gone`: a 404 or 410, or a page without a recipe), the site could not be read just now (`unreadable`), or a private
-  recipe needs a [sign-in](#signing-in-to-a-collection) that is missing or has ended (`needs_sign_in`).
+  at the site (`gone`: a 404 or 410, or a page without a recipe), the site could not be read just now (`unreadable`), or a
+  private recipe needs a [sign-in](#signing-in-to-a-collection) that is missing or has ended (`needs_sign_in`). For a
+  recipe that was read with the sign-in, only what the sign-in now gets decides this.
+- **A Byggvir recipe whose own data cannot be read**, only the few numbers in its page: that counts as `unreadable`,
+  since a refresh would lose the vitamins and minerals. A refresh asked for then is refused in the same way.
 
 **Another recipe at the same address.** When the page's recipe has another id at the site than the saved one, it is
 a different recipe: the card treats it as new, and importing it makes a new food. The old food keeps its numbers

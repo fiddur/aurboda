@@ -200,7 +200,7 @@ export const registerFoodItemTools = (
     'import_recipe',
     [
       "Read the recipe at a web address and store it as the user's own food item, with the same detail get_food_item returns. The same recipe imported again returns the food item it already is, unchanged unless `refresh` is true.",
-      "`refresh: true` replaces the food's values, weights, `g` and `recipe` portions and picture with what the page says now, and so any edits of them by hand. The food's name, icon, default amount and other portions are kept, and meals already logged keep their numbers. A food made composite is left as it is, and so is one whose page has no numbers any more.",
+      "`refresh: true` replaces the food's values, weights, `g` and `recipe` portions and picture with what the page says now, and so any edits of them by hand; a weight or number of portions the page no longer gives is kept. The food's name, icon, default amount and other portions are kept, and meals already logged keep their numbers. A food made composite is left as it is, and so is one whose page has no numbers any more.",
       'Values are per portion (`default_quantity` 1), or per 100 g when the page does not say how many portions the recipe makes. `portions` holds `g` when the weight is known and `recipe` for the whole of it.',
       'When the page has no usable numbers, `nutrients` takes values per portion that the user gave; otherwise it is ignored.',
       'To log it, pass the returned id to add_meal as `food_item_id`, with `food_item_portion_id` + `portion_count` for grams or a share of the recipe.',

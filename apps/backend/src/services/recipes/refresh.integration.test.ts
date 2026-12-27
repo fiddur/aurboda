@@ -18,7 +18,9 @@ import {
   startTestDb,
   stopTestDb,
 } from '../../test/db-test-helper.ts'
-import { addMeal, getMeal } from '../meals.ts'
+import { getCentralDb } from '../central-db.ts'
+import { createFoodItemsService } from '../food-items.ts'
+import { addMeal, getMeal, resnapshotMealsForFoodItem } from '../meals.ts'
 import { createRecipesService } from './index.ts'
 
 const URL_GIVEN = 'https://byggvir.example/r/moon-buns?key=s3cret'
@@ -225,30 +227,44 @@ describe('a saved recipe and its page', () => {
     })
 
     test.each([
-      ['no sign-in that works', false, 'unreadable', 'needs_sign_in'],
-      ['no sign-in, and a page without the recipe', false, 'no_recipe', 'needs_sign_in'],
-      ['a sign-in that works', true, 'unreadable', 'unreadable'],
-      ['a sign-in that works, and a page without the recipe', true, 'no_recipe', 'gone'],
-    ] as const)('a private recipe with %s', async (_, isSignedIn, kind, page_status) => {
-      const { preview, user } = await withPage({ kind }, { isSignedIn: async () => isSignedIn })
+      ['no sign-in that works', 'needs_sign_in', 'needs_sign_in'],
+      ['a collection no longer in the list', undefined, 'needs_sign_in'],
+      ['a sign-in that finds it gone', 'missing', 'gone'],
+      ['a sign-in that got no answer', 'failed', 'unreadable'],
+    ] as const)('a private recipe with %s', async (_, signedIn, page_status) => {
+      const { id, preview, service, user } = await withPage(
+        { kind: 'missing' },
+        { readSignedIn: async () => (signedIn ? { kind: signedIn } : null) },
+      )
       await getTestDbClient().query('UPDATE food_item_recipe_sources SET needs_connection = true')
-      expect((await preview()).saved?.page_status).toBe(page_status)
-      expect(await listFoodItems(user)).toHaveLength(1)
+      expect((await preview()).saved).toMatchObject({ food_item_id: id, page_status })
+      expect(await service.preview(user, 'https://byggvir.example/r/other')).toEqual({
+        kind: signedIn === 'needs_sign_in' ? 'needs_sign_in' : 'unreadable',
+      })
     })
 
-    test('a public recipe asks for no sign-in when its collection does', async () => {
-      const user = getTestUser()
-      await withPage(recipe())
-      const service = createRecipesService({
-        readRecipe: async () => ({ kind: 'unreadable' }),
-        readSignedIn: async () => ({ kind: 'needs_sign_in' }),
+    test.each([
+      ['unreadable', 'unreadable'],
+      ['missing', 'gone'],
+      ['no_recipe', 'gone'],
+    ] as const)('a public recipe goes by the public read (%s)', async (kind, page_status) => {
+      for (const signedIn of ['needs_sign_in', 'missing', 'failed'] as const) {
+        const { preview } = await withPage({ kind }, { readSignedIn: async () => ({ kind: signedIn }) })
+        expect((await preview()).saved?.page_status).toBe(page_status)
+      }
+    })
+
+    test("a page whose own numbers failed is unreadable, and its few are not taken for Byggvir's", async () => {
+      const few = recipe({
+        format: 'schema_org',
+        nutrition_state: 'main_only',
+        per_portion: { calories: 200 },
       })
-      expect(await service.preview(user, URL_GIVEN)).toMatchObject({
-        preview: { saved: { page_status: 'unreadable' } },
-      })
-      expect(await service.preview(user, 'https://byggvir.example/r/other')).toEqual({
-        kind: 'needs_sign_in',
-      })
+      const { id, preview, service, user } = await withPage(few)
+      expect((await preview()).saved).toMatchObject({ changed: false, page_status: 'unreadable' })
+      expect(await service.import(user, { refresh: true, url: URL_GIVEN })).toEqual({ kind: 'unreadable' })
+      expect(await service.import(user, { url: URL_GIVEN })).toEqual({ food_item_id: id, kind: 'found' })
+      expect(await getFoodItemById(user, id)).toMatchObject({ iodine: 2, protein: 4 })
     })
   })
 
@@ -337,9 +353,15 @@ describe('a saved recipe and its page', () => {
       await updateFoodItem(user, id, { default_log_quantity: 2 })
       await refresh()
       const food = await getFoodItemById(user, id)
-      expect(food).toMatchObject({ calories: 400, default_quantity: 100, default_unit: 'g' })
-      expect(food?.default_log_quantity).toBeUndefined()
-      expect(await units()).toEqual({ g: 1, plate: 150, recipe: 1000 })
+      expect(food).toMatchObject({
+        calories: 400,
+        default_log_quantity: 2,
+        default_quantity: 100,
+        default_unit: 'g',
+      })
+      const bun = (await listPortionsForFoodItem(user, id)).find((p) => p.label_unit === 'bullar')
+      expect(food?.default_portion_id).toBe(bun?.id)
+      expect(await units()).toEqual({ bullar: 50, g: 1, plate: 150, recipe: 1000 })
 
       await updateFoodItem(user, id, { default_log_quantity: 2, default_portion_id: plate.id })
       await refresh()
@@ -347,6 +369,57 @@ describe('a saved recipe and its page', () => {
         default_log_quantity: 2,
         default_portion_id: plate.id,
       })
+    })
+
+    test.each([
+      ['per portion to per 100 g', recipe(), recipe(per100g), 2, 'bullar', 400],
+      ['per 100 g to per portion', recipe(per100g), recipe(), 150, 'g', 600],
+    ])(
+      'from %s, what was counted in the old base unit still is',
+      async (_, first, next, quantity, unit, kcal) => {
+        const { id, refresh, user } = await withPage(next, { first })
+        const logged = await addMeal(user, {
+          food_items: [{ food_item_id: id, name: 'Moon buns', quantity, unit }],
+          time: '2026-12-26T12:00:00Z',
+        })
+        const mealId = logged.data?.id ?? ''
+        const tray = await upsertFoodItem(user, { default_quantity: 1, default_unit: 'tray', name: 'Tray' })
+        await setIngredients(user, tray.id, [{ ingredient_food_item_id: id, quantity, unit }])
+        const caloriesNow = async () => ({
+          composite: (await createFoodItemsService(getCentralDb()).getDetail(user, tray.id))
+            ?.derived_nutrients,
+          logged: (await getMealFoodItems(user, mealId)).map((row) => [row.quantity, row.unit, row.calories]),
+        })
+        const before = await caloriesNow()
+        expect(before).toMatchObject({
+          composite: { values: { calories: kcal } },
+          logged: [[quantity, unit, kcal]],
+        })
+
+        await refresh()
+        expect((await getFoodItemById(user, id))?.default_unit).not.toBe(unit)
+        expect(await caloriesNow()).toEqual(before)
+        expect(await resnapshotMealsForFoodItem(user, id)).toEqual({ meals_updated: 1, rows_updated: 1 })
+        expect(await caloriesNow()).toEqual(before)
+      },
+    )
+
+    test('what was counted in a unit of unknown size keeps its numbers', async () => {
+      const typed = { calories: 90 }
+      const { id, refresh, service, user } = await withPage(recipe(per100g), {
+        first: recipe({ ...noNumbers, portion_weight_g: undefined }),
+      })
+      await updateFoodItem(user, id, typed)
+      const logged = await addMeal(user, {
+        food_items: [{ food_item_id: id, name: 'Moon buns', quantity: 2, unit: 'bullar' }],
+        time: '2026-12-26T12:00:00Z',
+      })
+      expect(logged.data?.calories).toBe(180)
+      await refresh()
+      expect(await getFoodItemById(user, id)).toMatchObject({ calories: 400, default_unit: 'g' })
+      expect((await resnapshotMealsForFoodItem(user, id)).rows_updated).toBe(0)
+      expect((await getMeal(user, logged.data?.id ?? '')).data?.calories).toBe(180)
+      expect((await service.preview(user, URL_GIVEN)).kind).toBe('found')
     })
 
     test('drops a unit whose size is not known in the new base, also as the default', async () => {

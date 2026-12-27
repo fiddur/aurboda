@@ -25,10 +25,12 @@ const listedCollection = async (
 }
 
 /** `needs_sign_in`: the recipe's collection is in the person's list, without a sign-in that works. */
-export type SignedInRead = { kind: 'found'; recipe: RecipeRead } | { kind: 'needs_sign_in' }
+export type SignedInRead =
+  | { kind: 'found'; recipe: RecipeRead }
+  | { kind: 'failed' | 'missing' | 'needs_sign_in' }
 
 /**
- * Reads a recipe with the person's sign-in at its collection. Null when it gives no recipe or is not in their list.
+ * Reads a recipe with the person's sign-in at its collection. Null when that is not in their list.
  * A renamed recipe is read at the address its old one leads to.
  */
 export const createSignedInReader =
@@ -46,16 +48,7 @@ export const createSignedInReader =
       first.answer.kind === 'moved' && byggvirRecipeAddress(`${site.origin}${first.answer.path}`)
     const { answer, page } = renamed ? await ask(renamed.slug) : first
     if (answer.kind === 'needs_sign_in' || answer.kind === 'not_connected') return { kind: 'needs_sign_in' }
+    if (answer.kind === 'missing') return { kind: 'missing' }
     const recipe = answer.kind === 'json' ? parseByggvirRecipe(answer.json, page) : null
-    return recipe && { kind: 'found', recipe }
-  }
-
-/** Whether the person has a sign-in that works at the collection the recipe is in. */
-export const createSignInCheck =
-  ({ listSites, states }: { listSites: ListSites; states: RecipeSiteConnections['states'] }) =>
-  async (user: string, url: string): Promise<boolean> => {
-    const address = byggvirRecipeAddress(url)
-    const site = address && (await listedCollection(listSites, user, address.origin))
-    const state = site && (await states(user)).get(site.id)
-    return state?.needs_sign_in === false
+    return recipe ? { kind: 'found', recipe } : { kind: 'failed' }
   }

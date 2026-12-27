@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { importRecipeApi } from '../state/api'
 import { messageOf } from '../utils/messageOf'
-import { changedNutrientsText, energyChangeText } from './recipeChangeText'
+import { changedNutrientsText, energyChangeText, sizeChangeText } from './recipeChangeText'
 import './recipeChange.scss'
 
 const WORKS_AS_BEFORE = 'Your saved food works as before.'
@@ -52,6 +52,13 @@ function ChangedNumbers({
   const wouldEmptyFood =
     preview.nutrition_state === 'none' && (saved.per_portion ?? saved.per_100_g) !== undefined
 
+  const { changed_fields } = saved
+  const changes = [
+    changed_fields.includes('calories') && energyChangeText(saved, preview),
+    changedNutrientsText(changed_fields),
+    sizeChangeText(saved, preview, changed_fields),
+  ]
+
   return (
     <div class="recipe-change">
       <div role="status">
@@ -59,9 +66,7 @@ function ChangedNumbers({
         {wouldEmptyFood ? (
           <p>The page has no numbers any more.</p>
         ) : (
-          [energyChangeText(saved, preview), changedNutrientsText(saved.changed_fields)].map(
-            (text) => text && <p key={text}>{text}</p>,
-          )
+          changes.map((text) => text && <p key={text}>{text}</p>)
         )}
         {!wouldEmptyFood && saved.edited_by_hand && (
           <p>You have edited this food by hand. The new numbers replace your edits.</p>

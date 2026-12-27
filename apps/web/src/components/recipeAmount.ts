@@ -1,17 +1,4 @@
-import type { FoodItemDetail, FoodItemPortion, NutrientFields, RecipeSaved } from '@aurboda/api-spec'
-
-/** The numbers amounts are worked out from: those of the page, or those stored for a saved recipe. */
-export type RecipeNumbers = Pick<
-  RecipeSaved,
-  | 'minimum_fields'
-  | 'nutrition_state'
-  | 'per_100_g'
-  | 'per_portion'
-  | 'portion_weight_g'
-  | 'servings'
-  | 'servings_text'
-  | 'total_weight_g'
->
+import type { FoodItemDetail, FoodItemPortion, NutrientFields, RecipeNumbers } from '@aurboda/api-spec'
 
 /** What an amount is counted in: the recipe's own unit, grams, or a part (0 to 1) of the whole recipe. */
 export type RecipeAmountMode = 'unit' | 'grams' | 'share'

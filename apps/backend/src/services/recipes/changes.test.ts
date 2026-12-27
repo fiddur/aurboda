@@ -165,6 +165,12 @@ describe('compareRecipe', () => {
     expect(compared(typed, recipe())).toMatchObject({ changed: true, changed_fields: ['calories', 'fat'] })
   })
 
+  test('a page that never had numbers has none to offer, whatever else changed', () => {
+    const byName = imported(recipe(noNumbers))
+    expect(compared(byName, recipe({ ...noNumbers, servings: 7 }))).toEqual(unchanged)
+    expect(compared(byName, recipe())).toMatchObject({ changed: true, changed_fields: ['calories', 'fat'] })
+  })
+
   test('a composite food has nothing to replace', () => {
     expect(compared(imported(), recipe({ servings: 12 }), { is_composite: true }).changed).toBe(false)
   })
@@ -258,7 +264,7 @@ describe('refreshedPortions', () => {
     expect(refreshed('bullar', perPortion, { ...per100g, total_weight_g: 900 })).toEqual({
       default_unit: 'g',
       has_new_base: true,
-      inserted: [],
+      inserted: [{ base_equivalent: 50, label_unit: 'bullar' }],
       removed: [],
       updated: [
         { base_equivalent: 900, id: 'r' },
@@ -289,6 +295,7 @@ describe('refreshedPortions', () => {
     const [, whole, plate] = perPortion
     expect(refreshed('bullar', [whole, plate], { ...per100g, total_weight_g: undefined })).toMatchObject({
       default_unit: 'g',
+      inserted: [],
       removed: ['r', 'p'],
       updated: [],
     })

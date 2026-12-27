@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { RecipeSiteRow } from '../../db/recipe-sites.ts'
 import type { RecipeSiteConnections, SignedInAnswer } from './connection.ts'
 
-import { byggvirRecipeAddress, createSignedInReader, createSignInCheck } from './read-signed-in.ts'
+import { byggvirRecipeAddress, createSignedInReader } from './read-signed-in.ts'
 
 const ORIGIN = 'https://byggvir.example'
 const RECIPE: unknown = JSON.parse(
@@ -102,36 +102,18 @@ describe('createSignedInReader', () => {
   test('follows an old address once, and to a recipe only', async () => {
     const url = `${ORIGIN}/r/old-buns`
     const around = setup({ kind: 'moved', path: '/r/old-buns.json' })
-    expect(await around.read('alice', url)).toBeNull()
+    expect(await around.read('alice', url)).toEqual({ kind: 'failed' })
     expect(around.readJson).toHaveBeenCalledTimes(2)
     const away = setup({ kind: 'moved', path: '/api/me' })
-    expect(await away.read('alice', url)).toBeNull()
+    expect(await away.read('alice', url)).toEqual({ kind: 'failed' })
     expect(away.readJson).toHaveBeenCalledTimes(1)
   })
 
-  test('is null when the collection gives no recipe', async () => {
-    const url = `${ORIGIN}/r/moon-buns`
-    expect(await setup({ kind: 'failed' }).read('alice', url)).toBeNull()
-    expect(await setup({ json: { id: 1 }, kind: 'json' }).read('alice', url)).toBeNull()
-  })
-})
-
-describe('createSignInCheck', () => {
-  const url = `${ORIGIN}/r/moon-buns`
-  const site = { id: 'site', kind: 'byggvir', origin: ORIGIN } as RecipeSiteRow
-  const state = { connected_at: new Date(), needs_sign_in: false, site_id: 'site' }
-
-  test.each([
-    ['signed in', [site], [state], true],
-    ['listed with www.', [{ ...site, origin: 'https://www.byggvir.example' }], [state], true],
-    ['ended', [site], [{ ...state, needs_sign_in: true }], false],
-    ['signed out', [site], [], false],
-    ['removed from the list', [], [], false],
-  ])('%s', async (_, sites, states, expected) => {
-    const isSignedIn = createSignInCheck({
-      listSites: async () => sites,
-      states: async () => new Map(states.map((row) => [row.site_id, row])),
-    })
-    expect(await isSignedIn('alice', url)).toBe(expected)
+  test.each<[string, SignedInAnswer, string]>([
+    ['has no such recipe', { kind: 'missing' }, 'missing'],
+    ['does not answer', { kind: 'failed' }, 'failed'],
+    ['answers something else', { json: { id: 1 }, kind: 'json' }, 'failed'],
+  ])('tells when the collection %s', async (_, answer, kind) => {
+    expect(await setup(answer).read('alice', `${ORIGIN}/r/moon-buns`)).toEqual({ kind })
   })
 })

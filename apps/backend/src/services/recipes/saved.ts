@@ -1,4 +1,4 @@
-import type { RecipePageStatus, RecipePreview, RecipeSaved } from '@aurboda/api-spec'
+import type { RecipeNumbers, RecipePageStatus, RecipePreview, RecipeSaved } from '@aurboda/api-spec'
 
 import type { RecipeIdentity, RecipeSourceRow } from '../../db/food-item-recipe-sources.ts'
 import type { Queryable } from '../../db/pool.ts'
@@ -12,7 +12,7 @@ import {
   getRecipeSourceByFoodItemId,
 } from '../../db/food-item-recipe-sources.ts'
 import { getFoodItemById } from '../../db/food-items.ts'
-import { compareRecipe, isEditedByHand, isSameRecipe, type RecipeNumbers, storedNumbers } from './changes.ts'
+import { compareRecipe, isEditedByHand, isSameRecipe, storedNumbers } from './changes.ts'
 import { recipeUrlKey } from './food-item.ts'
 import { byggvirRecipeAddress } from './read-signed-in.ts'
 

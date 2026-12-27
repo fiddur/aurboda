@@ -1,6 +1,6 @@
 /** Compares a saved recipe with what its page says now, without any I/O. See docs/features/recipes.md. */
 
-import type { NutrientFields, RecipeSaved } from '@aurboda/api-spec'
+import type { NutrientFields, RecipeNumbers, RecipeSaved } from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
 
@@ -10,19 +10,6 @@ import type { FoodItemEntity } from '../../db/types.ts'
 import type { RecipeRead } from './types.ts'
 
 import { digest, GRAM, recipeContentHash, type RecipeFoodItem, recipeFoodItem, rounded } from './food-item.ts'
-
-/** The numbers amounts are worked out from, whether they come from the page or from the saved food. */
-export type RecipeNumbers = Pick<
-  RecipeSaved,
-  | 'minimum_fields'
-  | 'nutrition_state'
-  | 'per_100_g'
-  | 'per_portion'
-  | 'portion_weight_g'
-  | 'servings'
-  | 'servings_text'
-  | 'total_weight_g'
->
 
 type StoredFood = Partial<Record<string, unknown>> &
   Pick<FoodItemEntity, 'default_portion_id' | 'default_quantity' | 'default_unit' | 'is_composite'>
@@ -140,9 +127,9 @@ export const compareRecipe = ({
   numbers: RecipeNumbers
   source: Pick<RecipeSourceRow, 'content_hash' | 'nutrition_state' | 'stored_numbers_hash'>
 }): Pick<RecipeSaved, 'changed' | 'changed_fields' | 'edited_by_hand'> => {
-  // A composite's values are its ingredients', and typed ones are all there is while the page has none.
-  const hasNothingToReplace =
-    food.is_composite === true || (source.nutrition_state === 'typed' && fresh.nutrition_state === 'none')
+  // A composite's values are its ingredients', and a page that never had any numbers has none to give.
+  const hadNoNumbers = source.nutrition_state === 'none' || source.nutrition_state === 'typed'
+  const hasNothingToReplace = food.is_composite === true || (hadNoNumbers && fresh.nutrition_state === 'none')
   const changed = !hasNothingToReplace && source.content_hash !== recipeContentHash(fresh)
   return {
     changed,
@@ -163,6 +150,7 @@ export interface RefreshedPortions {
   default_unit: string | undefined
   /** True when the food goes from per portion to per 100 g, or the other way. */
   has_new_base: boolean
+  /** With a new base also the old base unit, when its size in it is known. */
   inserted: Sizing[]
   /** By id. Their size cannot be told in the new base. */
   removed: string[]
@@ -216,5 +204,16 @@ export const refreshedPortions = ({
     base_equivalent: base_equivalent * factor,
     id,
   }))
-  return { default_unit, has_new_base, inserted, removed: [], updated: [...updated, ...converted] }
+  const hasFormerUnit = [...inserted, ...portions].some(({ label_unit }) => label_unit === food.default_unit)
+  const formerUnit =
+    food.default_unit === undefined || hasFormerUnit
+      ? []
+      : [{ base_equivalent: factor, label_unit: food.default_unit }]
+  return {
+    default_unit,
+    has_new_base,
+    inserted: [...inserted, ...formerUnit],
+    removed: [],
+    updated: [...updated, ...converted],
+  }
 }

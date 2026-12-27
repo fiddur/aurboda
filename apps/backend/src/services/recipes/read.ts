@@ -40,7 +40,7 @@ type Document =
   | { kind: 'json'; json: unknown; url: string }
   | { kind: 'missing' }
 
-const MISSING_STATUSES: ReadonlySet<number | undefined> = new Set([404, 410])
+export const MISSING_STATUSES: ReadonlySet<number | undefined> = new Set([404, 410])
 
 const parseJson = (bytes: Uint8Array): unknown => {
   try {
