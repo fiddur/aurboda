@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 515        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 518        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -573,6 +573,9 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/food-items`                                           | `user`   | Search food items                                     |
 | POST   | `/api/food-items`                                           | `user`   | Add food item                                         |
 | POST   | `/api/food-items/by-barcode`                                | `user`   | Find food by barcode                                  |
+| POST   | `/api/food-items/from-recipe`                               | `user`   | Import recipe from address                            |
+| GET    | `/api/food-items/recent-recipes`                            | `user`   | List recent recipes                                   |
+| POST   | `/api/food-items/recipe-preview`                            | `user`   | Preview recipe from address                           |
 | DELETE | `/api/food-items/{id}`                                      | `user`   | Delete food item                                      |
 | GET    | `/api/food-items/{id}`                                      | `user`   | Get food item                                         |
 | PATCH  | `/api/food-items/{id}`                                      | `user`   | Update food item                                      |
@@ -1097,6 +1100,7 @@ bearer token, so a proxy sees only that path.
 | `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories                       |
 | `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                                   |
 | `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                          |
+| `import_recipe`                     | POST   | `/api/food-items/from-recipe`                               | Import recipe from address                            |
 | `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                                        |
 | `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                               |
 | `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                                     |
@@ -1155,6 +1159,7 @@ bearer token, so a proxy sees only that path.
 | `list_public_tag_blocks`            | GET    | `/api/admin/public-tag-blocks`                              | List tag page blocks                                  |
 | `list_public_tag_posts`             | GET    | `/api/public/tags/{tag}/posts`                              | List a public tag page                                |
 | `list_push_subscriptions`           | GET    | `/api/notifications/push/subscriptions`                     | List push subscriptions                               |
+| `list_recent_recipes`               | GET    | `/api/food-items/recent-recipes`                            | List recent recipes                                   |
 | `list_relays`                       | GET    | `/api/admin/relays`                                         | List relays                                           |
 | `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                                        |
 | `list_routes`                       | GET    | `/api/routes`                                               | List routes                                           |
@@ -1192,6 +1197,7 @@ bearer token, so a proxy sees only that path.
 | `preview_deduction_rule`            | POST   | `/api/deduction-rules/preview`                              | Preview a deduction rule                              |
 | `preview_exercise_share`            | POST   | `/api/feed/exercises/preview`                               | Preview sharing an exercise                           |
 | `preview_food_item_merge`           | GET    | `/api/food-items/{id}/merge-preview`                        | Preview food item merge                               |
+| `preview_recipe`                    | POST   | `/api/food-items/recipe-preview`                            | Preview recipe from address                           |
 | `promote_detected_location`         | POST   | `/api/locations/detected/promote`                           | Promote detected location                             |
 | `promote_suggested_segment`         | POST   | `/api/segments/suggested/{id}/promote`                      | Add suggested segment                                 |
 | `publish_article_draft`             | POST   | `/api/feed/article-drafts/{id}/publish`                     | Publish an article draft                              |

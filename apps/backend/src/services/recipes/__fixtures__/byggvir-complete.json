@@ -1,0 +1,65 @@
+{
+  "format": "byggvir-recipe",
+  "format_version": 1,
+  "url": "https://byggvir.example/r/moon-buns",
+  "id": "abc123",
+  "slug": "moon-buns",
+  "title": "Moon buns",
+  "updated_at": "2026-12-20T10:00:00.500Z",
+  "servings": 20,
+  "servings_text": "bullar",
+  "finished_weight_g": null,
+  "nutrition": {
+    "state": "complete",
+    "weight_g": 1000,
+    "weight_basis": "ingredients",
+    "portions": 20,
+    "portion_weight_g": 50,
+    "per_portion": {
+      "energy_kj": 800.0,
+      "energy_kcal": 200.0,
+      "fat": 10.0,
+      "carbohydrate": 25.0,
+      "salt": 0.25,
+      "alcohol": 0.0,
+      "vitamin_a": 60.0,
+      "iodine": 2.0
+    },
+    "per_100_g": {
+      "energy_kj": 1600,
+      "energy_kcal": 400,
+      "fat": 20,
+      "carbohydrate": 50,
+      "salt": 0.5,
+      "alcohol": 0,
+      "vitamin_a": 120,
+      "iodine": 4
+    },
+    "units": {
+      "energy_kj": "kJ",
+      "energy_kcal": "kcal",
+      "fat": "g",
+      "carbohydrate": "g",
+      "salt": "g",
+      "alcohol": "g",
+      "vitamin_a": "µg",
+      "iodine": "µg"
+    },
+    "at_least": ["iodine", "energy_kj", "a_later_nutrient"],
+    "missing": []
+  },
+  "ingredients": [
+    {
+      "text": "500 g flour",
+      "amount": 1,
+      "unit": "g",
+      "food": "x"
+    },
+    {
+      "text": "2 dl milk",
+      "amount": 1,
+      "unit": "g",
+      "food": "x"
+    }
+  ]
+}

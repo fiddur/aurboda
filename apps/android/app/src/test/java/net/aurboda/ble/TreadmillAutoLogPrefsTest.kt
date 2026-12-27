@@ -1,6 +1,7 @@
 package net.aurboda.ble
 
 import android.content.Context
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -11,6 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -24,8 +26,8 @@ class TreadmillAutoLogPrefsTest {
   }
 
   @Test
-  fun `off by default with no open session`() {
-    assertFalse(TreadmillAutoLogPrefs.isEnabled(context))
+  fun `on by default with no open session`() {
+    assertTrue(TreadmillAutoLogPrefs.isEnabled(context))
     assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
   }
 
@@ -80,5 +82,77 @@ class TreadmillAutoLogPrefsTest {
 
     stored.edit().putString("open_sessions", "not json").commit()
     assertEquals(emptyMap<String, TreadmillSession>(), TreadmillAutoLogPrefs.openSessions(context))
+  }
+
+  private val outcome =
+    TreadmillSessionOutcome(
+      start_millis = 1_000,
+      end_millis = 61_000,
+      moving_millis = 60_000,
+      fast_millis = 30_000,
+      distance_meters = 175.25,
+      logged = false,
+    )
+
+  @Test
+  fun `the outcomes are kept until they are cleared`() {
+    val outcomes = listOf(outcome, outcome.copy(logged = true))
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
+
+    TreadmillAutoLogPrefs.saveOutcomes(context, outcomes)
+    assertEquals(outcomes, TreadmillAutoLogPrefs.outcomes(context))
+
+    TreadmillAutoLogPrefs.saveOutcomes(context, emptyList())
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
+    assertFalse(stored.contains("outcomes"))
+  }
+
+  @Test
+  fun `pruning removes the outcomes past their day and keeps the rest`() {
+    val now = 100 * AUTO_LOG_OUTCOME_SHOWN_MS
+    val longAgo = now - AUTO_LOG_OUTCOME_SHOWN_MS - 1_000
+    val old = outcome.copy(start_millis = longAgo - 60_000, end_millis = longAgo)
+    val recent = outcome.copy(start_millis = now - 120_000, end_millis = now - 60_000)
+    TreadmillAutoLogPrefs.saveOutcomes(context, listOf(old, recent))
+
+    assertEquals(listOf(recent), TreadmillAutoLogPrefs.pruneOutcomes(context, now))
+    assertEquals(listOf(recent), TreadmillAutoLogPrefs.outcomes(context))
+
+    val later = now + 2 * AUTO_LOG_OUTCOME_SHOWN_MS
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.pruneOutcomes(context, later))
+    assertFalse(stored.contains("outcomes"))
+  }
+
+  @Test
+  fun `the outcomes survive the open sessions and the switch being saved`() {
+    TreadmillAutoLogPrefs.saveOutcomes(context, listOf(outcome))
+
+    TreadmillAutoLogPrefs.saveOpenSessions(context, mapOf("AA:01" to session))
+    TreadmillAutoLogPrefs.saveOpenSessions(context, emptyMap())
+    TreadmillAutoLogPrefs.setEnabled(context, true)
+
+    assertEquals(listOf(outcome), TreadmillAutoLogPrefs.outcomes(context))
+  }
+
+  @Test
+  fun `outcomes that do not parse are none`() {
+    stored.edit().putString("outcomes", "not json").commit()
+    assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
+  }
+
+  @Test
+  fun `writes to the outcomes are reported until the observer stops, other writes are not`() {
+    var changes = 0
+    val stop = TreadmillAutoLogPrefs.observeOutcomes(context) { changes++ }
+
+    TreadmillAutoLogPrefs.setEnabled(context, true)
+    TreadmillAutoLogPrefs.saveOutcomes(context, listOf(outcome))
+    shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(1, changes)
+
+    stop()
+    TreadmillAutoLogPrefs.saveOutcomes(context, emptyList())
+    shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(1, changes)
   }
 }

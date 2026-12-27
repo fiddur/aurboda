@@ -7,6 +7,8 @@
  * food deletion is handled in app code (deleteFoodItem).
  */
 
+import type { Queryable } from './pool.ts'
+
 import { query, withUserTransaction } from './connection.ts'
 
 export interface FoodItemPortionRow {
@@ -45,11 +47,11 @@ const mapRow = (row: Record<string, unknown>): FoodItemPortionRow => ({
 })
 
 export const insertFoodItemPortion = async (
-  user: string,
+  db: Queryable | string,
   input: InsertFoodItemPortionInput,
 ): Promise<FoodItemPortionRow> => {
   const result = await query(
-    user,
+    db,
     `INSERT INTO food_item_portions
        (food_item_id, label_unit, base_equivalent, sort_order)
      VALUES ($1, $2, $3, $4)

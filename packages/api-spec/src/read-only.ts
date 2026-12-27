@@ -11,6 +11,7 @@ const ALLOWED_POSTS = new Set([
   '/deduction-rules/preview',
   '/feed/dashboards/preview',
   '/feed/exercises/preview',
+  '/food-items/recipe-preview',
   '/notifications/push/subscriptions',
   '/notifications/push/test',
   '/oauth/authorizations',

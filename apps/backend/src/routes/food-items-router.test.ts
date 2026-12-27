@@ -1,3 +1,5 @@
+import type { RecentRecipe } from '@aurboda/api-spec'
+
 import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -6,6 +8,7 @@ import type { FoodItemEntity } from '../db/types.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { SharedFoodItemEntity } from '../services/central-food-items.ts'
 import type { BarcodeLookupResult } from '../services/imports/openfoodfacts.ts'
+import type { RecipesService } from '../services/recipes/index.ts'
 
 import { createFoodItemsRouter, resolveEffectiveDefaultQuantity } from './food-items-router.ts'
 
@@ -49,6 +52,14 @@ vi.mock('../db/sensitivities.ts', () => ({
   setFoodItemSensitivities: vi.fn(),
 }))
 
+vi.mock('../db/food-item-recipe-sources.ts', () => ({
+  findRecipeSource: vi.fn().mockResolvedValue(null),
+  getMinimumFieldsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
+  getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
+  insertRecipeSource: vi.fn(),
+  listRecentRecipeRows: vi.fn().mockResolvedValue([]),
+}))
+
 vi.mock('../db/food-item-portions.ts', () => ({
   deleteFoodItemPortion: vi.fn().mockResolvedValue(true),
   getFoodItemPortionById: vi.fn().mockResolvedValue(null),
@@ -83,6 +94,7 @@ const dbBarrel = await import('../db/index.ts')
 const dbFoodItems = await import('../db/food-items.ts')
 const dbIngredients = await import('../db/food-item-ingredients.ts')
 const dbPortions = await import('../db/food-item-portions.ts')
+const dbRecipeSources = await import('../db/food-item-recipe-sources.ts')
 
 /** Set the mock return for both barrel and direct getFoodItemById lookups. */
 const setUserFoodItem = (impl: (user: string, id: string) => Promise<FoodItemEntity | null>) => {
@@ -125,6 +137,7 @@ const fakeCentral = (): CentralDb =>
 const buildApp = (
   centralDb: CentralDb,
   lookupBarcode?: (barcode: string) => Promise<BarcodeLookupResult>,
+  recipes?: RecipesService,
 ) => {
   const app = express()
   app.use(express.json())
@@ -134,7 +147,7 @@ const buildApp = (
   }
   app.use(
     '/food-items',
-    createFoodItemsRouter(auth, centralDb, lookupBarcode) as unknown as express.RequestHandler,
+    createFoodItemsRouter(auth, centralDb, lookupBarcode, recipes) as unknown as express.RequestHandler,
   )
   return app
 }
@@ -831,5 +844,147 @@ describe('POST /food-items/by-barcode', () => {
       .post('/food-items/by-barcode')
       .send({ barcode: '12345678' })
     expect(res.status).toBe(503)
+  })
+})
+
+const RECIPE_URL = 'https://byggvir.example/r/moon-buns?key=k'
+
+const RECENT_RECIPE: RecentRecipe = {
+  calories: 90,
+  calories_is_minimum: true,
+  default_quantity: 1,
+  default_unit: 'st',
+  fetched_at: '2026-12-26T12:00:00.000Z',
+  food_item_id: '11111111-1111-4111-8111-111111111111',
+  host: 'byggvir.example',
+  name: 'Moon buns',
+  nutrition_state: 'at_least',
+  url: RECIPE_URL,
+}
+
+const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService => ({
+  import: vi.fn<RecipesService['import']>(async () => ({
+    food_item_id: FOOD_ID,
+    kind: 'found',
+  })),
+  preview: vi.fn<RecipesService['preview']>(async () => ({
+    kind: 'found',
+    preview: {
+      format: 'byggvir',
+      host: 'byggvir.example',
+      ingredients: ['500 g flour'],
+      minimum_fields: ['iodine'],
+      missing_ingredients: [],
+      nutrition_state: 'full',
+      per_portion: { calories: 200, iodine: 2 },
+      title: 'Moon buns',
+      url: RECIPE_URL,
+    },
+  })),
+  recent: vi.fn<RecipesService['recent']>(async () => [RECENT_RECIPE]),
+  ...overrides,
+})
+
+describe('GET /food-items/recent-recipes', () => {
+  test('answers the recipes, five unless told otherwise', async () => {
+    const recipes = fakeRecipes()
+    const app = buildApp(fakeCentral(), undefined, recipes)
+    const res = await supertest(app).get('/food-items/recent-recipes')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ data: [RECENT_RECIPE], success: true })
+    expect(recipes.recent).toHaveBeenLastCalledWith('tester', 5)
+    await supertest(app).get('/food-items/recent-recipes?limit=20')
+    expect(recipes.recent).toHaveBeenLastCalledWith('tester', 20)
+  })
+
+  test('400 for a limit out of range', async () => {
+    const recipes = fakeRecipes()
+    for (const limit of ['0', '21', 'x']) {
+      const res = await supertest(buildApp(fakeCentral(), undefined, recipes)).get(
+        `/food-items/recent-recipes?limit=${limit}`,
+      )
+      expect(res.status).toBe(400)
+    }
+    expect(recipes.recent).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /food-items/recipe-preview', () => {
+  test('answers the recipe', async () => {
+    const recipes = fakeRecipes()
+    const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+      .post('/food-items/recipe-preview')
+      .send({ url: ` ${RECIPE_URL} ` })
+    expect(res.status).toBe(200)
+    expect(recipes.preview).toHaveBeenCalledWith('tester', RECIPE_URL)
+    expect(res.body).toMatchObject({
+      data: { minimum_fields: ['iodine'], nutrition_state: 'full', per_portion: { calories: 200 } },
+      success: true,
+    })
+  })
+
+  test('400 without an address, or with one over 2000 characters', async () => {
+    const recipes = fakeRecipes()
+    for (const body of [{}, { url: '' }, { url: `https://a.example/${'x'.repeat(2000)}` }]) {
+      const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+        .post('/food-items/recipe-preview')
+        .send(body)
+      expect(res.status).toBe(400)
+    }
+    expect(recipes.preview).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['not_allowed', 400, 'Only public https addresses can be read'],
+    ['unreadable', 502, 'The page could not be read'],
+    ['no_recipe', 422, 'No recipe was found on the page'],
+    ['rate_limited', 429, 'Too many recipes read at once. Try again in a minute.'],
+  ] as const)('%s is a %i, for the preview and the import', async (kind, status, error) => {
+    const recipes = fakeRecipes({ import: async () => ({ kind }), preview: async () => ({ kind }) })
+    for (const path of ['recipe-preview', 'from-recipe']) {
+      const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+        .post(`/food-items/${path}`)
+        .send({ url: RECIPE_URL })
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual({ error, success: false })
+    }
+  })
+})
+
+describe('POST /food-items/from-recipe', () => {
+  test('answers the food item with where it came from', async () => {
+    setUserFoodItem(async (_user, id) => userItem(id, { iodine: 2, name: 'Moon buns', source: 'recipe' }))
+    vi.mocked(dbRecipeSources.getRecipeSourceByFoodItemId).mockResolvedValueOnce({
+      content_hash: 'hash',
+      fetched_at: new Date('2026-12-26T12:00:00Z'),
+      food_item_id: FOOD_ID,
+      format: 'byggvir',
+      host: 'byggvir.example',
+      minimum_fields: ['iodine', 'zinc'],
+      nutrition_state: 'full',
+      url: RECIPE_URL,
+      url_key: 'https://byggvir.example/r/moon-buns',
+    })
+    const recipes = fakeRecipes()
+    const body = { name: 'My buns', nutrients: { calories: 90 }, url: RECIPE_URL }
+    const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+      .post('/food-items/from-recipe')
+      .send(body)
+    expect(res.status).toBe(200)
+    expect(recipes.import).toHaveBeenCalledWith('tester', body)
+    expect(res.body.data).toMatchObject({
+      id: FOOD_ID,
+      is_shared: false,
+      minimum_fields: ['iodine'],
+      source: 'recipe',
+    })
+    expect(res.body.data.recipe_source).toEqual({
+      fetched_at: '2026-12-26T12:00:00.000Z',
+      format: 'byggvir',
+      host: 'byggvir.example',
+      minimum_fields: ['iodine', 'zinc'],
+      nutrition_state: 'full',
+      url: RECIPE_URL,
+    })
   })
 })

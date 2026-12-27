@@ -83,7 +83,8 @@
   border-top: 1px solid var(--gray-200);
 }
 
-.autocomplete-barcode .ac-name {
+.autocomplete-barcode .ac-name,
+.autocomplete-recipe .ac-name {
   color: var(--color-info-text);
   font-weight: 500;
 }

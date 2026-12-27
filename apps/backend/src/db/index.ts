@@ -843,6 +843,16 @@ export {
 } from './food-item-portions.ts'
 
 export {
+  findRecipeSource,
+  getMinimumFieldsByFoodItemIds,
+  getRecipeSourceByFoodItemId,
+  insertRecipeSource,
+  listRecentRecipeRows,
+  type RecentRecipeRow,
+  type RecipeSourceRow,
+} from './food-item-recipe-sources.ts'
+
+export {
   type DailyNutrientTotal,
   deleteMeal,
   type FrequentFoodItemRow,

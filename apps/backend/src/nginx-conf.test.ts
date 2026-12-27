@@ -79,6 +79,11 @@ describe('nginx.conf', () => {
     ])
   })
 
+  test('the web app manifest has its own type, and never falls back to the page', () => {
+    const manifest = locations.find(({ name }) => name === '= /manifest.webmanifest')
+    expect(manifest?.body.trim()).toBe('default_type application/manifest+json;')
+  })
+
   test('exactly the page locations send the full policy, enforced and the same everywhere', () => {
     const withFullPolicy = locations.filter(({ body }) => body.match(FULL_POLICY)?.length === 1)
     expect(withFullPolicy.map(({ name }) => name)).toEqual(PAGE_LOCATIONS)

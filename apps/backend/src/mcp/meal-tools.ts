@@ -49,7 +49,7 @@ export const registerMealTools = (server: McpServer, user: string) => {
 
   server.tool(
     'query_meals',
-    'Query meals for a date range, optionally filtered by meal type.',
+    'Query meals for a date range, optionally filtered by meal type. `minimum_fields` on a meal and on its food items names the nutrients whose value is a minimum ("at least").',
     { ...mealsQuerySchema.shape, tz: tzSchema },
     async ({ tz, ...params }) => {
       const result = await queryMeals(user, {
@@ -112,7 +112,7 @@ export const registerMealTools = (server: McpServer, user: string) => {
 
   server.tool(
     'get_meal',
-    'Get a single meal by its ID, including food items and nutrition data, and the journal entries related to it (journal_entries, newest first).',
+    'Get a single meal by its ID, including food items and nutrition data, and the journal entries related to it (journal_entries, newest first). `minimum_fields` on the meal and on its food items names the nutrients whose value is a minimum ("at least").',
     { id: z.string().uuid().describe('The meal ID'), tz: tzSchema },
     async ({ id, tz }) => {
       const result = await getMeal(user, id)

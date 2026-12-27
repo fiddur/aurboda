@@ -44,6 +44,10 @@ const decode = (bytes: Uint8Array, charset: string | null): string => {
   }
 }
 
+/** The text of an HTML page, in the charset its `Content-Type` or else a `<meta>` names, or UTF-8. */
+export const decodeHtml = (bytes: Uint8Array, contentType: string | null): string =>
+  decode(bytes, charsetOf(contentType) ?? declaredCharset(bytes))
+
 interface HeadTags {
   meta: ReadonlyMap<string, string>
   title: string
@@ -142,7 +146,7 @@ export const parseHead = (
   contentType: string | null,
   finalUrl: string,
 ): LinkCardFields | null => {
-  const { meta, title: pageTitle } = readHead(decode(bytes, charsetOf(contentType) ?? declaredCharset(bytes)))
+  const { meta, title: pageTitle } = readHead(decodeHtml(bytes, contentType))
   const title = plainText(meta.get('og:title') ?? meta.get('twitter:title') ?? pageTitle, MAX_TITLE)
   if (title == null) return null
   return {

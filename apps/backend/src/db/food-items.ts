@@ -118,8 +118,11 @@ const selectFoodItemById = async (db: Queryable | string, id: string): Promise<F
 export const getFoodItemById = async (user: string, id: string): Promise<FoodItemEntity | null> =>
   selectFoodItemById(user, id)
 
-export const getFoodItemByName = async (user: string, name: string): Promise<FoodItemEntity | null> => {
-  const result = await query(user, `SELECT ${FOOD_ITEM_COLUMNS} FROM food_items WHERE name_lower = $1`, [
+export const getFoodItemByName = async (
+  db: Queryable | string,
+  name: string,
+): Promise<FoodItemEntity | null> => {
+  const result = await query(db, `SELECT ${FOOD_ITEM_COLUMNS} FROM food_items WHERE name_lower = $1`, [
     name.toLowerCase().trim(),
   ])
   return result.rows.length > 0 ? mapFoodItemRow(result.rows[0]) : null
@@ -159,7 +162,10 @@ export const getFoodItemsByIds = async (
  * - Otherwise → conflict on `name_lower`. Manual entries stay deduped by
  *   name as before.
  */
-export const upsertFoodItem = async (user: string, input: InsertFoodItemInput): Promise<FoodItemEntity> => {
+export const upsertFoodItem = async (
+  db: Queryable | string,
+  input: InsertFoodItemInput,
+): Promise<FoodItemEntity> => {
   const nameLower = input.name.toLowerCase().trim()
   const fields = ['name', 'name_lower', 'source', 'source_id', 'default_quantity', 'default_unit', 'icon']
   const values: unknown[] = [
@@ -187,7 +193,7 @@ export const upsertFoodItem = async (user: string, input: InsertFoodItemInput): 
     input.source_id && input.source ? '(source, source_id) WHERE source_id IS NOT NULL' : '(name_lower)'
 
   const result = await query(
-    user,
+    db,
     `INSERT INTO food_items (${fields.join(', ')})
      VALUES (${placeholders})
      ON CONFLICT ${conflictTarget} DO UPDATE SET ${updateSet}, updated_at = NOW()

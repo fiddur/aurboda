@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { AtLeast } from '../../components/AtLeast'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { FoodItemAutocomplete } from '../../components/FoodItemAutocomplete'
 import { IconInput } from '../../components/IconInput'
@@ -24,6 +25,7 @@ import { auth } from '../../state/auth'
 import { OPEN_FOOD_FACTS_SOURCE, openFoodFactsProductUrl } from '../../utils/barcode'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
 import './FoodItemDetail.css'
+import { RecipeSourceBlock } from './RecipeSourceBlock'
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -169,12 +171,14 @@ function NutrientInput({
   field,
   initial,
   inheritedValue,
+  minimumFields,
   onCommit,
 }: {
   field: NutrientFieldDef
   initial: number | undefined
   /** If set, the value comes from the reference. Shown as placeholder; user typing turns it into a self value. */
   inheritedValue?: number
+  minimumFields: string[] | undefined
   onCommit: (value: number | null) => void
 }) {
   const [local, setLocal] = useState<string>(initial !== undefined ? String(initial) : '')
@@ -202,6 +206,7 @@ function NutrientInput({
 
   return (
     <span class={`nutrient-edit${isInherited ? ' nutrient-edit-inherited' : ''}`}>
+      <AtLeast field={field.name} minimumFields={minimumFields} />
       <input
         type="number"
         step="0.01"
@@ -490,6 +495,7 @@ export function FoodItemDetail() {
       <NameHeading item={item} isShared={isShared} name={name} setName={setName} commitName={commitName} />
 
       {item.source === OPEN_FOOD_FACTS_SOURCE && <OpenFoodFactsAttribution barcode={item.source_id} />}
+      <RecipeSourceBlock source={item.recipe_source} />
 
       <div class="fi-icon-row">
         <label class="fi-icon-label">Icon</label>
@@ -594,7 +600,7 @@ function DefaultMetaRow({
 }) {
   return (
     <div class="fi-meta">
-      {item.source && <span class="fi-source">Source: {item.source}</span>}
+      {item.source && !item.recipe_source && <span class="fi-source">Source: {item.source}</span>}
       <span class="fi-default-edit">
         Base:
         {isShared ? (
@@ -1014,6 +1020,7 @@ function CompositeOrAtomicSection({
                     <div key={f.name} class="nutrient-row">
                       <span class="nutrient-label">{f.label}</span>
                       <span class="nutrient-value">
+                        <AtLeast field={f.name} minimumFields={item.minimum_fields} />
                         {(item.derived_nutrients?.values[f.name] as number).toFixed(2)} {f.unit}
                       </span>
                     </div>
@@ -1106,6 +1113,7 @@ function CompositeOrAtomicSection({
                         field={f}
                         initial={selfValue}
                         inheritedValue={inheritedValue}
+                        minimumFields={item.minimum_fields}
                         onCommit={(v) => save({ [f.name]: v })}
                       />
                     </div>

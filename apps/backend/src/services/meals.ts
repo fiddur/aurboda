@@ -101,6 +101,7 @@ interface MealResponse {
   nutrients?: Record<string, number>
   nutrient_data_incomplete?: boolean
   sensitivities?: string[]
+  minimum_fields?: string[]
   created_at: string
   journal_entries?: JournalEntryRef[]
 }
@@ -146,6 +147,12 @@ const computeMealSensitivities = (meal: EnrichedMeal): string[] | undefined => {
   return [...new Set([...direct, ...fromItems])]
 }
 
+/** The union of the items' snapshots: a total with a minimum in it is itself a minimum. */
+const mealMinimumFields = (meal: EnrichedMeal): string[] | undefined => {
+  const fields = new Set((meal.food_items ?? []).flatMap((item) => item.minimum_fields ?? []))
+  return fields.size > 0 ? [...fields] : undefined
+}
+
 const formatMeal = (meal: EnrichedMeal): MealResponse => ({
   calories: meal.calories,
   carbs: meal.carbs,
@@ -156,6 +163,7 @@ const formatMeal = (meal: EnrichedMeal): MealResponse => ({
   id: meal.id,
   meal_type: meal.meal_type,
   micros: meal.micros,
+  minimum_fields: mealMinimumFields(meal),
   name: meal.name,
   notes: meal.notes,
   nutrient_data_incomplete: meal.nutrient_data_incomplete,
@@ -203,6 +211,7 @@ const linksToFoodItems = (
       fat: link.fat as number | undefined,
       fiber: link.fiber as number | undefined,
       sensitivities: sensitivities.length > 0 ? sensitivities : undefined,
+      minimum_fields: link.minimum_fields,
     }
   })
 
@@ -332,6 +341,8 @@ const round2 = (n: number): number => Math.round(n * 100) / 100
  * default_quantity`, and the legacy `quantity` / `unit` columns store
  * `portion_count` + the portion's `label_unit` so display fallback keeps
  * working even if the portion is later deleted.
+ *
+ * `minimumFields` are the food's; the row keeps those it has a value for.
  */
 export const buildScaledJunctionItem = (
   fi: FoodItemInput,
@@ -339,6 +350,7 @@ export const buildScaledJunctionItem = (
   sortOrder: number,
   effectiveValues: Record<string, number>,
   portion: FoodItemPortionRow | null = null,
+  minimumFields: string[] = [],
 ): Record<string, unknown> => {
   const scale = computeScale(fi, canonical, portion)
   const usingPortion = isUsingPortion(fi, portion)
@@ -358,6 +370,8 @@ export const buildScaledJunctionItem = (
       junctionItem[field] = round2(v * scale)
     }
   }
+  const minimums = minimumFields.filter((field) => typeof junctionItem[field] === 'number')
+  if (minimums.length > 0) junctionItem.minimum_fields = minimums
   return junctionItem
 }
 
@@ -399,6 +413,7 @@ interface PreparedFoodItem {
   /** Effective nutrient values: composite-derived / reference-enriched / atomic. */
   effective: Record<string, number>
   portion: FoodItemPortionRow | null
+  minimumFields?: string[]
 }
 
 /**
@@ -454,7 +469,7 @@ const prepareFoodItems = async (
     const detail = await service.getDetail(user, canonical.id)
     const effective = detail ? getEffectiveNutrients(detail) : {}
     const portion = await resolvePortionForInput(user, fi, canonical)
-    prepared.push({ fi, canonical, effective, portion })
+    prepared.push({ fi, canonical, effective, portion, minimumFields: detail?.minimum_fields })
   }
   return prepared
 }
@@ -466,7 +481,7 @@ const writePreparedToJunction = async (
   prepared: PreparedFoodItem[],
 ): Promise<void> => {
   const junctionItems = prepared.map((p, i) =>
-    buildScaledJunctionItem(p.fi, p.canonical, i, p.effective, p.portion),
+    buildScaledJunctionItem(p.fi, p.canonical, i, p.effective, p.portion, p.minimumFields),
   )
   await setMealFoodItems(user, mealId, junctionItems as Parameters<typeof setMealFoodItems>[2])
 }
@@ -656,6 +671,7 @@ export async function resnapshotMealsForFoodItem(
       unit: link.unit,
       food_item_portion_id: link.food_item_portion_id,
       portion_count: link.portion_count,
+      minimum_fields: link.minimum_fields,
     }
     for (const field of NUTRIENT_FIELD_NAMES) {
       const v = link[field]
@@ -692,7 +708,14 @@ export async function resnapshotMealsForFoodItem(
         quantity: link.quantity as number | undefined,
         unit: link.unit as string | undefined,
       }
-      return buildScaledJunctionItem(fi, canonical, link.sort_order, effective, portion)
+      return buildScaledJunctionItem(
+        fi,
+        canonical,
+        link.sort_order,
+        effective,
+        portion,
+        detail.minimum_fields,
+      )
     })
     await setMealFoodItems(user, mealId, updated as Parameters<typeof setMealFoodItems>[2])
     await recomputeMealMacros(user, mealId)

@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
@@ -36,13 +36,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,21 +63,37 @@ import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import net.aurboda.appJson
 import net.aurboda.ble.AutoReconnectPrefs
 import net.aurboda.ble.BleScanState
 import net.aurboda.ble.ChartDataPoint
 import net.aurboda.ble.DeviceState
 import net.aurboda.ble.DiscoveredDevice
+import net.aurboda.ble.SCREEN_HOLD_AFTER_DROPOUT_MS
+import net.aurboda.ble.ScreenHold
 import net.aurboda.ble.SensorService
 import net.aurboda.ble.SensorType
 import net.aurboda.ble.TreadmillAutoLogPrefs
 import net.aurboda.ble.TreadmillReading
+import net.aurboda.ble.TreadmillSessionOutcome
 import net.aurboda.ble.autoLogCaption
+import net.aurboda.ble.autoLogOutcomeText
 import net.aurboda.ble.hasBlePermissions
 import net.aurboda.ble.isBleEnabled
 import net.aurboda.ble.isBleSupported
+import net.aurboda.ble.outcomesAfterLogging
 import net.aurboda.ble.paceMinPerKm
+import net.aurboda.ble.queueTreadmillActivity
 import net.aurboda.ble.scanForSensors
+import net.aurboda.ble.screenHold
+import net.aurboda.ble.sendQueuedTreadmillActivity
+import net.aurboda.ble.shownOutcomes
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -86,6 +106,26 @@ fun LiveScreen(modifier: Modifier = Modifier) {
   var bleEnabled by remember { mutableStateOf(isBleEnabled(context)) }
   val bleSupported = remember { isBleSupported(context) }
   var autoLogEnabled by remember { mutableStateOf(TreadmillAutoLogPrefs.isEnabled(context)) }
+  var outcomes by remember { mutableStateOf(TreadmillAutoLogPrefs.outcomes(context)) }
+  val scope = rememberCoroutineScope()
+  val httpClient =
+    remember {
+      lazy {
+        HttpClient(Android) {
+          install(ContentNegotiation) { json(appJson) }
+        }
+      }
+    }
+
+  DisposableEffect(context) {
+    outcomes = TreadmillAutoLogPrefs.pruneOutcomes(context, System.currentTimeMillis())
+    val stop = TreadmillAutoLogPrefs.observeOutcomes(context) { outcomes = TreadmillAutoLogPrefs.outcomes(context) }
+    onDispose { stop() }
+  }
+
+  DisposableEffect(httpClient) {
+    onDispose { if (httpClient.isInitialized()) httpClient.value.close() }
+  }
 
   // Activity recognition permission for phone step counter (Android 10+)
   var hasActivityRecognitionPermission by remember {
@@ -156,6 +196,23 @@ fun LiveScreen(modifier: Modifier = Modifier) {
   val connectedDevices = serviceState.connectedDevices
   val connectingDevices = serviceState.connectingDevices
 
+  val view = LocalView.current
+  var holdScreen by remember { mutableStateOf(false) }
+  LaunchedEffect(serviceState.hasConnectedDevices, serviceState.isRunning) {
+    when (screenHold(serviceState, holdScreen)) {
+      ScreenHold.HOLD -> holdScreen = true
+      ScreenHold.RELEASE_AFTER_GRACE -> {
+        delay(SCREEN_HOLD_AFTER_DROPOUT_MS)
+        holdScreen = false
+      }
+      ScreenHold.RELEASE -> holdScreen = false
+    }
+  }
+  DisposableEffect(view, holdScreen) {
+    view.keepScreenOn = holdScreen
+    onDispose { view.keepScreenOn = false }
+  }
+
   var isScanning by remember { mutableStateOf(false) }
   var scanError by remember { mutableStateOf<String?>(null) }
   val discoveredDevices = remember { mutableStateListOf<DiscoveredDevice>() }
@@ -201,6 +258,7 @@ fun LiveScreen(modifier: Modifier = Modifier) {
     modifier =
       modifier
         .fillMaxSize()
+        .verticalScroll(rememberScrollState())
         .padding(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -209,6 +267,25 @@ fun LiveScreen(modifier: Modifier = Modifier) {
       style = MaterialTheme.typography.headlineMedium,
       modifier = Modifier.padding(bottom = 16.dp),
     )
+
+    shownOutcomes(outcomes, System.currentTimeMillis()).forEach { outcome ->
+      TreadmillOutcomeCard(
+        outcome = outcome,
+        onLog = {
+          // Queued inside the coroutine: a claim taken before it would never be released if it is cancelled unstarted.
+          // The stored outcomes, not the shown ones, so a second tap finds it logged.
+          scope.launch {
+            val client = httpClient.value
+            val (updated, payload) = outcomesAfterLogging(TreadmillAutoLogPrefs.outcomes(context), outcome) ?: return@launch
+            TreadmillAutoLogPrefs.saveOutcomes(context, updated)
+            val entry = queueTreadmillActivity(context, payload)
+            sendQueuedTreadmillActivity(context.applicationContext, client, entry)
+          }
+        },
+        onDismiss = { TreadmillAutoLogPrefs.saveOutcomes(context, TreadmillAutoLogPrefs.outcomes(context) - outcome) },
+      )
+      Spacer(modifier = Modifier.height(12.dp))
+    }
 
     if (!bleSupported) {
       Text(
@@ -408,6 +485,41 @@ fun LiveScreen(modifier: Modifier = Modifier) {
         }
       },
     )
+  }
+}
+
+@Composable
+private fun TreadmillOutcomeCard(
+  outcome: TreadmillSessionOutcome,
+  onLog: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+      ),
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(autoLogOutcomeText(outcome, ZoneId.systemDefault()))
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!outcome.logged) {
+          Button(onClick = onLog) {
+            Text("Log it")
+          }
+        }
+        TextButton(onClick = onDismiss) {
+          Text("Dismiss")
+        }
+      }
+    }
   }
 }
 
@@ -879,10 +991,10 @@ private fun ScannerSection(
         modifier = Modifier.padding(bottom = 8.dp),
       )
 
-      LazyColumn(
+      Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        items(discoveredDevices) { device ->
+        discoveredDevices.forEach { device ->
           DiscoveredDeviceItem(
             device = device,
             onConnect = { onConnectDevice(device) },

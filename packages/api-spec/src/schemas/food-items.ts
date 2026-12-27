@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { baseResponseSchema, createDataArrayResponseSchema, createDataResponseSchema } from './common.ts'
 import { foodItemPortionSchema } from './food-item-portions.ts'
 import { nutrientFieldsSchema } from './nutrients.ts'
+import { recipeSourceSchema } from './recipes.ts'
 
 export const foodItemEntitySchema = nutrientFieldsSchema
   .extend({
@@ -213,6 +214,13 @@ export const foodItemDetailSchema = foodItemEntitySchema
     }),
     reference_enriched: referenceEnrichedFieldsSchema.optional().meta({
       description: 'Per-field origin info when a reference is set.',
+    }),
+    minimum_fields: z.array(z.string()).optional().meta({
+      description:
+        'Nutrient fields whose effective value is a minimum ("at least"): from the recipe page the food was imported from, or from any of a composite\'s ingredients. Left out when there are none.',
+    }),
+    recipe_source: recipeSourceSchema.optional().meta({
+      description: 'Where the food came from, when it was imported from a recipe page.',
     }),
     sensitivities: z
       .array(z.object({ id: z.string().uuid(), name: z.string(), color: z.string().nullable().optional() }))

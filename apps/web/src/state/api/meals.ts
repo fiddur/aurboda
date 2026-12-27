@@ -14,6 +14,7 @@ import type {
   ImportCronometerBody,
   ImportCronometerResponse,
   ImportCronometerResult,
+  ImportRecipeBody,
   JournalEntryRef,
   MealResponse,
   MealsQuery,
@@ -23,6 +24,10 @@ import type {
   MergeFoodItemsPreviewResponse,
   MergeFoodItemsResponse,
   MergeFoodItemsResult,
+  RecentRecipe,
+  RecentRecipesResponse,
+  RecipePreview,
+  RecipePreviewResponse,
   UpdateFoodItemPortionBody,
   UpdateMealBody,
 } from '@aurboda/api-spec'
@@ -187,6 +192,38 @@ export const findFoodByBarcodeApi = async (barcode: string): Promise<FoodItemEnt
   )
   if (response.status >= 200 && response.status < 300 && response.data?.data) return response.data.data
   throw new Error(barcodeLookupErrorMessage(response.status, response.data?.error))
+}
+
+/** Rejects with the server's own sentence when the page cannot be read or has no recipe. */
+export const previewRecipeApi = async (url: string): Promise<RecipePreview> => {
+  const { token } = auth.value
+  const response = await axios.post<RecipePreviewResponse>(
+    `${API_URL}/food-items/recipe-preview`,
+    { url },
+    { headers: { Authorization: `Bearer ${token}` }, validateStatus: () => true },
+  )
+  if (response.data?.data) return response.data.data
+  throw new Error(response.data?.error || 'The recipe could not be read. Try again in a moment.')
+}
+
+/** Rejects like `previewRecipeApi`. A recipe that is already a food item is returned as it is. */
+export const importRecipeApi = async (body: ImportRecipeBody): Promise<ApiFoodItemDetail> => {
+  const { token } = auth.value
+  const response = await axios.post<FoodItemDetailResponse>(`${API_URL}/food-items/from-recipe`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+    validateStatus: () => true,
+  })
+  if (response.data?.data) return response.data.data
+  throw new Error(response.data?.error || 'The recipe could not be added. Try again in a moment.')
+}
+
+export const fetchRecentRecipesApi = async (limit = 5): Promise<RecentRecipe[]> => {
+  const { token } = auth.value
+  const response = await axios.get<RecentRecipesResponse>(`${API_URL}/food-items/recent-recipes`, {
+    headers: { Authorization: `Bearer ${token}` },
+    params: { limit },
+  })
+  return response.data.data ?? []
 }
 
 export type { MergeFoodItemsPreview, MergeFoodItemsResult }

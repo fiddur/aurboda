@@ -23,12 +23,20 @@ import {
   foodItemsQuerySchema,
   type FindFoodByBarcodeBody,
   findFoodByBarcodeBodySchema,
+  type ImportRecipeBody,
+  importRecipeBodySchema,
   type MergeFoodItemsBody,
   mergeFoodItemsBodySchema,
   type MergeFoodItemsPreviewResponse,
   type MergeFoodItemsQuery,
   mergeFoodItemsQuerySchema,
   type MergeFoodItemsResponse,
+  type RecentRecipesQuery,
+  recentRecipesQuerySchema,
+  type RecentRecipesResponse,
+  type RecipePreviewBody,
+  recipePreviewBodySchema,
+  type RecipePreviewResponse,
   type ResnapshotMealsResponse,
   type SetDefaultFoodItemPortionBody,
   setDefaultFoodItemPortionBodySchema,
@@ -96,6 +104,7 @@ import {
   lookupFoodByBarcode,
 } from '../services/imports/openfoodfacts.ts'
 import { resnapshotMealsForFoodItem } from '../services/meals.ts'
+import { recipeFailure, type RecipesService, recipesService } from '../services/recipes/index.ts'
 import { unknownFlagMessage } from '../services/sensitivity-flag-errors.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
@@ -125,7 +134,11 @@ export const resolveEffectiveDefaultQuantity = (
 ): number | undefined => defaultLogQuantity ?? (effectiveDefaultPortionId ? 1 : baseQuantity)
 
 const serializeDetail = (detail: ServiceFoodItemDetail): FoodItemDetail => {
-  const base = serializeFoodItem(detail.item)
+  const base = {
+    ...serializeFoodItem(detail.item),
+    ...(detail.recipe_source && { recipe_source: detail.recipe_source }),
+    ...(detail.minimum_fields && { minimum_fields: detail.minimum_fields }),
+  }
   const sensitivities = detail.sensitivities ?? []
   // Always an array so the response is `portions: []`, never null/absent (#780).
   const portions = (detail.portions ?? []).map(serializePortion)
@@ -211,6 +224,7 @@ export const createFoodItemsRouter = (
   centralDb: CentralDb,
   lookupBarcode: (barcode: string) => Promise<BarcodeLookupResult> = (barcode) =>
     lookupFoodByBarcode(barcode, { store: centralDb }),
+  recipes: RecipesService = recipesService,
 ): TypedRouter => {
   const router = typedRouter()
   const service = createFoodItemsService(centralDb)
@@ -241,6 +255,45 @@ export const createFoodItemsRouter = (
         return res.status(status).json({ error, success: false })
       }
       const detail = await service.getDetail(req.user!, result.item.id)
+      if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
+      res.json({ data: serializeDetail(detail), success: true })
+    },
+  )
+
+  router.get<Record<string, never>, RecentRecipesResponse, unknown, RecentRecipesQuery>(
+    '/recent-recipes',
+    authMiddleware,
+    validateQuery(recentRecipesQuerySchema),
+    async (req, res) => {
+      res.json({ data: await recipes.recent(req.user!, req.query.limit), success: true })
+    },
+  )
+
+  router.post<Record<string, never>, RecipePreviewResponse, RecipePreviewBody>(
+    '/recipe-preview',
+    authMiddleware,
+    validateBody(recipePreviewBodySchema),
+    async (req, res) => {
+      const result = await recipes.preview(req.user!, req.body.url)
+      if (result.kind !== 'found') {
+        const { status, error } = recipeFailure(result.kind)
+        return res.status(status).json({ error, success: false })
+      }
+      res.json({ data: result.preview, success: true })
+    },
+  )
+
+  router.post<Record<string, never>, FoodItemDetailResponse, ImportRecipeBody>(
+    '/from-recipe',
+    authMiddleware,
+    validateBody(importRecipeBodySchema),
+    async (req, res) => {
+      const result = await recipes.import(req.user!, req.body)
+      if (result.kind !== 'found') {
+        const { status, error } = recipeFailure(result.kind)
+        return res.status(status).json({ error, success: false })
+      }
+      const detail = await service.getDetail(req.user!, result.food_item_id)
       if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
       res.json({ data: serializeDetail(detail), success: true })
     },

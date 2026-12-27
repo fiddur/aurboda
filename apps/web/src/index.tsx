@@ -117,6 +117,8 @@ const Recover = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'Rec
 const RecoverRequest = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'RecoverRequest')
 const VerifyEmail = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'VerifyEmail')
 const Meals = lazyPage(() => import('./pages/Meals/index.jsx'), 'Meals')
+const AddFood = lazyPage(() => import('./pages/Meals/AddFood.jsx'), 'AddFood')
+const SharedRecipe = lazyPage(() => import('./pages/Meals/SharedRecipe.jsx'), 'SharedRecipe')
 const MealDetail = lazyPage(() => import('./pages/Meals/MealDetail.jsx'), 'MealDetail')
 const MealTypeMeta = lazyPage(() => import('./pages/MealTypeMeta/index.jsx'), 'MealTypeMeta')
 const Media = lazyPage(() => import('./pages/Media/index.jsx'), 'Media')
@@ -233,6 +235,8 @@ function AppShell() {
             <Route path="/add" component={AddData} />
             <Route path="/food-items/:id" component={FoodItemDetail} />
             <Route path="/food-items" component={FoodItems} />
+            <Route path="/meals/share" component={SharedRecipe} />
+            <Route path="/meals/:id/add" component={AddFood} />
             <Route path="/meals/:id" component={MealDetail} />
             <Route path="/meals" component={Meals} />
             <Route path="/meal-type/:name" component={MealTypeMeta} />

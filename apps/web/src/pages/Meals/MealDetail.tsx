@@ -1,4 +1,4 @@
-import type { FoodItemDetail as ApiFoodItemDetail, FoodItemPortion, UpdateMealBody } from '@aurboda/api-spec'
+import type { FoodItemDetail as ApiFoodItemDetail, UpdateMealBody } from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -6,8 +6,13 @@ import { format } from 'date-fns'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import type { RecipeMealRow } from '../../components/recipeAmount'
+
+import { AtLeast } from '../../components/AtLeast'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { FoodItemAutocomplete } from '../../components/FoodItemAutocomplete'
+import { RecipeCard } from '../../components/RecipeCard'
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery'
 import {
   addFoodItemApi,
   deleteMealApi,
@@ -22,9 +27,29 @@ import { createDebouncedFlusher } from '../../utils/debouncedFlusher'
 import { LocationInfo, MEAL_LOCATION_WINDOW_MS } from '../EntityDetail/LocationInfo'
 import { NotesSection } from '../EntityDetail/NotesSection'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
+import { openAddPage, takeAdded } from './addedNotice'
+import { useLeftRef } from './addToMeal'
+import { FoodAmountFields, FoodMacros, MACRO_FIELDS, type MacroField } from './FoodAmount'
 import './MealDetail.css'
-import { editItemsToBody, type FoodItemEdit, mealItemsToEdit, scaleNutrient } from './mealItems'
-import { DEFAULT_CUSTOM_TYPE, MEAL_TYPES, resolveMealTypeChange } from './mealTypes'
+import {
+  defaultAmountPatch,
+  editItemsToBody,
+  type FoodItemEdit,
+  lacksPortionCount,
+  mealItemsToEdit,
+  nameAfterRecipeClose,
+  pickedFoodToEdit,
+  portionToSnapshot,
+  recipeItemToEdit,
+  withSavedMinimumFields,
+} from './mealItems'
+import {
+  DEFAULT_CUSTOM_TYPE,
+  MEAL_TYPES,
+  mealLabelOf,
+  mealTypeLabel,
+  resolveMealTypeChange,
+} from './mealTypes'
 
 function MealTypeEditor({
   value,
@@ -51,7 +76,7 @@ function MealTypeEditor({
       >
         {MEAL_TYPES.map((t) => (
           <option key={t} value={t}>
-            {t.charAt(0).toUpperCase() + t.slice(1)}
+            {mealTypeLabel(t)}
           </option>
         ))}
         <option value="__custom">Other...</option>
@@ -69,7 +94,6 @@ function MealTypeEditor({
   )
 }
 
-type MacroField = 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber'
 type MacroValues = Partial<Record<MacroField, number | null | undefined>>
 
 function MacrosEditor({
@@ -84,7 +108,7 @@ function MacrosEditor({
   const parseNum = (v: string) => (v === '' ? null : parseFloat(v))
   return (
     <div class="macros-grid">
-      {(['calories', 'protein', 'carbs', 'fat', 'fiber'] as const).map((field) => (
+      {MACRO_FIELDS.map((field) => (
         <label key={field} class="macro-input">
           <span>{field === 'calories' ? 'kcal' : `${field} (g)`}</span>
           <input
@@ -129,8 +153,6 @@ function MealFlagsEditor({
   )
 }
 
-const parseNum = (v: string) => (v === '' ? undefined : parseFloat(v))
-
 /**
  * Once the food's detail arrives, do two things (each at most once per food
  * id):
@@ -143,14 +165,11 @@ const parseNum = (v: string) => (v === '' ? undefined : parseFloat(v))
  *      go through the portion path.
  *   2. Otherwise (fresh row) apply the food's effective default amount: the
  *      default unit (portion or base) prefilled to the default quantity.
- *
- * `apply(p, count, isBackfill)` — `p` is the portion/unit (null = base unit),
- * `count` the quantity to prefill, `isBackfill` true only for case 1.
  */
 const useAutoDefaultPortion = (
   item: FoodItemEdit,
   detail: ApiFoodItemDetail | undefined,
-  apply: (p: FoodItemPortion | null, count: number, isBackfill: boolean) => void,
+  apply: (patch: Partial<FoodItemEdit>) => void,
 ): void => {
   const lastAppliedFoodId = useRef<string | undefined>(undefined)
   useEffect(() => {
@@ -164,108 +183,51 @@ const useAutoDefaultPortion = (
       // qty/unit and can re-pick.
       if (item.portion) return
       const p = detail.portions?.find((pp) => pp.id === item.food_item_portion_id)
-      if (p) apply(p, item.portion_count ?? 1, /* isBackfill */ true)
+      if (!p) return
+      apply({
+        minimum_fields: detail.minimum_fields ?? [],
+        portion: portionToSnapshot(p),
+        portion_count: item.portion_count ?? 1,
+        // `ref` holds the per-entry snapshot (already scaled, and quantity = the
+        // entered count), not the values per default_quantity that
+        // scaleNutrient's portion path requires.
+        ref: {
+          calories: detail.calories,
+          carbs: detail.carbs,
+          fat: detail.fat,
+          fiber: detail.fiber,
+          protein: detail.protein,
+          quantity: detail.default_quantity,
+        },
+      })
       return
     }
     // Auto-default only applies to rows added THIS session (`_isNew`).
     // Without this gate we'd silently re-encode legacy server-loaded rows
     // (e.g. "50 g chocolate") on meal open, overwriting the recorded amount.
     if (!item._isNew) return
-    const count = detail.effective_default_quantity
-    const def = detail.effective_default_portion_id
-    if (def) {
-      const p = detail.portions?.find((pp) => pp.id === def)
-      if (p) apply(p, count ?? 1, /* isBackfill */ false)
-      return
-    }
-    // Base unit is the default — prefill the quantity if the food carries one.
-    if (count !== undefined) apply(null, count, /* isBackfill */ false)
+    const patch = defaultAmountPatch(detail)
+    if (patch) apply(patch)
   }, [detail?.id, item.food_item_id])
-}
-
-// The number the user enters is the quantity in the selected unit. When a
-// portion (unit) is selected it's `portion_count`; on the base unit it's the
-// legacy `quantity`. Either way it's the same input — the unit dropdown picks
-// what the number is counted in.
-function QuantityInput({
-  item,
-  onUpdate,
-}: {
-  item: FoodItemEdit
-  onUpdate: (patch: Partial<FoodItemEdit>) => void
-}) {
-  const isPortion = !!item.food_item_portion_id
-  const value = isPortion ? item.portion_count : item.quantity
-  return (
-    <input
-      type="number"
-      step="0.1"
-      value={value ?? ''}
-      placeholder="Qty"
-      class="food-num-input"
-      onInput={(e) => {
-        const n = parseNum((e.target as HTMLInputElement).value)
-        onUpdate(isPortion ? { portion_count: n } : { quantity: n })
-      }}
-    />
-  )
-}
-
-// Unit dropdown. The base unit is itself an option (value ""); each portion
-// is a bare named unit (no leading number — the count lives in QuantityInput).
-function UnitPicker({
-  selectedId,
-  portions,
-  baseUnitLabel,
-  onPick,
-}: {
-  selectedId: string | undefined
-  portions: FoodItemPortion[]
-  baseUnitLabel: string
-  onPick: (portionId: string) => void
-}) {
-  return (
-    <select
-      class="food-portion-picker"
-      value={selectedId ?? ''}
-      onChange={(e) => onPick((e.target as HTMLSelectElement).value)}
-    >
-      <option value="">{baseUnitLabel}</option>
-      {portions.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.label_unit}
-        </option>
-      ))}
-    </select>
-  )
-}
-
-const portionToSnapshot = (p: FoodItemPortion) => ({
-  label_unit: p.label_unit,
-  base_equivalent: p.base_equivalent,
-})
-
-const MACRO_LABELS: Record<'calories' | 'protein' | 'carbs' | 'fat' | 'fiber', (v: number) => string> = {
-  calories: (v) => `${v} kcal`,
-  protein: (v) => `P ${v}g`,
-  carbs: (v) => `C ${v}g`,
-  fat: (v) => `F ${v}g`,
-  fiber: (v) => `Fib ${v}g`,
 }
 
 function FoodItemRow({
   item,
   index,
+  mealLabel,
   onChange,
   onRemove,
   autoFocus,
 }: {
   item: FoodItemEdit
   index: number
+  mealLabel: string
   onChange: (index: number, item: FoodItemEdit) => void
   onRemove: (index: number) => void
   autoFocus?: boolean
 }) {
+  const queryClient = useQueryClient()
+  const [recipeUrl, setRecipeUrl] = useState<string | null>(null)
   const update = (patch: Partial<FoodItemEdit>) => onChange(index, { ...item, ...patch })
 
   // Detail (incl. portions + effective_default_portion_id) is cached by
@@ -276,104 +238,24 @@ function FoodItemRow({
     queryKey: ['foodItem', item.food_item_id],
   })
 
-  useAutoDefaultPortion(item, detail, (p, count, isBackfill) => {
-    if (!p) {
-      update({ quantity: count, _isNew: false })
-      return
-    }
-    update({
-      food_item_portion_id: p.id,
-      portion_count: count,
-      portion: portionToSnapshot(p),
-      // Clear the freshness flag — once applied, the row is no longer "new
-      // pending auto-default" and shouldn't re-trigger if anything else
-      // upstream resets the effect's gate.
-      _isNew: false,
-      // For existing portion-pinned rows loaded via mealItemsToEdit, `ref`
-      // holds the per-entry snapshot (ref.calories = already-scaled, ref.quantity
-      // = the entered count), not the canonical (per default_quantity) values
-      // that scaleNutrient's portion-path formula requires. Refresh ref from
-      // the food's detail so the formula
-      //   nutrient × count × base_equivalent / ref.quantity
-      // evaluates correctly. (For freshly-picked foods, ref is already canonical
-      // from FoodItemEntity and isBackfill=false, so this branch is harmless.)
-      ref:
-        isBackfill && detail
-          ? {
-              calories: detail.calories,
-              carbs: detail.carbs,
-              fat: detail.fat,
-              fiber: detail.fiber,
-              protein: detail.protein,
-              quantity: detail.default_quantity,
-            }
-          : item.ref,
-    })
-  })
+  useAutoDefaultPortion(item, detail, update)
 
-  const portionScale =
-    item.food_item_portion_id && item.portion && typeof item.portion_count === 'number'
-      ? { count: item.portion_count, base_equivalent: item.portion.base_equivalent }
-      : undefined
+  const hasMacros = MACRO_FIELDS.some((field) => typeof item.ref?.[field] === 'number')
 
-  const macros = (['calories', 'protein', 'carbs', 'fat', 'fiber'] as const).map((f) => ({
-    field: f,
-    value: scaleNutrient(item.ref, f, item.quantity, portionScale),
-  }))
-  const hasMacros = macros.some((m) => typeof m.value === 'number')
+  const handleFoodPick = (food: FoodItemEntity) => onChange(index, pickedFoodToEdit(item, food))
 
-  const handleFoodPick = (fi: FoodItemEntity) =>
-    onChange(index, {
-      ...item,
-      food_item_id: fi.id,
-      // Reset portion state — previous food's portions don't apply; the
-      // useAutoDefaultPortion effect re-applies the default for the new food.
-      food_item_portion_id: undefined,
-      portion_count: undefined,
-      portion: undefined,
-      // Re-flag as fresh-w.r.t.-this-food so the auto-default branch can
-      // adopt the new food's effective default portion. (handleFoodPick
-      // already resets the quantity to fi.default_quantity, so there's no
-      // user data to preserve here — distinct from the load-time case.)
-      _isNew: true,
-      name: fi.name,
-      quantity: fi.default_quantity ?? 1,
-      unit: fi.default_unit ?? item.unit,
-      ref: {
-        calories: fi.calories,
-        carbs: fi.carbs,
-        fat: fi.fat,
-        fiber: fi.fiber,
-        protein: fi.protein,
-        quantity: fi.default_quantity,
-      },
-    })
-
-  const handlePortionPick = (portionId: string) => {
-    // The number the user already typed should follow them across unit
-    // switches — base→portion carries `quantity`, portion→portion carries
-    // `portion_count`.
-    const carried = item.portion_count ?? item.quantity
-    if (!portionId) {
-      update({
-        food_item_portion_id: undefined,
-        portion_count: undefined,
-        portion: undefined,
-        quantity: carried ?? detail?.default_quantity,
-        unit: detail?.default_unit ?? item.unit,
-      })
-      return
-    }
-    const p = detail?.portions?.find((pp) => pp.id === portionId)
-    if (!p) return
-    update({
-      food_item_portion_id: p.id,
-      portion_count: carried ?? 1,
-      portion: portionToSnapshot(p),
-    })
+  const closeRecipe = (reason: 'closed' | 'unread') => {
+    setRecipeUrl(null)
+    const name = nameAfterRecipeClose(reason, item.food_item_id, detail)
+    if (name !== undefined) update({ name })
   }
 
-  const baseUnitLabel = detail?.default_unit || 'unit'
+  const handleRecipeAdd = (food: ApiFoodItemDetail, row: RecipeMealRow) => {
+    queryClient.setQueryData(['foodItem', food.id], food)
+    void queryClient.invalidateQueries({ queryKey: ['foodItems'] })
+    onChange(index, recipeItemToEdit(item, food, row))
+    setRecipeUrl(null)
+  }
 
   return (
     <div class="food-item-edit-row">
@@ -385,23 +267,16 @@ function FoodItemRow({
           onSelect={handleFoodPick}
           onCreate={(name) => addFoodItemApi({ name })}
           onLookupBarcode={findFoodByBarcodeApi}
+          onPickRecipe={setRecipeUrl}
         />
-        <QuantityInput item={item} onUpdate={update} />
-        <UnitPicker
-          selectedId={item.food_item_portion_id}
-          portions={detail?.portions ?? []}
-          baseUnitLabel={baseUnitLabel}
-          onPick={handlePortionPick}
-        />
+        <FoodAmountFields item={item} detail={detail} onUpdate={update} />
         <button type="button" class="btn-danger-small" onClick={() => onRemove(index)}>
           &times;
         </button>
       </div>
       {(hasMacros || item.food_item_id) && (
         <div class="food-row-macros-display">
-          {macros.map((m) =>
-            typeof m.value === 'number' ? <span key={m.field}>{MACRO_LABELS[m.field](m.value)}</span> : null,
-          )}
+          <FoodMacros item={item} detail={detail} />
           {item.food_item_id && (
             <a class="food-row-item-link" href={`/food-items/${item.food_item_id}`}>
               item details
@@ -409,17 +284,32 @@ function FoodItemRow({
           )}
         </div>
       )}
+      {recipeUrl && (
+        <RecipeCard url={recipeUrl} mealLabel={mealLabel} onAdd={handleRecipeAdd} onClose={closeRecipe} />
+      )}
     </div>
   )
 }
 
+interface AddPageLink {
+  href: string
+  /** Why the page was not opened. */
+  error: string | null
+  onClick: (e: MouseEvent) => void
+}
+
 function FoodItemsEditor({
   items,
+  mealLabel,
+  addPage,
   onChange,
 }: {
   items: FoodItemEdit[]
+  mealLabel: string
+  addPage: AddPageLink
   onChange: (items: FoodItemEdit[]) => void
 }) {
+  const isPhone = useMediaQuery(PHONE_QUERY)
   const [autoFocusIndex, setAutoFocusIndex] = useState<number | null>(null)
 
   const handleChange = (index: number, item: FoodItemEdit) => {
@@ -444,14 +334,26 @@ function FoodItemsEditor({
           key={i}
           item={item}
           index={i}
+          mealLabel={mealLabel}
           onChange={handleChange}
           onRemove={handleRemove}
           autoFocus={i === autoFocusIndex}
         />
       ))}
-      <button type="button" class="btn-secondary btn-add-item" onClick={handleAdd}>
-        + Add food item
-      </button>
+      {isPhone ? (
+        <a class="btn-secondary btn-add-item" href={addPage.href} onClick={addPage.onClick}>
+          + Add food item
+        </a>
+      ) : (
+        <button type="button" class="btn-secondary btn-add-item" onClick={handleAdd}>
+          + Add food item
+        </button>
+      )}
+      {addPage.error && (
+        <p class="food-items-error" role="alert">
+          {addPage.error}
+        </p>
+      )}
     </div>
   )
 }
@@ -466,7 +368,13 @@ const NUTRIENT_CATEGORIES = [
   { key: 'other', label: 'Other' },
 ] as const
 
-function NutrientBreakdown({ nutrients }: { nutrients: Record<string, number> }) {
+function NutrientBreakdown({
+  nutrients,
+  minimumFields,
+}: {
+  nutrients: Record<string, number>
+  minimumFields: string[] | undefined
+}) {
   const [collapsed, setCollapsed] = useState(true)
 
   return (
@@ -486,6 +394,7 @@ function NutrientBreakdown({ nutrients }: { nutrients: Record<string, number> })
                 <div key={f.name} class="nutrient-line">
                   <span>{f.label}</span>
                   <span>
+                    <AtLeast field={f.name} minimumFields={minimumFields} />
                     {nutrients[f.name].toFixed(1)} {f.unit}
                   </span>
                 </div>
@@ -513,7 +422,37 @@ function SaveIndicator({
   return null
 }
 
+function AddedNotice({ name, meal, onUndo }: { name: string; meal: string; onUndo: () => void }) {
+  return (
+    <div class="meal-added-notice" role="status">
+      <span>
+        {name} added to {meal}.
+      </span>
+      <button type="button" class="btn-secondary" onClick={onUndo}>
+        Undo
+      </button>
+    </div>
+  )
+}
+
 const FOOD_ITEM_DEBOUNCE_MS = 600
+
+const fieldsOf = (body: UpdateMealBody, keep: (field: string) => boolean): UpdateMealBody =>
+  Object.fromEntries(Object.entries(body).filter(([field]) => keep(field)))
+
+type MealWithEntries = Awaited<ReturnType<typeof fetchMeal>>
+
+const serializedItems = (stored: MealWithEntries['food_items']): string =>
+  JSON.stringify(
+    (stored ?? []).map(({ food_item_id, food_item_portion_id, name, portion_count, quantity, unit }) => [
+      food_item_id,
+      food_item_portion_id,
+      name,
+      portion_count,
+      quantity,
+      unit,
+    ]),
+  )
 
 // eslint-disable-next-line complexity -- detail page with many independently auto-saved fields
 export function MealDetail() {
@@ -543,11 +482,18 @@ export function MealDetail() {
 
   const [savedFlash, setSavedFlash] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [addPageError, setAddPageError] = useState<string | null>(null)
+  const [added, setAdded] = useState<{ index: number; name: string } | null>(null)
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Stable ref to the latest save callback so the debounced flushers always
   // invoke the most recent closure rather than one captured at first render.
   const saveRef = useRef<(body: UpdateMealBody) => void>(() => {})
+  const savesInFlightRef = useRef(new Set<Promise<boolean>>())
+  const latestSaveRef = useRef(new Map<string, UpdateMealBody>())
+  // The fields whose latest save failed.
+  const unsavedRef = useRef<UpdateMealBody>({})
+  const leftRef = useLeftRef()
   // Two flushers — food-items edits debounce 600 ms (mostly autocomplete +
   // qty/unit typing), meal_type custom edits debounce 600 ms too. Both
   // flush synchronously on unmount so navigating away mid-debounce doesn't
@@ -558,6 +504,12 @@ export function MealDetail() {
   // Serialized last-saved food_items body — used by commitItems to de-dupe
   // identical-payload schedules so on-load backfills don't trigger writes.
   const lastItemsBodyRef = useRef<string | null>(null)
+  /** The rows as the server last answered them to this page, to tell a change made elsewhere. */
+  const storedItemsRef = useRef<string | null>(null)
+  /** The rows edited here, as sent, until the server has them. */
+  const unsavedItemsRef = useRef<string | null>(null)
+  /** Bumped when the rows are replaced, so each one starts over with its new food. */
+  const [itemsVersion, setItemsVersion] = useState(0)
   const mealTypeFlusherRef = useRef(
     createDebouncedFlusher<string>(FOOD_ITEM_DEBOUNCE_MS, (v) => saveRef.current({ meal_type: v })),
   )
@@ -577,6 +529,18 @@ export function MealDetail() {
     [],
   )
 
+  const takeStoredItems = (stored: MealWithEntries['food_items']): FoodItemEdit[] => {
+    const rows = mealItemsToEdit(stored)
+    setItems(rows)
+    setItemsVersion((version) => version + 1)
+    storedItemsRef.current = serializedItems(stored)
+    unsavedItemsRef.current = null
+    // Seeds the de-dupe ref so the first commitItems call (typically from
+    // useAutoDefaultPortion's backfill) doesn't fire a no-op write.
+    lastItemsBodyRef.current = JSON.stringify({ food_items: editItemsToBody(rows) })
+    return rows
+  }
+
   // Re-seed local fields only when navigating to a different meal — depending
   // on `[meal]` would re-run on every post-save refetch and clobber any
   // in-progress autocomplete draft (e.g. typing a new food item name when
@@ -590,11 +554,12 @@ export function MealDetail() {
     // explicitly opted out of a slot, so treat it as a custom "other" rather
     // than silently defaulting to lunch.
     setMealType(meal.meal_type ?? DEFAULT_CUSTOM_TYPE)
-    const initialItems = mealItemsToEdit(meal.food_items)
-    setItems(initialItems)
-    // Seed the de-dupe ref so the first commitItems call (typically from
-    // useAutoDefaultPortion's backfill) doesn't fire a no-op write.
-    lastItemsBodyRef.current = JSON.stringify({ food_items: editItemsToBody(initialItems) })
+    unsavedRef.current = {}
+    latestSaveRef.current = new Map()
+    const initialItems = takeStoredItems(meal.food_items)
+    const addedIndex = takeAdded(id)
+    const addedItem = addedIndex === null ? undefined : initialItems[addedIndex]
+    setAdded(addedIndex !== null && addedItem ? { index: addedIndex, name: addedItem.name } : null)
     setFlags(meal.sensitivities ?? [])
     setMacros({
       calories: meal.calories,
@@ -605,10 +570,28 @@ export function MealDetail() {
     })
   }, [meal?.id])
 
+  // Food added elsewhere, such as by the add page after it was left. Edits made here win.
+  useEffect(() => {
+    if (!meal || serializedItems(meal.food_items) === storedItemsRef.current) return
+    const hasDraft = items.some((item) => lacksPortionCount(item) || (item._isNew && !item.food_item_id))
+    if (hasDraft || unsavedItemsRef.current !== null) return
+    takeStoredItems(meal.food_items)
+    setAdded(null)
+  }, [meal?.food_items, items])
+
   const updateMutation = useMutation({
     mutationFn: (body: UpdateMealBody) => updateMealApi(id, body),
     onError: (err: Error) => setSaveError(err.message ?? 'Save failed'),
-    onSuccess: () => {
+    onSuccess: (saved, { food_items }) => {
+      if (food_items) {
+        storedItemsRef.current = serializedItems(saved.food_items)
+        if (JSON.stringify({ food_items }) === unsavedItemsRef.current) unsavedItemsRef.current = null
+      }
+      queryClient.setQueryData<MealWithEntries>(
+        ['meal', id],
+        (known) => known && { ...saved, journal_entries: known.journal_entries },
+      )
+      setItems((rows) => withSavedMinimumFields(rows, saved.food_items))
       queryClient.invalidateQueries({ queryKey: ['meal', id] })
       queryClient.invalidateQueries({ queryKey: ['meals'] })
       setSaveError(null)
@@ -628,9 +611,52 @@ export function MealDetail() {
 
   const save = (body: UpdateMealBody) => {
     setSaveError(null)
-    updateMutation.mutate(body)
+    setAdded(null)
+    for (const field of Object.keys(body)) latestSaveRef.current.set(field, body)
+    unsavedRef.current = fieldsOf(unsavedRef.current, (field) => !(field in body))
+    const saving = updateMutation.mutateAsync(body).then(
+      () => true,
+      () => {
+        const lost = fieldsOf(body, (field) => latestSaveRef.current.get(field) === body)
+        unsavedRef.current = { ...unsavedRef.current, ...lost }
+        return false
+      },
+    )
+    savesInFlightRef.current.add(saving)
+    void saving.then(() => savesInFlightRef.current.delete(saving))
   }
   saveRef.current = save
+
+  /** Stores every edit made so far, one whose save failed included. False when that cannot be done. */
+  const saveEverything = async (): Promise<boolean> => {
+    // A field commits its text on blur, which a tap on a link does not cause everywhere.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    itemsFlusherRef.current.flush()
+    mealTypeFlusherRef.current.flush()
+    await Promise.all(savesInFlightRef.current)
+    if (Object.keys(unsavedRef.current).length > 0) save(unsavedRef.current)
+    return (await Promise.all(savesInFlightRef.current)).every(Boolean)
+  }
+
+  const addPageHref = `/meals/${id}/add`
+
+  // The add page appends to the meal as stored, so what was edited here has to be stored first.
+  const handleAddPage = async (e: MouseEvent) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    // The router listens on the window and ignores preventDefault.
+    e.stopPropagation()
+    const unfinished = items.find(lacksPortionCount)
+    if (unfinished) {
+      setAddPageError(`Fill in how much ${unfinished.name} first.`)
+      return
+    }
+    setAddPageError(null)
+    const stored = await saveEverything()
+    if (leftRef.current) return
+    if (stored) openAddPage(id, route)
+    else setAddPageError('The last changes could not be saved. Try again.')
+  }
 
   if (isLoading) {
     return (
@@ -647,6 +673,7 @@ export function MealDetail() {
     )
   }
 
+  const label = mealLabelOf(name, mealType)
   const flagAreas: string[] = sensitivityFlags.map((f) => f.name)
 
   const commitItems = (next: FoodItemEdit[]) => {
@@ -659,13 +686,11 @@ export function MealDetail() {
     // commit the row-less body, losing the row entirely. Skipping the
     // schedule means other-row edits wait for the offending row to be
     // completed; preferable to silent server-side data loss.
-    if (
-      next.some(
-        (fi) => fi.food_item_portion_id && !(typeof fi.portion_count === 'number' && fi.portion_count > 0),
-      )
-    ) {
+    if (next.some(lacksPortionCount)) {
+      setAdded(null)
       return
     }
+    setAddPageError(null)
     const body = { food_items: editItemsToBody(next) }
     // De-dupe consecutive identical bodies — useAutoDefaultPortion's
     // backfill on load propagates through here with the same
@@ -674,7 +699,15 @@ export function MealDetail() {
     const serialized = JSON.stringify(body)
     if (serialized === lastItemsBodyRef.current) return
     lastItemsBodyRef.current = serialized
+    unsavedItemsRef.current = serialized
+    setAdded(null)
     itemsFlusherRef.current.schedule(body)
+  }
+
+  const undoAdded = () => {
+    if (!added) return
+    commitItems(items.filter((_, i) => i !== added.index))
+    itemsFlusherRef.current.flush()
   }
 
   const commitName = () => {
@@ -710,6 +743,8 @@ export function MealDetail() {
           />
         </div>
       </div>
+
+      {added && <AddedNotice name={added.name} meal={label} onUndo={undoAdded} />}
 
       {meal.source && meal.source !== 'manual' && <p class="detail-source-caption">Source: {meal.source}</p>}
 
@@ -780,7 +815,13 @@ export function MealDetail() {
 
           <div class="detail-row detail-row-block">
             <label>Food Items</label>
-            <FoodItemsEditor items={items} onChange={commitItems} />
+            <FoodItemsEditor
+              key={itemsVersion}
+              items={items}
+              mealLabel={label}
+              addPage={{ error: addPageError, href: addPageHref, onClick: (e) => void handleAddPage(e) }}
+              onChange={commitItems}
+            />
           </div>
 
           <div class="detail-row">
@@ -806,7 +847,7 @@ export function MealDetail() {
 
         {meal.nutrients && Object.keys(meal.nutrients).length > 0 ? (
           <div>
-            <NutrientBreakdown nutrients={meal.nutrients} />
+            <NutrientBreakdown nutrients={meal.nutrients} minimumFields={meal.minimum_fields} />
             {meal.nutrient_data_incomplete && (
               <p class="incomplete-notice">Some food items lack nutrient data — totals may be understated.</p>
             )}

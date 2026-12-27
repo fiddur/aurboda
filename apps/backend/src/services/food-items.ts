@@ -8,7 +8,12 @@
  * collide; we don't need a namespace prefix on IDs.
  */
 
-import { type FoodItemIngredient, getFoodItemQualityTier, NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
+import {
+  type FoodItemIngredient,
+  getFoodItemQualityTier,
+  NUTRIENT_FIELD_NAMES,
+  type RecipeSource,
+} from '@aurboda/api-spec'
 
 import type { FoodItemEntity } from '../db/types.ts'
 import type { CentralDb } from './central-db.ts'
@@ -28,6 +33,7 @@ import {
   insertFoodItemPortion,
   listPortionsForFoodItem,
 } from '../db/food-item-portions.ts'
+import { getMinimumFieldsByFoodItemIds, getRecipeSourceByFoodItemId } from '../db/food-item-recipe-sources.ts'
 import {
   findOrCreateFoodItem as findOrCreateUserFoodItem,
   getFoodItemById as getUserFoodItemById,
@@ -46,6 +52,7 @@ import {
   setFoodItemSensitivities as dbSetFoodItemSensitivities,
 } from '../db/sensitivities.ts'
 import { getSharedFoodItemOverridesByIds } from '../db/shared-food-item-overrides.ts'
+import { toRecipeSource } from './recipes/food-item.ts'
 
 /**
  * `MergedFoodItem` is intentionally the union of user and central entity
@@ -112,6 +119,10 @@ export interface FoodItemDetail {
   sensitivities?: Array<{ id: string; name: string; color?: string | null }>
   /** Extra portion sizings defined for this food item, sorted by sort_order. */
   portions?: FoodItemPortionRow[]
+  /** The recipe page a per-user item was imported from. */
+  recipe_source?: RecipeSource
+  /** Nutrients whose effective value is a minimum; left out when there are none. */
+  minimum_fields?: string[]
 }
 
 /**
@@ -415,6 +426,42 @@ export const resolveFoodItemDisplay = async (
   return map
 }
 
+const withValue = (fields: string[] | undefined, values: Record<string, unknown>): string[] =>
+  (fields ?? []).filter((field) => typeof values[field] === 'number')
+
+/**
+ * The union of the foods' minimum fields, as deep as composites nest: an imported recipe has its own, a
+ * composite those of its ingredients. `path` holds the composites being resolved, against a cycle.
+ */
+const minimumFieldsOfFoods = async (
+  user: string,
+  foods: MergedFoodItem[],
+  path: ReadonlySet<string>,
+): Promise<string[]> => {
+  const unresolved = foods.filter((food) => !path.has(food.id))
+  if (unresolved.length === 0) return []
+  const recipeFields = await getMinimumFieldsByFoodItemIds(
+    user,
+    unresolved.map((food) => food.id),
+  )
+  const perFood = await Promise.all(
+    unresolved.map(async (food) => {
+      const rows = food.is_composite ? await dbGetIngredients(user, food.id) : []
+      if (rows.length === 0) return withValue(recipeFields.get(food.id), food)
+      const ingredients = await getUserFoodItemsByIds(
+        user,
+        rows.map((row) => row.ingredient_food_item_id),
+      )
+      const nested = await minimumFieldsOfFoods(user, [...ingredients.values()], new Set([...path, food.id]))
+      return withValue(nested, food)
+    }),
+  )
+  return [...new Set(perFood.flat())]
+}
+
+const minimumFieldsPart = (fields: string[]): Pick<FoodItemDetail, 'minimum_fields'> =>
+  fields.length > 0 ? { minimum_fields: fields } : {}
+
 export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService => ({
   search: async (user, q, limit = 20) => {
     const [userItems, rawSharedItems] = await Promise.all([
@@ -464,29 +511,37 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
     // the same soft-pointer design, so the same id resolves regardless of
     // which library the food itself lives in.
     //
-    // Both lookups run unconditionally and in parallel; the no-portion
-    // case (likely common today) pays one extra empty SELECT to keep the
+    // The lookups run unconditionally and in parallel; the no-portion
+    // case (likely common today) pays an extra empty SELECT to keep the
     // detail path single-round-trip with no branching. If detail becomes
     // hot, switch to a combined EXISTS query or denormalise a has_portions
     // flag — but don't reintroduce serial latency by gating one on the other.
-    const [sensitivityFlags, portionRows] = await Promise.all([
+    const [sensitivityFlags, portionRows, recipeRow] = await Promise.all([
       getFoodItemSensitivities(user, id),
       listPortionsForFoodItem(user, id),
+      getRecipeSourceByFoodItemId(user, id),
     ])
     const sensitivities = sensitivityFlags.map((f) => ({ id: f.id, name: f.name, color: f.color ?? null }))
     // Always an array (empty when the item has no portions) so the detail
     // contract is `portions: FoodItemPortion[]` on every path — consumers can
     // rely on `.map`/`.length` without a null check.
     const portions = portionRows
+    const recipe = recipeRow ? { recipe_source: toRecipeSource(recipeRow) } : {}
 
     const fromUser = await getUserFoodItemById(user, id)
     if (fromUser) {
+      const own = {
+        portions,
+        sensitivities,
+        ...recipe,
+        ...minimumFieldsPart(withValue(recipeRow?.minimum_fields, fromUser)),
+      }
       // Composite path takes precedence over reference enrichment — a
       // recipe's nutrients are entirely derived from its ingredients, so
       // a reference would be ignored anyway.
       if (fromUser.is_composite) {
         const rows = await dbGetIngredients(user, id)
-        if (rows.length === 0) return { item: fromUser, is_shared: false, portions, sensitivities }
+        if (rows.length === 0) return { item: fromUser, is_shared: false, ...own }
         // Resolve each ingredient: prefer the per-user row, fall back to the
         // central library. Once we know which ingredients came from central,
         // batch the override lookup so a 10-ingredient recipe makes one
@@ -520,6 +575,11 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
           portion: row.food_item_portion_id ? (portionById.get(row.food_item_portion_id) ?? null) : null,
           row,
         }))
+        const minimumFields = await minimumFieldsOfFoods(
+          user,
+          resolutions.flatMap((r) => r.userFood ?? []),
+          new Set([id]),
+        )
         return {
           derived_nutrients: aggregateNutrientsFromIngredients(resolved),
           ingredients: resolved,
@@ -527,6 +587,8 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
           item: fromUser,
           portions,
           sensitivities,
+          ...recipe,
+          ...minimumFieldsPart(minimumFields),
         }
       }
 
@@ -542,10 +604,18 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
           (await getUserFoodItemById(user, refId)) ??
           (await applySharedOverride(user, await centralDb.getSharedFoodItemById(refId)))
         if (refFood && !refFood.is_composite) {
-          return { ...enrichWithReference(fromUser, refFood), portions, sensitivities }
+          const enriched = enrichWithReference(fromUser, refFood)
+          const inherited = (await minimumFieldsOfFoods(user, [refFood], new Set([id]))).filter(
+            (field) => enriched.reference_enriched?.fields[field]?.origin === 'reference',
+          )
+          return {
+            ...enriched,
+            ...own,
+            ...minimumFieldsPart([...(own.minimum_fields ?? []), ...inherited]),
+          }
         }
       }
-      return { item: fromUser, is_shared: false, portions, sensitivities }
+      return { item: fromUser, is_shared: false, ...own }
     }
     const fromCentral = await applySharedOverride(user, await centralDb.getSharedFoodItemById(id))
     return fromCentral ? { item: fromCentral, is_shared: true, portions, sensitivities } : null
