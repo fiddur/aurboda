@@ -137,13 +137,13 @@ const plainLine = (text: string): string =>
 /** Between two numbers "à" is "to", unless the second is far larger: "2 à 3 dl" is a range and "2 à 150 g" is not. */
 const withPlainRange = (line: string): string =>
   line.replace(RANGE_WITH_A, (whole, before: string, from: string, to: string) =>
-    numberValue(to, '') <= 10 * numberValue(from, '') ? `${before}${from}-${to}` : whole,
+    numberValue(to, '') <= 4 * numberValue(from, '') ? `${before}${from}-${to}` : whole,
   )
 
 /** The line without its parentheses and without the size of a package, and that size. */
 const takePackageSize = (text: string): { each?: Size; rest: string; whole?: Size } => {
   const line = withPlainRange(plainLine(text))
-  const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) => inside.trim())
+  const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) => withPlainRange(inside.trim()))
   const outside = line.replaceAll(PARENTHESES, ' ')
   const each = sizeOfEach(outside, EACH)
   return {
