@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import type { AddMealInput } from './meals.ts'
 
@@ -77,6 +77,7 @@ describe('importCronometer', () => {
 
   test('keeps a database error out of the answer and logs it', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => consoleError.mockRestore())
     const failure = Object.assign(new Error('relation "meals" does not exist'), {
       code: '42P01',
       severity: 'ERROR',
@@ -92,7 +93,6 @@ describe('importCronometer', () => {
       data: { errors: ['Row 9: no date in Day ("Summary")', '2026-03-02 Dinner: not stored'], meals: 4 },
     })
     expect(consoleError.mock.calls).toEqual([['Storing a Cronometer meal failed:', failure]])
-    consoleError.mockRestore()
   })
 
   test('writes nothing when a file is not the Cronometer export it should be', async () => {

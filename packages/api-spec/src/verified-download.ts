@@ -20,11 +20,15 @@ const storedSha256 = async (path: string): Promise<string | undefined> => {
   }
 }
 
-const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+/** With the cause, where `fetch` puts why a host could not be reached. */
+const errorText = (error: unknown): string => {
+  if (!(error instanceof Error)) return String(error)
+  return error.cause === undefined ? error.message : `${error.message} (${errorText(error.cause)})`
+}
 
 /** Makes sure the file at `path` has the checksum, fetching it when it is missing or differs. */
 export const verifiedDownload = async ({
-  fetchUrl = (url) => fetch(url, { signal: AbortSignal.timeout(120_000) }),
+  fetchUrl = (url) => fetch(url, { signal: AbortSignal.timeout(300_000) }),
   path,
   sha256,
   urls,

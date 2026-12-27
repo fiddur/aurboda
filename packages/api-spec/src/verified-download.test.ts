@@ -76,10 +76,15 @@ describe('verifiedDownload', () => {
     const { fetchUrl } = server({
       [urls[0]]: () => new Response('slow down', { status: 429 }),
       [urls[1]]: () => new Response('tampered'),
+      'https://third.test/a.jar': () => {
+        throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND third.test') })
+      },
     })
-    await assert.rejects(verifiedDownload({ fetchUrl, path, sha256, urls }), (error: Error) => {
+    const sources = [...urls, 'https://third.test/a.jar']
+    await assert.rejects(verifiedDownload({ fetchUrl, path, sha256, urls: sources }), (error: Error) => {
       assert.match(error.message, /first\.test\/a\.jar: HTTP 429/)
       assert.match(error.message, /second\.test\/a\.jar: SHA-256 is [0-9a-f]{64}/)
+      assert.match(error.message, /third\.test\/a\.jar: fetch failed \(getaddrinfo ENOTFOUND third\.test\)/)
       return true
     })
     await assert.rejects(readFile(path), { code: 'ENOENT' })
