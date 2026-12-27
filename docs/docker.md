@@ -39,13 +39,16 @@ This starts:
 
 ### Development Mode
 
-For development with hot reload:
+To run a checkout instead of the released image, with the two secrets of `docker-compose.yml` filled in
+as above:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
-This mounts your source code and watches for changes.
+This builds the image from the checkout and mounts `apps/backend/src`, so the backend restarts when a
+file there changes. A change to the web frontend, `packages/api-spec` or the dependencies needs the
+command again.
 
 ## Configuration
 
