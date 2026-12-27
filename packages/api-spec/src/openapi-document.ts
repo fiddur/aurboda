@@ -6365,7 +6365,7 @@ export const openApiDocument = createDocument({
       '/webauthn/signup/verify': {
         post: {
           description:
-            'Complete a passkey-only signup. On success the Postgres user is created with an internally-generated random password, the credential is bound, and an auth token is returned.',
+            'Complete a passkey-only signup. The signup mode and the invitation given to `/webauthn/signup/options` are checked again. On success the Postgres user is created with an internally-generated random password, the credential is bound, and an auth token is returned.',
           requestBody: {
             content: { 'application/json': { schema: webauthnSignupVerifyBodySchema } },
           },
@@ -6377,6 +6377,10 @@ export const openApiDocument = createDocument({
             400: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Verification failed',
+            },
+            403: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Signup closed or invitation invalid',
             },
           },
           summary: 'Complete passkey-only signup',

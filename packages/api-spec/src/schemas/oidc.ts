@@ -6,7 +6,12 @@
 import { z } from 'zod'
 
 import { baseResponseSchema, iso8601DateTimeSchema, queryBooleanSchema } from './common.ts'
-import { displayNameInputSchema, EMAIL_MAX_LENGTH, emailFormatSchema } from './profile.ts'
+import {
+  displayNameInputSchema,
+  EMAIL_MAX_LENGTH,
+  emailFormatSchema,
+  invitationTokenSchema,
+} from './profile.ts'
 
 export const OIDC_PROVIDER_ID_RE = /^[a-z][a-z0-9_-]{1,30}$/
 
@@ -324,8 +329,7 @@ const oidcLoginHintSchema = z.string().trim().min(1).max(EMAIL_MAX_LENGTH).meta(
 export const oidcStartBodySchema = z
   .object({
     client: oidcClientSchema.optional(),
-    invitation: z
-      .string()
+    invitation: invitationTokenSchema
       .optional()
       .meta({ description: 'The invitation token, carried to a signup on an invite-only server' }),
     login_hint: oidcLoginHintSchema.optional(),

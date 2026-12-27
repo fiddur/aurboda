@@ -176,8 +176,9 @@ expires.
 
 **Cancel outstanding invitations** (`POST /admin/invitations/cancel`) stops every invitation created
 before that moment, for example after a link leaked; a signup with one is answered "This invitation has
-been cancelled". Invitations created afterwards work. The page shows when it was last done
-(`invitations_cancelled_at` in the settings). A single invitation cannot be cancelled on its own.
+been cancelled", also when it was started before the cancellation. Invitations created afterwards work.
+The page shows when it was last done (`invitations_cancelled_at` in the settings). A single invitation
+cannot be cancelled on its own.
 
 Creating an invitation and cancelling the outstanding ones are both written to the admin's audit log.
 

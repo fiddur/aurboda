@@ -97,6 +97,11 @@ export const sendEmailVerificationResponseSchema = baseResponseSchema
 
 export type SendEmailVerificationResponse = z.infer<typeof sendEmailVerificationResponseSchema>
 
+/** An invitation is about 150 characters. The limit matters: one given without a login is kept until the signup ends. */
+export const invitationTokenSchema = z.string().max(512).meta({
+  description: 'Invitation token (required in invite_only mode)',
+})
+
 /** The optional profile fields a signup may carry. */
 export const signupProfileShape = {
   display_name: displayNameInputSchema.optional(),
