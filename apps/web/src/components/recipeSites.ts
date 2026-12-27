@@ -32,13 +32,14 @@ export const useRecipeSites = ({
   refetchOnReturn = false,
 }: {
   enabled?: boolean
-  /** Reads the list again each time the page is shown again, however fresh it is. */
+  /** Reads the list again each time the page is opened or shown again, however fresh it is. */
   refetchOnReturn?: boolean
 } = {}) =>
   useQuery({
     enabled,
     queryFn: fetchRecipeSitesApi,
     queryKey: RECIPE_SITES_KEY,
+    refetchOnMount: refetchOnReturn ? 'always' : true,
     refetchOnWindowFocus: refetchOnReturn ? 'always' : true,
   })
 

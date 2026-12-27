@@ -91,6 +91,8 @@ export const connectionFailure = (refusal: ConnectionRefusal): { error: string; 
 
 export type SignedInAnswer =
   | { json: unknown; kind: 'json' }
+  /** The collection pointed to another of its own addresses, which was not asked. */
+  | { kind: 'moved'; path: string }
   | { kind: 'failed' | 'needs_sign_in' | 'not_connected' }
 
 export interface RecipeSiteConnections {
@@ -152,13 +154,15 @@ interface Discovery {
   sends_iss: boolean
 }
 
-type Access = { kind: 'token'; token: string } | Exclude<SignedInAnswer, { kind: 'json' }>
+type Access = { kind: 'token'; token: string } | Exclude<SignedInAnswer, { kind: 'json' | 'moved' }>
 
 const clientDocumentAddress = ({ apiBaseUrl }: RecipeSignInConfig): string =>
   `${apiBaseUrl}/recipe-sites/oauth/client.json`
 
 const redirectUri = ({ apiBaseUrl }: RecipeSignInConfig): string =>
   `${apiBaseUrl}/recipe-sites/oauth/callback`
+
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
 
 const isAt = (origin: string, address: unknown): address is string => {
   if (typeof address !== 'string' || !URL.canParse(address)) return false
@@ -416,6 +420,13 @@ export const createRecipeSiteConnections = ({
       const response = await ask(origin, `${origin}${path}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
+      const location = response.headers.get('location') ?? ''
+      if (REDIRECTS.has(response.status) && URL.canParse(location, origin)) {
+        const target = new URL(location, origin)
+        return target.origin === origin
+          ? { kind: 'moved', path: `${target.pathname}${target.search}` }
+          : { kind: 'failed' }
+      }
       const json = await jsonOf(response)
       if (response.status === 200 && json !== undefined) return { json, kind: 'json' }
       const isRefused = response.status === 401 && errorCode(json) === 'invalid_token'

@@ -232,7 +232,8 @@ when the collection said that it sends it (RFC 9207), so one collection cannot b
 **The tokens** are in `recipe_site_connections` in the person's own database, written only when a sign-in is
 complete, and stored and [exported](../data-export.md) like the tokens of the other integrations. They are sent
 to the collection's own origin only: every endpoint in its discovery document has to be there, and no request
-with a token or a code follows a redirect. An access token is refreshed when it has less than a minute left, or
+with a token or a code follows a redirect, except that a renamed recipe is asked for once more at the address
+its old one leads to, when that is a recipe at the same origin. An access token is refreshed when it has less than a minute left, or
 once when it is refused, by one request at a time, since each refresh ends the refresh token it uses. A refresh
 that is turned down, or a second refusal, marks the row `needs_sign_in`; a network failure does not.
 

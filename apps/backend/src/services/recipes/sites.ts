@@ -206,7 +206,7 @@ const searchByggvir = async (
     if (signedIn?.kind === 'json') {
       return { needs_sign_in, results: resultsFrom(origin, signedIn.json, true) }
     }
-    if (signedIn?.kind === 'failed') return { needs_sign_in, results: null }
+    if (signedIn?.kind === 'failed' || signedIn?.kind === 'moved') return { needs_sign_in, results: null }
     needs_sign_in = signedIn?.kind === 'needs_sign_in'
     const json = await readJson(`${origin}${path}`, (url, init) => fetchJson(url, { ...init, signal }))
     return { needs_sign_in, results: resultsFrom(origin, json, false) }

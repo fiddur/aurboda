@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 
 import type { RecipeSiteRow } from '../../db/recipe-sites.ts'
-import type { SignedInAnswer } from './connection.ts'
+import type { RecipeSiteConnections, SignedInAnswer } from './connection.ts'
 
 import { byggvirRecipeAddress, createSignedInReader } from './read-signed-in.ts'
 
@@ -17,7 +17,7 @@ const setup = (
   kind: 'byggvir' | 'site' = 'byggvir',
 ) => {
   const site = { id: 'site', kind, origin: ORIGIN } as RecipeSiteRow
-  const readJson = vi.fn(async () => answer)
+  const readJson = vi.fn<RecipeSiteConnections['readJson']>(async () => answer)
   const read = createSignedInReader({
     getSiteByOrigin: async (_user, origin) => (origin === ORIGIN ? site : null),
     readJson,
@@ -75,6 +75,29 @@ describe('createSignedInReader', () => {
 
   test.each(['needs_sign_in', 'not_connected'] as const)('says so when the sign-in is %s', async (kind) => {
     expect(await setup({ kind }).read('alice', `${ORIGIN}/r/moon-buns`)).toEqual({ kind: 'needs_sign_in' })
+  })
+
+  test('reads a renamed recipe where its old address leads', async () => {
+    const { read, readJson, site } = setup()
+    readJson.mockResolvedValueOnce({ kind: 'moved', path: '/r/moon-buns.json' })
+    expect(await read('alice', `${ORIGIN}/r/old-buns`)).toMatchObject({
+      kind: 'found',
+      recipe: { url: `${ORIGIN}/r/moon-buns` },
+    })
+    expect(readJson.mock.calls).toEqual([
+      ['alice', site, '/r/old-buns.json'],
+      ['alice', site, '/r/moon-buns.json'],
+    ])
+  })
+
+  test('follows an old address once, and to a recipe only', async () => {
+    const url = `${ORIGIN}/r/old-buns`
+    const around = setup({ kind: 'moved', path: '/r/old-buns.json' })
+    expect(await around.read('alice', url)).toBeNull()
+    expect(around.readJson).toHaveBeenCalledTimes(2)
+    const away = setup({ kind: 'moved', path: '/api/me' })
+    expect(await away.read('alice', url)).toBeNull()
+    expect(away.readJson).toHaveBeenCalledTimes(1)
   })
 
   test('is null when the collection gives no recipe', async () => {

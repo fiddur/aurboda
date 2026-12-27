@@ -83,7 +83,7 @@ export const createRecipeSitesRouter = (
     },
   )
 
-  router.get('/oauth/callback', async (req, res) => {
+  router.get<Record<string, never>, never>('/oauth/callback', async (req, res) => {
     res.redirect(await connections.callback(req.query))
   })
 

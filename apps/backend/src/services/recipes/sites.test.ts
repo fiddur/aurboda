@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { RecipeSiteConnectionState } from '../../db/recipe-site-connections.ts'
 import type { NewRecipeSite, RecipeSiteRow } from '../../db/recipe-sites.ts'
 import type { GuardedFetch } from '../guarded-fetch.ts'
-import type { RecipeSiteConnections } from './connection.ts'
+import type { RecipeSiteConnections, SignedInAnswer } from './connection.ts'
 
 import { createGuardedFetch } from '../guarded-fetch.ts'
 import { SafeFetchError } from '../safe-fetch.ts'
@@ -511,12 +511,15 @@ describe('searching a collection the person has signed in to', () => {
     expect(connections.readJson).toHaveBeenCalledTimes(1)
   })
 
-  test('is failed when the collection does not answer the signed-in search', async () => {
-    const connections = connectionsWith([signedIn()], async () => ({ kind: 'failed' }))
-    const { fetch, service } = setup(publicAnswer, [siteRow(1)], 30, connections)
-    expect(await summaryOf(service)).toEqual({ needs: false, status: 'failed', titles: [] })
-    expect(fetch).not.toHaveBeenCalled()
-  })
+  test.each<SignedInAnswer>([{ kind: 'failed' }, { kind: 'moved', path: '/login' }])(
+    'is failed when the signed-in search is answered with %o',
+    async (answer) => {
+      const connections = connectionsWith([signedIn()], async () => answer)
+      const { fetch, service } = setup(publicAnswer, [siteRow(1)], 30, connections)
+      expect(await summaryOf(service)).toEqual({ needs: false, status: 'failed', titles: [] })
+      expect(fetch).not.toHaveBeenCalled()
+    },
+  )
 
   test('an answer kept from before a sign-in, a sign-out or a new sign-in is not used', async () => {
     const states: RecipeSiteConnectionState[] = []

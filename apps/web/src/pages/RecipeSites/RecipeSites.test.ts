@@ -64,10 +64,10 @@ const type = async (selector: string, value: string) => {
   })
   await settle()
 }
-const open = async (url: string) => {
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } })
+const open = async (url: string, client = newClient()) => {
   act(() => render(null, root))
   window.history.replaceState(null, '', url)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } })
   act(() => render(h(QueryClientProvider, { client }, h(RecipeSites, null)), root))
   await settle()
 }
@@ -275,6 +275,14 @@ describe('signing in to a collection', () => {
     await connectionIs(SIGNED_IN)
     await click('Remove moon')
     expect(root.textContent).toContain('Removed moon and signed out.')
+  })
+
+  it('reads the list again when the page is opened, also when another page just did', async () => {
+    const client = newClient()
+    client.setQueryData(['recipeSites'], [siteOf('moon.example', 0, { connection: SIGNED_IN })])
+    sites = [siteOf('moon.example', 0, { connection: { ...SIGNED_IN, needs_sign_in: true } })]
+    await open('/recipe-sites', client)
+    expect(buttons()[0]).toBe('Sign in again')
   })
 
   it('reads the list again when the page is shown again', async () => {

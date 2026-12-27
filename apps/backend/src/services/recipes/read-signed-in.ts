@@ -15,7 +15,10 @@ export const byggvirRecipeAddress = (url: string): { origin: string; slug: strin
 /** `needs_sign_in`: the recipe's collection is in the person's list, without a sign-in that works. */
 export type SignedInRead = { kind: 'found'; recipe: RecipeRead } | { kind: 'needs_sign_in' }
 
-/** Reads a recipe with the person's sign-in at its collection. Null when it gives no recipe or is not in their list. */
+/**
+ * Reads a recipe with the person's sign-in at its collection. Null when it gives no recipe or is not in their list.
+ * A renamed recipe is read at the address its old one leads to.
+ */
 export const createSignedInReader =
   ({
     getSiteByOrigin,
@@ -28,9 +31,15 @@ export const createSignedInReader =
     const address = byggvirRecipeAddress(url)
     const site = address && (await getSiteByOrigin(user, address.origin))
     if (!address || site?.kind !== 'byggvir') return null
-    const path = `/r/${address.slug}`
-    const answer = await readJson(user, site, `${path}.json`)
+    const ask = async (slug: string) => ({
+      answer: await readJson(user, site, `/r/${slug}.json`),
+      page: `${site.origin}/r/${slug}`,
+    })
+    const first = await ask(address.slug)
+    const renamed =
+      first.answer.kind === 'moved' && byggvirRecipeAddress(`${site.origin}${first.answer.path}`)
+    const { answer, page } = renamed ? await ask(renamed.slug) : first
     if (answer.kind === 'needs_sign_in' || answer.kind === 'not_connected') return { kind: 'needs_sign_in' }
-    const recipe = answer.kind === 'json' ? parseByggvirRecipe(answer.json, `${site.origin}${path}`) : null
+    const recipe = answer.kind === 'json' ? parseByggvirRecipe(answer.json, page) : null
     return recipe && { kind: 'found', recipe }
   }

@@ -642,6 +642,17 @@ describe('reading with the token', () => {
     expect(state.row).toEqual(rowOf())
   })
 
+  test.each([
+    ['/r/new.json?key=k', '/r/new.json?key=k'],
+    ['https://byggvir.example/r/new.json', '/r/new.json'],
+  ])('a redirect to %s in the collection is told, not followed', async (location, path) => {
+    const moved = () => new Response(null, { headers: { location }, status: 301 })
+    const { read, state } = setup({ answers: { '/api/recipes': moved }, row: rowOf() })
+    expect(await read()).toEqual({ kind: 'moved', path })
+    expect(requests).toHaveLength(1)
+    expect(state.row).toEqual(rowOf())
+  })
+
   test('the token does not go to an address outside the collection', async () => {
     const { connections, state } = setup({ row: rowOf() })
     expect(await connections.readJson('alice', SITE, '.evil.example/api')).toEqual({ kind: 'failed' })
