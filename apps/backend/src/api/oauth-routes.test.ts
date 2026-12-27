@@ -242,6 +242,47 @@ describe('what a failed disconnect or connect tells the client', () => {
   })
 })
 
+describe('what a failed Garmin login or MFA code tells the client', () => {
+  const dbError = Object.assign(new Error('relation "oauth_tokens" does not exist'), {
+    code: '42P01',
+    severity: 'ERROR',
+  })
+  const unreachable = Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:443'), { code: 'ECONNREFUSED' })
+
+  const loginWith = (error: Error) =>
+    supertest(buildApp({ login: vi.fn().mockRejectedValue(error) }))
+      .post('/auth/garmin/login')
+      .send({ email: 'a@b.c', password })
+  const mfaWith = (error: Error) =>
+    supertest(buildApp({ verifyMfa: vi.fn().mockRejectedValue(error) }))
+      .post('/auth/garmin/mfa')
+      .send({ mfa_code: '123456' })
+
+  test.each([
+    ['login', 'a database error', loginWith, dbError, 'Login failed', 'Garmin login endpoint error'],
+    ['login', 'a network error', loginWith, unreachable, 'Login failed', 'Garmin login endpoint error'],
+    ['MFA', 'a database error', mfaWith, dbError, 'MFA verification failed', 'Garmin MFA endpoint error'],
+    ['MFA', 'a network error', mfaWith, unreachable, 'MFA verification failed', 'Garmin MFA endpoint error'],
+  ])('%s: %s goes to the audit log only', async (_step, _kind, request, error, answer, audited) => {
+    const res = await request(error)
+
+    expect(res.status).toBe(401)
+    expect(res.body).toEqual({ error: answer, success: false })
+    expect(auditError).toHaveBeenCalledWith('alice', 'auth', audited, { error: String(error) })
+  })
+
+  test.each([
+    ['login', loginWith, 'Garmin SSO login failed (429)'],
+    ['MFA', mfaWith, 'MFA verification failed: MFA_CODE_INVALID: '],
+    ['MFA', mfaWith, 'MFA session expired. Please start login again.'],
+  ])('%s: the message %s is sent', async (_step, request, message) => {
+    const res = await request(new Error(message))
+
+    expect(res.status).toBe(401)
+    expect(res.body).toEqual({ error: message, success: false })
+  })
+})
+
 describe('Withings disconnect and push subscription', () => {
   test('disconnect drops the grant and resets the Withings sync state', async () => {
     const disconnect = vi.fn().mockResolvedValue(undefined)

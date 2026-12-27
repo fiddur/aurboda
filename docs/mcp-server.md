@@ -476,7 +476,8 @@ site in the first place.
 
 **Token lifetimes:** Access tokens expire after 1 hour, refresh tokens after 30 days. An app's token does
 not expire. A refresh token works once: refreshing ends it and its access token, and a second refresh with
-it, or one after the client was disconnected, answers `400` with `invalid_grant`.
+it, or one after the client was disconnected, answers `400` with `invalid_grant`. A failure of the server's
+own answers `500` with `server_error`, so a client keeps its refresh token and tries again.
 
 **Token storage:** the central `oauth_tokens` table holds the SHA-256 of a token, never the token. Those
 issued before that was so are stored as they are, and keep working until they expire.
