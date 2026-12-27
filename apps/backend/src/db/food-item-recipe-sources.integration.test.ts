@@ -10,6 +10,7 @@ import {
 import { _setDbForUser } from './connection.ts'
 import {
   findRecipeSource,
+  getFoodItemIdsByRecipeUrlKeys,
   getMinimumFieldsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
@@ -96,6 +97,19 @@ describe('food_item_recipe_sources integration', () => {
       new Map([[stew.food_item_id, ['iron']]]),
     )
     expect(await getMinimumFieldsByFoodItemIds(user, [])).toEqual(new Map())
+  })
+
+  test('food items by the addresses they were imported from', async () => {
+    const user = getTestUser()
+    const buns = await insertFor('buns', { url: 'https://byggvir.example/buns?key=k' })
+    await insertFor('soup')
+    expect(
+      await getFoodItemIdsByRecipeUrlKeys(user, [
+        'https://byggvir.example/buns',
+        'https://byggvir.example/unknown',
+      ]),
+    ).toEqual(new Map([['https://byggvir.example/buns', buns.food_item_id]]))
+    expect(await getFoodItemIdsByRecipeUrlKeys(user, [])).toEqual(new Map())
   })
 
   test('find matches the id at the site before the address', async () => {

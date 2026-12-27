@@ -189,6 +189,7 @@ export const toggleHiddenPage = (hidden: readonly string[], path: string, show: 
 
 const OTHER_PAGE_TITLES = [
   { href: '/shared-dashboards', label: 'Dashboards' },
+  { href: '/recipe-sites', label: 'Recipe sites' },
   { href: '/settings', label: 'Settings' },
   { href: '/notifications', label: 'Notifications' },
   { href: '/strength/live', label: 'Strength session' },

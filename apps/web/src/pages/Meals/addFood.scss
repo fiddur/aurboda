@@ -93,6 +93,23 @@
   object-fit: cover;
 }
 
+.add-food-list:empty {
+  margin: 0;
+}
+
+.add-food-site-failed {
+  margin: 1.5rem 0 0;
+  color: var(--color-text-muted);
+}
+
+.add-food-sites-link {
+  margin: 0.75rem 0 0;
+
+  a {
+    color: var(--color-accent);
+  }
+}
+
 .add-food-actions {
   display: flex;
   flex-wrap: wrap;

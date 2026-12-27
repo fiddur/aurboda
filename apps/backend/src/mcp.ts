@@ -112,6 +112,7 @@ import { registerNutrientRecommendationTools } from './mcp/nutrient-recommendati
 import { registerPeopleTools } from './mcp/people-tools.ts'
 import { registerQueryTools } from './mcp/query-tools.ts'
 import { refuseMutatingTools } from './mcp/read-only-gate.ts'
+import { registerRecipeSiteTools } from './mcp/recipe-site-tools.ts'
 import { registerReminderTools } from './mcp/reminder-tools.ts'
 import { registerReportTools } from './mcp/report-tools.ts'
 import { mcpRequestBudgetError } from './mcp/request-budget.ts'
@@ -326,6 +327,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     runAction: deps.runNotificationAction,
     webPush: deps.webPush,
   })
+  registerRecipeSiteTools(server, user)
   registerReminderTools(server, user)
   registerCheckInTools(server, user, { ...checkInDeps, activityMutated: deps.onActivityMutated })
   registerTestRunTools(server, user)

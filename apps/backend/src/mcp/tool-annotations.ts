@@ -87,6 +87,7 @@ export const OPEN_WORLD_TOOL_PREFIXES = ['sync_'] as const
 export const OPEN_WORLD_TOOLS = new Set([
   'add_challenge_comment',
   'add_oidc_provider',
+  'add_recipe_site',
   'add_relay',
   'approve_follower',
   'boost_timeline_post',
@@ -123,6 +124,7 @@ export const OPEN_WORLD_TOOLS = new Set([
   'resend_post_updates',
   'resolve_fediverse_url',
   'resync_garmin_activity_detail',
+  'search_recipes',
   'send_email_verification',
   'send_test_push',
   'set_nextcloud_calendars',

@@ -26,7 +26,7 @@ const ALTERNATES_BUDGET_MS = 10_000
 
 const PAGE_MAX_BYTES = 2_000_000
 
-const REQUEST_HEADERS = {
+export const RECIPE_REQUEST_HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/json',
   'User-Agent': 'Aurboda/1.0 (+https://aurboda.net; recipe reader)',
 }
@@ -44,8 +44,8 @@ const parseJson = (bytes: Uint8Array): unknown => {
 }
 
 /** The page or JSON at `url`; null when what answers is neither. */
-const fetchDocument = async (url: string, fetch: GuardedFetch): Promise<Document | null> => {
-  const answer = await fetchFollowingRedirects(url, { fetch, headers: REQUEST_HEADERS })
+export const fetchDocument = async (url: string, fetch: GuardedFetch): Promise<Document | null> => {
+  const answer = await fetchFollowingRedirects(url, { fetch, headers: RECIPE_REQUEST_HEADERS })
   if (answer?.response.status !== 200) return null
   const { headers } = answer.response
   const encoding = headers.get('content-encoding')?.trim().toLowerCase() || 'identity'
@@ -131,9 +131,9 @@ export const readRecipe = async (
   }
 }
 
-const productionDeps: ReadRecipeDeps = {
+export const recipeFetches: Pick<ReadRecipeDeps, 'fetchJson' | 'fetchPage'> = {
   fetchJson: createGuardedFetch(),
   fetchPage: createGuardedFetch({ maxBytes: PAGE_MAX_BYTES, truncate: true }),
 }
 
-export const readRecipeFromWeb = (url: string): Promise<ReadRecipeResult> => readRecipe(url, productionDeps)
+export const readRecipeFromWeb = (url: string): Promise<ReadRecipeResult> => readRecipe(url, recipeFetches)

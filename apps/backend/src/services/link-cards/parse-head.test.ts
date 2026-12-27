@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { parseHead } from './parse-head.ts'
+import { parseHead, parseSiteName } from './parse-head.ts'
 
 const HTML = 'text/html; charset=utf-8'
 const PAGE = 'https://site.example/r/cake'
@@ -172,4 +172,12 @@ describe('parseHead', () => {
       'Far down',
     )
   })
+})
+
+test('the name of a site is its own word for it, else the title of the page', () => {
+  const name = (html: string, max = 80) => parseSiteName(new TextEncoder().encode(html), HTML, max)
+  expect(name(`<title>Home</title>${og('title', 'Start')}${og('site_name', 'Bakery')}`)).toBe('Bakery')
+  expect(name(`<title> Home \n page </title>${og('title', 'Start')}`)).toBe('Home page')
+  expect(name('<title>Bakery</title>', 4)).toBe('Bak…')
+  expect(name('<p>Hello</p>')).toBeNull()
 })

@@ -136,6 +136,12 @@ const imageFields = (
   return { image_height: sized ? height : null, image_url, image_width: sized ? width : null }
 }
 
+/** What the page's site calls itself, else the page's `<title>`, as plain text of at most `max` characters. */
+export const parseSiteName = (bytes: Uint8Array, contentType: string | null, max: number): string | null => {
+  const { meta, title } = readHead(decodeHtml(bytes, contentType))
+  return plainText(meta.get('og:site_name'), max) ?? plainText(title, max)
+}
+
 /**
  * The preview an HTML page's `<head>` describes: Open Graph tags, then Twitter's, then the plain
  * ones. Null when it has no title. Every field is plain text; `finalUrl` is where the page was

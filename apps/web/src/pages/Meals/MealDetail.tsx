@@ -24,6 +24,7 @@ import {
   updateMealApi,
 } from '../../state/api'
 import { createDebouncedFlusher } from '../../utils/debouncedFlusher'
+import { recipeAddressFromText } from '../../utils/recipeAddress'
 import { LocationInfo, MEAL_LOCATION_WINDOW_MS } from '../EntityDetail/LocationInfo'
 import { NotesSection } from '../EntityDetail/NotesSection'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
@@ -50,6 +51,7 @@ import {
   mealTypeLabel,
   resolveMealTypeChange,
 } from './mealTypes'
+import { RecipeSiteOffer } from './RecipeSiteOffer'
 
 function MealTypeEditor({
   value,
@@ -216,6 +218,7 @@ function FoodItemRow({
   index,
   mealLabel,
   onChange,
+  onRecipeAdded,
   onRemove,
   autoFocus,
 }: {
@@ -223,6 +226,7 @@ function FoodItemRow({
   index: number
   mealLabel: string
   onChange: (index: number, item: FoodItemEdit) => void
+  onRecipeAdded: (foodItemId: string) => void
   onRemove: (index: number) => void
   autoFocus?: boolean
 }) {
@@ -247,13 +251,16 @@ function FoodItemRow({
   const closeRecipe = (reason: 'closed' | 'unread') => {
     setRecipeUrl(null)
     const name = nameAfterRecipeClose(reason, item.food_item_id, detail)
-    if (name !== undefined) update({ name })
+    // Text that is no address found the recipe at a site, and may find another.
+    if (name === undefined || (name === '' && !recipeAddressFromText(item.name))) return
+    update({ name })
   }
 
   const handleRecipeAdd = (food: ApiFoodItemDetail, row: RecipeMealRow) => {
     queryClient.setQueryData(['foodItem', food.id], food)
     void queryClient.invalidateQueries({ queryKey: ['foodItems'] })
     onChange(index, recipeItemToEdit(item, food, row))
+    onRecipeAdded(food.id)
     setRecipeUrl(null)
   }
 
@@ -303,11 +310,13 @@ function FoodItemsEditor({
   mealLabel,
   addPage,
   onChange,
+  onRecipeAdded,
 }: {
   items: FoodItemEdit[]
   mealLabel: string
   addPage: AddPageLink
   onChange: (items: FoodItemEdit[]) => void
+  onRecipeAdded: (foodItemId: string) => void
 }) {
   const isPhone = useMediaQuery(PHONE_QUERY)
   const [autoFocusIndex, setAutoFocusIndex] = useState<number | null>(null)
@@ -336,6 +345,7 @@ function FoodItemsEditor({
           index={i}
           mealLabel={mealLabel}
           onChange={handleChange}
+          onRecipeAdded={onRecipeAdded}
           onRemove={handleRemove}
           autoFocus={i === autoFocusIndex}
         />
@@ -484,6 +494,8 @@ export function MealDetail() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [addPageError, setAddPageError] = useState<string | null>(null)
   const [added, setAdded] = useState<{ index: number; name: string } | null>(null)
+  /** The food added just now, whose recipe site may be offered. */
+  const [addedFoodId, setAddedFoodId] = useState<string | null>(null)
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Stable ref to the latest save callback so the debounced flushers always
@@ -560,6 +572,7 @@ export function MealDetail() {
     const addedIndex = takeAdded(id)
     const addedItem = addedIndex === null ? undefined : initialItems[addedIndex]
     setAdded(addedIndex !== null && addedItem ? { index: addedIndex, name: addedItem.name } : null)
+    setAddedFoodId(addedItem?.food_item_id ?? null)
     setFlags(meal.sensitivities ?? [])
     setMacros({
       calories: meal.calories,
@@ -706,6 +719,7 @@ export function MealDetail() {
 
   const undoAdded = () => {
     if (!added) return
+    setAddedFoodId(null)
     commitItems(items.filter((_, i) => i !== added.index))
     itemsFlusherRef.current.flush()
   }
@@ -745,6 +759,7 @@ export function MealDetail() {
       </div>
 
       {added && <AddedNotice name={added.name} meal={label} onUndo={undoAdded} />}
+      {addedFoodId && <RecipeSiteOffer key={addedFoodId} foodItemId={addedFoodId} />}
 
       {meal.source && meal.source !== 'manual' && <p class="detail-source-caption">Source: {meal.source}</p>}
 
@@ -821,6 +836,7 @@ export function MealDetail() {
               mealLabel={label}
               addPage={{ error: addPageError, href: addPageHref, onClick: (e) => void handleAddPage(e) }}
               onChange={commitItems}
+              onRecipeAdded={setAddedFoodId}
             />
           </div>
 

@@ -115,6 +115,20 @@ export const findRecipeSource = async (
   return result.rows.length > 0 ? mapRow(result.rows[0]) : null
 }
 
+/** The food items imported from these addresses, by `url_key`; an address that was not imported is left out. */
+export const getFoodItemIdsByRecipeUrlKeys = async (
+  user: string,
+  urlKeys: string[],
+): Promise<Map<string, string>> => {
+  if (urlKeys.length === 0) return new Map()
+  const result = await query(
+    user,
+    'SELECT url_key, food_item_id FROM food_item_recipe_sources WHERE url_key = ANY($1::text[])',
+    [urlKeys],
+  )
+  return new Map(result.rows.map((row) => [row.url_key as string, row.food_item_id as string]))
+}
+
 export interface RecentRecipeRow extends Pick<
   RecipeSourceRow,
   'fetched_at' | 'food_item_id' | 'host' | 'image_url' | 'minimum_fields' | 'nutrition_state' | 'url'

@@ -241,6 +241,18 @@ class AppStateNavigationTest {
     }
 
     @Test
+    fun `a bracket opened in a shared address stays, whatever follows it`() {
+        val pie = "/meals/share?url=https%3A%2F%2Fsite.example%2Fpie_%28food%29"
+        assertEquals(pie, sharedPath("(see https://site.example/pie_(food).)."))
+        assertEquals(pie, sharedPath("https://site.example/pie_(food)" + ").".repeat(100_000)))
+    }
+
+    @Test
+    fun `only the start of a very long shared text is read`() {
+        assertEquals("/meals/share", sharedPath("a ".repeat(2000) + "https://site.example/pie"))
+    }
+
+    @Test
     fun `the characters of a shared address cannot add parameters to the page`() {
         assertEquals(
             "/meals/share?url=https%3A%2F%2Fsite.example%2Fr%3Fa%3D1%26embed%3D0%23top",

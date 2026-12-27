@@ -1,7 +1,7 @@
 import type { FoodItemDetail } from '@aurboda/api-spec'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { endOfDay, format, parseISO, startOfDay } from 'date-fns'
+import { endOfDay, format, isValid, parseISO, startOfDay } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
@@ -29,10 +29,12 @@ const messageOf = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : 'Something went wrong. Try again in a moment.'
 
 interface ChosenMeal {
-  /** yyyy-MM-dd */
+  /** yyyy-MM-dd, or empty while the field holds no whole date */
   day: string
   type: string
 }
+
+const hasDay = ({ day }: ChosenMeal): boolean => isValid(parseISO(day))
 
 /** The id of the latest meal of the type on the day, or undefined when there is none. */
 const findMealId = async ({ day, type }: ChosenMeal) => {
@@ -56,6 +58,8 @@ const useAddToChosenMeal = (meal: ChosenMeal, types: MealTypeChoice[]) => {
 
   const mutation = useMutation({
     mutationFn: async (item: FoodItemEdit): Promise<AddedRow | null> => {
+      // The field can be emptied while the recipe is imported.
+      if (!hasDay(meal)) throw new Error('Choose a date.')
       const existingId = await findMealId(meal)
       if (leftRef.current) return null
       if (existingId) return appendToMeal(queryClient, existingId, item, () => leftRef.current)
@@ -110,11 +114,13 @@ function MealChoice({
           required
           value={meal.day}
           disabled={disabled}
-          onInput={(e) => {
-            const day = (e.target as HTMLInputElement).value
-            if (day) onChange({ day })
-          }}
+          onInput={(e) => onChange({ day: (e.target as HTMLInputElement).value })}
         />
+        {!hasDay(meal) && (
+          <span class="shared-recipe-error" role="alert">
+            Choose a date
+          </span>
+        )}
       </label>
     </div>
   )
@@ -148,6 +154,7 @@ function RecipeForMeal({ url, types }: { url: string; types: MealTypeChoice[] })
           inline
           url={url}
           mealLabel={mealTypeLabel(meal.type)}
+          addDisabled={!hasDay(meal)}
           onAdd={handleRecipeAdd}
           onClose={() => route('/meals')}
         />
@@ -156,7 +163,7 @@ function RecipeForMeal({ url, types }: { url: string; types: MealTypeChoice[] })
       {error && tried && (
         <p class="shared-recipe-error" role="alert">
           {tried.name} was not added. {messageOf(error)}{' '}
-          <button type="button" class="btn-secondary" onClick={() => add(tried)}>
+          <button type="button" class="btn-secondary" disabled={!hasDay(meal)} onClick={() => add(tried)}>
             Try again
           </button>
         </p>

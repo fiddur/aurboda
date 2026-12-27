@@ -38,6 +38,7 @@ vi.mock('@tanstack/react-query', async () => {
       }, [])
       return state
     },
+    useQueryClient: () => ({ invalidateQueries: async () => {} }),
   }
 })
 vi.mock('../state/api', () => mocks)

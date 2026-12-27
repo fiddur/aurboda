@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { h, render } from 'preact'
+import { useState } from 'preact/hooks'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ searchFoodItemsApi: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  fetchRecipeSitesApi: vi.fn(),
+  searchFoodItemsApi: vi.fn(),
+  searchRecipeSitesApi: vi.fn(),
+}))
 vi.mock('../state/api', () => mocks)
 
 import { FoodItemAutocomplete } from './FoodItemAutocomplete'
@@ -11,17 +17,22 @@ import { FoodItemAutocomplete } from './FoodItemAutocomplete'
 const address = 'https://byggvir.example/r/buns'
 const root = document.createElement('div')
 const onPickRecipe = vi.fn()
+let client: QueryClient
 
 const show = (value: string, withRecipes = true) =>
   act(() =>
     render(
-      h(FoodItemAutocomplete, {
-        onChange: () => {},
-        onCreate: vi.fn(),
-        onSelect: () => {},
-        value,
-        ...(withRecipes && { onPickRecipe }),
-      }),
+      h(
+        QueryClientProvider,
+        { client },
+        h(FoodItemAutocomplete, {
+          onChange: () => {},
+          onCreate: vi.fn(),
+          onSelect: () => {},
+          value,
+          ...(withRecipes && { onPickRecipe }),
+        }),
+      ),
       root,
     ),
   )
@@ -31,18 +42,20 @@ const press = (key: string) => act(() => void input().dispatchEvent(new Keyboard
 const wait = () => act(async () => void (await vi.advanceTimersByTimeAsync(400)))
 const rows = () => [...root.querySelectorAll('li')].map((li) => li.textContent)
 
-describe('FoodItemAutocomplete with a recipe address', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    document.body.append(root)
-    mocks.searchFoodItemsApi.mockResolvedValue([{ id: 'a', name: 'Bun' }])
-  })
-  afterEach(() => {
-    act(() => render(null, root))
-    vi.useRealTimers()
-    vi.resetAllMocks()
-  })
+beforeEach(() => {
+  vi.useFakeTimers()
+  document.body.append(root)
+  client = new QueryClient()
+  mocks.fetchRecipeSitesApi.mockResolvedValue([])
+  mocks.searchFoodItemsApi.mockResolvedValue([{ id: 'a', name: 'Bun' }])
+})
+afterEach(() => {
+  act(() => render(null, root))
+  vi.useRealTimers()
+  vi.resetAllMocks()
+})
 
+describe('FoodItemAutocomplete with a recipe address', () => {
   it('offers the recipe alone and runs no search', async () => {
     show(address)
     expect(rows()).toEqual([])
@@ -107,5 +120,136 @@ describe('FoodItemAutocomplete with a recipe address', () => {
     await wait()
     expect(mocks.searchFoodItemsApi).toHaveBeenLastCalledWith(address, 8)
     expect(rows().join()).not.toContain('Get the recipe')
+  })
+})
+
+describe('FoodItemAutocomplete with recipe sites', () => {
+  const siteOf = (name: string) => ({ id: name, name, search_kind: 'byggvir' })
+  const onSelect = vi.fn()
+  const onCreate = vi.fn()
+
+  function Field({ initial }: { initial: string }) {
+    const [value, setValue] = useState(initial)
+    return h(FoodItemAutocomplete, { onChange: setValue, onCreate, onPickRecipe, onSelect, value })
+  }
+  const open = (initial = '') => {
+    act(() => render(h(QueryClientProvider, { client }, h(Field, { initial })), root))
+    focus()
+  }
+  const settle = async (ms: number) => {
+    await act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+  }
+  const typeIn = async (text: string, ms = 700) => {
+    await settle(0)
+    act(() => {
+      input().value = text
+      input().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle(ms)
+  }
+  const active = () => root.querySelector('.active')?.textContent
+
+  beforeEach(() => {
+    mocks.fetchRecipeSitesApi.mockResolvedValue([siteOf('Moon'), siteOf('Fog')])
+    mocks.searchRecipeSitesApi.mockResolvedValue({
+      sites: [
+        {
+          results: [
+            { title: 'Moon buns', url: 'https://moon.example/r/buns' },
+            { title: 'Star buns', url: 'https://moon.example/r/star' },
+          ],
+          site: siteOf('Moon'),
+          status: 'ok',
+        },
+        { results: [], site: siteOf('Fog'), status: 'failed' },
+      ],
+    })
+  })
+
+  it('shows what each has between the foods and the create row', async () => {
+    open()
+    await typeIn('buns')
+    expect(rows()).toEqual([
+      'Bun(no data)',
+      'Moon',
+      'Moon buns',
+      'Star buns',
+      'Could not search Fog',
+      '+ Create “buns”',
+    ])
+  })
+
+  it('marks a recipe that is in the foods, and shows whole kcal', async () => {
+    mocks.searchFoodItemsApi.mockResolvedValue([{ calories: 230.72259999999997, id: 'a', name: 'Bun' }])
+    mocks.searchRecipeSitesApi.mockResolvedValue({
+      sites: [
+        {
+          results: [{ food_item_id: 'a', title: 'Moon buns', url: 'https://moon.example/r/buns' }],
+          site: siteOf('Moon'),
+          status: 'ok',
+        },
+      ],
+    })
+    open()
+    await typeIn('buns')
+    expect(rows()).toEqual(['Bun231 kcal', 'Moon', 'Moon bunsIn your foods', '+ Create “buns”'])
+  })
+
+  it('picks a recipe with a click, after the press has blurred the field', async () => {
+    open()
+    await typeIn('buns')
+    act(() => input().blur())
+    await settle(700)
+    act(() => root.querySelectorAll('li')[2]?.click())
+    expect(onPickRecipe).toHaveBeenCalledWith('https://moon.example/r/buns')
+    expect(rows()).toEqual([])
+  })
+
+  it('takes the arrow keys through the recipes, past the headings', async () => {
+    open()
+    await typeIn('buns')
+    const passed = [1, 2, 3, 4, 5].map(() => {
+      press('ArrowDown')
+      return active()
+    })
+    expect(passed).toEqual(['Bun(no data)', 'Moon buns', 'Star buns', '+ Create “buns”', '+ Create “buns”'])
+    press('ArrowUp')
+    press('Enter')
+    expect(onPickRecipe).toHaveBeenCalledWith('https://moon.example/r/star')
+  })
+
+  it('keeps the active row when the sites answer above it', async () => {
+    open()
+    await typeIn('buns', 400)
+    press('ArrowDown')
+    press('ArrowDown')
+    expect(active()).toBe('+ Create “buns”')
+    await settle(400)
+    expect(rows()).toContain('Moon buns')
+    expect(active()).toBe('+ Create “buns”')
+    press('Enter')
+    expect(onCreate).toHaveBeenCalledWith('buns')
+    expect(onPickRecipe).not.toHaveBeenCalled()
+  })
+
+  it('searches on Enter without waiting, when no row is active', async () => {
+    open()
+    await typeIn('buns', 0)
+    press('Enter')
+    await settle(0)
+    expect(mocks.searchRecipeSitesApi).toHaveBeenCalledExactlyOnceWith('buns')
+    expect(rows()).toContain('Moon buns')
+  })
+
+  it('does not search for a name that was there, or was picked', async () => {
+    open('Moon buns')
+    await settle(700)
+    await typeIn('bun', 400)
+    press('ArrowDown')
+    press('Enter')
+    expect(onSelect).toHaveBeenCalled()
+    await settle(700)
+    expect(mocks.searchRecipeSitesApi).not.toHaveBeenCalled()
   })
 })
