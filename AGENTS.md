@@ -172,7 +172,7 @@ Row mappers in `db/row-mappers.ts` use type guards with api-spec constants (e.g.
    `errorResponse()` in `responses.ts` for error statuses). `src/route-coverage.test.ts` fails on a
    backend route the spec does not document; `undocumented-routes.json` lists the routes from
    before that check and only shrinks.
-6. Regenerate: `cd packages/api-spec && pnpm generate` (updates OpenAPI YAML/JSON, TypeScript types, and Kotlin models).
+6. Regenerate: `cd packages/api-spec && pnpm generate` (updates OpenAPI YAML/JSON and Kotlin models).
 7. Use the generated Kotlin models in the Android app.
 
 ## Git workflow
