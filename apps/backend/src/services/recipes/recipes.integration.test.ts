@@ -139,7 +139,10 @@ describe('recipes service', () => {
       title: 'Secret buns',
       url: 'https://byggvir.example/r/secret-buns',
     })
-    const { readSignedIn, service } = signedInServiceFor({ kind: 'unreadable' }, { kind: 'found', recipe: secret })
+    const { readSignedIn, service } = signedInServiceFor(
+      { kind: 'unreadable' },
+      { kind: 'found', recipe: secret },
+    )
     expect(await service.preview(user, secret.url)).toEqual({ kind: 'found', preview: secret })
     const id = await importedId(service)
     expect(readSignedIn).toHaveBeenLastCalledWith(user, URL_GIVEN)

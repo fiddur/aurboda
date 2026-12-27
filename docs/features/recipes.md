@@ -291,13 +291,13 @@ The rest of the sign-in has no tool: `GET /recipe-sites/oauth/client.json`, `GET
 and `POST /recipe-sites/oauth/complete` (see [Signing in to a collection](#signing-in-to-a-collection)). A refused
 sign-in says why in `error`.
 
-| Status | Message                                                        |
-| ------ | -------------------------------------------------------------- |
-| 400    | Only public https addresses can be read                        |
-| 409    | You have 20 recipe sites, which is the most. Remove one first. |
-| 422    | No recipe was found on the page                                |
-| 429    | Too many recipes read at once. Try again in a minute.          |
-| 502    | The page could not be read                                     |
+| Status | Message                                                                                       |
+| ------ | --------------------------------------------------------------------------------------------- |
+| 400    | Only public https addresses can be read                                                       |
+| 409    | You have 20 recipe sites, which is the most. Remove one first.                                |
+| 422    | No recipe was found on the page                                                               |
+| 429    | Too many recipes read at once. Try again in a minute.                                         |
+| 502    | The page could not be read                                                                    |
 | 502    | The recipe could not be read. If it is private, sign in to its collection under Recipe sites. |
 
 ## Fetching

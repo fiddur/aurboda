@@ -40,6 +40,7 @@ const setup = () => {
     clientDocument: () => null,
     complete: async () => ({ kind: 'auth_failed' }),
     disconnect: async (_user, id) => (id === ID ? SITE : null),
+    disconnectAll: async () => undefined,
     readJson: async () => ({ kind: 'not_connected' }),
     start: async (_user, id) =>
       id === ID

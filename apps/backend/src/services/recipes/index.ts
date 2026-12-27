@@ -121,10 +121,7 @@ export const createRecipesService = ({
   const read = async (
     user: string,
     url: string,
-  ): Promise<
-    | { kind: 'found'; needs_connection: boolean; recipe: RecipeRead }
-    | { kind: RecipeRefusal }
-  > => {
+  ): Promise<{ kind: 'found'; needs_connection: boolean; recipe: RecipeRead } | { kind: RecipeRefusal }> => {
     if (!budget.take(user)) return { kind: 'rate_limited' }
     const result = await readRecipe(url)
     if (result.kind === 'found') return { ...result, needs_connection: false }

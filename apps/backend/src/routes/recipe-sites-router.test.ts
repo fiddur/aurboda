@@ -49,6 +49,7 @@ const setup = (
     clientDocument: () => CLIENT,
     complete: vi.fn<RecipeSiteConnections['complete']>(async () => ({ kind: 'connected', site: SITE })),
     disconnect: async (_user, id) => (id === ID ? SITE : null),
+    disconnectAll: async () => undefined,
     readJson: async () => ({ kind: 'not_connected' }),
     start: vi.fn<RecipeSiteConnections['start']>(async (_user, id) =>
       id === ID
