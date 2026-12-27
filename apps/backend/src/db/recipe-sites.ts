@@ -94,13 +94,16 @@ export const deleteRecipeSite = async (db: Queryable | string, id: string): Prom
   return (result.rowCount ?? 0) > 0
 }
 
-/** The hosts recipes were imported from that are not in the list, the latest first. */
+/** The hosts recipes were imported from that are not in the list, with or without `www.`, the latest first. */
 export const listUnlistedRecipeHosts = async (db: Queryable | string): Promise<UnlistedRecipeHost[]> => {
   const result = await query(
     db,
     `SELECT s.host, COUNT(*)::int AS recipe_count, MAX(s.fetched_at) AS last_fetched_at
        FROM food_item_recipe_sources s
-      WHERE NOT EXISTS (SELECT 1 FROM recipe_sites r WHERE r.origin = 'https://' || s.host)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM recipe_sites r
+         WHERE regexp_replace(r.origin, '^https://(www[.])?', '') = regexp_replace(s.host, '^www[.]', '')
+      )
       GROUP BY s.host
       ORDER BY last_fetched_at DESC, s.host`,
   )

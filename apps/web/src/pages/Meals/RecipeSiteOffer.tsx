@@ -4,6 +4,8 @@ import { useEffect, useState } from 'preact/hooks'
 import { refreshRecipeSites, useRecipeSites } from '../../components/recipeSites'
 import { addRecipeSiteApi, fetchFoodItemDetailApi } from '../../state/api'
 
+const withoutWww = (host: string): string => host.replace(/^www\./, '')
+
 const offeredKey = (host: string): string => `recipeSiteOffered:${host}`
 
 const wasOffered = (host: string): boolean => {
@@ -38,7 +40,8 @@ export function RecipeSiteOffer({ foodItemId }: { foodItemId: string }) {
   })
 
   useEffect(() => {
-    if (host === undefined || !sites || sites.some((site) => site.host === host) || wasOffered(host)) return
+    if (host === undefined || !sites || wasOffered(host)) return
+    if (sites.some((site) => withoutWww(site.host) === withoutWww(host))) return
     rememberOffered(host)
     setOffered(host)
   }, [host, sites])

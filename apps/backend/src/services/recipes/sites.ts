@@ -180,8 +180,8 @@ const searchByggvir = async (
     )
     return (
       recipeRows(json)
-        ?.flatMap((row) => searchResult(origin, row))
-        .slice(0, MAX_RESULTS) ?? null
+        ?.slice(0, MAX_RESULTS)
+        .flatMap((row) => searchResult(origin, row)) ?? null
     )
   } catch {
     return null

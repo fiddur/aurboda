@@ -503,10 +503,12 @@ describe('the offer to list the site of a recipe added', () => {
   })
 
   it('is not made for a listed site, nor for a food that is no recipe', async () => {
-    mocks.fetchRecipeSitesApi.mockResolvedValue([{ host: 'byggvir.example', id: 's1', search_kind: null }])
-    await addBun()
-    expect(offer()).toEqual([])
-    act(() => render(null, root))
+    for (const host of ['byggvir.example', 'www.byggvir.example']) {
+      mocks.fetchRecipeSitesApi.mockResolvedValue([{ host, id: 's1', search_kind: null }])
+      await addBun()
+      expect(offer()).toEqual([])
+      act(() => render(null, root))
+    }
     mocks.fetchRecipeSitesApi.mockResolvedValue([])
     mocks.fetchFoodItemDetailApi.mockResolvedValue(BUN)
     await addBun()

@@ -114,6 +114,10 @@ describe('recipe_sites integration', () => {
     await logRecipe('new.example:8443', 'buns', '2026-12-02T12:00:00Z')
     await logRecipe('new.example:8443', 'soup', '2026-12-24T12:00:00Z')
     await insertSite('listed.example')
+    await logRecipe('www.bare.example', 'pie', '2026-12-25T12:00:00Z')
+    await insertSite('bare.example')
+    await logRecipe('full.example', 'pie', '2026-12-25T12:00:00Z')
+    await insertSite('www.full.example')
     expect(await listUnlistedRecipeHosts(getTestUser())).toEqual([
       { host: 'new.example:8443', last_fetched_at: new Date('2026-12-24T12:00:00Z'), recipe_count: 2 },
       { host: 'old.example', last_fetched_at: new Date('2026-12-01T12:00:00Z'), recipe_count: 1 },
