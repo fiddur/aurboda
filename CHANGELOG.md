@@ -7,6 +7,23 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-28
+
+- **Log a meal from a recipe's web address.** Paste the address where you add food, say how many portions you ate, and the recipe with its nutrition is on the meal and kept among your foods. [Read more](docs/features/recipes.md)
+- **Share a recipe to Aurboda.** With the Android app, or the web app installed on Android, share a recipe page from the browser and pick the meal it goes on. [Read more](docs/features/recipes.md#sharing-a-page-to-aurboda)
+- **Recipes without numbers can be worked out.** Match the ingredients to foods and Aurboda adds up the nutrition, and it remembers your matches for the next recipe. [Read more](docs/features/recipes.md#working-it-out-from-the-ingredients)
+- **Your recipe sites, searched with your foods.** Keep a list of the sites you use, and the food search finds recipes in those that are Byggvir collections. [Read more](docs/features/recipes.md#recipe-sites)
+- **Sign in to a Byggvir collection.** Your private recipes and drafts there can then be found and logged too, and Aurboda can only read them. [Read more](docs/features/recipes.md#signing-in-to-a-collection)
+- **Notice when a recipe has changed.** A recipe you log again is compared with its page, and you choose whether to take the new numbers. [Read more](docs/features/recipes.md#when-a-recipe-changes)
+- **Numbers that are a minimum say so.** When a recipe or one of its ingredients lacks some values, the food, the meal and the day's totals show ≥ in front. [Read more](docs/features/recipes.md#minimums-in-meals)
+- **A page of its own for adding food on a phone.** It has search, the barcode scanner, your recent recipes and the foods you log most often in that meal. [Read more](docs/features/meals.md#adding-food-on-a-phone)
+- **Treadmill sessions are logged by default.** The Android Live screen says what happened to each session, offers to log one the switch missed, and keeps the phone's screen on. [Read more](docs/android-app.md#live-sensors)
+- **Admins can cancel outstanding invitations.** One button stops every invitation link created so far, and a new one lasts at most 30 days. [Read more](docs/admin.md#invitations)
+- **Calendar addresses and the RescueTime key stay on the server.** Settings show only a calendar's host, and API clients and connected assistants no longer get the address or the key. [Read more](docs/calendars.md#through-the-api)
+- **A restored Android app asks you to sign in again.** The sign-in and health data waiting to be sent are left out of Android's cloud backup. [Read more](docs/android-app.md#backups)
+- **Self-hosted servers run with fewer rights.** The backend no longer runs as root in the image, and browsers now enforce the content security policy, with a setting to turn that off. [Read more](docs/docker.md#architecture)
+- **Smaller fixes.** An activity file that cannot be read says why, one of two calendars with the same name can be removed, and error messages no longer show database or network details.
+
 ## 2026-12-26
 
 - **Link previews in the feed.** A post that links to a web page shows a card with the page's title, description and picture, and long links from Mastodon are shortened. [Read more](docs/features/feed.md#link-previews)
