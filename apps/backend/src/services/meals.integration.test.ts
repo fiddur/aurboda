@@ -755,6 +755,26 @@ describe('Meals service integration tests', () => {
       expect(bad.error).toMatch(/does not belong/i)
     })
 
+    test('a database failure while the foods are resolved is thrown, not reported as invalid input', async () => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, { name: 'F', default_quantity: 100, default_unit: 'g' })
+      const food_items = [{ food_item_id: food.id, name: 'F', quantity: 100, unit: 'g' }]
+      const meal = await addMeal(user, { food_items, time: '2026-04-26T15:00:00Z' })
+
+      const client = getTestDbClient()
+      await client.query('ALTER TABLE food_items RENAME COLUMN name TO name_away')
+      try {
+        await expect(addMeal(user, { food_items, time: '2026-04-26T16:00:00Z' })).rejects.toMatchObject({
+          code: '42703',
+        })
+        await expect(updateMealById(user, meal.data!.id, { food_items })).rejects.toMatchObject({
+          code: '42703',
+        })
+      } finally {
+        await client.query('ALTER TABLE food_items RENAME COLUMN name_away TO name')
+      }
+    })
+
     test('resnapshot preserves the snapshot when the portion has been deleted', async () => {
       // Regression: if the portion was deleted since logging, the recorded
       // (quantity, unit) on the link are portion-label values (e.g. 3 ruta)

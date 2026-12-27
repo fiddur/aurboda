@@ -1,6 +1,7 @@
 import type { ImportCronometerBody, ImportCronometerResult } from '@aurboda/api-spec'
 
 import { setMealLogCompleted } from '../db/index.ts'
+import { logHiddenError, routeErrorMessage } from '../http-error.ts'
 import { parseCronometerCompletedDays, parseCronometerServings } from './cronometer-parse.ts'
 import { type AddMealInput, addMeal } from './meals.ts'
 import { getUserTimezone } from './settings.ts'
@@ -25,8 +26,6 @@ const capped = (errors: string[]): string[] =>
     ? errors
     : [...errors.slice(0, MAX_ERRORS), `…and ${errors.length - MAX_ERRORS} more`]
 
-const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-
 /**
  * Both files are read before anything is written, so one that is not a Cronometer export changes nothing. Each
  * meal is stored as `PUT /meals` stores it, under an ID made from its day and group.
@@ -46,10 +45,10 @@ export const importCronometer = async (
   const errors = [...servings.errors]
   let stored = 0
   for (const { day, group, meal } of servings.meals) {
-    const result = await deps.addMeal(user, meal).catch((error: unknown) => ({
-      error: errorText(error),
-      success: false,
-    }))
+    const result = await deps.addMeal(user, meal).catch((error: unknown) => {
+      logHiddenError('Storing a Cronometer meal', error)
+      return { error: routeErrorMessage(error, 'not stored'), success: false }
+    })
     if (result.success) stored++
     else errors.push(`${day} ${group}: ${result.error ?? 'not stored'}`)
   }
