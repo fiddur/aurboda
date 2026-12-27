@@ -19,7 +19,7 @@ const setup = (
   const site = { id: 'site', kind, origin: ORIGIN } as RecipeSiteRow
   const readJson = vi.fn<RecipeSiteConnections['readJson']>(async () => answer)
   const read = createSignedInReader({
-    getSiteByOrigin: async (_user, origin) => (origin === ORIGIN ? site : null),
+    listSites: async () => [site],
     readJson,
   })
   return { read, readJson, site }
@@ -63,6 +63,15 @@ describe('createSignedInReader', () => {
     expect(readJson).toHaveBeenCalledWith('alice', site, '/r/moon-buns.json')
   })
 
+  test('counts the address with and without `www.` as one collection, and asks at the listed one', async () => {
+    const { read, readJson, site } = setup()
+    expect(await read('alice', 'https://www.byggvir.example/r/moon-buns')).toMatchObject({
+      kind: 'found',
+      recipe: { host: 'byggvir.example', url: `${ORIGIN}/r/moon-buns` },
+    })
+    expect(readJson).toHaveBeenCalledWith('alice', site, '/r/moon-buns.json')
+  })
+
   test('asks for nothing elsewhere', async () => {
     const { read, readJson } = setup()
     expect(await read('alice', 'https://other.example/r/moon-buns')).toBeNull()
@@ -93,16 +102,18 @@ describe('createSignedInReader', () => {
   test('follows an old address once, and to a recipe only', async () => {
     const url = `${ORIGIN}/r/old-buns`
     const around = setup({ kind: 'moved', path: '/r/old-buns.json' })
-    expect(await around.read('alice', url)).toBeNull()
+    expect(await around.read('alice', url)).toEqual({ kind: 'failed' })
     expect(around.readJson).toHaveBeenCalledTimes(2)
     const away = setup({ kind: 'moved', path: '/api/me' })
-    expect(await away.read('alice', url)).toBeNull()
+    expect(await away.read('alice', url)).toEqual({ kind: 'failed' })
     expect(away.readJson).toHaveBeenCalledTimes(1)
   })
 
-  test('is null when the collection gives no recipe', async () => {
-    const url = `${ORIGIN}/r/moon-buns`
-    expect(await setup({ kind: 'failed' }).read('alice', url)).toBeNull()
-    expect(await setup({ json: { id: 1 }, kind: 'json' }).read('alice', url)).toBeNull()
+  test.each<[string, SignedInAnswer, string]>([
+    ['has no such recipe', { kind: 'missing' }, 'missing'],
+    ['does not answer', { kind: 'failed' }, 'failed'],
+    ['answers something else', { json: { id: 1 }, kind: 'json' }, 'failed'],
+  ])('tells when the collection %s', async (_, answer, kind) => {
+    expect(await setup(answer).read('alice', `${ORIGIN}/r/moon-buns`)).toEqual({ kind })
   })
 })

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import type { FoodItemDetail, RecipePreview } from '@aurboda/api-spec'
+import type { FoodItemDetail, RecipePreview, RecipeSaved } from '@aurboda/api-spec'
 
 import { h, render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  fetchFoodItemDetailApi: vi.fn(),
   importRecipeApi: vi.fn(),
   previewRecipeApi: vi.fn(),
 }))
@@ -16,12 +17,12 @@ vi.mock('@tanstack/react-query', async () => {
   return {
     useMutation: ({ mutationFn }: { mutationFn: (v: unknown) => Promise<unknown> }) => {
       const [state, setState] = useState<{ error?: unknown; isPending: boolean }>({ isPending: false })
-      const mutate = (vars: unknown, options: { onSuccess: (result: unknown) => void }) => {
+      const mutate = (vars: unknown, options?: { onSuccess: (result: unknown) => void }) => {
         setState({ isPending: true })
         mutationFn(vars).then(
           (result) => {
             setState({ isPending: false })
-            options.onSuccess(result)
+            options?.onSuccess(result)
           },
           (error: unknown) => setState({ error, isPending: false }),
         )
@@ -30,13 +31,18 @@ vi.mock('@tanstack/react-query', async () => {
     },
     useQuery: ({ queryFn }: { queryFn: () => Promise<unknown> }) => {
       const [state, setState] = useState<{ data?: unknown; error?: unknown }>({})
+      const refetch = async () => {
+        try {
+          setState({ data: await queryFn() })
+        } catch (error) {
+          setState((known) => ({ data: known.data, error }))
+          throw error
+        }
+      }
       useEffect(() => {
-        queryFn().then(
-          (data) => setState({ data }),
-          (error: unknown) => setState({ error }),
-        )
+        refetch().catch(() => {})
       }, [])
-      return state
+      return { ...state, refetch }
     },
     useQueryClient: () => ({ invalidateQueries: async () => {} }),
   }
@@ -63,6 +69,22 @@ const preview = (overrides: Partial<RecipePreview> = {}): RecipePreview => ({
   total_weight_g: 600,
   url,
   weight_basis: 'ingredients',
+  ...overrides,
+})
+const saved = (overrides: Partial<RecipeSaved> = {}): RecipeSaved => ({
+  changed: false,
+  changed_fields: [],
+  edited_by_hand: false,
+  fetched_at: '2026-12-26T10:00:00.000Z',
+  food_item_id: 'f',
+  minimum_fields: ['fat'],
+  name: 'Buns',
+  nutrition_state: 'full',
+  page_status: 'read',
+  per_portion: { calories: 130, fat: 5, protein: 4 },
+  portion_weight_g: 40,
+  servings: 10,
+  servings_text: 'rolls',
   ...overrides,
 })
 const noNumbers = (overrides: Partial<RecipePreview> = {}) =>
@@ -219,8 +241,8 @@ describe('RecipeCard', () => {
   })
 
   it('stays open with a message when the food has no unit for the amount', async () => {
-    mocks.importRecipeApi.mockResolvedValue({ ...detail, portions: [] })
-    await open(preview({ food_item_id: 'f' }))
+    mocks.fetchFoodItemDetailApi.mockResolvedValue({ ...detail, portions: [] })
+    await open(preview({ saved: saved() }))
     expect(dialog().textContent).toContain('Already in your foods')
     await click(button('Share'))
     await click(button('Add to Lunch'))
@@ -260,9 +282,124 @@ describe('RecipeCard', () => {
     expect(mocks.importRecipeApi).toHaveBeenCalledWith({ nutrients: { calories: 240, protein: 0 }, url })
   })
 
-  it('offers no typing for a recipe already in the foods, whose import ignores it', async () => {
-    await open(noNumbers({ food_item_id: 'f' }))
+  it('offers no typing for a recipe already in the foods', async () => {
+    mocks.fetchFoodItemDetailApi.mockResolvedValue(detail)
+    await open(noNumbers({ saved: saved({ nutrition_state: 'none', per_portion: undefined }) }))
     expect(dialog().querySelector('input[type="radio"]')).toBeNull()
+    await click(button('Add to Lunch'))
+    expect(onAdd).toHaveBeenCalledWith(detail, { quantity: 1, unit: 'buns' })
+  })
+
+  describe('for a recipe already in the foods', () => {
+    const notice = () => dialog().querySelector('.recipe-change')
+    const changed = (overrides: Partial<RecipeSaved> = {}) =>
+      preview({ saved: saved({ changed: true, changed_fields: ['calories'], ...overrides }) })
+
+    it('counts in the stored numbers and adds the food without an import', async () => {
+      mocks.fetchFoodItemDetailApi.mockResolvedValue(detail)
+      await open(preview({ saved: saved() }))
+      expect(dialog().textContent).toContain('Already in your foods.')
+      expect(notice()).toBeNull()
+      expect(values()[0]).toBe('Calories130 kcal')
+      expect(button('rolls')).toBeDefined()
+      await click(button('Grams'))
+      expect(amountInput().value).toBe('40')
+      await click(button('Share'))
+      await click(button('All'))
+      expect(values()[0]).toBe('Calories1300 kcal')
+      await click(button('Add to Lunch'))
+      expect(mocks.fetchFoodItemDetailApi).toHaveBeenCalledExactlyOnceWith('f')
+      expect(mocks.importRecipeApi).not.toHaveBeenCalled()
+      expect(onAdd).toHaveBeenCalledWith(detail, { portion: whole, portion_count: 1 })
+    })
+
+    it('labels and credits the stored numbers, not those of the page', async () => {
+      await open(preview({ saved: saved({ nutrition_state: 'none', per_portion: { calories: 90 } }) }))
+      expect(dialog().querySelector('.recipe-card-state')?.textContent).toBe('No nutrition on the page')
+      expect(dialog().querySelector('.recipe-card-credit')?.textContent).toBe('From byggvir.example')
+    })
+
+    it('says what changed, and keeps the stored numbers when asked to', async () => {
+      await open(changed({ changed_fields: ['calories', 'protein'] }))
+      expect([...(notice()?.querySelectorAll('p') ?? [])].map((p) => p.textContent)).toEqual([
+        'This recipe has changed at byggvir.example since you saved it.',
+        '130 kcal per portion before, 150 kcal now.',
+        'Protein changed.',
+        'Number of portions: 12 now, 10 before.',
+      ])
+      await click(button('Keep mine'))
+      expect(notice()).toBeNull()
+      expect(values()[0]).toBe('Calories130 kcal')
+      expect(mocks.importRecipeApi).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(dialog())
+    })
+
+    it('takes the new numbers and shows them without the notice', async () => {
+      await open(changed())
+      mocks.previewRecipeApi.mockResolvedValue(
+        preview({ saved: saved({ per_portion: { calories: 150 }, servings: undefined }) }),
+      )
+      await click(button('Use the new numbers'))
+      expect(mocks.importRecipeApi).toHaveBeenCalledExactlyOnceWith({ refresh: true, url })
+      expect(mocks.previewRecipeApi).toHaveBeenCalledTimes(2)
+      expect(notice()).toBeNull()
+      expect(values()).toEqual(['Calories150 kcal'])
+      expect(button('Share')).toBeUndefined()
+      expect(onAdd).not.toHaveBeenCalled()
+    })
+
+    it('shows a failed refresh in the notice and changes nothing', async () => {
+      mocks.importRecipeApi.mockRejectedValue(new Error('The page could not be read'))
+      await open(changed())
+      await click(button('Use the new numbers'))
+      expect(notice()?.querySelector('[role="alert"]')?.textContent).toBe('The page could not be read')
+      expect(button('Use the new numbers').disabled).toBe(false)
+      expect(values()[0]).toBe('Calories130 kcal')
+    })
+
+    it('can be added while the notice is there', async () => {
+      mocks.fetchFoodItemDetailApi.mockResolvedValue(detail)
+      await open(changed())
+      await click(button('Add to Lunch'))
+      expect(onAdd).toHaveBeenCalledWith(detail, { quantity: 1, unit: 'buns' })
+    })
+
+    it('says that the new numbers replace edits made by hand', async () => {
+      await open(changed({ edited_by_hand: true }))
+      expect(notice()?.textContent).toContain(
+        'You have edited this food by hand. The new numbers replace your edits.',
+      )
+    })
+
+    it('offers no numbers when the page has none any more', async () => {
+      await open(
+        noNumbers({ saved: saved({ changed: true, changed_fields: ['calories'], edited_by_hand: true }) }),
+      )
+      expect(notice()?.textContent).toBe(
+        'This recipe has changed at byggvir.example since you saved it.The page has no numbers any more.',
+      )
+      expect(notice()?.querySelector('button')).toBeNull()
+      expect(values()[0]).toBe('Calories130 kcal')
+    })
+
+    it.each([
+      ['gone', 'This recipe is no longer at byggvir.example. Your saved food works as before.'],
+      ['unreadable', 'byggvir.example could not be read just now. Your saved food works as before.'],
+      [
+        'needs_sign_in',
+        'Sign in to byggvir.example again to check this recipe. Your saved food works as before.',
+      ],
+    ] as const)('can be added while its page is %s', async (page_status, text) => {
+      mocks.fetchFoodItemDetailApi.mockResolvedValue(detail)
+      await open(preview({ saved: saved({ page_status }) }))
+      expect(notice()?.textContent?.trim()).toBe(text)
+      expect(notice()?.querySelector('a')?.getAttribute('href')).toBe(
+        page_status === 'needs_sign_in' ? '/recipe-sites' : undefined,
+      )
+      await click(button('Add to Lunch'))
+      expect(onAdd).toHaveBeenCalledWith(detail, { quantity: 1, unit: 'buns' })
+      expect(mocks.importRecipeApi).not.toHaveBeenCalled()
+    })
   })
 
   it('closes on Escape', async () => {

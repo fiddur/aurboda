@@ -633,12 +633,18 @@ describe('reading with the token', () => {
       'a redirect, which is not followed',
       () => new Response(null, { headers: { location: 'https://evil.example/x' }, status: 302 }),
     ],
-    ['a 404', () => json({ error: 'not_found' }, 404)],
     ['a 401 that is not about the token', () => new Response('Who are you?', { status: 401 })],
     ['a page', () => new Response('<html>')],
   ])('%s is a failure and says nothing of the sign-in', async (_, answer) => {
     const { read, state } = setup({ answers: { '/api/recipes': answer }, row: rowOf() })
     expect(await read()).toEqual({ kind: 'failed' })
+    expect(state.row).toEqual(rowOf())
+  })
+
+  test.each([404, 410])('a %i says that there is nothing the person can see', async (status) => {
+    const answers = { '/api/recipes': () => json({ error: 'not_found' }, status) }
+    const { read, state } = setup({ answers, row: rowOf() })
+    expect(await read()).toEqual({ kind: 'missing' })
     expect(state.row).toEqual(rowOf())
   })
 

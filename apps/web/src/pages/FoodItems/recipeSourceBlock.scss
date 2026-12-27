@@ -1,0 +1,39 @@
+@use '../../styles/mixins';
+
+.recipe-source {
+  max-width: 40rem;
+  margin: 0 0 1rem;
+
+  .recipe-change {
+    margin: 0.5rem 0 0;
+  }
+
+  @include mixins.phone {
+    button {
+      min-height: 44px;
+    }
+  }
+}
+
+.recipe-source-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+
+  .fi-attribution {
+    flex: 0 1 auto;
+    margin: 0;
+  }
+}
+
+.recipe-source-result,
+.recipe-source-error {
+  margin: 0.5rem 0 0;
+  color: var(--color-text);
+  font-size: 0.85rem;
+}
+
+.recipe-source-error {
+  color: var(--color-danger-text);
+}

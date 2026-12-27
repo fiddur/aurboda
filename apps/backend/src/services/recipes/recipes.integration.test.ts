@@ -287,7 +287,7 @@ describe('recipes service', () => {
   })
 
   test('preview and import share 30 reads a minute, per user', async () => {
-    const { readRecipe, service } = serviceFor({ kind: 'no_recipe' })
+    const { readRecipe, service } = serviceFor({ kind: 'not_allowed' })
     for (let n = 0; n < 15; n++) {
       await service.preview('a', URL_GIVEN)
       await service.import('a', { url: URL_GIVEN })
@@ -295,6 +295,6 @@ describe('recipes service', () => {
     expect(await service.preview('a', URL_GIVEN)).toEqual({ kind: 'rate_limited' })
     expect(await service.import('a', { url: URL_GIVEN })).toEqual({ kind: 'rate_limited' })
     expect(readRecipe).toHaveBeenCalledTimes(30)
-    expect(await service.preview('b', URL_GIVEN)).toEqual({ kind: 'no_recipe' })
+    expect(await service.preview('b', URL_GIVEN)).toEqual({ kind: 'not_allowed' })
   })
 })

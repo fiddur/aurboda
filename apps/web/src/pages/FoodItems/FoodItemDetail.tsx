@@ -253,14 +253,18 @@ export function FoodItemDetail() {
     [],
   )
 
+  const seedBase = (food: ApiFoodItemDetail) => {
+    setDefaultQuantity(food.default_quantity !== undefined ? String(food.default_quantity) : '')
+    setDefaultUnit(food.default_unit ?? '')
+  }
+
   // Re-seed local state only when we navigate to a different food item.
   // On post-save refetches, item.id is stable so this skips — keeping any
   // field the user is mid-edit from being clobbered by the new server data.
   useEffect(() => {
     if (!item) return
     setName(item.name)
-    setDefaultQuantity(item.default_quantity !== undefined ? String(item.default_quantity) : '')
-    setDefaultUnit(item.default_unit ?? '')
+    seedBase(item)
     setIcon(item.icon ?? '')
   }, [item?.id])
 
@@ -495,7 +499,8 @@ export function FoodItemDetail() {
       <NameHeading item={item} isShared={isShared} name={name} setName={setName} commitName={commitName} />
 
       {item.source === OPEN_FOOD_FACTS_SOURCE && <OpenFoodFactsAttribution barcode={item.source_id} />}
-      <RecipeSourceBlock source={item.recipe_source} />
+      {/* A refresh can change the base, whose fields are not seeded again by the refetch. */}
+      <RecipeSourceBlock key={id} source={item.recipe_source} foodItemId={id} onRefreshed={seedBase} />
 
       <div class="fi-icon-row">
         <label class="fi-icon-label">Icon</label>

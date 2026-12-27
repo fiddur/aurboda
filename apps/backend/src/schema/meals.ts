@@ -225,6 +225,11 @@ export const mealsTables: Record<string, string> = {
     ALTER TABLE food_item_recipe_sources
       ADD COLUMN IF NOT EXISTS needs_connection BOOLEAN NOT NULL DEFAULT false
   `,
+  // Of the food's numbers as the last read left them, which tells a later edit by hand; NULL when not known.
+  food_item_recipe_sources_stored_numbers_hash: `
+    ALTER TABLE food_item_recipe_sources
+      ADD COLUMN IF NOT EXISTS stored_numbers_hash TEXT
+  `,
 
   recipe_sites: `
     CREATE TABLE IF NOT EXISTS recipe_sites (

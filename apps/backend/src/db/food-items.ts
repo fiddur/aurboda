@@ -110,13 +110,10 @@ export const listFoodItems = async (user: string, limit = 100): Promise<FoodItem
   return result.rows.map(mapFoodItemRow)
 }
 
-const selectFoodItemById = async (db: Queryable | string, id: string): Promise<FoodItemEntity | null> => {
+export const getFoodItemById = async (db: Queryable | string, id: string): Promise<FoodItemEntity | null> => {
   const result = await query(db, `SELECT ${FOOD_ITEM_COLUMNS} FROM food_items WHERE id = $1`, [id])
   return result.rows.length > 0 ? mapFoodItemRow(result.rows[0]) : null
 }
-
-export const getFoodItemById = async (user: string, id: string): Promise<FoodItemEntity | null> =>
-  selectFoodItemById(user, id)
 
 export const getFoodItemByName = async (
   db: Queryable | string,
@@ -204,7 +201,7 @@ export const upsertFoodItem = async (
 }
 
 export const updateFoodItem = async (
-  user: string,
+  db: Queryable | string,
   id: string,
   input: Record<string, unknown>,
 ): Promise<FoodItemEntity | null> => {
@@ -248,13 +245,13 @@ export const updateFoodItem = async (
     }
   }
 
-  if (setClauses.length === 0) return getFoodItemById(user, id)
+  if (setClauses.length === 0) return getFoodItemById(db, id)
 
   setClauses.push('updated_at = NOW()')
   params.push(id)
 
   const result = await query(
-    user,
+    db,
     `UPDATE food_items SET ${setClauses.join(', ')} WHERE id = $${idx} RETURNING ${FOOD_ITEM_COLUMNS}`,
     params,
   )
@@ -458,8 +455,8 @@ export const mergeFoodItems = async (
 const FILLABLE_FIELDS = [...NUTRIENT_FIELD_NAMES, 'icon', 'default_quantity', 'default_unit'] as const
 
 const fillTargetFromSource = async (tx: Queryable, sourceId: string, targetId: string): Promise<string[]> => {
-  const target = await selectFoodItemById(tx, targetId)
-  const source = await selectFoodItemById(tx, sourceId)
+  const target = await getFoodItemById(tx, targetId)
+  const source = await getFoodItemById(tx, sourceId)
   if (!target || !source) return []
 
   const fields: string[] = []

@@ -323,6 +323,27 @@ describe('Meals service integration tests', () => {
       const links = (await getMealFoodItemsBatch(user, [meal.data!.id])).get(meal.data!.id) ?? []
       expect(links[0].calories).toBe(120) // 50/100 × 240
     })
+
+    test('a row in a unit the food no longer has keeps its numbers, also when its meal is edited', async () => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, {
+        calories: 90,
+        default_quantity: 1,
+        default_unit: 'slice',
+        name: 'Bread',
+      })
+      const slices = { food_item_id: food.id, name: 'Bread', quantity: 2, unit: 'slice' }
+      const meal = await addMeal(user, { food_items: [slices], time: '2025-06-15T08:00:00Z' })
+      const mealId = meal.data!.id
+      await updateFoodItem(user, food.id, { calories: 250, default_quantity: 100, default_unit: 'g' })
+
+      expect((await resnapshotMealsForFoodItem(user, food.id)).rows_updated).toBe(0)
+      expect((await getMealById(user, mealId))!.calories).toBe(180)
+      const grams = { food_item_id: food.id, name: 'Bread', quantity: 40, unit: 'g' }
+      const edited = await updateMealById(user, mealId, { food_items: [grams, slices] })
+      expect(edited.data?.food_items?.map(({ calories }) => calories)).toEqual([100, 180])
+      expect(edited.data?.calories).toBe(280)
+    })
   })
 
   describe('minimum fields', () => {

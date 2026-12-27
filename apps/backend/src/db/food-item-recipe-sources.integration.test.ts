@@ -16,6 +16,8 @@ import {
   insertRecipeSource,
   listRecentRecipeRows,
   type RecipeSourceRow,
+  retireRecipeUrlKey,
+  updateRecipeSource,
 } from './food-item-recipe-sources.ts'
 import { deleteFoodItem, mergeFoodItems, updateFoodItem, upsertFoodItem } from './food-items.ts'
 import { setMealFoodItems } from './meal-food-items.ts'
@@ -60,6 +62,7 @@ describe('food_item_recipe_sources integration', () => {
       servings_text: 'st',
       site_recipe_id: 'a',
       source_updated_at: new Date('2026-12-20T10:00:00.500Z'),
+      stored_numbers_hash: 'numbers',
       url: 'https://byggvir.example/buns?key=k',
     })
     expect(await getRecipeSourceByFoodItemId(getTestUser(), row.food_item_id)).toEqual(row)
@@ -76,6 +79,7 @@ describe('food_item_recipe_sources integration', () => {
       servings_text: 'st',
       site_recipe_id: 'a',
       source_updated_at: new Date('2026-12-20T10:00:00.500Z'),
+      stored_numbers_hash: 'numbers',
       url: 'https://byggvir.example/buns?key=k',
       url_key: 'https://byggvir.example/buns',
     })
@@ -127,6 +131,63 @@ describe('food_item_recipe_sources integration', () => {
     expect((await find(undefined, byUrl.url_key))?.food_item_id).toBe(byUrl.food_item_id)
     expect(await find('a', 'https://elsewhere.example/', 'elsewhere.example')).toBeNull()
     expect(await find(undefined, 'https://byggvir.example/unknown')).toBeNull()
+  })
+
+  test('update replaces every field, also with nothing', async () => {
+    const user = getTestUser()
+    const row = await insertFor('buns', {
+      image_url: 'https://byggvir.example/buns.jpg',
+      servings_text: 'st',
+      site_recipe_id: 'a',
+      stored_numbers_hash: 'numbers',
+    })
+    const next: RecipeSourceRow = {
+      content_hash: 'other',
+      fetched_at: new Date('2026-12-27T12:00:00Z'),
+      food_item_id: row.food_item_id,
+      format: 'schema_org',
+      host: 'sun.example',
+      minimum_fields: ['fat'],
+      needs_connection: true,
+      nutrition_state: 'main_only',
+      url: 'https://sun.example/sun-buns?key=k',
+      url_key: 'https://sun.example/sun-buns',
+    }
+    const updated = await updateRecipeSource(user, next)
+    expect(updated).toMatchObject(next)
+    expect(updated).toMatchObject({
+      image_url: undefined,
+      servings_text: undefined,
+      site_recipe_id: undefined,
+      stored_numbers_hash: undefined,
+    })
+    expect(await getRecipeSourceByFoodItemId(user, row.food_item_id)).toEqual(updated)
+    const unknown = { ...next, food_item_id: '11111111-1111-4111-8111-111111111111' }
+    expect(await updateRecipeSource(user, unknown)).toBeNull()
+  })
+
+  test('update keeps the old address key when another recipe has the new one', async () => {
+    const user = getTestUser()
+    const buns = await insertFor('buns')
+    const soup = await insertFor('soup')
+    const updated = await updateRecipeSource(user, { ...buns, url: soup.url, url_key: soup.url_key })
+    expect(updated).toMatchObject({ url: soup.url, url_key: buns.url_key })
+    expect(await getRecipeSourceByFoodItemId(user, soup.food_item_id)).toEqual(soup)
+  })
+
+  test('a retired address is free for another recipe', async () => {
+    const user = getTestUser()
+    const old = await insertFor('buns')
+    const soup = await insertFor('soup')
+    await retireRecipeUrlKey(user, old.food_item_id)
+    const next = await insertFor('new buns', { url: old.url, url_key: old.url_key })
+    const find = { host: old.host, site_recipe_id: undefined, url_key: old.url_key }
+    expect((await findRecipeSource(user, find))?.food_item_id).toBe(next.food_item_id)
+    expect(await getRecipeSourceByFoodItemId(user, old.food_item_id)).toEqual({
+      ...old,
+      url_key: `${old.url_key}#replaced-${old.food_item_id}`,
+    })
+    expect(await getRecipeSourceByFoodItemId(user, soup.food_item_id)).toEqual(soup)
   })
 
   test('one row per address and per id at a site', async () => {

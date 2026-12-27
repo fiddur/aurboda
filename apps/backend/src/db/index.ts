@@ -830,6 +830,7 @@ export {
 } from './food-item-ingredients.ts'
 
 export {
+  countBaseUnitInPortion,
   deleteFoodItemPortion,
   deletePortionsForFoodItem,
   type FoodItemPortionRow,
@@ -852,6 +853,8 @@ export {
   type NewRecipeSource,
   type RecentRecipeRow,
   type RecipeSourceRow,
+  retireRecipeUrlKey,
+  updateRecipeSource,
 } from './food-item-recipe-sources.ts'
 
 export {

@@ -1,31 +1,50 @@
 /** Recipes read from a web address and kept as food items. See docs/features/recipes.md. */
 
-import type { ImportRecipeBody, RecentRecipe, RecipePreview } from '@aurboda/api-spec'
+import type { ImportRecipeInput, RecentRecipe, RecipePageStatus, RecipePreview } from '@aurboda/api-spec'
 
-import type { Queryable } from '../../db/pool.ts'
 import type { RecipeRead } from './types.ts'
 
 import { query, withUserTransaction } from '../../db/connection.ts'
-import { insertFoodItemPortion } from '../../db/food-item-portions.ts'
-import {
-  findRecipeSource,
-  insertRecipeSource,
-  type NewRecipeSource,
-  type RecipeIdentity,
-} from '../../db/food-item-recipe-sources.ts'
-import { getFoodItemByName, upsertFoodItem } from '../../db/food-items.ts'
-import { getRecipeSiteByOrigin } from '../../db/recipe-sites.ts'
+import { type RecipeSourceRow, retireRecipeUrlKey } from '../../db/food-item-recipe-sources.ts'
+import { listRecipeSites } from '../../db/recipe-sites.ts'
 import { createRecipeBudget, RATE_LIMITED, recipeBudget, type UserBudget } from './budget.ts'
 import { recipeSiteConnections } from './connection.ts'
-import { recipeContentHash, recipeFoodItem, recipeUrlKey } from './food-item.ts'
 import { createSignedInReader, type SignedInRead } from './read-signed-in.ts'
 import { type ReadRecipeResult, readRecipeFromWeb } from './read.ts'
 import { listRecentRecipes } from './recent.ts'
-
-const MAX_NAME = 255
-const MAX_HOST_IN_NAME = 100
+import { findSaved, findSourceByAddress, previewFromStored, savedBeside } from './saved.ts'
+import { identityOf, refreshRecipe, storeRecipe } from './store.ts'
 
 export type RecipeRefusal = 'needs_sign_in' | 'no_recipe' | 'not_allowed' | 'rate_limited' | 'unreadable'
+
+/** What came of reading a page without and, where that could help, with the person's sign-in. */
+interface Unread {
+  kind: 'unread'
+  page: 'missing' | 'no_recipe' | 'unreadable'
+  signed_in?: Exclude<SignedInRead['kind'], 'found'>
+}
+
+/** A private recipe is missing to anyone else too, so without a saved one there is no more to say than this. */
+const refusalOf = ({ page, signed_in }: Unread): { kind: RecipeRefusal } => {
+  if (signed_in === 'needs_sign_in' && page !== 'no_recipe') return { kind: 'needs_sign_in' }
+  return { kind: page === 'missing' ? 'unreadable' : page }
+}
+
+/** Only the read with the sign-in says anything about a private recipe, and nothing about a public one. */
+const pageStatus = (
+  { needs_connection }: Pick<RecipeSourceRow, 'needs_connection'>,
+  { page, signed_in }: Unread,
+): Exclude<RecipePageStatus, 'read'> => {
+  if (!needs_connection) return page === 'unreadable' ? 'unreadable' : 'gone'
+  if (signed_in === 'missing') return 'gone'
+  return signed_in === 'failed' ? 'unreadable' : 'needs_sign_in'
+}
+
+/** When a collection's JSON fails for a moment, its page still has a few numbers, which would replace the many. */
+const isLesserRead = (
+  saved: Pick<RecipeSourceRow, 'format'>,
+  { format }: Pick<RecipeRead, 'format'>,
+): boolean => saved.format === 'byggvir' && format !== 'byggvir'
 
 export type RecipePreviewResult = { kind: 'found'; preview: RecipePreview } | { kind: RecipeRefusal }
 
@@ -33,7 +52,7 @@ export type ImportRecipeResult = { kind: 'found'; food_item_id: string } | { kin
 
 export interface RecipesService {
   preview: (user: string, url: string) => Promise<RecipePreviewResult>
-  import: (user: string, body: ImportRecipeBody) => Promise<ImportRecipeResult>
+  import: (user: string, body: ImportRecipeInput) => Promise<ImportRecipeResult>
   recent: (user: string, limit: number) => Promise<RecentRecipe[]>
 }
 
@@ -58,60 +77,6 @@ const RECIPE_FAILURES: Readonly<Record<RecipeRefusal, { error: string; status: n
 
 export const recipeFailure = (kind: RecipeRefusal): { error: string; status: number } => RECIPE_FAILURES[kind]
 
-const identityOf = (recipe: RecipeRead): RecipeIdentity => ({
-  host: recipe.host,
-  site_recipe_id: recipe.site_recipe_id,
-  url_key: recipeUrlKey(recipe.url),
-})
-
-const withSuffix = (name: string, suffix: string): string =>
-  `${name.slice(0, MAX_NAME - suffix.length).toWellFormed()}${suffix}`
-
-/** `upsertFoodItem` overwrites the food item that has the name, so a recipe needs one of its own. */
-const freeName = async (tx: Queryable, name: string, host: string): Promise<string> => {
-  const site = ` (${host.slice(0, MAX_HOST_IN_NAME)})`
-  let candidate = name
-  for (let n = 1; await getFoodItemByName(tx, candidate); n++) {
-    candidate = withSuffix(name, n === 1 ? site : `${site} ${n}`)
-  }
-  return candidate
-}
-
-const storeRecipe = async (
-  tx: Queryable,
-  recipe: RecipeRead,
-  { name, nutrients }: ImportRecipeBody,
-  { fetched_at, needs_connection }: Pick<NewRecipeSource, 'fetched_at' | 'needs_connection'>,
-): Promise<string> => {
-  const identity = identityOf(recipe)
-  const food = recipeFoodItem(recipe, nutrients)
-  const item = await upsertFoodItem(tx, {
-    ...food.nutrients,
-    default_quantity: food.default_quantity,
-    default_unit: food.default_unit,
-    name: await freeName(tx, name ?? recipe.title, recipe.host),
-    source: 'recipe',
-  })
-  for (const [sort_order, portion] of food.portions.entries()) {
-    await insertFoodItemPortion(tx, { ...portion, food_item_id: item.id, sort_order })
-  }
-  await insertRecipeSource(tx, {
-    ...identity,
-    content_hash: recipeContentHash(recipe),
-    fetched_at,
-    food_item_id: item.id,
-    format: recipe.format,
-    image_url: recipe.image_url,
-    minimum_fields: recipe.minimum_fields,
-    needs_connection,
-    nutrition_state: food.nutrition_state,
-    servings_text: recipe.servings_text,
-    source_updated_at: recipe.source_updated_at ? new Date(recipe.source_updated_at) : undefined,
-    url: recipe.url,
-  })
-  return item.id
-}
-
 export const createRecipesService = ({
   readRecipe,
   readSignedIn = async () => null,
@@ -121,35 +86,64 @@ export const createRecipesService = ({
   const read = async (
     user: string,
     url: string,
-  ): Promise<{ kind: 'found'; needs_connection: boolean; recipe: RecipeRead } | { kind: RecipeRefusal }> => {
+  ): Promise<
+    | { kind: 'found'; needs_connection: boolean; recipe: RecipeRead }
+    | { kind: 'not_allowed' | 'rate_limited' }
+    | Unread
+  > => {
     if (!budget.take(user)) return { kind: 'rate_limited' }
     const result = await readRecipe(url)
     if (result.kind === 'found') return { ...result, needs_connection: false }
-    if (result.kind === 'not_allowed') return result
+    if (result.kind === 'not_allowed') return { kind: 'not_allowed' }
     const signedIn = await readSignedIn(user, url)
     if (signedIn?.kind === 'found') return { ...signedIn, needs_connection: true }
-    return result.kind === 'unreadable' && signedIn ? signedIn : result
+    return { kind: 'unread', page: result.kind, signed_in: signedIn?.kind }
+  }
+
+  /** The saved food works without its page, so its recipe can still be shown and logged. */
+  const previewWithoutPage = async (
+    user: string,
+    url: string,
+    unread: Unread,
+  ): Promise<RecipePreview | null> => {
+    const source = await findSourceByAddress(user, url)
+    return source && previewFromStored(user, source, pageStatus(source, unread))
   }
 
   return {
     import: async (user, body) => {
       const result = await read(user, body.url)
+      if (result.kind === 'unread') return refusalOf(result)
       if (result.kind !== 'found') return result
       const { needs_connection, recipe } = result
       return withUserTransaction(user, async (tx) => {
         // Two imports at once would both find the recipe missing and its name free.
         await query(tx, "SELECT pg_advisory_xact_lock(hashtext('aurboda:recipes:import'))")
-        const known = await findRecipeSource(tx, identityOf(recipe))
-        if (known) return { food_item_id: known.food_item_id, kind: 'found' }
-        const source = { fetched_at: now(), needs_connection }
-        return { food_item_id: await storeRecipe(tx, recipe, body, source), kind: 'found' }
+        const { other, saved } = await findSaved(tx, body.url, identityOf(recipe))
+        const readInfo = { fetched_at: now(), needs_connection }
+        if (saved) {
+          if (body.refresh && isLesserRead(saved, recipe)) return { kind: 'unreadable' }
+          if (body.refresh) await refreshRecipe(tx, saved.food_item_id, recipe, body, readInfo)
+          return { food_item_id: saved.food_item_id, kind: 'found' }
+        }
+        if (other) await retireRecipeUrlKey(tx, other.food_item_id)
+        return { food_item_id: await storeRecipe(tx, recipe, body, readInfo), kind: 'found' }
       })
     },
     preview: async (user, url) => {
       const result = await read(user, url)
+      if (result.kind === 'unread') {
+        const preview = await previewWithoutPage(user, url, result)
+        return preview ? { kind: 'found', preview } : refusalOf(result)
+      }
       if (result.kind !== 'found') return result
-      const known = await findRecipeSource(user, identityOf(result.recipe))
-      return { kind: 'found', preview: { ...result.recipe, food_item_id: known?.food_item_id } }
+      const { recipe } = result
+      const source = (await findSaved(user, url, identityOf(recipe))).saved
+      if (!source) return { kind: 'found', preview: recipe }
+      const stored = isLesserRead(source, recipe) && (await previewFromStored(user, source, 'unreadable'))
+      if (stored) return { kind: 'found', preview: stored }
+      const saved = await savedBeside(user, source, recipe)
+      return { kind: 'found', preview: { ...recipe, food_item_id: saved?.food_item_id, saved } }
     },
     recent: listRecentRecipes,
   }
@@ -159,7 +153,7 @@ export const recipesService = createRecipesService({
   budget: recipeBudget,
   readRecipe: readRecipeFromWeb,
   readSignedIn: createSignedInReader({
-    getSiteByOrigin: getRecipeSiteByOrigin,
+    listSites: listRecipeSites,
     readJson: recipeSiteConnections.readJson,
   }),
 })

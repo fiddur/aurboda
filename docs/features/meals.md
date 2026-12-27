@@ -147,7 +147,7 @@ When a meal item is logged with `food_item_portion_id` + `portion_count` (the en
 
 - Nutrients are snapshotted using the formula above.
 - The junction's legacy `quantity` / `unit` are populated from the entered count + the unit's `label_unit` so a meal still renders "3 ruta" even if the unit is later deleted.
-- Re-snapshotting (`resnapshot_meals_for_food_item`) refetches the unit and rescales; if it was deleted since logging, the frozen snapshot is preserved rather than recomputed against a mismatched unit.
+- Re-snapshotting (`resnapshot_meals_for_food_item`) refetches the unit and rescales; if it was deleted since logging, the frozen snapshot is preserved rather than recomputed against a mismatched unit. The same holds for a row in a free-form unit that is not the food's `default_unit` (any more), and for such a row that is sent unchanged when its meal's foods are edited.
 
 Logging on the base unit uses the legacy free-form `quantity` + `unit` path, unchanged.
 
