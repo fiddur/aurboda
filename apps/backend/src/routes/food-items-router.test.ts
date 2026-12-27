@@ -97,7 +97,7 @@ const dbPortions = await import('../db/food-item-portions.ts')
 const dbRecipeSources = await import('../db/food-item-recipe-sources.ts')
 
 /** Set the mock return for both barrel and direct getFoodItemById lookups. */
-const setUserFoodItem = (impl: (user: string, id: string) => Promise<FoodItemEntity | null>) => {
+const setUserFoodItem = (impl: typeof dbFoodItems.getFoodItemById) => {
   vi.mocked(dbBarrel.getFoodItemById).mockImplementation(impl)
   vi.mocked(dbFoodItems.getFoodItemById).mockImplementation(impl)
 }
@@ -972,7 +972,7 @@ describe('POST /food-items/from-recipe', () => {
       .post('/food-items/from-recipe')
       .send(body)
     expect(res.status).toBe(200)
-    expect(recipes.import).toHaveBeenCalledWith('tester', body)
+    expect(recipes.import).toHaveBeenCalledWith('tester', { ...body, refresh: false })
     expect(res.body.data).toMatchObject({
       id: FOOD_ID,
       is_shared: false,

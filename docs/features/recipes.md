@@ -57,8 +57,9 @@ can also be `typed`: the page had no numbers and they were given at import. A du
 no source; deleting the food item, or merging it into another, removes it.
 
 The same recipe is recognised by its host and its id at the site, else by its address without fragment and
-`key`. Importing it again returns the food item as it is; it is not updated. Meals keep the values they were
-logged with.
+`key`, else by the address it was asked for with, so a page that moved and redirects is still the same recipe.
+Importing it again returns the food item as it is, unless its [new numbers](#when-a-recipe-changes) are
+asked for. Meals keep the values they were logged with.
 
 The address stored is the one the redirects ended at, so a short link and the page it leads to are one recipe. The `?key=` of a recipe shared by private link is kept.
 
@@ -85,14 +86,15 @@ The amount is counted in one of three ways, of which the card shows those the re
 - The labels are those of the table above. "Full nutrition" also says how many values there are, and "At
   least" lists the ingredients that were not counted. A value in `minimum_fields` has **≥** in front.
 - Without numbers on the page, the recipe is either logged by its name or given typed numbers (energy,
-  protein, carbohydrate and fat per portion). One portion goes on the meal. For a recipe that is already in
-  the foods the numbers are not asked for, since importing it again changes nothing. The card of such a recipe
-  shows the page's numbers, while the meal gets the values stored on the food, which may have been edited.
+  protein, carbohydrate and fat per portion). One portion goes on the meal.
+- For a recipe that is already in the foods, the card counts in the numbers stored on the food, which may have
+  been edited, and with the units it has there. Adding it reads no page, so it also works when the page is gone.
+  When the page differs, the card [says so](#when-a-recipe-changes).
 - When the food has been edited so that it no longer has a unit for the chosen way to count, the card says so
   and nothing is added.
 
-The food item page shows the site with a link, the label, when the recipe was read and the credit, and **≥**
-before the values in `minimum_fields`. The mark says what the recipe was read as, and it stays on a value
+The food item page shows the site with a link, the label, when the recipe was read, the credit and **Check for
+changes**, and **≥** before the values in `minimum_fields`. The mark says what the recipe was read as, and it stays on a value
 that is typed over by hand.
 
 ### Sharing a page to Aurboda
@@ -135,6 +137,48 @@ The Add to `<meal>` page lists the five imported recipes used last, each with it
 energy per default amount (**≥** in front when that is a minimum). They come from
 `GET /food-items/recent-recipes`: the person's food items that have a recipe source, ordered by the time of
 the latest meal with the food, else by when the recipe was read.
+
+## When a recipe changes
+
+Nothing is checked in the background. The page is compared with what is stored when the person meets the recipe
+again: when its card opens, or on **Check for changes** on its food item page.
+
+It has changed when a [new import](#how-it-is-stored) would store other numbers: a nutrient, the number of
+portions, a weight, which values are minimums or how far the numbers reach. A new title, picture, unit name or
+address is no change, and neither is a value that is only rounded differently. The time of the last edit at the
+site is not used, since the numbers can change without it. Then the energy before and now is shown, which other
+nutrients differ, and two choices:
+
+- **Use the new numbers** reads the page again and replaces all nutrient values (one the page lacks becomes
+  unknown), the base quantity, the `g` and `recipe` portions, the picture and the source row. When the food was
+  edited by hand since the last read, the notice says that those edits are replaced.
+- **Keep mine** closes the notice. It is there again the next time.
+
+A refresh keeps the food's name, icon, default amount, the name of its base unit and the portions the person
+added. When a recipe goes from per portion to per 100 g, or the other way, the base unit follows, and the
+person's own portions are converted with the weight of a portion. Without a known weight they are removed, since
+their size would be wrong, and a default amount that counted in them or in the old base unit is cleared.
+
+**Meals already logged keep their numbers.** To update them on purpose, press **Re-snapshot meals** on the food
+item page. Changing which foods a logged meal has, or their amounts, also works its numbers out from the foods as
+they are then, as after any edit of a food.
+
+Some cases offer no new numbers:
+
+- **The page has no numbers any more**: that is said, and the stored ones stay, also when a refresh is asked for.
+- **A composite food**: its values come from its ingredients, so there is nothing to replace.
+- **Typed numbers** stand for as long as the page has none.
+- **The page cannot be read.** The card shows what is stored and can add it, and says why: the recipe is no longer
+  at the site (`gone`: a 404 or 410, or a page without a recipe), the site could not be read just now (`unreadable`), or a private
+  recipe needs a [sign-in](#signing-in-to-a-collection) that is missing or has ended (`needs_sign_in`).
+
+**Another recipe at the same address.** When the page's recipe has another id at the site than the saved one, it is
+a different recipe: the card treats it as new, and importing it makes a new food. The old food keeps its numbers
+and its link.
+
+Over REST and MCP the preview of a saved recipe has `saved`: the stored numbers, `changed`, `changed_fields`,
+`edited_by_hand`, `fetched_at` and `page_status` (`read`, `gone`, `unreadable`, `needs_sign_in`). Importing with
+`refresh: true` takes the new numbers.
 
 ## Recipe sites
 
@@ -201,7 +245,7 @@ Byggvir if needed and approves; then they are sent back, and the page says "Sign
   person can, and cannot create or change anything. A collection whose Byggvir is too old to give read-only
   access is refused, and so is an answer that gives more than was asked for.
 - **What is read:** the searches, and a recipe whose address is `<origin>/r/<slug>` (or its `.json`) and that
-  cannot be read without signing in. Search results say **Private** or **Draft** (`visibility`). An imported
+  cannot be read without signing in, with or without `www.`. Search results say **Private** or **Draft** (`visibility`). An imported
   private recipe is a food item like any other; its source row has `needs_connection`.
 - **Signing out:** **Sign out** withdraws the access at the collection and forgets it here. Removing the site
   does the same, and **Undo** then adds it signed out. Deleting the Aurboda account signs out of every collection. The app can also be removed under Settings in Byggvir.
@@ -272,21 +316,22 @@ the mark existed get it when they are re-snapshotted.
 
 ## Endpoints and tools
 
-| REST                                | MCP                            | Body                                 | Answer                                           |
-| ----------------------------------- | ------------------------------ | ------------------------------------ | ------------------------------------------------ |
-| `POST /food-items/recipe-preview`   | `preview_recipe`               | `{ url }`                            | The recipe; stores nothing                       |
-| `POST /food-items/from-recipe`      | `import_recipe`                | `{ url, name?, nutrients? }`         | The food item detail, as `GET /food-items/:id`   |
-| `GET /food-items/recent-recipes`    | `list_recent_recipes`          | `limit` in the query (5, at most 20) | The recipes used last; reads no page             |
-| `GET /recipe-sites`                 | `list_recipe_sites`            |                                      | The recipe sites, in their order                 |
-| `POST /recipe-sites`                | `add_recipe_site`              | `{ url }`                            | The site; 201 when new, 200 when it was listed   |
-| `PATCH /recipe-sites/:id`           | `update_recipe_site`           | `{ name?, sort_order? }`             | The site                                         |
-| `DELETE /recipe-sites/:id`          | `remove_recipe_site`           |                                      | Signs out first                                  |
-| `POST /recipe-sites/:id/connect`    | `connect_recipe_site`          |                                      | `authorize_url`, to open in the person's browser |
-| `POST /recipe-sites/:id/disconnect` | `disconnect_recipe_site`       |                                      | The site, signed out                             |
-| `GET /recipe-sites/suggestions`     | `list_recipe_site_suggestions` |                                      | Sites imported from that are not listed          |
-| `GET /recipe-sites/search`          | `search_recipes`               | `q` and `site_id?` in the query      | What each site found, with its `status`          |
+| REST                                | MCP                            | Body                                   | Answer                                           |
+| ----------------------------------- | ------------------------------ | -------------------------------------- | ------------------------------------------------ |
+| `POST /food-items/recipe-preview`   | `preview_recipe`               | `{ url }`                              | The recipe, and what is `saved`; stores nothing  |
+| `POST /food-items/from-recipe`      | `import_recipe`                | `{ url, name?, nutrients?, refresh? }` | The food item detail, as `GET /food-items/:id`   |
+| `GET /food-items/recent-recipes`    | `list_recent_recipes`          | `limit` in the query (5, at most 20)   | The recipes used last; reads no page             |
+| `GET /recipe-sites`                 | `list_recipe_sites`            |                                        | The recipe sites, in their order                 |
+| `POST /recipe-sites`                | `add_recipe_site`              | `{ url }`                              | The site; 201 when new, 200 when it was listed   |
+| `PATCH /recipe-sites/:id`           | `update_recipe_site`           | `{ name?, sort_order? }`               | The site                                         |
+| `DELETE /recipe-sites/:id`          | `remove_recipe_site`           |                                        | Signs out first                                  |
+| `POST /recipe-sites/:id/connect`    | `connect_recipe_site`          |                                        | `authorize_url`, to open in the person's browser |
+| `POST /recipe-sites/:id/disconnect` | `disconnect_recipe_site`       |                                        | The site, signed out                             |
+| `GET /recipe-sites/suggestions`     | `list_recipe_site_suggestions` |                                        | Sites imported from that are not listed          |
+| `GET /recipe-sites/search`          | `search_recipes`               | `q` and `site_id?` in the query        | What each site found, with its `status`          |
 
-`nutrients` are values per portion, used only when the page has no usable numbers.
+`nutrients` are values per portion, used only when the page has no usable numbers. `refresh` (default false)
+puts [the page's numbers](#when-a-recipe-changes) on a recipe that is already a food item.
 
 The rest of the sign-in has no tool: `GET /recipe-sites/oauth/client.json`, `GET /recipe-sites/oauth/callback`
 and `POST /recipe-sites/oauth/complete` (see [Signing in to a collection](#signing-in-to-a-collection)). A refused

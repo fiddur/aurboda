@@ -18,3 +18,7 @@ const withoutWww = (origin: string): string => origin.replace('://www.', '://')
 
 export const isSameSite = (origin: string, other: unknown): boolean =>
   typeof other === 'string' && withoutWww(other) === withoutWww(origin)
+
+/** A collection may answer with and without `www.`; an address counts as either, the exact one first. */
+export const listedAs = (sites: RecipeSiteRow[], origin: string): RecipeSiteRow | undefined =>
+  sites.find((site) => site.origin === origin) ?? sites.find((site) => isSameSite(origin, site.origin))

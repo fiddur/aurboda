@@ -81,7 +81,7 @@ const dbBarrel = await import('../db/index.ts')
 const dbFoodItems = await import('../db/food-items.ts')
 const dbPortions = await import('../db/food-item-portions.ts')
 
-const setUserFoodItem = (impl: (user: string, id: string) => Promise<FoodItemEntity | null>) => {
+const setUserFoodItem = (impl: typeof dbFoodItems.getFoodItemById) => {
   vi.mocked(dbBarrel.getFoodItemById).mockImplementation(impl)
   vi.mocked(dbFoodItems.getFoodItemById).mockImplementation(impl)
 }

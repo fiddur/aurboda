@@ -14,7 +14,7 @@ import type {
   ImportCronometerBody,
   ImportCronometerResponse,
   ImportCronometerResult,
-  ImportRecipeBody,
+  ImportRecipeInput,
   JournalEntryRef,
   MealResponse,
   MealsQuery,
@@ -206,8 +206,8 @@ export const previewRecipeApi = async (url: string): Promise<RecipePreview> => {
   throw new Error(response.data?.error || 'The recipe could not be read. Try again in a moment.')
 }
 
-/** Rejects like `previewRecipeApi`. A recipe that is already a food item is returned as it is. */
-export const importRecipeApi = async (body: ImportRecipeBody): Promise<ApiFoodItemDetail> => {
+/** Rejects like `previewRecipeApi`. A recipe that is already a food item is returned as it is, unless `refresh` is set. */
+export const importRecipeApi = async (body: ImportRecipeInput): Promise<ApiFoodItemDetail> => {
   const { token } = auth.value
   const response = await axios.post<FoodItemDetailResponse>(`${API_URL}/food-items/from-recipe`, body, {
     headers: { Authorization: `Bearer ${token}` },

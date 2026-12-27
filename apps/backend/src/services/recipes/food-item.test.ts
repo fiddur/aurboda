@@ -110,18 +110,31 @@ describe('recipeContentHash', () => {
   test.each<[string, Partial<RecipeRead>]>([
     ['a value', { per_portion: { calories: 201, fat: 10 } }],
     ['a value gone', { per_portion: { calories: 200 } }],
-    ['the title', { title: 'Sun buns' }],
     ['the servings', { servings: 21 }],
+    ['the weight of a portion', { portion_weight_g: 55 }],
     ['the state', { nutrition_state: 'at_least' }],
     ['a minimum', { minimum_fields: ['fat'] }],
   ])('changes with %s', (_, change) => {
     expect(recipeContentHash(recipe(change))).not.toBe(recipeContentHash(recipe()))
   })
 
-  test('does not change with the picture or the edit time', () => {
-    expect(
-      recipeContentHash(recipe({ image_url: 'https://a.example/', source_updated_at: '2026-01-01' })),
-    ).toBe(recipeContentHash(recipe()))
+  test.each<[string, Partial<RecipeRead>]>([
+    ['the picture', { image_url: 'https://a.example/' }],
+    ['the edit time', { source_updated_at: '2026-01-01' }],
+    ['the title', { title: 'Sun buns' }],
+    ['the name of the unit', { servings_text: 'st' }],
+    ['rounding', { per_portion: { calories: 200.00000001, fat: 10 }, portion_weight_g: 49.99999999 }],
+    ['the total weight, which is not stored beside portions', { total_weight_g: 1001 }],
+  ])('does not change with %s', (_, change) => {
+    expect(recipeContentHash(recipe(change))).toBe(recipeContentHash(recipe()))
+  })
+
+  test('counts the total weight of a recipe that is stored per 100 g, and not its servings', () => {
+    const per100g = (change: Partial<RecipeRead> = {}) =>
+      recipeContentHash(recipe({ per_portion: undefined, ...change }))
+    expect(per100g({ total_weight_g: 1001 })).not.toBe(per100g())
+    expect(per100g({ servings: 21 })).toBe(per100g())
+    expect(per100g()).not.toBe(recipeContentHash(recipe()))
   })
 })
 

@@ -7,6 +7,14 @@ import type { RecipeRead } from './types.ts'
 
 const DEFAULT_UNIT = 'portion'
 
+export const GRAM = 'g'
+
+/** To six significant digits, so that a value worked out twice in different ways is one number. */
+export const rounded = (value: number): number => Number(value.toPrecision(6))
+
+export const digest = (value: unknown): string =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex')
+
 export interface RecipeFoodItem {
   default_quantity: number
   default_unit: string
@@ -36,7 +44,7 @@ export const recipeFoodItem = (recipe: RecipeRead, typed: NutrientFields = {}): 
     return {
       ...shared,
       default_quantity: 100,
-      default_unit: 'g',
+      default_unit: GRAM,
       // The base unit is the gram, whatever the base quantity (docs/features/meals.md, "Additional units").
       portions: grams === undefined ? [] : [{ base_equivalent: grams, label_unit: 'recipe' }],
     }
@@ -49,29 +57,30 @@ export const recipeFoodItem = (recipe: RecipeRead, typed: NutrientFields = {}): 
     portions: [
       ...(recipe.portion_weight_g === undefined
         ? []
-        : [{ base_equivalent: 1 / recipe.portion_weight_g, label_unit: 'g' }]),
+        : [{ base_equivalent: 1 / recipe.portion_weight_g, label_unit: GRAM }]),
       ...(recipe.servings === undefined ? [] : [{ base_equivalent: recipe.servings, label_unit: 'recipe' }]),
     ].filter(({ label_unit }) => label_unit !== unit),
   }
 }
 
-/** Changes when what is stored of the recipe would; `updated_at` at the site does not tell that. */
-export const recipeContentHash = (recipe: RecipeRead): string =>
-  createHash('sha256')
-    .update(
-      JSON.stringify([
-        recipe.title,
-        recipe.servings ?? null,
-        recipe.servings_text ?? null,
-        recipe.portion_weight_g ?? null,
-        recipe.total_weight_g ?? null,
-        recipe.nutrition_state,
-        isPer100g(recipe) ? 'per_100_g' : 'per_portion',
-        Object.entries(ownNutrients(recipe)).toSorted(([a], [b]) => (a < b ? -1 : 1)),
-        recipe.minimum_fields.toSorted(),
-      ]),
-    )
-    .digest('hex')
+/**
+ * Changes when a refresh would change the food's numbers, which `updated_at` at the site does not tell.
+ * The title and the name of the unit are not part of it, since a refresh keeps those of the food.
+ */
+export const recipeContentHash = (recipe: RecipeRead): string => {
+  const weights = isPer100g(recipe)
+    ? { total_weight_g: recipe.total_weight_g }
+    : { portion_weight_g: recipe.portion_weight_g, servings: recipe.servings }
+  const nutrients = Object.entries(ownNutrients(recipe)).flatMap(([field, value]) =>
+    typeof value === 'number' ? [[field, rounded(value)] as const] : [],
+  )
+  return digest([
+    Object.entries(weights).map(([name, value]) => [name, value === undefined ? null : rounded(value)]),
+    recipe.nutrition_state,
+    nutrients.toSorted(([a], [b]) => (a < b ? -1 : 1)),
+    recipe.minimum_fields.toSorted(),
+  ])
+}
 
 /** What recognises an address again: without its fragment and its private key. */
 export const recipeUrlKey = (url: string): string => {

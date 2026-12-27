@@ -197,6 +197,11 @@ describe('readRecipe', () => {
     expect(await readRecipe(PAGE, { fetchJson: noHost, fetchPage: noHost })).toEqual(unreadable)
   })
 
+  test.each([404, 410])('missing when the site answers %i', async (status) => {
+    const deps = web({ [PAGE]: answer('<h1>Not found</h1>', 'text/html', { status }) })
+    expect(await readRecipe(PAGE, deps)).toEqual({ kind: 'missing' })
+  })
+
   test('no recipe on a plain page, or in other JSON', async () => {
     expect(await readRecipe(PAGE, web({ [PAGE]: html('<p>Hello</p>') }))).toEqual({ kind: 'no_recipe' })
     expect(await readRecipe(PAGE, web({ [PAGE]: json('{"a":1}') }))).toEqual({ kind: 'no_recipe' })

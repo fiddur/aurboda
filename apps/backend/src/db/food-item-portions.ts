@@ -62,7 +62,7 @@ export const insertFoodItemPortion = async (
 }
 
 export const updateFoodItemPortion = async (
-  user: string,
+  db: Queryable | string,
   id: string,
   input: UpdateFoodItemPortionInput,
 ): Promise<FoodItemPortionRow | null> => {
@@ -81,11 +81,11 @@ export const updateFoodItemPortion = async (
     setClauses.push(`sort_order = $${idx++}`)
     params.push(input.sort_order)
   }
-  if (setClauses.length === 0) return getFoodItemPortionById(user, id)
+  if (setClauses.length === 0) return getFoodItemPortionById(db, id)
   setClauses.push('updated_at = NOW()')
   params.push(id)
   const result = await query(
-    user,
+    db,
     `UPDATE food_item_portions SET ${setClauses.join(', ')}
        WHERE id = $${idx}
      RETURNING ${COLUMNS}`,
@@ -95,19 +95,19 @@ export const updateFoodItemPortion = async (
 }
 
 export const getFoodItemPortionById = async (
-  user: string,
+  db: Queryable | string,
   id: string,
 ): Promise<FoodItemPortionRow | null> => {
-  const result = await query(user, `SELECT ${COLUMNS} FROM food_item_portions WHERE id = $1`, [id])
+  const result = await query(db, `SELECT ${COLUMNS} FROM food_item_portions WHERE id = $1`, [id])
   return result.rows.length > 0 ? mapRow(result.rows[0]) : null
 }
 
 export const listPortionsForFoodItem = async (
-  user: string,
+  db: Queryable | string,
   foodItemId: string,
 ): Promise<FoodItemPortionRow[]> => {
   const result = await query(
-    user,
+    db,
     `SELECT ${COLUMNS} FROM food_item_portions
        WHERE food_item_id = $1
        ORDER BY sort_order, created_at, id`,
@@ -138,14 +138,14 @@ export const getPortionsByFoodItemIds = async (
   return map
 }
 
-export const deleteFoodItemPortion = async (user: string, id: string): Promise<boolean> => {
+export const deleteFoodItemPortion = async (db: Queryable | string, id: string): Promise<boolean> => {
   // Wrap in a transaction so the FK-like invariant
   // ("food_items.default_portion_id always resolves") really holds: if the
   // DELETE fails or the connection drops after the UPDATE succeeded, the
   // food row's default pointer would be cleared while the portion is still
   // present. Central-target portions have no default pointer to clear (the
   // override table picks that up in PR2), so the UPDATE is a no-op for those.
-  return withUserTransaction(user, async (tx) => {
+  const deleteIn = async (tx: Queryable): Promise<boolean> => {
     await query(
       tx,
       `UPDATE food_items SET default_portion_id = NULL, updated_at = NOW()
@@ -154,7 +154,8 @@ export const deleteFoodItemPortion = async (user: string, id: string): Promise<b
     )
     const result = await query(tx, `DELETE FROM food_item_portions WHERE id = $1`, [id])
     return (result.rowCount ?? 0) > 0
-  })
+  }
+  return typeof db === 'string' ? withUserTransaction(db, deleteIn) : deleteIn(db)
 }
 
 /** Cascade helper called when a per-user food item is deleted. */

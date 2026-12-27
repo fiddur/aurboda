@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { RecipeSiteRow } from '../../db/recipe-sites.ts'
 import type { RecipeSiteConnections, SignedInAnswer } from './connection.ts'
 
-import { byggvirRecipeAddress, createSignedInReader } from './read-signed-in.ts'
+import { byggvirRecipeAddress, createSignedInReader, createSignInCheck } from './read-signed-in.ts'
 
 const ORIGIN = 'https://byggvir.example'
 const RECIPE: unknown = JSON.parse(
@@ -19,7 +19,7 @@ const setup = (
   const site = { id: 'site', kind, origin: ORIGIN } as RecipeSiteRow
   const readJson = vi.fn<RecipeSiteConnections['readJson']>(async () => answer)
   const read = createSignedInReader({
-    getSiteByOrigin: async (_user, origin) => (origin === ORIGIN ? site : null),
+    listSites: async () => [site],
     readJson,
   })
   return { read, readJson, site }
@@ -59,6 +59,15 @@ describe('createSignedInReader', () => {
         host: 'byggvir.example',
         url: `${ORIGIN}/r/moon-buns`,
       }),
+    })
+    expect(readJson).toHaveBeenCalledWith('alice', site, '/r/moon-buns.json')
+  })
+
+  test('counts the address with and without `www.` as one collection, and asks at the listed one', async () => {
+    const { read, readJson, site } = setup()
+    expect(await read('alice', 'https://www.byggvir.example/r/moon-buns')).toMatchObject({
+      kind: 'found',
+      recipe: { host: 'byggvir.example', url: `${ORIGIN}/r/moon-buns` },
     })
     expect(readJson).toHaveBeenCalledWith('alice', site, '/r/moon-buns.json')
   })
@@ -104,5 +113,25 @@ describe('createSignedInReader', () => {
     const url = `${ORIGIN}/r/moon-buns`
     expect(await setup({ kind: 'failed' }).read('alice', url)).toBeNull()
     expect(await setup({ json: { id: 1 }, kind: 'json' }).read('alice', url)).toBeNull()
+  })
+})
+
+describe('createSignInCheck', () => {
+  const url = `${ORIGIN}/r/moon-buns`
+  const site = { id: 'site', kind: 'byggvir', origin: ORIGIN } as RecipeSiteRow
+  const state = { connected_at: new Date(), needs_sign_in: false, site_id: 'site' }
+
+  test.each([
+    ['signed in', [site], [state], true],
+    ['listed with www.', [{ ...site, origin: 'https://www.byggvir.example' }], [state], true],
+    ['ended', [site], [{ ...state, needs_sign_in: true }], false],
+    ['signed out', [site], [], false],
+    ['removed from the list', [], [], false],
+  ])('%s', async (_, sites, states, expected) => {
+    const isSignedIn = createSignInCheck({
+      listSites: async () => sites,
+      states: async () => new Map(states.map((row) => [row.site_id, row])),
+    })
+    expect(await isSignedIn('alice', url)).toBe(expected)
   })
 })

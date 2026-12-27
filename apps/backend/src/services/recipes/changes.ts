@@ -1,0 +1,220 @@
+/** Compares a saved recipe with what its page says now, without any I/O. See docs/features/recipes.md. */
+
+import type { NutrientFields, RecipeSaved } from '@aurboda/api-spec'
+
+import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
+
+import type { FoodItemPortionRow } from '../../db/food-item-portions.ts'
+import type { RecipeIdentity, RecipeSourceRow } from '../../db/food-item-recipe-sources.ts'
+import type { FoodItemEntity } from '../../db/types.ts'
+import type { RecipeRead } from './types.ts'
+
+import { digest, GRAM, recipeContentHash, type RecipeFoodItem, recipeFoodItem, rounded } from './food-item.ts'
+
+/** The numbers amounts are worked out from, whether they come from the page or from the saved food. */
+export type RecipeNumbers = Pick<
+  RecipeSaved,
+  | 'minimum_fields'
+  | 'nutrition_state'
+  | 'per_100_g'
+  | 'per_portion'
+  | 'portion_weight_g'
+  | 'servings'
+  | 'servings_text'
+  | 'total_weight_g'
+>
+
+type StoredFood = Partial<Record<string, unknown>> &
+  Pick<FoodItemEntity, 'default_portion_id' | 'default_quantity' | 'default_unit' | 'is_composite'>
+
+type StoredPortion = Pick<FoodItemPortionRow, 'base_equivalent' | 'id' | 'label_unit'>
+
+type Sizing = Omit<StoredPortion, 'id'>
+
+type SourceNumbers = Pick<RecipeSourceRow, 'minimum_fields' | 'nutrition_state'>
+
+/** Two values closer than this are the same number, written with different rounding. */
+const RELATIVE_TOLERANCE = 1e-5
+
+const sizeOf = (portions: Sizing[], label: string): number | undefined => {
+  const size = portions.find(({ label_unit }) => label_unit === label)?.base_equivalent
+  return size !== undefined && size > 0 ? size : undefined
+}
+
+const scaledNutrients = (food: Partial<Record<string, unknown>>, factor: number): NutrientFields =>
+  Object.fromEntries(
+    NUTRIENT_FIELD_NAMES.flatMap((field) => {
+      const value = food[field]
+      return typeof value === 'number' ? [[field, value * factor]] : []
+    }),
+  )
+
+export const storedNumbers = (
+  food: StoredFood,
+  portions: Sizing[],
+  { minimum_fields, nutrition_state }: SourceNumbers,
+): RecipeNumbers => {
+  const isInGrams = food.default_unit === GRAM
+  const base = isInGrams ? 100 : 1
+  const quantity =
+    food.default_quantity !== undefined && food.default_quantity > 0 ? food.default_quantity : base
+  const nutrients = scaledNutrients(food, base / quantity)
+  const values = Object.keys(nutrients).length > 0 ? nutrients : undefined
+  const shared = {
+    minimum_fields,
+    nutrition_state: nutrition_state === 'typed' ? ('none' as const) : nutrition_state,
+  }
+  const wholeRecipe = sizeOf(portions, 'recipe')
+  if (isInGrams) return { ...shared, per_100_g: values, total_weight_g: wholeRecipe }
+  const gram = sizeOf(portions, GRAM)
+  return {
+    ...shared,
+    per_portion: values,
+    portion_weight_g: gram && 1 / gram,
+    servings: wholeRecipe,
+    servings_text: food.default_unit,
+  }
+}
+
+const roundedOrNull = (value: number | undefined): number | null =>
+  value === undefined ? null : rounded(value)
+
+/** Changes when the food's values, base or weights are edited; a new name for its unit is no such edit. */
+export const storedNumbersHash = ({
+  per_100_g,
+  per_portion,
+  portion_weight_g,
+  servings,
+  total_weight_g,
+}: RecipeNumbers): string => {
+  const values = Object.entries(per_100_g ?? per_portion ?? {}).map(([field, value]) => [
+    field,
+    rounded(value),
+  ])
+  return digest([
+    per_100_g ? 'per_100_g' : 'per_portion',
+    values,
+    [portion_weight_g, servings, total_weight_g].map(roundedOrNull),
+  ])
+}
+
+const isSameValue = (a: number | undefined, b: number | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    Math.abs(a - b) <= RELATIVE_TOLERANCE * Math.max(Math.abs(a), Math.abs(b)))
+
+const changedFields = (stored: RecipeNumbers, fresh: RecipeNumbers): string[] => {
+  const before = stored.per_portion ?? stored.per_100_g ?? {}
+  const after = fresh.per_portion ?? fresh.per_100_g ?? {}
+  const hasOtherBase =
+    (stored.per_portion !== undefined && fresh.per_100_g !== undefined) ||
+    (stored.per_100_g !== undefined && fresh.per_portion !== undefined)
+  return NUTRIENT_FIELD_NAMES.filter(
+    (field) =>
+      (before[field] !== undefined || after[field] !== undefined) &&
+      (hasOtherBase || !isSameValue(before[field], after[field])),
+  ).toSorted()
+}
+
+export const isEditedByHand = (
+  numbers: RecipeNumbers,
+  { stored_numbers_hash }: Pick<RecipeSourceRow, 'stored_numbers_hash'>,
+): boolean => stored_numbers_hash !== undefined && stored_numbers_hash !== storedNumbersHash(numbers)
+
+/** The numbers the food would have after a refresh. */
+const freshNumbers = (fresh: RecipeRead): RecipeNumbers => {
+  const { default_quantity, default_unit, nutrients, portions } = recipeFoodItem(fresh)
+  return storedNumbers({ ...nutrients, default_quantity, default_unit }, portions, fresh)
+}
+
+export const compareRecipe = ({
+  food,
+  fresh,
+  numbers,
+  source,
+}: {
+  food: Pick<StoredFood, 'is_composite'>
+  fresh: RecipeRead
+  /** The food's own, from `storedNumbers`. */
+  numbers: RecipeNumbers
+  source: Pick<RecipeSourceRow, 'content_hash' | 'nutrition_state' | 'stored_numbers_hash'>
+}): Pick<RecipeSaved, 'changed' | 'changed_fields' | 'edited_by_hand'> => {
+  // A composite's values are its ingredients', and typed ones are all there is while the page has none.
+  const hasNothingToReplace =
+    food.is_composite === true || (source.nutrition_state === 'typed' && fresh.nutrition_state === 'none')
+  const changed = !hasNothingToReplace && source.content_hash !== recipeContentHash(fresh)
+  return {
+    changed,
+    changed_fields: changed ? changedFields(numbers, freshNumbers(fresh)) : [],
+    edited_by_hand: isEditedByHand(numbers, source),
+  }
+}
+
+/** False when the site has given the address of the saved recipe to another one. */
+export const isSameRecipe = (
+  row: Pick<RecipeSourceRow, 'site_recipe_id'>,
+  { site_recipe_id }: Pick<RecipeIdentity, 'site_recipe_id'>,
+): boolean =>
+  row.site_recipe_id === undefined || site_recipe_id === undefined || row.site_recipe_id === site_recipe_id
+
+export interface RefreshedPortions {
+  /** The food's base unit from now on. */
+  default_unit: string | undefined
+  /** True when the food goes from per portion to per 100 g, or the other way. */
+  has_new_base: boolean
+  inserted: Sizing[]
+  /** By id. Their size cannot be told in the new base. */
+  removed: string[]
+  updated: Omit<StoredPortion, 'label_unit'>[]
+}
+
+/** What one old base unit is in new ones, by the grams of a portion. */
+const baseFactor = (
+  isInGrams: boolean,
+  portions: StoredPortion[],
+  freshPortionWeight: number | undefined,
+): number | undefined => {
+  if (isInGrams) return freshPortionWeight && 1 / freshPortionWeight
+  const gram = sizeOf(portions, GRAM)
+  return gram === undefined ? freshPortionWeight : 1 / gram
+}
+
+/** How the food's units follow a fresh read. Those the person added are kept while their size can be told. */
+export const refreshedPortions = ({
+  food,
+  fresh,
+  portion_weight_g,
+  portions,
+}: {
+  food: Pick<StoredFood, 'default_unit'>
+  fresh: Pick<RecipeFoodItem, 'default_unit' | 'portions'>
+  /** Of the fresh read. */
+  portion_weight_g: number | undefined
+  portions: StoredPortion[]
+}): RefreshedPortions => {
+  const isInGrams = food.default_unit === GRAM
+  const has_new_base = isInGrams !== (fresh.default_unit === GRAM)
+  const default_unit = has_new_base ? fresh.default_unit : food.default_unit
+
+  const matched = fresh.portions
+    .filter(({ label_unit }) => label_unit !== default_unit)
+    .map((sizing) => ({ known: portions.find((p) => p.label_unit === sizing.label_unit), sizing }))
+  const updated = matched.flatMap(({ known, sizing }) =>
+    known ? [{ base_equivalent: sizing.base_equivalent, id: known.id }] : [],
+  )
+  const inserted = matched.flatMap(({ known, sizing }) => (known ? [] : [sizing]))
+  if (!has_new_base) return { default_unit, has_new_base, inserted, removed: [], updated }
+
+  const refreshed = new Set(updated.map(({ id }) => id))
+  const others = portions.filter(({ id }) => !refreshed.has(id))
+  const factor = baseFactor(isInGrams, portions, portion_weight_g)
+  if (factor === undefined) {
+    return { default_unit, has_new_base, inserted, removed: others.map(({ id }) => id), updated }
+  }
+  const converted = others.map(({ base_equivalent, id }) => ({
+    base_equivalent: base_equivalent * factor,
+    id,
+  }))
+  return { default_unit, has_new_base, inserted, removed: [], updated: [...updated, ...converted] }
+}

@@ -66,6 +66,54 @@ export const recipeMissingIngredientSchema = z
 
 export type RecipeMissingIngredient = z.infer<typeof recipeMissingIngredientSchema>
 
+export const recipePageStatusSchema = z.enum(['read', 'gone', 'unreadable', 'needs_sign_in']).meta({
+  description:
+    'Whether the page of a saved recipe could be read now: `read`; `gone` (the page is not there or has no recipe any more); `unreadable` (it did not answer); `needs_sign_in` (it is private and the sign-in to its collection is missing or has ended).',
+  id: 'RecipePageStatus',
+})
+
+export type RecipePageStatus = z.infer<typeof recipePageStatusSchema>
+
+export const recipeSavedSchema = z
+  .object({
+    changed: z.boolean().meta({
+      description:
+        'Whether the recipe has other numbers at its site now than when it was read. Import it with `refresh` to take them; when the page has none any more (`nutrition_state: "none"`) there is nothing to take.',
+    }),
+    changed_fields: z.array(z.string()).meta({
+      description:
+        'The nutrients whose value a refresh would change. Can be empty while `changed` is true, when only a weight, the number of portions or what is a minimum changed.',
+    }),
+    edited_by_hand: z.boolean().meta({
+      description:
+        "Whether the food's values or weights were edited since the recipe was read. A refresh replaces them.",
+    }),
+    fetched_at: iso8601DateTimeSchema.meta({ description: 'When the stored numbers were read' }),
+    food_item_id: z.string().uuid(),
+    minimum_fields: z
+      .array(z.string())
+      .meta({ description: 'Nutrient fields whose stored value is a minimum' }),
+    name: z.string().meta({ description: 'What the food is called in the library' }),
+    nutrition_state: recipeNutritionStateSchema,
+    page_status: recipePageStatusSchema,
+    per_100_g: recipeNutrientsSchema.optional(),
+    per_portion: recipeNutrientsSchema.optional(),
+    portion_weight_g: z.number().optional(),
+    servings: z.number().optional().meta({ description: 'How many portions the stored recipe makes' }),
+    servings_text: z
+      .string()
+      .optional()
+      .meta({ description: 'The unit the food is counted in, when it is per portion' }),
+    total_weight_g: z.number().optional(),
+  })
+  .meta({
+    description:
+      'The food item a recipe already is, with its numbers as stored: those a meal gets, which can differ from the numbers on the page',
+    id: 'RecipeSaved',
+  })
+
+export type RecipeSaved = z.infer<typeof recipeSavedSchema>
+
 export const recipePreviewSchema = z
   .object({
     food_item_id: z.string().uuid().optional().meta({
@@ -81,6 +129,10 @@ export const recipePreviewSchema = z
     per_100_g: recipeNutrientsSchema.optional(),
     per_portion: recipeNutrientsSchema.optional(),
     portion_weight_g: z.number().optional(),
+    saved: recipeSavedSchema.optional().meta({
+      description:
+        'What is stored of the recipe, when it is in the library. While its `page_status` is not `read`, the other fields of the preview are filled from it.',
+    }),
     servings: z.number().optional().meta({ description: 'How many portions the recipe makes' }),
     servings_text: z
       .string()
@@ -121,15 +173,22 @@ export const importRecipeBodySchema = z
     nutrients: recipeNutrientsSchema.optional().meta({
       description: 'Typed values per portion. Used only when the page has no usable numbers of its own.',
     }),
+    refresh: z.boolean().default(false).meta({
+      description:
+        "For a recipe that is already a food item: replace the food's values, weights and picture with what the page says now. Its name, icon, default amount and own units are kept, and so are the numbers of meals already logged. Changes nothing when the page has no numbers and none are given in `nutrients`.",
+    }),
     url: recipeUrlSchema,
   })
   .meta({
     description:
-      "Store the recipe at a web address as the person's own food item. Importing the same recipe again returns the food item it already is.",
+      "Store the recipe at a web address as the person's own food item. Importing the same recipe again returns the food item it already is, unchanged unless `refresh` is set.",
     id: 'ImportRecipeBody',
   })
 
 export type ImportRecipeBody = z.infer<typeof importRecipeBodySchema>
+
+/** As it is sent, where `refresh` can be left out. */
+export type ImportRecipeInput = z.input<typeof importRecipeBodySchema>
 
 export const recipeSourceSchema = z
   .object({

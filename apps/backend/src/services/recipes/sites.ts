@@ -37,7 +37,7 @@ import { type RecipeSiteConnections, recipeSiteConnections, type SignedInAnswer 
 import { recipeUrlKey } from './food-item.ts'
 import { recipeFailure, type RecipeRefusal } from './index.ts'
 import { fetchDocument, recipeFetches, RECIPE_REQUEST_HEADERS } from './read.ts'
-import { isSameSite, toRecipeSite } from './site-view.ts'
+import { isSameSite, listedAs, toRecipeSite } from './site-view.ts'
 import { httpsUrl, isRecord, MAX_TITLE, pageText } from './text.ts'
 
 const MAX_SITES = 20
@@ -254,10 +254,6 @@ export const createRecipeSitesService = ({
     const sites = siteId === undefined ? await db.list(user) : site ? [site] : []
     return sites.filter(({ search_kind }) => search_kind !== null)
   }
-
-  /** A collection may answer with and without `www.`; listed as both, each search would show its recipes twice. */
-  const listedAs = (sites: RecipeSiteRow[], origin: string): RecipeSiteRow | undefined =>
-    sites.find((site) => site.origin === origin) ?? sites.find((site) => isSameSite(origin, site.origin))
 
   /** Looked up for every search, not kept with the answers, so a recipe imported just now is marked. */
   const withFoodItems = async (user: string, sites: RecipeSiteSearch[]): Promise<RecipeSiteSearch[]> => {

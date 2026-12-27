@@ -13,6 +13,8 @@ export type ReadRecipeResult =
   /** Not https, credentials in the address, or a private address. */
   | { kind: 'not_allowed' }
   | { kind: 'unreadable' }
+  /** The site says that there is no such page. */
+  | { kind: 'missing' }
   | { kind: 'no_recipe' }
 
 export interface ReadRecipeDeps {
@@ -33,7 +35,12 @@ export const RECIPE_REQUEST_HEADERS = {
 
 const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
 
-type Document = { kind: 'html'; html: string; url: string } | { kind: 'json'; json: unknown; url: string }
+type Document =
+  | { kind: 'html'; html: string; url: string }
+  | { kind: 'json'; json: unknown; url: string }
+  | { kind: 'missing' }
+
+const MISSING_STATUSES: ReadonlySet<number | undefined> = new Set([404, 410])
 
 const parseJson = (bytes: Uint8Array): unknown => {
   try {
@@ -46,6 +53,7 @@ const parseJson = (bytes: Uint8Array): unknown => {
 /** The page or JSON at `url`; null when what answers is neither. */
 export const fetchDocument = async (url: string, fetch: GuardedFetch): Promise<Document | null> => {
   const answer = await fetchFollowingRedirects(url, { fetch, headers: RECIPE_REQUEST_HEADERS })
+  if (MISSING_STATUSES.has(answer?.response.status)) return { kind: 'missing' }
   if (answer?.response.status !== 200) return null
   const { headers } = answer.response
   const encoding = headers.get('content-encoding')?.trim().toLowerCase() || 'identity'
@@ -119,6 +127,7 @@ export const readRecipe = async (
   try {
     const document = await fetchDocument(givenUrl, fetchPage)
     if (document === null) return { kind: 'unreadable' }
+    if (document.kind === 'missing') return document
     const address = addressReached(givenUrl, document.url)
     const recipe =
       document.kind === 'json'

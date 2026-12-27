@@ -852,6 +852,8 @@ export {
   type NewRecipeSource,
   type RecentRecipeRow,
   type RecipeSourceRow,
+  retireRecipeUrlKey,
+  updateRecipeSource,
 } from './food-item-recipe-sources.ts'
 
 export {

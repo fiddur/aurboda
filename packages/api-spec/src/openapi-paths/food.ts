@@ -75,7 +75,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/food-items/from-recipe': {
     post: {
       description:
-        "Read the recipe at a web address and store it as the person's own food item, with values per portion and with its portions. The same recipe imported again returns the food item it already is, unchanged.",
+        "Read the recipe at a web address and store it as the person's own food item, with values per portion and with its portions. The same recipe imported again returns the food item it already is: unchanged, or with `refresh` with the numbers the page has now. Meals already logged keep theirs.",
       requestBody: { content: { 'application/json': { schema: importRecipeBodySchema } } },
       responses: {
         200: {
@@ -109,7 +109,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/food-items/recipe-preview': {
     post: {
       description:
-        "Read the recipe at a web address: Byggvir's JSON with full nutrition, else schema.org `Recipe` markup. Stores nothing.",
+        "Read the recipe at a web address: Byggvir's JSON with full nutrition, else schema.org `Recipe` markup. Stores nothing. For a recipe that is in the library, `saved` has the numbers stored there and whether the page has others now; it is answered also when the page cannot be read any more.",
       requestBody: { content: { 'application/json': { schema: recipePreviewBodySchema } } },
       responses: {
         200: {

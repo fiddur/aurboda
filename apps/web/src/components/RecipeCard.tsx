@@ -1,11 +1,12 @@
-import type { FoodItemDetail, ImportRecipeBody, NutrientFields, RecipePreview } from '@aurboda/api-spec'
+import type { FoodItemDetail, ImportRecipeInput, NutrientFields, RecipePreview } from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { importRecipeApi, previewRecipeApi } from '../state/api'
+import { fetchFoodItemDetailApi, importRecipeApi, previewRecipeApi } from '../state/api'
+import { messageOf } from '../utils/messageOf'
 import { AtLeast } from './AtLeast'
 import {
   mealRowForAmount,
@@ -13,7 +14,9 @@ import {
   recipeAmountModes,
   recipeAmountValues,
   type RecipeMealRow,
+  type RecipeNumbers,
 } from './recipeAmount'
+import { RecipeChange } from './RecipeChange'
 import { RECIPE_NUTRITION_LABELS, RecipeCredit } from './RecipeCredit'
 import { RECIPE_SEARCH_KEY } from './recipeSites'
 import './ShareActivityDialog.css'
@@ -36,8 +39,9 @@ const SHARES = [
 
 type TypedNumbers = Partial<Record<(typeof TYPED_FIELDS)[number], string>>
 
-interface ImportRequest {
-  body: ImportRecipeBody
+interface AddRequest {
+  /** For a recipe that is not in the foods yet. */
+  body: ImportRecipeInput
   rowFor: (detail: FoodItemDetail) => RecipeMealRow | undefined
 }
 
@@ -53,20 +57,17 @@ interface RecipeCardProps {
   onClose: (reason: 'closed' | 'unread') => void
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error && error.message ? error.message : 'Something went wrong. Try again in a moment.'
-
-const stateLabel = ({ nutrition_state, per_100_g, per_portion }: RecipePreview): string => {
+const stateLabel = ({ nutrition_state, per_100_g, per_portion }: RecipeNumbers): string => {
   const label = RECIPE_NUTRITION_LABELS[nutrition_state]
   if (nutrition_state !== 'full') return label
   const count = Object.values(per_portion ?? per_100_g ?? {}).filter((v) => typeof v === 'number').length
   return `${label}, ${count} values`
 }
 
-const modeLabel = (mode: RecipeAmountMode, preview: RecipePreview): string => {
+const modeLabel = (mode: RecipeAmountMode, numbers: RecipeNumbers): string => {
   if (mode === 'grams') return 'Grams'
   if (mode === 'share') return 'Share'
-  return preview.servings_text ?? 'Portions'
+  return numbers.servings_text ?? 'Portions'
 }
 
 const shown = (value: number, unit: string): string => (unit === 'kcal' ? value.toFixed(0) : value.toFixed(1))
@@ -86,7 +87,7 @@ const typedNutrients = (typed: TypedNumbers): NutrientFields =>
     }),
   )
 
-function AmountValues({ preview, values }: { preview: RecipePreview; values: NutrientFields }) {
+function AmountValues({ numbers, values }: { numbers: RecipeNumbers; values: NutrientFields }) {
   return (
     <dl class="recipe-card-values">
       {MACROS.map(({ label, name, unit }) => {
@@ -96,7 +97,7 @@ function AmountValues({ preview, values }: { preview: RecipePreview; values: Nut
           <div key={name}>
             <dt>{label}</dt>
             <dd>
-              <AtLeast field={name} minimumFields={preview.minimum_fields} />
+              <AtLeast field={name} minimumFields={numbers.minimum_fields} />
               {shown(value, unit)} {unit}
             </dd>
           </div>
@@ -185,11 +186,13 @@ const amountFromText = (mode: RecipeAmountMode, text: string): number | undefine
 
 interface ChoiceProps {
   preview: RecipePreview
+  /** Those a meal gets: the stored ones of a saved recipe, else the page's. */
+  numbers: RecipeNumbers
   mealLabel: string
   pending: boolean
   addDisabled: boolean
   onClose: () => void
-  onImport: (request: ImportRequest) => void
+  onAdd: (request: AddRequest) => void
 }
 
 function CardActions({
@@ -219,16 +222,17 @@ function CardActions({
 
 function AmountChoice({
   preview,
+  numbers,
   modes,
   mealLabel,
   pending,
   addDisabled,
   onClose,
-  onImport,
+  onAdd,
 }: ChoiceProps & { modes: RecipeAmountMode[] }) {
   const [mode, setMode] = useState(modes[0])
   const [texts, setTexts] = useState<Record<RecipeAmountMode, string>>({
-    grams: String(Math.round(preview.portion_weight_g ?? 100) || 1),
+    grams: String(Math.round(numbers.portion_weight_g ?? 100) || 1),
     share: percentText(1 / 4),
     unit: '1',
   })
@@ -248,7 +252,7 @@ function AmountChoice({
             class={`tab ${m === mode ? 'tab--active' : ''}`}
             onClick={() => setMode(m)}
           >
-            {modeLabel(m, preview)}
+            {modeLabel(m, numbers)}
           </button>
         ))}
       </div>
@@ -257,13 +261,13 @@ function AmountChoice({
       ) : (
         <StepAmount
           key={mode}
-          label={mode === 'grams' ? 'g' : modeLabel(mode, preview)}
+          label={mode === 'grams' ? 'g' : modeLabel(mode, numbers)}
           step={STEPS[mode]}
           text={text}
           onChange={setText}
         />
       )}
-      <AmountValues preview={preview} values={recipeAmountValues(preview, mode, amount ?? 0)} />
+      <AmountValues numbers={numbers} values={recipeAmountValues(numbers, mode, amount ?? 0)} />
       {mode === 'grams' && preview.weight_basis === 'ingredients' && (
         <p class="recipe-card-note">
           Weighed as ingredients. The finished food holds more per 100 g than this, so portions are more
@@ -277,22 +281,22 @@ function AmountChoice({
         onClose={onClose}
         onAdd={() =>
           amount !== undefined &&
-          onImport({ body: { url: preview.url }, rowFor: (detail) => mealRowForAmount(detail, mode, amount) })
+          onAdd({ body: { url: preview.url }, rowFor: (detail) => mealRowForAmount(detail, mode, amount) })
         }
       />
     </>
   )
 }
 
-/** A recipe without numbers. Once it is in the foods, an import returns it as it is and ignores typed numbers. */
-function NoNumbersChoice({ preview, mealLabel, pending, addDisabled, onClose, onImport }: ChoiceProps) {
+/** A recipe without numbers. Once it is in the foods they are typed there, not here. */
+function NoNumbersChoice({ preview, mealLabel, pending, addDisabled, onClose, onAdd }: ChoiceProps) {
   const [typing, setTyping] = useState(false)
   const [typed, setTyped] = useState<TypedNumbers>({})
   const nutrients = typedNutrients(typed)
 
   return (
     <>
-      {preview.food_item_id === undefined && (
+      {!preview.saved && (
         <div class="recipe-card-choices">
           <label>
             <input type="radio" name="recipe-numbers" checked={!typing} onChange={() => setTyping(false)} />
@@ -330,17 +334,16 @@ function NoNumbersChoice({ preview, mealLabel, pending, addDisabled, onClose, on
         pending={pending}
         disabled={addDisabled || (typing && Object.keys(nutrients).length === 0)}
         onClose={onClose}
-        onAdd={() =>
-          onImport({ body: { url: preview.url, ...(typing && { nutrients }) }, rowFor: defaultRow })
-        }
+        onAdd={() => onAdd({ body: { url: preview.url, ...(typing && { nutrients }) }, rowFor: defaultRow })}
       />
     </>
   )
 }
 
-function RecipeHead({ preview }: { preview: RecipePreview }) {
+function RecipeHead({ preview, numbers }: Pick<ChoiceProps, 'numbers' | 'preview'>) {
   const [brokenPicture, setBrokenPicture] = useState(false)
-  const missing = preview.missing_ingredients.map(({ name }) => name)
+  // Once the page has changed, what it leaves out is not what the stored numbers do.
+  const missing = preview.saved?.changed ? [] : preview.missing_ingredients.map(({ name }) => name)
   return (
     <>
       {preview.image_url?.startsWith('https://') && !brokenPicture && (
@@ -356,14 +359,12 @@ function RecipeHead({ preview }: { preview: RecipePreview }) {
         <a href={preview.url} target="_blank" rel="noopener noreferrer">
           {preview.host}
         </a>
-        <span class={`recipe-card-state recipe-card-state--${preview.nutrition_state}`}>
-          {stateLabel(preview)}
+        <span class={`recipe-card-state recipe-card-state--${numbers.nutrition_state}`}>
+          {stateLabel(numbers)}
         </span>
       </p>
-      {preview.food_item_id !== undefined && (
-        <p class="recipe-card-note">Already in your foods. The meal gets the values stored there.</p>
-      )}
-      {preview.nutrition_state === 'at_least' && missing.length > 0 && (
+      {preview.saved && <p class="recipe-card-note">Already in your foods.</p>}
+      {numbers.nutrition_state === 'at_least' && missing.length > 0 && (
         <p class="recipe-card-note">Not counted: {missing.join(', ')}</p>
       )}
     </>
@@ -388,32 +389,40 @@ function useDialogFocus(active: boolean, onClose: () => void) {
   return dialogRef
 }
 
-/** What a recipe's address gives, and how much of it goes on the meal. See docs/features/recipes.md. */
-export function RecipeCard({
+interface ReadRecipeProps extends Pick<ChoiceProps, 'addDisabled' | 'mealLabel' | 'onClose' | 'preview'> {
+  url: string
+  onAdd: RecipeCardProps['onAdd']
+  /** Reads the page again, and rejects when that fails. */
+  onReread: () => Promise<unknown>
+  /** The button that closed the notice is gone, and the focus with it. */
+  onNoticeClosed: () => void
+}
+
+function ReadRecipe({
+  preview,
   url,
   mealLabel,
-  inline = false,
-  addDisabled = false,
+  addDisabled,
   onAdd,
-  onClose: onCloseWith,
-}: RecipeCardProps) {
-  const { data: preview, error: previewError } = useQuery({
-    // A kept preview would miss that the recipe has since become a food item.
-    gcTime: 0,
-    queryFn: () => previewRecipeApi(url),
-    queryKey: ['recipePreview', url],
-    refetchOnWindowFocus: false,
-    retry: false,
-  })
-  const onClose = () => onCloseWith(previewError && !preview ? 'unread' : 'closed')
-  const dialogRef = useDialogFocus(!inline, onClose)
+  onClose,
+  onReread,
+  onNoticeClosed,
+}: ReadRecipeProps) {
+  const { saved } = preview
+  const numbers: RecipeNumbers = saved ?? preview
+  const modes = recipeAmountModes(numbers)
+  const [keptNumbers, setKeptNumbers] = useState(false)
 
   const queryClient = useQueryClient()
-  const importMutation = useMutation({
-    mutationFn: async ({ body, rowFor }: ImportRequest) => {
-      const detail = await importRecipeApi(body)
-      // What the recipe sites found says which recipes are in the foods.
-      void queryClient.invalidateQueries({ queryKey: RECIPE_SEARCH_KEY })
+  const importRecipe = async (body: ImportRecipeInput) => {
+    const detail = await importRecipeApi(body)
+    // What the recipe sites found says which recipes are in the foods.
+    void queryClient.invalidateQueries({ queryKey: RECIPE_SEARCH_KEY })
+    return detail
+  }
+  const addMutation = useMutation({
+    mutationFn: async ({ body, rowFor }: AddRequest) => {
+      const detail = saved ? await fetchFoodItemDetailApi(saved.food_item_id) : await importRecipe(body)
       const row = rowFor(detail)
       if (!row) {
         throw new Error('The food you already have has no unit for this amount. Choose another way to count.')
@@ -423,19 +432,75 @@ export function RecipeCard({
   })
   const onAddRef = useRef(onAdd)
   onAddRef.current = onAdd
-  // A callback given to `mutate` is dropped when the card closes, so a cancelled import adds no row.
-  const importRecipe = (request: ImportRequest) =>
-    importMutation.mutate(request, { onSuccess: ({ detail, row }) => onAddRef.current(detail, row) })
-
-  const modes = preview ? recipeAmountModes(preview) : []
-  const choice = preview && {
+  const choice: ChoiceProps = {
     addDisabled,
     mealLabel,
+    numbers,
+    // A callback given to `mutate` is dropped when the card closes, so a cancelled import adds no row.
+    onAdd: (request) =>
+      addMutation.mutate(request, { onSuccess: ({ detail, row }) => onAddRef.current(detail, row) }),
     onClose,
-    onImport: importRecipe,
-    pending: importMutation.isPending,
+    pending: addMutation.isPending,
     preview,
   }
+
+  return (
+    <>
+      <RecipeHead preview={preview} numbers={numbers} />
+      {!keptNumbers && (
+        <RecipeChange
+          preview={preview}
+          url={url}
+          onKeep={() => {
+            setKeptNumbers(true)
+            onNoticeClosed()
+          }}
+          onRefreshed={async () => {
+            await onReread()
+            onNoticeClosed()
+          }}
+        />
+      )}
+      {addMutation.error && (
+        <p class="share-dialog-error" role="alert">
+          {messageOf(addMutation.error)}
+        </p>
+      )}
+      {modes.length > 0 ? (
+        <AmountChoice key={modes.join()} {...choice} modes={modes} />
+      ) : (
+        <NoNumbersChoice {...choice} />
+      )}
+      <p class="recipe-card-credit">
+        <RecipeCredit source={{ ...preview, nutrition_state: numbers.nutrition_state }} />
+      </p>
+    </>
+  )
+}
+
+/** What a recipe's address gives, and how much of it goes on the meal. See docs/features/recipes.md. */
+export function RecipeCard({
+  url,
+  mealLabel,
+  inline = false,
+  addDisabled = false,
+  onAdd,
+  onClose: onCloseWith,
+}: RecipeCardProps) {
+  const {
+    data: preview,
+    error: previewError,
+    refetch,
+  } = useQuery({
+    // A kept preview would miss that the recipe has since become a food item.
+    gcTime: 0,
+    queryFn: () => previewRecipeApi(url),
+    queryKey: ['recipePreview', url],
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+  const onClose = () => onCloseWith(previewError && !preview ? 'unread' : 'closed')
+  const dialogRef = useDialogFocus(!inline, onClose)
 
   const title = <h2 id="recipe-card-title">{preview?.title ?? 'Recipe'}</h2>
   const content = (
@@ -455,19 +520,17 @@ export function RecipeCard({
         </>
       )}
 
-      {choice && (
-        <>
-          <RecipeHead preview={choice.preview} />
-          {importMutation.error && (
-            <p class="share-dialog-error" role="alert">
-              {messageOf(importMutation.error)}
-            </p>
-          )}
-          {modes.length > 0 ? <AmountChoice {...choice} modes={modes} /> : <NoNumbersChoice {...choice} />}
-          <p class="recipe-card-credit">
-            <RecipeCredit source={choice.preview} />
-          </p>
-        </>
+      {preview && (
+        <ReadRecipe
+          preview={preview}
+          url={url}
+          mealLabel={mealLabel}
+          addDisabled={addDisabled}
+          onAdd={onAdd}
+          onClose={onClose}
+          onReread={() => refetch({ throwOnError: true })}
+          onNoticeClosed={() => dialogRef.current?.focus()}
+        />
       )}
     </>
   )
