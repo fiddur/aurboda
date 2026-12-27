@@ -47,8 +47,9 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
 This builds the image from the checkout and mounts `apps/backend/src`, so the backend restarts when a
-file there changes. A change to the web frontend, `packages/api-spec` or the dependencies needs the
-command again.
+TypeScript file there changes. After a change to a file it reads itself, such as the JSON catalogs, run
+`docker compose restart aurboda`. A change to the web frontend, `packages/api-spec` or the dependencies
+needs the first command again.
 
 ## Configuration
 

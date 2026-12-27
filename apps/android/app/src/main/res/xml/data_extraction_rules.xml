@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <!-- The key of the two encrypted stores stays in this device's Keystore, so a restored copy cannot be read.
-         PendingDataStore, the data still to upload, moves only in a direct device transfer. -->
+         The stores that hold data still to upload (PendingDataStore, PhoneSensors, activity_timers) move only in a
+         direct device transfer. -->
     <cloud-backup>
         <exclude domain="sharedpref" path="ActivityWatchLocalSecrets.xml"/>
         <exclude domain="sharedpref" path="AurbodaSecurePrefs.xml"/>
         <exclude domain="sharedpref" path="PendingDataStore.xml"/>
+        <exclude domain="sharedpref" path="PhoneSensors.xml"/>
+        <exclude domain="sharedpref" path="activity_timers.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="ActivityWatchLocalSecrets.xml"/>

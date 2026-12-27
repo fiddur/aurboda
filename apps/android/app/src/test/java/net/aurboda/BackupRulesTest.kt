@@ -18,7 +18,8 @@ class BackupRulesTest {
   }
 
   private val secrets = listOf("ActivityWatchLocalSecrets.xml", "AurbodaSecurePrefs.xml")
-  private val secretsAndPendingData = secrets + "PendingDataStore.xml"
+  private val secretsAndPendingData =
+    (secrets + listOf("PendingDataStore.xml", "PhoneSensors.xml", "activity_timers.xml")).sorted()
 
   @Test
   fun `a backup on Android 11 and older leaves out the secrets and the data still to upload`() {
