@@ -26,6 +26,7 @@ import {
   type MealFoodItemLink,
   type Micros,
 } from '../db/index.ts'
+import { isClientFacingError } from '../http-error.ts'
 import { getCentralDb } from './central-db.ts'
 import { withDerivedNutrients } from './derived-nutrients.ts'
 import {
@@ -474,6 +475,12 @@ const prepareFoodItems = async (
   return prepared
 }
 
+/** A refusal from `prepareFoodItems` as a result; a database or programming error is thrown on. */
+const refusedFoodItems = (error: unknown): MealResult => {
+  if (!isClientFacingError(error)) throw error
+  return { error: error.message, errorCode: 'invalid', success: false }
+}
+
 /** Pure mapping over already-validated inputs — never throws. */
 const writePreparedToJunction = async (
   user: string,
@@ -523,11 +530,7 @@ export async function addMeal(user: string, input: AddMealInput): Promise<MealRe
     try {
       prepared = await prepareFoodItems(user, input.food_items, input.source ?? 'manual')
     } catch (err) {
-      return {
-        error: err instanceof Error ? err.message : 'Invalid food items',
-        errorCode: 'invalid',
-        success: false,
-      }
+      return refusedFoodItems(err)
     }
   }
 
@@ -578,11 +581,7 @@ export async function updateMealById(user: string, id: string, input: UpdateMeal
       if (!existing) return { error: 'Meal not found', errorCode: 'not_found', success: false }
       prepared = await prepareFoodItems(user, input.food_items!, existing.source)
     } catch (err) {
-      return {
-        error: err instanceof Error ? err.message : 'Invalid food items',
-        errorCode: 'invalid',
-        success: false,
-      }
+      return refusedFoodItems(err)
     }
   }
 
