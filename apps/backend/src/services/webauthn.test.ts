@@ -261,7 +261,7 @@ describe('signup', () => {
     vi.mocked(simplewebauthn.generateRegistrationOptions).mockResolvedValue({
       challenge: 'signup-c-2',
     } as never)
-    await service.getSignupOptions('charlie', '12345678-1234-1234-1234-123456789abc')
+    await service.getSignupOptions('charlie', '12345678-1234-1234-1234-123456789abc', 'invitation-1')
 
     vi.mocked(simplewebauthn.verifyRegistrationResponse).mockResolvedValue({
       registrationInfo: {
@@ -280,6 +280,7 @@ describe('signup', () => {
     const result = await service.verifySignup('charlie', { id: 'new-cred' } as never)
     expect(result.verified).toBe(true)
     expect(result.userHandleUuid).toBe('12345678-1234-1234-1234-123456789abc')
+    expect(result.invitation).toBe('invitation-1')
     expect(result.credential).toMatchObject({
       backedUp: false,
       counter: 0,
