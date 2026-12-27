@@ -21,6 +21,7 @@ would notice gets no line.
 - **Admins can cancel outstanding invitations.** One button stops every invitation link created so far, and a new one lasts at most 30 days. [Read more](docs/admin.md#invitations)
 - **Calendar addresses and the RescueTime key stay on the server.** Settings show only a calendar's host, and API clients and connected assistants no longer get the address or the key. [Read more](docs/calendars.md#through-the-api)
 - **A restored Android app asks you to sign in again.** The sign-in and health data waiting to be sent are left out of Android's cloud backup. [Read more](docs/android-app.md#backups)
+- **Behind an auth proxy, fetch the open paths again.** Signing in to a Byggvir collection needs two new paths let through. [Read more](docs/api-endpoints.md#proxy-path-patterns)
 - **Self-hosted servers run with fewer rights.** The backend no longer runs as root in the image, and browsers now enforce the content security policy, with a setting to turn that off. [Read more](docs/docker.md#architecture)
 - **Smaller fixes.** An activity file that cannot be read says why, one of two calendars with the same name can be removed, and error messages no longer show database or network details.
 
