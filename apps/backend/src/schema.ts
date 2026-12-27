@@ -150,6 +150,8 @@ export const tableCreationOrder = [
   'food_item_recipe_sources_indexes',
   'food_item_recipe_sources_needs_connection',
   'food_item_recipe_sources_stored_numbers_hash',
+  'food_item_recipe_sources_ingredient_lines',
+  'ingredient_food_matches',
   'recipe_sites',
   'recipe_sites_indexes',
   'recipe_site_connections',

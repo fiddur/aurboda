@@ -8,10 +8,11 @@ import {
   stopTestDb,
 } from '../test/db-test-helper.ts'
 import { _setDbForUser } from './connection.ts'
+import { setIngredients } from './food-item-ingredients.ts'
 import {
   findRecipeSource,
   getFoodItemIdsByRecipeUrlKeys,
-  getMinimumFieldsByFoodItemIds,
+  getRecipeMinimumsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
   listRecentRecipeRows,
@@ -57,6 +58,7 @@ describe('food_item_recipe_sources integration', () => {
   test('insert + get round-trips every field', async () => {
     const row = await insertFor('buns', {
       image_url: 'https://byggvir.example/buns.jpg',
+      ingredient_lines: 7,
       minimum_fields: ['iodine', 'fat'],
       needs_connection: true,
       servings_text: 'st',
@@ -73,6 +75,7 @@ describe('food_item_recipe_sources integration', () => {
       format: 'byggvir',
       host: 'byggvir.example',
       image_url: 'https://byggvir.example/buns.jpg',
+      ingredient_lines: 7,
       minimum_fields: ['iodine', 'fat'],
       needs_connection: true,
       nutrition_state: 'full',
@@ -95,15 +98,15 @@ describe('food_item_recipe_sources integration', () => {
     const user = getTestUser()
     const buns = await insertFor('buns', { minimum_fields: ['iodine', 'fat'] })
     const soup = await insertFor('soup')
-    const stew = await insertFor('stew', { minimum_fields: ['iron'] })
+    const stew = await insertFor('stew', { ingredient_lines: 4 })
     const apple = await upsertFoodItem(user, { name: 'Apple' })
     expect(
-      await getMinimumFieldsByFoodItemIds(user, [buns.food_item_id, soup.food_item_id, apple.id]),
-    ).toEqual(new Map([[buns.food_item_id, ['iodine', 'fat']]]))
-    expect(await getMinimumFieldsByFoodItemIds(user, [stew.food_item_id])).toEqual(
-      new Map([[stew.food_item_id, ['iron']]]),
+      await getRecipeMinimumsByFoodItemIds(user, [buns.food_item_id, soup.food_item_id, apple.id]),
+    ).toEqual(new Map([[buns.food_item_id, { minimum_fields: ['iodine', 'fat'] }]]))
+    expect(await getRecipeMinimumsByFoodItemIds(user, [stew.food_item_id])).toEqual(
+      new Map([[stew.food_item_id, { ingredient_lines: 4, minimum_fields: [] }]]),
     )
-    expect(await getMinimumFieldsByFoodItemIds(user, [])).toEqual(new Map())
+    expect(await getRecipeMinimumsByFoodItemIds(user, [])).toEqual(new Map())
   })
 
   test('food items by the addresses they were imported from', async () => {
@@ -256,6 +259,7 @@ describe('food_item_recipe_sources integration', () => {
           food_item_id: row.food_item_id,
           host: 'byggvir.example',
           image_url: 'https://byggvir.example/buns.jpg',
+          is_composite: false,
           last_used_at: undefined,
           minimum_fields: ['calories'],
           name: 'Moon buns',
@@ -263,6 +267,14 @@ describe('food_item_recipe_sources integration', () => {
           url: 'https://byggvir.example/buns',
         },
       ])
+    })
+
+    test('says whether it is a composite', async () => {
+      const user = getTestUser()
+      const { food_item_id } = await insertFor('buns', { ingredient_lines: 2, nutrition_state: 'matched' })
+      const flour = await upsertFoodItem(user, { name: 'Flour' })
+      await setIngredients(user, food_item_id, [{ ingredient_food_item_id: flour.id, quantity: 1 }])
+      expect(await listRecentRecipeRows(user, 5)).toMatchObject([{ is_composite: true }])
     })
 
     test("another user's recipes are not returned", async () => {

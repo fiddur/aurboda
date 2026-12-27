@@ -330,6 +330,19 @@ const hasUnknownUnit = (
   portion: FoodItemPortionRow | null,
 ): boolean => portion === null && !!unit && !!default_unit && unit !== default_unit
 
+/** An amount in the name of one of the food's portions, sent without the portion's id, is in that portion. */
+const inNamedPortion = <T extends Omit<FoodItemInput, 'name'>>(
+  fi: T,
+  { default_unit }: MergedFoodItem,
+  portions: FoodItemPortionRow[],
+): T => {
+  if (fi.food_item_portion_id || !fi.unit || fi.unit === default_unit || !fi.quantity || fi.quantity <= 0) {
+    return fi
+  }
+  const portion = portions.find(({ label_unit }) => label_unit === fi.unit)
+  return portion ? { ...fi, food_item_portion_id: portion.id, portion_count: fi.quantity } : fi
+}
+
 /** A logged row to be written again as it is. */
 const passThroughLink = (link: MealFoodItemLink): Record<string, unknown> => {
   const out: Record<string, unknown> = {
@@ -491,10 +504,11 @@ const prepareFoodItems = async (
 ): Promise<PreparedFoodItem[]> => {
   const service = createFoodItemsService(getCentralDb())
   const prepared: PreparedFoodItem[] = []
-  for (const fi of foodItems) {
-    const canonical = await resolveCanonical(user, fi, source)
+  for (const input of foodItems) {
+    const canonical = await resolveCanonical(user, input, source)
     if (!canonical) continue
     const detail = await service.getDetail(user, canonical.id)
+    const fi = inNamedPortion(input, canonical, detail?.portions ?? [])
     const effective = detail ? getEffectiveNutrients(detail) : {}
     const portion = await resolvePortionForInput(user, fi, canonical)
     prepared.push({ fi, canonical, effective, portion, minimumFields: detail?.minimum_fields })
@@ -695,16 +709,18 @@ export async function resnapshotMealsForFoodItem(
   // round-trip per refreshed link. A link whose food_item_portion_id is
   // present but absent from this map points at a portion that has since
   // been deleted — handled below by preserving the existing snapshot.
-  const portionsById = new Map((await listPortionsForFoodItem(user, foodItemId)).map((p) => [p.id, p]))
+  const portions = await listPortionsForFoodItem(user, foodItemId)
+  const portionsById = new Map(portions.map((p) => [p.id, p]))
 
   const mealIds = await findMealsContainingFoodItem(user, foodItemId)
   let rowsUpdated = 0
   for (const mealId of mealIds) {
     const links = await getMealFoodItems(user, mealId)
-    const updated = links.map((link) => {
-      if (link.food_item_id !== foodItemId) {
-        return passThroughLink(link)
+    const updated = links.map((logged) => {
+      if (logged.food_item_id !== foodItemId) {
+        return passThroughLink(logged)
       }
+      const link = inNamedPortion(logged, canonical, portions)
       // Portion was logged but has since been deleted: don't rescale. The
       // recorded `quantity` is the entered count and `unit` is the portion's
       // label (e.g. 'ruta'), which doesn't match the canonical default_unit

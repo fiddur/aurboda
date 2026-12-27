@@ -10,6 +10,7 @@ import {
   getPortionsByFoodItemIds,
   insertFoodItemPortion,
   listPortionsForFoodItem,
+  nameBaseUnitInAmounts,
   updateFoodItemPortion,
 } from './food-item-portions.ts'
 import { deleteFoodItem, getFoodItemById, updateFoodItem, upsertFoodItem } from './food-items.ts'
@@ -88,7 +89,7 @@ describe('food_item_portions integration', () => {
       label_unit: 'st',
     })
 
-    await countBaseUnitInPortion(user, piece)
+    await countBaseUnitInPortion(user, piece, 1)
     expect(
       (await getIngredients(user, parent.id)).map((r) => [
         r.food_item_portion_id,
@@ -107,6 +108,41 @@ describe('food_item_portions integration', () => {
       { calories: 500, food_item_portion_id: piece.id, portion_count: 2, quantity: 2, unit: 'st' },
       { calories: 90, food_item_portion_id: undefined, quantity: 1, unit: 'st' },
     ])
+  })
+
+  test('a row without an amount stood for the base quantity', async () => {
+    const user = getTestUser()
+    const food = await upsertFoodItem(user, { default_quantity: 100, default_unit: 'g', name: 'Bun' })
+    const { id: mealId } = await upsertMeal(user, { name: 'Fika', time: new Date('2026-12-26T14:00:00Z') })
+    await setMealFoodItems(user, mealId, [{ calories: 500, food_item_id: food.id }])
+    const gram = await insertFoodItemPortion(user, {
+      base_equivalent: 0.02,
+      food_item_id: food.id,
+      label_unit: 'g',
+    })
+    await countBaseUnitInPortion(user, gram, undefined)
+    expect(await getMealFoodItems(user, mealId)).toMatchObject([{ food_item_portion_id: undefined }])
+    await countBaseUnitInPortion(user, gram, 100)
+    expect(await getMealFoodItems(user, mealId)).toMatchObject([
+      { calories: 500, food_item_portion_id: gram.id, portion_count: 100, quantity: 100, unit: 'g' },
+    ])
+  })
+
+  test('nameBaseUnitInAmounts names the unit of the rows without one', async () => {
+    const user = getTestUser()
+    const food = await upsertFoodItem(user, { default_quantity: 1, default_unit: 'st', name: 'Bun' })
+    const parent = await upsertFoodItem(user, { name: 'Tray' })
+    await setIngredients(user, parent.id, [
+      { ingredient_food_item_id: food.id, quantity: 4 },
+      { ingredient_food_item_id: food.id, quantity: 5, unit: 'g' },
+    ])
+    const { id: mealId } = await upsertMeal(user, { name: 'Fika', time: new Date('2026-12-26T14:00:00Z') })
+    await setMealFoodItems(user, mealId, [{ calories: 500, food_item_id: food.id }])
+    await nameBaseUnitInAmounts(user, food.id, 'st')
+    expect((await getIngredients(user, parent.id)).map(({ unit }) => unit)).toEqual(['st', 'g'])
+    const [row] = await getMealFoodItems(user, mealId)
+    expect(row).toMatchObject({ calories: 500, unit: 'st' })
+    expect(row.quantity).toBeUndefined()
   })
 
   test('update changes only provided fields', async () => {

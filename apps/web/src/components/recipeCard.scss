@@ -118,6 +118,15 @@
   gap: 0.4rem;
   margin-bottom: 0.75rem;
 
+  label {
+    display: flex;
+    align-items: center;
+
+    @include mixins.phone {
+      min-height: 40px;
+    }
+  }
+
   input {
     margin-right: 0.5rem;
     accent-color: var(--color-accent);

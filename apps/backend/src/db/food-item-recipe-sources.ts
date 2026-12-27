@@ -24,6 +24,11 @@ export interface RecipeSourceRow {
   needs_connection: boolean
   /** Of the food's numbers as the last read left them. Absent when not known. */
   stored_numbers_hash?: string
+  /**
+   * How many of the recipe's ingredient lines there are to count, for a food whose numbers are worked out from them:
+   * they are minimums while it has fewer ingredients.
+   */
+  ingredient_lines?: number
 }
 
 export type NewRecipeSource = Omit<RecipeSourceRow, 'needs_connection'> &
@@ -47,6 +52,7 @@ const COLUMN_NAMES = [
   'fetched_at',
   'needs_connection',
   'stored_numbers_hash',
+  'ingredient_lines',
 ] as const satisfies readonly (keyof RecipeSourceRow)[]
 
 const COLUMNS = COLUMN_NAMES.join(', ')
@@ -67,6 +73,7 @@ const mapRow = (row: Record<string, unknown>): RecipeSourceRow => ({
   fetched_at: row.fetched_at as Date,
   needs_connection: row.needs_connection as boolean,
   stored_numbers_hash: (row.stored_numbers_hash as string | null) ?? undefined,
+  ingredient_lines: (row.ingredient_lines as number | null) ?? undefined,
 })
 
 export const insertRecipeSource = async (
@@ -127,19 +134,30 @@ export const getRecipeSourceByFoodItemId = async (
   return result.rows.length > 0 ? mapRow(result.rows[0]) : null
 }
 
-/** The foods without minimum fields are left out. */
-export const getMinimumFieldsByFoodItemIds = async (
+export type RecipeMinimums = Pick<RecipeSourceRow, 'ingredient_lines' | 'minimum_fields'>
+
+/** What says which of the foods' values are minimums; a food for which nothing does is left out. */
+export const getRecipeMinimumsByFoodItemIds = async (
   user: string,
   foodItemIds: string[],
-): Promise<Map<string, string[]>> => {
+): Promise<Map<string, RecipeMinimums>> => {
   if (foodItemIds.length === 0) return new Map()
   const result = await query(
     user,
-    `SELECT food_item_id, minimum_fields FROM food_item_recipe_sources
-      WHERE food_item_id = ANY($1::uuid[]) AND cardinality(minimum_fields) > 0`,
+    `SELECT food_item_id, minimum_fields, ingredient_lines FROM food_item_recipe_sources
+      WHERE food_item_id = ANY($1::uuid[])
+        AND (cardinality(minimum_fields) > 0 OR ingredient_lines IS NOT NULL)`,
     [foodItemIds],
   )
-  return new Map(result.rows.map((row) => [row.food_item_id as string, row.minimum_fields as string[]]))
+  return new Map(
+    result.rows.map((row) => [
+      row.food_item_id as string,
+      {
+        ingredient_lines: (row.ingredient_lines as number | null) ?? undefined,
+        minimum_fields: row.minimum_fields as string[],
+      },
+    ]),
+  )
 }
 
 /** The recipe imported before: by its id at the site, which outlives a rename, else by its address. */
@@ -181,6 +199,7 @@ export interface RecentRecipeRow extends Pick<
   default_unit?: string
   calories?: number
   last_used_at?: Date
+  is_composite: boolean
 }
 
 /** The latest used first; a recipe that was never logged is placed by when it was read. */
@@ -188,7 +207,7 @@ export const listRecentRecipeRows = async (user: string, limit: number): Promise
   const result = await query(
     user,
     `SELECT s.food_item_id, s.url, s.host, s.image_url, s.nutrition_state, s.minimum_fields, s.fetched_at,
-            f.name, f.default_quantity, f.default_unit, f.calories, used.last_used_at
+            f.name, f.default_quantity, f.default_unit, f.calories, f.is_composite, used.last_used_at
        FROM food_item_recipe_sources s
        JOIN food_items f ON f.id = s.food_item_id
        LEFT JOIN LATERAL (
@@ -209,6 +228,7 @@ export const listRecentRecipeRows = async (user: string, limit: number): Promise
     food_item_id: row.food_item_id as string,
     host: row.host as string,
     image_url: (row.image_url as string | null) ?? undefined,
+    is_composite: row.is_composite as boolean,
     last_used_at: (row.last_used_at as Date | null) ?? undefined,
     minimum_fields: row.minimum_fields as string[],
     name: row.name as string,

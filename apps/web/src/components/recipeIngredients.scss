@@ -1,0 +1,106 @@
+@use '../styles/mixins';
+
+.recipe-ingredients {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.recipe-ingredient {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem 0.4rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.9rem;
+
+  .recipe-ingredient-food input,
+  input.recipe-ingredient-amount[type='number'],
+  .recipe-ingredient-unit,
+  .btn-secondary {
+    box-sizing: border-box;
+    min-height: 40px;
+    font-family: inherit;
+    font-size: 0.9rem;
+  }
+
+  .recipe-ingredient-food input,
+  .recipe-ingredient-unit {
+    padding: 0.45rem 0.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+
+  @include mixins.phone {
+    .autocomplete-option {
+      min-height: 40px;
+    }
+  }
+}
+
+.recipe-ingredient-text {
+  overflow-wrap: anywhere;
+}
+
+.recipe-ingredient-energy {
+  align-self: start;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.recipe-ingredient--left-out .recipe-ingredient-text {
+  color: var(--color-text-muted);
+}
+
+.recipe-ingredient-measure {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 0.4rem;
+
+  .recipe-ingredient-amount {
+    flex: 1 1 9rem;
+    min-width: 0;
+  }
+
+  .recipe-ingredient-unit {
+    flex: 0 1 auto;
+    min-width: 4rem;
+    max-width: 9rem;
+  }
+}
+
+.recipe-ingredient-problem {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-danger-text);
+  font-size: 0.85rem;
+}
+
+.recipe-ingredients-count {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.recipe-ingredients-count--missing {
+  color: var(--color-warning-text);
+}
+
+.recipe-ingredients-error {
+  margin-bottom: 0.75rem;
+
+  p {
+    margin: 0 0 0.5rem;
+    color: var(--color-danger-text);
+  }
+
+  .btn-secondary {
+    min-height: 40px;
+  }
+}

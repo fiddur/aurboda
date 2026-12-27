@@ -93,7 +93,7 @@ Meals reference a **canonical food item** by `food_item_id` rather than embeddin
 A food item may be:
 
 - **Atomic** -- its own nutrient columns are authoritative.
-- **Composite (recipe)** -- nutrients are derived at read time by summing its ingredients (`food_item_ingredients`), each scaled by `quantity / default_quantity`. Like meal items, an ingredient can be measured in a **portion** of the ingredient food instead of a free-form quantity/unit: set `food_item_portion_id` (a portion of that food) + `portion_count` and it scales by `portion_count × portion.base_equivalent / default_quantity` -- e.g. "2 brödkaka". The portion must belong to the ingredient food; the request stores `portion_count` + the portion's `label_unit` in the legacy `quantity`/`unit` columns for display fallback.
+- **Composite (recipe)** -- nutrients are derived at read time by summing its ingredients (`food_item_ingredients`), each scaled by `quantity / default_quantity`. Like meal items, an ingredient can be measured in a **portion** of the ingredient food instead of a free-form quantity/unit: set `food_item_portion_id` (a portion of that food) + `portion_count` and it scales by `portion_count × portion.base_equivalent / default_quantity` -- e.g. "2 brödkaka". The portion must belong to the ingredient food; the request stores `portion_count` + the portion's `label_unit` in the legacy `quantity`/`unit` columns for display fallback. A recipe from a web address without numbers can become one too, see [Working it out from the ingredients](recipes.md#working-it-out-from-the-ingredients).
 - **Reference-enriched** -- an atomic item with `reference_food_item_id` pointing at a richer canonical item (e.g. a Livsmedelsverket row) to inherit empty micronutrient fields, scaled by serving.
 
 Food items live in the per-user `food_items` table or the central, read-only `shared_food_items` library (see [Livsmedelsverket docs](../livsmedelsverket.md)). `food_item_id` is a soft pointer across both stores.
@@ -149,6 +149,8 @@ When a meal item is logged with `food_item_portion_id` + `portion_count` (the en
 - The junction's legacy `quantity` / `unit` are populated from the entered count + the unit's `label_unit` so a meal still renders "3 ruta" even if the unit is later deleted.
 - Re-snapshotting (`resnapshot_meals_for_food_item`) refetches the unit and rescales; if it was deleted since logging, the frozen snapshot is preserved rather than recomputed against a mismatched unit. The same holds for a row in a free-form unit that is not the food's `default_unit` (any more), and for such a row that is sent unchanged when its meal's foods are edited.
 
+An item sent without `food_item_portion_id` whose `unit` is not the food's `default_unit` but is exactly the label of one of its units is logged in that unit, and the id is stored: "3 bullar" of a food in grams with a `bullar` unit is three buns.
+
 Logging on the base unit uses the legacy free-form `quantity` + `unit` path, unchanged.
 
 ### Food-item REST endpoints
@@ -158,6 +160,7 @@ Logging on the base unit uses the legacy free-form `quantity` + `unit` path, unc
 - `POST /food-items` -- create a per-user food item
 - `POST /food-items/by-barcode` -- body `{ "barcode": "<8 to 14 digits>" }`; looks a branded product up at [Open Food Facts](../openfoodfacts.md), caches it in the central library and returns its detail (400 for a malformed barcode, 404 when Open Food Facts has no such product, 502 when it cannot be reached and nothing is cached)
 - `POST /food-items/recipe-preview` / `POST /food-items/from-recipe` -- read the recipe at a web address / store it as a food item, see [Recipes](recipes.md)
+- `POST /food-items/recipe-ingredients` -- the ingredient lines of a recipe with the foods they may be, see [Recipes](recipes.md#working-it-out-from-the-ingredients)
 - `GET /food-items/recent-recipes?limit=` -- the imported recipes used last, see [Recipes](recipes.md#recent-recipes)
 - `PATCH /food-items/:id` -- update a per-user food item (does **not** accept `default_portion_id` -- use the dedicated endpoint below)
 - `DELETE /food-items/:id` -- delete a per-user food item (409 while it is an ingredient of a recipe: remove it from those recipes, or merge it into a replacement, first)
@@ -249,6 +252,7 @@ Food items & portions:
 - `search_food_items` / `get_food_item` -- search / fetch the merged library (detail includes `portions[]` + `effective_default_portion_id`)
 - `find_food_by_barcode` -- look a branded product up by barcode at [Open Food Facts](../openfoodfacts.md); returns the same detail as `get_food_item`
 - `preview_recipe` / `import_recipe` -- read the recipe at a web address / store it as a food item, see [Recipes](recipes.md)
+- `match_recipe_ingredients` -- the ingredient lines of a recipe with the foods they may be, see [Recipes](recipes.md#working-it-out-from-the-ingredients)
 - `list_recent_recipes` -- the imported recipes used last, see [Recipes](recipes.md#recent-recipes)
 - `list_recipe_sites` / `add_recipe_site` / `update_recipe_site` / `remove_recipe_site` / `list_recipe_site_suggestions` -- the recipe sites the person keeps; `connect_recipe_site` / `disconnect_recipe_site` -- sign in to and out of a Byggvir collection, for private recipes; `search_recipes` -- search those that can be searched, see [Recipes](recipes.md#recipe-sites)
 - `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD

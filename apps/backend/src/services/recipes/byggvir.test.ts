@@ -14,6 +14,10 @@ describe('parseByggvirRecipe', () => {
     expect(parseByggvirRecipe(fixture('complete'), PAGE)).toEqual({
       format: 'byggvir',
       host: 'byggvir.example',
+      ingredient_rows: [
+        { amount: 1, name: 'x', text: '500 g flour', unit: 'g' },
+        { amount: 1, name: 'x', text: '2 dl milk', unit: 'g' },
+      ],
       ingredients: ['500 g flour', '2 dl milk'],
       minimum_fields: ['iodine'],
       missing_ingredients: [],
@@ -69,6 +73,30 @@ describe('parseByggvirRecipe', () => {
       nutrition_state: 'none',
       title: 'Air pie',
     })
+  })
+
+  test('takes the amount and the food as given, and reads from the text what is left out', () => {
+    const rows = (ingredients: unknown[]) =>
+      parseByggvirRecipe({ ...fixture('complete'), ingredients }, PAGE)?.ingredient_rows
+    expect(
+      rows([
+        { amount: 0.75, food: 'socker', text: 'knappt 1 dl strösocker, siktat', unit: 'dl' },
+        { amount: 2, food: 'ägg', text: '2 stora ägg', unit: null },
+        { amount: null, food: 'salt', text: '1 krm salt', unit: null },
+        { text: '2 dl mjölk' },
+        { amount: 1, food: 'jäst', text: ' ', unit: 'g' },
+        'smör',
+        { amount: 1, food: 'kokosmjölk', text: '1 burk kokosmjölk (400 ml)', unit: 'burk' },
+        { amount: 2, food: 'tomater', text: '2 burkar tomater (400 g)', unit: 'burk' },
+      ]),
+    ).toEqual([
+      { amount: 0.75, name: 'socker', text: 'knappt 1 dl strösocker, siktat', unit: 'dl' },
+      { amount: 2, name: 'ägg', text: '2 stora ägg' },
+      { amount: 1, name: 'salt', text: '1 krm salt', unit: 'krm' },
+      { amount: 2, name: 'mjölk', text: '2 dl mjölk', unit: 'dl' },
+      { amount: 400, name: 'kokosmjölk', text: '1 burk kokosmjölk (400 ml)', unit: 'ml' },
+      { amount: 2, name: 'tomater', text: '2 burkar tomater (400 g)', unit: 'burk' },
+    ])
   })
 
   test('has only per 100 g when the recipe does not say how many it makes', () => {

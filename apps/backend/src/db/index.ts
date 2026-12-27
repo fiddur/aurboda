@@ -827,6 +827,7 @@ export {
   getIngredients,
   getIngredientsBatch,
   setIngredients,
+  setIngredientsIn,
 } from './food-item-ingredients.ts'
 
 export {
@@ -839,6 +840,7 @@ export {
   insertFoodItemPortion,
   type InsertFoodItemPortionInput,
   listPortionsForFoodItem,
+  nameBaseUnitInAmounts,
   type UpdateFoodItemPortionInput,
   updateFoodItemPortion,
 } from './food-item-portions.ts'
@@ -846,16 +848,23 @@ export {
 export {
   findRecipeSource,
   getFoodItemIdsByRecipeUrlKeys,
-  getMinimumFieldsByFoodItemIds,
+  getRecipeMinimumsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
   listRecentRecipeRows,
   type NewRecipeSource,
   type RecentRecipeRow,
+  type RecipeMinimums,
   type RecipeSourceRow,
   retireRecipeUrlKey,
   updateRecipeSource,
 } from './food-item-recipe-sources.ts'
+
+export {
+  getIngredientFoodMatches,
+  type IngredientFoodMatchRow,
+  upsertIngredientFoodMatches,
+} from './ingredient-food-matches.ts'
 
 export {
   deleteRecipeSiteConnection,

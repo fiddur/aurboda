@@ -81,9 +81,9 @@ const press = async (text: string) => {
   act(() => button?.click())
   await settle()
 }
-const check = async (preview: RecipePreview) => {
+const check = async (preview: RecipePreview, overrides: Partial<RecipeSource> = {}) => {
   mocks.previewRecipeApi.mockResolvedValue(preview)
-  show()
+  show(overrides)
   await press('Check for changes')
 }
 const status = () => root.querySelector('[role="status"]')?.textContent
@@ -107,6 +107,7 @@ describe('RecipeSourceBlock', () => {
   it.each([
     [{ format: 'schema_org', nutrition_state: 'main_only' }, 'Main nutrients only'],
     [{ nutrition_state: 'typed' }, 'Typed numbers'],
+    [{ nutrition_state: 'matched' }, 'Worked out from its ingredients'],
   ] as const)("does not credit Byggvir's source for other numbers", (overrides, label) => {
     show(overrides)
     expect(line()).toBe(`From byggvir.example. ${label}, read 2026-12-26.`)
@@ -121,6 +122,13 @@ describe('RecipeSourceBlock', () => {
     await check(answer())
     expect(mocks.previewRecipeApi).toHaveBeenCalledExactlyOnceWith(source.url)
     expect(status()).toBe('No changes at byggvir.example.')
+  })
+
+  it('says that a change of the ingredients is not noticed for a food worked out from them', async () => {
+    await check(answer(), { nutrition_state: 'matched' })
+    expect(status()).toBe(
+      'The numbers come from the ingredients you matched, so changes to them at byggvir.example are not noticed.',
+    )
   })
 
   it.each([

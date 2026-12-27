@@ -11,6 +11,8 @@
  * read time to derive the parent's nutrient totals.
  */
 
+import type { Queryable } from './pool.ts'
+
 import { query, withUserTransaction } from './connection.ts'
 
 const COLUMNS =
@@ -89,42 +91,48 @@ export const setIngredients = async (
   user: string,
   parentFoodItemId: string,
   items: FoodItemIngredientInput[],
-): Promise<void> =>
-  withUserTransaction(user, async (tx) => {
-    await query(tx, `DELETE FROM food_item_ingredients WHERE parent_food_item_id = $1`, [parentFoodItemId])
+): Promise<void> => withUserTransaction(user, (tx) => setIngredientsIn(tx, parentFoodItemId, items))
 
-    if (items.length > 0) {
-      // Single multi-row INSERT — 7 columns per row, parameterised.
-      const params: unknown[] = []
-      const valuesSql = items
-        .map((item, i) => {
-          const base = i * 7
-          params.push(
-            parentFoodItemId,
-            item.ingredient_food_item_id,
-            item.quantity,
-            item.unit ?? null,
-            item.food_item_portion_id ?? null,
-            item.portion_count ?? null,
-            item.sort_order ?? i,
-          )
-          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`
-        })
-        .join(', ')
-      await query(
-        tx,
-        `INSERT INTO food_item_ingredients
+/** `setIngredients` as a part of the caller's transaction. */
+export const setIngredientsIn = async (
+  tx: Queryable,
+  parentFoodItemId: string,
+  items: FoodItemIngredientInput[],
+): Promise<void> => {
+  await query(tx, `DELETE FROM food_item_ingredients WHERE parent_food_item_id = $1`, [parentFoodItemId])
+
+  if (items.length > 0) {
+    // Single multi-row INSERT — 7 columns per row, parameterised.
+    const params: unknown[] = []
+    const valuesSql = items
+      .map((item, i) => {
+        const base = i * 7
+        params.push(
+          parentFoodItemId,
+          item.ingredient_food_item_id,
+          item.quantity,
+          item.unit ?? null,
+          item.food_item_portion_id ?? null,
+          item.portion_count ?? null,
+          item.sort_order ?? i,
+        )
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`
+      })
+      .join(', ')
+    await query(
+      tx,
+      `INSERT INTO food_item_ingredients
            (parent_food_item_id, ingredient_food_item_id, quantity, unit, food_item_portion_id, portion_count, sort_order)
          VALUES ${valuesSql}`,
-        params,
-      )
-    }
+      params,
+    )
+  }
 
-    await query(tx, `UPDATE food_items SET is_composite = $2, updated_at = NOW() WHERE id = $1`, [
-      parentFoodItemId,
-      items.length > 0,
-    ])
-  })
+  await query(tx, `UPDATE food_items SET is_composite = $2, updated_at = NOW() WHERE id = $1`, [
+    parentFoodItemId,
+    items.length > 0,
+  ])
+}
 
 /**
  * Wipe all ingredients and clear the composite flag.

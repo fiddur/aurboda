@@ -34,6 +34,9 @@ import {
   type RecentRecipesQuery,
   recentRecipesQuerySchema,
   type RecentRecipesResponse,
+  type RecipeIngredientsBody,
+  recipeIngredientsBodySchema,
+  type RecipeIngredientsResponse,
   type RecipePreviewBody,
   recipePreviewBodySchema,
   type RecipePreviewResponse,
@@ -104,7 +107,12 @@ import {
   lookupFoodByBarcode,
 } from '../services/imports/openfoodfacts.ts'
 import { resnapshotMealsForFoodItem } from '../services/meals.ts'
-import { recipeFailure, type RecipesService, recipesService } from '../services/recipes/index.ts'
+import {
+  importRecipeFailure,
+  recipeFailure,
+  type RecipesService,
+  recipesService,
+} from '../services/recipes/index.ts'
 import { unknownFlagMessage } from '../services/sensitivity-flag-errors.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
@@ -224,7 +232,7 @@ export const createFoodItemsRouter = (
   centralDb: CentralDb,
   lookupBarcode: (barcode: string) => Promise<BarcodeLookupResult> = (barcode) =>
     lookupFoodByBarcode(barcode, { store: centralDb }),
-  recipes: RecipesService = recipesService,
+  recipes: RecipesService = recipesService(centralDb),
 ): TypedRouter => {
   const router = typedRouter()
   const service = createFoodItemsService(centralDb)
@@ -283,6 +291,20 @@ export const createFoodItemsRouter = (
     },
   )
 
+  router.post<Record<string, never>, RecipeIngredientsResponse, RecipeIngredientsBody>(
+    '/recipe-ingredients',
+    authMiddleware,
+    validateBody(recipeIngredientsBodySchema),
+    async (req, res) => {
+      const result = await recipes.ingredients(req.user!, req.body.url)
+      if (result.kind !== 'found') {
+        const { status, error } = recipeFailure(result.kind)
+        return res.status(status).json({ error, success: false })
+      }
+      res.json({ data: result.ingredients, success: true })
+    },
+  )
+
   router.post<Record<string, never>, FoodItemDetailResponse, ImportRecipeBody>(
     '/from-recipe',
     authMiddleware,
@@ -290,7 +312,7 @@ export const createFoodItemsRouter = (
     async (req, res) => {
       const result = await recipes.import(req.user!, req.body)
       if (result.kind !== 'found') {
-        const { status, error } = recipeFailure(result.kind)
+        const { status, error } = importRecipeFailure(result)
         return res.status(status).json({ error, success: false })
       }
       const detail = await service.getDetail(req.user!, result.food_item_id)

@@ -122,6 +122,7 @@ const tableExists = async (db: UserDb) =>
     .present as boolean
 
 const references = async (db: UserDb) => ({
+  ingredient_match: (await db.query('SELECT food_item_id AS id FROM ingredient_food_matches')).rows[0].id,
   ingredient: (await db.query('SELECT ingredient_food_item_id AS id FROM food_item_ingredients')).rows[0].id,
   jsonb: (await db.query(`SELECT food_items->0->>'food_item_id' AS id FROM meals`)).rows[0].id,
   meal: (await db.query('SELECT food_item_id AS id FROM meal_food_items')).rows[0].id,
@@ -199,6 +200,9 @@ describe('shared food items through export and restore', () => {
        VALUES ($1, $2, 20, 'g')`,
       [sandwich, sharedId],
     )
+    await db.query(`INSERT INTO ingredient_food_matches (name_key, food_item_id) VALUES ('ost', $1)`, [
+      sharedId,
+    ])
     await db.query(
       `INSERT INTO food_items (name, name_lower, reference_food_item_id) VALUES ('Farm cheese', 'farm cheese', $1)`,
       [sharedId],
@@ -283,6 +287,7 @@ describe('shared food items through export and restore', () => {
     expect((await db.query('SELECT count(*)::int AS n FROM shared_food_item_overrides')).rows[0].n).toBe(0)
     expect(await references(db)).toMatchObject({
       ingredient: sharedId,
+      ingredient_match: sharedId,
       jsonb: sharedId,
       meal: sharedId,
       portion: sharedId,
@@ -335,6 +340,7 @@ describe('shared food items through export and restore', () => {
     expect(await tableExists(db)).toBe(false)
     expect(await references(db)).toEqual({
       ingredient: renamed.id,
+      ingredient_match: renamed.id,
       jsonb: renamed.id,
       meal: renamed.id,
       override: [renamed.id],
@@ -418,6 +424,7 @@ describe('shared food items through export and restore', () => {
     expect(await tableExists(db)).toBe(false)
     expect(await references(db)).toEqual({
       ingredient: sharedId,
+      ingredient_match: sharedId,
       jsonb: sharedId,
       meal: sharedId,
       override: [sharedId],

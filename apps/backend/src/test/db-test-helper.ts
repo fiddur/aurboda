@@ -125,6 +125,7 @@ export const cleanTestDb = async (): Promise<void> => {
     'meal_food_items',
     'food_item_portions',
     'food_item_recipe_sources',
+    'ingredient_food_matches',
     'recipe_site_connections',
     'recipe_sites',
     'food_items',

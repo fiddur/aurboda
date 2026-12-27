@@ -158,24 +158,49 @@ export const deleteFoodItemPortion = async (db: Queryable | string, id: string):
   return typeof db === 'string' ? withUserTransaction(db, deleteIn) : deleteIn(db)
 }
 
+const AMOUNT_TABLES = [
+  ['meal_food_items', 'food_item_id'],
+  ['food_item_ingredients', 'ingredient_food_item_id'],
+] as const
+
 /**
  * Counts what was logged or put in a composite in the food's base unit in a portion of that name instead, for when
- * the food gets another base unit. The stored amounts and nutrients stay as they are.
+ * the food gets another base unit. The stored amounts and nutrients stay as they are; a row without an amount
+ * stood for the old base quantity and gets that.
  */
 export const countBaseUnitInPortion = async (
   db: Queryable | string,
   { food_item_id, id, label_unit }: Pick<FoodItemPortionRow, 'food_item_id' | 'id' | 'label_unit'>,
+  baseQuantity: number | undefined,
 ): Promise<void> => {
-  for (const [table, foodColumn] of [
-    ['meal_food_items', 'food_item_id'],
-    ['food_item_ingredients', 'ingredient_food_item_id'],
-  ]) {
+  for (const [table, foodColumn] of AMOUNT_TABLES) {
     await query(
       db,
-      `UPDATE ${table} SET food_item_portion_id = $1, portion_count = quantity, unit = $3
-        WHERE ${foodColumn} = $2 AND food_item_portion_id IS NULL AND quantity > 0
-          AND COALESCE(unit, $3) = $3`,
-      [id, food_item_id, label_unit],
+      `UPDATE ${table}
+          SET food_item_portion_id = $1, unit = $3,
+              quantity = COALESCE(quantity, $4), portion_count = COALESCE(quantity, $4)
+        WHERE ${foodColumn} = $2 AND food_item_portion_id IS NULL
+          AND COALESCE(quantity, $4::double precision) > 0 AND COALESCE(NULLIF(unit, ''), $3) = $3`,
+      [id, food_item_id, label_unit, baseQuantity ?? null],
+    )
+  }
+}
+
+/**
+ * For when the food gets another base unit and the size of the old one is not known: an amount without a unit was in
+ * the old one, and is not to be taken for an amount in the new.
+ */
+export const nameBaseUnitInAmounts = async (
+  db: Queryable | string,
+  foodItemId: string,
+  unit: string,
+): Promise<void> => {
+  for (const [table, foodColumn] of AMOUNT_TABLES) {
+    await query(
+      db,
+      `UPDATE ${table} SET unit = $2
+        WHERE ${foodColumn} = $1 AND food_item_portion_id IS NULL AND COALESCE(unit, '') = ''`,
+      [foodItemId, unit],
     )
   }
 }

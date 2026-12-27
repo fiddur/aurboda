@@ -19,6 +19,10 @@ describe('parseSchemaOrgRecipe', () => {
       format: 'schema_org',
       host: 'recipes.example',
       image_url: 'https://recipes.example/img/cloud.jpg',
+      ingredient_rows: [
+        { amount: 2, name: 'lemons', text: '2 lemons' },
+        { amount: 100, name: 'sugar', text: '100 g sugar', unit: 'g' },
+      ],
       ingredients: ['2 lemons', '100 g sugar'],
       minimum_fields: [],
       missing_ingredients: [],

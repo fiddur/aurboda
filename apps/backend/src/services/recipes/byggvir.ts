@@ -3,9 +3,9 @@ import type { NutrientFields, RecipeMissingIngredient, RecipeNutritionState } fr
 import type { RecipeRead } from './types.ts'
 
 import { BYGGVIR_NUTRIENTS, byggvirNutrients } from './byggvir-nutrients.ts'
+import { type IngredientRow, parseIngredientLine, withPackageSize } from './ingredient-rows.ts'
 import {
   httpsUrl,
-  ingredientLines,
   isoTime,
   isRecord,
   MAX_INGREDIENT,
@@ -90,6 +90,25 @@ const readNutrition = (nutrition: unknown): ByggvirNutrition => {
   }
 }
 
+/** The amount and the food are taken as Byggvir gives them; what it leaves out is read from the text. */
+const ingredientRows = (ingredients: unknown): IngredientRow[] =>
+  (Array.isArray(ingredients) ? ingredients : [])
+    .filter(isRecord)
+    .slice(0, MAX_INGREDIENTS)
+    .flatMap((row) => {
+      const text = pageText(row.text, MAX_INGREDIENT)
+      if (text === undefined) return []
+      const parsed = parseIngredientLine(text)
+      const amount = positiveNumber(row.amount)
+      return [
+        {
+          ...parsed,
+          ...(amount !== undefined && withPackageSize({ amount, unit: pageText(row.unit, MAX_UNIT) }, text)),
+          name: pageText(row.food, MAX_INGREDIENT) ?? parsed.name,
+        },
+      ]
+    })
+
 /** The recipe in Byggvir's JSON; null when it is something else or a version this cannot read. */
 export const parseByggvirRecipe = (json: unknown, givenUrl: string): RecipeRead | null => {
   if (!isRecord(json) || json.format !== 'byggvir-recipe' || json.format_version !== 1) return null
@@ -97,14 +116,14 @@ export const parseByggvirRecipe = (json: unknown, givenUrl: string): RecipeRead 
   if (title === undefined) return null
   const given = new URL(givenUrl)
   const nutrition = readNutrition(json.nutrition)
+  const ingredient_rows = ingredientRows(json.ingredients)
   return {
     ...nutrition,
     format: 'byggvir',
     host: given.host,
     image_url: httpsUrl(json.image_url, given.href),
-    ingredients: ingredientLines(
-      Array.isArray(json.ingredients) ? json.ingredients.filter(isRecord).map((row) => row.text) : [],
-    ),
+    ingredient_rows,
+    ingredients: ingredient_rows.map(({ text }) => text),
     missing_ingredients: isRecord(json.nutrition) ? missingIngredients(json.nutrition.missing) : [],
     servings: nutrition.servings ?? positiveNumber(json.servings),
     servings_text: pageText(json.servings_text, MAX_UNIT),

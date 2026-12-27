@@ -26,6 +26,8 @@ import type {
   MergeFoodItemsResult,
   RecentRecipe,
   RecentRecipesResponse,
+  RecipeIngredients,
+  RecipeIngredientsResponse,
   RecipePreview,
   RecipePreviewResponse,
   UpdateFoodItemPortionBody,
@@ -204,6 +206,18 @@ export const previewRecipeApi = async (url: string): Promise<RecipePreview> => {
   )
   if (response.data?.data) return response.data.data
   throw new Error(response.data?.error || 'The recipe could not be read. Try again in a moment.')
+}
+
+/** Rejects like `previewRecipeApi`. */
+export const matchRecipeIngredientsApi = async (url: string): Promise<RecipeIngredients> => {
+  const { token } = auth.value
+  const response = await axios.post<RecipeIngredientsResponse>(
+    `${API_URL}/food-items/recipe-ingredients`,
+    { url },
+    { headers: { Authorization: `Bearer ${token}` }, validateStatus: () => true },
+  )
+  if (response.data?.data) return response.data.data
+  throw new Error(response.data?.error || 'The ingredients could not be read. Try again in a moment.')
 }
 
 /** Rejects like `previewRecipeApi`. A recipe that is already a food item is returned as it is, unless `refresh` is set. */

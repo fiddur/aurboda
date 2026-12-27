@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 527        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 528        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -577,6 +577,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/food-items/by-barcode`                                | `user`   | Find food by barcode                                  |
 | POST   | `/api/food-items/from-recipe`                               | `user`   | Import recipe from address                            |
 | GET    | `/api/food-items/recent-recipes`                            | `user`   | List recent recipes                                   |
+| POST   | `/api/food-items/recipe-ingredients`                        | `user`   | Match a recipe's ingredients to foods                 |
 | POST   | `/api/food-items/recipe-preview`                            | `user`   | Preview recipe from address                           |
 | DELETE | `/api/food-items/{id}`                                      | `user`   | Delete food item                                      |
 | GET    | `/api/food-items/{id}`                                      | `user`   | Get food item                                         |
@@ -1193,6 +1194,7 @@ bearer token, so a proxy sees only that path.
 | `list_users`                        | GET    | `/api/admin/users`                                          | List users                                            |
 | `mark_all_notifications_read`       | POST   | `/api/notifications/read-all`                               | Mark all notifications read                           |
 | `mark_notification_read`            | POST   | `/api/notifications/{id}/read`                              | Mark a notification read                              |
+| `match_recipe_ingredients`          | POST   | `/api/food-items/recipe-ingredients`                        | Match a recipe's ingredients to foods                 |
 | `match_routes`                      | POST   | `/api/routes/match`                                         | Match routes                                          |
 | `match_segment`                     | POST   | `/api/segments/{id}/match`                                  | Match segment                                         |
 | `merge_activities`                  | POST   | `/api/activities/merge`                                     | Merge activities                                      |

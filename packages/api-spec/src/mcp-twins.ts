@@ -278,6 +278,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   list_users: ['GET /admin/users'],
   mark_all_notifications_read: ['POST /notifications/read-all'],
   mark_notification_read: ['POST /notifications/{id}/read'],
+  match_recipe_ingredients: ['POST /food-items/recipe-ingredients'],
   match_routes: ['POST /routes/match'],
   match_segment: ['POST /segments/{id}/match'],
   merge_activities: ['POST /activities/merge'],

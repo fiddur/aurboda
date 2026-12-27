@@ -276,6 +276,7 @@ export type DeleteFoodItemResult = 'deleted' | 'not_found' | 'used_as_ingredient
  *   id so reference enrichment doesn't break with a ghost target.
  * - `food_item_sensitivities.food_item_id` — drop the assignments. They're
  *   live, not historical, so no reason to keep them around.
+ * - `ingredient_food_matches.food_item_id` — drop the remembered matches.
  * - `meal_food_items.food_item_id` — left alone. Meal snapshots are frozen
  *   by design; the dangling pointer is acceptable because every nutrient
  *   value the meal needs is already snapshotted onto the junction row.
@@ -302,6 +303,7 @@ export const deleteFoodItem = async (user: string, id: string): Promise<DeleteFo
     await query(tx, 'DELETE FROM food_item_sensitivities WHERE food_item_id = $1', [id])
     // Portion sizings — owned by this food; drop alongside the food itself.
     await query(tx, 'DELETE FROM food_item_portions WHERE food_item_id = $1', [id])
+    await query(tx, 'DELETE FROM ingredient_food_matches WHERE food_item_id = $1', [id])
     const result = await query(tx, 'DELETE FROM food_items WHERE id = $1', [id])
     return (result.rowCount ?? 0) > 0 ? 'deleted' : 'not_found'
   })
@@ -367,7 +369,12 @@ export const mergeFoodItems = async (
   user: string,
   sourceId: string,
   targetId: string,
-  options: { fillEmptyFromSource?: boolean; targetIsUserItem?: boolean } = {},
+  options: {
+    fillEmptyFromSource?: boolean
+    targetIsUserItem?: boolean
+    /** Of a central target, which cannot be looked up here. */
+    centralDefaultUnit?: string
+  } = {},
 ): Promise<MergeFoodItemResult> => {
   if (sourceId === targetId) throw new Error('Cannot merge a food item into itself')
 
@@ -438,6 +445,21 @@ export const mergeFoodItems = async (
     if (options.fillEmptyFromSource && options.targetIsUserItem) {
       fillsApplied = await fillTargetFromSource(tx, sourceId, targetId)
     }
+
+    // What an ingredient's measure was of the source holds for the target only in the same base unit.
+    await query(
+      tx,
+      `UPDATE ingredient_food_matches
+          SET measure = NULL, base_amount = NULL, base_unit = NULL
+        WHERE food_item_id = $1
+          AND base_unit IS DISTINCT FROM
+              COALESCE((SELECT default_unit FROM food_items WHERE id = $2::uuid), $3::text)`,
+      [sourceId, targetId, options.centralDefaultUnit ?? null],
+    )
+    await query(tx, `UPDATE ingredient_food_matches SET food_item_id = $2 WHERE food_item_id = $1`, [
+      sourceId,
+      targetId,
+    ])
 
     // Source row goes last — its food_item_ingredients (parent rows) cascade
     // away on delete; that's the "ingredients are discarded" semantic.

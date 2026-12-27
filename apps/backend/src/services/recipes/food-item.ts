@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto'
 import type { RecipeSourceRow } from '../../db/food-item-recipe-sources.ts'
 import type { RecipeRead } from './types.ts'
 
-const DEFAULT_UNIT = 'portion'
+/** What a portion is called when the recipe has no word for it. */
+export const DEFAULT_UNIT = 'portion'
 
 export const GRAM = 'g'
 

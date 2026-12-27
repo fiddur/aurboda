@@ -346,6 +346,56 @@ describe('Meals service integration tests', () => {
     })
   })
 
+  describe("an amount in a portion's name without its id", () => {
+    const bunsInGrams = async () => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, {
+        calories: 300,
+        default_quantity: 100,
+        default_unit: 'g',
+        name: 'Buns',
+      })
+      const bun = await insertFoodItemPortion(user, {
+        base_equivalent: 50,
+        food_item_id: food.id,
+        label_unit: 'bullar',
+      })
+      return { bun, food, row: { food_item_id: food.id, name: 'Buns', quantity: 3, unit: 'bullar' }, user }
+    }
+    const inBuns = (id: string) => ({
+      calories: 450,
+      food_item_portion_id: id,
+      portion_count: 3,
+      quantity: 3,
+      unit: 'bullar',
+    })
+
+    test('is that portion when a meal is added or updated', async () => {
+      const { bun, row, user } = await bunsInGrams()
+      const added = await addMeal(user, { food_items: [row], time: '2026-12-26T08:00:00Z' })
+      expect(added.data?.food_items).toMatchObject([inBuns(bun.id)])
+      const updated = await updateMealById(user, added.data!.id, {
+        food_items: [{ ...row, quantity: 50, unit: 'g' }, row],
+      })
+      expect(updated.data?.food_items).toMatchObject([
+        { calories: 150, food_item_portion_id: undefined },
+        inBuns(bun.id),
+      ])
+      const unknown = await updateMealById(user, added.data!.id, { food_items: [{ ...row, unit: 'Bullar' }] })
+      expect(unknown.data?.food_items).toMatchObject([{ calories: 300, food_item_portion_id: undefined }])
+    })
+
+    test('is that portion in a re-snapshot', async () => {
+      const { bun, food, row, user } = await bunsInGrams()
+      const added = await addMeal(user, { food_items: [row], time: '2026-12-26T08:00:00Z' })
+      await getTestDbClient().query(
+        'UPDATE meal_food_items SET food_item_portion_id = NULL, portion_count = NULL, calories = 300',
+      )
+      expect((await resnapshotMealsForFoodItem(user, food.id)).rows_updated).toBe(1)
+      expect((await getMeal(user, added.data!.id)).data?.food_items).toMatchObject([inBuns(bun.id)])
+    })
+  })
+
   describe('minimum fields', () => {
     const importedRecipe = async (
       name: string,

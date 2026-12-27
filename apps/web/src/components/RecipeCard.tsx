@@ -1,5 +1,6 @@
 import type {
   FoodItemDetail,
+  ImportRecipeIngredient,
   ImportRecipeInput,
   NutrientFields,
   RecipeNumbers,
@@ -23,6 +24,7 @@ import {
 } from './recipeAmount'
 import { RecipeChange } from './RecipeChange'
 import { RECIPE_NUTRITION_LABELS, RecipeCredit } from './RecipeCredit'
+import { RecipeIngredients } from './RecipeIngredients'
 import { RECIPE_SEARCH_KEY } from './recipeSites'
 import './ShareActivityDialog.css'
 import './recipeCard.scss'
@@ -229,12 +231,17 @@ function AmountChoice({
   preview,
   numbers,
   modes,
+  ingredients,
   mealLabel,
   pending,
   addDisabled,
   onClose,
   onAdd,
-}: ChoiceProps & { modes: RecipeAmountMode[] }) {
+}: ChoiceProps & {
+  modes: RecipeAmountMode[]
+  /** What the numbers are worked out from, when they are not the page's. */
+  ingredients?: ImportRecipeIngredient[]
+}) {
   const [mode, setMode] = useState(modes[0])
   const [texts, setTexts] = useState<Record<RecipeAmountMode, string>>({
     grams: String(Math.round(numbers.portion_weight_g ?? 100) || 1),
@@ -286,17 +293,25 @@ function AmountChoice({
         onClose={onClose}
         onAdd={() =>
           amount !== undefined &&
-          onAdd({ body: { url: preview.url }, rowFor: (detail) => mealRowForAmount(detail, mode, amount) })
+          onAdd({
+            body: { url: preview.url, ...(ingredients && { ingredients }) },
+            rowFor: (detail) => mealRowForAmount(detail, mode, amount),
+          })
         }
       />
     </>
   )
 }
 
+type NoNumbersWay = 'match' | 'name' | 'type'
+
 /** A recipe without numbers. Once it is in the foods they are typed there, not here. */
-function NoNumbersChoice({ preview, mealLabel, pending, addDisabled, onClose, onAdd }: ChoiceProps) {
-  const [typing, setTyping] = useState(false)
+function NoNumbersChoice(props: ChoiceProps) {
+  const { preview, mealLabel, pending, addDisabled, onClose, onAdd } = props
+  const [way, setWay] = useState<NoNumbersWay>('name')
+  const [hasMatched, setHasMatched] = useState(false)
   const [typed, setTyped] = useState<TypedNumbers>({})
+  const typing = way === 'type'
   const nutrients = typedNutrients(typed)
 
   return (
@@ -304,13 +319,50 @@ function NoNumbersChoice({ preview, mealLabel, pending, addDisabled, onClose, on
       {!preview.saved && (
         <div class="recipe-card-choices">
           <label>
-            <input type="radio" name="recipe-numbers" checked={!typing} onChange={() => setTyping(false)} />
+            <input
+              type="radio"
+              name="recipe-numbers"
+              checked={way === 'name'}
+              onChange={() => setWay('name')}
+            />
             Log by name, without numbers
           </label>
+          {preview.ingredients.length > 0 && (
+            <label>
+              <input
+                type="radio"
+                name="recipe-numbers"
+                checked={way === 'match'}
+                onChange={() => {
+                  setWay('match')
+                  setHasMatched(true)
+                }}
+              />
+              Match the ingredients
+            </label>
+          )}
           <label>
-            <input type="radio" name="recipe-numbers" checked={typing} onChange={() => setTyping(true)} />
+            <input type="radio" name="recipe-numbers" checked={typing} onChange={() => setWay('type')} />
             Type the numbers
           </label>
+        </div>
+      )}
+      {hasMatched && (
+        // Hidden and not removed, so that trying another way keeps what was matched.
+        <div hidden={way !== 'match'}>
+          <RecipeIngredients url={preview.url}>
+            {(matched) =>
+              matched ? (
+                <AmountChoice {...props} {...matched} modes={recipeAmountModes(matched.numbers)} />
+              ) : (
+                <div class="share-dialog-actions">
+                  <button type="button" class="btn-secondary" onClick={onClose}>
+                    Cancel
+                  </button>
+                </div>
+              )
+            }
+          </RecipeIngredients>
         </div>
       )}
       {typing && (
@@ -334,13 +386,17 @@ function NoNumbersChoice({ preview, mealLabel, pending, addDisabled, onClose, on
           })}
         </fieldset>
       )}
-      <CardActions
-        mealLabel={mealLabel}
-        pending={pending}
-        disabled={addDisabled || (typing && Object.keys(nutrients).length === 0)}
-        onClose={onClose}
-        onAdd={() => onAdd({ body: { url: preview.url, ...(typing && { nutrients }) }, rowFor: defaultRow })}
-      />
+      {way !== 'match' && (
+        <CardActions
+          mealLabel={mealLabel}
+          pending={pending}
+          disabled={addDisabled || (typing && Object.keys(nutrients).length === 0)}
+          onClose={onClose}
+          onAdd={() =>
+            onAdd({ body: { url: preview.url, ...(typing && { nutrients }) }, rowFor: defaultRow })
+          }
+        />
+      )}
     </>
   )
 }

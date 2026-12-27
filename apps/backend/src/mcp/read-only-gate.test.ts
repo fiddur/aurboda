@@ -47,6 +47,7 @@ describe('isToolAllowedWhenReadOnly', () => {
     'revoke_health_bridge_device',
     'list_connected_apps',
     'disconnect_app',
+    'match_recipe_ingredients',
   ])('allows %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(true))
 
   test.each([

@@ -14,6 +14,7 @@ import { recipeContentHash, recipeFoodItem } from './food-item.ts'
 const recipe = (overrides: Partial<RecipeRead> = {}): RecipeRead => ({
   format: 'byggvir',
   host: 'byggvir.example',
+  ingredient_rows: [],
   ingredients: [],
   minimum_fields: ['fat'],
   missing_ingredients: [],
@@ -159,6 +160,13 @@ describe('compareRecipe', () => {
     })
   })
 
+  test('a recipe matched to foods has nothing to replace while the page has none, also without its ingredients', () => {
+    const typed = imported(recipe(noNumbers), { calories: 90 })
+    const matched = { ...typed, source: { ...typed.source, nutrition_state: 'matched' as const } }
+    expect(storedNumbers(matched.food, matched.portions, matched.source).nutrition_state).toBe('none')
+    expect(compared(matched, recipe({ ...noNumbers, servings: 7 }))).toEqual(unchanged)
+  })
+
   test('typed numbers stand while the page has none', () => {
     const typed = imported(recipe(noNumbers), { calories: 90 })
     expect(compared(typed, recipe({ ...noNumbers, servings: 7 }))).toEqual(unchanged)
@@ -221,13 +229,16 @@ describe('refreshedPortions', () => {
     default_unit: string | undefined,
     portions: typeof perPortion,
     change: Partial<RecipeRead> = {},
+    stored: { default_quantity?: number; servings_text?: string } = {},
   ) => {
     const read = recipe(change)
+    const { default_quantity, servings_text } = { default_quantity: 1, servings_text: 'bullar', ...stored }
     return refreshedPortions({
-      food: { default_unit },
+      food: { default_quantity, default_unit },
       fresh: recipeFoodItem(read),
       portion_weight_g: read.portion_weight_g,
       portions,
+      servings_text,
     })
   }
 
@@ -252,7 +263,10 @@ describe('refreshedPortions', () => {
         { base_equivalent: 20, label_unit: 'recipe' },
       ],
     })
-    expect(refreshed('recipe', []).inserted).toEqual([{ base_equivalent: 0.02, label_unit: 'g' }])
+    expect(refreshed('recipe', [], {}, { servings_text: 'recipe' })).toMatchObject({
+      has_new_base: false,
+      inserted: [{ base_equivalent: 0.02, label_unit: 'g' }],
+    })
   })
 
   test('leaves a portion of the recipe that the read no longer gives', () => {
@@ -284,6 +298,62 @@ describe('refreshedPortions', () => {
         { base_equivalent: 20, id: 'r' },
         { base_equivalent: 0.8, id: 's' },
       ],
+    })
+  })
+
+  test('the whole of a base edited to another measure is one portion', () => {
+    expect(refreshed('dl', perPortion, {}, { default_quantity: 4 })).toEqual({
+      default_unit: 'bullar',
+      has_new_base: true,
+      inserted: [{ base_equivalent: 0.25, label_unit: 'dl' }],
+      removed: [],
+      updated: [
+        { base_equivalent: 0.02, id: 'g' },
+        { base_equivalent: 20, id: 'r' },
+        { base_equivalent: 0.75, id: 'p' },
+      ],
+    })
+  })
+
+  test('and is that weight, when the page now has numbers per 100 g', () => {
+    const change = { ...per100g, portion_weight_g: 50 }
+    expect(refreshed('dl', [], change, { default_quantity: 4 })).toMatchObject({
+      default_unit: 'g',
+      inserted: [
+        { base_equivalent: 1000, label_unit: 'recipe' },
+        { base_equivalent: 12.5, label_unit: 'dl' },
+      ],
+    })
+  })
+
+  test('a base of one whole recipe is all of its portions, once the page says how many', () => {
+    const plate = [portion('p', 'plate', 0.25)]
+    expect(refreshed('recipe', plate, {}, { servings_text: undefined })).toEqual({
+      default_unit: 'bullar',
+      has_new_base: true,
+      inserted: [
+        { base_equivalent: 0.02, label_unit: 'g' },
+        { base_equivalent: 20, label_unit: 'recipe' },
+      ],
+      removed: [],
+      updated: [{ base_equivalent: 5, id: 'p' }],
+    })
+    expect(refreshed('recipe', plate, { servings: undefined }, { servings_text: undefined })).toMatchObject({
+      default_unit: 'bullar',
+      has_new_base: true,
+      removed: ['p'],
+    })
+  })
+
+  test.each([
+    ["the recipe's own portions", 'bullar', 4, 'bullar'],
+    ['portions, when the recipe had no word for them', 'portion', 4, undefined],
+    ['what the page calls them now', 'bullar', 4, 'st'],
+    ['one of another name', 'dl', 1, 'bullar'],
+  ])('a base of %s stays', (_, unit, default_quantity, servings_text) => {
+    expect(refreshed(unit, perPortion, {}, { default_quantity, servings_text })).toMatchObject({
+      default_unit: unit,
+      has_new_base: false,
     })
   })
 

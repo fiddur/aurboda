@@ -60,6 +60,7 @@ describe('readRecipe', () => {
     const page = html(ALTERNATE + fixture('schema-org-nutrition.html'))
     const deps = web({ [JSON_ADDRESS]: json(fixture('byggvir-incomplete.json')), [PAGE]: page })
     expect(await readRecipe(PAGE, deps)).toMatchObject({
+      byggvir_has_no_numbers: true,
       recipe: { format: 'schema_org', nutrition_state: 'main_only' },
     })
   })
@@ -80,7 +81,9 @@ describe('readRecipe', () => {
   ])('uses the markup when the linked JSON %s', async (_, linked) => {
     const page = html(ALTERNATE + fixture('schema-org-graph.html'))
     const deps = web({ [PAGE]: page, ...(linked && { [JSON_ADDRESS]: linked }) })
-    expect(await readRecipe(PAGE, deps)).toMatchObject({ recipe: { title: 'Graph gratin' } })
+    const result = await readRecipe(PAGE, deps)
+    expect(result).toMatchObject({ recipe: { title: 'Graph gratin' } })
+    expect(result).not.toHaveProperty('byggvir_has_no_numbers')
   })
 
   test('tries the next JSON link when the first is not a Byggvir recipe', async () => {
