@@ -45,6 +45,12 @@ const SIZE_UNIT = /^[\s-]*(\p{L}+)(?!\p{L})\.?/u
 const PARENTHESES = /\(([^()]*)(?:\)|$)/g
 const EACH = /(?<!\p{L})[àá]\s*/giu
 const EACH_IN_PARENTHESES = /(?<!\p{L})[aàá]\s*/giu
+const RANGE_WITH_A = new RegExp(
+  `^((?:(?:ca|cirka|about)\\b\\.?\\s*)?)(${NUMBER})\\s*[àá]\\s*(${NUMBER})`,
+  'iu',
+)
+/** As in "250g/9oz flour". */
+const SECOND_MEASURE = new RegExp(`^\\s*/\\s*(?:${NUMBER})\\s*(\\p{L}+)(?!\\p{L})\\.?`, 'iu')
 const PURPOSE =
   /\s+(?:till|för|for|to|as)\s+(?:servering|serveringen|garnering|dekoration|stekning|fritering|formen|pensling|serve|serving|garnish|fry|frying|taste)(?!\p{L}).*$/iu
 
@@ -128,9 +134,15 @@ const sizeOfEach = (text: string, each: RegExp): { rest: string; size: Size } | 
 const plainLine = (text: string): string =>
   text.normalize('NFC').replaceAll('⁄', '/').replaceAll(/\s+/g, ' ').trim()
 
+/** Between two numbers "à" is "to", unless the second is far larger: "2 à 3 dl" is a range and "2 à 150 g" is not. */
+const withPlainRange = (line: string): string =>
+  line.replace(RANGE_WITH_A, (whole, before: string, from: string, to: string) =>
+    numberValue(to, '') <= 10 * numberValue(from, '') ? `${before}${from}-${to}` : whole,
+  )
+
 /** The line without its parentheses and without the size of a package, and that size. */
 const takePackageSize = (text: string): { each?: Size; rest: string; whole?: Size } => {
-  const line = plainLine(text)
+  const line = withPlainRange(plainLine(text))
   const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) => inside.trim())
   const outside = line.replaceAll(PARENTHESES, ' ')
   const each = sizeOfEach(outside, EACH)
@@ -164,6 +176,9 @@ const nameIn = (text: string): string | undefined => {
   return name.trim() || undefined
 }
 
+const withoutSecondMeasure = (text: string): string =>
+  text.replace(SECOND_MEASURE, (whole, unit: string) => (isIngredientUnit(unit) ? '' : whole))
+
 /** An ingredient line in Swedish or English: its amount first, then a unit, then the name up to the first comma. */
 export const parseIngredientLine = (text: string): IngredientRow => {
   const leading = leadingAmount(takePackageSize(text).rest)
@@ -173,7 +188,7 @@ export const parseIngredientLine = (text: string): IngredientRow => {
   const amount = positiveNumber(leading.amount)
   return {
     ...withPackageSize({ amount, unit: hasUnit && amount !== undefined ? unit : undefined }, text),
-    name: nameIn(hasUnit ? leading.rest.slice(matched.length) : leading.rest),
+    name: nameIn(hasUnit ? withoutSecondMeasure(leading.rest.slice(matched.length)) : leading.rest),
     text,
   }
 }

@@ -143,7 +143,7 @@ describe('a recipe worked out from its ingredients', () => {
     const matches = await getIngredientFoodMatches(user, ['vetemjol', 'mjolk', 'agg'])
     expect(matches.get('vetemjol')).toMatchObject({ base_unit: 'g', food_item_id: flour.id, measure: 'ml' })
     expect(matches.get('vetemjol')?.base_amount).toBeCloseTo(0.6)
-    expect(matches.get('mjolk')?.base_amount).toBeCloseTo(0.01)
+    expect(matches.get('mjolk')).toEqual({ food_item_id: milk.id, name_key: 'mjolk' })
     expect(matches.get('agg')).toMatchObject({ base_amount: 50, measure: 'st' })
   })
 

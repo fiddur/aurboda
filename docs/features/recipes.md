@@ -127,7 +127,8 @@ never turned into a weight by a guess.** "3 dl vetemjöl" of a food in grams ask
 remembered: after 180 g, "2 dl vetemjöl" of the next recipe is filled in as 120 g. It also goes before the food's own
 units, so a clove of garlic that was corrected to 5 g is not taken for a whole one again; only a weight of a food in
 grams, or a volume of one in decilitres, is always converted as it is. What is remembered is the last food chosen for a
-name and how much of it one measure was, in `ingredient_food_matches`.
+name and how much of it one measure was, in `ingredient_food_matches`. The same food chosen again for "500 g vetemjöl",
+or for a line without an amount, leaves the measure as it was.
 
 A line that lacks a food or an amount, or is left out, is not counted, and the card says how many there are. The
 recipe can still be added when at least one line counts.

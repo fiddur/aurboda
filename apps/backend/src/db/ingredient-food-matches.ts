@@ -22,22 +22,34 @@ const mapRow = (row: Record<string, unknown>): IngredientFoodMatchRow => ({
   name_key: row.name_key as string,
 })
 
+/** The same food chosen again without a measure says nothing against the one it has. */
+const laterChoice = (
+  before: IngredientFoodMatchRow | undefined,
+  match: IngredientFoodMatchRow,
+): IngredientFoodMatchRow =>
+  before?.food_item_id === match.food_item_id && match.measure === undefined ? before : match
+
+/** `laterChoice` against the stored row. */
+const KEEPS_MEASURE = '(EXCLUDED.measure IS NULL AND known.food_item_id = EXCLUDED.food_item_id)'
+
 /** The latest choice for a name replaces the one before, also within `matches`. */
 export const upsertIngredientFoodMatches = async (
   db: Queryable | string,
   matches: IngredientFoodMatchRow[],
 ): Promise<void> => {
-  const latest = [...new Map(matches.map((match) => [match.name_key, match])).values()]
+  const byName = new Map<string, IngredientFoodMatchRow>()
+  for (const match of matches) byName.set(match.name_key, laterChoice(byName.get(match.name_key), match))
+  const latest = [...byName.values()]
   if (latest.length === 0) return
   await query(
     db,
-    `INSERT INTO ingredient_food_matches (name_key, food_item_id, measure, base_amount, base_unit)
+    `INSERT INTO ingredient_food_matches AS known (name_key, food_item_id, measure, base_amount, base_unit)
      SELECT * FROM UNNEST($1::text[], $2::uuid[], $3::text[], $4::double precision[], $5::text[])
      ON CONFLICT (name_key) DO UPDATE SET
        food_item_id = EXCLUDED.food_item_id,
-       measure = EXCLUDED.measure,
-       base_amount = EXCLUDED.base_amount,
-       base_unit = EXCLUDED.base_unit,
+       measure = CASE WHEN ${KEEPS_MEASURE} THEN known.measure ELSE EXCLUDED.measure END,
+       base_amount = CASE WHEN ${KEEPS_MEASURE} THEN known.base_amount ELSE EXCLUDED.base_amount END,
+       base_unit = CASE WHEN ${KEEPS_MEASURE} THEN known.base_unit ELSE EXCLUDED.base_unit END,
        last_used_at = NOW()`,
     [
       latest.map((match) => match.name_key),

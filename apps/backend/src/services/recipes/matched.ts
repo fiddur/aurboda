@@ -2,7 +2,7 @@
 
 import type { ImportRecipeIngredient } from '@aurboda/api-spec'
 
-import { ingredientMeasure } from '@aurboda/api-spec'
+import { ingredientMeasure, isSameMeasure } from '@aurboda/api-spec'
 
 import type { FoodItemIngredientInput } from '../../db/food-item-ingredients.ts'
 import type { IngredientFoodMatchRow } from '../../db/ingredient-food-matches.ts'
@@ -120,7 +120,9 @@ export const matchesToRemember = (
     const name_key = ingredientNameKey(row?.name)
     if (!row || !name_key) return []
     const match = { food_item_id: input.ingredient_food_item_id, name_key }
-    if (row.amount === undefined || base_unit === undefined) return [match]
+    if (row.amount === undefined || base_unit === undefined || isSameMeasure(row.unit, base_unit)) {
+      return [match]
+    }
     const { factor, measure } = ingredientMeasure(row.unit)
     return [{ ...match, base_amount: base_amount / (row.amount * factor), base_unit, measure }]
   })

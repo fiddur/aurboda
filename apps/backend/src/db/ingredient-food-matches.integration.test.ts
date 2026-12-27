@@ -48,6 +48,23 @@ describe('ingredient_food_matches integration', () => {
     await upsertIngredientFoodMatches(user, [])
   })
 
+  test('the same food chosen without a measure keeps the one it has', async () => {
+    const user = getTestUser()
+    const again = { food_item_id: FLOUR, name_key: 'vetemjol' }
+    const spoon = { base_amount: 1, base_unit: 'g', food_item_id: RYE, measure: 'ml', name_key: 'smor' }
+    await upsertIngredientFoodMatches(user, [flour])
+    await upsertIngredientFoodMatches(user, [again, spoon, { food_item_id: RYE, name_key: 'smor' }])
+    expect(await getIngredientFoodMatches(user, ['vetemjol', 'smor'])).toEqual(
+      new Map([
+        ['vetemjol', flour],
+        ['smor', spoon],
+      ]),
+    )
+    const heavier = { ...flour, base_amount: 0.65 }
+    await upsertIngredientFoodMatches(user, [heavier])
+    expect((await getIngredientFoodMatches(user, ['vetemjol'])).get('vetemjol')).toEqual(heavier)
+  })
+
   test('goes with its food', async () => {
     const user = getTestUser()
     const food = await upsertFoodItem(user, { name: 'Flour' })

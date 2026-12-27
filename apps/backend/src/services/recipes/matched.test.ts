@@ -78,6 +78,13 @@ describe('matchesToRemember', () => {
     ])
   })
 
+  test('has no measure for what is converted without asking', () => {
+    const line = '500 g vetemjöl'
+    expect(matchesToRemember([parseIngredientLine(line)], [ingredient(line, { base_amount: 500 })])).toEqual([
+      { food_item_id: FLOUR, name_key: 'vetemjol' },
+    ])
+  })
+
   test('has no measure of a food without a unit', () => {
     expect(
       matchesToRemember(

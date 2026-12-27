@@ -67,6 +67,12 @@ export const ingredientMeasure = (unit: string | undefined): IngredientMeasure =
   return MEASURES.get(word || PIECE) ?? { factor: 1, measure: word }
 }
 
+/** A weight of a food in grams, or a volume of one in decilitres: a conversion, for which nobody has to be asked. */
+export const isSameMeasure = (unit: string | undefined, foodUnit: string): boolean => {
+  const { measure } = ingredientMeasure(unit)
+  return measure !== PIECE && ingredientMeasure(foodUnit).measure === measure
+}
+
 export interface IngredientLineAmount {
   amount?: number
   unit?: string
@@ -146,7 +152,7 @@ export const ingredientAmountFor = (
   const { default_unit } = food
   const { factor, measure } = ingredientMeasure(unit)
   if (!known || !default_unit || known.measure !== measure || known.base_unit !== default_unit) return inFood
-  if (measure !== PIECE && ingredientMeasure(default_unit).measure === measure) return inFood
+  if (isSameMeasure(unit, default_unit)) return inFood
 
   const said = amount * factor * known.base_amount
   return inFood && !isOtherAmount(baseAmountOf(inFood, food), said) ? inFood : inBaseUnit(said, default_unit)
