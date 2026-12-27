@@ -24,6 +24,8 @@
     "generated",
     "src/**/*.test.ts",
     "src/openapi.ts",
+    "src/openapi-generator.ts",
+    "src/verified-download.ts",
     "src/openapi-document.ts",
     "src/openapi-paths/**",
     "src/backend-routes.ts",

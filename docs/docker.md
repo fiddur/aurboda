@@ -494,8 +494,9 @@ published advisory does not turn open pull requests red. Versions forced on tran
 under `overrides` in `pnpm-workspace.yaml`, each with its reason, and the advisories the audit passes
 over until their upgrade lands are under `auditConfig.ignoreGhsas` there.
 
-The generator behind the Kotlin models is pinned in `packages/api-spec/openapitools.json`, whichever version
-of `@openapitools/openapi-generator-cli` runs it. Changing the pin changes the models.
+The generator behind the Kotlin models is a Java program that Dependabot does not see. Its version and
+SHA-256 are in `packages/api-spec/src/openapi-generator.ts`, which downloads it, checks it on every run and
+starts it. Another version changes the models.
 
 Some packages are held at an exact version in `package.json`, and Dependabot ignores them
 (`.github/dependabot.yml`). Upgrading one is its own pull request:
