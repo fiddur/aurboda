@@ -13,7 +13,7 @@ import {
   type RecipeIdentity,
 } from '../../db/food-item-recipe-sources.ts'
 import { getFoodItemByName, upsertFoodItem } from '../../db/food-items.ts'
-import { createUserBudget } from './budget.ts'
+import { createUserBudget, type UserBudget } from './budget.ts'
 import { recipeContentHash, recipeFoodItem, recipeUrlKey } from './food-item.ts'
 import { type ReadRecipeResult, readRecipeFromWeb } from './read.ts'
 import { listRecentRecipes } from './recent.ts'
@@ -36,6 +36,7 @@ export interface RecipesService {
 
 export interface RecipesServiceDeps {
   readRecipe: (url: string) => Promise<ReadRecipeResult>
+  budget?: UserBudget
   now?: () => Date
 }
 
@@ -101,15 +102,14 @@ const storeRecipe = async (
   return item.id
 }
 
+const createRecipeBudget = (now: () => number): UserBudget =>
+  createUserBudget({ limit: READS_PER_MINUTE, now, windowMs: 60_000 })
+
 export const createRecipesService = ({
   readRecipe,
   now = () => new Date(),
+  budget = createRecipeBudget(() => now().getTime()),
 }: RecipesServiceDeps): RecipesService => {
-  const budget = createUserBudget({
-    limit: READS_PER_MINUTE,
-    now: () => now().getTime(),
-    windowMs: 60_000,
-  })
   const read = async (user: string, url: string): Promise<ReadRecipeResult | { kind: 'rate_limited' }> =>
     budget.take(user) ? readRecipe(url) : { kind: 'rate_limited' }
 
@@ -136,5 +136,7 @@ export const createRecipesService = ({
   }
 }
 
-/** One instance for REST and MCP, so the two share a person's budget. */
-export const recipesService = createRecipesService({ readRecipe: readRecipeFromWeb })
+/** One budget per person for recipes read and sites asked (`sites.ts`), over REST and MCP alike. */
+export const recipeBudget = createRecipeBudget(Date.now)
+
+export const recipesService = createRecipesService({ budget: recipeBudget, readRecipe: readRecipeFromWeb })

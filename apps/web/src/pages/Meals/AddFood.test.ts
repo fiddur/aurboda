@@ -9,16 +9,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   addFoodItemApi: vi.fn(),
+  addRecipeSiteApi: vi.fn(),
   deleteMealApi: vi.fn(),
   fetchFoodItemDetailApi: vi.fn(),
   fetchFrequentFoodItemsApi: vi.fn(),
   fetchMeal: vi.fn(),
   fetchRecentRecipesApi: vi.fn(),
+  fetchRecipeSitesApi: vi.fn(),
   fetchSensitivityFlags: vi.fn(),
   findFoodByBarcodeApi: vi.fn(),
   importRecipeApi: vi.fn(),
   previewRecipeApi: vi.fn(),
   searchFoodItemsApi: vi.fn(),
+  searchRecipeSitesApi: vi.fn(),
   updateMealApi: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
@@ -126,6 +129,12 @@ beforeEach(() => {
   vi.useFakeTimers()
   document.body.append(root)
   setPhone(true)
+  const kept = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  })
+  mocks.fetchRecipeSitesApi.mockResolvedValue([])
   window.scrollTo = () => {}
   meal = { food_items: [appleRow], id: 'm1', meal_type: 'lunch', time: new Date('2026-12-26T12:00:00Z') }
   mocks.fetchMeal.mockImplementation(async () => structuredClone(meal))
@@ -154,6 +163,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root))
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   vi.resetAllMocks()
   Reflect.deleteProperty(navigator, 'clipboard')
 })
@@ -179,6 +189,7 @@ describe('AddFood', () => {
   })
 
   it('lists the results in the page, with "+ Create" last', async () => {
+    mocks.searchFoodItemsApi.mockResolvedValue([{ calories: 90.41999999999999, id: 'bun', name: 'Bun' }])
     await open('/meals/m1/add')
     await type(field(), 'bu')
     expect(texts('.add-food-list li')).toEqual(['Bun90 kcal', '+ Create “bu”'])
@@ -281,6 +292,87 @@ describe('AddFood', () => {
     expect(texts('.meal-added-notice span')).toEqual(['Bun added to Lunch.'])
   })
 
+  describe('with recipe sites', () => {
+    const URL_BUNS = 'https://byggvir.example/r/buns'
+
+    beforeEach(() => {
+      const moon = { host: 'byggvir.example', id: 's1', name: 'Moon kitchen', search_kind: 'byggvir' }
+      const fog = { ...moon, id: 's2', name: 'Fog' }
+      mocks.fetchRecipeSitesApi.mockResolvedValue([moon, fog])
+      mocks.searchRecipeSitesApi.mockResolvedValue({
+        sites: [
+          {
+            results: [{ image_url: 'https://byggvir.example/img/1.jpg', title: 'Moon buns', url: URL_BUNS }],
+            site: moon,
+            status: 'ok',
+          },
+          { results: [], site: fog, status: 'failed' },
+        ],
+      })
+      mocks.previewRecipeApi.mockResolvedValue({
+        format: 'byggvir',
+        host: 'byggvir.example',
+        ingredients: [],
+        minimum_fields: [],
+        missing_ingredients: [],
+        nutrition_state: 'full',
+        per_portion: { calories: 90 },
+        title: 'Moon buns',
+        url: URL_BUNS,
+      })
+    })
+
+    it('shows what each site has after the foods, and opens the card of the one picked', async () => {
+      await open('/meals/m1/add')
+      await type(field(), 'buns')
+      expect(texts('.add-food-list li')).toEqual(['Bun90 kcal', 'Moon buns', '+ Create “buns”'])
+      expect(texts('h2')).toEqual(['Moon kitchen'])
+      expect(texts('.add-food-site-failed')).toEqual(['Could not search Fog'])
+      expect(root.querySelector('.add-food-picture')?.getAttribute('src')).toBe(
+        'https://byggvir.example/img/1.jpg',
+      )
+      await click(button('Moon buns'))
+      expect(mocks.previewRecipeApi).toHaveBeenCalledWith(URL_BUNS)
+      expect(document.querySelector('[role=dialog] h2')?.textContent).toBe('Moon buns')
+
+      await click(button('Cancel'))
+      expect(field().value).toBe('buns')
+      expect(texts('.add-food-list li')).toContain('Moon buns')
+    })
+
+    it('marks a recipe as soon as it is in the foods, though the meal was not saved', async () => {
+      mocks.importRecipeApi.mockImplementation(async () => {
+        const { sites } = await mocks.searchRecipeSitesApi()
+        const [found, ...others] = sites
+        const results = found.results.map((result: object) => ({ ...result, food_item_id: 'bun' }))
+        mocks.searchRecipeSitesApi.mockResolvedValue({ sites: [{ ...found, results }, ...others] })
+        return BUN
+      })
+      mocks.updateMealApi.mockRejectedValueOnce(new Error('Offline.'))
+      await open('/meals/m1/add')
+      await type(field(), 'buns')
+      await click(button('Moon buns'))
+      await click(button('Add to Lunch'))
+      expect(texts('.add-food-list li')).toContain('Moon bunsIn your foods')
+    })
+
+    it('searches them at once on Enter', async () => {
+      await open('/meals/m1/add')
+      act(() => {
+        field().value = 'buns'
+        field().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      act(() => void field().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+      expect(mocks.searchRecipeSitesApi).toHaveBeenCalledExactlyOnceWith('buns')
+    })
+  })
+
+  it('links to the recipe sites', async () => {
+    await open('/meals/m1/add')
+    expect(root.querySelector('a[href="/recipe-sites"]')?.textContent).toBe('Recipe sites')
+  })
+
   it('pastes an address, and focuses the field when the clipboard cannot be read', async () => {
     await open('/meals/m1/add')
     act(() => field().blur())
@@ -359,6 +451,93 @@ describe('the meal page after adding', () => {
     await type(root.querySelector('.food-num-input') as HTMLInputElement, '3')
     expect(texts('.meal-added-notice')).toEqual([])
     expect(meal.food_items).toHaveLength(2)
+  })
+})
+
+describe('the offer to list the site of a recipe added', () => {
+  const offer = () => texts('.meal-site-offer > span')
+  const addBun = async () => {
+    await open('/meals/m1/add')
+    await click(button('Bun'))
+    await click(button('Add to Lunch'))
+  }
+
+  beforeEach(() => {
+    const recipe_source = { host: 'byggvir.example' }
+    mocks.fetchFoodItemDetailApi.mockImplementation(async (id: string) =>
+      id === 'apple' ? APPLE : { ...BUN, recipe_source },
+    )
+  })
+
+  it('is made below what was added, and lists the site', async () => {
+    mocks.addRecipeSiteApi.mockRejectedValueOnce(new Error('The page could not be read'))
+    await addBun()
+    expect(texts('.meal-added-notice span')).toEqual(['Bun added to Lunch.'])
+    expect(root.querySelector('.meal-added-notice + .meal-site-offer')).not.toBeNull()
+    expect(offer()).toEqual(['Add byggvir.example to your recipe sites?'])
+    await click(button('Add'))
+    expect(texts('.meal-site-offer [role=alert]')).toEqual(['The page could not be read'])
+
+    mocks.addRecipeSiteApi.mockResolvedValueOnce({ host: 'byggvir.example', id: 's1', name: 'Moon kitchen' })
+    await click(button('Add'))
+    expect(mocks.addRecipeSiteApi).toHaveBeenLastCalledWith('https://byggvir.example')
+    expect(offer()).toEqual(['Moon kitchen is in your recipe sites.'])
+  })
+
+  it('goes when the recipe is taken off the meal', async () => {
+    await addBun()
+    expect(offer()).toHaveLength(1)
+    await click(button('Undo'))
+    expect(offer()).toEqual([])
+  })
+
+  it('is made once for a site', async () => {
+    await addBun()
+    await click(button('Not now'))
+    expect(offer()).toEqual([])
+    expect(texts('.meal-added-notice')).toHaveLength(1)
+    act(() => render(null, root))
+    await addBun()
+    expect(offer()).toEqual([])
+    expect(mocks.addRecipeSiteApi).not.toHaveBeenCalled()
+  })
+
+  it('is not made for a listed site, nor for a food that is no recipe', async () => {
+    for (const host of ['byggvir.example', 'www.byggvir.example']) {
+      mocks.fetchRecipeSitesApi.mockResolvedValue([{ host, id: 's1', search_kind: null }])
+      await addBun()
+      expect(offer()).toEqual([])
+      act(() => render(null, root))
+    }
+    mocks.fetchRecipeSitesApi.mockResolvedValue([])
+    mocks.fetchFoodItemDetailApi.mockResolvedValue(BUN)
+    await addBun()
+    expect(offer()).toEqual([])
+  })
+
+  it('is made for a recipe added in the row of the meal page too', async () => {
+    setPhone(false)
+    mocks.previewRecipeApi.mockResolvedValue({
+      format: 'byggvir',
+      host: 'byggvir.example',
+      ingredients: [],
+      minimum_fields: [],
+      missing_ingredients: [],
+      nutrition_state: 'full',
+      per_portion: { calories: 90 },
+      title: 'Moon buns',
+      url: 'https://byggvir.example/r/buns',
+    })
+    mocks.importRecipeApi.mockResolvedValue({ ...BUN, recipe_source: { host: 'byggvir.example' } })
+    await open('/meals/m1')
+    expect(offer()).toEqual([])
+    await click(button('+ Add food item'))
+    const name = [...root.querySelectorAll<HTMLInputElement>('.food-autocomplete input')].at(-1)!
+    act(() => name.focus())
+    await type(name, 'https://byggvir.example/r/buns')
+    await click(root.querySelector('.autocomplete-recipe') as HTMLElement)
+    await click(button('Add to Lunch'))
+    expect(offer()).toEqual(['Add byggvir.example to your recipe sites?'])
   })
 })
 

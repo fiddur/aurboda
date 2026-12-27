@@ -14,3 +14,11 @@ export const recipeAddressFromText = (text: string): { url: string; host: string
   const { host, hostname, href } = new URL(address)
   return hostname.includes('.') ? { host, url: href } : null
 }
+
+/** The https address of a site typed with or without its scheme (`site.tld` is enough), else null. */
+export const siteAddressFromText = (text: string): string | null => {
+  const address = `https://${text.trim().replace(/^https?:\/\//i, '')}`
+  if (/\s/.test(address) || !canParseUrl(address)) return null
+  const { hostname, href } = new URL(address)
+  return hostname.includes('.') ? href : null
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { recipeAddressFromText } from './recipeAddress'
+import { recipeAddressFromText, siteAddressFromText } from './recipeAddress'
 
 describe('recipeAddressFromText', () => {
   it.each([
@@ -37,5 +37,19 @@ describe('recipeAddressFromText', () => {
     '7310865004703',
   ])('leaves %j to the food search', (text) => {
     expect(recipeAddressFromText(text)).toBeNull()
+  })
+})
+
+describe('siteAddressFromText', () => {
+  it.each([
+    ['byggvir.example', 'https://byggvir.example/'],
+    [' http://site.example:8443/soup?a=1 ', 'https://site.example:8443/soup?a=1'],
+    ['HTTPS://Site.Example', 'https://site.example/'],
+  ])('reads %j', (text, url) => {
+    expect(siteAddressFromText(text)).toBe(url)
+  })
+
+  it.each(['', 'byggvir', 'my recipe site', 'ftp://site.example', 'https://'])('refuses %j', (text) => {
+    expect(siteAddressFromText(text)).toBeNull()
   })
 })

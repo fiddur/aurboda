@@ -146,9 +146,9 @@ rebuilt.
 for a page. The share opens the embedded [`/meals/share`](features/recipes.md#sharing-a-page-to-aurboda) in
 the More tab, where the recipe is added to a meal.
 
-Any app can send a share, so only one thing of it is passed on: the first `https://` address in the shared
-text, encoded as the `url` parameter of that one page (`sharedRecipeLink` in `AppState.kt`). The rest of the
-text, a subject, files and `http://` addresses are not. A text without such an address opens the page empty,
+Any app can send a share, so only one thing of it is passed on: the first `https://` address in the first
+4000 characters of the shared text, encoded as the `url` parameter of that one page (`sharedRecipeLink` in
+`AppState.kt`). The rest of the text, a subject, files and `http://` addresses are not. A text without such an address opens the page empty,
 which asks for one; a share without any text only opens the app.
 
 The shared text is removed from the intent once taken, so neither a rebuilt activity nor a task reopened from

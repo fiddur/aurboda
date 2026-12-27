@@ -123,6 +123,10 @@ export function FoodItems() {
 
       <BarcodeLookup onFound={(id) => route(`/food-items/${id}`)} />
 
+      <p class="fi-links">
+        <a href="/recipe-sites">Recipe sites</a>
+      </p>
+
       {actionError && (
         <p class="fi-error" role="alert">
           {actionError}

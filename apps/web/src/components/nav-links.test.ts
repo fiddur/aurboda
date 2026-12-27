@@ -213,6 +213,7 @@ describe('pageTitleForPath', () => {
     expect(pageTitleForPath('/help')).toBe('Help & support')
     expect(pageTitleForPath('/reminders')).toBe('Reminders')
     expect(pageTitleForPath('/audit-log')).toBe('Audit log')
+    expect(pageTitleForPath('/recipe-sites')).toBe('Recipe sites')
   })
 
   test('names the media sub-pages Media', () => {
@@ -230,6 +231,7 @@ describe('pageTitleForPath', () => {
   test('falls back to the parent section for nested routes', () => {
     expect(pageTitleForPath('/reports/add')).toBe('Reports')
     expect(pageTitleForPath('/meals/123')).toBe('Meals')
+    expect(pageTitleForPath('/meals/share?url=https%3A%2F%2Fa.example%2Fb')).toBe('Meals')
     expect(pageTitleForPath('/segments/123')).toBe('Segments')
     expect(pageTitleForPath('/check-ins/abc/edit')).toBe('Check-ins')
     expect(pageTitleForPath('/people/abc')).toBe('People')

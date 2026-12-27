@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 518        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 524        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -734,6 +734,12 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/public/{username}/{slug}`                             | `public` | Get a public share                                    |
 | GET    | `/api/public/{username}/{slug}/standings`                   | `public` | Get public challenge standings                        |
 | GET    | `/api/raw-records`                                          | `user`   | Query raw sync records                                |
+| GET    | `/api/recipe-sites`                                         | `user`   | List recipe sites                                     |
+| POST   | `/api/recipe-sites`                                         | `user`   | Add recipe site                                       |
+| GET    | `/api/recipe-sites/search`                                  | `user`   | Search recipe sites                                   |
+| GET    | `/api/recipe-sites/suggestions`                             | `user`   | List recipe site suggestions                          |
+| DELETE | `/api/recipe-sites/{id}`                                    | `user`   | Remove recipe site                                    |
+| PATCH  | `/api/recipe-sites/{id}`                                    | `user`   | Update recipe site                                    |
 | GET    | `/api/reminders`                                            | `user`   | List reminders                                        |
 | POST   | `/api/reminders`                                            | `user`   | Add a reminder                                        |
 | DELETE | `/api/reminders/{id}`                                       | `user`   | Delete a reminder                                     |
@@ -930,6 +936,7 @@ bearer token, so a proxy sees only that path.
 | `add_person`                        | POST   | `/api/people`                                               | Add a person                                          |
 | `add_person_date`                   | POST   | `/api/people/{id}/dates`                                    | Add a date to a person                                |
 | `add_public_tag_block`              | POST   | `/api/admin/public-tag-blocks`                              | Block an author or domain from the tag pages          |
+| `add_recipe_site`                   | POST   | `/api/recipe-sites`                                         | Add recipe site                                       |
 | `add_relay`                         | POST   | `/api/admin/relays`                                         | Add a relay                                           |
 | `add_reminder`                      | POST   | `/api/reminders`                                            | Add a reminder                                        |
 | `add_report`                        | POST   | `/api/reports`                                              | Add report                                            |
@@ -1160,6 +1167,8 @@ bearer token, so a proxy sees only that path.
 | `list_public_tag_posts`             | GET    | `/api/public/tags/{tag}/posts`                              | List a public tag page                                |
 | `list_push_subscriptions`           | GET    | `/api/notifications/push/subscriptions`                     | List push subscriptions                               |
 | `list_recent_recipes`               | GET    | `/api/food-items/recent-recipes`                            | List recent recipes                                   |
+| `list_recipe_site_suggestions`      | GET    | `/api/recipe-sites/suggestions`                             | List recipe site suggestions                          |
+| `list_recipe_sites`                 | GET    | `/api/recipe-sites`                                         | List recipe sites                                     |
 | `list_relays`                       | GET    | `/api/admin/relays`                                         | List relays                                           |
 | `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                                        |
 | `list_routes`                       | GET    | `/api/routes`                                               | List routes                                           |
@@ -1232,6 +1241,7 @@ bearer token, so a proxy sees only that path.
 | `remove_challenge_banner`           | DELETE | `/api/challenges/{id}/banner`                               | Remove a challenge banner                             |
 | `remove_challenge_member`           | DELETE | `/api/challenges/{id}/members/{memberId}`                   | Remove a challenge member                             |
 | `remove_public_tag_block`           | DELETE | `/api/admin/public-tag-blocks/{id}`                         | Remove a tag page block                               |
+| `remove_recipe_site`                | DELETE | `/api/recipe-sites/{id}`                                    | Remove recipe site                                    |
 | `remove_relay`                      | DELETE | `/api/admin/relays/{id}`                                    | Remove a relay                                        |
 | `rename_activity_type`              | POST   | `/api/activity-types/{name}/rename`                         | Rename activity type                                  |
 | `reply_to_timeline_post`            | POST   | `/api/feed/timeline/{id}/reply`                             | Reply to a timeline post                              |
@@ -1271,6 +1281,7 @@ bearer token, so a proxy sees only that path.
 | `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                             |
 | `search_food_items`                 | GET    | `/api/food-items`                                           | Search food items                                     |
 | `search_notes`                      | GET    | `/api/notes/search`                                         | Search comments                                       |
+| `search_recipes`                    | GET    | `/api/recipe-sites/search`                                  | Search recipe sites                                   |
 | `send_email_verification`           | POST   | `/api/account/email/verification`                           | Resend my email verification link                     |
 | `send_test_push`                    | POST   | `/api/notifications/push/test`                              | Send a test push                                      |
 | `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post             |
@@ -1347,6 +1358,7 @@ bearer token, so a proxy sees only that path.
 | `update_oidc_provider`              | PUT    | `/api/admin/oidc-providers/{id}`                            | Change a sign-in provider                             |
 | `update_person`                     | PATCH  | `/api/people/{id}`                                          | Update a person                                       |
 | `update_person_date`                | PATCH  | `/api/people/{id}/dates/{date_id}`                          | Update a person's date                                |
+| `update_recipe_site`                | PATCH  | `/api/recipe-sites/{id}`                                    | Update recipe site                                    |
 | `update_reminder`                   | PATCH  | `/api/reminders/{id}`                                       | Update a reminder                                     |
 | `update_report`                     | PATCH  | `/api/reports/{id}`                                         | Update report                                         |
 | `update_route`                      | PATCH  | `/api/routes/{id}`                                          | Update route                                          |

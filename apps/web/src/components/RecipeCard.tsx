@@ -1,7 +1,7 @@
 import type { FoodItemDetail, ImportRecipeBody, NutrientFields, RecipePreview } from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
@@ -15,6 +15,7 @@ import {
   type RecipeMealRow,
 } from './recipeAmount'
 import { RECIPE_NUTRITION_LABELS, RecipeCredit } from './RecipeCredit'
+import { RECIPE_SEARCH_KEY } from './recipeSites'
 import './ShareActivityDialog.css'
 import './recipeCard.scss'
 
@@ -45,6 +46,8 @@ interface RecipeCardProps {
   mealLabel: string
   /** Shown in the page instead of as a dialog over it. */
   inline?: boolean
+  /** There is no meal to add to for now. */
+  addDisabled?: boolean
   onAdd: (detail: FoodItemDetail, row: RecipeMealRow) => void
   /** `unread` when the address gave no recipe, so the caller can leave the text there to be corrected. */
   onClose: (reason: 'closed' | 'unread') => void
@@ -184,6 +187,7 @@ interface ChoiceProps {
   preview: RecipePreview
   mealLabel: string
   pending: boolean
+  addDisabled: boolean
   onClose: () => void
   onImport: (request: ImportRequest) => void
 }
@@ -218,6 +222,7 @@ function AmountChoice({
   modes,
   mealLabel,
   pending,
+  addDisabled,
   onClose,
   onImport,
 }: ChoiceProps & { modes: RecipeAmountMode[] }) {
@@ -268,7 +273,7 @@ function AmountChoice({
       <CardActions
         mealLabel={mealLabel}
         pending={pending}
-        disabled={amount === undefined}
+        disabled={addDisabled || amount === undefined}
         onClose={onClose}
         onAdd={() =>
           amount !== undefined &&
@@ -280,7 +285,7 @@ function AmountChoice({
 }
 
 /** A recipe without numbers. Once it is in the foods, an import returns it as it is and ignores typed numbers. */
-function NoNumbersChoice({ preview, mealLabel, pending, onClose, onImport }: ChoiceProps) {
+function NoNumbersChoice({ preview, mealLabel, pending, addDisabled, onClose, onImport }: ChoiceProps) {
   const [typing, setTyping] = useState(false)
   const [typed, setTyped] = useState<TypedNumbers>({})
   const nutrients = typedNutrients(typed)
@@ -323,7 +328,7 @@ function NoNumbersChoice({ preview, mealLabel, pending, onClose, onImport }: Cho
       <CardActions
         mealLabel={mealLabel}
         pending={pending}
-        disabled={typing && Object.keys(nutrients).length === 0}
+        disabled={addDisabled || (typing && Object.keys(nutrients).length === 0)}
         onClose={onClose}
         onAdd={() =>
           onImport({ body: { url: preview.url, ...(typing && { nutrients }) }, rowFor: defaultRow })
@@ -384,7 +389,14 @@ function useDialogFocus(active: boolean, onClose: () => void) {
 }
 
 /** What a recipe's address gives, and how much of it goes on the meal. See docs/features/recipes.md. */
-export function RecipeCard({ url, mealLabel, inline = false, onAdd, onClose: onCloseWith }: RecipeCardProps) {
+export function RecipeCard({
+  url,
+  mealLabel,
+  inline = false,
+  addDisabled = false,
+  onAdd,
+  onClose: onCloseWith,
+}: RecipeCardProps) {
   const { data: preview, error: previewError } = useQuery({
     // A kept preview would miss that the recipe has since become a food item.
     gcTime: 0,
@@ -396,9 +408,12 @@ export function RecipeCard({ url, mealLabel, inline = false, onAdd, onClose: onC
   const onClose = () => onCloseWith(previewError && !preview ? 'unread' : 'closed')
   const dialogRef = useDialogFocus(!inline, onClose)
 
+  const queryClient = useQueryClient()
   const importMutation = useMutation({
     mutationFn: async ({ body, rowFor }: ImportRequest) => {
       const detail = await importRecipeApi(body)
+      // What the recipe sites found says which recipes are in the foods.
+      void queryClient.invalidateQueries({ queryKey: RECIPE_SEARCH_KEY })
       const row = rowFor(detail)
       if (!row) {
         throw new Error('The food you already have has no unit for this amount. Choose another way to count.')
@@ -414,6 +429,7 @@ export function RecipeCard({ url, mealLabel, inline = false, onAdd, onClose: onC
 
   const modes = preview ? recipeAmountModes(preview) : []
   const choice = preview && {
+    addDisabled,
     mealLabel,
     onClose,
     onImport: importRecipe,

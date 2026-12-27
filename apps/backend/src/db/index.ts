@@ -844,6 +844,7 @@ export {
 
 export {
   findRecipeSource,
+  getFoodItemIdsByRecipeUrlKeys,
   getMinimumFieldsByFoodItemIds,
   getRecipeSourceByFoodItemId,
   insertRecipeSource,
@@ -851,6 +852,20 @@ export {
   type RecentRecipeRow,
   type RecipeSourceRow,
 } from './food-item-recipe-sources.ts'
+
+export {
+  deleteRecipeSite,
+  getRecipeSiteById,
+  getRecipeSiteByOrigin,
+  insertRecipeSite,
+  listRecipeSites,
+  listUnlistedRecipeHosts,
+  type NewRecipeSite,
+  type RecipeSitePatch,
+  type RecipeSiteRow,
+  type UnlistedRecipeHost,
+  updateRecipeSite,
+} from './recipe-sites.ts'
 
 export {
   type DailyNutrientTotal,

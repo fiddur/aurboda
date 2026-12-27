@@ -140,6 +140,7 @@ import { createPublicBannerRouter } from '../routes/public-banner-router.ts'
 import { createPublicFeedImageRouter } from '../routes/public-feed-image-router.ts'
 import { createPublicSharesRouter } from '../routes/public-shares-router.ts'
 import { createRawRecordsRouter } from '../routes/raw-records-router.ts'
+import { createRecipeSitesRouter } from '../routes/recipe-sites-router.ts'
 import { createRemindersRouter } from '../routes/reminders-router.ts'
 import { createReportsRouter } from '../routes/reports-router.ts'
 import { createRoutesRouter } from '../routes/routes-router.ts'
@@ -403,6 +404,7 @@ export const mountRestRouters = ({
   httpd.use('/media', createMediaRouter(authMiddleware))
   httpd.use('/meals', createMealsRouter(authMiddleware))
   httpd.use('/food-items', createFoodItemsRouter(authMiddleware, centralDb))
+  httpd.use('/recipe-sites', createRecipeSitesRouter(authMiddleware))
   httpd.use('/sensitivity-flags', createSensitivityFlagsRouter(authMiddleware))
   httpd.use('/nutrient-recommendations', createNutrientRecommendationsRouter(authMiddleware))
   httpd.use('/admin/imports', createImportsRouter(authMiddleware, adminMiddleware, centralDb))
