@@ -339,6 +339,7 @@ export const paths: ZodOpenApiPathsObject = {
         ),
         401: oauthError("`invalid_client`: an app's code without the app's right secret"),
         429: errorResponse('Too many requests'),
+        500: oauthError('`server_error`: the server failed; the code or refresh token may still be good'),
       },
       summary: 'Get an OAuth access token',
       tags: ['Auth'],

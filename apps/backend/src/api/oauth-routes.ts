@@ -196,8 +196,9 @@ export const registerOAuthRoutes = ({
         auditError(user, 'auth', 'Garmin login endpoint error', {
           error: redactSecret(String(error), password),
         })
-        const message = error instanceof Error ? redactSecret(error.message, password) : 'Login failed'
-        res.status(401).json({ error: message, success: false })
+        res
+          .status(401)
+          .json({ error: redactSecret(routeErrorMessage(error, 'Login failed'), password), success: false })
       }
     },
   )
@@ -215,8 +216,7 @@ export const registerOAuthRoutes = ({
         res.json({ success: true })
       } catch (error) {
         auditError(user, 'auth', 'Garmin MFA endpoint error', { error: String(error) })
-        const message = error instanceof Error ? error.message : 'MFA verification failed'
-        res.status(401).json({ error: message, success: false })
+        res.status(401).json({ error: routeErrorMessage(error, 'MFA verification failed'), success: false })
       }
     },
   )
