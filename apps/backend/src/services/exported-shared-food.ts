@@ -48,6 +48,7 @@ const REFERENCED_IDS_SQL = `
     UNION SELECT food_item_id FROM food_item_portions
     UNION SELECT food_item_id FROM food_item_sensitivities
     UNION SELECT ingredient_food_item_id FROM food_item_ingredients
+    UNION SELECT food_item_id FROM ingredient_food_matches
     UNION SELECT shared_food_item_id FROM shared_food_item_overrides
     UNION SELECT reference_food_item_id FROM food_items
     UNION SELECT (item->>'food_item_id')::uuid
@@ -246,6 +247,7 @@ const repoint = async (tx: Queryable, from: string, to: string, target: 'central
       WHERE ingredient_food_item_id = $1`,
     params,
   )
+  await tx.query('UPDATE ingredient_food_matches SET food_item_id = $2 WHERE food_item_id = $1', params)
   await tx.query(
     `UPDATE food_items
         SET reference_food_item_id = CASE WHEN id = $2 THEN NULL ELSE $2::uuid END, updated_at = NOW()

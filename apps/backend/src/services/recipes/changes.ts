@@ -1,6 +1,11 @@
 /** Compares a saved recipe with what its page says now, without any I/O. See docs/features/recipes.md. */
 
-import type { NutrientFields, RecipeNumbers, RecipeSaved } from '@aurboda/api-spec'
+import type {
+  NutrientFields,
+  RecipeNumbers,
+  RecipeSaved,
+  RecipeSourceNutritionState,
+} from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
 
@@ -9,7 +14,15 @@ import type { RecipeIdentity, RecipeSourceRow } from '../../db/food-item-recipe-
 import type { FoodItemEntity } from '../../db/types.ts'
 import type { RecipeRead } from './types.ts'
 
-import { digest, GRAM, recipeContentHash, type RecipeFoodItem, recipeFoodItem, rounded } from './food-item.ts'
+import {
+  DEFAULT_UNIT,
+  digest,
+  GRAM,
+  recipeContentHash,
+  type RecipeFoodItem,
+  recipeFoodItem,
+  rounded,
+} from './food-item.ts'
 
 type StoredFood = Partial<Record<string, unknown>> &
   Pick<FoodItemEntity, 'default_portion_id' | 'default_quantity' | 'default_unit' | 'is_composite'>
@@ -19,6 +32,10 @@ type StoredPortion = Pick<FoodItemPortionRow, 'base_equivalent' | 'id' | 'label_
 type Sizing = Omit<StoredPortion, 'id'>
 
 type SourceNumbers = Pick<RecipeSourceRow, 'minimum_fields' | 'nutrition_state'>
+
+/** The page of such a food had no numbers when it was read; any the food has came from the person. */
+const isWithoutPageNumbers = (state: RecipeSourceNutritionState): state is 'matched' | 'none' | 'typed' =>
+  state === 'none' || state === 'typed' || state === 'matched'
 
 /** Two values closer than this are the same number, written with different rounding. */
 const RELATIVE_TOLERANCE = 1e-5
@@ -49,7 +66,7 @@ export const storedNumbers = (
   const values = Object.keys(nutrients).length > 0 ? nutrients : undefined
   const shared = {
     minimum_fields,
-    nutrition_state: nutrition_state === 'typed' ? ('none' as const) : nutrition_state,
+    nutrition_state: isWithoutPageNumbers(nutrition_state) ? ('none' as const) : nutrition_state,
   }
   const wholeRecipe = sizeOf(portions, 'recipe')
   if (isInGrams) return { ...shared, per_100_g: values, total_weight_g: wholeRecipe }
@@ -128,7 +145,7 @@ export const compareRecipe = ({
   source: Pick<RecipeSourceRow, 'content_hash' | 'nutrition_state' | 'stored_numbers_hash'>
 }): Pick<RecipeSaved, 'changed' | 'changed_fields' | 'edited_by_hand'> => {
   // A composite's values are its ingredients', and a page that never had any numbers has none to give.
-  const hadNoNumbers = source.nutrition_state === 'none' || source.nutrition_state === 'typed'
+  const hadNoNumbers = isWithoutPageNumbers(source.nutrition_state)
   const hasNothingToReplace = food.is_composite === true || (hadNoNumbers && fresh.nutrition_state === 'none')
   const changed = !hasNothingToReplace && source.content_hash !== recipeContentHash(fresh)
   return {
@@ -148,7 +165,7 @@ export const isSameRecipe = (
 export interface RefreshedPortions {
   /** The food's base unit from now on. */
   default_unit: string | undefined
-  /** True when the food goes from per portion to per 100 g, or the other way. */
+  /** True when the food goes from per portion to per 100 g, or the other way, or from a measure edited by hand. */
   has_new_base: boolean
   /** With a new base also the old base unit, when its size in it is known. */
   inserted: Sizing[]
@@ -168,21 +185,43 @@ const baseFactor = (
   return gram === undefined ? freshPortionWeight : 1 / gram
 }
 
+/**
+ * How many of its base unit one portion of the recipe is in a food whose base was edited by hand to another measure,
+ * as "3 dl". Undefined for any other: one of "4 bullar" is still counted in what the recipe calls a portion.
+ */
+const baseUnitsInPortion = (
+  { default_quantity, default_unit }: Pick<StoredFood, 'default_quantity' | 'default_unit'>,
+  portionNames: string[],
+): number | undefined =>
+  default_unit !== undefined &&
+  default_unit !== GRAM &&
+  !portionNames.includes(default_unit) &&
+  default_quantity !== undefined &&
+  default_quantity > 0 &&
+  default_quantity !== 1
+    ? default_quantity
+    : undefined
+
 /** How the food's units follow a fresh read. Those the person added are kept while their size can be told. */
 export const refreshedPortions = ({
   food,
   fresh,
   portion_weight_g,
   portions,
+  servings_text = DEFAULT_UNIT,
 }: {
-  food: Pick<StoredFood, 'default_unit'>
+  food: Pick<StoredFood, 'default_quantity' | 'default_unit'>
   fresh: Pick<RecipeFoodItem, 'default_unit' | 'portions'>
   /** Of the fresh read. */
   portion_weight_g: number | undefined
   portions: StoredPortion[]
+  /** What the recipe called a portion when it was stored. */
+  servings_text: string | undefined
 }): RefreshedPortions => {
   const isInGrams = food.default_unit === GRAM
-  const has_new_base = isInGrams !== (fresh.default_unit === GRAM)
+  const inPortion =
+    fresh.default_unit === GRAM ? undefined : baseUnitsInPortion(food, [servings_text, fresh.default_unit])
+  const has_new_base = isInGrams !== (fresh.default_unit === GRAM) || inPortion !== undefined
   const default_unit = has_new_base ? fresh.default_unit : food.default_unit
 
   const matched = fresh.portions
@@ -196,7 +235,7 @@ export const refreshedPortions = ({
 
   const refreshed = new Set(updated.map(({ id }) => id))
   const others = portions.filter(({ id }) => !refreshed.has(id))
-  const factor = baseFactor(isInGrams, portions, portion_weight_g)
+  const factor = inPortion === undefined ? baseFactor(isInGrams, portions, portion_weight_g) : 1 / inPortion
   if (factor === undefined) {
     return { default_unit, has_new_base, inserted, removed: others.map(({ id }) => id), updated }
   }

@@ -99,6 +99,22 @@ describe('FoodItemAutocomplete with a recipe address', () => {
     expect(onPickRecipe).toHaveBeenCalledWith(address)
   })
 
+  it('takes Escape for itself only while it is open, so that a dialog around it stays', () => {
+    const outside = vi.fn()
+    root.addEventListener('keydown', outside)
+    const escape = () =>
+      act(() => void input().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' })))
+    show(address)
+    focus()
+    expect(rows()).toHaveLength(1)
+    escape()
+    expect(rows()).toHaveLength(0)
+    expect(outside).not.toHaveBeenCalled()
+    escape()
+    expect(outside).toHaveBeenCalledOnce()
+    root.removeEventListener('keydown', outside)
+  })
+
   it('drops the results of a search that was on its way', async () => {
     let answer: (items: unknown[]) => void = () => {}
     mocks.searchFoodItemsApi.mockReturnValue(new Promise((resolve) => (answer = resolve)))

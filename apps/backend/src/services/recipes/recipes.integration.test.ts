@@ -11,15 +11,20 @@ import { deleteFoodItem, getFoodItemById, listFoodItems, upsertFoodItem } from '
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
 import { createFoodItemsService, duplicateFoodItem } from '../food-items.ts'
 import { createUserBudget } from './budget.ts'
+import { recipeFoods } from './foods.ts'
 import { createRecipesService } from './index.ts'
 
 const URL_GIVEN = 'https://byggvir.example/r/moon-buns?key=s3cret'
 const NOW = new Date('2026-12-26T12:00:00Z')
 
+const noCentral = { getSharedFoodItemById: async () => null } as unknown as CentralDb
+const foods = recipeFoods(noCentral)
+
 const recipe = (overrides: Partial<RecipeRead> = {}): RecipeRead => ({
   format: 'byggvir',
   host: 'byggvir.example',
   image_url: 'https://byggvir.example/img/buns.jpg',
+  ingredient_rows: [],
   ingredients: ['500 g flour'],
   minimum_fields: ['iodine'],
   missing_ingredients: [],
@@ -41,7 +46,7 @@ const serviceFor = (result: RecipeRead | Exclude<ReadRecipeResult, { kind: 'foun
   const readRecipe = vi.fn(
     async (): Promise<ReadRecipeResult> => ('kind' in result ? result : { kind: 'found', recipe: result }),
   )
-  return { readRecipe, service: createRecipesService({ now: () => NOW, readRecipe }) }
+  return { readRecipe, service: createRecipesService({ foods, now: () => NOW, readRecipe }) }
 }
 
 const signedInServiceFor = (
@@ -49,7 +54,12 @@ const signedInServiceFor = (
   read: SignedInRead | null,
 ) => {
   const readSignedIn = vi.fn(async () => read)
-  const service = createRecipesService({ now: () => NOW, readRecipe: async () => unsigned, readSignedIn })
+  const service = createRecipesService({
+    foods,
+    now: () => NOW,
+    readRecipe: async () => unsigned,
+    readSignedIn,
+  })
   return { readSignedIn, service }
 }
 
@@ -58,8 +68,6 @@ const importedId = async (service: ReturnType<typeof createRecipesService>, name
   if (result.kind !== 'found') throw new Error(result.kind)
   return result.food_item_id
 }
-
-const noCentral = { getSharedFoodItemById: async () => null } as unknown as CentralDb
 
 describe('recipes service', () => {
   beforeAll(async () => {
@@ -143,7 +151,8 @@ describe('recipes service', () => {
       { kind: 'unreadable' },
       { kind: 'found', recipe: secret },
     )
-    expect(await service.preview(user, secret.url)).toEqual({ kind: 'found', preview: secret })
+    const { ingredient_rows: _, ...shown } = secret
+    expect(await service.preview(user, secret.url)).toEqual({ kind: 'found', preview: shown })
     const id = await importedId(service)
     expect(readSignedIn).toHaveBeenLastCalledWith(user, URL_GIVEN)
     expect(await getRecipeSourceByFoodItemId(user, id)).toMatchObject({ needs_connection: true })
@@ -165,6 +174,7 @@ describe('recipes service', () => {
     const readSignedIn = vi.fn(async () => ({ kind: 'found' as const, recipe: recipe() }))
     const budget = createUserBudget({ limit: 1, now: () => NOW.getTime(), windowMs: 60_000 })
     const service = createRecipesService({
+      foods,
       budget,
       readRecipe: async () => ({ kind: 'unreadable' }),
       readSignedIn,

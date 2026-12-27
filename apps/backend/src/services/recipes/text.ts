@@ -32,10 +32,3 @@ export const isoTime = (value: unknown): string | undefined => {
   const time = new Date(value)
   return Number.isNaN(time.getTime()) ? undefined : time.toISOString()
 }
-
-/** The lines that hold text, at most `MAX_INGREDIENTS` of them. */
-export const ingredientLines = (values: unknown[]): string[] =>
-  values
-    .slice(0, MAX_INGREDIENTS)
-    .map((value) => pageText(value, MAX_INGREDIENT))
-    .filter((line) => line !== undefined)

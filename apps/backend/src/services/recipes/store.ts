@@ -3,13 +3,17 @@ import type { ImportRecipeInput } from '@aurboda/api-spec'
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
 
 import type { Queryable } from '../../db/pool.ts'
+import type { FoodItemEntity } from '../../db/types.ts'
 import type { RecipeRead } from './types.ts'
 
+import { setIngredientsIn } from '../../db/food-item-ingredients.ts'
 import {
   countBaseUnitInPortion,
   deleteFoodItemPortion,
+  type FoodItemPortionRow,
   insertFoodItemPortion,
   listPortionsForFoodItem,
+  nameBaseUnitInAmounts,
   updateFoodItemPortion,
 } from '../../db/food-item-portions.ts'
 import {
@@ -19,8 +23,15 @@ import {
   updateRecipeSource,
 } from '../../db/food-item-recipe-sources.ts'
 import { getFoodItemById, getFoodItemByName, updateFoodItem, upsertFoodItem } from '../../db/food-items.ts'
+import { upsertIngredientFoodMatches } from '../../db/ingredient-food-matches.ts'
 import { refreshedPortions, storedNumbers, storedNumbersHash } from './changes.ts'
 import { recipeContentHash, type RecipeFoodItem, recipeFoodItem, recipeUrlKey } from './food-item.ts'
+import {
+  countIngredientLines,
+  matchedFoodItem,
+  type MatchedIngredient,
+  matchesToRemember,
+} from './matched.ts'
 
 const MAX_NAME = 255
 const MAX_HOST_IN_NAME = 100
@@ -50,7 +61,7 @@ const sourceOf = (
   recipe: RecipeRead,
   { nutrition_state }: Pick<RecipeFoodItem, 'nutrition_state'>,
   { fetched_at, needs_connection }: ReadInfo,
-): Omit<RecipeSourceRow, 'food_item_id' | 'stored_numbers_hash'> => ({
+): Omit<RecipeSourceRow, 'food_item_id' | 'ingredient_lines' | 'stored_numbers_hash'> => ({
   ...identityOf(recipe),
   content_hash: recipeContentHash(recipe),
   fetched_at,
@@ -90,13 +101,57 @@ export const storeRecipe = async (
   return item.id
 }
 
+/** As a composite of the ingredients. Its values are to be worked out after the commit. */
+export const storeMatchedRecipe = async (
+  tx: Queryable,
+  recipe: RecipeRead,
+  { ingredients, name }: { ingredients: MatchedIngredient[]; name?: string },
+  readInfo: ReadInfo,
+): Promise<string> => {
+  const { default_log_quantity, default_quantity, default_unit, portions } = matchedFoodItem(recipe)
+  const { id } = await upsertFoodItem(tx, {
+    default_quantity,
+    default_unit,
+    name: await freeName(tx, name ?? recipe.title, recipe.host),
+    source: 'recipe',
+  })
+  if (default_log_quantity !== undefined) await updateFoodItem(tx, id, { default_log_quantity })
+  for (const [sort_order, portion] of portions.entries()) {
+    await insertFoodItemPortion(tx, { ...portion, food_item_id: id, sort_order })
+  }
+  await setIngredientsIn(
+    tx,
+    id,
+    ingredients.map(({ input }, sort_order) => ({ ...input, sort_order })),
+  )
+  await insertRecipeSource(tx, {
+    ...sourceOf(recipe, { nutrition_state: 'matched' }, readInfo),
+    food_item_id: id,
+    ingredient_lines: countIngredientLines(recipe.ingredient_rows, ingredients),
+  })
+  await upsertIngredientFoodMatches(tx, matchesToRemember(recipe.ingredient_rows, ingredients))
+  return id
+}
+
+/** Counts what was in the food's old base unit in the portion that unit is now, if its size is known. */
+const leaveBaseUnit = async (
+  tx: Queryable,
+  { default_quantity, default_unit, id }: FoodItemEntity,
+  portions: FoodItemPortionRow[],
+): Promise<FoodItemPortionRow | undefined> => {
+  const formerUnit = portions.find(({ label_unit }) => label_unit === default_unit)
+  if (formerUnit) await countBaseUnitInPortion(tx, formerUnit, default_quantity)
+  else if (default_unit) await nameBaseUnitInAmounts(tx, id, default_unit)
+  return formerUnit
+}
+
 /**
  * Puts the numbers of a fresh read in the place of the food's. Left alone are a composite, whose numbers are its
  * ingredients', and a food whose page has none, so that a refresh never leaves a food without them.
  */
 export const refreshRecipe = async (
   tx: Queryable,
-  foodItemId: string,
+  { food_item_id: foodItemId, servings_text }: Pick<RecipeSourceRow, 'food_item_id' | 'servings_text'>,
   recipe: RecipeRead,
   { nutrients }: Pick<ImportRecipeInput, 'nutrients'>,
   readInfo: ReadInfo,
@@ -110,6 +165,7 @@ export const refreshRecipe = async (
     fresh,
     portion_weight_g: recipe.portion_weight_g,
     portions,
+    servings_text,
   })
 
   for (const id of removed) await deleteFoodItemPortion(tx, id)
@@ -120,10 +176,7 @@ export const refreshRecipe = async (
   }
 
   const sizes = await listPortionsForFoodItem(tx, foodItemId)
-  const formerUnit = has_new_base
-    ? sizes.find(({ label_unit }) => label_unit === food.default_unit)
-    : undefined
-  if (formerUnit) await countBaseUnitInPortion(tx, formerUnit)
+  const formerUnit = has_new_base ? await leaveBaseUnit(tx, food, sizes) : undefined
   const isLoggedInBaseUnit = !food.default_portion_id || removed.includes(food.default_portion_id)
   const item = await updateFoodItem(tx, foodItemId, {
     ...Object.fromEntries(NUTRIENT_FIELD_NAMES.map((field) => [field, fresh.nutrients[field] ?? null])),

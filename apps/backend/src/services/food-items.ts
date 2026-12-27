@@ -33,7 +33,11 @@ import {
   insertFoodItemPortion,
   listPortionsForFoodItem,
 } from '../db/food-item-portions.ts'
-import { getMinimumFieldsByFoodItemIds, getRecipeSourceByFoodItemId } from '../db/food-item-recipe-sources.ts'
+import {
+  getRecipeMinimumsByFoodItemIds,
+  getRecipeSourceByFoodItemId,
+  type RecipeMinimums,
+} from '../db/food-item-recipe-sources.ts'
 import {
   findOrCreateFoodItem as findOrCreateUserFoodItem,
   getFoodItemById as getUserFoodItemById,
@@ -193,6 +197,10 @@ const convertUnit = (qty: number, from: string, to: string): number | undefined 
   return undefined
 }
 
+type ScalableIngredient = Pick<ResolvedIngredient, 'food' | 'portion'> & {
+  row: Pick<FoodItemIngredientRow, 'food_item_portion_id' | 'portion_count' | 'quantity' | 'unit'>
+}
+
 interface ScaleResult {
   scale: number
   /** True if scaling could not be done reliably — caller flips incomplete flag. */
@@ -211,7 +219,7 @@ interface ScaleResult {
  *   (e.g. dl ↔ ml) → convert; anything else (mismatched dimension, missing
  *   default_quantity) → scale = 1 + incomplete flag.
  */
-const computeIngredientScale = (ingredient: ResolvedIngredient): ScaleResult => {
+const computeIngredientScale = (ingredient: ScalableIngredient): ScaleResult => {
   const { row, food, portion } = ingredient
   if (!food) return { incomplete: true, scale: 1 }
   const defaultQty = food.default_quantity as number | undefined
@@ -229,6 +237,12 @@ const computeIngredientScale = (ingredient: ResolvedIngredient): ScaleResult => 
     return { incomplete: false, scale: converted / defaultQty }
   }
   return { incomplete: false, scale: row.quantity / defaultQty }
+}
+
+/** How many times the food's values an ingredient is; undefined when that cannot be told and the sum would guess. */
+export const ingredientScale = (ingredient: ScalableIngredient): number | undefined => {
+  const { incomplete, scale } = computeIngredientScale(ingredient)
+  return incomplete ? undefined : scale
 }
 
 /**
@@ -429,35 +443,48 @@ export const resolveFoodItemDisplay = async (
 const withValue = (fields: string[] | undefined, values: Record<string, unknown>): string[] =>
   (fields ?? []).filter((field) => typeof values[field] === 'number')
 
+/** True when a recipe's numbers are worked out from its ingredients and some of its lines have none. */
+const lacksIngredients = (
+  minimums: Pick<RecipeMinimums, 'ingredient_lines'> | null | undefined,
+  ingredientCount: number,
+): boolean => (minimums?.ingredient_lines ?? 0) > ingredientCount
+
 /**
- * The union of the foods' minimum fields, as deep as composites nest: an imported recipe has its own, a
- * composite those of its ingredients. `path` holds the composites being resolved, against a cycle.
+ * Each food's minimum fields, by its id and as deep as composites nest: an imported recipe has its own, a
+ * composite those of its ingredients, or every one while it lacks some. `path` holds the composites being
+ * resolved, against a cycle. Only a composite takes queries of its own.
  */
+export const getMinimumFieldsByFood = async (
+  user: string,
+  foods: MergedFoodItem[],
+  path: ReadonlySet<string> = new Set(),
+): Promise<Map<string, string[]>> => {
+  const unresolved = foods.filter((food) => !path.has(food.id))
+  if (unresolved.length === 0) return new Map()
+  const recipeMinimums = await getRecipeMinimumsByFoodItemIds(
+    user,
+    unresolved.map((food) => food.id),
+  )
+  const fieldsOf = async (food: MergedFoodItem): Promise<string[]> => {
+    const rows = food.is_composite ? await dbGetIngredients(user, food.id) : []
+    const minimums = recipeMinimums.get(food.id)
+    if (rows.length === 0) return withValue(minimums?.minimum_fields, food)
+    if (lacksIngredients(minimums, rows.length)) return withValue([...NUTRIENT_FIELD_NAMES], food)
+    const ingredients = await getUserFoodItemsByIds(
+      user,
+      rows.map((row) => row.ingredient_food_item_id),
+    )
+    const nested = await minimumFieldsOfFoods(user, [...ingredients.values()], new Set([...path, food.id]))
+    return withValue(nested, food)
+  }
+  return new Map(await Promise.all(unresolved.map(async (food) => [food.id, await fieldsOf(food)] as const)))
+}
+
 const minimumFieldsOfFoods = async (
   user: string,
   foods: MergedFoodItem[],
   path: ReadonlySet<string>,
-): Promise<string[]> => {
-  const unresolved = foods.filter((food) => !path.has(food.id))
-  if (unresolved.length === 0) return []
-  const recipeFields = await getMinimumFieldsByFoodItemIds(
-    user,
-    unresolved.map((food) => food.id),
-  )
-  const perFood = await Promise.all(
-    unresolved.map(async (food) => {
-      const rows = food.is_composite ? await dbGetIngredients(user, food.id) : []
-      if (rows.length === 0) return withValue(recipeFields.get(food.id), food)
-      const ingredients = await getUserFoodItemsByIds(
-        user,
-        rows.map((row) => row.ingredient_food_item_id),
-      )
-      const nested = await minimumFieldsOfFoods(user, [...ingredients.values()], new Set([...path, food.id]))
-      return withValue(nested, food)
-    }),
-  )
-  return [...new Set(perFood.flat())]
-}
+): Promise<string[]> => [...new Set([...(await getMinimumFieldsByFood(user, foods, path)).values()].flat())]
 
 const minimumFieldsPart = (fields: string[]): Pick<FoodItemDetail, 'minimum_fields'> =>
   fields.length > 0 ? { minimum_fields: fields } : {}
@@ -575,13 +602,16 @@ export const createFoodItemsService = (centralDb: CentralDb): FoodItemsService =
           portion: row.food_item_portion_id ? (portionById.get(row.food_item_portion_id) ?? null) : null,
           row,
         }))
-        const minimumFields = await minimumFieldsOfFoods(
-          user,
-          resolutions.flatMap((r) => r.userFood ?? []),
-          new Set([id]),
-        )
+        const derived_nutrients = aggregateNutrientsFromIngredients(resolved)
+        const minimumFields = lacksIngredients(recipeRow, rows.length)
+          ? Object.keys(derived_nutrients.values)
+          : await minimumFieldsOfFoods(
+              user,
+              resolutions.flatMap((r) => r.userFood ?? []),
+              new Set([id]),
+            )
         return {
-          derived_nutrients: aggregateNutrientsFromIngredients(resolved),
+          derived_nutrients,
           ingredients: resolved,
           is_shared: false,
           item: fromUser,
@@ -1044,12 +1074,9 @@ export const createFoodItemsMergeService = (centralDb: CentralDb): FoodItemsMerg
     }
 
     const targetUser = await getUserFoodItemById(user, targetId)
-    let targetIsCentral = false
-    if (!targetUser) {
-      const targetCentral = await centralDb.getSharedFoodItemById(targetId)
-      if (!targetCentral) throw new Error(`Target food item not found: ${targetId}`)
-      targetIsCentral = true
-    }
+    const targetCentral = targetUser ? null : await centralDb.getSharedFoodItemById(targetId)
+    if (!targetUser && !targetCentral) throw new Error(`Target food item not found: ${targetId}`)
+    const targetIsCentral = targetCentral !== null
 
     // Composite source = recipe being merged away. Its parent rows in
     // food_item_ingredients cascade away with the source delete; require
@@ -1070,6 +1097,7 @@ export const createFoodItemsMergeService = (centralDb: CentralDb): FoodItemsMerg
       // Filling only makes sense on a per-user target.
       fillEmptyFromSource: options.fillEmpty,
       targetIsUserItem: !targetIsCentral,
+      centralDefaultUnit: targetCentral?.default_unit,
     })
     return { ...result, target_is_central: targetIsCentral }
   },

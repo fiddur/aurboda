@@ -2,7 +2,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
 
 import type { McpServer } from './helpers.ts'
 
-import { isMutatingMcpTool } from '../services/usage-channel.ts'
+import { isMutatingMcpTool, READING_MCP_TOOLS } from '../services/usage-channel.ts'
 import { registeredTools } from './tool-catalogue.ts'
 
 /**
@@ -27,7 +27,7 @@ export const READ_ONLY_TOOL_PREFIXES = [
   'search_',
 ] as const
 
-export const READ_ONLY_TOOLS = new Set(['export_article_markdown'])
+export const READ_ONLY_TOOLS = new Set(['export_article_markdown', ...READING_MCP_TOOLS])
 
 /** They change no data, so an expired plan still allows them, but what they answer is a credential. */
 export const CREDENTIAL_TOOLS = new Set(['export_data_dump'])
@@ -116,6 +116,7 @@ export const OPEN_WORLD_TOOLS = new Set([
   'list_nextcloud_calendars',
   'list_nextcloud_contacts',
   'list_nextcloud_folders',
+  'match_recipe_ingredients',
   'poll_nextcloud_login',
   'preview_challenge',
   'preview_recipe',

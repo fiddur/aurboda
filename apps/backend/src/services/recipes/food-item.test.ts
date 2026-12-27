@@ -7,6 +7,7 @@ import { recipeContentHash, recipeFoodItem, recipeUrlKey } from './food-item.ts'
 const recipe = (overrides: Partial<RecipeRead> = {}): RecipeRead => ({
   format: 'byggvir',
   host: 'byggvir.example',
+  ingredient_rows: [],
   ingredients: [],
   minimum_fields: [],
   missing_ingredients: [],

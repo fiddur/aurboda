@@ -10,11 +10,16 @@ export type RecipeMealRow =
 const GRAM = 'g'
 const WHOLE_RECIPE = 'recipe'
 
+/** Such a food is counted as one whole recipe, since its page does not say how many portions it makes. */
+const isWholeRecipe = ({ per_portion, servings, servings_text }: RecipeNumbers): boolean =>
+  per_portion !== undefined && servings === undefined && servings_text === WHOLE_RECIPE
+
 /**
  * The ways to count that the stored food item can express. A recipe whose own unit is called "g" or
  * "recipe" gets no such portion at import, so that way is not offered for it.
  */
 export const recipeAmountModes = (recipe: RecipeNumbers): RecipeAmountMode[] => {
+  if (isWholeRecipe(recipe)) return ['share']
   if (recipe.per_portion) {
     return [
       'unit',
@@ -48,6 +53,7 @@ export const recipeAmountValues = (
       ? scaled(per_100_g, amount / 100)
       : scaled(per_portion, portion_weight_g && amount / portion_weight_g)
   }
+  if (isWholeRecipe(recipe)) return scaled(per_portion, amount)
   return per_portion
     ? scaled(per_portion, servings && amount * servings)
     : scaled(per_100_g, total_weight_g && (amount * total_weight_g) / 100)
@@ -72,5 +78,6 @@ export const mealRowForAmount = (
   if (mode === 'grams' && unit === GRAM) return inBaseUnit
   const label = mode === 'grams' ? GRAM : WHOLE_RECIPE
   const portion = detail.portions?.find((p) => p.label_unit === label)
+  if (!portion && mode === 'share' && unit === WHOLE_RECIPE) return inBaseUnit
   return portion && { portion, portion_count: roundedCount(amount) }
 }

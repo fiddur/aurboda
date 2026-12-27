@@ -3,6 +3,7 @@
 import { z } from 'zod'
 
 import { createDataArrayResponseSchema, createDataResponseSchema, iso8601DateTimeSchema } from './common.ts'
+import { ingredientAmountFields, withIngredientAmount } from './food-item-ingredients.ts'
 import { nutrientFieldsSchema } from './nutrients.ts'
 
 export const recipeFormatSchema = z.enum(['byggvir', 'schema_org']).meta({
@@ -22,10 +23,10 @@ export const recipeNutritionStateSchema = z.enum(['full', 'at_least', 'main_only
 export type RecipeNutritionState = z.infer<typeof recipeNutritionStateSchema>
 
 export const recipeSourceNutritionStateSchema = z
-  .enum([...recipeNutritionStateSchema.options, 'typed'])
+  .enum([...recipeNutritionStateSchema.options, 'typed', 'matched'])
   .meta({
     description:
-      'As `RecipeNutritionState`, plus `typed`: the page had no numbers and the person typed them at import.',
+      'As `RecipeNutritionState`, plus two for a page that had no numbers: `typed`, when the person typed them at import, and `matched`, when they are worked out from ingredients the person matched to foods.',
     id: 'RecipeSourceNutritionState',
   })
 
@@ -174,8 +175,110 @@ export const recipePreviewResponseSchema = createDataResponseSchema(recipePrevie
 
 export type RecipePreviewResponse = z.infer<typeof recipePreviewResponseSchema>
 
+export const recipeIngredientsBodySchema = z.object({ url: recipeUrlSchema }).meta({
+  description: "Read a recipe's ingredients and look for the foods they are, storing nothing",
+  id: 'RecipeIngredientsBody',
+})
+
+export type RecipeIngredientsBody = z.infer<typeof recipeIngredientsBodySchema>
+
+export const recipeIngredientCandidateSchema = z
+  .object({
+    default_quantity: z.number().optional(),
+    default_unit: z.string().optional(),
+    food_item_id: z.string().uuid(),
+    icon: z.string().optional(),
+    minimum_fields: z.array(z.string()).optional().meta({
+      description: 'Those of `nutrients` that are minimums: say "at least". Absent when there are none.',
+    }),
+    name: z.string(),
+    nutrients: nutrientFieldsSchema
+      .pick({ calories: true, carbs: true, fat: true, fiber: true, protein: true })
+      .meta({
+        description: 'The main nutrients in `default_quantity` of `default_unit`',
+        id: 'RecipeIngredientNutrients',
+      }),
+    portions: z
+      .array(z.object({ base_equivalent: z.number(), id: z.string().uuid(), label_unit: z.string() }))
+      .meta({ description: "The food's other units, each as a number of `default_unit`" }),
+    remembered: z.boolean().meta({
+      description: 'Whether the person chose this food for an ingredient of the same name before',
+    }),
+    source: z.string(),
+    suggested: z.object(ingredientAmountFields).optional().meta({
+      description:
+        "The line's amount in a unit of the food, to send as it is in `ingredients`. Absent when it cannot be told, as for a volume of a food that is counted in grams: then ask the person.",
+      id: 'RecipeIngredientAmount',
+    }),
+  })
+  .meta({ description: 'A food an ingredient line may be', id: 'RecipeIngredientCandidate' })
+
+export type RecipeIngredientCandidate = z.infer<typeof recipeIngredientCandidateSchema>
+
+export const recipeIngredientLineSchema = z
+  .object({
+    adds_nothing: z.boolean().meta({
+      description: 'True for water, which has nothing to count: leave it out of `ingredients`',
+    }),
+    amount: z.number().optional().meta({
+      description:
+        'As the line gives it, or the size of the package when it gives that: "1 can (400 ml)" is 400 `ml`, and "2 fillets à 150 g" is 300 `g`.',
+    }),
+    candidates: z
+      .array(recipeIngredientCandidateSchema)
+      .meta({ description: 'At most five, the best first. Empty when no food was found.' }),
+    line: z.string().meta({ description: 'The text of the line, to send back as `line`' }),
+    name: z.string().optional().meta({ description: 'What the ingredient is called, without its amount' }),
+    unit: z.string().optional().meta({
+      description:
+        'Of `amount`, as written, also when that is the size of a package; absent for a count of pieces',
+    }),
+  })
+  .meta({ description: "One line of a recipe's ingredient list", id: 'RecipeIngredientLine' })
+
+export type RecipeIngredientLine = z.infer<typeof recipeIngredientLineSchema>
+
+export const recipeIngredientsSchema = z
+  .object({
+    lines: z.array(recipeIngredientLineSchema).meta({ description: 'In the order of the page' }),
+    servings: z.number().optional().meta({ description: 'How many portions the recipe makes' }),
+    servings_text: z.string().optional().meta({ description: 'What a portion is called at the site' }),
+    title: z.string(),
+  })
+  .meta({ description: "A recipe's ingredients with the foods they may be", id: 'RecipeIngredients' })
+
+export type RecipeIngredients = z.infer<typeof recipeIngredientsSchema>
+
+export const recipeIngredientsResponseSchema = createDataResponseSchema(recipeIngredientsSchema).meta({
+  id: 'RecipeIngredientsResponse',
+})
+
+export type RecipeIngredientsResponse = z.infer<typeof recipeIngredientsResponseSchema>
+
+export const importRecipeIngredientSchema = withIngredientAmount(
+  z.object({
+    food_item_id: z
+      .string()
+      .uuid()
+      .meta({ description: "The food the ingredient is: one of the person's own or of the shared library" }),
+    ...ingredientAmountFields,
+    line: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .meta({ description: "The text of the recipe's ingredient line this is" }),
+  }),
+).meta({ description: 'An ingredient of a recipe, matched to a food', id: 'ImportRecipeIngredient' })
+
+export type ImportRecipeIngredient = z.infer<typeof importRecipeIngredientSchema>
+
 export const importRecipeBodySchema = z
   .object({
+    ingredients: z.array(importRecipeIngredientSchema).min(1).max(100).optional().meta({
+      description:
+        'The ingredients as foods, which the person has confirmed. The recipe is then stored as a composite food whose values are worked out from them. A line of the page that is left out makes every value a minimum, except water. Used only when the page has no usable numbers of its own and the recipe is not a food item yet, and then instead of `nutrients`.',
+    }),
     name: z
       .string()
       .trim()

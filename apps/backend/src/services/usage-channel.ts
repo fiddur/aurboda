@@ -79,8 +79,11 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'update_',
 ] as const
 
+/** Tools that store nothing in spite of their prefix. */
+export const READING_MCP_TOOLS: ReadonlySet<string> = new Set(['match_recipe_ingredients'])
+
 export const isMutatingMcpTool = (name: string): boolean =>
-  MUTATING_MCP_TOOL_PREFIXES.some((prefix) => name.startsWith(prefix))
+  !READING_MCP_TOOLS.has(name) && MUTATING_MCP_TOOL_PREFIXES.some((prefix) => name.startsWith(prefix))
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)

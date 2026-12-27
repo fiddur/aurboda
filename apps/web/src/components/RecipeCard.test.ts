@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   fetchFoodItemDetailApi: vi.fn(),
   importRecipeApi: vi.fn(),
+  matchRecipeIngredientsApi: vi.fn(),
   previewRecipeApi: vi.fn(),
 }))
 
@@ -284,7 +285,12 @@ describe('RecipeCard', () => {
 
   it('offers no typing for a recipe already in the foods', async () => {
     mocks.fetchFoodItemDetailApi.mockResolvedValue(detail)
-    await open(noNumbers({ saved: saved({ nutrition_state: 'none', per_portion: undefined }) }))
+    await open(
+      noNumbers({
+        ingredients: ['1 egg'],
+        saved: saved({ nutrition_state: 'none', per_portion: undefined }),
+      }),
+    )
     expect(dialog().querySelector('input[type="radio"]')).toBeNull()
     await click(button('Add to Lunch'))
     expect(onAdd).toHaveBeenCalledWith(detail, { quantity: 1, unit: 'buns' })

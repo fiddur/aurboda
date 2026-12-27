@@ -52,8 +52,9 @@ An imported recipe is a food item with `source` `recipe`:
   `<title> (<host>) 2` and so on.
 
 Where it came from is a row in `food_item_recipe_sources`, returned as `recipe_source` on the food item
-detail: address, host, format, state, minimum fields, picture and when it was read. `nutrition_state` there
-can also be `typed`: the page had no numbers and they were given at import. A duplicate of the food item has
+detail: address, host, format, state, minimum fields, picture and when it was read. For a page without numbers
+`nutrition_state` there can also be `typed`, when they were given at import, or `matched`, when they are
+[worked out from the ingredients](#working-it-out-from-the-ingredients). A duplicate of the food item has
 no source; deleting the food item, or merging it into another, removes it.
 
 The same recipe is recognised by its host and its id at the site, else by its address without fragment and
@@ -85,8 +86,9 @@ The amount is counted in one of three ways, of which the card shows those the re
 
 - The labels are those of the table above. "Full nutrition" also says how many values there are, and "At
   least" lists the ingredients that were not counted. A value in `minimum_fields` has **≥** in front.
-- Without numbers on the page, the recipe is either logged by its name or given typed numbers (energy,
-  protein, carbohydrate and fat per portion). One portion goes on the meal.
+- Without numbers on the page, the recipe is logged by its name, given typed numbers (energy, protein,
+  carbohydrate and fat per portion), or [worked out from its ingredients](#working-it-out-from-the-ingredients).
+  In the first two ways one portion goes on the meal.
 - For a recipe that is already in the foods, the card counts in the numbers stored on the food, which may have
   been edited, and with the units it has there. Adding it reads no page, so it also works when the page is gone.
   When the page differs, the card [says so](#when-a-recipe-changes).
@@ -96,6 +98,51 @@ The amount is counted in one of three ways, of which the card shows those the re
 The food item page shows the site with a link, the label, when the recipe was read, the credit and **Check for
 changes**, and **≥** before the values in `minimum_fields`. The mark says what the recipe was read as, and it stays on a value
 that is typed over by hand.
+
+### Working it out from the ingredients
+
+For a recipe that has ingredients but no usable numbers, and that is not in the foods yet, the card also offers
+**Match the ingredients**. It lists the recipe's lines, each with the food it may be and how much of it, and works
+the numbers out from those. Nothing is stored before **Add to `<meal>`**, and every match can be changed first:
+
+- **The food** is one of the person's own or of the shared library. The one chosen for an ingredient of the same
+  name before comes first, then what a search for the name finds. The search forgives typos, so a food is kept only
+  when it has a word of the name: the same word, or one that begins with the other when the shorter has at least three
+  letters, as "gul" and "gula". Those with most of the name's words come first, then those with its last word. When
+  none is left, the last word is searched for in the same way. A food without an energy value or a base quantity
+  cannot be counted, so it is not offered, and it is refused when it is picked. The first 60 lines are searched.
+- **The name** is the line without its amount, what is in parentheses, what follows the first comma, and what the
+  ingredient is for: "1 msk smör till stekning" is "smör", and "salt to taste" is "salt".
+- **The amount** is counted in the food's base unit or in one of its portions. When the line says how large a package
+  or a piece is, that is the amount: "1 burk kokosmjölk (400 ml)" is 400 ml, and "2 kycklingfiléer à 150 g" is 300 g.
+  "2 burkar (400 g)" stays two, since 400 g can be of each or of both. A line with a weight or a volume of its own
+  keeps that.
+- **Leave out** drops a line, and **Take back** returns it. Water, also warm or as ice, has nothing to count and gets
+  no row.
+
+The amount is filled in when the line and the food can be counted in the same measure: a weight as another weight,
+a volume as another volume (a teaspoon is 5 ml, a tablespoon 15 ml, a cup 240 ml), and pieces as pieces. The food's
+base unit is tried first, then its portions, so "2 msk" of a food with a `dl` portion is 0.3 of that. **A volume is
+never turned into a weight by a guess.** "3 dl vetemjöl" of a food in grams asks "How much is 3 dl?", and the answer is
+remembered: after 180 g, "2 dl vetemjöl" of the next recipe is filled in as 120 g. What is remembered is the last
+food chosen for a name and how much of it one measure was, in `ingredient_food_matches`.
+
+A line that lacks a food or an amount, or is left out, is not counted, and the card says how many there are. The
+recipe can still be added when at least one line counts.
+
+**What is stored** is an ordinary [composite food](meals.md#food-items--portions) for the whole recipe: a recipe for 4
+has `default_quantity` 4, the recipe's word for a portion as its unit, and a `recipe` portion. When the page does
+not say how many portions it makes, the food is `1 recipe` and is logged as a share of it. The ingredients can be
+changed on the food's page like those of any composite, and other recipes and meals use it as one.
+
+**The numbers are "at least" while a line is missing.** The source row has the number of lines there are to count
+(`ingredient_lines`: the ingredients that were given, and the other lines of the page except water). While the food
+has fewer ingredients than that, every value it has is a [minimum](#minimums-in-meals). Adding the missing ingredient
+to the food takes the mark away, and removing one brings it back. A matched food that has minimums of its own gives
+them to the recipe, and the card shows **≥** for them before it is added.
+
+**A change of the ingredients at the site is not noticed**, since the values come from the matched foods.
+**Check for changes** says so. The loss of water and vitamins in cooking is not counted either.
 
 ### Sharing a page to Aurboda
 
@@ -134,9 +181,9 @@ still needs a connection.
 ### Recent recipes
 
 The Add to `<meal>` page lists the five imported recipes used last, each with its picture, its site and its
-energy per default amount (**≥** in front when that is a minimum). They come from
-`GET /food-items/recent-recipes`: the person's food items that have a recipe source, ordered by the time of
-the latest meal with the food, else by when the recipe was read.
+energy per default amount (**≥** in front when that is a minimum, also one that comes from an ingredient). They
+come from `GET /food-items/recent-recipes`: the person's food items that have a recipe source, ordered by the
+time of the latest meal with the food, else by when the recipe was read.
 
 ## When a recipe changes
 
@@ -158,9 +205,14 @@ now, which other nutrients differ, the number of portions, or a weight) and has 
 A refresh keeps the food's name, icon, default amount, the name of its base unit and the portions the person
 added. When a recipe goes from per portion to per 100 g, or the other way, the base unit follows. With the weight of
 a portion, the person's own portions are converted, and the old base unit becomes a portion that meals and composite
-foods counted in it now use, so "2 bullar" stays two buns. Without a known weight the person's portions are removed,
-since their size would be wrong, a default amount that counted in them or in the old base unit is cleared, and what was
-logged in the old base unit keeps its numbers for good.
+foods counted in it now use, so "2 bullar" stays two buns. What was logged without a quantity counts as the old
+base quantity. Without a known weight the person's portions are removed, since their size would be wrong, a default
+amount that counted in them or in the old base unit is cleared, and what was logged in the old base unit, or without a
+unit, keeps its numbers for good.
+
+The base unit also follows when it was edited by hand to another measure, as "3 dl" for what the recipe calls a
+portion. The whole of it is then taken as one portion: a refresh makes the portion the base unit and `dl` a portion of
+a third of it. A food edited to "4 bullar" of a recipe that is counted in `bullar` keeps its unit.
 
 **Meals already logged keep their numbers.** To update them on purpose, press **Re-snapshot meals** on the food
 item page. Changing which foods a logged meal has, or their amounts, also works its numbers out from the foods as
@@ -176,7 +228,8 @@ Some cases offer no new numbers:
   private recipe needs a [sign-in](#signing-in-to-a-collection) that is missing or has ended (`needs_sign_in`). For a
   recipe that was read with the sign-in, only what the sign-in now gets decides this.
 - **A Byggvir recipe whose own data cannot be read**, only the few numbers in its page: that counts as `unreadable`,
-  since a refresh would lose the vitamins and minerals. A refresh asked for then is refused in the same way.
+  since a refresh would lose the vitamins and minerals. A refresh asked for then is refused in the same way. When the
+  data was read and has no usable numbers itself, those of the page are compared as usual.
 
 **Another recipe at the same address.** When the page's recipe has another id at the site than the saved one, it is
 a different recipe: the card treats it as new, and importing it makes a new food. The old food keeps its numbers
@@ -306,7 +359,8 @@ results, and a public answer with the collection's name.
 
 A minimum follows the recipe into the meals. The food item detail has the effective `minimum_fields`: the
 recipe's own that the food has a value for; for a composite food those of its ingredients, however deep they
-nest; and for a food with a reference, those of the values it takes from it. Logging the food stores the
+nest, or every one while it [lacks some of its recipe's lines](#working-it-out-from-the-ingredients); and for a food with a
+reference, those of the values it takes from it. Logging the food stores the
 fields the row has a value for with the row's values, so a later change of the food leaves past meals alone
 and re-snapshotting updates them, as for the values themselves.
 
@@ -322,21 +376,32 @@ the mark existed get it when they are re-snapshotted.
 
 ## Endpoints and tools
 
-| REST                                | MCP                            | Body                                   | Answer                                           |
-| ----------------------------------- | ------------------------------ | -------------------------------------- | ------------------------------------------------ |
-| `POST /food-items/recipe-preview`   | `preview_recipe`               | `{ url }`                              | The recipe, and what is `saved`; stores nothing  |
-| `POST /food-items/from-recipe`      | `import_recipe`                | `{ url, name?, nutrients?, refresh? }` | The food item detail, as `GET /food-items/:id`   |
-| `GET /food-items/recent-recipes`    | `list_recent_recipes`          | `limit` in the query (5, at most 20)   | The recipes used last; reads no page             |
-| `GET /recipe-sites`                 | `list_recipe_sites`            |                                        | The recipe sites, in their order                 |
-| `POST /recipe-sites`                | `add_recipe_site`              | `{ url }`                              | The site; 201 when new, 200 when it was listed   |
-| `PATCH /recipe-sites/:id`           | `update_recipe_site`           | `{ name?, sort_order? }`               | The site                                         |
-| `DELETE /recipe-sites/:id`          | `remove_recipe_site`           |                                        | Signs out first                                  |
-| `POST /recipe-sites/:id/connect`    | `connect_recipe_site`          |                                        | `authorize_url`, to open in the person's browser |
-| `POST /recipe-sites/:id/disconnect` | `disconnect_recipe_site`       |                                        | The site, signed out                             |
-| `GET /recipe-sites/suggestions`     | `list_recipe_site_suggestions` |                                        | Sites imported from that are not listed          |
-| `GET /recipe-sites/search`          | `search_recipes`               | `q` and `site_id?` in the query        | What each site found, with its `status`          |
+| REST                                  | MCP                            | Body                                                 | Answer                                                        |
+| ------------------------------------- | ------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------- |
+| `POST /food-items/recipe-preview`     | `preview_recipe`               | `{ url }`                                            | The recipe, and what is `saved`; stores nothing               |
+| `POST /food-items/recipe-ingredients` | `match_recipe_ingredients`     | `{ url }`                                            | The recipe's lines with the foods they may be; stores nothing |
+| `POST /food-items/from-recipe`        | `import_recipe`                | `{ url, name?, ingredients?, nutrients?, refresh? }` | The food item detail, as `GET /food-items/:id`                |
+| `GET /food-items/recent-recipes`      | `list_recent_recipes`          | `limit` in the query (5, at most 20)                 | The recipes used last; reads no page                          |
+| `GET /recipe-sites`                   | `list_recipe_sites`            |                                                      | The recipe sites, in their order                              |
+| `POST /recipe-sites`                  | `add_recipe_site`              | `{ url }`                                            | The site; 201 when new, 200 when it was listed                |
+| `PATCH /recipe-sites/:id`             | `update_recipe_site`           | `{ name?, sort_order? }`                             | The site                                                      |
+| `DELETE /recipe-sites/:id`            | `remove_recipe_site`           |                                                      | Signs out first                                               |
+| `POST /recipe-sites/:id/connect`      | `connect_recipe_site`          |                                                      | `authorize_url`, to open in the person's browser              |
+| `POST /recipe-sites/:id/disconnect`   | `disconnect_recipe_site`       |                                                      | The site, signed out                                          |
+| `GET /recipe-sites/suggestions`       | `list_recipe_site_suggestions` |                                                      | Sites imported from that are not listed                       |
+| `GET /recipe-sites/search`            | `search_recipes`               | `q` and `site_id?` in the query                      | What each site found, with its `status`                       |
 
-`nutrients` are values per portion, used only when the page has no usable numbers. `refresh` (default false)
+`recipe-ingredients` answers for each line its `amount`, `unit` and `name`, `adds_nothing` for water, and up to five
+`candidates`. A candidate has the food's main nutrients and portions, `remembered` when the person chose it for that
+name before, `suggested`, the amount in a unit of the food, when it can be told, and `minimum_fields`, those of its
+main nutrients that are minimums, when it has any. The line's `amount` and `unit` are the size of the package when the
+line gives it. An agent shows the matches to the person and gets their yes before it imports.
+
+`ingredients` are the matched lines: `{ line, food_item_id, quantity, unit? }` or `{ line, food_item_id,
+food_item_portion_id, portion_count }`, at most 100, where `line` is the text of the recipe's line. The food needs a
+`default_quantity`, and the unit has to convert to its `default_unit`. `nutrients` are values per portion. Both are used
+only when the page has no usable numbers and the recipe is not a food item yet, and `ingredients` wins over
+`nutrients`. Sending the same import again answers the food that is there. `refresh` (default false)
 puts [the page's numbers](#when-a-recipe-changes) on a recipe that is already a food item.
 
 The rest of the sign-in has no tool: `GET /recipe-sites/oauth/client.json`, `GET /recipe-sites/oauth/callback`
@@ -346,6 +411,7 @@ sign-in says why in `error`.
 | Status | Message                                                                                       |
 | ------ | --------------------------------------------------------------------------------------------- |
 | 400    | Only public https addresses can be read                                                       |
+| 400    | `"<food>" cannot be used for "<line>": <why>`, or `Food item not found: <id>, for "<line>"`   |
 | 409    | You have 20 recipe sites, which is the most. Remove one first.                                |
 | 422    | No recipe was found on the page                                                               |
 | 429    | Too many recipes read at once. Try again in a minute.                                         |

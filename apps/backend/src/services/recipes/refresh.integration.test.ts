@@ -2,6 +2,7 @@ import type { RecipePreview } from '@aurboda/api-spec'
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
+import type { CentralDb } from '../central-db.ts'
 import type { RecipesServiceDeps } from './index.ts'
 import type { ReadRecipeResult } from './read.ts'
 import type { RecipeRead } from './types.ts'
@@ -21,16 +22,21 @@ import {
 import { getCentralDb } from '../central-db.ts'
 import { createFoodItemsService } from '../food-items.ts'
 import { addMeal, getMeal, resnapshotMealsForFoodItem } from '../meals.ts'
+import { recipeFoods } from './foods.ts'
 import { createRecipesService } from './index.ts'
 
 const URL_GIVEN = 'https://byggvir.example/r/moon-buns?key=s3cret'
 const IMPORTED = new Date('2026-12-26T12:00:00Z')
 const LATER = new Date('2026-12-27T12:00:00Z')
 
+const noCentral = { getSharedFoodItemById: async () => null } as unknown as CentralDb
+const foods = recipeFoods(noCentral)
+
 const recipe = (overrides: Partial<RecipeRead> = {}): RecipeRead => ({
   format: 'byggvir',
   host: 'byggvir.example',
   image_url: 'https://byggvir.example/img/buns.jpg',
+  ingredient_rows: [],
   ingredients: ['500 g flour'],
   minimum_fields: ['iodine'],
   missing_ingredients: [],
@@ -81,7 +87,7 @@ const withPage = async (
   const user = getTestUser()
   let page: ReadRecipeResult = { kind: 'found', recipe: first }
   let now = IMPORTED
-  const service = createRecipesService({ now: () => now, readRecipe: async () => page, ...deps })
+  const service = createRecipesService({ foods, now: () => now, readRecipe: async () => page, ...deps })
   const refresh = async (extra: { nutrients?: { calories: number } } = {}) => {
     const result = await service.import(user, { ...extra, refresh: true, url: first.url })
     if (result.kind !== 'found') throw new Error(result.kind)
@@ -121,8 +127,9 @@ describe('a saved recipe and its page', () => {
   describe('preview', () => {
     test('has the stored numbers of a recipe that is unchanged', async () => {
       const { id, preview } = await withPage(recipe({ title: 'Sun buns' }))
+      const { ingredient_rows: _, ...shown } = recipe({ title: 'Sun buns' })
       expect(await preview()).toEqual({
-        ...recipe({ title: 'Sun buns' }),
+        ...shown,
         food_item_id: id,
         saved: {
           changed: false,
@@ -220,6 +227,7 @@ describe('a saved recipe and its page', () => {
       const { service, user } = await withPage({ kind: 'not_allowed' })
       expect(await service.preview(user, URL_GIVEN)).toEqual({ kind: 'not_allowed' })
       const spent = createRecipesService({
+        foods,
         budget: { take: () => false },
         readRecipe: async () => ({ kind: 'unreadable' }),
       })
@@ -266,6 +274,25 @@ describe('a saved recipe and its page', () => {
       expect(await service.import(user, { url: URL_GIVEN })).toEqual({ food_item_id: id, kind: 'found' })
       expect(await getFoodItemById(user, id)).toMatchObject({ iodine: 2, protein: 4 })
     })
+  })
+
+  test("takes the page's few numbers when Byggvir's own were read and have none", async () => {
+    const few = recipe({
+      format: 'schema_org',
+      nutrition_state: 'main_only',
+      per_portion: { calories: 210 },
+    })
+    const user = getTestUser()
+    let page: ReadRecipeResult = { kind: 'found', recipe: recipe() }
+    const service = createRecipesService({ foods, readRecipe: async () => page })
+    await service.import(user, { url: URL_GIVEN })
+    page = { byggvir_has_no_numbers: true, kind: 'found', recipe: few }
+    expect(await service.preview(user, URL_GIVEN)).toMatchObject({
+      preview: { saved: { changed: true, page_status: 'read' } },
+    })
+    const refreshed = await service.import(user, { refresh: true, url: URL_GIVEN })
+    const id = refreshed.kind === 'found' ? refreshed.food_item_id : ''
+    expect((await getFoodItemById(user, id))?.calories).toBe(210)
   })
 
   describe('refresh', () => {
@@ -422,6 +449,47 @@ describe('a saved recipe and its page', () => {
       expect((await service.preview(user, URL_GIVEN)).kind).toBe('found')
     })
 
+    test('what was logged without a unit or an amount keeps its numbers too', async () => {
+      const unsized = recipe({ ...noNumbers, portion_weight_g: undefined })
+      const changes: [RecipeRead, RecipeRead, number][] = [
+        [recipe(), recipe(per100g), 200],
+        [recipe(per100g), recipe(), 400],
+        [unsized, recipe(per100g), 90],
+      ]
+      for (const [first, next, kcal] of changes) {
+        await cleanTestDb()
+        const { id, refresh, user } = await withPage(next, { first })
+        if (first === unsized) await updateFoodItem(user, id, { calories: 90 })
+        const logged = await addMeal(user, {
+          food_items: [{ food_item_id: id, name: 'Moon buns' }],
+          time: '2026-12-26T12:00:00Z',
+        })
+        expect(logged.data?.calories).toBe(kcal)
+        await refresh()
+        await resnapshotMealsForFoodItem(user, id)
+        expect((await getMeal(user, logged.data?.id ?? '')).data?.calories).toBe(kcal)
+      }
+    })
+
+    test('a base edited to another measure becomes one portion, and what was logged in it follows', async () => {
+      const { id, refresh, units, user } = await withPage(changed())
+      await updateFoodItem(user, id, { calories: 450, default_quantity: 3, default_unit: 'dl' })
+      const logged = await addMeal(user, {
+        food_items: [{ food_item_id: id, name: 'Moon buns', quantity: 1.5, unit: 'dl' }],
+        time: '2026-12-26T12:00:00Z',
+      })
+      expect(logged.data?.calories).toBe(225)
+      await refresh()
+      expect(await getFoodItemById(user, id)).toMatchObject({
+        calories: 250,
+        default_quantity: 1,
+        default_unit: 'st',
+      })
+      expect(await units()).toEqual({ dl: 1 / 3, g: 0.01, recipe: 10 })
+      await resnapshotMealsForFoodItem(user, id)
+      expect((await getMeal(user, logged.data?.id ?? '')).data?.calories).toBe(125)
+    })
+
     test('drops a unit whose size is not known in the new base, also as the default', async () => {
       const { id, refresh, units, user } = await withPage(recipe({ portion_weight_g: undefined }), {
         first: recipe(per100g),
@@ -525,7 +593,7 @@ describe('a saved recipe and its page', () => {
       const moved = changed({ url: 'https://byggvir.example/r/soup' })
       const { id, refresh, user } = await withPage(moved)
       const soup = recipe({ site_recipe_id: 'soup', title: 'Soup', url: moved.url })
-      const other = createRecipesService({ readRecipe: async () => ({ kind: 'found', recipe: soup }) })
+      const other = createRecipesService({ foods, readRecipe: async () => ({ kind: 'found', recipe: soup }) })
       const imported = await other.import(user, { url: soup.url })
       const soupId = imported.kind === 'found' ? imported.food_item_id : ''
 

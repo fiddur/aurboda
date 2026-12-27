@@ -19,7 +19,7 @@ interface RecipeSourceBlockProps {
 function CheckResult({
   answer,
   foodItemId,
-  source: { host, url },
+  source: { host, nutrition_state, url },
   onKeep,
   onRefreshed,
 }: {
@@ -40,7 +40,9 @@ function CheckResult({
   if (saved.page_status === 'read' && !saved.changed) {
     return (
       <p class="recipe-source-result" role="status">
-        No changes at {host}.
+        {nutrition_state === 'matched'
+          ? `The numbers come from the ingredients you matched, so changes to them at ${host} are not noticed.`
+          : `No changes at ${host}.`}
       </p>
     )
   }

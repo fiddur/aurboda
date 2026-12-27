@@ -37,6 +37,8 @@ interface FoodItemAutocompleteProps {
    */
   onPickRecipe?: (url: string) => void
   placeholder?: string
+  /** Its accessible name, where no other text says what it is for. */
+  label?: string
   class?: string
   autoFocus?: boolean
 }
@@ -49,6 +51,7 @@ export function FoodItemAutocomplete({
   onLookupBarcode,
   onPickRecipe,
   placeholder,
+  label,
   autoFocus,
   ...rest
 }: FoodItemAutocompleteProps) {
@@ -203,6 +206,8 @@ export function FoodItemAutocomplete({
       e.preventDefault()
       pickActive()
     } else if (e.key === 'Escape') {
+      // Else the dialog the field is in closes too.
+      e.stopPropagation()
       setOpen(false)
     }
   }
@@ -214,6 +219,7 @@ export function FoodItemAutocomplete({
         type="text"
         value={value}
         placeholder={placeholder ?? 'Food name'}
+        aria-label={label}
         onInput={(e) => {
           const text = (e.target as HTMLInputElement).value
           setTypedText(text)

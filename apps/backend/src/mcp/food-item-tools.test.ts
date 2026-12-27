@@ -1,4 +1,4 @@
-import type { RecentRecipe } from '@aurboda/api-spec'
+import type { RecentRecipe, RecipeIngredientLine } from '@aurboda/api-spec'
 
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -52,7 +52,7 @@ vi.mock('../db/sensitivities.ts', () => ({
 
 vi.mock('../db/food-item-recipe-sources.ts', () => ({
   findRecipeSource: vi.fn().mockResolvedValue(null),
-  getMinimumFieldsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
+  getRecipeMinimumsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
   getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
   insertRecipeSource: vi.fn(),
   listRecentRecipeRows: vi.fn().mockResolvedValue([]),
@@ -420,9 +420,34 @@ const RECENT_RECIPE: RecentRecipe = {
   url: RECIPE_URL,
 }
 
+const RECIPE_LINE: RecipeIngredientLine = {
+  adds_nothing: false,
+  amount: 500,
+  candidates: [
+    {
+      default_quantity: 100,
+      default_unit: 'g',
+      food_item_id: '22222222-2222-4222-8222-222222222222',
+      name: 'Vetemjöl',
+      nutrients: { calories: 350 },
+      portions: [],
+      remembered: true,
+      source: 'manual',
+      suggested: { quantity: 500, unit: 'g' },
+    },
+  ],
+  line: '500 g flour',
+  name: 'flour',
+  unit: 'g',
+}
+
 const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService => ({
   import: vi.fn<RecipesService['import']>(async () => ({
     food_item_id: '11111111-1111-4111-8111-111111111111',
+    kind: 'found',
+  })),
+  ingredients: vi.fn<RecipesService['ingredients']>(async () => ({
+    ingredients: { lines: [RECIPE_LINE], servings: 4, title: 'Moon buns' },
     kind: 'found',
   })),
   preview: vi.fn<RecipesService['preview']>(async () => ({
@@ -466,6 +491,13 @@ describe('MCP recipe tools', () => {
     expect(json).toMatchObject({ data: { item: { name: 'Moon buns', source: 'recipe' } }, success: true })
   })
 
+  test('match_recipe_ingredients answers the lines with their candidates', async () => {
+    const recipes = fakeRecipes()
+    const json = JSON.parse(await setup(recipes)('match_recipe_ingredients', { url: RECIPE_URL }))
+    expect(recipes.ingredients).toHaveBeenCalledWith('tester', RECIPE_URL)
+    expect(json).toEqual({ data: { lines: [RECIPE_LINE], servings: 4, title: 'Moon buns' }, success: true })
+  })
+
   test('list_recent_recipes answers the recipes', async () => {
     const recipes = fakeRecipes()
     const json = JSON.parse(await setup(recipes)('list_recent_recipes', { limit: 3 }))
@@ -477,10 +509,18 @@ describe('MCP recipe tools', () => {
     const call = setup(
       fakeRecipes({
         import: async () => ({ kind: 'not_allowed' }),
+        ingredients: async () => ({ kind: 'unreadable' }),
         preview: async () => ({ kind: 'no_recipe' }),
       }),
     )
     expect(await call('preview_recipe', { url: RECIPE_URL })).toBe('No recipe was found on the page')
     expect(await call('import_recipe', { url: RECIPE_URL })).toBe('Only public https addresses can be read')
+    expect(await call('match_recipe_ingredients', { url: RECIPE_URL })).toBe('The page could not be read')
+  })
+
+  test('import says which food cannot be used', async () => {
+    const error = '"Vetemjöl" cannot be used for "3 dl flour": dl cannot be converted to g'
+    const call = setup(fakeRecipes({ import: async () => ({ error, kind: 'bad_ingredients' }) }))
+    expect(await call('import_recipe', { url: RECIPE_URL })).toBe(error)
   })
 })

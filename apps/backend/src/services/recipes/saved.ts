@@ -12,6 +12,7 @@ import {
   getRecipeSourceByFoodItemId,
 } from '../../db/food-item-recipe-sources.ts'
 import { getFoodItemById } from '../../db/food-items.ts'
+import { getMinimumFieldsByFood } from '../food-items.ts'
 import { compareRecipe, isEditedByHand, isSameRecipe, storedNumbers } from './changes.ts'
 import { recipeUrlKey } from './food-item.ts'
 import { byggvirRecipeAddress } from './read-signed-in.ts'
@@ -24,7 +25,10 @@ const readStored = async (
     getFoodItemById(user, source.food_item_id),
     listPortionsForFoodItem(user, source.food_item_id),
   ])
-  return food && { food, numbers: storedNumbers(food, portions, source) }
+  if (!food) return null
+  const composite = food.is_composite ? await getMinimumFieldsByFood(user, [food]) : undefined
+  const minimum_fields = composite?.get(food.id) ?? source.minimum_fields
+  return { food, numbers: storedNumbers(food, portions, { ...source, minimum_fields }) }
 }
 
 /** The saved recipe beside what its page says now. */

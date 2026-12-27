@@ -9,7 +9,12 @@ import { findJsonAlternates } from './page.ts'
 import { parseSchemaOrgRecipe } from './schema-org.ts'
 
 export type ReadRecipeResult =
-  | { kind: 'found'; recipe: RecipeRead }
+  | {
+      kind: 'found'
+      recipe: RecipeRead
+      /** The page's Byggvir JSON was read but has no usable numbers, so the recipe is the page's markup. */
+      byggvir_has_no_numbers?: boolean
+    }
   /** Not https, credentials in the address, or a private address. */
   | { kind: 'not_allowed' }
   | { kind: 'unreadable' }
@@ -94,13 +99,18 @@ const readPage = async (
   address: string,
   fetchJson: GuardedFetch,
   now: () => number,
-): Promise<RecipeRead | null> => {
+): Promise<ReadRecipeResult> => {
   const byggvir = await readAlternate(page, address, fetchJson, now)
   const marked = parseSchemaOrgRecipe(page.html, page.url)
   if (byggvir && (byggvir.nutrition_state !== 'none' || marked?.nutrition_state !== 'main_only')) {
-    return { ...byggvir, image_url: byggvir.image_url ?? marked?.image_url }
+    return { kind: 'found', recipe: { ...byggvir, image_url: byggvir.image_url ?? marked?.image_url } }
   }
-  return marked && { ...marked, host: new URL(address).host, url: address }
+  if (!marked) return { kind: 'no_recipe' }
+  return {
+    kind: 'found',
+    recipe: { ...marked, host: new URL(address).host, url: address },
+    ...(byggvir && { byggvir_has_no_numbers: true }),
+  }
 }
 
 /**
@@ -129,10 +139,8 @@ export const readRecipe = async (
     if (document === null) return { kind: 'unreadable' }
     if (document.kind === 'missing') return document
     const address = addressReached(givenUrl, document.url)
-    const recipe =
-      document.kind === 'json'
-        ? parseByggvirRecipe(document.json, address)
-        : await readPage(document, address, fetchJson, now)
+    if (document.kind === 'html') return await readPage(document, address, fetchJson, now)
+    const recipe = parseByggvirRecipe(document.json, address)
     return recipe ? { kind: 'found', recipe } : { kind: 'no_recipe' }
   } catch (error) {
     const refused = error instanceof SafeFetchError && error.code !== 'dns'

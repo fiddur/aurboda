@@ -1,4 +1,4 @@
-import type { RecentRecipe } from '@aurboda/api-spec'
+import type { RecentRecipe, RecipeIngredientLine } from '@aurboda/api-spec'
 
 import express from 'express'
 import supertest from 'supertest'
@@ -54,7 +54,7 @@ vi.mock('../db/sensitivities.ts', () => ({
 
 vi.mock('../db/food-item-recipe-sources.ts', () => ({
   findRecipeSource: vi.fn().mockResolvedValue(null),
-  getMinimumFieldsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
+  getRecipeMinimumsByFoodItemIds: vi.fn().mockResolvedValue(new Map()),
   getRecipeSourceByFoodItemId: vi.fn().mockResolvedValue(null),
   insertRecipeSource: vi.fn(),
   listRecentRecipeRows: vi.fn().mockResolvedValue([]),
@@ -862,9 +862,34 @@ const RECENT_RECIPE: RecentRecipe = {
   url: RECIPE_URL,
 }
 
+const RECIPE_LINE: RecipeIngredientLine = {
+  adds_nothing: false,
+  amount: 500,
+  candidates: [
+    {
+      default_quantity: 100,
+      default_unit: 'g',
+      food_item_id: '22222222-2222-4222-8222-222222222222',
+      name: 'Vetemjöl',
+      nutrients: { calories: 350 },
+      portions: [],
+      remembered: true,
+      source: 'manual',
+      suggested: { quantity: 500, unit: 'g' },
+    },
+  ],
+  line: '500 g flour',
+  name: 'flour',
+  unit: 'g',
+}
+
 const fakeRecipes = (overrides: Partial<RecipesService> = {}): RecipesService => ({
   import: vi.fn<RecipesService['import']>(async () => ({
     food_item_id: FOOD_ID,
+    kind: 'found',
+  })),
+  ingredients: vi.fn<RecipesService['ingredients']>(async () => ({
+    ingredients: { lines: [RECIPE_LINE], servings: 4, title: 'Moon buns' },
     kind: 'found',
   })),
   preview: vi.fn<RecipesService['preview']>(async () => ({
@@ -939,9 +964,10 @@ describe('POST /food-items/recipe-preview', () => {
     ['unreadable', 502, 'The page could not be read'],
     ['no_recipe', 422, 'No recipe was found on the page'],
     ['rate_limited', 429, 'Too many recipes read at once. Try again in a minute.'],
-  ] as const)('%s is a %i, for the preview and the import', async (kind, status, error) => {
-    const recipes = fakeRecipes({ import: async () => ({ kind }), preview: async () => ({ kind }) })
-    for (const path of ['recipe-preview', 'from-recipe']) {
+  ] as const)('%s is a %i, for the preview, the ingredients and the import', async (kind, status, error) => {
+    const refuse = async () => ({ kind })
+    const recipes = fakeRecipes({ import: refuse, ingredients: refuse, preview: refuse })
+    for (const path of ['recipe-preview', 'recipe-ingredients', 'from-recipe']) {
       const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
         .post(`/food-items/${path}`)
         .send({ url: RECIPE_URL })
@@ -951,7 +977,60 @@ describe('POST /food-items/recipe-preview', () => {
   })
 })
 
+describe('POST /food-items/recipe-ingredients', () => {
+  test('answers the lines with their candidates', async () => {
+    const recipes = fakeRecipes()
+    const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+      .post('/food-items/recipe-ingredients')
+      .send({ url: ` ${RECIPE_URL} ` })
+    expect(res.status).toBe(200)
+    expect(recipes.ingredients).toHaveBeenCalledWith('tester', RECIPE_URL)
+    expect(res.body).toEqual({
+      data: { lines: [RECIPE_LINE], servings: 4, title: 'Moon buns' },
+      success: true,
+    })
+  })
+
+  test('400 without an address', async () => {
+    const recipes = fakeRecipes()
+    const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+      .post('/food-items/recipe-ingredients')
+      .send({})
+    expect(res.status).toBe(400)
+    expect(recipes.ingredients).not.toHaveBeenCalled()
+  })
+})
+
 describe('POST /food-items/from-recipe', () => {
+  const ingredient = { food_item_id: FOOD_ID, line: '500 g flour', quantity: 500, unit: 'g' }
+
+  test('takes the ingredients, and says which food cannot be used', async () => {
+    const error = '"Vetemjöl" cannot be used for "500 g flour": g cannot be converted to st'
+    const recipes = fakeRecipes({ import: vi.fn(async () => ({ error, kind: 'bad_ingredients' as const })) })
+    const body = { ingredients: [ingredient], url: RECIPE_URL }
+    const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+      .post('/food-items/from-recipe')
+      .send(body)
+    expect(recipes.import).toHaveBeenCalledWith('tester', { ...body, refresh: false })
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error, success: false })
+  })
+
+  test.each([
+    ['no ingredient', []],
+    ['one without a line', [{ ...ingredient, line: ' ' }]],
+    ['one without an amount', [{ food_item_id: FOOD_ID, line: 'salt' }]],
+    ['a portion without a count', [{ food_item_id: FOOD_ID, food_item_portion_id: FOOD_ID, line: 'salt' }]],
+    ['more than a hundred', Array.from({ length: 101 }, () => ingredient)],
+  ])('400 for %s', async (_, ingredients) => {
+    const recipes = fakeRecipes()
+    const res = await supertest(buildApp(fakeCentral(), undefined, recipes))
+      .post('/food-items/from-recipe')
+      .send({ ingredients, url: RECIPE_URL })
+    expect(res.status).toBe(400)
+    expect(recipes.import).not.toHaveBeenCalled()
+  })
+
   test('answers the food item with where it came from', async () => {
     setUserFoodItem(async (_user, id) => userItem(id, { iodine: 2, name: 'Moon buns', source: 'recipe' }))
     vi.mocked(dbRecipeSources.getRecipeSourceByFoodItemId).mockResolvedValueOnce({

@@ -57,7 +57,20 @@ describe('recipeAmountModes', () => {
   })
 })
 
+/** Worked out from the ingredients of a page that does not say how many portions it makes. */
+const oneRecipe = {
+  minimum_fields: [],
+  nutrition_state: 'none' as const,
+  per_portion: { calories: 900 },
+  servings_text: 'recipe',
+}
+
 describe('recipeAmountValues', () => {
+  it('takes a share of the numbers of one whole recipe, the only way to count it', () => {
+    expect(recipeAmountModes(oneRecipe)).toEqual(['share'])
+    expect(recipeAmountValues(oneRecipe, 'share', 0.25)).toEqual({ calories: 225 })
+  })
+
   it('scales each way of counting', () => {
     expect(recipeAmountValues(preview(), 'unit', 2)).toEqual({ calories: 300, protein: 8 })
     expect(recipeAmountValues(preview(), 'grams', 50)).toEqual({ calories: 150, protein: 4 })
@@ -129,6 +142,16 @@ describe('mealRowForAmount', () => {
     const food = detail({ default_quantity: 100, default_unit: 'g', portions: [whole] })
     expect(mealRowForAmount(food, 'grams', 80)).toEqual({ quantity: 80, unit: 'g' })
     expect(mealRowForAmount(food, 'share', 0.5)).toEqual({ portion: whole, portion_count: 0.5 })
+  })
+
+  it('counts a share of a food stored as one recipe in its base quantity', () => {
+    const food = detail({ default_unit: 'recipe', portions: [] })
+    expect(mealRowForAmount(food, 'share', 1 / 3)).toEqual({ quantity: 0.3333, unit: 'recipe' })
+  })
+
+  it('counts the portions of a food stored as all of them in its base unit', () => {
+    const food = detail({ default_quantity: 4, default_unit: 'portion', portions: [whole] })
+    expect(mealRowForAmount(food, 'unit', 2)).toEqual({ quantity: 2, unit: 'portion' })
   })
 
   it('has no row when the food was edited so that it no longer has the unit', () => {

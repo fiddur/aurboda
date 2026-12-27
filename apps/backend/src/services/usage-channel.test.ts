@@ -90,6 +90,7 @@ describe('isMutatingMcpTool', () => {
     'list_nextcloud_contacts',
     'get_nextcloud_files_folder',
     'list_nextcloud_folders',
+    'match_recipe_ingredients',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
   })

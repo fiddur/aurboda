@@ -32,6 +32,8 @@ import {
   importRecipeBodySchema,
   recentRecipesQuerySchema,
   recentRecipesResponseSchema,
+  recipeIngredientsBodySchema,
+  recipeIngredientsResponseSchema,
   recipePreviewBodySchema,
   recipePreviewResponseSchema,
 } from '../schemas/recipes.ts'
@@ -75,7 +77,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/food-items/from-recipe': {
     post: {
       description:
-        "Read the recipe at a web address and store it as the person's own food item, with values per portion and with its portions. The same recipe imported again returns the food item it already is: unchanged, or with `refresh` with the numbers the page has now. Meals already logged keep theirs.",
+        "Read the recipe at a web address and store it as the person's own food item, with values per portion and with its portions. The same recipe imported again returns the food item it already is: unchanged, or with `refresh` with the numbers the page has now. Meals already logged keep theirs. For a page without usable numbers, `nutrients` takes typed values, and `ingredients` the foods the ingredients are, from which the values are worked out.",
       requestBody: { content: { 'application/json': { schema: importRecipeBodySchema } } },
       responses: {
         200: {
@@ -83,6 +85,9 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The food item with its detail',
         },
         ...recipeReadFailures(),
+        400: errorResponse(
+          'Invalid body, not a public https address, or an ingredient whose food or amount cannot be used',
+        ),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Import recipe from address',
@@ -103,6 +108,23 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'List recent recipes',
+      tags: ['Food items'],
+    },
+  },
+  '/food-items/recipe-ingredients': {
+    post: {
+      description:
+        "Read the ingredients of the recipe at a web address and look for each among the person's foods and the shared library: up to five candidates a line that share a word with it or were chosen for it before, with the line's amount in a unit of the food where it can be told. Stores nothing. Show the person the matches, and import the recipe with the confirmed ones as `ingredients`.",
+      requestBody: { content: { 'application/json': { schema: recipeIngredientsBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: recipeIngredientsResponseSchema } },
+          description: 'The ingredient lines with their candidates',
+        },
+        ...recipeReadFailures(),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: "Match a recipe's ingredients to foods",
       tags: ['Food items'],
     },
   },

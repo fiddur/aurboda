@@ -230,6 +230,23 @@ export const mealsTables: Record<string, string> = {
     ALTER TABLE food_item_recipe_sources
       ADD COLUMN IF NOT EXISTS stored_numbers_hash TEXT
   `,
+  // For numbers worked out from ingredients: how many of the recipe's lines have something to count.
+  food_item_recipe_sources_ingredient_lines: `
+    ALTER TABLE food_item_recipe_sources
+      ADD COLUMN IF NOT EXISTS ingredient_lines INTEGER
+  `,
+  // The food last chosen for an ingredient of this name (folded). One `measure` of it was `base_amount` of the
+  // food's `base_unit`. `food_item_id` is a soft pointer, since the food can be a shared one.
+  ingredient_food_matches: `
+    CREATE TABLE IF NOT EXISTS ingredient_food_matches (
+      name_key     TEXT PRIMARY KEY,
+      food_item_id UUID NOT NULL,
+      measure      TEXT,
+      base_amount  DOUBLE PRECISION,
+      base_unit    TEXT,
+      last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
 
   recipe_sites: `
     CREATE TABLE IF NOT EXISTS recipe_sites (

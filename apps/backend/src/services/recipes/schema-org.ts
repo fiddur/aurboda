@@ -1,8 +1,9 @@
 import type { RecipeRead } from './types.ts'
 
+import { parseIngredientLine } from './ingredient-rows.ts'
 import { jsonLdBlocks } from './page.ts'
 import { parseRecipeYield, schemaOrgNutrients } from './schema-org-values.ts'
-import { httpsUrl, ingredientLines, isoTime, isRecord, MAX_TITLE, pageText } from './text.ts'
+import { httpsUrl, isoTime, isRecord, MAX_INGREDIENT, MAX_INGREDIENTS, MAX_TITLE, pageText } from './text.ts'
 
 /** Deeper than any real page nests its `@graph`; the page chooses the depth, and the walk recurses. */
 const MAX_DEPTH = 8
@@ -27,19 +28,28 @@ const imageUrl = (image: unknown, base: string): string | undefined => {
   return undefined
 }
 
+const ingredientLines = (ingredients: unknown): string[] =>
+  [ingredients]
+    .flat()
+    .slice(0, MAX_INGREDIENTS)
+    .map((line) => pageText(line, MAX_INGREDIENT))
+    .filter((line) => line !== undefined)
+
 /** The first schema.org `Recipe` with a name in the page's JSON-LD. */
 export const parseSchemaOrgRecipe = (html: string, url: string): RecipeRead | null => {
   for (const node of recipesIn(jsonLdBlocks(html))) {
     const title = pageText(node.name, MAX_TITLE)
     if (title === undefined) continue
     const nutrients = schemaOrgNutrients(node.nutrition)
+    const ingredients = ingredientLines(node.recipeIngredient)
     const hasNutrition = Object.keys(nutrients).length > 0
     return {
       ...parseRecipeYield(node.recipeYield),
       format: 'schema_org',
       host: new URL(url).host,
       image_url: imageUrl(node.image, url),
-      ingredients: ingredientLines([node.recipeIngredient].flat()),
+      ingredient_rows: ingredients.map(parseIngredientLine),
+      ingredients,
       minimum_fields: [],
       missing_ingredients: [],
       nutrition_state: hasNutrition ? 'main_only' : 'none',
