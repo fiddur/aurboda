@@ -616,9 +616,11 @@ passkey signup the page hands the new token back, the app checks it and signs in
 
 The app leaves its sign-in store (`AurbodaSecurePrefs`) and the local ActivityWatch key out of Android's
 cloud backup and device transfer: both are encrypted with a key that never leaves the device, so a copy
-could not be read elsewhere. A restored or transferred install asks to sign in again. Data still queued for
-upload (`PendingDataStore`) is left out of cloud backup but moves with a direct device transfer on Android
-12 and newer. The rules are `res/xml/data_extraction_rules.xml`, and `res/xml/backup_rules.xml` for Android
+could not be read elsewhere. A restored or transferred install asks to sign in again. The stores with data
+still queued for upload (`PendingDataStore`, the phone sensors' `PhoneSensors` and the timer widgets'
+`activity_timers`) are left out of cloud backup but move with a direct device transfer on Android 12 and
+newer. The last two hold their settings as well, so after a cloud restore the phone sensors are off until
+turned on again. The rules are `res/xml/data_extraction_rules.xml`, and `res/xml/backup_rules.xml` for Android
 11 and older, whose one rule set covers both kinds, so there the queued data does not move either.
 
 ## Live sensors
