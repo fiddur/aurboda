@@ -634,7 +634,7 @@ describe('MCP Server', () => {
           }
         })
 
-        test('is told at the start that it may only read, and only then', async () => {
+        test('is told at the start that it may only read, and an API token is not', async () => {
           const instructionsOf = async (access: 'full' | 'read') => {
             const { pair, send } = await connected(access)
             const [answer] = await send(initialize, pair.access_token)
@@ -643,6 +643,8 @@ describe('MCP Server', () => {
           expect(await instructionsOf('read')).toBe(
             `${await instructionsOf('full')} ${READ_ONLY_CLIENT_INSTRUCTIONS}`,
           )
+          const [answer] = await client(['read']).send(initialize)
+          expect(answer).toHaveProperty('result.instructions', await instructionsOf('full'))
         })
 
         test.each(['', 'write:food', 'read write:food'])(

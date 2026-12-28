@@ -23,6 +23,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'approve_',
   'backfill_',
   'boost_',
+  'check_',
   'clear_',
   'complete_',
   'connect_',

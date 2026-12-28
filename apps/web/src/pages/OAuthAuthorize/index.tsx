@@ -219,7 +219,7 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
     setBusy(true)
     try {
       const data = await authorizeOAuthClient(isMcpClient ? { ...request, access: mcpAccess } : request)
-      if (isMcpClient && mcpAccess === 'read' && data.redirect_url && data.access !== 'read') {
+      if (mcpAccess === 'read' && data.redirect_url && data.access !== 'read') {
         // An older server, while a deploy has both running, does not know the choice: its code is for full access.
         setError(
           'This server could not give read only access just now, so nothing was connected. Try again in a few minutes.',

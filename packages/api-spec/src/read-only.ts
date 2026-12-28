@@ -8,9 +8,14 @@ const ALLOWED_POSTS = new Set([
   '/auth/tokens',
   '/autoshare-rules/preview',
   '/check-ins/schedule-preview',
+  '/correlations/continuous',
+  '/correlations/event-probability',
+  '/correlations/generic',
   '/deduction-rules/preview',
+  '/feed/articles/preview',
   '/feed/dashboards/preview',
   '/feed/exercises/preview',
+  '/food-items/by-barcode',
   '/food-items/recipe-ingredients',
   '/food-items/recipe-preview',
   '/notifications/push/subscriptions',
@@ -49,16 +54,16 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
 }
 
 /**
- * Whether a request is allowed for a read-only account: every read, plus the previews that store
- * nothing, exporting the data, deleting the account, managing passkeys, linked sign-in providers and
- * API tokens (creating one stores no user data, and changing or revoking one is a security action),
- * changing the password (a security action), renewing the session and signing out everywhere, revoking a paired Health Bridge device or disconnecting an app (security actions too),
- * setting and verifying the account's email and managing its notification preferences and browser
- * push (so an expired account can still be reached about renewing: push is how it hears that its plan
- * needs renewing), marking notifications read (the reminders about its plan are addressed to exactly
- * this account), and allowing an MCP client (it stores none of the account's data). A notification's
- * actions stay refused, since running one writes data. The backend's account gate enforces it and the
- * OpenAPI generator documents its 402 from it.
+ * Whether a request is allowed for a read-only account: every read, plus the look-ups, calculations and
+ * previews that store nothing of the account's, exporting the data, deleting the account, managing passkeys,
+ * linked sign-in providers and API tokens (creating one stores no user data, and changing or revoking one is a
+ * security action), changing the password (a security action), renewing the session and signing out everywhere,
+ * revoking a paired Health Bridge device or disconnecting an app (security actions too), setting and verifying
+ * the account's email and managing its notification preferences and browser push (so an expired account can
+ * still be reached about renewing: push is how it hears that its plan needs renewing), marking notifications
+ * read (the reminders about its plan are addressed to exactly this account), and allowing an MCP client (it
+ * stores none of the account's data). A notification's actions stay refused, since running one writes data. The
+ * backend's account gate enforces it and the OpenAPI generator documents its 402 from it.
  */
 export const isAllowedWhenReadOnly = (method: string, path: string): boolean => {
   const verb = method.toUpperCase()

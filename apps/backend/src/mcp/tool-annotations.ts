@@ -16,7 +16,6 @@ import { registeredTools } from './tool-catalogue.ts'
  */
 
 export const READ_ONLY_TOOL_PREFIXES = [
-  'check_',
   'describe_',
   'discover_',
   'find_',
@@ -50,6 +49,7 @@ export const IDEMPOTENT_TOOL_PREFIXES = [
   'ack_',
   'approve_',
   'boost_',
+  'check_',
   'clear_',
   'delete_',
   'disconnect_',

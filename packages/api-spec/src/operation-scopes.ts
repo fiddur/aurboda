@@ -11,9 +11,8 @@ import { MCP_TWINS } from './mcp-twins.ts'
  * A GET, and a POST that changes nothing, belongs under `read`, and a change under its area. Except:
  * - What shows or changes a way into the account is `account`. A Health Bridge device is a source here: all it
  *   can do with the account is to send data in.
- * - A step in connecting, syncing or importing from a source is `write:sources`, a GET or a check that stores nothing
- *   too: `GET /auth/{source}/connect`, `POST /archive-imports/{id}/check`, and `GET /nextcloud` for the link of a
- *   sign-in that waits.
+ * - A step in connecting, syncing or importing from a source is `write:sources`, a GET too: `GET
+ *   /auth/{source}/connect`, and `GET /nextcloud` for the link of a sign-in that waits.
  * - What asks another server with the person's sign-in there goes with what it is a step of, since `read` promises
  *   what is in Aurboda: a source again, or adding a food (`write:food`, with the look-up of a barcode). A read that
  *   first refreshes a stale source stays `read`, since it answers from Aurboda.
