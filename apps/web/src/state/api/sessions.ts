@@ -1,9 +1,16 @@
-import type { SessionTokenResponse } from '@aurboda/api-spec'
+import type { SessionInfoResponse, SessionTokenResponse } from '@aurboda/api-spec'
 
 import axios from 'axios'
 
 import { API_URL } from '../../config'
 import { auth } from '../auth'
+
+export const getSession = async (): Promise<SessionInfoResponse> => {
+  const response = await axios.get<SessionInfoResponse>(`${API_URL}/auth/session`, {
+    headers: { Authorization: `Bearer ${auth.value.token}` },
+  })
+  return response.data
+}
 
 /** Swaps `token` for a renewable one; the caller stores the answer. */
 export const renewSessionToken = async (token: string): Promise<string> => {

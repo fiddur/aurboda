@@ -85,6 +85,13 @@ describe('createApiToken', () => {
       { ...token, scopes: ['source:scrobbles'] },
       { name: 'Phone', scopes: ['source:owntracks'] },
     ],
+    ['one scope left out', { ...token, scopes: ['read'] }, { name: 'Phone', scopes: ['read', 'write:food'] }],
+    [
+      'one scope more',
+      { ...token, scopes: ['read', 'write:food'] },
+      { name: 'Phone', scopes: ['write:food'] },
+    ],
+    ['no scope at all', { ...token, scopes: [] }, { name: 'Phone', scopes: null }],
     ['the expiry left out', olderToken, { expires_at: '2027-01-15T22:59:59.999Z', name: 'Phone' }],
     [
       'another expiry',
@@ -107,6 +114,13 @@ describe('createApiToken', () => {
     expect(JSON.stringify({ ...error, stack: error.stack })).not.toContain(SECRET)
   })
 
+  it('accepts the scopes in the order the server keeps them in', async () => {
+    answers({ ...token, scopes: ['read', 'write:body', 'write:food'] })
+    const created = await createApiToken({ name: 'Phone', scopes: ['write:food', 'read', 'write:body'] })
+    expect(created.token).toBe(SECRET)
+    expect(axios.delete).not.toHaveBeenCalled()
+  })
+
   it('accepts the same instant written differently', async () => {
     answers({ ...token, expires_at: '2027-01-15T22:59:59.999Z' })
     const created = await createApiToken({ expires_at: '2027-01-15T23:59:59.999+01:00', name: 'Phone' })
@@ -116,17 +130,30 @@ describe('createApiToken', () => {
 })
 
 describe('apiTokenErrorMessage', () => {
+  const refusedWith = (data: object) =>
+    new axios.AxiosError('Request failed', '400', undefined, undefined, { data, status: 400 } as never)
+
   it('says that the token was not limited, what the server said, or the fallback', async () => {
     answers(olderToken)
     const notLimited = await refusal(createApiToken({ name: 'Phone', scopes: ['source:owntracks'] }))
     expect(apiTokenErrorMessage(notLimited, 'Not created')).toBe(MESSAGE)
 
-    const refused = new axios.AxiosError('Request failed', '400', undefined, undefined, {
-      data: { error: 'You have 50 API tokens already.' },
-      status: 400,
-    } as never)
+    const refused = refusedWith({ error: 'You have 50 API tokens already.' })
     expect(apiTokenErrorMessage(refused, 'Not created')).toBe('You have 50 API tokens already.')
     expect(apiTokenErrorMessage(new Error('Network Error'), 'Not created')).toBe('Not created')
+  })
+
+  it('says it of a server that does not know the scopes, not which ones that server takes', () => {
+    const wrong = 'Invalid option: expected one of "source:owntracks"|"source:scrobbles"'
+    const refused = refusedWith({
+      details: { scopes: [wrong] },
+      error: `Invalid request: scopes: ${wrong}`,
+      success: false,
+    })
+    expect(apiTokenErrorMessage(refused, 'Not created')).toBe(MESSAGE)
+
+    const other = { details: { name: ['Too big'] }, error: 'Invalid request: name: Too big', success: false }
+    expect(apiTokenErrorMessage(refusedWith(other), 'Not created')).toBe('Invalid request: name: Too big')
   })
 })
 

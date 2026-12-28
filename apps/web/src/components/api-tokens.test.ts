@@ -1,5 +1,6 @@
-import type { ApiToken, SourceTokenScope } from '@aurboda/api-spec'
+import type { ApiToken } from '@aurboda/api-spec'
 
+import { tokenScopes, writeTokenScopes } from '@aurboda/api-spec'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
@@ -7,6 +8,8 @@ import { describe, expect, test } from 'vitest'
 import {
   accessConfirmMessage,
   apiTokenName,
+  chooseUse,
+  chosenScopes,
   emptyTokenForm,
   type ExpiryChoice,
   expiryDateBounds,
@@ -19,7 +22,6 @@ import {
   newTokenBody,
   revokeConfirmMessage,
   tokenAccessLabel,
-  tokenAccessOf,
   tokenFormOf,
   tokenPatch,
 } from './api-tokens'
@@ -75,25 +77,22 @@ describe('apiTokenName', () => {
 describe('tokenAccessLabel', () => {
   test.each<[string, string[] | null, string]>([
     ['no scopes', null, 'Read and change all your data'],
+    ['the whole account', ['account'], 'Read and change all your data'],
     ['OwnTracks', ['source:owntracks'], 'Send your location from OwnTracks'],
-    ['scrobbles', ['source:scrobbles'], 'Send scrobbles and read them back'],
-    ['ActivityWatch', ['source:activitywatch'], 'Send app usage from ActivityWatch'],
+    ['reading', ['read'], 'Read all your data'],
+    ['areas', ['write:food', 'read'], 'Read all your data · Change meals and food items'],
     ['a scope this page does not know', ['source:later'], 'Limited access'],
     ['full as a scope', ['full'], 'Limited access'],
-    ['a known scope beside another', ['source:owntracks', 'source:later'], 'Limited access'],
+    ['a known scope beside another', ['read', 'write:later'], 'Limited access'],
     ['an empty list', [], 'Limited access'],
   ])('says what a token may do: %s', (_name, scopes, label) => {
-    expect(tokenAccessLabel(scopes)).toBe(label)
+    expect(tokenAccessLabel(scopes, false)).toBe(label)
   })
-})
 
-describe('tokenAccessOf', () => {
-  test('is a choice of the form, or null where it has none', () => {
-    expect(tokenAccessOf(null)).toBe('full')
-    expect(tokenAccessOf(['source:scrobbles'])).toBe('source:scrobbles')
-    for (const scopes of [['source:later'], ['full'], [], ['source:owntracks', 'source:scrobbles']]) {
-      expect(tokenAccessOf(scopes)).toBeNull()
-    }
+  test('tells an admin which tokens may run the server', () => {
+    expect(tokenAccessLabel(null, true)).toBe('Read and change all your data · Run this server')
+    expect(tokenAccessLabel(['account'], true)).toBe('Read and change all your data')
+    expect(tokenAccessLabel(['read', 'admin'], true)).toBe('Read all your data · Run this server')
   })
 })
 
@@ -227,25 +226,70 @@ describe('limitOffer', () => {
     ['since its creation', (days: number, ms?: number) => ({ created_at: daysAgo(days, ms) })],
     ['since later than its creation', () => ({ created_at: daysAgo(400) })],
   ])('waits for 35 days of recording, %s', (_name, created) => {
-    expect(limitOffer(recordedFor(34, created(34)), now)).toBeNull()
-    expect(limitOffer(recordedFor(35, created(35, 1), 1), now)).toBeNull()
+    expect(limitOffer(recordedFor(34, created(34)), now, false)).toBeNull()
+    expect(limitOffer(recordedFor(35, created(35, 1), 1), now, false)).toBeNull()
 
-    const offer = limitOffer(recordedFor(35, created(35)), now)
+    const offer = limitOffer(recordedFor(35, created(35)), now, false)
     const date = new Date(daysAgo(35)).toLocaleDateString(undefined, { dateStyle: 'medium' })
-    expect(offer).toEqual({ scope: 'source:owntracks', text: `Only used for OwnTracks since ${date}.` })
+    expect(offer).toMatchObject({
+      scopes: ['source:owntracks'],
+      text: `Only used for OwnTracks since ${date}.`,
+    })
   })
 
-  test('names the source', () => {
-    const textFor = (scope: SourceTokenScope) =>
-      limitOffer(recordedFor(40, { used_scopes: [scope] }), now)?.text
-    expect(textFor('source:scrobbles')).toMatch(/^Only used for scrobbler apps since /)
-    expect(textFor('source:activitywatch')).toMatch(/^Only used for ActivityWatch since /)
+  test.each<[string, string[], boolean, string[], RegExp, string]>([
+    [
+      'a source',
+      ['source:scrobbles'],
+      false,
+      ['source:scrobbles'],
+      /^Only used for scrobbler apps since /,
+      'Limit to scrobbler apps',
+    ],
+    [
+      'reading',
+      ['read'],
+      true,
+      ['read'],
+      /^Only used for this since .*: Read all your data\.$/,
+      'Limit to that',
+    ],
+    [
+      'areas',
+      ['write:food', 'read'],
+      false,
+      ['read', 'write:food'],
+      /: Read all your data · Change meals and food items\.$/,
+      'Limit to that',
+    ],
+    ['running the server and no more', ['admin'], true, ['admin'], /: Run this server\.$/, 'Limit to that'],
+    [
+      'everything but running the server',
+      ['read', 'account'],
+      true,
+      ['account'],
+      /^It may run this server, and has not been used for that since /,
+      'Take that away',
+    ],
+  ])('offers what covers every recorded use: %s', (_name, used_scopes, isAdmin, scopes, text, button) => {
+    const offer = limitOffer(recordedFor(40, { used_scopes }), now, isAdmin)
+    expect(offer).toMatchObject({ button, scopes })
+    expect(offer?.text).toMatch(text)
+    expect(offer?.text).not.toMatch(/ever/)
+  })
+
+  test('narrows a token for the whole account too', () => {
+    const offer = limitOffer(recordedFor(40, { scopes: ['account'], used_scopes: ['read'] }), now, true)
+    expect(offer?.scopes).toEqual(['read'])
   })
 
   test.each<[string, Partial<ApiToken>]>([
     ['two sources', { used_scopes: ['source:owntracks', 'source:scrobbles'] }],
-    ['a source and anything else', { used_scopes: ['source:owntracks', 'full'] }],
-    ['anything else', { used_scopes: ['full'] }],
+    ['a source and reading', { used_scopes: ['source:owntracks', 'read'] }],
+    ['a use that was not told apart', { used_scopes: ['read', 'full'] }],
+    ['an operation without a scope', { used_scopes: ['read', 'unlisted'] }],
+    ['what only the whole account opens', { used_scopes: ['read', 'account'] }],
+    ['a token that is limited to areas', { scopes: ['read', 'write:food'], used_scopes: ['read'] }],
     ['a use this page does not know', { used_scopes: ['source:later'] }],
     ['no use', { used_scopes: [] }],
     ['nothing recorded', { used_scopes: [], used_scopes_since: null }],
@@ -254,28 +298,180 @@ describe('limitOffer', () => {
     ['a token with an unknown limit', { scopes: ['source:later'] }],
     ['an expired token', { expired: true, expires_at: daysAgo(1) }],
   ])('offers nothing for %s', (_name, overrides) => {
-    expect(limitOffer(recordedFor(100, overrides), now)).toBeNull()
+    expect(limitOffer(recordedFor(100, overrides), now, false)).toBeNull()
+  })
+
+  test('offers an admin nothing for a token that does it all', () => {
+    expect(limitOffer(recordedFor(100, { used_scopes: ['account', 'admin'] }), now, true)).toBeNull()
+  })
+
+  test('takes no notice of tries to run the server by someone who is no admin', () => {
+    const offerFor = (used_scopes: string[], isAdmin: boolean, scopes: string[] | null = null) =>
+      limitOffer(recordedFor(100, { scopes, used_scopes }), now, isAdmin)
+
+    const offer = offerFor(['read', 'admin'], false)
+    expect(offer?.scopes).toEqual(['read'])
+    expect(offer?.text).toMatch(/: Read all your data\.$/)
+    expect(offerFor(['source:owntracks', 'admin'], false)?.scopes).toEqual(['source:owntracks'])
+    expect(offerFor(['admin'], false)).toBeNull()
+
+    expect(offerFor(['read', 'admin'], true)?.scopes).toEqual(['read', 'admin'])
+    expect(offerFor(['source:owntracks', 'admin'], true)).toBeNull()
+    // Used for it before that was taken away: "only used for" the rest would not be true.
+    expect(offerFor(['read', 'admin'], true, ['account'])).toBeNull()
   })
 })
 
 describe('accessConfirmMessage', () => {
-  test('asks before limiting and before widening, and not for a rename', () => {
-    const limit = 'Limit "Phone" to OwnTracks? Anything else using it stops working.'
-    expect(accessConfirmMessage('Phone', 'full', 'source:owntracks')).toBe(limit)
-    expect(accessConfirmMessage('Phone', 'source:scrobbles', 'source:owntracks')).toBe(limit)
-    expect(accessConfirmMessage('Phone', null, 'source:owntracks')).toBe(limit)
-    expect(accessConfirmMessage('Phone', 'full', 'source:scrobbles')).toBe(
-      'Limit "Phone" to scrobbler apps? Anything else using it stops working.',
-    )
+  const STOPS = ' Anything that uses it for something else stops working.'
+  const FULL = 'Read and change all your data'
 
-    const widen = 'Give "Phone" full access? Anyone who has it can then read and change all your data.'
-    expect(accessConfirmMessage('Phone', 'source:owntracks', 'full')).toBe(widen)
-    expect(accessConfirmMessage('Phone', null, 'full')).toBe(widen)
+  test.each<[string, string[] | null, string[] | null, boolean, string | null]>([
+    ['no change', null, null, false, null],
+    ['no change', ['read', 'write:food'], ['write:food', 'read'], true, null],
+    ['full access and the whole account are one for who is no admin', null, ['account'], false, null],
+    [
+      'full to a source',
+      null,
+      ['source:owntracks'],
+      false,
+      `Limit "X"? It can then only do this: Send your location from OwnTracks.${STOPS}`,
+    ],
+    [
+      'areas to fewer',
+      ['read', 'write:food'],
+      ['read'],
+      false,
+      `Limit "X"? It can then only do this: Read all your data.${STOPS}`,
+    ],
+    [
+      'no longer running the server',
+      null,
+      ['account'],
+      true,
+      'Stop "X" from running this server? Anything that uses it for that stops working.',
+    ],
+    [
+      'one area more',
+      ['read'],
+      ['read', 'write:food'],
+      false,
+      'Change what "X" may do? Anyone who has it can then do this: Read all your data · Change meals and food items.',
+    ],
+    [
+      'one area for another',
+      ['write:body'],
+      ['write:food'],
+      false,
+      `Change what "X" may do? Anyone who has it can then do this: Change meals and food items.${STOPS}`,
+    ],
+    [
+      'something unknown to an area',
+      ['write:later'],
+      ['write:food'],
+      false,
+      `Change what "X" may do? Anyone who has it can then do this: Change meals and food items.${STOPS}`,
+    ],
+    ['nothing, of what is not known', ['read', 'write:later'], ['write:later', 'read'], false, null],
+    [
+      'something unknown taken away',
+      ['read', 'write:later'],
+      ['read'],
+      false,
+      `Limit "X"? It can then only do this: Read all your data.${STOPS}`,
+    ],
+    [
+      'something unknown and running the server taken away',
+      ['read', 'write:later', 'admin'],
+      ['read'],
+      true,
+      `Limit "X"? It can then only do this: Read all your data.${STOPS}`,
+    ],
+    [
+      'something unknown to full',
+      ['write:later'],
+      null,
+      false,
+      `Give "X" full access? Anyone who has it can then do this: ${FULL}.`,
+    ],
+    [
+      'an admin’s parts to all of it',
+      ['read'],
+      null,
+      true,
+      `Let "X" run this server? Anyone who has it can then do this: ${FULL} · Run this server.`,
+    ],
+    [
+      'an admin’s parts to the whole account',
+      ['read'],
+      ['account'],
+      true,
+      `Give "X" full access? Anyone who has it can then do this: ${FULL}.`,
+    ],
+    [
+      'a source to full',
+      ['source:owntracks'],
+      null,
+      false,
+      `Give "X" full access? Anyone who has it can then do this: ${FULL}.`,
+    ],
+    [
+      'running the server',
+      ['read'],
+      ['read', 'admin'],
+      true,
+      'Let "X" run this server? Anyone who has it can then do this: Read all your data · Run this server.',
+    ],
+  ])('%s: %j to %j (admin: %s)', (_name, from, to, isAdmin, message) => {
+    expect(accessConfirmMessage('X', from, to as ApiToken['scopes'], isAdmin)).toBe(message)
+  })
+})
 
-    expect(accessConfirmMessage('Phone', 'full', 'full')).toBeNull()
-    expect(accessConfirmMessage('Phone', 'source:owntracks', 'source:owntracks')).toBeNull()
-    expect(accessConfirmMessage('Phone', 'source:owntracks', null)).toBeNull()
-    expect(accessConfirmMessage('Phone', null, null)).toBeNull()
+describe('the choices of the form', () => {
+  test('stand for the scopes of a token and back', () => {
+    const all = [
+      null,
+      ['account'],
+      ['source:scrobbles'],
+      ['read'],
+      ['write:food'],
+      ['read', 'write:body', 'admin'],
+      ['admin'],
+    ]
+    for (const scopes of all) expect(chosenScopes(tokenFormOf(apiToken({ scopes })), true)).toEqual(scopes)
+    const everything = ['read', ...writeTokenScopes]
+    expect(chosenScopes(tokenFormOf(apiToken({ scopes: everything })), false)).toEqual(everything)
+  })
+
+  test('are none for a scope this page does not know', () => {
+    const noChoice = [['source:later'], ['read', 'write:later'], ['full'], [], ['account', 'admin']]
+    for (const scopes of noChoice) {
+      const form = tokenFormOf(apiToken({ scopes }))
+      expect(form.use).toBeNull()
+      expect(chosenScopes(form, true)).toBeUndefined()
+    }
+  })
+
+  test('start with reading for chosen parts, and never with running the server', () => {
+    expect(chosenScopes(chooseUse('areas'), true)).toEqual(['read'])
+    expect(chosenScopes(chooseUse('full'), true)).toEqual(['account'])
+    expect(chosenScopes(chooseUse('full'), false)).toBeNull()
+    expect(chosenScopes({ ...chooseUse('full'), admin: true }, true)).toBeNull()
+    expect(chosenScopes({ ...chooseUse('areas'), admin: true }, true)).toEqual(['read', 'admin'])
+    expect(chosenScopes({ ...chooseUse('areas'), admin: true }, false)).toEqual(['read'])
+    expect(chosenScopes({ ...chooseUse('read'), admin: true }, true)).toEqual(['read'])
+  })
+
+  test('go back to what the token has, not to the defaults', () => {
+    const token = apiToken({ scopes: ['write:food', 'admin'] })
+    expect(chosenScopes(chooseUse('areas', token), true)).toEqual(['write:food', 'admin'])
+    expect(chosenScopes(chooseUse('full', token), true)).toEqual(['account'])
+  })
+
+  test('are asked for in one order, whatever order they were made in', () => {
+    expect(
+      chosenScopes({ ...chooseUse('areas'), areas: ['write:sources', 'write:body', 'read'] }, false),
+    ).toEqual(tokenScopes.filter((scope) => ['read', 'write:body', 'write:sources'].includes(scope)))
   })
 })
 
@@ -283,24 +479,25 @@ describe('newTokenBody', () => {
   const form = { ...emptyTokenForm, name: ' Script ' }
 
   test('is nothing until it is said what the token is for', () => {
-    expect(newTokenBody(form, now)).toBeNull()
-    expect(newTokenBody({ ...form, access: 'source' }, now)).toBeNull()
-    expect(newTokenBody({ ...form, access: 'full' }, now)).toEqual({
+    expect(newTokenBody(form, now, false)).toBeNull()
+    expect(newTokenBody({ ...form, use: 'source' }, now, false)).toBeNull()
+    expect(newTokenBody({ ...form, areas: [], use: 'areas' }, now, false)).toBeNull()
+    expect(newTokenBody({ ...form, use: 'full' }, now, false)).toEqual({
       expires_at: null,
       name: 'Script',
       scopes: null,
     })
-    expect(newTokenBody({ ...form, access: 'source:activitywatch' }, now)?.scopes).toEqual([
-      'source:activitywatch',
-    ])
+    expect(
+      newTokenBody({ ...form, source: 'source:activitywatch', use: 'source' }, now, false)?.scopes,
+    ).toEqual(['source:activitywatch'])
   })
 
   test('is nothing without a name, or while a date is still to be chosen', () => {
-    const full = { ...form, access: 'full', expiry: 'date' } as const
-    expect(newTokenBody({ ...full, expiry: 'never', name: ' ' }, now)).toBeNull()
-    expect(newTokenBody({ ...full, date: '' }, now)).toBeNull()
-    expect(newTokenBody({ ...full, date: '2026-12-28' }, now)).toBeNull()
-    expect(newTokenBody({ ...full, date: '2026-12-29' }, now)?.expires_at).toBe(
+    const full = { ...form, expiry: 'date', use: 'full' } as const
+    expect(newTokenBody({ ...full, expiry: 'never', name: ' ' }, now, false)).toBeNull()
+    expect(newTokenBody({ ...full, date: '' }, now, false)).toBeNull()
+    expect(newTokenBody({ ...full, date: '2026-12-28' }, now, false)).toBeNull()
+    expect(newTokenBody({ ...full, date: '2026-12-29' }, now, false)?.expires_at).toBe(
       new Date(2026, 11, 29, 23, 59, 59, 999).toISOString(),
     )
   })
@@ -311,48 +508,78 @@ describe('tokenPatch', () => {
 
   test('sends nothing when nothing did change', () => {
     for (const token of [apiToken(), limited, apiToken({ scopes: ['source:later'] })]) {
-      expect(tokenPatch(token, tokenFormOf(token), now)).toBeNull()
-      expect(tokenPatch(token, { ...tokenFormOf(token), name: ` ${token.name} ` }, now)).toBeNull()
+      expect(tokenPatch(token, tokenFormOf(token), now, false)).toBeNull()
+      expect(tokenPatch(token, { ...tokenFormOf(token), name: ` ${token.name} ` }, now, false)).toBeNull()
     }
-    expect(tokenPatch(apiToken(), { ...tokenFormOf(apiToken()), expiry: 'never' }, now)).toBeNull()
+    expect(tokenPatch(apiToken(), { ...tokenFormOf(apiToken()), expiry: 'never' }, now, false)).toBeNull()
     const endOfDay = new Date(2027, 0, 15, 23, 59, 59, 999).toISOString().replace('Z', '+00:00')
     const dated = apiToken({ expires_at: endOfDay })
-    expect(tokenPatch(dated, { ...tokenFormOf(dated), date: '2027-01-15', expiry: 'date' }, now)).toBeNull()
+    expect(
+      tokenPatch(dated, { ...tokenFormOf(dated), date: '2027-01-15', expiry: 'date' }, now, false),
+    ).toBeNull()
   })
 
   test('sends only what changed', () => {
     const form = tokenFormOf(limited)
-    expect(tokenPatch(limited, { ...form, name: 'Tablet' }, now)).toEqual({ name: 'Tablet' })
-    expect(tokenPatch(limited, { ...form, access: 'source:scrobbles' }, now)).toEqual({
+    expect(tokenPatch(limited, { ...form, name: 'Tablet' }, now, false)).toEqual({ name: 'Tablet' })
+    expect(tokenPatch(limited, { ...form, source: 'source:scrobbles' }, now, false)).toEqual({
       scopes: ['source:scrobbles'],
     })
-    expect(tokenPatch(limited, { ...form, expiry: '30' }, now)).toEqual({ expires_at: inDays(30) })
+    expect(tokenPatch(limited, { ...form, expiry: '30' }, now, false)).toEqual({ expires_at: inDays(30) })
   })
 
   test('an expired token is renamed without its old expiry, which the server would refuse', () => {
     const expired = apiToken({ expired: true, expires_at: daysAgo(2) })
-    const patch = tokenPatch(expired, { ...tokenFormOf(expired), name: 'Tablet' }, now)
+    const patch = tokenPatch(expired, { ...tokenFormOf(expired), name: 'Tablet' }, now, false)
     expect(patch).toStrictEqual({ name: 'Tablet' })
   })
 
   test('null clears', () => {
-    const patch = tokenPatch(limited, { ...tokenFormOf(limited), access: 'full', expiry: 'never' }, now)
+    const patch = tokenPatch(limited, { ...tokenFormOf(limited), expiry: 'never', use: 'full' }, now, false)
     expect(patch).toStrictEqual({ expires_at: null, scopes: null })
+  })
+
+  test('nothing is sent for a choice nobody made', () => {
+    for (const scopes of [['account'], ['read', 'admin']]) {
+      const token = apiToken({ scopes })
+      expect(tokenPatch(token, tokenFormOf(token), now, false)).toBeNull()
+    }
+    const admins = apiToken()
+    expect(tokenPatch(admins, tokenFormOf(admins), now, true)).toBeNull()
+    expect(tokenPatch(admins, { ...tokenFormOf(admins), admin: false }, now, true)).toEqual({
+      scopes: ['account'],
+    })
+  })
+
+  test('a token of someone who is no admin any more is renamed, and loses that scope with the next change', () => {
+    const only = apiToken({ scopes: ['admin'] })
+    expect(tokenPatch(only, tokenFormOf(only), now, false)).toBeNull()
+    expect(tokenPatch(only, { ...tokenFormOf(only), name: 'Tablet' }, now, false)).toEqual({ name: 'Tablet' })
+
+    const both = apiToken({ scopes: ['read', 'admin'] })
+    expect(tokenPatch(both, { ...tokenFormOf(both), name: 'Tablet' }, now, false)).toEqual({ name: 'Tablet' })
+    const more = { ...tokenFormOf(both), areas: ['read', 'write:food'] as const }
+    expect(tokenPatch(both, more, now, false)).toEqual({ scopes: ['read', 'write:food'] })
   })
 
   test('an unknown scope is not overwritten by a rename', () => {
     const token = apiToken({ scopes: ['source:later'] })
-    expect(tokenPatch(token, { ...tokenFormOf(token), name: 'Tablet' }, now)).toStrictEqual({
+    expect(tokenPatch(token, { ...tokenFormOf(token), name: 'Tablet' }, now, false)).toStrictEqual({
       name: 'Tablet',
     })
   })
 
-  test.each<[string, { name?: string; access?: 'source'; expiry?: ExpiryChoice; date?: string }]>([
+  test('sends nothing while no part is ticked', () => {
+    const token = apiToken({ scopes: ['write:food'] })
+    expect(tokenPatch(token, { ...tokenFormOf(token), areas: [], name: 'Tablet' }, now, false)).toBeNull()
+  })
+
+  test.each<[string, { name?: string; source?: null; expiry?: ExpiryChoice; date?: string }]>([
     ['no name', { name: ' ' }],
-    ['a source still to be chosen', { access: 'source', name: 'Tablet' }],
+    ['a source still to be chosen', { name: 'Tablet', source: null }],
     ['a date still to be chosen', { expiry: 'date', name: 'Tablet' }],
     ['a date that is not offered', { date: '2026-12-28', expiry: 'date', name: 'Tablet' }],
   ])('sends nothing with %s', (_name, change) => {
-    expect(tokenPatch(limited, { ...tokenFormOf(limited), ...change }, now)).toBeNull()
+    expect(tokenPatch(limited, { ...tokenFormOf(limited), ...change }, now, false)).toBeNull()
   })
 })

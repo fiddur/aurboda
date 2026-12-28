@@ -1,20 +1,25 @@
-import type { ApiToken } from '@aurboda/api-spec'
+import type { ApiToken, SourceTokenScope } from '@aurboda/api-spec'
 
-import { isSourceTokenScope, sourceTokenScopes, tokenScopeInfo } from '@aurboda/api-spec'
+import { fullAccessLabel, isSourceTokenScope, sourceTokenScopes, tokenScopeInfo } from '@aurboda/api-spec'
 
 import {
+  type AreaScope,
+  areaScopes,
+  chooseUse,
   type ExpiryChoice,
   expiryDateBounds,
   isOfferedDate,
   keepExpiryLabel,
-  tokenAccessLabel,
   type TokenForm,
+  type TokenUse,
+  writeAreaHelp,
 } from './api-tokens'
 
 interface Props {
   form: TokenForm
   /** Both the create form and an edit form can be on the page. */
   idPrefix: string
+  isAdmin: boolean
   now: Date
   onChange: (form: TokenForm) => void
   /** The token to change; none for a new one. */
@@ -31,7 +36,7 @@ const EXPIRY_CHOICES: readonly { label: string; value: ExpiryChoice }[] = [
   { label: 'On a date', value: 'date' },
 ]
 
-export function ApiTokenForm({ form, idPrefix, now, onChange, token }: Props) {
+export function ApiTokenForm({ form, idPrefix, isAdmin, now, onChange, token }: Props) {
   const change = (fields: Partial<TokenForm>) => onChange({ ...form, ...fields })
   const choices = EXPIRY_CHOICES.filter(({ value }) => value !== 'never' || token?.expires_at !== null)
   return (
@@ -47,7 +52,7 @@ export function ApiTokenForm({ form, idPrefix, now, onChange, token }: Props) {
           onInput={(e) => change({ name: (e.target as HTMLInputElement).value })}
         />
       </div>
-      <AccessField form={form} idPrefix={idPrefix} onChange={change} />
+      <AccessField form={form} idPrefix={idPrefix} isAdmin={isAdmin} onChange={change} token={token} />
       <div class="form-field">
         <label for={`${idPrefix}-expiry`}>Expires</label>
         <select
@@ -70,66 +75,187 @@ export function ApiTokenForm({ form, idPrefix, now, onChange, token }: Props) {
   )
 }
 
-function AccessField({
-  form: { access },
+const USES: readonly { help?: string; label: string; use: TokenUse }[] = [
+  { label: 'One data source', use: 'source' },
+  { help: 'It can read all your data, and change nothing.', label: 'Read my data', use: 'read' },
+  { label: 'Read and change chosen parts', use: 'areas' },
+  { help: `${fullAccessLabel}.`, label: 'Full access', use: 'full' },
+]
+
+type AccessChange = (fields: Partial<TokenForm>) => void
+
+interface DetailProps {
+  form: TokenForm
+  idPrefix: string
+  isAdmin: boolean
+  onChange: AccessChange
+}
+
+function AccessField({ form, idPrefix, isAdmin, onChange, token }: DetailProps & { token?: ApiToken }) {
+  const isUnknown = token !== undefined && form.use === null
+  const unknownId = `${idPrefix}-unknown-help`
+  return (
+    <fieldset class="form-field api-token-access" aria-describedby={isUnknown ? unknownId : undefined}>
+      <legend>What may it do?</legend>
+      {isUnknown && (
+        <p id={unknownId} class="field-description">
+          This page does not know what this token may do. That stays as it is unless you choose something
+          here.
+        </p>
+      )}
+      {USES.map(({ help, label, use }) => {
+        const chosen = form.use === use
+        const id = `${idPrefix}-${use}`
+        return (
+          <div key={use}>
+            <div class="api-token-choice">
+              <input
+                id={id}
+                type="radio"
+                name={`${idPrefix}-use`}
+                aria-describedby={chosen && use !== 'source' ? `${id}-help` : undefined}
+                checked={chosen}
+                onChange={() => onChange(chooseUse(use, token))}
+              />
+              <label for={id}>{label}</label>
+            </div>
+            {chosen && (
+              <div class="api-token-choice-detail">
+                {help && (
+                  <p id={`${id}-help`} class="field-description">
+                    {help}
+                  </p>
+                )}
+                <UseDetail form={form} idPrefix={idPrefix} isAdmin={isAdmin} onChange={onChange} />
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </fieldset>
+  )
+}
+
+function UseDetail({ form, idPrefix, isAdmin, onChange }: DetailProps) {
+  if (form.use === 'source') {
+    return <SourceField idPrefix={idPrefix} source={form.source} onChange={onChange} />
+  }
+  if (form.use === 'read') return null
+  return (
+    <>
+      {form.use === 'areas' && <AreaBoxes areas={form.areas} idPrefix={idPrefix} onChange={onChange} />}
+      {isAdmin && (
+        <Box
+          checked={form.admin}
+          help="See every account and the server’s settings, and manage plans, imports, relays and more. Leave it off unless the token is for that."
+          id={`${idPrefix}-may-admin`}
+          label={tokenScopeInfo.admin.label}
+          onChange={(admin) => onChange({ admin })}
+        />
+      )}
+    </>
+  )
+}
+
+function SourceField({
+  idPrefix,
+  onChange,
+  source,
+}: {
+  idPrefix: string
+  onChange: AccessChange
+  source: SourceTokenScope | null
+}) {
+  const helpId = `${idPrefix}-source-help`
+  return (
+    <>
+      <select
+        aria-label="Data source"
+        aria-describedby={source ? helpId : undefined}
+        value={source ?? ''}
+        onChange={(e) => {
+          const scope = (e.target as HTMLSelectElement).value
+          onChange({ source: isSourceTokenScope(scope) ? scope : null })
+        }}
+      >
+        <option value="">Choose one</option>
+        {sourceTokenScopes.map((scope) => (
+          <option key={scope} value={scope}>
+            {capitalized(tokenScopeInfo[scope].name)}
+          </option>
+        ))}
+      </select>
+      {source && (
+        <p id={helpId} class="field-description">
+          {tokenScopeInfo[source].label}. Nothing else.
+        </p>
+      )}
+    </>
+  )
+}
+
+const READ_HELP = `Without it the token cannot look anything up, but its answers can still show some of what is there: all your settings with “${tokenScopeInfo['write:settings'].label}”.`
+
+function AreaBoxes({
+  areas,
   idPrefix,
   onChange,
 }: {
-  form: TokenForm
+  areas: readonly AreaScope[]
   idPrefix: string
-  onChange: (fields: Pick<TokenForm, 'access'>) => void
+  onChange: AccessChange
 }) {
-  const isSource = access !== null && access !== 'full'
-  const source = isSource && access !== 'source' ? access : null
   return (
-    <fieldset class="form-field api-token-access">
-      <legend>What is it for?</legend>
-      <div class="api-token-choice">
-        <input
-          id={`${idPrefix}-source`}
-          type="radio"
-          name={`${idPrefix}-access`}
-          checked={isSource}
-          onChange={() => onChange({ access: 'source' })}
+    <>
+      {areaScopes.map((scope) => (
+        <Box
+          key={scope}
+          checked={areas.includes(scope)}
+          help={scope === 'read' ? READ_HELP : writeAreaHelp[scope]}
+          id={`${idPrefix}-may-${scope.replace(':', '-')}`}
+          label={tokenScopeInfo[scope].label}
+          onChange={(checked) =>
+            onChange({ areas: checked ? [...areas, scope] : areas.filter((other) => other !== scope) })
+          }
         />
-        <label for={`${idPrefix}-source`}>One data source</label>
-      </div>
-      {isSource && (
-        <div class="api-token-choice-detail">
-          <select
-            aria-label="Data source"
-            value={source ?? ''}
-            onChange={(e) => {
-              const scope = (e.target as HTMLSelectElement).value
-              onChange({ access: isSourceTokenScope(scope) ? scope : 'source' })
-            }}
-          >
-            <option value="">Choose one</option>
-            {sourceTokenScopes.map((scope) => (
-              <option key={scope} value={scope}>
-                {capitalized(tokenScopeInfo[scope].name)}
-              </option>
-            ))}
-          </select>
-          {source && <p class="field-description">{tokenAccessLabel([source])}. Nothing else.</p>}
-        </div>
+      ))}
+      <p id={`${idPrefix}-areas-help`} class="field-description">
+        Your own rules run on what it changes: they can add and remove activities, and an auto-share rule can
+        post them.
+      </p>
+    </>
+  )
+}
+
+function Box({
+  checked,
+  help,
+  id,
+  label,
+  onChange,
+}: {
+  checked: boolean
+  help: string | null
+  id: string
+  label: string
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <div class="api-token-box">
+      <input
+        id={id}
+        type="checkbox"
+        aria-describedby={help === null ? undefined : `${id}-help`}
+        checked={checked}
+        onChange={(e) => onChange((e.target as HTMLInputElement).checked)}
+      />
+      <label for={id}>{label}</label>
+      {help !== null && (
+        <p id={`${id}-help`} class="field-description">
+          {help}
+        </p>
       )}
-      <div class="api-token-choice">
-        <input
-          id={`${idPrefix}-full`}
-          type="radio"
-          name={`${idPrefix}-access`}
-          checked={access === 'full'}
-          onChange={() => onChange({ access: 'full' })}
-        />
-        <label for={`${idPrefix}-full`}>Full access</label>
-      </div>
-      {access === 'full' && (
-        <div class="api-token-choice-detail">
-          <p class="field-description">{tokenAccessLabel(null)}.</p>
-        </div>
-      )}
-    </fieldset>
+    </div>
   )
 }
 

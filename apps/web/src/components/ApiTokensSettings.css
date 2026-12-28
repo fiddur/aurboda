@@ -108,6 +108,29 @@
   margin-top: 0;
 }
 
+.api-token-box {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.5rem;
+  padding: 0.5rem 0;
+}
+
+.api-token-box input {
+  align-self: start;
+  margin: 0.25rem 0 0;
+}
+
+.api-token-access .api-token-box label {
+  margin: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.api-token-box .field-description {
+  grid-column: 2;
+  margin: 0;
+}
+
 .api-tokens-create .field-description.warning,
 .api-tokens-edit .field-description.warning {
   color: var(--color-warning-text);

@@ -32,9 +32,11 @@ const TOKEN_NOT_LIMITED =
 
 const instant = (iso: string | null | undefined): number | null => (iso ? Date.parse(iso) : null)
 
+const scopeSet = (scopes: readonly string[] | null | undefined): string | null =>
+  scopes ? [...scopes].sort().join(' ') : null
+
 const isAsAsked = (token: ApiToken, { expires_at, scopes }: CreateApiTokenBody): boolean =>
-  JSON.stringify(token.scopes) === JSON.stringify(scopes ?? null) &&
-  instant(token.expires_at) === instant(expires_at)
+  scopeSet(token.scopes) === scopeSet(scopes) && instant(token.expires_at) === instant(expires_at)
 
 export const listApiTokens = async (): Promise<ApiToken[]> => {
   const response = await axios.get<ApiTokensResponse>(`${API_URL}/auth/tokens`, { headers: authHeaders() })
@@ -73,8 +75,13 @@ export const updateApiToken = async (id: string, body: UpdateApiTokenBody): Prom
   return response.data.api_token
 }
 
-/** `apiErrorMessage`, which knows only what the server said, with the refusal of `createApiToken` as well. */
+/** The page sends no wrong scopes, so a server that finds them wrong is from before some of them. */
+const isScopeUnknownThere = (error: unknown): boolean =>
+  axios.isAxiosError<{ details?: { scopes?: unknown } }>(error) &&
+  error.response?.data?.details?.scopes !== undefined
+
+/** `apiErrorMessage`, which knows only what the server said, with the servers that cannot limit a token as asked. */
 export const apiTokenErrorMessage = (error: unknown, fallback: string): string =>
-  error instanceof Error && error.message === TOKEN_NOT_LIMITED
+  isScopeUnknownThere(error) || (error instanceof Error && error.message === TOKEN_NOT_LIMITED)
     ? TOKEN_NOT_LIMITED
     : apiErrorMessage(error, fallback)

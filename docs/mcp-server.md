@@ -503,19 +503,32 @@ A connected MCP client cannot do what needs a signed-in session, the same limit 
 
 ### Bearer Token (for Claude Desktop / API clients)
 
-For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one with
-**Full access** under **Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
-`Authorization: Bearer aur_pat_…`. It reads and writes the account's data, is shown once, and can be
-revoked there at any time. It cannot do [what needs a signed-in session](#what-needs-a-signed-in-session).
+For scripts and MCP clients without OAuth, the better choice is a named **API token**. Create one under
+**Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
+`Authorization: Bearer aur_pat_…`. It is shown once, and can be revoked there at any time. The page asks
+**What may it do?**:
 
-A token can instead be limited to **One data source**, and can be given an expiry: **In 7 days**, **In 30 days**,
-**In 90 days** or **On a date**, which is the end of that day where you are. Without one it never expires. **Edit**
-changes the name, the access and the expiry later; the token itself stays the same. Over the API it can also be limited
-to reading and to changing chosen areas.
+- **One data source**: send your location from OwnTracks, send scrobbles and read them back, or send app usage from
+  ActivityWatch. Nothing else.
+- **Read my data**: read all your data, and change nothing.
+- **Read and change chosen parts**: what you tick. **Read all your data** is ticked to begin with, since most scripts
+  look something up. Below it are the parts it can change, such as **Change meals and food items**.
+- **Full access**: read and change all your data.
 
-Over the API these are `scopes` and `expires_at`, in the body of `POST /api/auth/tokens` and of
+An admin finds **Run this server** under the last two. It is off to begin with, so a new token does not run the server
+unless they choose that. A token with full access from before this choice existed still does, and the list says so.
+
+No token can do [what needs a signed-in session](#what-needs-a-signed-in-session).
+
+A token can be given an expiry: **In 7 days**, **In 30 days**, **In 90 days** or **On a date**, which is the end of that
+day where you are. Without one it never expires. **Edit** changes the name, the access and the expiry later; the token
+itself stays the same. The list says what each token may do, and **Limited access** for one whose access the page does
+not know, such as one from a newer version. That access stays until you choose another.
+
+Over the API the access and the expiry are `scopes` and `expires_at`, in the body of `POST /api/auth/tokens` and of
 `PATCH /api/auth/tokens/{id}`. An expiry is from an hour to ten years ahead. A token without `scopes` has full access,
-one without `expires_at` never expires, and a token made before these existed has neither.
+one without `expires_at` never expires, and a token made before these existed has neither. **Full access** on the page
+gives no scopes (`null`), or `account` for an admin who leaves **Run this server** off.
 
 | Scope                  | What a token with it can do                                                                                                                                |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -537,7 +550,8 @@ one without `expires_at` never expires, and a token made before these existed ha
 | `source:activitywatch` | Send app usage from [ActivityWatch](activitywatch.md) (`POST /sync/activitywatch`)                                                                         |
 
 `account` and the scope of a data source are given alone; the others can be combined.
-[Scopes of API tokens](api-endpoints.md#scopes-of-api-tokens) lists every endpoint and MCP tool a scope opens.
+[Scopes of API tokens](api-endpoints.md#scopes-of-api-tokens) lists every endpoint and MCP tool a scope opens, under
+the name the scope has on the page.
 
 - What you have set up runs on whatever a token sends or changes, a named place and a location too: your rules can add
   and remove activities, and your auto-share rules can post them with your notes on them, publicly where a rule says so.
@@ -587,9 +601,12 @@ for hiding a comment in someone else's challenge, and `unlisted` for an attempt 
 `/mcp` they are those of the tools the token called, and for a token with full access `read` for a request that called
 none. A call that the token's scopes do not open is not recorded.
 
-When a token with full access has been used for one data source and nothing else for as long as that is known, and that
-is at least 35 days, Settings says so and offers to limit it to that source. 35 days is longer than any month, so that a
-script that runs once a month has shown itself.
+When a token with full access has been used for only a part of it for as long as that is known, and that is at least 35
+days, Settings says for what and offers to limit it: **Limit to OwnTracks**, say, for one data source, or **Limit to
+that** for reading and the parts it changed. For an admin's token that needed the whole account but never ran the server,
+the button is **Take that away**. 35 days is longer than any month, so that a script that runs once a month has shown
+itself. There is no offer when the record does not say enough (`full` or `unlisted` is in it), or when no choice on the
+page covers just what the token did, such as a data source and something else.
 
 A session token works too:
 

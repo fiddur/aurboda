@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import type { ApiToken, UpdateApiTokenBody } from '@aurboda/api-spec'
+import type { ApiToken, CreateApiTokenBody, UpdateApiTokenBody } from '@aurboda/api-spec'
 
+import { tokenScopeInfo, writeTokenScopes } from '@aurboda/api-spec'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { h, render } from 'preact'
 import { act } from 'preact/test-utils'
@@ -8,13 +9,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   apiTokenErrorMessage: (_error: unknown, fallback: string) => fallback,
+  auth: { value: { is_admin: false } },
   createApiToken: vi.fn(),
+  getSession: vi.fn(),
   listApiTokens: vi.fn(),
   revokeApiToken: vi.fn(),
   updateApiToken: vi.fn(),
 }))
 vi.mock('../state/api', () => ({ apiErrorMessage: (_error: unknown, fallback: string) => fallback }))
 vi.mock('../state/api/apiTokens', () => mocks)
+vi.mock('../state/api/sessions', () => mocks)
+vi.mock('../state/auth', () => mocks)
 
 import { ApiTokensSettings } from './ApiTokensSettings'
 
@@ -34,6 +39,7 @@ const tokenOf = (id: string, name: string, overrides: Partial<ApiToken> = {}): A
 const root = document.createElement('div')
 const confirm = vi.fn<(question?: string) => boolean>()
 let tokens: ApiToken[]
+let runsServer: boolean
 let client: QueryClient
 
 const settle = async () => {
@@ -67,6 +73,15 @@ const refresh = async () => {
   await act(() => client.invalidateQueries())
   await settle()
 }
+const becomeAdmin = () => {
+  runsServer = true
+  return refresh()
+}
+const mount = () => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  act(() => render(h(QueryClientProvider, { client }, h(ApiTokensSettings, null)), root))
+  return settle()
+}
 /** Leaves the next save on its way until it is told how it went. */
 const holdSave = () => {
   const answer = Promise.withResolvers<ApiToken>()
@@ -84,6 +99,16 @@ const holdSave = () => {
     },
   }
 }
+const createdFrom = ({ name, scopes = null }: CreateApiTokenBody) => ({
+  api_token: tokenOf('new', name, { scopes }),
+  token: 'aur_pat_secret',
+})
+/** As Chromium does with a focused element that is disabled, which jsdom leaves its focus. */
+const loseFocus = () => {
+  button('Edit Script').focus()
+  button('Edit Script').blur()
+  expect(document.activeElement).toBe(document.body)
+}
 /** jsdom lays nothing out: every element is at 0, which is not in view. */
 const scrollTo = (element: Element, top: number) =>
   vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 360, 200))
@@ -92,13 +117,15 @@ const row = (name: string) =>
   [...root.querySelectorAll('li')].find((li) => li.querySelector('.api-tokens-name')?.textContent === name)!
 
 beforeEach(async () => {
-  vi.useFakeTimers({ now: new Date('2026-12-28T14:00:00Z') })
+  vi.useFakeTimers({ now: new Date(2026, 11, 28, 14) })
   vi.stubGlobal('confirm', confirm)
   confirm.mockReturnValue(true)
+  mocks.auth.value.is_admin = false
+  runsServer = false
   document.body.append(root)
   tokens = [tokenOf('a', 'Phone', { used_scopes: ['source:owntracks'] }), tokenOf('b', 'Script')]
   mocks.listApiTokens.mockImplementation(async () => tokens)
-  mocks.createApiToken.mockImplementation(async () => ({ token: 'aur_pat_secret' }))
+  mocks.createApiToken.mockImplementation(async (body: CreateApiTokenBody) => createdFrom(body))
   mocks.updateApiToken.mockImplementation(async (id: string, patch: UpdateApiTokenBody) => {
     tokens = tokens.map((token) => (token.id === id ? ({ ...token, ...patch } as ApiToken) : token))
     return tokens.find((token) => token.id === id)
@@ -106,9 +133,12 @@ beforeEach(async () => {
   mocks.revokeApiToken.mockImplementation(async (id: string) => {
     tokens = tokens.filter((token) => token.id !== id)
   })
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  act(() => render(h(QueryClientProvider, { client }, h(ApiTokensSettings, null)), root))
-  await settle()
+  mocks.getSession.mockImplementation(async () => ({
+    is_admin: runsServer,
+    success: true,
+    username: 'alice',
+  }))
+  await mount()
 })
 
 afterEach(() => {
@@ -122,6 +152,7 @@ describe('creating a token', () => {
   const create = () => button('Create token')
 
   it('waits until its user has said what it is for', async () => {
+    expect(root.textContent).not.toContain('This page does not know')
     await enter('#new-api-token-name', 'Phone')
     expect(create().disabled).toBe(true)
 
@@ -145,6 +176,103 @@ describe('creating a token', () => {
     ])
   })
 
+  it('gives what is ticked, with reading ticked to begin with', async () => {
+    await enter('#new-api-token-name', 'Food script')
+    await click(find('#new-api-token-areas'))
+    expect(find<HTMLInputElement>('#new-api-token-may-read').checked).toBe(true)
+    await click(find('#new-api-token-may-write-food'))
+    await click(create())
+    expect(mocks.createApiToken.mock.calls.map(([body]) => body)).toEqual([
+      { expires_at: null, name: 'Food script', scopes: ['read', 'write:food'] },
+    ])
+  })
+
+  it('has the choice that a refusal tells its reader to make', async () => {
+    const labels = (type: string) =>
+      [...root.querySelectorAll(`input[type="${type}"]`)].map(
+        ({ id }) => find(`label[for="${id}"]`).textContent,
+      )
+    expect(labels('radio')).toEqual([
+      'One data source',
+      'Read my data',
+      'Read and change chosen parts',
+      'Full access',
+    ])
+    await click(find('#new-api-token-areas'))
+    expect(labels('checkbox')).toEqual(
+      (['read', ...writeTokenScopes] as const).map((scope) => tokenScopeInfo[scope].label),
+    )
+    expect(root.textContent).not.toMatch(/scope/i)
+  })
+
+  it('ties what it says of a choice to that choice', async () => {
+    await becomeAdmin()
+    const help = (id: string) => {
+      const describedBy = find(`#new-api-token-${id}`).getAttribute('aria-describedby')
+      return describedBy && find(`#${describedBy}`).textContent
+    }
+    await click(find('#new-api-token-read'))
+    expect(help('read')).toBe('It can read all your data, and change nothing.')
+    await click(find('#new-api-token-areas'))
+    expect(help('areas')).toMatch(/^Your own rules run on what it changes: /)
+    expect(help('may-read')).toContain('all your settings with “Change settings”')
+    expect(help('may-write-social')).toBe(
+      'Sharing can make any of your data public, whatever else is ticked.',
+    )
+    expect(help('may-write-locations')).toBeNull()
+    expect(help('may-admin')).toContain('See every account')
+    await click(find('#new-api-token-full'))
+    expect(help('full')).toBe('Read and change all your data.')
+  })
+
+  it.each(['source', 'read', 'areas', 'full'])('has no id twice, for %s', async (use) => {
+    await becomeAdmin()
+    await click(find(`#new-api-token-${use}`))
+    await click(button('Edit Phone'))
+    const ids = [...root.querySelectorAll('[id]')].map(({ id }) => id)
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([])
+  })
+
+  it('lets only an admin choose to run the server, which is not chosen to begin with', async () => {
+    await enter('#new-api-token-name', 'Script')
+    await click(find('#new-api-token-full'))
+    expect(root.querySelector('#new-api-token-may-admin')).toBeNull()
+
+    await becomeAdmin()
+    await enter('#new-api-token-name', 'Admin script')
+    expect(find<HTMLInputElement>('#new-api-token-may-admin').checked).toBe(false)
+    await click(create())
+    await enter('#new-api-token-name', 'Server script')
+    await click(find('#new-api-token-full'))
+    await click(find('#new-api-token-may-admin'))
+    await click(create())
+    expect(mocks.createApiToken.mock.calls.map(([body]) => body)).toEqual([
+      { expires_at: null, name: 'Admin script', scopes: ['account'] },
+      { expires_at: null, name: 'Server script', scopes: null },
+    ])
+  })
+
+  it.each([
+    ['the sign-in is from before its user became one', false, true],
+    ['its user is no longer one', true, false],
+  ])('goes by what the server says of an admin when %s', async (_case, atSignIn, now) => {
+    act(() => render(null, root))
+    mocks.auth.value.is_admin = atSignIn
+    runsServer = now
+    await mount()
+    await click(find('#new-api-token-full'))
+    expect(root.querySelector('#new-api-token-may-admin') !== null).toBe(now)
+  })
+
+  it('goes by the sign-in when the server does not say who is an admin', async () => {
+    act(() => render(null, root))
+    mocks.auth.value.is_admin = true
+    mocks.getSession.mockRejectedValue(new Error('offline'))
+    await mount()
+    await click(find('#new-api-token-full'))
+    expect(find<HTMLInputElement>('#new-api-token-may-admin').checked).toBe(false)
+  })
+
   it('reads the list again after', async () => {
     const reads = listReads()
     await enter('#new-api-token-name', 'Script')
@@ -155,16 +283,33 @@ describe('creating a token', () => {
   })
 
   it('keeps what is typed for the next one meanwhile', async () => {
-    const answer = Promise.withResolvers<{ token: string }>()
+    const answer = Promise.withResolvers<ReturnType<typeof createdFrom>>()
     mocks.createApiToken.mockReturnValueOnce(answer.promise)
     await enter('#new-api-token-name', 'Script')
     await click(find('#new-api-token-full'))
     await click(create())
     await enter('#new-api-token-name', 'Next')
-    answer.resolve({ token: 'aur_pat_secret' })
+    answer.resolve(createdFrom({ name: 'Script' }))
     await settle()
     expect(find<HTMLInputElement>('[aria-label="New API token"]').value).toBe('aur_pat_secret')
     expect(find<HTMLInputElement>('#new-api-token-name').value).toBe('Next')
+  })
+
+  it.each([
+    ['to the button when it failed', false, () => button('Create token')],
+    ['to the new token when there is one', true, () => find('[aria-label="New API token"]')],
+  ])('gives the focus the button lost %s', async (_name, isCreated, focused) => {
+    const answer = Promise.withResolvers<ReturnType<typeof createdFrom>>()
+    mocks.createApiToken.mockReturnValueOnce(answer.promise)
+    await enter('#new-api-token-name', 'New')
+    await click(find('#new-api-token-full'))
+    create().focus()
+    await click(create())
+    loseFocus()
+    if (isCreated) answer.resolve(createdFrom({ name: 'New' }))
+    else answer.reject(new Error('offline'))
+    await settle()
+    expect(document.activeElement).toBe(focused())
   })
 
   it('says so when the chosen day has begun since', async () => {
@@ -174,7 +319,7 @@ describe('creating a token', () => {
     await enter('#new-api-token-date', '2026-12-29')
     expect(find('#new-api-token-date-help').textContent).toBe('It stops working at the end of that day.')
 
-    vi.setSystemTime(new Date('2026-12-29T00:00:30Z'))
+    vi.setSystemTime(new Date(2026, 11, 29, 0, 0, 30))
     await click(create())
     expect(mocks.createApiToken).not.toHaveBeenCalled()
     expect(find('#new-api-token-date-help').textContent).toBe(
@@ -192,7 +337,7 @@ describe('changing a token', () => {
     confirm.mockReturnValueOnce(false)
     await click(button('Save'))
     expect(confirm).toHaveBeenLastCalledWith(
-      'Limit "Phone" to OwnTracks? Anything else using it stops working.',
+      'Limit "Phone"? It can then only do this: Send your location from OwnTracks. Anything that uses it for something else stops working.',
     )
     expect(mocks.updateApiToken).not.toHaveBeenCalled()
 
@@ -236,6 +381,60 @@ describe('changing a token', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  it('opens on what it may do, so that one part more is one tick', async () => {
+    tokens = [tokenOf('a', 'Phone', { scopes: ['read', 'write:body'] })]
+    await refresh()
+    await click(button('Edit Phone'))
+    await click(find('#api-token-a-may-write-food'))
+    await click(button('Save'))
+    expect(confirm).toHaveBeenLastCalledWith(
+      'Change what "Phone" may do? Anyone who has it can then do this: Read all your data · Change body metrics and lab reports · Change meals and food items.',
+    )
+    expect(mocks.updateApiToken.mock.calls).toEqual([['a', { scopes: ['read', 'write:body', 'write:food'] }]])
+  })
+
+  it('tells an admin which token may run the server, and asks before one may', async () => {
+    tokens = [tokenOf('a', 'Phone'), tokenOf('b', 'Script', { scopes: ['account'] })]
+    await becomeAdmin()
+    expect(row('Phone').textContent).toContain('Read and change all your data · Run this server')
+    expect(row('Script').textContent).not.toContain('Run this server')
+
+    await click(button('Edit Script'))
+    await click(find('#api-token-b-may-admin'))
+    await click(button('Save'))
+    expect(confirm).toHaveBeenLastCalledWith(
+      'Let "Script" run this server? Anyone who has it can then do this: Read and change all your data · Run this server.',
+    )
+    expect(mocks.updateApiToken.mock.calls).toEqual([['b', { scopes: null }]])
+  })
+
+  it('limits it to the parts the offer names', async () => {
+    tokens = [tokenOf('a', 'Phone', { used_scopes: ['write:food', 'read'] })]
+    await refresh()
+    await click(button('Limit to that'))
+    expect(mocks.updateApiToken.mock.calls).toEqual([['a', { scopes: ['read', 'write:food'] }]])
+    expect(row('Phone').textContent).toContain('Read all your data · Change meals and food items')
+  })
+
+  it('keeps an access this page does not know through a rename', async () => {
+    tokens = [tokenOf('a', 'Phone', { scopes: ['read', 'write:dreams'] as ApiToken['scopes'] })]
+    await refresh()
+    expect(row('Phone').textContent).toContain('Limited access')
+    await click(button('Edit Phone'))
+    const says = () => {
+      const describedBy = find('.api-tokens-edit .api-token-access').getAttribute('aria-describedby')
+      return describedBy && find(`#${describedBy}`).textContent
+    }
+    expect(says()).toContain('This page does not know what this token may do.')
+    await enter('#api-token-a-name', 'New phone')
+    await click(button('Save'))
+    expect(mocks.updateApiToken.mock.calls).toEqual([['a', { name: 'New phone' }]])
+
+    await click(button('Edit New phone'))
+    await click(find('#api-token-a-read'))
+    expect(says()).toBeNull()
+  })
+
   it('leaves alone what was changed elsewhere while the form was open', async () => {
     await click(button('Edit Phone'))
     tokens = [tokenOf('a', 'Phone', { expires_at: '2027-02-01T12:00:00.000Z', scopes: ['source:owntracks'] })]
@@ -253,7 +452,7 @@ describe('changing its expiry', () => {
     await click(button('Edit Phone'))
     await enter('#api-token-a-expiry', 'date', 'change')
     await enter('#api-token-a-date', '2026-12-29')
-    vi.setSystemTime(new Date('2026-12-29T00:00:30Z'))
+    vi.setSystemTime(new Date(2026, 11, 29, 0, 0, 30))
     await click(button('Save'))
     expect(mocks.updateApiToken).not.toHaveBeenCalled()
     expect(find('#api-token-a-date-help').textContent).toBe('Choose a day from tomorrow to ten years ahead.')
@@ -296,11 +495,16 @@ describe('when the list cannot be read again after a change', () => {
 describe('while the list is read again', () => {
   beforeEach(() => mocks.listApiTokens.mockReturnValue(new Promise(() => {})))
 
-  it('a new token is shown', async () => {
-    await enter('#new-api-token-name', 'Script')
-    await click(find('#new-api-token-full'))
+  it('a new token is shown, in the list too', async () => {
+    client.setQueryData(['apiTokens'], [])
+    await settle()
+    expect(root.textContent).toContain('No API tokens yet.')
+    await enter('#new-api-token-name', 'First')
+    await click(find('#new-api-token-read'))
     await click(button('Create token'))
     expect(find<HTMLInputElement>('[aria-label="New API token"]').value).toBe('aur_pat_secret')
+    expect(root.textContent).not.toContain('No API tokens yet.')
+    expect(row('First').textContent).toContain('Read all your data')
   })
 
   it('what failed is told', async () => {
@@ -342,19 +546,34 @@ describe('while a save is on its way', () => {
 
   it.each([
     ['kept its focus', () => button('Saving…')],
-    // As in Chromium. jsdom does not take the focus from what is disabled, so it leaves another button instead.
     ['lost it when it was disabled', () => document.body],
   ])('the focus goes to Edit when it is done, and Save %s', async (_name, focused) => {
     const save = holdSave()
     await rename()
-    if (focused() === document.body) {
-      button('Edit Script').focus()
-      button('Edit Script').blur()
-    }
+    if (focused() === document.body) loseFocus()
     expect(document.activeElement).toBe(focused())
     await save.finish()
     expect(root.querySelector('#api-token-a-name')).toBeNull()
     expect(document.activeElement).toBe(button('Edit New phone'))
+  })
+
+  it('the focus goes back into the form when it fails', async () => {
+    await click(button('Edit Phone'))
+    await enter('#api-token-a-name', 'New phone')
+    find('#api-token-a-name').focus()
+    const save = holdSave()
+    await click(button('Save'))
+    loseFocus()
+    await save.fail()
+    expect(document.activeElement).toBe(find('#api-token-a-name'))
+  })
+
+  it('the focus is left alone when it fails and the user has gone on', async () => {
+    const save = holdSave()
+    await rename()
+    button('Edit Script').focus()
+    await save.fail()
+    expect(document.activeElement).toBe(button('Edit Script'))
   })
 
   it('the focus stays where the user has gone on to', async () => {
