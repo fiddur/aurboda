@@ -752,6 +752,8 @@ window is then the override's own.
   The one exception is the post's own author: signed in, they see any of their own posts on
   that page, read through the authenticated `GET /api/feed/:postId` instead, so the links of
   the notifications about a `followers` post and that post's card in their feed lead there.
+  The author also sees who favourited, boosted or quoted the post and the replies to it, both
+  open from the start; a visitor sees neither.
   For everyone else a `followers` post stays "Post not found" on the web.
   Machine clients are unaffected: a `followers`-only or unknown id is still a 404 and a
   deleted one the `410` Tombstone.
@@ -1199,7 +1201,8 @@ post's object id. `GET /feed/:postId/replies` (MCP `get_feed_post_replies`) retu
 **latest 100** of them oldest-first as full `TimelineEntry`s — carrying the reader's own
 like/boost state and repliable in turn — with **no network fetch at all**. The owner's feed
 listing carries a `reply_count` per post from one batched count query per page (like the
-reaction counts beside it), so the web shows a `🗨 n` chip that expands the comments in place,
+reaction counts beside it), as does the owner's single post (`GET /feed/:postId`), so the web
+shows a `🗨 n` chip on "Your posts" and on the post's own page that expands the comments in place,
 noting "Showing the latest N of M replies" when the count exceeds what was listed.
 
 **Web.** Each timeline card's action row gains a 🗨 button opening an inline composer

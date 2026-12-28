@@ -428,6 +428,11 @@
   color: var(--gray-500);
 }
 
+/* Only the last chip takes the free space, so the chips stay together. */
+.feed-post-reaction-chips:has(~ .feed-post-reaction-chips) {
+  margin-right: 0;
+}
+
 .feed-post-reactions {
   list-style: none;
   margin: 0.5rem 0 0;
