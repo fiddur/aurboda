@@ -51,16 +51,21 @@ export const getRecentSourceActivity = async (
 }
 
 /**
- * The time of the newest data each source delivered within `[since, now]`, one scalar subquery per source so each
- * stays index-backed or bounded in time. Calendars use `received_at`, the last fetch that returned events, since an
- * event's `recorded_at` is its start and can lie in the future. A source with nothing in the range is left out.
+ * When each source last delivered something within `[since, now]`, one scalar subquery per source so each stays
+ * index-backed or bounded in time. For a source kept as raw records that is the time of its newest record or, when
+ * later, when a record first arrived: old data that arrives late is still a delivery, the same data read again is
+ * not. Calendars use `received_at`, the last fetch that returned events, since an event's `recorded_at` is its start
+ * and can lie in the future. The others go by the time of their data. A source with nothing in the range is left out.
  */
 export const getLastSourceData = async (
   user: string,
   { since, now }: { since: Date; now: Date },
 ): Promise<Partial<Record<StaleAlertSourceId, Date>>> => {
   const raw = (source: string) =>
-    `(SELECT max(recorded_at) FROM raw_records WHERE source = '${source}' AND recorded_at BETWEEN $1 AND $2)`
+    `GREATEST(
+       (SELECT max(recorded_at) FROM raw_records WHERE source = '${source}' AND recorded_at BETWEEN $1 AND $2),
+       (SELECT max(first_received_at) FROM raw_records
+         WHERE source = '${source}' AND first_received_at BETWEEN $1 AND $2))`
   const dailyTotal = (source: string) =>
     `(SELECT max(time) FROM daily_total_days WHERE source = '${source}' AND time BETWEEN $1 AND $2)`
   const timeSeries = (source: string) =>

@@ -185,7 +185,7 @@ use a dedupe key, so the hourly repeat stores nothing new:
   starts a new streak rather than being swallowed by the old one. Renaming a calendar, or reordering
   them, keeps the refusal.
 - `sync_stale:<source>:<last data time>`. The quiet period is known by the time of the source's
-  newest data, which stays the same until something arrives.
+  newest data, or of its last arrival when that is later, which stays the same until something new arrives.
 
 A source whose sync is being refused raises no `sync_stale`, since `sync_auth_failed` already says
 why nothing arrives; neither does Garmin while its only connection is a refused or expired Personal

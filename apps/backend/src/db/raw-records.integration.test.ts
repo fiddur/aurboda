@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
+import { createTableStatements } from '../schema.ts'
 import { createUsageRecorder, installUsageRecorder, type UsageRow } from '../services/usage-recorder.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
@@ -35,6 +36,51 @@ describe('Raw Records Integration Tests', () => {
 
   beforeEach(async () => {
     await cleanTestDb()
+  })
+
+  describe('first_received_at', () => {
+    const record = (external_id: string) => ({
+      data: { value: 1 },
+      external_id,
+      record_type: 'record',
+      recorded_at: new Date('2026-02-17T10:05:00Z'),
+      source: 'oura' as const,
+    })
+    const receivedTimes = async () =>
+      (
+        await query<{ first_received_at: Date | null; received_at: Date }>(
+          getTestUser(),
+          `SELECT first_received_at, received_at FROM raw_records`,
+        )
+      ).rows
+
+    test.each([
+      ['insertRawRecord', () => insertRawRecord(getTestUser(), record('a'))],
+      ['insertRawRecords', () => insertRawRecords(getTestUser(), [record('a')])],
+      ['mergeRawRecords', () => mergeRawRecords(getTestUser(), [record('a')])],
+    ])('%s sets it once, where received_at follows the last copy', async (_name, insert) => {
+      const user = getTestUser()
+      await insert()
+      const [stored] = await receivedTimes()
+      expect(stored.first_received_at).toEqual(stored.received_at)
+
+      const earlier = new Date('2026-02-18T00:00:00Z')
+      await query(user, `UPDATE raw_records SET first_received_at = $1, received_at = $1`, [earlier])
+      await insert()
+
+      const [again] = await receivedTimes()
+      expect(again.first_received_at).toEqual(earlier)
+      expect(again.received_at.getTime()).toBeGreaterThan(earlier.getTime())
+    })
+
+    test('stays unknown for a row from before the column', async () => {
+      const user = getTestUser()
+      await insertRawRecord(user, record('a'))
+      await query(user, `ALTER TABLE raw_records DROP COLUMN first_received_at`)
+      await query(user, createTableStatements.raw_records_first_received_at)
+
+      expect((await receivedTimes())[0].first_received_at).toBeNull()
+    })
   })
 
   describe('getScrobbles', () => {
