@@ -815,7 +815,8 @@ private fun PendingEntriesSection(
         onDispose { stop() }
     }
 
-    if (entries.isEmpty() && notice == null) return
+    // An open edit keeps the section, dialog included, so Save can say the entry was sent meanwhile.
+    if (entries.isEmpty() && notice == null && editingEntry == null) return
 
     val httpClient = remember {
         HttpClient(Android) {

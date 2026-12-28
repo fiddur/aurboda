@@ -19,9 +19,9 @@ beforeEach(() => {
 })
 
 describe('signOutEverywhere', () => {
-  it('keeps this browser signed in with the token of the answer, stamped as just renewed', async () => {
+  it('keeps this browser signed in with the token it answers, stamped as just renewed', async () => {
     const before = Date.now()
-    await signOutEverywhere()
+    expect(await signOutEverywhere()).toBe('new')
     expect(axios.post).toHaveBeenCalledWith('http://api.test/auth/sessions/revoke-all', {}, headers)
     expect(auth.value).toMatchObject({ is_admin: true, token: 'new', user: 'alice' })
     expect(auth.value.token_renewed_at).toBeGreaterThanOrEqual(before)
