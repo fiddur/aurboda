@@ -1,3 +1,4 @@
+import { oauthTokenBodySchema } from '@aurboda/api-spec'
 import express from 'express'
 import supertest from 'supertest'
 import { expect, test, vi } from 'vitest'
@@ -201,16 +202,15 @@ test.each([
   expect(res.body).toEqual(error)
 })
 
-test.each([
-  'client_id=a&client_id=b&code=c&code_verifier=v&grant_type=authorization_code&redirect_uri=r',
-  'client_id=a&code=c&code=d&code_verifier=v&grant_type=authorization_code&redirect_uri=r',
-  'client_id=a&grant_type=refresh_token&refresh_token=x&refresh_token=y',
-])('the token endpoint refuses a parameter given twice, as RFC 6749 says: %s', async (form) => {
-  const res = await supertest(discoveryApp()).post('/token').type('form').send(form)
+test.each(Object.keys(oauthTokenBodySchema.shape))(
+  'the token endpoint refuses `%s` given twice, as RFC 6749 says',
+  async (name) => {
+    const res = await supertest(discoveryApp()).post('/token').type('form').send(`${name}=a&${name}=b`)
 
-  expect(res.status).toBe(400)
-  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'A parameter is given twice' })
-})
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'invalid_request', error_description: 'A parameter is given twice' })
+  },
+)
 
 test('the token endpoint takes a repeated `resource`, as RFC 8707 has it', async () => {
   const form = 'grant_type=password&resource=https%3A%2F%2Fa.test&resource=https%3A%2F%2Fb.test'

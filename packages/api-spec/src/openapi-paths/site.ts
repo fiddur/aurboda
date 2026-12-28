@@ -339,7 +339,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: "The tokens, or an app's one access token",
         },
         400: oauthError(
-          '`invalid_request` (a parameter missing), `unsupported_grant_type`, or `invalid_grant` (a bad, expired or used code or refresh token, or a failed PKCE check)',
+          '`invalid_request` (a parameter missing or given twice), `unsupported_grant_type`, or `invalid_grant` (a bad, expired or used code or refresh token, or a failed PKCE check)',
         ),
         401: oauthError("`invalid_client`: an app's code without the app's right secret"),
         429: errorResponse('Too many requests'),

@@ -1,3 +1,4 @@
+import { isAllowedWhenReadOnly, MCP_TWINS, OPERATIONS_BY_SCOPE } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import { isToolAllowedWhenReadOnly, readOnlyToolMessage } from './read-only-gate.ts'
@@ -95,6 +96,24 @@ describe('isToolAllowedWhenReadOnly', () => {
     'match_segment',
     'scan_suggested_segments',
   ])('refuses %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(false))
+})
+
+describe('a read-only account over REST', () => {
+  const isAllowed = (operation: string) => {
+    const [method = '', path = ''] = operation.split(' ')
+    return isAllowedWhenReadOnly(method, path)
+  }
+
+  test('may do what it may do with the MCP tool of the same thing, and no more', () => {
+    const differing = Object.entries(MCP_TWINS).filter(([tool, operations]) =>
+      operations.some((operation) => isAllowed(operation) !== isToolAllowedWhenReadOnly(tool)),
+    )
+    expect(differing).toEqual([])
+  })
+
+  test('may do all that only reads', () => {
+    expect(OPERATIONS_BY_SCOPE.read?.filter((operation) => !isAllowed(operation))).toEqual([])
+  })
 })
 
 describe('readOnlyToolMessage', () => {

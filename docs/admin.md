@@ -373,8 +373,9 @@ their account. No new data is stored until the plan is renewed:
   the session and signing out everywhere, connecting an MCP client and disconnecting an app or a Health Bridge device, marking
   notifications read, the notification switches (`PUT /notifications/types/:type`), browser push
   (`POST /notifications/push/subscriptions`, `DELETE /notifications/push/subscriptions/:id`,
-  `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and the
-  previews that store nothing. `packages/api-spec/src/read-only.ts` has the list.
+  `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and what
+  is a `POST` but stores nothing of the account's: correlations, previews and looking up a barcode.
+  `packages/api-spec/src/read-only.ts` has the list.
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
   `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notification_read`,
