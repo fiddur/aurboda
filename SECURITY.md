@@ -12,7 +12,7 @@ It helps to include:
 - what someone could do with it, and what they need first (an account, a link, a server that federates
   with yours),
 - the steps to reproduce it,
-- the version: the build your server reports at `/api/version`, or the app version on Android.
+- the version: what your server shows on its Help page (`/help`), or the app version on Android.
 
 Aurboda is a personal project, so there is no bounty and no promised response time. You will be credited
 in the advisory if you want to be.
