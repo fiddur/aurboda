@@ -1,13 +1,13 @@
 import type { ComponentChildren } from 'preact'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'preact/hooks'
 
 import { NewApiToken } from '../../components/NewApiToken'
+import { useSourceToken } from '../../components/useSourceToken'
 import { API_URL } from '../../config'
 import {
   apiTokenErrorMessage,
-  createApiToken,
   fetchDataSourcesOverview,
   fetchUserSettings,
   type UpdateSettingsInput,
@@ -189,9 +189,7 @@ function UrlField({ hint, label, value }: { hint?: ComponentChildren; label: str
 }
 
 function ScrobbleTokenButton() {
-  const createTokenMut = useMutation({
-    mutationFn: () => createApiToken({ name: 'Scrobbler', scopes: ['source:scrobbles'] }),
-  })
+  const createTokenMut = useSourceToken('Scrobbler', 'source:scrobbles')
   return (
     <>
       <button

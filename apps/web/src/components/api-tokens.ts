@@ -40,11 +40,14 @@ export const tokenAccessOf = (scopes: ApiToken['scopes']): TokenAccess | null =>
 
 export type ExpiryChoice = 'keep' | 'never' | '7' | '30' | '90' | 'date'
 
-/** The dates a token may be given, in the browser's time zone, inside the server's bounds of 1 hour and 10 years. */
+/**
+ * The dates a token may be given, in the browser's time zone, inside the server's bounds of 1 hour and 10 years.
+ * Two days short of the latter, which the server counts in UTC: a leap day or a clock change can take up one.
+ */
 export const expiryDateBounds = (now: Date): { min: string; max: string } => {
   const [year, month, day] = [now.getFullYear(), now.getMonth(), now.getDate()]
   return {
-    max: format(new Date(year + 10, month, day - 1), 'yyyy-MM-dd'),
+    max: format(new Date(year + 10, month, day - 2), 'yyyy-MM-dd'),
     min: format(new Date(year, month, day + 1), 'yyyy-MM-dd'),
   }
 }
@@ -54,9 +57,10 @@ export const isOfferedDate = (date: string, now: Date): boolean => {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= min && date <= max
 }
 
+/** Counted back from the next day: 23:59 comes twice on the day that ends an hour back. */
 const endOfLocalDay = (date: string): Date => {
   const [year, month, day] = date.split('-').map(Number)
-  return new Date(year!, month! - 1, day, 23, 59, 59, 999)
+  return new Date(new Date(year!, month! - 1, day! + 1).getTime() - 1)
 }
 
 /** The `expires_at` to send: null for never, undefined to leave it as it is. `date` has to be an offered one. */

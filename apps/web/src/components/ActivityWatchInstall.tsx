@@ -1,8 +1,7 @@
-import { useMutation } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { API_URL } from '../config'
-import { apiTokenErrorMessage, createApiToken } from '../state/api'
+import { apiTokenErrorMessage } from '../state/api'
 import {
   absoluteApiUrl,
   detectInstallOs,
@@ -12,6 +11,7 @@ import {
   maskedInstallCommand,
 } from './activitywatch-install'
 import { useCopyLink } from './ShareControls'
+import { useSourceToken } from './useSourceToken'
 import './ActivityWatchInstall.css'
 
 interface Props {
@@ -25,9 +25,7 @@ const initialOs = (): InstallOs =>
 export function ActivityWatchInstall({ manualHref }: Props) {
   const [os, setOs] = useState<InstallOs>(initialOs)
   const [browser, setBrowser] = useState(false)
-  const createTokenMut = useMutation({
-    mutationFn: () => createApiToken({ name: 'ActivityWatch', scopes: ['source:activitywatch'] }),
-  })
+  const createTokenMut = useSourceToken('ActivityWatch', 'source:activitywatch')
   const token = createTokenMut.data?.token
   const apiUrl = absoluteApiUrl(API_URL, window.location.origin)
   const { copied, copy } = useCopyLink(

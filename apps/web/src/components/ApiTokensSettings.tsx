@@ -28,12 +28,11 @@ import {
 import { ApiTokenForm } from './ApiTokenForm'
 import { NewApiToken } from './NewApiToken'
 import { SettingsSection } from './SettingsSection'
+import { API_TOKENS_KEY } from './useSourceToken'
 import './ApiTokensSettings.css'
 
-const TOKENS_KEY = ['apiTokens']
-
 export function ApiTokensSettings() {
-  const { data: tokens, error, isLoading } = useQuery({ queryFn: listApiTokens, queryKey: TOKENS_KEY })
+  const { data: tokens, error, isLoading } = useQuery({ queryFn: listApiTokens, queryKey: API_TOKENS_KEY })
 
   return (
     <SettingsSection
@@ -62,7 +61,7 @@ function CreateApiToken() {
 
   const createMut = useMutation({
     mutationFn: createApiToken,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: TOKENS_KEY }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: API_TOKENS_KEY }),
     onSuccess: () => setForm(emptyTokenForm),
   })
 
@@ -72,6 +71,8 @@ function CreateApiToken() {
     e.preventDefault()
     const body = newTokenBody(form, new Date())
     if (body) createMut.mutate(body)
+    // Its date has passed since the form was drawn. Drawn again, it says so.
+    else setForm({ ...form })
   }
 
   return (
@@ -93,8 +94,9 @@ function CreateApiToken() {
 function ApiTokenItem({ token }: { token: ApiToken }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
+  const item = useRef<HTMLLIElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: TOKENS_KEY })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: API_TOKENS_KEY })
 
   const updateMut = useMutation({
     mutationFn: (patch: UpdateApiTokenBody) => updateApiToken(token.id, patch),
@@ -105,10 +107,17 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
   const isPending = updateMut.isPending || revokeMut.isPending
 
   // What had the focus goes with the form or the offer, and a keyboard user would start over from the top.
+  // It stays where it is once the user has gone on to something else while the save was on its way.
   const showForm = (show: boolean) => {
     updateMut.reset()
     setEditing(show)
-    editButton.current?.focus()
+    const focused = document.activeElement
+    if (!focused || focused === document.body || item.current?.contains(focused)) editButton.current?.focus()
+  }
+
+  // Closed now, the form would look cancelled while the save goes through. Not `disabled`: it takes the focus after.
+  const onEdit = () => {
+    if (!updateMut.isPending) showForm(!editing)
   }
 
   const onUpdate = (patch: UpdateApiTokenBody) => {
@@ -122,7 +131,7 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
   }
 
   return (
-    <li class="api-tokens-item">
+    <li ref={item} class="api-tokens-item">
       <div class="api-tokens-item-text">
         <span class="api-tokens-name">{token.name}</span>
         <span>{tokenAccessLabel(token.scopes)}</span>
@@ -136,9 +145,10 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
           ref={editButton}
           type="button"
           class="btn-secondary"
+          aria-disabled={updateMut.isPending}
           aria-expanded={editing}
           aria-label={`Edit ${token.name}`}
-          onClick={() => showForm(!editing)}
+          onClick={onEdit}
         >
           Edit
         </button>
@@ -218,6 +228,8 @@ function EditApiToken({
     e.preventDefault()
     const patch = tokenPatch(token, form, new Date())
     if (patch) onSave(patch)
+    // As in the form for a new token: its date has passed.
+    else setForm({ ...form })
   }
 
   return (
@@ -233,7 +245,7 @@ function EditApiToken({
         <button type="submit" class="btn-primary" disabled={saving || !tokenPatch(token, form, now)}>
           {saving ? 'Saving…' : 'Save'}
         </button>
-        <button type="button" class="btn-secondary" onClick={onCancel}>
+        <button type="button" class="btn-secondary" disabled={saving} onClick={onCancel}>
           Cancel
         </button>
       </div>

@@ -267,8 +267,17 @@ last set; one that is forgotten is replaced by a [recovery link](account-recover
 
 If others could reach the server while PostgreSQL did not ask, someone may have signed in without knowing a
 password, and none of the above ends that. Use **Sign out everywhere** on each user's
-[admin page](admin.md#signing-a-user-out), and ask the users to look through their API tokens, connected apps,
-passkeys and linked sign-in providers in Settings, and their Health Bridge devices under Data sources.
+[admin page](admin.md#signing-a-user-out), and ask the users to
+
+- check that the email address under **Settings → Profile** is theirs, since recovery links go to it,
+- set a new password under **Settings → Password**. If it does not accept the one they know, someone may have
+  changed it: once the address is right, they can use a recovery link, or you can set one with `psql` as above,
+- look through their API tokens, connected apps, passkeys and linked sign-in providers in Settings, and their
+  Health Bridge devices under Data sources.
+
+An admin's account gives access to more: look through the [sign-in providers](sso.md), the
+[mail server](admin.md#email-smtp) and the other admin settings, and cancel outstanding
+[invitations](admin.md#invitations).
 
 The `local` line stays as it is, so `psql` and `pg_dump` run inside the container, and the `pg_isready`
 health check, need no password. Tools that connect to `127.0.0.1` do (`PGPASSWORD` or `~/.pgpass`). If

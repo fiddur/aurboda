@@ -1,5 +1,7 @@
 import type { ApiToken, SourceTokenScope } from '@aurboda/api-spec'
 
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 
 import {
@@ -125,9 +127,9 @@ describe('expiryFor', () => {
 })
 
 describe('expiryDateBounds', () => {
-  test('the first date offered is tomorrow, the last ten years ahead less a day', () => {
-    expect(expiryDateBounds(new Date(2026, 11, 31, 23, 59))).toEqual({ max: '2036-12-30', min: '2027-01-01' })
-    expect(expiryDateBounds(new Date(2027, 0, 1, 0, 0))).toEqual({ max: '2036-12-31', min: '2027-01-02' })
+  test('the first date offered is tomorrow, the last ten years ahead less two days', () => {
+    expect(expiryDateBounds(new Date(2026, 11, 31, 23, 59))).toEqual({ max: '2036-12-29', min: '2027-01-01' })
+    expect(expiryDateBounds(new Date(2027, 0, 1, 0, 0))).toEqual({ max: '2036-12-30', min: '2027-01-02' })
   })
 
   test('both ends are inside what the server accepts, an hour to ten years', () => {
@@ -143,6 +145,50 @@ describe('expiryDateBounds', () => {
     expect([min, '2030-02-28', max].map((date) => isOfferedDate(date, now))).toEqual([true, true, true])
     for (const date of ['', '2026-12-28', '2036-12-28', '0202-01-01', '20270-01-01', '2027-1-1']) {
       expect(isOfferedDate(date, now), date).toBe(false)
+    }
+  })
+})
+
+// Clock changes need a non-UTC zone, and the worker-shared process.env.TZ is off limits (#1014), so the module
+// runs in a child Node process with its own TZ.
+describe('in a time zone that changes its clocks', () => {
+  const run = (TZ: string, expression: string): unknown => {
+    const moduleUrl = new URL('./api-tokens.ts', import.meta.url).href
+    const script = `
+      const { expiryDateBounds, expiryFor } = await import(${JSON.stringify(moduleUrl)})
+      console.log(JSON.stringify(${expression}))
+    `
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: fileURLToPath(new URL('.', import.meta.url)),
+      env: { PATH: process.env.PATH, TZ },
+    })
+    return JSON.parse(out.toString())
+  }
+
+  test('a chosen date ends when the next begins', { timeout: 20_000 }, () => {
+    const ends = (dates: string[]) =>
+      `${JSON.stringify(dates)}.map((date) => expiryFor('date', date, new Date()))`
+    // Chile goes from 24:00 back to 23:00, and from 24:00 on to 01:00.
+    expect(run('America/Santiago', ends(['2027-04-02', '2027-04-03', '2027-09-04']))).toEqual([
+      '2027-04-03T02:59:59.999Z',
+      '2027-04-04T03:59:59.999Z',
+      '2027-09-05T03:59:59.999Z',
+    ])
+    expect(run('Europe/Stockholm', ends(['2027-03-28', '2027-10-31']))).toEqual([
+      '2027-03-28T21:59:59.999Z',
+      '2027-10-31T22:59:59.999Z',
+    ])
+  })
+
+  test('the last date offered is always inside the ten years', { timeout: 20_000 }, () => {
+    const tooLate = `Array.from({ length: 366 * 4 * 2 }, (_, i) => new Date(Date.UTC(2026, 11, 28) + i * 43_200_000))
+      .filter((now) => {
+        const latest = new Date(now)
+        latest.setUTCFullYear(latest.getUTCFullYear() + 10)
+        return Date.parse(expiryFor('date', expiryDateBounds(now).max, now)) > latest.getTime()
+      })`
+    for (const zone of ['America/Santiago', 'Pacific/Auckland', 'Pacific/Honolulu']) {
+      expect(run(zone, tooLate), zone).toEqual([])
     }
   })
 })

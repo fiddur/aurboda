@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
 import { NewApiToken } from '../../components/NewApiToken'
-import { apiTokenErrorMessage, createApiToken, hasLocationsFromSource } from '../../state/api'
+import { useSourceToken } from '../../components/useSourceToken'
+import { apiTokenErrorMessage, hasLocationsFromSource } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote, StaleAlertField } from './shared'
 import './style.css'
@@ -24,9 +25,7 @@ export function OwnTracksSource() {
 
   const hasLocations = ownTracksQuery.data ?? false
 
-  const createTokenMut = useMutation({
-    mutationFn: () => createApiToken({ name: 'OwnTracks', scopes: ['source:owntracks'] }),
-  })
+  const createTokenMut = useSourceToken('OwnTracks', 'source:owntracks')
 
   if (!isLoggedIn) {
     return (

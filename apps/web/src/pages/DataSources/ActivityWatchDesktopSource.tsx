@@ -1,9 +1,10 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
 import { ActivityWatchInstall } from '../../components/ActivityWatchInstall'
 import { NewApiToken } from '../../components/NewApiToken'
-import { apiTokenErrorMessage, createApiToken, fetchProductivity } from '../../state/api'
+import { useSourceToken } from '../../components/useSourceToken'
+import { apiTokenErrorMessage, fetchProductivity } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote, StaleAlertField } from './shared'
 import './style.css'
@@ -28,9 +29,7 @@ export function ActivityWatchDesktopSource() {
   )
   const hasData = awProductivity.length > 0
 
-  const createTokenMut = useMutation({
-    mutationFn: () => createApiToken({ name: 'ActivityWatch', scopes: ['source:activitywatch'] }),
-  })
+  const createTokenMut = useSourceToken('ActivityWatch', 'source:activitywatch')
 
   if (!isLoggedIn) {
     return (
