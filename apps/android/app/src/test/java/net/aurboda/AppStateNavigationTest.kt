@@ -336,5 +336,9 @@ class AppStateNavigationTest {
         state.onTokenReplaced(isAdmin = true)
         assertEquals(AppScreen.Main, state.currentScreen)
         assertEquals(true, state.isAdmin)
+
+        state.onTokenRenewed()
+        assertEquals(AppScreen.Main, state.currentScreen)
+        assertEquals(true, state.isAdmin)
     }
 }

@@ -39,6 +39,7 @@
     "POST /auth/oidc/exchange",
     "POST /auth/oidc/signup",
     "POST /auth/oidc/{provider}/start",
+    "POST /auth/session/renew",
     "POST /login",
     "POST /metrics",
     "POST /metrics/bulk",

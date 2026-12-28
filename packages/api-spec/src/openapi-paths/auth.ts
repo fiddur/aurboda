@@ -284,7 +284,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/auth/session/renew': {
     post: {
       description:
-        "Swap the session token for a renewable one, issued now. A renewable token stops working 30 days after it was issued, so a client that calls this must store the new token and call it again while in use (the web app does so daily). Takes a renewable token that is still valid, or the token of a sign-in, which has no maximum age: a client that cannot store a new token keeps using that one. The old token is not ended: that takes `POST /auth/sessions/revoke-all`. Allowed for a read-only account. No MCP twin: it is about the caller's own session.",
+        "Swap the session token for a renewable one, issued now. A renewable token stops working 30 days after it was issued, so a client that calls this must store the new token and call it again while in use (the web app and the Android app do so daily). Takes a renewable token that is still valid, or the token of a sign-in, which has no maximum age: a client that cannot store a new token keeps using that one. The old token is not ended: that takes `POST /auth/sessions/revoke-all`. Allowed for a read-only account. No MCP twin: it is about the caller's own session.",
       responses: {
         200: {
           content: { 'application/json': { schema: sessionTokenResponseSchema } },

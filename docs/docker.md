@@ -167,11 +167,11 @@ still there. Migrations are not undone, though, and the older release ignores wh
 one stored only in its new columns, so back up before upgrading (see
 [PostgreSQL Data](#postgresql-data)) if you may want to return to exactly where you were.
 
-Rolling back past the release that brought renewable web sessions (see
-[account-recovery.md](account-recovery.md#how-long-a-session-lasts)) can sign browsers out: an older
-release reads such a session as one without an issue time, and refuses it for an account whose sessions
-were ended once (a password change or reset, or **Sign out everywhere**). Sign in again; the Android app,
-API tokens and data are not affected.
+Rolling back past the release that brought renewable sessions (see
+[account-recovery.md](account-recovery.md#how-long-a-session-lasts)) can sign browsers and the Android
+app out: an older release reads such a session as one without an issue time, and refuses it for an
+account whose sessions were ended once (a password change or reset, or **Sign out everywhere**). Sign
+in again; API tokens and data are not affected.
 
 The server carries the Android app built from its own commit, at `/api/android/aurboda.apk`, and the app
 updates from the server it is signed in to ([Update channels](android-app.md#update-channels)): upgrading the

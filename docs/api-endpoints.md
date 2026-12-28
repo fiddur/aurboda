@@ -879,6 +879,7 @@ endpoints too.
 | GET    | `/api/auth/oidc/signup-info`              | `login`      | Provider signup details                  |
 | POST   | `/api/auth/oidc/{provider}/start`         | `login`      | Start a provider sign-in                 |
 | GET    | `/api/auth/session`                       | `user`       | Who is signed in                         |
+| POST   | `/api/auth/session/renew`                 | `user`       | Renew my session                         |
 | GET    | `/api/challenges`                         | `user`       | List my challenges                       |
 | GET    | `/api/challenges/discover`                | `user`       | Discover challenges from people I follow |
 | GET    | `/api/challenges/participations/mine`     | `user`       | List my challenge participations         |

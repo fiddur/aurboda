@@ -56,12 +56,7 @@ export function VerifyEmail() {
               Ask for a new link under Email in <a href="/settings">Settings</a>.
             </p>
           )}
-          {outcome.inUse && auth.value.token && (
-            <p class="signup-link">
-              <a href="/settings">Settings</a>
-            </p>
-          )}
-          {outcome.ok && (
+          {(outcome.ok || outcome.inUse) && (
             <p class="signup-link">
               <a href={auth.value.token ? '/settings' : '/login'}>
                 {auth.value.token ? 'Back to Settings' : 'Sign in'}
