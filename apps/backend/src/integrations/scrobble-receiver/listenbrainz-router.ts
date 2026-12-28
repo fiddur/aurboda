@@ -11,14 +11,16 @@ import type { ErrorRequestHandler, Request, Response } from 'express'
 
 import { json } from 'express'
 
+import type { ApiTokenVerdict } from '../../services/api-tokens.ts'
+
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
 import { parseListensQuery, scrobbleRowToListen, unixSeconds } from './listenbrainz-read.ts'
 import { checkListenBrainzSubmission, listenBrainzToken, listensToScrobbles } from './listenbrainz.ts'
 import {
+  authorizeScrobbler,
   bodyErrorStatus,
   errorKind,
   receiveScrobbles,
-  resolveToken,
   type ScrobbleReceiverDeps,
 } from './receive.ts'
 
@@ -32,6 +34,27 @@ const OK: ListenBrainzStatusResponse = { status: 'ok' }
 
 const noSuchUser = (name: string): ListenBrainzError => ({ code: 404, error: `Cannot find user: ${name}` })
 
+const tokenError = (verdict: Exclude<ApiTokenVerdict, { outcome: 'accepted' }>): ListenBrainzError =>
+  verdict.outcome === 'refused' ? { code: verdict.status, error: verdict.message } : BAD_TOKEN
+
+/** The token's user; otherwise answers the error and gives null. */
+const authorizeListener = async (
+  deps: ScrobbleReceiverDeps,
+  authorization: string | undefined,
+  res: Response<ListenBrainzError>,
+): Promise<string | null> => {
+  const token = listenBrainzToken(authorization)
+  if (!token) {
+    res.status(401).json(NO_HEADER)
+    return null
+  }
+  const verdict = await authorizeScrobbler(deps, token)
+  if (verdict.outcome === 'accepted') return verdict.user
+  const refusal = tokenError(verdict)
+  res.status(refusal.code).json(refusal)
+  return null
+}
+
 /**
  * The token's user when it is the one named in the path; otherwise answers the error and gives null.
  * Only one's own listens are listed, so another name is answered as ListenBrainz answers an unknown user.
@@ -41,21 +64,20 @@ const authorizeUserRead = async (
   req: Request<{ user_name: string }>,
   res: Response<ListenBrainzError>,
 ): Promise<string | null> => {
-  const token = listenBrainzToken(req.get('authorization'))
-  if (!token) {
-    res.status(401).json(NO_HEADER)
-    return null
-  }
-  const user = await resolveToken(deps, token)
-  if (!user) {
-    res.status(401).json(BAD_TOKEN)
-    return null
-  }
-  if (user !== req.params.user_name) {
+  const user = await authorizeListener(deps, req.get('authorization'), res)
+  if (user !== null && user !== req.params.user_name) {
     res.status(404).json(noSuchUser(req.params.user_name))
     return null
   }
   return user
+}
+
+const validateTokenAnswer = (verdict: ApiTokenVerdict): ListenBrainzValidateTokenResponse => {
+  if (verdict.outcome === 'accepted') {
+    return { code: 200, message: 'Token valid.', user_name: verdict.user, valid: true }
+  }
+  const message = verdict.outcome === 'refused' ? verdict.message : 'Token invalid.'
+  return { code: 200, message, valid: false }
 }
 
 const readFailed = (res: Response<ListenBrainzError>, error: unknown): void => {
@@ -89,16 +111,8 @@ export const createListenBrainzRouter = (deps: ScrobbleReceiverDeps): TypedRoute
     json({ limit: MAX_LISTENBRAINZ_BODY }),
     async (req, res) => {
       try {
-        const token = listenBrainzToken(req.get('authorization'))
-        if (!token) {
-          res.status(401).json(NO_HEADER)
-          return
-        }
-        const user = await resolveToken(deps, token)
-        if (!user) {
-          res.status(401).json(BAD_TOKEN)
-          return
-        }
+        const user = await authorizeListener(deps, req.get('authorization'), res)
+        if (!user) return
         const submission = checkListenBrainzSubmission(req.body)
         if (!submission.ok) {
           res.status(400).json({ code: 400, error: submission.error })
@@ -125,17 +139,12 @@ export const createListenBrainzRouter = (deps: ScrobbleReceiverDeps): TypedRoute
     '/1/validate-token',
     async (req, res) => {
       const queryToken = typeof req.query.token === 'string' ? req.query.token : undefined
-      const user = await resolveToken(deps, listenBrainzToken(req.get('authorization')) ?? queryToken).catch(
-        (error: unknown) => {
-          console.error('ListenBrainz token lookup failed:', errorKind(error))
-          return null
-        },
-      )
-      res.json(
-        user
-          ? { code: 200, message: 'Token valid.', user_name: user, valid: true }
-          : { code: 200, message: 'Token invalid.', valid: false },
-      )
+      const token = listenBrainzToken(req.get('authorization')) ?? queryToken
+      const verdict = await authorizeScrobbler(deps, token).catch((error: unknown): ApiTokenVerdict => {
+        console.error('ListenBrainz token lookup failed:', errorKind(error))
+        return { outcome: 'unknown' }
+      })
+      res.json(validateTokenAnswer(verdict))
     },
   )
 

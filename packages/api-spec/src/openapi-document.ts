@@ -553,7 +553,7 @@ export const openApiDocument = createDocument({
       bearerAuth: {
         bearerFormat: 'JWT',
         description:
-          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`).',
+          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`). An API token limited to one data source is refused with 403 on every operation but its own, and an expired one with 401.',
         scheme: 'bearer',
         type: 'http',
       },

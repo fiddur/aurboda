@@ -508,6 +508,26 @@ For scripts and MCP clients without OAuth, the better choice is a named **API to
 `Authorization: Bearer aur_pat_…`. It reads and writes the account's data, is shown once, and can be
 revoked there at any time. It cannot do [what needs a signed-in session](#what-needs-a-signed-in-session).
 
+A token may have an expiry, from an hour to ten years ahead, and may be limited to one data source. Give either
+in the body of `POST /api/auth/tokens`, as `expires_at` and `scopes`, or change them later with
+`PATCH /api/auth/tokens/{id}`; the Settings page does not offer them yet. A token without `scopes` has full access,
+one without `expires_at` never expires, and a token made before these existed has neither.
+
+| Scope                  | What a token with it can do                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| none (`scopes: null`)  | Read and change all your data, `/mcp` included                                     |
+| `source:owntracks`     | Send your location to [`POST /ownTracks`](owntracks.md)                            |
+| `source:scrobbles`     | Send scrobbles and read them back, as a [scrobbler app](lastfm.md#endpoints)       |
+| `source:activitywatch` | Send app usage from [ActivityWatch](activitywatch.md) (`POST /sync/activitywatch`) |
+
+A token with a scope is refused everywhere else, `/mcp` included, with `403`, an error that says what the token is
+for, and `WWW-Authenticate: Bearer error="insufficient_scope"`. An expired token is refused everywhere with `401`, an
+error that says so, and `error="invalid_token"`. An unknown or revoked token is a plain `401`. OwnTracks and the
+scrobbler endpoints answer the same refusals in their own protocols; see their pages.
+
+`GET /api/auth/tokens` lists the tokens, expired ones too, each with what it has been used for (`used_scopes`) and
+since when that is known (`used_scopes_since`), so you can see whether a full token could be limited.
+
 A session token works too:
 
 1. Obtain a token via `POST /api/login`
@@ -531,7 +551,7 @@ tool error to an API token or a connected MCP client.
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Get or renew a session token (`GET /api/auth/token`, `POST /api/auth/session/renew`)                      | --                                                                  |
 | Sign out everywhere (`POST /api/auth/sessions/revoke-all`)                                                | --                                                                  |
-| Create or revoke an API token                                                                             | --                                                                  |
+| Create, change or revoke an API token                                                                     | --                                                                  |
 | Allow an MCP client or an app (`POST /api/oauth/authorizations`)                                          | --                                                                  |
 | Add or remove a passkey or a linked sign-in provider                                                      | --                                                                  |
 | Change or remove the password (`POST`, `DELETE /api/account/password`)                                    | --                                                                  |

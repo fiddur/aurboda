@@ -4,6 +4,7 @@
  */
 import type {
   AndroidApp,
+  ApiTokenResponse,
   ApiTokensResponse,
   AuthTokenResponse,
   BaseResponse,
@@ -15,12 +16,18 @@ import type {
   SessionTokenResponse,
   SignupBody,
   SignupResponse,
+  UpdateApiTokenBody,
   VersionResponse,
 } from '@aurboda/api-spec'
 import type { Express } from 'express'
 import type { Client } from 'pg'
 
-import { createApiTokenBodySchema, NO_ACCOUNT_RECORD_ERROR, signupBodySchema } from '@aurboda/api-spec'
+import {
+  createApiTokenBodySchema,
+  NO_ACCOUNT_RECORD_ERROR,
+  signupBodySchema,
+  updateApiTokenBodySchema,
+} from '@aurboda/api-spec'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
@@ -39,6 +46,7 @@ import {
   listApiTokens,
   MAX_API_TOKENS_PER_USER,
   revokeApiToken,
+  updateApiToken,
 } from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
 import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
@@ -327,7 +335,7 @@ export const registerAuthRoutes = ({
     },
   )
 
-  const apiTokenDeps = { centralDb }
+  const apiTokenDeps = { centralDb, now: () => new Date() }
 
   httpd.get<Record<string, never>, ApiTokensResponse>('/auth/tokens', authMiddleware, async (req, res) => {
     res.json({ success: true, tokens: await listApiTokens(apiTokenDeps, req.user!) })
@@ -340,16 +348,39 @@ export const registerAuthRoutes = ({
     validateBody(createApiTokenBodySchema),
     async (req, res) => {
       const user = req.user!
-      const result = await createApiToken(apiTokenDeps, user, req.body.name)
+      const result = await createApiToken(apiTokenDeps, user, req.body)
       if (!result.ok) {
-        res.status(400).json({
-          error: `You have ${MAX_API_TOKENS_PER_USER} API tokens already. Revoke one you no longer use first.`,
-          success: false,
-        })
+        const error =
+          result.reason === 'bad_expiry'
+            ? result.message
+            : `You have ${MAX_API_TOKENS_PER_USER} API tokens already. Revoke one you no longer use first.`
+        res.status(400).json({ error, success: false })
         return
       }
-      auditInfo(user, 'auth', 'API token created', { id: result.api_token.id, name: result.api_token.name })
+      const { expires_at, id, name, scopes } = result.api_token
+      auditInfo(user, 'auth', 'API token created', { expires_at, id, name, scopes })
       res.json({ api_token: result.api_token, success: true, token: result.token })
+    },
+  )
+
+  httpd.patch<{ id: string }, ApiTokenResponse | BaseResponse, UpdateApiTokenBody>(
+    '/auth/tokens/:id',
+    authMiddleware,
+    sessionOnly,
+    validateBody(updateApiTokenBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const result = await updateApiToken(apiTokenDeps, user, req.params.id, req.body)
+      if (!result.ok) {
+        if (result.reason === 'bad_expiry') res.status(400).json({ error: result.message, success: false })
+        else res.status(404).json({ error: 'API token not found', success: false })
+        return
+      }
+      const { api_token, changes } = result
+      if (Object.keys(changes).length > 0) {
+        auditInfo(user, 'auth', 'API token changed', { changes, id: api_token.id, name: api_token.name })
+      }
+      res.json({ api_token, success: true })
     },
   )
 

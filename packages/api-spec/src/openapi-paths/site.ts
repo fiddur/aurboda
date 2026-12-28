@@ -215,7 +215,11 @@ export const paths: ZodOpenApiPathsObject = {
         401: {
           content: { 'application/json': { schema: plainErrorSchema } },
           description:
-            'No valid token; `WWW-Authenticate` points to `/.well-known/oauth-protected-resource/mcp`',
+            'No valid token, or an API token that has expired; `WWW-Authenticate` points to `/.well-known/oauth-protected-resource/mcp`',
+        },
+        403: {
+          content: { 'application/json': { schema: plainErrorSchema } },
+          description: 'The API token is limited to one data source, which `/mcp` is not',
         },
         406: {
           content: { 'application/json': { schema: jsonRpcErrorResponseSchema } },

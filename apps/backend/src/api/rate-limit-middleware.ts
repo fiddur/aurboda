@@ -2,9 +2,10 @@ import type { Express, Request, RequestHandler, Response } from 'express'
 
 import { isIP, isIPv4, SocketAddress } from 'node:net'
 
-import type { BearerUser } from '../services/bearer-user.ts'
+import type { BearerAuth } from '../services/bearer-user.ts'
 
 import { httpError } from '../http-error.ts'
+import { requestTokenNeed } from '../services/bearer-user.ts'
 import {
   createFailureBackoff,
   createSignupBudget,
@@ -199,11 +200,13 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
   }
 }
 
+/** A token the auth middleware will refuse names nobody here, so it cannot spend its owner's budget. */
 export const bearerAccount =
-  (bearerUser: BearerUser) =>
+  (bearerAuth: Pick<BearerAuth, 'check'>) =>
   async (req: Request): Promise<string | undefined> => {
     if (typeof req.headers.authorization !== 'string') return undefined
-    return (await bearerUser(req)) ?? undefined
+    const verdict = await bearerAuth.check(req, requestTokenNeed(req))
+    return verdict.outcome === 'accepted' ? verdict.user : undefined
   }
 
 /**

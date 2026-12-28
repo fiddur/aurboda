@@ -17,6 +17,7 @@ import {
 import {
   type ApiTokensApi,
   createApiTokensApi,
+  ALTER_API_TOKENS_COLUMNS,
   CREATE_API_TOKENS_INDEX,
   CREATE_API_TOKENS_TABLE,
 } from './central-api-tokens.ts'
@@ -729,6 +730,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_WEBAUTHN_USER_HANDLES_TABLE)
       await client.query(CREATE_API_TOKENS_TABLE)
       await client.query(CREATE_API_TOKENS_INDEX)
+      await client.query(ALTER_API_TOKENS_COLUMNS)
       await client.query(CREATE_HEALTH_BRIDGE_INVITATIONS_TABLE)
       await client.query(CREATE_HEALTH_BRIDGE_INVITATIONS_INDEX)
       await client.query(CREATE_HEALTH_BRIDGE_DEVICES_TABLE)
