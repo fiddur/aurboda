@@ -368,12 +368,13 @@ their account. No new data is stored until the plan is renewed:
 - Authenticated REST writes (`POST`, `PUT`, `PATCH`, `DELETE`) answer `402` with
   `{ "success": false, "error": "This account is read-only until the plan is renewed", "payment_url": … }`
   (the `AccountReadOnlyResponse` schema in the OpenAPI document).
-  Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email`, passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), marking
+  Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email` and its verification, changing the password,
+  passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), API tokens (`/auth/tokens`), renewing
+  the session and signing out everywhere, connecting an MCP client and disconnecting an app or a Health Bridge device, marking
   notifications read, the notification switches (`PUT /notifications/types/:type`), browser push
   (`POST /notifications/push/subscriptions`, `DELETE /notifications/push/subscriptions/:id`,
   `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and the
-  previews that store nothing (`POST /autoshare-rules/preview`, `/deduction-rules/preview`,
-  `/feed/activities/:id/preview` and `/feed/exercises/preview`).
+  previews that store nothing. `packages/api-spec/src/read-only.ts` has the list.
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
   `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notification_read`,

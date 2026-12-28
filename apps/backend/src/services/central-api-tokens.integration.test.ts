@@ -320,6 +320,34 @@ describe('updateApiToken', () => {
     expect(result?.after.scopes).toEqual(['source:owntracks'])
   })
 
+  test.each([
+    ['narrowing first', [{ scopes: ['source:owntracks'] }, { name: 'Tablet' }]],
+    ['renaming first', [{ name: 'Tablet' }, { scopes: ['source:owntracks'] }]],
+  ])('changes at the same time both hold, %s', async (_name, patches) => {
+    const { id } = await create('alice', 'Phone', 'phone')
+    const blocker = await centralPool.connect()
+    try {
+      await blocker.query('BEGIN')
+      await blocker.query('SELECT 1 FROM api_tokens WHERE id = $1 FOR UPDATE', [id])
+      const updating: Promise<unknown>[] = []
+      for (const patch of patches) {
+        updating.push(centralDb.updateApiToken('alice', id, patch))
+        await waitForLockWaiters(updating.length)
+      }
+      await blocker.query('COMMIT')
+      await Promise.all(updating)
+
+      expect((await centralDb.listApiTokens('alice'))[0]).toMatchObject({
+        name: 'Tablet',
+        scopes: ['source:owntracks'],
+      })
+      expect(await findAsBeforeScopes('phone')).toBeUndefined()
+    } finally {
+      // Destroyed rather than pooled: a failure before the COMMIT leaves its transaction open.
+      blocker.release(true)
+    }
+  })
+
   test("an update touches only the user's own token", async () => {
     const mine = await create('alice', 'Phone', 'phone')
     const other = await create('alice', 'Script', 'script')
