@@ -6,8 +6,10 @@
 import { z } from 'zod'
 
 import { baseResponseSchema, createDataArrayResponseSchema, createDataResponseSchema } from './common.ts'
+import { foodItemIngredientFields, foodItemIngredientSchema } from './food-item-ingredients.ts'
 import { foodItemPortionSchema } from './food-item-portions.ts'
 import { nutrientFieldsSchema } from './nutrients.ts'
+import { recipeSourceSchema } from './recipes.ts'
 
 export const foodItemEntitySchema = nutrientFieldsSchema
   .extend({
@@ -60,55 +62,6 @@ export const foodItemEntitySchema = nutrientFieldsSchema
   .meta({ description: 'A canonical food item with default nutritional data', id: 'FoodItemEntity' })
 
 export type FoodItemEntity = z.infer<typeof foodItemEntitySchema>
-
-/**
- * One ingredient line in a composite food item — points at another food
- * (per-user or central). The pointed-at food's nutrients are scaled by
- * quantity/default_quantity (legacy) or, when a `food_item_portion_id` is set,
- * by portion_count × portion.base_equivalent / default_quantity, to contribute
- * to the parent's totals.
- *
- * Base fields are kept as a bare object so both `.refine()` (for the request
- * schema's cross-field rules) and `.extend()` (for the resolved response
- * schema with name/icon) are available.
- */
-const foodItemIngredientFields = {
-  ingredient_food_item_id: z
-    .string()
-    .uuid()
-    .meta({ description: 'ID of the food item used as an ingredient (per-user OR central library)' }),
-  quantity: z.number().optional().meta({
-    description:
-      'Amount used, in `unit` — legacy path. Ignored when `food_item_portion_id` is set (the backend stores `portion_count` here for display). Either `quantity` or (`food_item_portion_id` + `portion_count`) must be provided.',
-  }),
-  unit: z.string().max(100).optional().meta({ description: 'Unit for quantity (legacy free-form path)' }),
-  food_item_portion_id: z.string().uuid().optional().meta({
-    description:
-      'Optional portion id (a food_item_portions row belonging to the ingredient food). When set, the ingredient\'s contribution is scaled by `portion_count × portion.base_equivalent / ingredient.default_quantity`, mirroring meals. Lets a recipe say e.g. "2 brödkaka".',
-  }),
-  portion_count: z.number().positive().optional().meta({
-    description: 'Required when `food_item_portion_id` is set: how many of that portion the recipe uses.',
-  }),
-  sort_order: z
-    .number()
-    .int()
-    .optional()
-    .meta({ description: 'Display order; defaults to position in the input array' }),
-}
-
-export const foodItemIngredientSchema = z
-  .object(foodItemIngredientFields)
-  .refine((body) => body.food_item_portion_id === undefined || typeof body.portion_count === 'number', {
-    message: 'portion_count is required when food_item_portion_id is set',
-    path: ['portion_count'],
-  })
-  .refine((body) => body.food_item_portion_id !== undefined || typeof body.quantity === 'number', {
-    message: 'quantity is required when no food_item_portion_id is set',
-    path: ['quantity'],
-  })
-  .meta({ description: 'One ingredient of a composite food item', id: 'FoodItemIngredient' })
-
-export type FoodItemIngredient = z.infer<typeof foodItemIngredientSchema>
 
 export const setFoodItemIngredientsBodySchema = z
   .object({
@@ -213,6 +166,13 @@ export const foodItemDetailSchema = foodItemEntitySchema
     }),
     reference_enriched: referenceEnrichedFieldsSchema.optional().meta({
       description: 'Per-field origin info when a reference is set.',
+    }),
+    minimum_fields: z.array(z.string()).optional().meta({
+      description:
+        'Nutrient fields whose effective value is a minimum ("at least"): from the recipe page the food was imported from, or from any of a composite\'s ingredients. Left out when there are none.',
+    }),
+    recipe_source: recipeSourceSchema.optional().meta({
+      description: 'Where the food came from, when it was imported from a recipe page.',
     }),
     sensitivities: z
       .array(z.object({ id: z.string().uuid(), name: z.string(), color: z.string().nullable().optional() }))

@@ -44,6 +44,7 @@ import {
   updateParticipationThreadState,
   upsertChallengeMember,
 } from '../db/index.ts'
+import { logHiddenError, routeErrorMessage } from '../http-error.ts'
 import { normalizeWellKnownQuantpub, wireMetricToMetricType } from './activitypub/quant-wire.ts'
 import { notifyChallengeJoined } from './challenge-notifications.ts'
 import { entryToMemberData, quantMetricForSpec } from './challenge-quantpub.ts'
@@ -65,6 +66,11 @@ export class JoinChallengeError extends Error {
     this.name = 'JoinChallengeError'
     this.kind = kind
   }
+}
+
+const federationError = (label: string, error: unknown, fallback: string): JoinChallengeError => {
+  logHiddenError(label, error)
+  return new JoinChallengeError(routeErrorMessage(error, fallback), 'federation')
 }
 
 const trimSlashes = (s: string): string => s.replace(/\/+$/, '')
@@ -566,10 +572,7 @@ export const joinChallenge = async ({
       user,
     })
   } catch (error) {
-    throw new JoinChallengeError(
-      error instanceof Error ? error.message : 'Failed to join challenge',
-      'federation',
-    )
+    throw federationError(`Joining the challenge at ${parsed.base}`, error, 'Failed to join challenge')
   }
 }
 
@@ -656,9 +659,6 @@ export const previewChallenge = async ({
   try {
     return { ...identity, ...(await previewRemote(parsed)) }
   } catch (error) {
-    throw new JoinChallengeError(
-      error instanceof Error ? error.message : 'Failed to read the challenge',
-      'federation',
-    )
+    throw federationError(`Reading the challenge at ${parsed.base}`, error, 'Failed to read the challenge')
   }
 }

@@ -102,6 +102,21 @@ describe('injectShareMeta', () => {
     expect(html).toContain('<body><div id="app"></div></body>')
   })
 
+  test('keeps replacement patterns in user text as they were written', () => {
+    const patterns = "$& $` $' $1 $$"
+    const escaped = "$&amp; $` $' $1 $$"
+    const html = injectShareMeta(template, { ...meta, description: `d ${patterns}`, title: `t ${patterns}` })
+
+    expect(html).toContain(`<title>t ${escaped}</title>`)
+    expect(html).toContain(`<meta property="og:title" content="t ${escaped}">`)
+    expect(html).toContain(`<meta name="description" content="d ${escaped}">`)
+    const [beforeTitle, afterTitle] = template.split('<title>Aurboda</title>')
+    expect(html.startsWith(`${beforeTitle}<title>`)).toBe(true)
+    expect(html.endsWith(afterTitle!.trimStart())).toBe(true)
+    expect(html.match(/<\/head>/g)).toHaveLength(1)
+    expect(html.match(/<html/g)).toHaveLength(1)
+  })
+
   test('appends when no </head> is present', () => {
     const result = injectShareMeta('<html><title>x</title></html>', meta)
     expect(result).toContain('og:title')

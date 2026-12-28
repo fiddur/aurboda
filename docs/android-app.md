@@ -131,13 +131,29 @@ showing. Only a page of the signed-in server comes back this way, and never a si
 (`restorablePageUrl`); otherwise the destination's own page loads. The page's back history is not kept:
 back on a restored page other than the destination's own first goes to the destination's page, and the
 next back leaves it. Signed
-out, the saved place is dropped and the login screen shows. An embedded page's saved URL is kept per
+out, the saved place is dropped and the login screen shows; only a [shared recipe](#shared-recipe-pages)
+is kept for the login (`navigationToRestore`). An embedded page's saved URL is kept per
 account, so the same account signing in again in that restored task finds its tab on the page it was
 showing, and another account does not.
 
 `uiMode` is left out of `configChanges` on purpose: an embedded page's `prefers-color-scheme` follows
 the theme its WebView was built with, and that theme is not resolved again unless the activity is
 rebuilt.
+
+## Shared recipe pages
+
+`MainActivity` is a share target for `text/plain` (`ACTION_SEND`), so the browser's **Share** offers Aurboda
+for a page. The share opens the embedded [`/meals/share`](features/recipes.md#sharing-a-page-to-aurboda) in
+the More tab, where the recipe is added to a meal.
+
+Any app can send a share, so only one thing of it is passed on: the first `https://` address in the first
+4000 characters of the shared text, encoded as the `url` parameter of that one page (`sharedRecipeLink` in
+`AppState.kt`). The rest of the text, a subject, files and `http://` addresses are not. A text without such an address opens the page empty,
+which asks for one; a share without any text only opens the app.
+
+The shared text is removed from the intent once taken, so neither a rebuilt activity nor a task reopened from
+Recents repeats the share. Signed out, the login screen comes first and the share page after it. A token that
+the server turns out to refuse logs the app out and drops the share, which then has to be made again.
 
 ## Notifications
 
@@ -352,7 +368,8 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
   and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
   in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
-  updates the bridge and dispatches a window event, `aurboda-native-auth`, on a trusted page; the web
+  updates the bridge and dispatches a window event, `aurboda-native-auth`, only while the page shown is on
+  the server's own origin (the refresh carries the token); the web
   app reads the bridge again and applies it as at startup, without a reload. This
   works because both the web app (localStorage) and the Android app
   (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app's token is a
@@ -595,6 +612,17 @@ passkey signup the page hands the new token back, the app checks it and signs in
   names no created activity is refused the same way, with its own reason and a
   `422`, since sending it again would add the activity twice.
 
+## Backups
+
+The app leaves its sign-in store (`AurbodaSecurePrefs`) and the local ActivityWatch key out of Android's
+cloud backup and device transfer: both are encrypted with a key that never leaves the device, so a copy
+could not be read elsewhere. A restored or transferred install asks to sign in again. The stores with data
+still queued for upload (`PendingDataStore`, the phone sensors' `PhoneSensors` and the timer widgets'
+`activity_timers`) are left out of cloud backup but move with a direct device transfer on Android 12 and
+newer. The last two hold their settings as well, so after a cloud restore the phone sensors are off until
+turned on again. The rules are `res/xml/data_extraction_rules.xml`, and `res/xml/backup_rules.xml` for Android
+11 and older, whose one rule set covers both kinds, so there the queued data does not move either.
+
 ## Live sensors
 
 The native **Live** screen (`ui/screens/LiveScreen.kt`) connects to Bluetooth LE sensors that
@@ -605,6 +633,12 @@ and steps, the sync state (with **Enable HC** while Health Connect writes are no
 **Auto-reconnect** switch and **Disconnect**. A heart-rate card also shows HRV (RMSSD over the
 RR intervals, with a five-minute chart) once enough intervals are in. The **Phone Step Counter**
 card counts steps from the phone's own step sensor instead.
+
+While a sensor is connected and the Live screen is the one showing, the phone's screen stays on, so
+a heart rate can be watched through a whole session. A sensor that drops out keeps it on for two
+more minutes while the app waits for it to come back; **Stop**, and a last **Disconnect** unless
+the phone step counter is counting, let it go at once. With no sensor connected, on another screen
+or with the app in the background, the screen sleeps as usual.
 
 Treadmills that speak the Fitness Machine profile (FTMS service `0x1826`, Treadmill Data
 characteristic `0x2ACD`, e.g. a Star Trac OpenHub console once its Bluetooth button is pressed)
@@ -625,7 +659,7 @@ distance of its own, the distance integrated from the speed samples. Distance an
 themselves are not stored, and the console's own heart rate is not used.
 
 The treadmill card's **Log activity automatically** switch logs an activity from the belt speed
-(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and off by
+(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and on by
 default. A session starts at the first moving reading and ends when the belt has stood still, or the
 treadmill has been out of reach, for more than 5 minutes, or at once when the treadmill disconnects
 without auto-reconnect or the sensors stop. The activity ends where the movement ended, not when the
@@ -638,6 +672,11 @@ retried by the next sync. Each connected treadmill has a session of its own, so 
 once log two activities that overlap in time. A session is tracked whatever the switch says and the
 switch is read when it ends, so turning it on mid-run logs from the belt's start. The open sessions
 are stored every five seconds, so they survive the system killing the service.
+
+The Live screen, also with Bluetooth off, keeps a note for a day for each session of a minute or more
+of movement that was not logged because the switch was off, until **Log it** logs it through the same
+queue or **Dismiss** removes the note. A logged session is confirmed by a note too, which the next
+session's end, **Dismiss** or a day removes.
 
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
@@ -1011,6 +1050,10 @@ a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
 Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
 Back. Without its arguments the test is skipped, so a local `connectedAndroidTest` passes.
+
+`ShareRecipeTest` starts the app with a shared page while signed out, logs in, and checks that the embedded
+page is `/meals/share` with the address (`share-…-after-login`); a second share then reaches the running app
+(`share-…-while-running`).
 
 `PasskeyTest` creates passkeys in the app: from the login screen it opens **Create an account**,
 chooses **Continue without email** on the embedded signup page, types a fresh `pk…` username and

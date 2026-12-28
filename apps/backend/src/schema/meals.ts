@@ -195,6 +195,90 @@ export const mealsTables: Record<string, string> = {
       ON food_item_portions (food_item_id, sort_order, id)
   `,
 
+  // `url` keeps a private `?key=`; `url_key` is the address without it, and with
+  // (host, site_recipe_id) it recognises a recipe imported before.
+  food_item_recipe_sources: `
+    CREATE TABLE IF NOT EXISTS food_item_recipe_sources (
+      food_item_id      UUID PRIMARY KEY REFERENCES food_items(id) ON DELETE CASCADE,
+      url               TEXT NOT NULL,
+      url_key           TEXT NOT NULL,
+      host              TEXT NOT NULL,
+      site_recipe_id    TEXT,
+      format            VARCHAR(20) NOT NULL,
+      nutrition_state   VARCHAR(20) NOT NULL,
+      minimum_fields    TEXT[] NOT NULL DEFAULT '{}',
+      image_url         TEXT,
+      servings_text     TEXT,
+      source_updated_at TIMESTAMPTZ,
+      content_hash      TEXT NOT NULL,
+      fetched_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  food_item_recipe_sources_indexes: `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_food_item_recipe_sources_url_key
+      ON food_item_recipe_sources (url_key);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_food_item_recipe_sources_site_id
+      ON food_item_recipe_sources (host, site_recipe_id) WHERE site_recipe_id IS NOT NULL
+  `,
+  // True for a recipe only the person's sign-in at its site could read.
+  food_item_recipe_sources_needs_connection: `
+    ALTER TABLE food_item_recipe_sources
+      ADD COLUMN IF NOT EXISTS needs_connection BOOLEAN NOT NULL DEFAULT false
+  `,
+  // Of the food's numbers as the last read left them, which tells a later edit by hand; NULL when not known.
+  food_item_recipe_sources_stored_numbers_hash: `
+    ALTER TABLE food_item_recipe_sources
+      ADD COLUMN IF NOT EXISTS stored_numbers_hash TEXT
+  `,
+  // For numbers worked out from ingredients: how many of the recipe's lines have something to count.
+  food_item_recipe_sources_ingredient_lines: `
+    ALTER TABLE food_item_recipe_sources
+      ADD COLUMN IF NOT EXISTS ingredient_lines INTEGER
+  `,
+  // The food last chosen for an ingredient of this name (folded). One `measure` of it was `base_amount` of the
+  // food's `base_unit`. `food_item_id` is a soft pointer, since the food can be a shared one.
+  ingredient_food_matches: `
+    CREATE TABLE IF NOT EXISTS ingredient_food_matches (
+      name_key     TEXT PRIMARY KEY,
+      food_item_id UUID NOT NULL,
+      measure      TEXT,
+      base_amount  DOUBLE PRECISION,
+      base_unit    TEXT,
+      last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+
+  recipe_sites: `
+    CREATE TABLE IF NOT EXISTS recipe_sites (
+      id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      origin      TEXT NOT NULL,
+      host        TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      kind        TEXT NOT NULL,
+      search_kind TEXT,
+      sort_order  INTEGER NOT NULL DEFAULT 0,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  recipe_sites_indexes: `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_recipe_sites_origin ON recipe_sites (origin)
+  `,
+  // The person's sign-in to a Byggvir collection; the row exists only once a sign-in is complete.
+  recipe_site_connections: `
+    CREATE TABLE IF NOT EXISTS recipe_site_connections (
+      site_id             UUID PRIMARY KEY REFERENCES recipe_sites(id) ON DELETE CASCADE,
+      client_id           TEXT NOT NULL,
+      token_endpoint      TEXT NOT NULL,
+      revocation_endpoint TEXT,
+      access_token        TEXT NOT NULL,
+      refresh_token       TEXT,
+      expires_at          TIMESTAMPTZ,
+      scope               TEXT NOT NULL,
+      connected_at        TIMESTAMPTZ NOT NULL,
+      needs_sign_in       BOOLEAN NOT NULL DEFAULT false
+    )
+  `,
+
   // Fuzzy/accent-insensitive search support: pg_trgm + unaccent extensions,
   // an IMMUTABLE wrapper around unaccent so it can index, and a GIN trigram
   // index over the unaccented name. Both extensions are "trusted" in PG13+,
@@ -311,6 +395,11 @@ export const mealsTables: Record<string, string> = {
       salt            DOUBLE PRECISION,
       sensitivities   TEXT[]
     )
+  `,
+
+  // Nutrients whose snapshot value is a minimum; NULL means none.
+  meal_food_items_minimum_fields: `
+    ALTER TABLE meal_food_items ADD COLUMN IF NOT EXISTS minimum_fields TEXT[]
   `,
 
   meal_food_items_indexes: `

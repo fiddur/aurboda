@@ -141,7 +141,7 @@ function CalendarItem({
     <div class="calendar-item">
       <div class="calendar-info">
         <span class="calendar-name">{calendar.name}</span>
-        <span class="calendar-url">{calendar.url}</span>
+        {calendar.host && <span class="calendar-url">{calendar.host}</span>}
         {calendar.username && (
           <span class="calendar-url">
             User name: {calendar.username}

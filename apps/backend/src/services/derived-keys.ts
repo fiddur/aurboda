@@ -6,7 +6,7 @@ export const assertSessionSecret = (secret: string): void => {
   if (!secret || Buffer.from(secret).length !== 32) throw new Error(SESSION_SECRET_ERROR)
 }
 
-export type KeyPurpose = 'invitation' | 'export'
+export type KeyPurpose = 'invitation' | 'export' | 'recipe-site-state'
 
 export const deriveKey = (secret: string, purpose: KeyPurpose): Buffer => {
   assertSessionSecret(secret)

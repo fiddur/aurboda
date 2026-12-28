@@ -28,6 +28,7 @@ export const SESSION_ONLY_OPERATIONS = [
   'DELETE /webauthn/credentials/{id}',
   'PATCH /admin/settings',
   'POST /admin/invitations',
+  'POST /admin/invitations/cancel',
   'POST /admin/oidc-providers',
   'PUT /admin/oidc-providers/{id}',
   'DELETE /admin/oidc-providers/{id}',

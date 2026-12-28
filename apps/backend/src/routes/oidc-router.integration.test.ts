@@ -291,7 +291,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       discover: createDiscoveryCache(oidcClient),
       dynamicEnabled: async () => dynamicEnabled,
       ensureRegistered: discovery.ensureRegistered,
-      invitationAuth: { validateInvitationToken: () => ({ valid: true }) } as never,
+      invitationAuth: { validateInvitationToken: async () => ({ valid: true }) } as never,
       log: { error: vi.fn(), warn: vi.fn() },
       loginMethods: createLoginMethodCounter({
         countOidcLinks: oidcStore.countOidcLinks,

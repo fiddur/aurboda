@@ -87,6 +87,34 @@ class WebLinkTest {
     }
 
     @Test
+    fun `a page is on its own origin, whatever the case or a default port`() {
+        assertTrue(isOnOrigin("https://aurboda.net/feed?embed=1", "https://aurboda.net"))
+        assertTrue(isOnOrigin("http://192.168.1.5:3000/feed", "http://192.168.1.5:3000"))
+        assertTrue(isOnOrigin("https://aurboda.net/feed", "https://Aurboda.NET"))
+        assertTrue(isOnOrigin("https://aurboda.net/feed", "https://aurboda.net:443"))
+        assertTrue(isOnOrigin("http://nas/feed", "http://nas:80"))
+    }
+
+    @Test
+    fun `another host, port or scheme, or a page without an origin, is not on the origin`() {
+        for (url in listOf(
+            null,
+            "https://other.example/feed",
+            "https://aurboda.net.other.example/feed",
+            "https://aurboda.net:8443/feed",
+            "http://aurboda.net/feed",
+            "about:blank",
+            "data:text/html,hello",
+            "not a url",
+        )) {
+            assertFalse(url, isOnOrigin(url, "https://aurboda.net"))
+        }
+        assertFalse(isOnOrigin("https://aurboda.net/feed", null))
+        assertFalse(isOnOrigin(null, null))
+        assertFalse(isOnOrigin("about:blank", "about:blank"))
+    }
+
+    @Test
     fun `a page of the server is restorable, unchanged`() {
         for (url in listOf(
             "https://aurboda.net/",

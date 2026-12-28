@@ -26,6 +26,7 @@ import {
   type MealFoodItemLink,
   type Micros,
 } from '../db/index.ts'
+import { isClientFacingError } from '../http-error.ts'
 import { getCentralDb } from './central-db.ts'
 import { withDerivedNutrients } from './derived-nutrients.ts'
 import {
@@ -101,6 +102,7 @@ interface MealResponse {
   nutrients?: Record<string, number>
   nutrient_data_incomplete?: boolean
   sensitivities?: string[]
+  minimum_fields?: string[]
   created_at: string
   journal_entries?: JournalEntryRef[]
 }
@@ -146,6 +148,12 @@ const computeMealSensitivities = (meal: EnrichedMeal): string[] | undefined => {
   return [...new Set([...direct, ...fromItems])]
 }
 
+/** The union of the items' snapshots: a total with a minimum in it is itself a minimum. */
+const mealMinimumFields = (meal: EnrichedMeal): string[] | undefined => {
+  const fields = new Set((meal.food_items ?? []).flatMap((item) => item.minimum_fields ?? []))
+  return fields.size > 0 ? [...fields] : undefined
+}
+
 const formatMeal = (meal: EnrichedMeal): MealResponse => ({
   calories: meal.calories,
   carbs: meal.carbs,
@@ -156,6 +164,7 @@ const formatMeal = (meal: EnrichedMeal): MealResponse => ({
   id: meal.id,
   meal_type: meal.meal_type,
   micros: meal.micros,
+  minimum_fields: mealMinimumFields(meal),
   name: meal.name,
   notes: meal.notes,
   nutrient_data_incomplete: meal.nutrient_data_incomplete,
@@ -203,6 +212,7 @@ const linksToFoodItems = (
       fat: link.fat as number | undefined,
       fiber: link.fiber as number | undefined,
       sensitivities: sensitivities.length > 0 ? sensitivities : undefined,
+      minimum_fields: link.minimum_fields,
     }
   })
 
@@ -313,6 +323,46 @@ const computeScale = (
   return reqQty / defaultQty
 }
 
+/** An amount in a unit that is neither the food's base unit nor one of its portions cannot be scaled. */
+const hasUnknownUnit = (
+  { unit }: Pick<FoodItemInput, 'unit'>,
+  { default_unit }: MergedFoodItem,
+  portion: FoodItemPortionRow | null,
+): boolean => portion === null && !!unit && !!default_unit && unit !== default_unit
+
+/** An amount in the name of one of the food's portions, sent without the portion's id, is in that portion. */
+const inNamedPortion = <T extends Omit<FoodItemInput, 'name'>>(
+  fi: T,
+  { default_unit }: MergedFoodItem,
+  portions: FoodItemPortionRow[],
+): T => {
+  if (fi.food_item_portion_id || !fi.unit || fi.unit === default_unit || !fi.quantity || fi.quantity <= 0) {
+    return fi
+  }
+  const portion = portions.find(({ label_unit }) => label_unit === fi.unit)
+  return portion ? { ...fi, food_item_portion_id: portion.id, portion_count: fi.quantity } : fi
+}
+
+/** A logged row to be written again as it is. */
+const passThroughLink = (link: MealFoodItemLink): Record<string, unknown> => {
+  const out: Record<string, unknown> = {
+    food_item_id: link.food_item_id,
+    food_item_name: link.legacy_food_item_name,
+    food_item_icon: link.legacy_food_item_icon,
+    quantity: link.quantity,
+    sort_order: link.sort_order,
+    unit: link.unit,
+    food_item_portion_id: link.food_item_portion_id,
+    portion_count: link.portion_count,
+    minimum_fields: link.minimum_fields,
+  }
+  for (const field of NUTRIENT_FIELD_NAMES) {
+    const v = link[field]
+    if (typeof v === 'number') out[field] = v
+  }
+  return out
+}
+
 const round2 = (n: number): number => Math.round(n * 100) / 100
 
 /**
@@ -332,6 +382,8 @@ const round2 = (n: number): number => Math.round(n * 100) / 100
  * default_quantity`, and the legacy `quantity` / `unit` columns store
  * `portion_count` + the portion's `label_unit` so display fallback keeps
  * working even if the portion is later deleted.
+ *
+ * `minimumFields` are the food's; the row keeps those it has a value for.
  */
 export const buildScaledJunctionItem = (
   fi: FoodItemInput,
@@ -339,6 +391,7 @@ export const buildScaledJunctionItem = (
   sortOrder: number,
   effectiveValues: Record<string, number>,
   portion: FoodItemPortionRow | null = null,
+  minimumFields: string[] = [],
 ): Record<string, unknown> => {
   const scale = computeScale(fi, canonical, portion)
   const usingPortion = isUsingPortion(fi, portion)
@@ -358,6 +411,8 @@ export const buildScaledJunctionItem = (
       junctionItem[field] = round2(v * scale)
     }
   }
+  const minimums = minimumFields.filter((field) => typeof junctionItem[field] === 'number')
+  if (minimums.length > 0) junctionItem.minimum_fields = minimums
   return junctionItem
 }
 
@@ -399,6 +454,7 @@ interface PreparedFoodItem {
   /** Effective nutrient values: composite-derived / reference-enriched / atomic. */
   effective: Record<string, number>
   portion: FoodItemPortionRow | null
+  minimumFields?: string[]
 }
 
 /**
@@ -448,26 +504,46 @@ const prepareFoodItems = async (
 ): Promise<PreparedFoodItem[]> => {
   const service = createFoodItemsService(getCentralDb())
   const prepared: PreparedFoodItem[] = []
-  for (const fi of foodItems) {
-    const canonical = await resolveCanonical(user, fi, source)
+  for (const input of foodItems) {
+    const canonical = await resolveCanonical(user, input, source)
     if (!canonical) continue
     const detail = await service.getDetail(user, canonical.id)
+    const fi = inNamedPortion(input, canonical, detail?.portions ?? [])
     const effective = detail ? getEffectiveNutrients(detail) : {}
     const portion = await resolvePortionForInput(user, fi, canonical)
-    prepared.push({ fi, canonical, effective, portion })
+    prepared.push({ fi, canonical, effective, portion, minimumFields: detail?.minimum_fields })
   }
   return prepared
 }
 
-/** Pure mapping over already-validated inputs — never throws. */
+const refusedFoodItems = (error: unknown): MealResult => {
+  if (!isClientFacingError(error)) throw error
+  return { error: error.message, errorCode: 'invalid', success: false }
+}
+
+/**
+ * Pure mapping over already-validated inputs — never throws. A row of `former` that is sent again unchanged keeps its
+ * numbers when its unit is one the food does not count in any more.
+ */
 const writePreparedToJunction = async (
   user: string,
   mealId: string,
   prepared: PreparedFoodItem[],
+  former: MealFoodItemLink[] = [],
 ): Promise<void> => {
-  const junctionItems = prepared.map((p, i) =>
-    buildScaledJunctionItem(p.fi, p.canonical, i, p.effective, p.portion),
-  )
+  const junctionItems = prepared.map((p, i) => {
+    const kept = hasUnknownUnit(p.fi, p.canonical, p.portion)
+      ? former.find(
+          (link) =>
+            link.food_item_id === p.canonical.id &&
+            link.unit === p.fi.unit &&
+            link.quantity === p.fi.quantity,
+        )
+      : undefined
+    return kept
+      ? { ...passThroughLink(kept), sort_order: i }
+      : buildScaledJunctionItem(p.fi, p.canonical, i, p.effective, p.portion, p.minimumFields)
+  })
   await setMealFoodItems(user, mealId, junctionItems as Parameters<typeof setMealFoodItems>[2])
 }
 
@@ -508,11 +584,7 @@ export async function addMeal(user: string, input: AddMealInput): Promise<MealRe
     try {
       prepared = await prepareFoodItems(user, input.food_items, input.source ?? 'manual')
     } catch (err) {
-      return {
-        error: err instanceof Error ? err.message : 'Invalid food items',
-        errorCode: 'invalid',
-        success: false,
-      }
+      return refusedFoodItems(err)
     }
   }
 
@@ -563,11 +635,7 @@ export async function updateMealById(user: string, id: string, input: UpdateMeal
       if (!existing) return { error: 'Meal not found', errorCode: 'not_found', success: false }
       prepared = await prepareFoodItems(user, input.food_items!, existing.source)
     } catch (err) {
-      return {
-        error: err instanceof Error ? err.message : 'Invalid food items',
-        errorCode: 'invalid',
-        success: false,
-      }
+      return refusedFoodItems(err)
     }
   }
 
@@ -587,7 +655,7 @@ export async function updateMealById(user: string, id: string, input: UpdateMeal
     if (!replacingWithItems) {
       await setMealFoodItems(user, id, [])
     } else {
-      await writePreparedToJunction(user, id, prepared)
+      await writePreparedToJunction(user, id, prepared, await getMealFoodItems(user, id))
     }
     const recomputed = await recomputeMealMacros(user, id, pickExplicitMacros(input))
     if (recomputed) meal = recomputed
@@ -641,49 +709,31 @@ export async function resnapshotMealsForFoodItem(
   // round-trip per refreshed link. A link whose food_item_portion_id is
   // present but absent from this map points at a portion that has since
   // been deleted — handled below by preserving the existing snapshot.
-  const portionsById = new Map((await listPortionsForFoodItem(user, foodItemId)).map((p) => [p.id, p]))
-
-  // Pass-through serialization used both for unrelated rows and for rows
-  // whose portion has been deleted (where rescaling would corrupt the
-  // snapshot — see below).
-  const passThroughLink = (link: MealFoodItemLink): Record<string, unknown> => {
-    const out: Record<string, unknown> = {
-      food_item_id: link.food_item_id,
-      food_item_name: link.legacy_food_item_name,
-      food_item_icon: link.legacy_food_item_icon,
-      quantity: link.quantity,
-      sort_order: link.sort_order,
-      unit: link.unit,
-      food_item_portion_id: link.food_item_portion_id,
-      portion_count: link.portion_count,
-    }
-    for (const field of NUTRIENT_FIELD_NAMES) {
-      const v = link[field]
-      if (typeof v === 'number') out[field] = v
-    }
-    return out
-  }
+  const portions = await listPortionsForFoodItem(user, foodItemId)
+  const portionsById = new Map(portions.map((p) => [p.id, p]))
 
   const mealIds = await findMealsContainingFoodItem(user, foodItemId)
   let rowsUpdated = 0
   for (const mealId of mealIds) {
     const links = await getMealFoodItems(user, mealId)
-    const updated = links.map((link) => {
-      if (link.food_item_id !== foodItemId) {
-        return passThroughLink(link)
+    const updated = links.map((logged) => {
+      if (logged.food_item_id !== foodItemId) {
+        return passThroughLink(logged)
       }
+      const link = inNamedPortion(logged, canonical, portions)
       // Portion was logged but has since been deleted: don't rescale. The
       // recorded `quantity` is the entered count and `unit` is the portion's
       // label (e.g. 'ruta'), which doesn't match the canonical default_unit
       // (e.g. 'g') — running it through computeScale
       // would fall back to scale=1 and overwrite the row with the full
       // per-default-quantity nutrients, making it more wrong than before.
-      // Preserve the frozen snapshot instead.
-      if (link.food_item_portion_id && !portionsById.has(link.food_item_portion_id)) {
+      // Preserve the frozen snapshot instead. The same holds for a unit the food
+      // does not count in any more.
+      const portion = link.food_item_portion_id ? (portionsById.get(link.food_item_portion_id) ?? null) : null
+      if ((link.food_item_portion_id && !portion) || hasUnknownUnit(link, canonical, portion)) {
         return passThroughLink(link)
       }
       rowsUpdated++
-      const portion = link.food_item_portion_id ? (portionsById.get(link.food_item_portion_id) ?? null) : null
       const fi: FoodItemInput = {
         food_item_id: foodItemId,
         food_item_portion_id: portion ? portion.id : undefined,
@@ -692,7 +742,14 @@ export async function resnapshotMealsForFoodItem(
         quantity: link.quantity as number | undefined,
         unit: link.unit as string | undefined,
       }
-      return buildScaledJunctionItem(fi, canonical, link.sort_order, effective, portion)
+      return buildScaledJunctionItem(
+        fi,
+        canonical,
+        link.sort_order,
+        effective,
+        portion,
+        detail.minimum_fields,
+      )
     })
     await setMealFoodItems(user, mealId, updated as Parameters<typeof setMealFoodItems>[2])
     await recomputeMealMacros(user, mealId)

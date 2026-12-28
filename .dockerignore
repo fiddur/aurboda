@@ -21,6 +21,9 @@ build
 **/*.test.ts
 **/*.spec.ts
 coverage
+apps/backend/src/test/*
+# Imported by in-container probes, see tryouts/recipes.md
+!apps/backend/src/test/inbox-context.ts
 
 # Documentation (not needed in container)
 *.md

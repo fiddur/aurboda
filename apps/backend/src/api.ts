@@ -351,7 +351,7 @@ import {
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
 import { createGuardedFetch } from './services/guarded-fetch.ts'
-import { createInvitationAuth } from './services/invitation.ts'
+import { createInvitationAuth, readInvitationsCancelledAt } from './services/invitation.ts'
 import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
 import { fetchLinkCard } from './services/link-cards/fetch-card.ts'
 import { configureLinkCards, createLinkCards, LINK_CARD_RETENTION_MS } from './services/link-cards/index.ts'
@@ -401,6 +401,7 @@ import {
   readPublicTagRetentionDays,
 } from './services/public-tags.ts'
 import { accountUploadLimiter, createTokenBucketLimiter, RATE_LIMITS } from './services/rate-limit.ts'
+import { configureRecipeSiteConnections, recipeSiteConnections } from './services/recipes/connection.ts'
 import {
   createRelayActions,
   createRelayInboxHooks,
@@ -506,7 +507,9 @@ const main = async () => {
   const forbidden = httpError(403, 'Forbidden')
 
   const sessionSecret = process.env.SESSION_SECRET ?? ''
-  const invitationAuth = createInvitationAuth(sessionSecret)
+  const invitationAuth = createInvitationAuth(sessionSecret, {
+    cancelledAt: () => readInvitationsCancelledAt(getCentralDb()),
+  })
   const exportTokens = createExportTokens(sessionSecret)
 
   const postListenCallbacks: Array<() => Promise<void>> = []
@@ -550,6 +553,7 @@ const main = async () => {
     `🔎 Information pages are ${infoPagesRule.indexable ? 'indexable' : 'kept out of search engines'} (INDEX_INFO_PAGES=${process.env.INDEX_INFO_PAGES ?? 'unset'})`,
   )
   configureStructuredChallenge({ apiBaseUrl, webHost })
+  configureRecipeSiteConnections({ apiBaseUrl, sessionSecret, webHost })
   const dumpExporter = createDumpExporter()
   const dataExport = {
     exporter: dumpExporter,
@@ -1368,6 +1372,7 @@ const main = async () => {
         },
         name: 'Nextcloud',
       },
+      { disconnect: (user) => recipeSiteConnections.disconnectAll(user), name: 'Byggvir' },
     ],
     listUsers: () => listUserNames(userDb),
     notifyAdmins: notifyAdminsOfAccountDeletion({
@@ -2126,6 +2131,7 @@ const main = async () => {
 
   const authMiddleware = createAuthMiddleware(bearerUser, unauthorized, isDeletedUser, accountGate)
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
+  const serviceRole = process.env.PGUSER
 
   registerAuthRoutes({
     httpd,
@@ -2135,6 +2141,7 @@ const main = async () => {
     failedLogins: rateLimits.failedLogins,
     invitationAuth,
     passwordOnly,
+    serviceRole,
     sessionRevocation,
     signupBudget,
     userDb,
@@ -2261,6 +2268,8 @@ const main = async () => {
       insertPlace,
       loginToUserDb,
       resolveApiToken: resolveUserApiToken,
+      serviceRole,
+      userExists: (username) => userExists(userDb, username),
       readOnlyRefusal: (user) => safeRefusal(accountGate, user),
       onLocationInserted: (user, time) => {
         detectionTrigger.triggerDetectionForUser(user)

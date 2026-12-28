@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.test.espresso.web.model.Atoms
 import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
 import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
 import androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView
@@ -18,6 +17,7 @@ import androidx.test.espresso.web.webdriver.Locator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
+import org.json.JSONTokener
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -165,7 +165,7 @@ class PasskeyTest {
         "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSONObject.quote(value)});" +
         "e.dispatchEvent(new Event('input',{bubbles:true}));" +
         "return e.value;"
-    val held = steps.webView().perform(Atoms.script(script, Atoms.castOrDie(String::class.java))).get()
+    val held = JSONTokener(steps.runInPage(script)).nextValue()
     check(held == value) { "the field holds '$held'" }
   }
 

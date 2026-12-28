@@ -72,6 +72,10 @@ export const foodItemSchema = z
       .optional()
       .meta({ description: 'Icon for this food item (emoji or image URL)' }),
     micros: microsSchema.meta({ description: 'Micronutrients for this food item' }),
+    minimum_fields: z.array(z.string()).optional().meta({
+      description:
+        'Nutrient fields whose value is a minimum ("at least"): the food is or contains an imported recipe whose site had no figure for some ingredient. Stored when the meal is logged, like the values. Left out when there are none.',
+    }),
     name: z.string().min(1).max(255).meta({ description: 'Food item name' }),
     protein: z.number().optional().meta({ description: 'Protein in grams' }),
     quantity: z.number().optional().meta({ description: 'Quantity consumed' }),
@@ -148,6 +152,10 @@ export const mealSchema = z
     meal_type: mealTypeSchema.optional().meta({ description: 'Type of meal' }),
     micros: microsSchema.meta({
       description: 'Micronutrients — keys are nutrient names, values are numbers (legacy) or { value, unit }',
+    }),
+    minimum_fields: z.array(z.string()).optional().meta({
+      description:
+        'Nutrient fields whose total is a minimum ("at least"), because it is one for at least one of the food items. Left out when there are none.',
     }),
     name: z
       .string()

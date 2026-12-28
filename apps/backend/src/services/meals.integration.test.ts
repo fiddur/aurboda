@@ -9,12 +9,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { setIngredients } from '../db/food-item-ingredients.ts'
 import { insertFoodItemPortion } from '../db/food-item-portions.ts'
-import { updateFoodItem, upsertFoodItem } from '../db/food-items.ts'
+import { insertRecipeSource } from '../db/food-item-recipe-sources.ts'
+import { setFoodItemReference, updateFoodItem, upsertFoodItem } from '../db/food-items.ts'
 import { getMealFoodItemsBatch } from '../db/meal-food-items.ts'
 import { getMealById, getMeals as dbGetMeals } from '../db/meals.ts'
 import { getNoteById, getNotesForEntity, insertNote } from '../db/notes.ts'
 import { insertSensitivityFlag, setFoodItemSensitivities } from '../db/sensitivities.ts'
 import { cleanTestDb, getTestDbClient, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { getCentralDb } from './central-db.ts'
+import { cacheCompositeNutrients, createFoodItemsService } from './food-items.ts'
 import {
   addMeal,
   deleteMealById,
@@ -319,6 +322,168 @@ describe('Meals service integration tests', () => {
       expect(result.rows_updated).toBe(1)
       const links = (await getMealFoodItemsBatch(user, [meal.data!.id])).get(meal.data!.id) ?? []
       expect(links[0].calories).toBe(120) // 50/100 × 240
+    })
+
+    test('a row in a unit the food no longer has keeps its numbers, also when its meal is edited', async () => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, {
+        calories: 90,
+        default_quantity: 1,
+        default_unit: 'slice',
+        name: 'Bread',
+      })
+      const slices = { food_item_id: food.id, name: 'Bread', quantity: 2, unit: 'slice' }
+      const meal = await addMeal(user, { food_items: [slices], time: '2025-06-15T08:00:00Z' })
+      const mealId = meal.data!.id
+      await updateFoodItem(user, food.id, { calories: 250, default_quantity: 100, default_unit: 'g' })
+
+      expect((await resnapshotMealsForFoodItem(user, food.id)).rows_updated).toBe(0)
+      expect((await getMealById(user, mealId))!.calories).toBe(180)
+      const grams = { food_item_id: food.id, name: 'Bread', quantity: 40, unit: 'g' }
+      const edited = await updateMealById(user, mealId, { food_items: [grams, slices] })
+      expect(edited.data?.food_items?.map(({ calories }) => calories)).toEqual([100, 180])
+      expect(edited.data?.calories).toBe(280)
+    })
+  })
+
+  describe("an amount in a portion's name without its id", () => {
+    const bunsInGrams = async () => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, {
+        calories: 300,
+        default_quantity: 100,
+        default_unit: 'g',
+        name: 'Buns',
+      })
+      const bun = await insertFoodItemPortion(user, {
+        base_equivalent: 50,
+        food_item_id: food.id,
+        label_unit: 'bullar',
+      })
+      return { bun, food, row: { food_item_id: food.id, name: 'Buns', quantity: 3, unit: 'bullar' }, user }
+    }
+    const inBuns = (id: string) => ({
+      calories: 450,
+      food_item_portion_id: id,
+      portion_count: 3,
+      quantity: 3,
+      unit: 'bullar',
+    })
+
+    test('is that portion when a meal is added or updated', async () => {
+      const { bun, row, user } = await bunsInGrams()
+      const added = await addMeal(user, { food_items: [row], time: '2026-12-26T08:00:00Z' })
+      expect(added.data?.food_items).toMatchObject([inBuns(bun.id)])
+      const updated = await updateMealById(user, added.data!.id, {
+        food_items: [{ ...row, quantity: 50, unit: 'g' }, row],
+      })
+      expect(updated.data?.food_items).toMatchObject([
+        { calories: 150, food_item_portion_id: undefined },
+        inBuns(bun.id),
+      ])
+      const unknown = await updateMealById(user, added.data!.id, { food_items: [{ ...row, unit: 'Bullar' }] })
+      expect(unknown.data?.food_items).toMatchObject([{ calories: 300, food_item_portion_id: undefined }])
+    })
+
+    test('is that portion in a re-snapshot', async () => {
+      const { bun, food, row, user } = await bunsInGrams()
+      const added = await addMeal(user, { food_items: [row], time: '2026-12-26T08:00:00Z' })
+      await getTestDbClient().query(
+        'UPDATE meal_food_items SET food_item_portion_id = NULL, portion_count = NULL, calories = 300',
+      )
+      expect((await resnapshotMealsForFoodItem(user, food.id)).rows_updated).toBe(1)
+      expect((await getMeal(user, added.data!.id)).data?.food_items).toMatchObject([inBuns(bun.id)])
+    })
+  })
+
+  describe('minimum fields', () => {
+    const importedRecipe = async (
+      name: string,
+      nutrients: Record<string, number>,
+      minimum_fields: string[],
+    ) => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, { ...nutrients, default_quantity: 1, name })
+      await insertRecipeSource(user, {
+        content_hash: 'hash',
+        fetched_at: new Date('2026-12-26T12:00:00Z'),
+        food_item_id: food.id,
+        format: 'byggvir',
+        host: 'byggvir.example',
+        minimum_fields,
+        nutrition_state: 'full',
+        url: `https://byggvir.example/${name}`,
+        url_key: `https://byggvir.example/${name}`,
+      })
+      return food
+    }
+    const composite = async (name: string, ingredientIds: string[]) => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, { default_quantity: 1, name })
+      await setIngredients(
+        user,
+        food.id,
+        ingredientIds.map((ingredient_food_item_id) => ({ ingredient_food_item_id, quantity: 1 })),
+      )
+      await cacheCompositeNutrients(user, getCentralDb(), food.id)
+      return food
+    }
+    const minimumsOf = async (foodItemId: string) =>
+      (await createFoodItemsService(getCentralDb()).getDetail(getTestUser(), foodItemId))?.minimum_fields
+
+    test('are kept on the logged row and the meal until a resnapshot', async () => {
+      const user = getTestUser()
+      const buns = await importedRecipe('Buns', { calories: 150, fat: 5 }, ['fat', 'iron'])
+      const milk = await upsertFoodItem(user, { calories: 40, default_quantity: 1, name: 'Milk' })
+      const added = await addMeal(user, {
+        food_items: [
+          { food_item_id: buns.id, name: 'Buns', quantity: 2 },
+          { food_item_id: milk.id, name: 'Milk', quantity: 1 },
+        ],
+        time: '2026-12-26T08:00:00Z',
+      })
+      const read = async () => {
+        const { data } = await getMeal(user, added.data!.id)
+        return { items: data!.food_items!.map((item) => item.minimum_fields), meal: data!.minimum_fields }
+      }
+      expect(await read()).toEqual({ items: [['fat'], undefined], meal: ['fat'] })
+
+      await getTestDbClient().query('UPDATE food_item_recipe_sources SET minimum_fields = $1', [
+        ['calories', 'fat'],
+      ])
+      expect(await read()).toEqual({ items: [['fat'], undefined], meal: ['fat'] })
+
+      await resnapshotMealsForFoodItem(user, milk.id)
+      expect(await read()).toEqual({ items: [['fat'], undefined], meal: ['fat'] })
+
+      await resnapshotMealsForFoodItem(user, buns.id)
+      expect(await read()).toEqual({ items: [['calories', 'fat'], undefined], meal: ['calories', 'fat'] })
+    })
+
+    test('a composite has those of its ingredients, at any depth', async () => {
+      const user = getTestUser()
+      const buns = await importedRecipe('Buns', { calories: 150, fat: 5 }, ['fat', 'iron'])
+      const soup = await importedRecipe('Soup', { calories: 90, zinc: 1 }, ['calories', 'zinc'])
+      const salt = await upsertFoodItem(user, { default_quantity: 1, name: 'Salt', salt: 1 })
+      const inner = await composite('Buns with salt', [buns.id, salt.id])
+      const outer = await composite('Supper', [inner.id, soup.id])
+      expect(await minimumsOf(inner.id)).toEqual(['fat'])
+      expect((await minimumsOf(outer.id))?.toSorted()).toEqual(['calories', 'fat', 'zinc'])
+      expect(await minimumsOf(await composite('Salts', [salt.id]).then((f) => f.id))).toBeUndefined()
+
+      const { data } = await addMeal(user, {
+        food_items: [{ food_item_id: outer.id, name: 'Supper', quantity: 1 }],
+        time: '2026-12-26T18:00:00Z',
+      })
+      expect(data!.minimum_fields?.toSorted()).toEqual(['calories', 'fat', 'zinc'])
+    })
+
+    test('a value inherited from a referenced recipe keeps its mark, an own value does not get one', async () => {
+      const user = getTestUser()
+      const buns = await importedRecipe('Buns', { calories: 150, fat: 5 }, ['calories', 'fat'])
+      const own = await upsertFoodItem(user, { calories: 160, default_quantity: 1, name: 'My buns' })
+      await setFoodItemReference(user, own.id, buns.id)
+      expect(await minimumsOf(own.id)).toEqual(['fat'])
     })
   })
 
@@ -659,6 +824,26 @@ describe('Meals service integration tests', () => {
       expect(bad.success).toBe(false)
       expect(bad.errorCode).toBe('invalid')
       expect(bad.error).toMatch(/does not belong/i)
+    })
+
+    test('a database failure while the foods are resolved is thrown, not reported as invalid input', async () => {
+      const user = getTestUser()
+      const food = await upsertFoodItem(user, { name: 'F', default_quantity: 100, default_unit: 'g' })
+      const food_items = [{ food_item_id: food.id, name: 'F', quantity: 100, unit: 'g' }]
+      const meal = await addMeal(user, { food_items, time: '2026-04-26T15:00:00Z' })
+
+      const client = getTestDbClient()
+      await client.query('ALTER TABLE food_items RENAME COLUMN name TO name_away')
+      try {
+        await expect(addMeal(user, { food_items, time: '2026-04-26T16:00:00Z' })).rejects.toMatchObject({
+          code: '42703',
+        })
+        await expect(updateMealById(user, meal.data!.id, { food_items })).rejects.toMatchObject({
+          code: '42703',
+        })
+      } finally {
+        await client.query('ALTER TABLE food_items RENAME COLUMN name_away TO name')
+      }
     })
 
     test('resnapshot preserves the snapshot when the portion has been deleted', async () => {

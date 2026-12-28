@@ -24,7 +24,7 @@ export type SourceSettings = Pick<
   | 'lastfm_username'
   | 'nextcloud_connected'
   | 'oura_connected'
-  | 'rescue_time_key'
+  | 'rescue_time_key_set'
   | 'strava_connected'
   | 'wahoo_connected'
   | 'weather_enabled'
@@ -67,7 +67,7 @@ const hasProductivity = (activity: RecentSourceActivity, source: string, isMobil
   )
 
 const rescueTimeState = ({ settings, activity }: DataSourceSignals): SourceState => {
-  if (!settings.rescue_time_key) return { detail: 'Not configured', status: 'not_set_up' }
+  if (!settings.rescue_time_key_set) return { detail: 'Not configured', status: 'not_set_up' }
   return hasProductivity(activity, 'rescuetime')
     ? { detail: 'Data syncing', status: 'active' }
     : { detail: 'Configured, no recent data', status: 'configured' }

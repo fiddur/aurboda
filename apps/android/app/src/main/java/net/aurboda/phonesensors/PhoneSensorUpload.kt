@@ -73,7 +73,7 @@ suspend fun postPhoneSensorReadings(
       val parsed = runCatching { appJson.decodeFromString(PhoneSensorBulkResponse.serializer(), text) }.getOrNull()
       PhoneSensorUploadOutcome.Sent(parsed?.errors.orEmpty().map { it.index }.toSet())
     } else {
-      Log.w(TAG, "Bulk metrics refused: ${response.status} - $text")
+      Log.w(TAG, "Bulk metrics refused: ${response.status}")
       PhoneSensorUploadOutcome.Failed(response.status.value, text)
     }
   } catch (e: CancellationException) {

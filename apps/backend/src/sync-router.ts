@@ -111,6 +111,7 @@ import type { Rejection } from './services/plausibility.ts'
 import type { SourceArrival } from './services/source-identity.ts'
 import type { SyncStatus } from './services/sync-status.ts'
 
+import { sendRouteFailure } from './http-error.ts'
 import { maxOf, minOf } from './services/numeric-extremes.ts'
 import { serializeSyncStatus, serializeWahooHistory } from './services/sync-status.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from './typed-router.ts'
@@ -118,8 +119,6 @@ import { validateBody, validateQuery } from './validation.ts'
 
 const resetDataType = ({ data_type, dataType }: SyncStateResetQuery): string | undefined =>
   data_type ?? dataType
-
-const errorMessageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Unknown error')
 
 interface ProviderSyncRouteHandlers<StartBody, StartResponse, StatusResponse> {
   /** Validates the POST body; a POST without one takes none. */
@@ -132,7 +131,7 @@ interface ProviderSyncRouteHandlers<StartBody, StartResponse, StatusResponse> {
 
 /**
  * POST `/<name>` (start a sync), GET `/<name>/status` and DELETE `/<name>/state` of a provider. Whatever a
- * handler throws is answered 500 with its message.
+ * handler throws is answered by `sendRouteFailure`.
  */
 const mountProviderSyncRoutes = <
   StartBody,
@@ -154,7 +153,7 @@ const mountProviderSyncRoutes = <
         const { body, code } = await handlers.start(req.user!, req.body)
         res.status(code).json(body)
       } catch (error) {
-        res.status(500).json({ error: errorMessageOf(error), success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -166,7 +165,7 @@ const mountProviderSyncRoutes = <
       try {
         res.json(await handlers.status(req.user!))
       } catch (error) {
-        res.status(500).json({ error: errorMessageOf(error), success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -176,7 +175,7 @@ const mountProviderSyncRoutes = <
       await handlers.reset(req.user!)
       res.json({ success: true })
     } catch (error) {
-      res.status(500).json({ error: errorMessageOf(error), success: false })
+      sendRouteFailure(res, error)
     }
   })
 }
@@ -384,8 +383,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       try {
         res.json(serializeSyncStatus(await deps.getSyncStatus(req.user!, req.query.provider)))
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -412,8 +410,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         )
         res.json({ results, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -425,8 +422,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       const states = await deps.getOuraSyncStates(user)
       res.json({ states, success: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -441,8 +437,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         await deps.resetOuraSyncState(user, resetDataType(req.query))
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -487,8 +482,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
 
         res.status(202).json({ status: 'syncing', success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -503,8 +497,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const states = await deps.getGarminSyncStates(user)
         res.json({ states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -520,8 +513,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         await deps.resetGarminSyncState(user, resetDataType(req.query))
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -540,8 +532,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const queued = await deps.reprocessGarminPushes(req.user!, since ? new Date(since) : undefined)
         res.json({ queued, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -570,8 +561,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
 
         res.json({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -586,8 +576,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const states = await deps.getRescueTimeSyncStates(user)
         res.json({ states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -599,8 +588,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       await deps.resetRescueTimeSyncState(user)
       res.json({ success: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -623,8 +611,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         deps.onActivitySynced?.(user, '*', new Date(Date.now() - DEFAULT_SYNC_LOOKBACK_MS), new Date())
         res.json({ results, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -639,8 +626,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const states = await deps.getCalendarSyncStates(user)
         res.json({ states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -652,8 +638,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       await deps.resetCalendarSyncState(user)
       res.json({ success: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -693,8 +678,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         )
         res.json({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -709,8 +693,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const states = await deps.getLastFmSyncStates(user)
         res.json({ states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -722,8 +705,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       await deps.resetLastFmSyncState(user)
       res.json({ success: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -764,8 +746,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         }
         res.json({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -780,8 +761,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const states = await deps.getActivityWatchSyncStates(user)
         res.json({ states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -803,8 +783,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         }
         res.json({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -822,8 +801,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const result = await deps.syncStrava(user, { fullResync: full_resync })
         res.status(202).json({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -839,8 +817,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const queue = deps.getStravaQueueStatus ? await deps.getStravaQueueStatus() : undefined
         res.json({ queue, states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -856,8 +833,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         await deps.resetStravaSyncState(user, resetDataType(req.query))
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -881,8 +857,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         })
         res.json({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -893,8 +868,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       const states = deps.getGravlSyncStates ? await deps.getGravlSyncStates(user) : []
       res.json({ states, success: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -904,8 +878,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       await deps.resetGravlSyncState?.(user)
       res.json({ success: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -947,8 +920,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         })
         res.json({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -962,8 +934,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const states = deps.getHomeAssistantSyncStates ? await deps.getHomeAssistantSyncStates(user) : []
         res.json({ states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -977,8 +948,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         await deps.resetHomeAssistantSyncState?.(user)
         res.json({ success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -1001,8 +971,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         })
         res.json({ result, success: result.status === 'success' })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -1016,8 +985,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const states = deps.getWeatherSyncStates ? await deps.getWeatherSyncStates(user) : []
         res.json({ states, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -1028,8 +996,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       await deps.resetWeatherSyncState?.(user)
       res.json({ success: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -1102,8 +1069,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       }))
       res.json({ data, success: true, total_pending })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
-      res.status(500).json({ error: message, success: false })
+      sendRouteFailure(res, error)
     }
   })
 
@@ -1124,8 +1090,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         }
         res.json({ acknowledged, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -1147,8 +1112,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         }
         res.json({ reported, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -1166,8 +1130,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         const requeued = await deps.requeueOutboundSync(user, id)
         res.json({ requeued, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )
@@ -1189,8 +1152,7 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         }))
         res.json({ data, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        res.status(500).json({ error: message, success: false })
+        sendRouteFailure(res, error)
       }
     },
   )

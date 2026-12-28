@@ -12,6 +12,7 @@ import {
   toRecategorizeResponseFields,
 } from '../services/screentime-categories.ts'
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerScreentimeCategoryTools = (server: McpServer, user: string) => {
   server.tool(
@@ -85,8 +86,7 @@ export const registerScreentimeCategoryTools = (server: McpServer, user: string)
         const result = await importFromActivityWatch(user, awCategories, replace ?? false)
         return jsonResponse({ imported: result.length, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Import failed'
-        return errorResponse(message)
+        return errorResponse(toolErrorMessage('import_activitywatch_categories', error, 'Import failed'))
       }
     },
   )

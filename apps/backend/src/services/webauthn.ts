@@ -46,6 +46,7 @@ interface PendingSignup {
   userHandleUuid: string
   challenge: string
   expiresAt: number
+  invitation?: string
 }
 
 /**
@@ -119,11 +120,13 @@ export interface WebAuthnService {
    * Generate registration options for a *new* user. The user is not created
    * yet; the route inserts the Postgres role only after `verifySignup`
    * succeeds. The given `userHandleUuid` is what becomes the WebAuthn
-   * userID (and later the userHandle on assertion).
+   * userID (and later the userHandle on assertion). The `invitation` is kept
+   * for `verifySignup` to hand back.
    */
   getSignupOptions: (
     username: string,
     userHandleUuid: string,
+    invitation?: string,
   ) => Promise<PublicKeyCredentialCreationOptionsJSON>
   /**
    * Verify the registration response for a pending signup. Returns the
@@ -133,7 +136,12 @@ export interface WebAuthnService {
   verifySignup: (
     username: string,
     response: RegistrationResponseJSON,
-  ) => Promise<{ verified: boolean; credential?: VerifiedSignupCredential; userHandleUuid?: string }>
+  ) => Promise<{
+    verified: boolean
+    credential?: VerifiedSignupCredential
+    invitation?: string
+    userHandleUuid?: string
+  }>
   getAuthenticationOptions: () => Promise<PublicKeyCredentialRequestOptionsJSON>
   verifyAuthentication: (
     response: AuthenticationResponseJSON,
@@ -250,7 +258,7 @@ export const createWebAuthnService = (
       return { verified: true, credentialId: info.credential.id }
     },
 
-    getSignupOptions: async (username, userHandleUuid) => {
+    getSignupOptions: async (username, userHandleUuid, invitation) => {
       sweep()
       const options = await generateRegistrationOptions({
         attestationType: 'none',
@@ -267,6 +275,7 @@ export const createWebAuthnService = (
       pendingSignups.set(username, {
         challenge: options.challenge,
         expiresAt: Date.now() + CHALLENGE_TTL_MS,
+        invitation,
         userHandleUuid,
         username,
       })
@@ -302,6 +311,7 @@ export const createWebAuthnService = (
           publicKey: Buffer.from(info.credential.publicKey),
           transports: info.credential.transports ?? [],
         },
+        invitation: pending.invitation,
         userHandleUuid: pending.userHandleUuid,
         verified: true,
       }

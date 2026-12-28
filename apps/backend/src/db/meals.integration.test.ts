@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { setMealFoodItems } from './meal-food-items.ts'
+import { cleanTestDb, getTestDbClient, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { getMealFoodItems, getMealFoodItemsBatch, setMealFoodItems } from './meal-food-items.ts'
 import {
   deleteMeal,
   getDailyNutrientTotals,
@@ -198,6 +198,27 @@ describe('Meals Integration Tests', () => {
       const user = getTestUser()
       const meals = await getMeals(user, { meal_type: 'nonexistent' })
       expect(meals).toEqual([])
+    })
+  })
+
+  describe('setMealFoodItems', () => {
+    test('round-trips minimum_fields, stored as null and left out when there are none', async () => {
+      const user = getTestUser()
+      const meal = await insertMeal(user, { time: new Date('2026-12-26T12:00:00Z') })
+      const food_item_id = '11111111-1111-1111-1111-111111111111'
+      await setMealFoodItems(user, meal.id, [
+        { fat: 5, food_item_id, minimum_fields: ['fat', 'iron'] },
+        { fat: 5, food_item_id, minimum_fields: [] },
+        { fat: 5, food_item_id },
+      ])
+      const links = await getMealFoodItems(user, meal.id)
+      expect(links.map((link) => link.minimum_fields)).toEqual([['fat', 'iron'], undefined, undefined])
+      expect((await getMealFoodItemsBatch(user, [meal.id])).get(meal.id)).toEqual(links)
+      const { rows } = await getTestDbClient().query(
+        'SELECT minimum_fields FROM meal_food_items WHERE meal_id = $1 ORDER BY sort_order',
+        [meal.id],
+      )
+      expect(rows.map((row) => row.minimum_fields)).toEqual([['fat', 'iron'], null, null])
     })
   })
 

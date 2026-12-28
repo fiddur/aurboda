@@ -11,6 +11,9 @@ export const isMissingDatabase = (error: unknown): boolean => hasCode(error, '3D
 /** True when a query violated a unique constraint or index (`unique_violation`). */
 export const isUniqueViolation = (error: unknown): boolean => hasCode(error, '23505')
 
+/** True when a row referred to one that does not exist (`foreign_key_violation`). */
+export const isForeignKeyViolation = (error: unknown): boolean => hasCode(error, '23503')
+
 /** True when Postgres cancelled a statement, as `statement_timeout` does (`query_canceled`). */
 export const isStatementTimeout = (error: unknown): boolean => hasCode(error, '57014')
 

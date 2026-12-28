@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Instrumentation
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -17,6 +18,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.UiController
+import androidx.test.espresso.ViewAction
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.web.assertion.WebViewAssertions.webMatches
@@ -25,8 +29,12 @@ import androidx.test.espresso.web.sugar.Web.WebInteraction
 import androidx.test.espresso.web.sugar.Web.onWebView
 import org.hamcrest.CoreMatchers.allOf
 import org.hamcrest.CoreMatchers.containsString
+import org.hamcrest.Matcher
 import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 private const val HC_READ_STEPS = "android.permission.health.READ_STEPS"
 
@@ -174,7 +182,35 @@ class EmulatorSteps(
 
   private fun isPasswordStep(): Boolean = compose.onAllNodesWithText("Password").fetchSemanticsNodes().isNotEmpty()
 
-  fun webView(): WebInteraction<Void> = onWebView(allOf(isAssignableFrom(WebView::class.java), isDisplayed()))
+  private fun displayedWebView(): Matcher<View> = allOf(isAssignableFrom(WebView::class.java), isDisplayed())
+
+  fun webView(): WebInteraction<Void> = onWebView(displayedWebView())
+
+  /**
+   * Runs [body] as a function body in the page and returns what it returns, as JSON (`null` when it
+   * throws). Espresso's `Atoms.script` evaluates a string inside the page, which the content security
+   * policy refuses; the WebView's own `evaluateJavascript` is not page script.
+   */
+  fun runInPage(body: String): String {
+    val answer = AtomicReference<String?>()
+    val answered = CountDownLatch(1)
+    onView(displayedWebView()).perform(
+      object : ViewAction {
+        override fun getConstraints(): Matcher<View> = isAssignableFrom(WebView::class.java)
+
+        override fun getDescription(): String = "run a script in the page"
+
+        override fun perform(uiController: UiController, view: View) {
+          (view as WebView).evaluateJavascript("(function(){$body})()") {
+            answer.set(it)
+            answered.countDown()
+          }
+        }
+      },
+    )
+    check(answered.await(SCRIPT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "the page did not answer the script" }
+    return answer.get() ?: "null"
+  }
 
   /** Element lookups do not wait for the page to render, so a step is tried until it works. */
   fun inPage(action: () -> Unit) {
@@ -212,6 +248,7 @@ class EmulatorSteps(
     const val LOGIN_TIMEOUT_MS = 30_000L
     private const val LOGIN_ATTEMPTS = 3
     private const val PAGE_TIMEOUT_MS = 30_000L
+    private const val SCRIPT_TIMEOUT_MS = 10_000L
     private const val RETRY_MS = 500L
     private const val TYPE_ATTEMPTS = 3
     private const val FOREGROUND_CHECKS = 8

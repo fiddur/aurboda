@@ -63,12 +63,16 @@ describe('POST /sensitivity-flags', () => {
     vi.mocked(dbBarrel.insertSensitivityFlag).mockRejectedValue(err)
     const res = await supertest(buildApp()).post('/sensitivity-flags').send({ name: 'dairy' })
     expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'A sensitivity flag with that name already exists', success: false })
   })
 
   test('returns 500 on unrelated errors', async () => {
-    vi.mocked(dbBarrel.insertSensitivityFlag).mockRejectedValue(new Error('db down'))
+    vi.mocked(dbBarrel.insertSensitivityFlag).mockRejectedValue(
+      Object.assign(new Error('relation "x" does not exist'), { code: '42P01', severity: 'ERROR' }),
+    )
     const res = await supertest(buildApp()).post('/sensitivity-flags').send({ name: 'dairy' })
     expect(res.status).toBe(500)
+    expect(res.body.error).toBe('Insert failed')
   })
 })
 
@@ -95,6 +99,7 @@ describe('PATCH /sensitivity-flags/:id', () => {
     vi.mocked(dbBarrel.updateSensitivityFlag).mockRejectedValue(err)
     const res = await supertest(buildApp()).patch(`/sensitivity-flags/${id}`).send({ name: 'dup' })
     expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'A sensitivity flag with that name already exists', success: false })
   })
 })
 

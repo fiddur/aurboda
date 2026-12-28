@@ -34,7 +34,9 @@ describe('GET /agents/activitywatch.sh', () => {
     expect(res.headers['content-type']).toBe('text/x-shellscript; charset=utf-8')
     expect(res.headers['cache-control']).toMatch(/max-age=300/)
     expect(res.text).toContain(`DEFAULT_URL='${API_BASE}'`)
-    expect(res.text).toContain(`curl -fsSL ${API_BASE}/agents/activitywatch.sh`)
+    expect(res.text).toContain(
+      `curl -fsSL ${API_BASE}/agents/activitywatch.sh | AURBODA_TOKEN='<TOKEN>' bash\n`,
+    )
     expect(res.text).not.toContain(API_URL_PLACEHOLDER)
   })
 
@@ -152,17 +154,20 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
 
     afterAll(() => rmSync(root, { force: true, recursive: true }))
 
-    const run = (...args: string[]) => {
+    const runWith = (env: Record<string, string>, ...args: string[]) => {
       const result = spawnSync('bash', [script, ...args], {
         env: {
           AW_URL: 'http://127.0.0.1:9',
           HOME: home,
           PATH: `${stubs}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+          ...env,
         },
         timeout: 30_000,
       })
       return { output: `${result.stdout}${result.stderr}`, status: result.status }
     }
+
+    const run = (...args: string[]) => runWith({}, ...args)
 
     const cronLines = () => {
       const file = join(home, 'fake-crontab')
@@ -224,6 +229,41 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
       expect(install()).toBe(0)
       expect(readFileSync(env, 'utf8')).not.toContain('AW_BROWSER')
 
+      expect(run('--uninstall').status).toBe(0)
+    })
+
+    test('installs with the key from AURBODA_TOKEN alone', () => {
+      const result = runWith(
+        { AURBODA_TOKEN: 'env-key-123' },
+        '--device',
+        'box',
+        '--url',
+        'http://127.0.0.1:9',
+      )
+
+      expect(result.output).toContain('Installed the agent')
+      expect(result.status).toBe(0)
+      expect(readFileSync(join(home, '.config/aw-aurboda/env'), 'utf8')).toContain(
+        'AURBODA_TOKEN="env-key-123"\n',
+      )
+      expect(run('--uninstall').status).toBe(0)
+    })
+
+    test.each([
+      ['http://example.org/api', true],
+      ['http://localhost.example.org/api', true],
+      ['http://localhost:8080@example.org/api', true],
+      ['http://192.168.1.10:8080/api', true],
+      ['http://localhost:8080/api', false],
+      ['http://localhost', false],
+      ['http://127.0.0.1:8080/api', false],
+      ['https://example.org/api', false],
+    ])('installs from %s, warning about plain http: %s', (url, warns) => {
+      const result = runWith({ AURBODA_TOKEN: 'env-key-123' }, '--device', 'box', '--url', url)
+
+      expect(result.status).toBe(0)
+      expect(result.output).toContain('Installed the agent')
+      expect(result.output.includes('! The Aurboda URL is plain http')).toBe(warns)
       expect(run('--uninstall').status).toBe(0)
     })
 

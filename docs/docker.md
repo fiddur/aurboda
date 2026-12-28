@@ -39,40 +39,45 @@ This starts:
 
 ### Development Mode
 
-For development with hot reload:
+To run a checkout instead of the released image, with the two secrets of `docker-compose.yml` filled in
+as above:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
-This mounts your source code and watches for changes.
+This builds the image from the checkout and mounts `apps/backend/src`, so the backend restarts when a
+TypeScript file there changes. After a change to a file it reads itself, such as the JSON catalogs, run
+`docker compose restart aurboda`. A change to the web frontend, `packages/api-spec` or the dependencies
+needs the first command again.
 
 ## Configuration
 
 ### Environment Variables
 
-| Variable                                 | Description                                                                                                                                                                                                                                                     | Default                         |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `PGHOST`                                 | PostgreSQL host                                                                                                                                                                                                                                                 | `postgres`                      |
-| `PGPORT`                                 | PostgreSQL port                                                                                                                                                                                                                                                 | `5432`                          |
-| `PGUSER`                                 | PostgreSQL user                                                                                                                                                                                                                                                 | `aurboda_service`               |
-| `PGPASSWORD`                             | PostgreSQL password                                                                                                                                                                                                                                             | (required)                      |
-| `SESSION_SECRET`                         | Secret for session tokens, invitation and export links, exactly 32 bytes ([Generating a Session Secret](#generating-a-session-secret))                                                                                                                          | (required)                      |
-| `WEB_HOST`                               | Public URL of the web UI: the links the server hands out (share and federation URLs), passkeys and browser push                                                                                                                                                 | `http://localhost:8080`         |
-| `API_BASE_URL`                           | Public URL of the backend, which the image serves under `/api`. OAuth redirect URIs (Oura, Strava, Garmin, Gravl, SSO) and webhook callbacks are built from it, so it must be set for those to work                                                             | `http://localhost:3000`         |
-| `ALLOW_SIGNUP`                           | Initial signup mode of a fresh install: `true`, `1`, `yes`, `on` or empty = open; `false`, `0`, `no`, `off` = closed (case-insensitive); any other value closes signups and logs a warning. After the first start the admin settings decide and this is ignored | `true`                          |
-| `INDEX_INFO_PAGES`                       | Whether search engines may index the site's information pages: `true`, `1`, `yes`, `on` or `false`, `0`, `no`, `off`; any other value counts as `false` and logs a warning ([search-engines.md](search-engines.md))                                             | `true` on aurboda.net only      |
-| `WEBAUTHN_RP_ID`                         | Passkey Relying Party ID (must be the public hostname the browser sees)                                                                                                                                                                                         | derived from `WEB_HOST`         |
-| `WEBAUTHN_RP_NAME`                       | Display name shown by the user's authenticator                                                                                                                                                                                                                  | `Aurboda`                       |
-| `WEBAUTHN_ORIGINS`                       | Comma-separated list of allowed web origins for assertions; the Android app's origins are added from the `assetlinks.json` keys                                                                                                                                 | `WEB_HOST`                      |
-| `OIDC_ALLOW_HTTP_ISSUER`                 | Accept plain-`http` OpenID Connect issuers ([sso.md](sso.md)); for a local test provider only, never in production                                                                                                                                              | `false`                         |
-| `ANDROID_APP_PACKAGE`                    | Android app package name in `assetlinks.json`                                                                                                                                                                                                                   | `net.aurboda`                   |
-| `ANDROID_APP_FINGERPRINTS`               | Comma-separated SHA-256 cert fingerprints (32 colon-separated hex bytes) of further Android APKs you trust, listed after the official release key; malformed entries are skipped with a warning ([passkeys.md](passkeys.md))                                    | (none — only the official key)  |
-| `HOME_ASSISTANT_ALLOW_PRIVATE_ADDRESSES` | `true` lets users' [Home Assistant](./home-assistant.md) URLs point at private/loopback addresses and plain `http` (for a server on the same LAN as Home Assistant)                                                                                             | `false` (public https only)     |
-| `CALENDAR_ALLOW_PRIVATE_ADDRESSES`       | `true` lets users' [calendar ICS](./calendars.md) URLs and [Nextcloud](./nextcloud.md) address point at private/loopback addresses (for a server on the same LAN as the calendar server), and their user names and passwords go out over plain http             | `false` (public addresses only) |
-| `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`  | `true` lets the [ActivityWatch category import](./features/screentime-categories.md#import-from-activitywatch) fetch from private/loopback addresses, `http://localhost:5600` included (for a server on the same machine or LAN as ActivityWatch)               | `false` (public addresses only) |
-| `FEDERATION_ALLOW_PRIVATE_ADDRESSES`     | `true` lets fediverse deliveries and lookups reach private/loopback addresses; needed when this server's own name leads to a private address from where it runs ([admin.md](admin.md#federation))                                                               | `false` (public addresses only) |
-| `TRUST_PROXY`                            | Proxies whose `X-Forwarded-For` the backend trusts, in Express `trust proxy` form ([Behind your own proxy](#behind-your-own-proxy))                                                                                                                             | `loopback` (the bundled nginx)  |
+| Variable                                 | Description                                                                                                                                                                                                                                                                                                                                                                                         | Default                         |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `PGHOST`                                 | PostgreSQL host                                                                                                                                                                                                                                                                                                                                                                                     | `postgres`                      |
+| `PGPORT`                                 | PostgreSQL port                                                                                                                                                                                                                                                                                                                                                                                     | `5432`                          |
+| `PGUSER`                                 | PostgreSQL user                                                                                                                                                                                                                                                                                                                                                                                     | `aurboda_service`               |
+| `PGPASSWORD`                             | PostgreSQL password                                                                                                                                                                                                                                                                                                                                                                                 | (required)                      |
+| `SESSION_SECRET`                         | Secret for session tokens, invitation and export links, exactly 32 bytes ([Generating a Session Secret](#generating-a-session-secret))                                                                                                                                                                                                                                                              | (required)                      |
+| `WEB_HOST`                               | Public URL of the web UI: the links the server hands out (share and federation URLs), passkeys and browser push                                                                                                                                                                                                                                                                                     | `http://localhost:8080`         |
+| `API_BASE_URL`                           | Public URL of the backend, which the image serves under `/api`. OAuth redirect URIs (Oura, Strava, Garmin, Gravl, SSO) and webhook callbacks are built from it, so it must be set for those to work. The sign-in to a Byggvir collection uses it too, for Aurboda's `client_id`, which the collection reads over https (see [How Aurboda is known](features/recipes.md#signing-in-to-a-collection)) | `http://localhost:3000`         |
+| `ALLOW_SIGNUP`                           | Initial signup mode of a fresh install: `true`, `1`, `yes`, `on` or empty = open; `false`, `0`, `no`, `off` = closed (case-insensitive); any other value closes signups and logs a warning. After the first start the admin settings decide and this is ignored                                                                                                                                     | `true`                          |
+| `INDEX_INFO_PAGES`                       | Whether search engines may index the site's information pages: `true`, `1`, `yes`, `on` or `false`, `0`, `no`, `off`; any other value counts as `false` and logs a warning ([search-engines.md](search-engines.md))                                                                                                                                                                                 | `true` on aurboda.net only      |
+| `WEBAUTHN_RP_ID`                         | Passkey Relying Party ID (must be the public hostname the browser sees)                                                                                                                                                                                                                                                                                                                             | derived from `WEB_HOST`         |
+| `WEBAUTHN_RP_NAME`                       | Display name shown by the user's authenticator                                                                                                                                                                                                                                                                                                                                                      | `Aurboda`                       |
+| `WEBAUTHN_ORIGINS`                       | Comma-separated list of allowed web origins for assertions; the Android app's origins are added from the `assetlinks.json` keys                                                                                                                                                                                                                                                                     | `WEB_HOST`                      |
+| `OIDC_ALLOW_HTTP_ISSUER`                 | Accept plain-`http` OpenID Connect issuers ([sso.md](sso.md)); for a local test provider only, never in production                                                                                                                                                                                                                                                                                  | `false`                         |
+| `ANDROID_APP_PACKAGE`                    | Android app package name in `assetlinks.json`                                                                                                                                                                                                                                                                                                                                                       | `net.aurboda`                   |
+| `ANDROID_APP_FINGERPRINTS`               | Comma-separated SHA-256 cert fingerprints (32 colon-separated hex bytes) of further Android APKs you trust, listed after the official release key; malformed entries are skipped with a warning ([passkeys.md](passkeys.md))                                                                                                                                                                        | (none — only the official key)  |
+| `HOME_ASSISTANT_ALLOW_PRIVATE_ADDRESSES` | `true` lets users' [Home Assistant](./home-assistant.md) URLs point at private/loopback addresses and plain `http` (for a server on the same LAN as Home Assistant)                                                                                                                                                                                                                                 | `false` (public https only)     |
+| `CALENDAR_ALLOW_PRIVATE_ADDRESSES`       | `true` lets users' [calendar ICS](./calendars.md) URLs and [Nextcloud](./nextcloud.md) address point at private/loopback addresses (for a server on the same LAN as the calendar server), and their user names and passwords go out over plain http                                                                                                                                                 | `false` (public addresses only) |
+| `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`  | `true` lets the [ActivityWatch category import](./features/screentime-categories.md#import-from-activitywatch) fetch from private/loopback addresses, `http://localhost:5600` included (for a server on the same machine or LAN as ActivityWatch)                                                                                                                                                   | `false` (public addresses only) |
+| `FEDERATION_ALLOW_PRIVATE_ADDRESSES`     | `true` lets fediverse deliveries and lookups reach private/loopback addresses; needed when this server's own name leads to a private address from where it runs ([admin.md](admin.md#federation))                                                                                                                                                                                                   | `false` (public addresses only) |
+| `TRUST_PROXY`                            | Proxies whose `X-Forwarded-For` the backend trusts, in Express `trust proxy` form ([Behind your own proxy](#behind-your-own-proxy))                                                                                                                                                                                                                                                                 | `loopback` (the bundled nginx)  |
+| `CSP_REPORT_ONLY`                        | `true` makes the web pages' content security policy report-only, so it blocks nothing ([Architecture](#architecture)); read by the image's entrypoint when the container starts                                                                                                                                                                                                                     | `false` (enforced)              |
 
 ### Generating a Session Secret
 
@@ -493,6 +498,10 @@ published advisory does not turn open pull requests red. Versions forced on tran
 under `overrides` in `pnpm-workspace.yaml`, each with its reason, and the advisories the audit passes
 over until their upgrade lands are under `auditConfig.ignoreGhsas` there.
 
+The generator behind the Kotlin models is a Java program that Dependabot does not see. Its version and
+SHA-256 are in `packages/api-spec/src/openapi-generator.ts`, which downloads it, checks it on every run and
+starts it. Another version changes the models.
+
 Some packages are held at an exact version in `package.json`, and Dependabot ignores them
 (`.github/dependabot.yml`). Upgrading one is its own pull request:
 
@@ -501,9 +510,8 @@ Some packages are held at an exact version in `package.json`, and Dependabot ign
 | `pg`                                  | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
 | `pg-boss`                             | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
 | `node-ical` (with `rrule-temporal` 1) | 0.25.1  | Later versions fail a whole calendar feed on one invalid recurrence rule                          |
-| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin and TypeScript models        |
+| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin models                       |
 | `oxfmt`                               | 0.41.0  | A newer formatter reformats files across the repository                                           |
-| `@openapitools/openapi-generator-cli` | 2.28.0  | A newer wrapper picks another generator version, which changes the generated Kotlin models        |
 
 ### Cutting a release
 
@@ -535,30 +543,62 @@ production happens to run.
 The combined Docker image runs:
 
 - **nginx** on port 80 - serves static web files and proxies `/api` to backend
-- **Node.js backend** on 127.0.0.1:3000 - API server (only accessible via nginx)
+- **Node.js backend** on port 3000 - API server, reached through nginx. It listens on every interface of the
+  container, so other containers on the same Docker network can connect to it; publish only port 80
 
 This architecture:
 
 - Simplifies deployment to a single container
-- API is not directly exposed, only through nginx proxy
+- API is not exposed outside the Docker network, only through nginx proxy
 - Static assets benefit from nginx's caching and compression
+
+The backend runs as the unprivileged `node` user (uid 1000) and nginx's workers as `nginx`; only the
+entrypoint and nginx's master process are root. The image carries production dependencies only. Its
+base image is pinned by digest, which Dependabot moves, and its pnpm is the version `packageManager` in
+`package.json` names; `apps/backend/src/dockerfile.test.ts` checks both.
 
 nginx sends `Referrer-Policy: same-origin` on every response, so an address never leaves the site
 in a `Referer` header. The Garmin, Oura, Strava and Gravl sign-ins hand a one-time code to the data
 source page in its address until the page removes it. A reverse proxy in front of the container
 should keep that header (or set the same policy).
 
-The web app's pages (`index.html`, and the welcome, `/u/` and `/blog` pages the backend renders)
-also carry `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, so
-no other site can frame them and have a click land on a button underneath, such as **Allow** on the
-MCP consent page. Nothing in the app is meant to be embedded on another site. A reverse proxy should
-pass these through too.
+The site can be installed as an app from the browser's menu, which needs `https://`; nginx serves the
+manifest for it, `/manifest.webmanifest`, as `application/manifest+json`. See
+[Installing the web app](features/recipes.md#installing-the-web-app).
+
+nginx's access log (`/var/log/nginx/access.log` in the container) holds the client address, the time, the
+method and the path, the status, the size, the user agent and the `X-Forwarded-For` header; query strings
+and referers are left out, because they can carry one-time links such as an invitation or a password reset.
+nginx's error log and the log of a reverse proxy in front of the container are not covered by this and
+can still hold them.
+
+Every response also carries `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`,
+so no other site can frame a page and have a click land on a button underneath, such as **Allow** on the
+MCP consent page. That includes what the backend answers under `/api/`, some of which is the app's own
+pages. Nothing in the app is meant to be embedded on another site. A reverse proxy should pass these
+through too.
 
 Every response also carries `X-Content-Type-Options: nosniff`, so a browser never runs or renders a
 file as another type than the one it was sent with. The backend sets it as well, for requests that
 reach it without this nginx.
 
-The web app's pages also carry a full policy in `Content-Security-Policy-Report-Only`. It blocks nothing: a
-browser only writes what it would have blocked to its console, and nothing is sent anywhere. Turning
-it on means moving that policy into `Content-Security-Policy`, next to `frame-ancestors`, once every
-part of the app runs with a clean console.
+The web app's pages (`index.html`, and the welcome, information, `/u/` and `/blog` pages the backend
+renders) and `/apispec` also carry a full policy, in a second `Content-Security-Policy` header; a browser
+applies both. Scripts, workers and form targets must be the site's own, and inline scripts and JavaScript
+`eval` are blocked. WebAssembly is allowed, for reading ZIP archives in the
+[archive import](data-import.md), and so are inline styles. Images, audio, video, frames and requests may
+also go to other sites over `https`. An image with an `http:` address is not shown. A reverse proxy in front
+of the container should pass both headers through.
+
+If the policy breaks something in your browser, set `CSP_REPORT_ONLY=true` in the container's `environment:`
+and recreate the container. `docker-compose.yml` passes an explicit list of variables, so a line in `.env`
+alone does not reach the container:
+
+```yaml
+environment:
+  - CSP_REPORT_ONLY=true
+```
+
+The full policy is then sent as `Content-Security-Policy-Report-Only`, which blocks nothing and only makes
+the browser write what it would have blocked to its console. The framing headers stay enforced. Please
+report what broke.

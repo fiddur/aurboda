@@ -16,6 +16,7 @@ import { paths as nextcloud } from './nextcloud.ts'
 import { paths as productivity } from './productivity.ts'
 import { paths as profile } from './profile.ts'
 import { paths as publicPages } from './public-pages.ts'
+import { paths as recipes } from './recipes.ts'
 import { paths as rules } from './rules.ts'
 import { paths as scorecard } from './scorecard.ts'
 import { paths as scrobbleReceiver } from './scrobble-receiver.ts'
@@ -43,6 +44,7 @@ export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
   productivity,
   profile,
   publicPages,
+  recipes,
   rules,
   scorecard,
   scrobbleReceiver,

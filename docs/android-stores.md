@@ -106,7 +106,7 @@ CurrentVersionCode: NNNN
 ```
 
 **A known obstacle.** The Kotlin models are generated at build time, and the generator
-(`@openapitools/openapi-generator-cli`) downloads a prebuilt `openapi-generator` JAR, which F-Droid's
+(`packages/api-spec/src/openapi-generator.ts`) is a prebuilt `openapi-generator` JAR it downloads, which F-Droid's
 build server may refuse as a non-source binary (as it may the npm install itself, which needs the
 network, and Debian's `nodejs` package is older than the Node version in `.nvmrc`). The alternative is to check the generated models
 (`packages/api-spec/generated/kotlin`) into the repository, so the F-Droid build needs neither Node

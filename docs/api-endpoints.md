@@ -11,12 +11,12 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                                     | Operations |
 | ------------ | ------------------------------------------------------------------------------------------------ | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                                     | 44         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 36         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 38         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 515        |
-| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 29         |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 528        |
+| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
 
@@ -92,7 +92,7 @@ that opening the web app still goes through the proxy login.
 
 ### Sign-in (`login`)
 
-A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava, Wahoo or Withings fails at the redirect back.
+A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava, Wahoo or Withings, or signing in to a Byggvir recipe site, fails.
 
 | Method | Path                                        | Summary                                     |
 | ------ | ------------------------------------------- | ------------------------------------------- |
@@ -119,6 +119,8 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | GET    | `/api/auth/wahoocb`                         | Wahoo redirect target                       |
 | GET    | `/api/auth/withingscb`                      | Withings redirect target                    |
 | POST   | `/api/login`                                | Login                                       |
+| GET    | `/api/recipe-sites/oauth/callback`          | Recipe site redirect target                 |
+| GET    | `/api/recipe-sites/oauth/client.json`       | Get the recipe site client metadata         |
 | POST   | `/api/signup`                               | Sign up                                     |
 | GET    | `/api/status`                               | Server status                               |
 | POST   | `/api/v1/apps`                              | Register an app                             |
@@ -388,6 +390,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/admin/imports/livsmedelsverket`                       | `admin`  | Start a Livsmedelsverket import                       |
 | GET    | `/api/admin/imports/{id}`                                   | `admin`  | Get an import job                                     |
 | POST   | `/api/admin/invitations`                                    | `admin`  | Create an invitation                                  |
+| POST   | `/api/admin/invitations/cancel`                             | `admin`  | Cancel the outstanding invitations                    |
 | GET    | `/api/admin/oidc-providers`                                 | `admin`  | List sign-in providers (admin)                        |
 | POST   | `/api/admin/oidc-providers`                                 | `admin`  | Add a sign-in provider                                |
 | DELETE | `/api/admin/oidc-providers/{id}`                            | `admin`  | Delete a sign-in provider                             |
@@ -572,6 +575,10 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/food-items`                                           | `user`   | Search food items                                     |
 | POST   | `/api/food-items`                                           | `user`   | Add food item                                         |
 | POST   | `/api/food-items/by-barcode`                                | `user`   | Find food by barcode                                  |
+| POST   | `/api/food-items/from-recipe`                               | `user`   | Import recipe from address                            |
+| GET    | `/api/food-items/recent-recipes`                            | `user`   | List recent recipes                                   |
+| POST   | `/api/food-items/recipe-ingredients`                        | `user`   | Match a recipe's ingredients to foods                 |
+| POST   | `/api/food-items/recipe-preview`                            | `user`   | Preview recipe from address                           |
 | DELETE | `/api/food-items/{id}`                                      | `user`   | Delete food item                                      |
 | GET    | `/api/food-items/{id}`                                      | `user`   | Get food item                                         |
 | PATCH  | `/api/food-items/{id}`                                      | `user`   | Update food item                                      |
@@ -730,6 +737,15 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/public/{username}/{slug}`                             | `public` | Get a public share                                    |
 | GET    | `/api/public/{username}/{slug}/standings`                   | `public` | Get public challenge standings                        |
 | GET    | `/api/raw-records`                                          | `user`   | Query raw sync records                                |
+| GET    | `/api/recipe-sites`                                         | `user`   | List recipe sites                                     |
+| POST   | `/api/recipe-sites`                                         | `user`   | Add recipe site                                       |
+| POST   | `/api/recipe-sites/oauth/complete`                          | `user`   | Finish signing in to a recipe site                    |
+| GET    | `/api/recipe-sites/search`                                  | `user`   | Search recipe sites                                   |
+| GET    | `/api/recipe-sites/suggestions`                             | `user`   | List recipe site suggestions                          |
+| DELETE | `/api/recipe-sites/{id}`                                    | `user`   | Remove recipe site                                    |
+| PATCH  | `/api/recipe-sites/{id}`                                    | `user`   | Update recipe site                                    |
+| POST   | `/api/recipe-sites/{id}/connect`                            | `user`   | Start signing in to a recipe site                     |
+| POST   | `/api/recipe-sites/{id}/disconnect`                         | `user`   | Sign out of a recipe site                             |
 | GET    | `/api/reminders`                                            | `user`   | List reminders                                        |
 | POST   | `/api/reminders`                                            | `user`   | Add a reminder                                        |
 | DELETE | `/api/reminders/{id}`                                       | `user`   | Delete a reminder                                     |
@@ -926,6 +942,7 @@ bearer token, so a proxy sees only that path.
 | `add_person`                        | POST   | `/api/people`                                               | Add a person                                          |
 | `add_person_date`                   | POST   | `/api/people/{id}/dates`                                    | Add a date to a person                                |
 | `add_public_tag_block`              | POST   | `/api/admin/public-tag-blocks`                              | Block an author or domain from the tag pages          |
+| `add_recipe_site`                   | POST   | `/api/recipe-sites`                                         | Add recipe site                                       |
 | `add_relay`                         | POST   | `/api/admin/relays`                                         | Add a relay                                           |
 | `add_reminder`                      | POST   | `/api/reminders`                                            | Add a reminder                                        |
 | `add_report`                        | POST   | `/api/reports`                                              | Add report                                            |
@@ -941,6 +958,7 @@ bearer token, so a proxy sees only that path.
 | `clear_nutrient_recommendation`     | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | Clear nutrient recommendation                         |
 | `clear_shared_food_item_override`   | DELETE | `/api/food-items/{id}/override`                             | Clear shared food item override                       |
 | `complete_archive_import`           | POST   | `/api/archive-imports/{id}/complete`                        | Complete archive import                               |
+| `connect_recipe_site`               | POST   | `/api/recipe-sites/{id}/connect`                            | Start signing in to a recipe site                     |
 | `create_article`                    | POST   | `/api/feed/articles`                                        | Publish an article                                    |
 | `create_article_draft`              | POST   | `/api/feed/article-drafts`                                  | Create an article draft                               |
 | `create_challenge`                  | POST   | `/api/challenges`                                           | Create a challenge                                    |
@@ -991,6 +1009,7 @@ bearer token, so a proxy sees only that path.
 | `delete_user`                       | DELETE | `/api/admin/users/{username}`                               | Delete a user                                         |
 | `disconnect_app`                    | DELETE | `/api/oauth/connections/{client_id}`                        | Disconnect an app                                     |
 | `disconnect_nextcloud`              | DELETE | `/api/nextcloud`                                            | Disconnect Nextcloud                                  |
+| `disconnect_recipe_site`            | POST   | `/api/recipe-sites/{id}/disconnect`                         | Sign out of a recipe site                             |
 | `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow              |
 | `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                             |
 | `dismiss_suggested_segment`         | POST   | `/api/segments/suggested/{id}/dismiss`                      | Dismiss suggested segment                             |
@@ -1096,6 +1115,7 @@ bearer token, so a proxy sees only that path.
 | `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories                       |
 | `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                                   |
 | `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                          |
+| `import_recipe`                     | POST   | `/api/food-items/from-recipe`                               | Import recipe from address                            |
 | `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                                        |
 | `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                               |
 | `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                                     |
@@ -1154,6 +1174,9 @@ bearer token, so a proxy sees only that path.
 | `list_public_tag_blocks`            | GET    | `/api/admin/public-tag-blocks`                              | List tag page blocks                                  |
 | `list_public_tag_posts`             | GET    | `/api/public/tags/{tag}/posts`                              | List a public tag page                                |
 | `list_push_subscriptions`           | GET    | `/api/notifications/push/subscriptions`                     | List push subscriptions                               |
+| `list_recent_recipes`               | GET    | `/api/food-items/recent-recipes`                            | List recent recipes                                   |
+| `list_recipe_site_suggestions`      | GET    | `/api/recipe-sites/suggestions`                             | List recipe site suggestions                          |
+| `list_recipe_sites`                 | GET    | `/api/recipe-sites`                                         | List recipe sites                                     |
 | `list_relays`                       | GET    | `/api/admin/relays`                                         | List relays                                           |
 | `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                                        |
 | `list_routes`                       | GET    | `/api/routes`                                               | List routes                                           |
@@ -1171,6 +1194,7 @@ bearer token, so a proxy sees only that path.
 | `list_users`                        | GET    | `/api/admin/users`                                          | List users                                            |
 | `mark_all_notifications_read`       | POST   | `/api/notifications/read-all`                               | Mark all notifications read                           |
 | `mark_notification_read`            | POST   | `/api/notifications/{id}/read`                              | Mark a notification read                              |
+| `match_recipe_ingredients`          | POST   | `/api/food-items/recipe-ingredients`                        | Match a recipe's ingredients to foods                 |
 | `match_routes`                      | POST   | `/api/routes/match`                                         | Match routes                                          |
 | `match_segment`                     | POST   | `/api/segments/{id}/match`                                  | Match segment                                         |
 | `merge_activities`                  | POST   | `/api/activities/merge`                                     | Merge activities                                      |
@@ -1191,6 +1215,7 @@ bearer token, so a proxy sees only that path.
 | `preview_deduction_rule`            | POST   | `/api/deduction-rules/preview`                              | Preview a deduction rule                              |
 | `preview_exercise_share`            | POST   | `/api/feed/exercises/preview`                               | Preview sharing an exercise                           |
 | `preview_food_item_merge`           | GET    | `/api/food-items/{id}/merge-preview`                        | Preview food item merge                               |
+| `preview_recipe`                    | POST   | `/api/food-items/recipe-preview`                            | Preview recipe from address                           |
 | `promote_detected_location`         | POST   | `/api/locations/detected/promote`                           | Promote detected location                             |
 | `promote_suggested_segment`         | POST   | `/api/segments/suggested/{id}/promote`                      | Add suggested segment                                 |
 | `publish_article_draft`             | POST   | `/api/feed/article-drafts/{id}/publish`                     | Publish an article draft                              |
@@ -1225,6 +1250,7 @@ bearer token, so a proxy sees only that path.
 | `remove_challenge_banner`           | DELETE | `/api/challenges/{id}/banner`                               | Remove a challenge banner                             |
 | `remove_challenge_member`           | DELETE | `/api/challenges/{id}/members/{memberId}`                   | Remove a challenge member                             |
 | `remove_public_tag_block`           | DELETE | `/api/admin/public-tag-blocks/{id}`                         | Remove a tag page block                               |
+| `remove_recipe_site`                | DELETE | `/api/recipe-sites/{id}`                                    | Remove recipe site                                    |
 | `remove_relay`                      | DELETE | `/api/admin/relays/{id}`                                    | Remove a relay                                        |
 | `rename_activity_type`              | POST   | `/api/activity-types/{name}/rename`                         | Rename activity type                                  |
 | `reply_to_timeline_post`            | POST   | `/api/feed/timeline/{id}/reply`                             | Reply to a timeline post                              |
@@ -1264,6 +1290,7 @@ bearer token, so a proxy sees only that path.
 | `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                             |
 | `search_food_items`                 | GET    | `/api/food-items`                                           | Search food items                                     |
 | `search_notes`                      | GET    | `/api/notes/search`                                         | Search comments                                       |
+| `search_recipes`                    | GET    | `/api/recipe-sites/search`                                  | Search recipe sites                                   |
 | `send_email_verification`           | POST   | `/api/account/email/verification`                           | Resend my email verification link                     |
 | `send_test_push`                    | POST   | `/api/notifications/push/test`                              | Send a test push                                      |
 | `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post             |
@@ -1340,6 +1367,7 @@ bearer token, so a proxy sees only that path.
 | `update_oidc_provider`              | PUT    | `/api/admin/oidc-providers/{id}`                            | Change a sign-in provider                             |
 | `update_person`                     | PATCH  | `/api/people/{id}`                                          | Update a person                                       |
 | `update_person_date`                | PATCH  | `/api/people/{id}/dates/{date_id}`                          | Update a person's date                                |
+| `update_recipe_site`                | PATCH  | `/api/recipe-sites/{id}`                                    | Update recipe site                                    |
 | `update_reminder`                   | PATCH  | `/api/reminders/{id}`                                       | Update a reminder                                     |
 | `update_report`                     | PATCH  | `/api/reports/{id}`                                         | Update report                                         |
 | `update_route`                      | PATCH  | `/api/routes/{id}`                                          | Update route                                          |
@@ -1366,7 +1394,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/recipe-sites/oauth/callback|/api/recipe-sites/oauth/client\.json|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
 ```
 
 ### `federation`

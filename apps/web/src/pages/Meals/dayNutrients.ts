@@ -9,6 +9,11 @@ import type { Meal } from '../../state/api'
  */
 const MEAL_MACRO_FIELDS = ['calories', 'protein', 'carbs', 'fat', 'fiber'] as const
 
+/** The nutrients whose day total includes a minimum, and so is one. */
+export const dayMinimumFields = (meals: Meal[]): string[] => [
+  ...new Set(meals.flatMap((meal) => meal.minimum_fields ?? [])),
+]
+
 /**
  * Aggregate nutrients across all meals for the day.
  *

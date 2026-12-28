@@ -1,0 +1,65 @@
+{
+  "format": "byggvir-recipe",
+  "format_version": 1,
+  "url": "https://byggvir.example/r/fog-soup",
+  "id": "ghi789",
+  "slug": "fog-soup",
+  "title": "Fog soup",
+  "updated_at": "2026-12-20T10:00:00.500Z",
+  "servings": 4,
+  "servings_text": "portioner",
+  "finished_weight_g": null,
+  "nutrition": {
+    "state": "incomplete",
+    "weight_g": 1000,
+    "weight_basis": "ingredients",
+    "portions": 20,
+    "portion_weight_g": 50,
+    "per_portion": {
+      "energy_kj": 800.0,
+      "energy_kcal": 200.0,
+      "fat": 10.0,
+      "carbohydrate": 25.0,
+      "salt": 0.25,
+      "alcohol": 0.0,
+      "vitamin_a": 60.0,
+      "iodine": 2.0
+    },
+    "per_100_g": {
+      "energy_kj": 1600,
+      "energy_kcal": 400,
+      "fat": 20,
+      "carbohydrate": 50,
+      "salt": 0.5,
+      "alcohol": 0,
+      "vitamin_a": 120,
+      "iodine": 4
+    },
+    "units": {
+      "energy_kj": "kJ",
+      "energy_kcal": "kcal",
+      "fat": "g",
+      "carbohydrate": "g",
+      "salt": "g",
+      "alcohol": "g",
+      "vitamin_a": "µg",
+      "iodine": "µg"
+    },
+    "at_least": [],
+    "missing": [
+      {
+        "name": "fog",
+        "reason": "no_weight",
+        "share": null
+      }
+    ]
+  },
+  "ingredients": [
+    {
+      "text": "1 pinch fog",
+      "amount": 1,
+      "unit": "g",
+      "food": "x"
+    }
+  ]
+}

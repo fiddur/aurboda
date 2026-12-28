@@ -1,5 +1,6 @@
 package net.aurboda
 
+import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -222,6 +223,57 @@ class AppStateNavigationTest {
         assertEquals(DeepLink(MainTab.More, null), deepLinkFrom(MainActivity.TAB_MORE, "javascript:alert(1)", allowed))
         assertEquals(DeepLink(MainTab.More, null), deepLinkFrom(MainActivity.TAB_MORE, "file:///data/x", allowed))
         assertEquals(DeepLink(MainTab.More, null), deepLinkFrom(MainActivity.TAB_MORE, "goals"))
+    }
+
+    private fun sharedPath(text: String?): String? =
+        sharedRecipeLink(Intent.ACTION_SEND, "text/plain", text)?.also { assertEquals(MainTab.More, it.tab) }?.morePath
+
+    @Test
+    fun `a shared address opens the share page with it`() {
+        val buns = "/meals/share?url=https%3A%2F%2Fbyggvir.example%2Fr%2Fbuns"
+        assertEquals(buns, sharedPath("https://byggvir.example/r/buns"))
+        assertEquals(buns, sharedPath("Moon buns (https://byggvir.example/r/buns)."))
+        assertEquals(buns, sharedPath("Moon buns\nhttps://byggvir.example/r/buns and https://other.example/x"))
+        assertEquals(
+            "/meals/share?url=https%3A%2F%2Fsite.example%2Fpie_%28food%29",
+            sharedPath("https://site.example/pie_(food)"),
+        )
+    }
+
+    @Test
+    fun `a bracket opened in a shared address stays, whatever follows it`() {
+        val pie = "/meals/share?url=https%3A%2F%2Fsite.example%2Fpie_%28food%29"
+        assertEquals(pie, sharedPath("(see https://site.example/pie_(food).)."))
+        assertEquals(pie, sharedPath("https://site.example/pie_(food)" + ").".repeat(100_000)))
+    }
+
+    @Test
+    fun `only the start of a very long shared text is read`() {
+        assertEquals("/meals/share", sharedPath("a ".repeat(2000) + "https://site.example/pie"))
+    }
+
+    @Test
+    fun `the characters of a shared address cannot add parameters to the page`() {
+        assertEquals(
+            "/meals/share?url=https%3A%2F%2Fsite.example%2Fr%3Fa%3D1%26embed%3D0%23top",
+            sharedPath("https://site.example/r?a=1&embed=0#top"),
+        )
+    }
+
+    @Test
+    fun `a share without an https address opens the share page without one`() {
+        for (text in listOf(null, "", "Moon buns", "http://site.example/r", "javascript:alert(1)", "/settings")) {
+            assertEquals("/meals/share", sharedPath(text))
+        }
+    }
+
+    @Test
+    fun `only a plain text share is a shared recipe`() {
+        val text = "https://byggvir.example/r/buns"
+        assertNull(sharedRecipeLink(Intent.ACTION_VIEW, "text/plain", text))
+        assertNull(sharedRecipeLink(null, "text/plain", text))
+        assertNull(sharedRecipeLink(Intent.ACTION_SEND, "image/png", text))
+        assertNull(sharedRecipeLink(Intent.ACTION_SEND, null, text))
     }
 
     @Test

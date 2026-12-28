@@ -2,7 +2,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
 
 import type { McpServer } from './helpers.ts'
 
-import { isMutatingMcpTool } from '../services/usage-channel.ts'
+import { isMutatingMcpTool, READING_MCP_TOOLS } from '../services/usage-channel.ts'
 import { registeredTools } from './tool-catalogue.ts'
 
 /**
@@ -27,7 +27,7 @@ export const READ_ONLY_TOOL_PREFIXES = [
   'search_',
 ] as const
 
-export const READ_ONLY_TOOLS = new Set(['export_article_markdown'])
+export const READ_ONLY_TOOLS = new Set(['export_article_markdown', ...READING_MCP_TOOLS])
 
 /** They change no data, so an expired plan still allows them, but what they answer is a credential. */
 export const CREDENTIAL_TOOLS = new Set(['export_data_dump'])
@@ -87,13 +87,16 @@ export const OPEN_WORLD_TOOL_PREFIXES = ['sync_'] as const
 export const OPEN_WORLD_TOOLS = new Set([
   'add_challenge_comment',
   'add_oidc_provider',
+  'add_recipe_site',
   'add_relay',
   'approve_follower',
   'boost_timeline_post',
+  'connect_recipe_site',
   'create_article',
   'create_text_post',
   'delete_feed_post',
   'disconnect_nextcloud',
+  'disconnect_recipe_site',
   'discover_challenges',
   'find_food_by_barcode',
   'follow_actor',
@@ -103,6 +106,7 @@ export const OPEN_WORLD_TOOLS = new Set([
   'get_joined_challenge',
   'get_timeline_replies',
   'import_activitywatch_categories',
+  'import_recipe',
   'join_challenge',
   'leave_challenge',
   'like_timeline_post',
@@ -112,15 +116,19 @@ export const OPEN_WORLD_TOOLS = new Set([
   'list_nextcloud_calendars',
   'list_nextcloud_contacts',
   'list_nextcloud_folders',
+  'match_recipe_ingredients',
   'poll_nextcloud_login',
   'preview_challenge',
+  'preview_recipe',
   'publish_article_draft',
   'reject_follower',
+  'remove_recipe_site',
   'remove_relay',
   'reply_to_timeline_post',
   'resend_post_updates',
   'resolve_fediverse_url',
   'resync_garmin_activity_detail',
+  'search_recipes',
   'send_email_verification',
   'send_test_push',
   'set_nextcloud_calendars',

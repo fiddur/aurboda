@@ -64,6 +64,8 @@
       "GET /api/auth/stravacb",
       "GET /api/auth/wahoocb",
       "GET /api/auth/withingscb",
+      "GET /api/recipe-sites/oauth/callback",
+      "GET /api/recipe-sites/oauth/client.json",
       "GET /api/status",
       "GET /api/version",
       "GET /authorize",
@@ -87,7 +89,7 @@
       "POST /register",
       "POST /token"
     ],
-    "pattern": "^(?:/\\.well-known/assetlinks\\.json|/\\.well-known/oauth-authorization-server|/\\.well-known/oauth-protected-resource|/\\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$"
+    "pattern": "^(?:/\\.well-known/assetlinks\\.json|/\\.well-known/oauth-authorization-server|/\\.well-known/oauth-protected-resource|/\\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/recipe-sites/oauth/callback|/api/recipe-sites/oauth/client\\.json|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$"
   },
   "federation": {
     "endpoints": [

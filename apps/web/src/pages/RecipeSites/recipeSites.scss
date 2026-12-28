@@ -1,0 +1,94 @@
+.recipe-sites {
+  overflow-wrap: anywhere;
+
+  h1 {
+    margin: 0 0 0.5rem;
+    font-size: 1.5rem;
+  }
+
+  h2 {
+    margin: 1.5rem 0 0.5rem;
+    font-size: 1rem;
+  }
+
+  a {
+    color: var(--color-accent);
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    flex-shrink: 0;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.9rem;
+    font-size: 0.95rem;
+    overflow-wrap: normal;
+  }
+
+  // Below 16px iOS zooms in on a focused field.
+  input {
+    box-sizing: border-box;
+    flex: 1 1 12rem;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 1rem;
+  }
+}
+
+.recipe-sites-list {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+
+  li {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+}
+
+.recipe-sites-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.recipe-sites-text {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.recipe-sites-note {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.recipe-sites-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+
+  label,
+  p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}
+
+.recipe-sites-add {
+  margin-top: 1.5rem;
+}
+
+.recipe-sites-error {
+  margin: 0.5rem 0 0;
+  color: var(--color-danger-text);
+}

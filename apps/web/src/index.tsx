@@ -1,3 +1,4 @@
+import './zod-jitless.js'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import axios from 'axios'
@@ -116,6 +117,8 @@ const Recover = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'Rec
 const RecoverRequest = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'RecoverRequest')
 const VerifyEmail = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'VerifyEmail')
 const Meals = lazyPage(() => import('./pages/Meals/index.jsx'), 'Meals')
+const AddFood = lazyPage(() => import('./pages/Meals/AddFood.jsx'), 'AddFood')
+const SharedRecipe = lazyPage(() => import('./pages/Meals/SharedRecipe.jsx'), 'SharedRecipe')
 const MealDetail = lazyPage(() => import('./pages/Meals/MealDetail.jsx'), 'MealDetail')
 const MealTypeMeta = lazyPage(() => import('./pages/MealTypeMeta/index.jsx'), 'MealTypeMeta')
 const Media = lazyPage(() => import('./pages/Media/index.jsx'), 'Media')
@@ -123,6 +126,7 @@ const MediaArtist = lazyPage(() => import('./pages/Media/Artist.jsx'), 'MediaArt
 const MediaKinds = lazyPage(() => import('./pages/Media/Kinds.jsx'), 'MediaKinds')
 const MetricMeta = lazyPage(() => import('./pages/MetricMeta/index.jsx'), 'MetricMeta')
 const Notifications = lazyPage(() => import('./pages/Notifications/index.jsx'), 'Notifications')
+const RecipeSites = lazyPage(() => import('./pages/RecipeSites/index.jsx'), 'RecipeSites')
 const Reminders = lazyPage(() => import('./pages/Reminders/index.jsx'), 'Reminders')
 const OfficialFeed = lazyPage(() => import('./pages/OfficialFeed/index.jsx'), 'OfficialFeed')
 const PublicTag = lazyPage(() => import('./pages/PublicTag/index.jsx'), 'PublicTag')
@@ -232,6 +236,9 @@ function AppShell() {
             <Route path="/add" component={AddData} />
             <Route path="/food-items/:id" component={FoodItemDetail} />
             <Route path="/food-items" component={FoodItems} />
+            <Route path="/recipe-sites" component={RecipeSites} />
+            <Route path="/meals/share" component={SharedRecipe} />
+            <Route path="/meals/:id/add" component={AddFood} />
             <Route path="/meals/:id" component={MealDetail} />
             <Route path="/meals" component={Meals} />
             <Route path="/meal-type/:name" component={MealTypeMeta} />

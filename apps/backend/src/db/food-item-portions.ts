@@ -7,6 +7,8 @@
  * food deletion is handled in app code (deleteFoodItem).
  */
 
+import type { Queryable } from './pool.ts'
+
 import { query, withUserTransaction } from './connection.ts'
 
 export interface FoodItemPortionRow {
@@ -45,11 +47,11 @@ const mapRow = (row: Record<string, unknown>): FoodItemPortionRow => ({
 })
 
 export const insertFoodItemPortion = async (
-  user: string,
+  db: Queryable | string,
   input: InsertFoodItemPortionInput,
 ): Promise<FoodItemPortionRow> => {
   const result = await query(
-    user,
+    db,
     `INSERT INTO food_item_portions
        (food_item_id, label_unit, base_equivalent, sort_order)
      VALUES ($1, $2, $3, $4)
@@ -60,7 +62,7 @@ export const insertFoodItemPortion = async (
 }
 
 export const updateFoodItemPortion = async (
-  user: string,
+  db: Queryable | string,
   id: string,
   input: UpdateFoodItemPortionInput,
 ): Promise<FoodItemPortionRow | null> => {
@@ -79,11 +81,11 @@ export const updateFoodItemPortion = async (
     setClauses.push(`sort_order = $${idx++}`)
     params.push(input.sort_order)
   }
-  if (setClauses.length === 0) return getFoodItemPortionById(user, id)
+  if (setClauses.length === 0) return getFoodItemPortionById(db, id)
   setClauses.push('updated_at = NOW()')
   params.push(id)
   const result = await query(
-    user,
+    db,
     `UPDATE food_item_portions SET ${setClauses.join(', ')}
        WHERE id = $${idx}
      RETURNING ${COLUMNS}`,
@@ -93,19 +95,19 @@ export const updateFoodItemPortion = async (
 }
 
 export const getFoodItemPortionById = async (
-  user: string,
+  db: Queryable | string,
   id: string,
 ): Promise<FoodItemPortionRow | null> => {
-  const result = await query(user, `SELECT ${COLUMNS} FROM food_item_portions WHERE id = $1`, [id])
+  const result = await query(db, `SELECT ${COLUMNS} FROM food_item_portions WHERE id = $1`, [id])
   return result.rows.length > 0 ? mapRow(result.rows[0]) : null
 }
 
 export const listPortionsForFoodItem = async (
-  user: string,
+  db: Queryable | string,
   foodItemId: string,
 ): Promise<FoodItemPortionRow[]> => {
   const result = await query(
-    user,
+    db,
     `SELECT ${COLUMNS} FROM food_item_portions
        WHERE food_item_id = $1
        ORDER BY sort_order, created_at, id`,
@@ -136,14 +138,14 @@ export const getPortionsByFoodItemIds = async (
   return map
 }
 
-export const deleteFoodItemPortion = async (user: string, id: string): Promise<boolean> => {
+export const deleteFoodItemPortion = async (db: Queryable | string, id: string): Promise<boolean> => {
   // Wrap in a transaction so the FK-like invariant
   // ("food_items.default_portion_id always resolves") really holds: if the
   // DELETE fails or the connection drops after the UPDATE succeeded, the
   // food row's default pointer would be cleared while the portion is still
   // present. Central-target portions have no default pointer to clear (the
   // override table picks that up in PR2), so the UPDATE is a no-op for those.
-  return withUserTransaction(user, async (tx) => {
+  const deleteIn = async (tx: Queryable): Promise<boolean> => {
     await query(
       tx,
       `UPDATE food_items SET default_portion_id = NULL, updated_at = NOW()
@@ -152,7 +154,55 @@ export const deleteFoodItemPortion = async (user: string, id: string): Promise<b
     )
     const result = await query(tx, `DELETE FROM food_item_portions WHERE id = $1`, [id])
     return (result.rowCount ?? 0) > 0
-  })
+  }
+  return typeof db === 'string' ? withUserTransaction(db, deleteIn) : deleteIn(db)
+}
+
+const AMOUNT_TABLES = [
+  ['meal_food_items', 'food_item_id'],
+  ['food_item_ingredients', 'ingredient_food_item_id'],
+] as const
+
+/**
+ * Counts what was logged or put in a composite in the food's base unit in a portion of that name instead, for when
+ * the food gets another base unit. The stored amounts and nutrients stay as they are; a row without an amount
+ * stood for the old base quantity and gets that.
+ */
+export const countBaseUnitInPortion = async (
+  db: Queryable | string,
+  { food_item_id, id, label_unit }: Pick<FoodItemPortionRow, 'food_item_id' | 'id' | 'label_unit'>,
+  baseQuantity: number | undefined,
+): Promise<void> => {
+  for (const [table, foodColumn] of AMOUNT_TABLES) {
+    await query(
+      db,
+      `UPDATE ${table}
+          SET food_item_portion_id = $1, unit = $3,
+              quantity = COALESCE(quantity, $4), portion_count = COALESCE(quantity, $4)
+        WHERE ${foodColumn} = $2 AND food_item_portion_id IS NULL
+          AND COALESCE(quantity, $4::double precision) > 0 AND COALESCE(NULLIF(unit, ''), $3) = $3`,
+      [id, food_item_id, label_unit, baseQuantity ?? null],
+    )
+  }
+}
+
+/**
+ * For when the food gets another base unit and the size of the old one is not known: an amount without a unit was in
+ * the old one, and is not to be taken for an amount in the new.
+ */
+export const nameBaseUnitInAmounts = async (
+  db: Queryable | string,
+  foodItemId: string,
+  unit: string,
+): Promise<void> => {
+  for (const [table, foodColumn] of AMOUNT_TABLES) {
+    await query(
+      db,
+      `UPDATE ${table} SET unit = $2
+        WHERE ${foodColumn} = $1 AND food_item_portion_id IS NULL AND COALESCE(unit, '') = ''`,
+      [foodItemId, unit],
+    )
+  }
 }
 
 /** Cascade helper called when a per-user food item is deleted. */

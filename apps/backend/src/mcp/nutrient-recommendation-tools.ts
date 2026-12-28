@@ -16,6 +16,7 @@ import {
 } from '../services/nutrient-recommendations.ts'
 import { getMealPeriodSummary } from '../services/queries/meal-period-summary.ts'
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerNutrientRecommendationTools = (server: McpServer, user: string) => {
   server.tool(
@@ -46,7 +47,9 @@ export const registerNutrientRecommendationTools = (server: McpServer, user: str
         })
         return jsonResponse({ data: effective, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Failed to upsert nutrient recommendation')
+        return errorResponse(
+          toolErrorMessage('set_nutrient_recommendation', err, 'Failed to upsert nutrient recommendation'),
+        )
       }
     },
   )

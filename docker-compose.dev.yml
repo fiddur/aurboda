@@ -1,12 +1,10 @@
-# Development override - mounts source code for hot reload
+# Development override: builds the image from this checkout and restarts the backend when its source changes.
 services:
-  backend:
-    build:
-      context: .
-      dockerfile: apps/backend/Dockerfile
-      target: builder
-    command: pnpm --filter aurboda-backend watch
+  aurboda:
+    build: .
+    image: aurboda-dev
     volumes:
       - ./apps/backend/src:/app/apps/backend/src:ro
     environment:
       - NODE_ENV=development
+      - NODE_OPTIONS=--watch

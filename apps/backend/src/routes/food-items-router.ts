@@ -23,12 +23,23 @@ import {
   foodItemsQuerySchema,
   type FindFoodByBarcodeBody,
   findFoodByBarcodeBodySchema,
+  type ImportRecipeBody,
+  importRecipeBodySchema,
   type MergeFoodItemsBody,
   mergeFoodItemsBodySchema,
   type MergeFoodItemsPreviewResponse,
   type MergeFoodItemsQuery,
   mergeFoodItemsQuerySchema,
   type MergeFoodItemsResponse,
+  type RecentRecipesQuery,
+  recentRecipesQuerySchema,
+  type RecentRecipesResponse,
+  type RecipeIngredientsBody,
+  recipeIngredientsBodySchema,
+  type RecipeIngredientsResponse,
+  type RecipePreviewBody,
+  recipePreviewBodySchema,
+  type RecipePreviewResponse,
   type ResnapshotMealsResponse,
   type SetDefaultFoodItemPortionBody,
   setDefaultFoodItemPortionBodySchema,
@@ -72,6 +83,7 @@ import {
   setSharedFoodItemOverride,
   type SharedFoodItemOverride as DbSharedFoodItemOverride,
 } from '../db/shared-food-item-overrides.ts'
+import { isClientFacingError, sendRouteFailure } from '../http-error.ts'
 import {
   addPortion,
   deletePortion,
@@ -95,6 +107,13 @@ import {
   lookupFoodByBarcode,
 } from '../services/imports/openfoodfacts.ts'
 import { resnapshotMealsForFoodItem } from '../services/meals.ts'
+import {
+  importRecipeFailure,
+  recipeFailure,
+  type RecipesService,
+  recipesService,
+} from '../services/recipes/index.ts'
+import { unknownFlagMessage } from '../services/sensitivity-flag-errors.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
@@ -123,7 +142,11 @@ export const resolveEffectiveDefaultQuantity = (
 ): number | undefined => defaultLogQuantity ?? (effectiveDefaultPortionId ? 1 : baseQuantity)
 
 const serializeDetail = (detail: ServiceFoodItemDetail): FoodItemDetail => {
-  const base = serializeFoodItem(detail.item)
+  const base = {
+    ...serializeFoodItem(detail.item),
+    ...(detail.recipe_source && { recipe_source: detail.recipe_source }),
+    ...(detail.minimum_fields && { minimum_fields: detail.minimum_fields }),
+  }
   const sensitivities = detail.sensitivities ?? []
   // Always an array so the response is `portions: []`, never null/absent (#780).
   const portions = (detail.portions ?? []).map(serializePortion)
@@ -209,6 +232,7 @@ export const createFoodItemsRouter = (
   centralDb: CentralDb,
   lookupBarcode: (barcode: string) => Promise<BarcodeLookupResult> = (barcode) =>
     lookupFoodByBarcode(barcode, { store: centralDb }),
+  recipes: RecipesService = recipesService(centralDb),
 ): TypedRouter => {
   const router = typedRouter()
   const service = createFoodItemsService(centralDb)
@@ -239,6 +263,59 @@ export const createFoodItemsRouter = (
         return res.status(status).json({ error, success: false })
       }
       const detail = await service.getDetail(req.user!, result.item.id)
+      if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
+      res.json({ data: serializeDetail(detail), success: true })
+    },
+  )
+
+  router.get<Record<string, never>, RecentRecipesResponse, unknown, RecentRecipesQuery>(
+    '/recent-recipes',
+    authMiddleware,
+    validateQuery(recentRecipesQuerySchema),
+    async (req, res) => {
+      res.json({ data: await recipes.recent(req.user!, req.query.limit), success: true })
+    },
+  )
+
+  router.post<Record<string, never>, RecipePreviewResponse, RecipePreviewBody>(
+    '/recipe-preview',
+    authMiddleware,
+    validateBody(recipePreviewBodySchema),
+    async (req, res) => {
+      const result = await recipes.preview(req.user!, req.body.url)
+      if (result.kind !== 'found') {
+        const { status, error } = recipeFailure(result.kind)
+        return res.status(status).json({ error, success: false })
+      }
+      res.json({ data: result.preview, success: true })
+    },
+  )
+
+  router.post<Record<string, never>, RecipeIngredientsResponse, RecipeIngredientsBody>(
+    '/recipe-ingredients',
+    authMiddleware,
+    validateBody(recipeIngredientsBodySchema),
+    async (req, res) => {
+      const result = await recipes.ingredients(req.user!, req.body.url)
+      if (result.kind !== 'found') {
+        const { status, error } = recipeFailure(result.kind)
+        return res.status(status).json({ error, success: false })
+      }
+      res.json({ data: result.ingredients, success: true })
+    },
+  )
+
+  router.post<Record<string, never>, FoodItemDetailResponse, ImportRecipeBody>(
+    '/from-recipe',
+    authMiddleware,
+    validateBody(importRecipeBodySchema),
+    async (req, res) => {
+      const result = await recipes.import(req.user!, req.body)
+      if (result.kind !== 'found') {
+        const { status, error } = importRecipeFailure(result)
+        return res.status(status).json({ error, success: false })
+      }
+      const detail = await service.getDetail(req.user!, result.food_item_id)
       if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
       res.json({ data: serializeDetail(detail), success: true })
     },
@@ -340,10 +417,8 @@ export const createFoodItemsRouter = (
       try {
         prepared = await prepareIngredientInputs(user, ingredients)
       } catch (err) {
-        return res.status(400).json({
-          error: err instanceof Error ? err.message : 'Invalid ingredient portion',
-          success: false,
-        })
+        if (!isClientFacingError(err)) return sendRouteFailure(res, err)
+        return res.status(400).json({ error: err.message, success: false })
       }
       await dbSetIngredients(user, id, prepared)
       // Refresh the cached derived nutrients on this row + every parent
@@ -460,11 +535,10 @@ export const createFoodItemsRouter = (
         const preview = await mergeService.preview(req.user!, req.query.source_id, req.params.id)
         res.json({ data: preview, success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Preview failed'
-        res.status(/not found|cannot merge/i.test(message) ? 400 : 500).json({
-          error: message,
-          success: false,
-        })
+        if (err instanceof Error && /not found|cannot merge/i.test(err.message)) {
+          return res.status(400).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Preview failed')
       }
     },
   )
@@ -489,12 +563,9 @@ export const createFoodItemsRouter = (
       try {
         await dbSetFoodItemSensitivities(user, id, req.body.sensitivity_flag_ids)
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to set sensitivities'
-        // PG 23503 = foreign_key_violation — surfaces when a flag id doesn't
-        // exist. Match on the structured code rather than the (unstable)
-        // English message text.
-        const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined
-        return res.status(code === '23503' ? 400 : 500).json({ error: message, success: false })
+        const unknownFlag = unknownFlagMessage(err)
+        if (unknownFlag) return res.status(400).json({ error: unknownFlag, success: false })
+        return sendRouteFailure(res, err, 'Failed to set sensitivities')
       }
       const detail = await service.getDetail(user, id)
       if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
@@ -514,8 +585,10 @@ export const createFoodItemsRouter = (
         const result = await resnapshotMealsForFoodItem(req.user!, req.params.id)
         res.json({ data: result, success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Re-snapshot failed'
-        res.status(/not found/i.test(message) ? 404 : 500).json({ error: message, success: false })
+        if (err instanceof Error && /not found/i.test(err.message)) {
+          return res.status(404).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Re-snapshot failed')
       }
     },
   )
@@ -642,8 +715,10 @@ export const createFoodItemsRouter = (
         const row = await addPortion(req.user!, req.params.id, req.body, centralDb)
         res.json({ data: serializePortion(row), success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to add portion'
-        res.status(/not found/i.test(message) ? 404 : 500).json({ error: message, success: false })
+        if (err instanceof Error && /not found/i.test(err.message)) {
+          return res.status(404).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Failed to add portion')
       }
     },
   )
@@ -665,8 +740,10 @@ export const createFoodItemsRouter = (
         const row = await updatePortion(req.user!, req.params.portionId, req.body)
         res.json({ data: serializePortion(row), success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to update portion'
-        res.status(/not found/i.test(message) ? 404 : 500).json({ error: message, success: false })
+        if (err instanceof Error && /not found/i.test(err.message)) {
+          return res.status(404).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Failed to update portion')
       }
     },
   )
@@ -709,11 +786,10 @@ export const createFoodItemsRouter = (
       try {
         await setDefaultPortion(user, id, req.body.portion_id, req.body.quantity ?? null)
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to set default portion'
-        return res.status(/not found|does not belong/i.test(message) ? 400 : 500).json({
-          error: message,
-          success: false,
-        })
+        if (err instanceof Error && /not found|does not belong/i.test(err.message)) {
+          return res.status(400).json({ error: err.message, success: false })
+        }
+        return sendRouteFailure(res, err, 'Failed to set default portion')
       }
       const detail = await service.getDetail(user, id)
       if (!detail) return res.status(404).json({ error: 'Food item not found', success: false })
@@ -733,11 +809,10 @@ export const createFoodItemsRouter = (
         })
         res.json({ data: result, success: true })
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Merge failed'
-        res.status(/not found|cannot merge|composite|itself/i.test(message) ? 400 : 500).json({
-          error: message,
-          success: false,
-        })
+        if (err instanceof Error && /not found|cannot merge|composite|itself/i.test(err.message)) {
+          return res.status(400).json({ error: err.message, success: false })
+        }
+        sendRouteFailure(res, err, 'Merge failed')
       }
     },
   )

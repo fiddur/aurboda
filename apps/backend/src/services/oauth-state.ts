@@ -16,6 +16,16 @@ export interface SealedState {
   iat: number
   user: string
   verifier: string
+  /** Set when the sign-in was started at a recipe site (`services/recipes/connection.ts`). */
+  recipe_site?: SealedRecipeSite
+}
+
+export interface SealedRecipeSite {
+  id: string
+  origin: string
+  client_id: string
+  /** The site said that it names itself in `iss` when it answers, so an answer without it is refused. */
+  sends_iss: boolean
 }
 
 const base64url = (buf: Buffer): string => buf.toString('base64url')
@@ -36,12 +46,21 @@ export const sealState = (state: SealedState, clientSecret: string): string => {
   return base64url(Buffer.concat([iv, cipher.getAuthTag(), ciphertext]))
 }
 
+const isSealedRecipeSite = (value: unknown): boolean =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as SealedRecipeSite).id === 'string' &&
+  typeof (value as SealedRecipeSite).origin === 'string' &&
+  typeof (value as SealedRecipeSite).client_id === 'string' &&
+  typeof (value as SealedRecipeSite).sends_iss === 'boolean'
+
 const isSealedState = (value: unknown): value is SealedState =>
   typeof value === 'object' &&
   value !== null &&
   typeof (value as SealedState).iat === 'number' &&
   typeof (value as SealedState).user === 'string' &&
-  typeof (value as SealedState).verifier === 'string'
+  typeof (value as SealedState).verifier === 'string' &&
+  ((value as SealedState).recipe_site === undefined || isSealedRecipeSite((value as SealedState).recipe_site))
 
 export const openState = (sealed: string, clientSecret: string, now: Date): SealedState | null => {
   try {

@@ -11,6 +11,7 @@ import type {
   AdminUserUsageResponse,
   AdminUsersResponse,
   BaseResponse,
+  CancelInvitationsResponse,
   DeleteAccountBody,
   FederationDeliveryFailure,
   FederationDeliveryFailuresResponse,
@@ -77,6 +78,16 @@ export const generateInvitation = async (expiryHours?: number): Promise<Invitati
     token: response.data.token,
     url: response.data.url,
   }
+}
+
+export const cancelInvitations = async (): Promise<Date> => {
+  const { token } = auth.value
+  const response = await axios.post<CancelInvitationsResponse>(
+    `${API_URL}/admin/invitations/cancel`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  return new Date(response.data.cancelled_at)
 }
 
 export const fetchAdminUsers = async (): Promise<AdminUserOverview[]> => {

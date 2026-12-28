@@ -90,6 +90,8 @@ doubling with every failure up to one minute; the counts are forgotten 15 minute
 failure, and a correct password, or a password reset by an emailed link, clears the username's. The wait never grows past a minute, so
 nobody can lock someone else out, and while it lasts even the right password is answered `429`
 (the web sign-in page shows the wait). Passkey sign-in is not slowed by failed passwords.
+A name that is not an account, the database's service user (`PGUSER`) included, is answered and counted
+like a wrong password, without asking the database about the password.
 
 Authenticated API traffic other than uploads and connected apps' (the Android app's sync and notification polling,
 MCP) is not limited, and neither are the federation inboxes, which signatures already gate.
@@ -144,9 +146,9 @@ Health Bridge devices keep working (see [account-recovery.md](account-recovery.m
 **Admin settings → Sign-in** holds how people get in. Its switches are also
 `GET`/`PATCH /admin/sign-in-settings` and the MCP tools `get_sign_in_settings` and
 `update_sign_in_settings`, and every change is written to the admin's audit log. Changing them, the
-[sign-in providers](sso.md) or any other server setting (`PATCH /admin/settings`), and creating an
-invitation (`POST /admin/invitations`), needs a signed-in session: an API token is answered `403`, and a
-connected MCP client a tool error.
+[sign-in providers](sso.md) or any other server setting (`PATCH /admin/settings`), and creating or
+cancelling [invitations](#invitations) (`POST /admin/invitations`, `POST /admin/invitations/cancel`),
+needs a signed-in session: an API token is answered `403`, and a connected MCP client a tool error.
 
 - **Allow password sign-in**, on by default. Off, there is no password signup, change or reset; an
   account with only a password keeps signing in with it and is asked to add a passkey or link a
@@ -164,6 +166,21 @@ connected MCP client a tool error.
   issuer. A provider found from an email can be shown on the login page, which keeps it for good and
   lets it sign up and link whatever the dynamic-registration switch says. Setup per provider, the
   redirect URI and the rules are in [sso.md](sso.md).
+
+## Invitations
+
+With the signup mode on **Invite Only**, Admin Settings → **Invitations** creates the links people sign
+up with. A link lasts 7 days; over REST (`POST /admin/invitations`) `expiry_hours` sets another life, at
+most 720 hours (30 days). It is not used up by a signup: anyone who has it can create an account until it
+expires.
+
+**Cancel outstanding invitations** (`POST /admin/invitations/cancel`) stops every invitation created
+before that moment, for example after a link leaked; a signup with one is answered "This invitation has
+been cancelled", also when it was started before the cancellation. Invitations created afterwards work.
+The page shows when it was last done (`invitations_cancelled_at` in the settings). A single invitation
+cannot be cancelled on its own.
+
+Creating an invitation and cancelling the outstanding ones are both written to the admin's audit log.
 
 ## Usage counters
 
@@ -200,8 +217,13 @@ records every authenticated write request: the method and the route template, su
 its values or keys. A failed request adds its `status` and a coarse `error_type` (`validation`,
 `unauthorized`, `forbidden`, `not_found`, `conflict`, `too_large`, `rate_limited`, `client_error`,
 `server_error`); an error that reaches the server's error handler adds the error's class name
-(`error_name`), while its message goes to the server console only. Entries written before this
-change are left as they were.
+(`error_name`), while its message goes to the server console only. Routes that answer their own
+failures (sync, `/auth/<provider>/...`, the OAuth token endpoint, food items, FIT upload and others) and
+every MCP tool send a message written for the user, such as "User has no Oura OAuth token", while the
+message of a database, network or programming error is replaced by a generic one and the real error goes
+to the server console, for a tool as `MCP tool <name> failed:` (to the user's audit log for the Garmin
+login, its MFA step and connecting a Garmin Personal API key). Entries written before this change
+are left as they were.
 
 ## Users page
 
@@ -252,9 +274,9 @@ Deleting an account, in order:
 
 1. Sends a `Delete` of the actor to the user's followers on other servers, so they drop the follow
    and the cached profile.
-2. Revokes the Oura, Strava, Gravl, Dropbox and Wahoo grants upstream, cancels the Withings notification
-   subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin, Withings and Wahoo
-   user mappings.
+2. Revokes the Oura, Strava, Gravl, Dropbox and Wahoo grants upstream, and those at Byggvir collections, cancels
+   the Withings notification subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin,
+   Withings and Wahoo user mappings.
 3. Reserves the username in the central `deleted_usernames` table (with who deleted it and when).
    Signup refuses a reserved name as taken, for good: other ActivityPub servers cache an actor and
    its key by URL, so a new account under the old name would inherit its followers and trust. Until

@@ -28,6 +28,14 @@
   white-space: nowrap;
 }
 
+.fi-links {
+  margin: 0 0 1rem;
+}
+
+.fi-links a {
+  color: var(--color-accent);
+}
+
 .fi-table {
   width: 100%;
   border-collapse: collapse;

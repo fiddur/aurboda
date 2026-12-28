@@ -110,16 +110,16 @@ export const listFoodItems = async (user: string, limit = 100): Promise<FoodItem
   return result.rows.map(mapFoodItemRow)
 }
 
-const selectFoodItemById = async (db: Queryable | string, id: string): Promise<FoodItemEntity | null> => {
+export const getFoodItemById = async (db: Queryable | string, id: string): Promise<FoodItemEntity | null> => {
   const result = await query(db, `SELECT ${FOOD_ITEM_COLUMNS} FROM food_items WHERE id = $1`, [id])
   return result.rows.length > 0 ? mapFoodItemRow(result.rows[0]) : null
 }
 
-export const getFoodItemById = async (user: string, id: string): Promise<FoodItemEntity | null> =>
-  selectFoodItemById(user, id)
-
-export const getFoodItemByName = async (user: string, name: string): Promise<FoodItemEntity | null> => {
-  const result = await query(user, `SELECT ${FOOD_ITEM_COLUMNS} FROM food_items WHERE name_lower = $1`, [
+export const getFoodItemByName = async (
+  db: Queryable | string,
+  name: string,
+): Promise<FoodItemEntity | null> => {
+  const result = await query(db, `SELECT ${FOOD_ITEM_COLUMNS} FROM food_items WHERE name_lower = $1`, [
     name.toLowerCase().trim(),
   ])
   return result.rows.length > 0 ? mapFoodItemRow(result.rows[0]) : null
@@ -159,7 +159,10 @@ export const getFoodItemsByIds = async (
  * - Otherwise → conflict on `name_lower`. Manual entries stay deduped by
  *   name as before.
  */
-export const upsertFoodItem = async (user: string, input: InsertFoodItemInput): Promise<FoodItemEntity> => {
+export const upsertFoodItem = async (
+  db: Queryable | string,
+  input: InsertFoodItemInput,
+): Promise<FoodItemEntity> => {
   const nameLower = input.name.toLowerCase().trim()
   const fields = ['name', 'name_lower', 'source', 'source_id', 'default_quantity', 'default_unit', 'icon']
   const values: unknown[] = [
@@ -187,7 +190,7 @@ export const upsertFoodItem = async (user: string, input: InsertFoodItemInput): 
     input.source_id && input.source ? '(source, source_id) WHERE source_id IS NOT NULL' : '(name_lower)'
 
   const result = await query(
-    user,
+    db,
     `INSERT INTO food_items (${fields.join(', ')})
      VALUES (${placeholders})
      ON CONFLICT ${conflictTarget} DO UPDATE SET ${updateSet}, updated_at = NOW()
@@ -198,7 +201,7 @@ export const upsertFoodItem = async (user: string, input: InsertFoodItemInput): 
 }
 
 export const updateFoodItem = async (
-  user: string,
+  db: Queryable | string,
   id: string,
   input: Record<string, unknown>,
 ): Promise<FoodItemEntity | null> => {
@@ -242,13 +245,13 @@ export const updateFoodItem = async (
     }
   }
 
-  if (setClauses.length === 0) return getFoodItemById(user, id)
+  if (setClauses.length === 0) return getFoodItemById(db, id)
 
   setClauses.push('updated_at = NOW()')
   params.push(id)
 
   const result = await query(
-    user,
+    db,
     `UPDATE food_items SET ${setClauses.join(', ')} WHERE id = $${idx} RETURNING ${FOOD_ITEM_COLUMNS}`,
     params,
   )
@@ -273,6 +276,7 @@ export type DeleteFoodItemResult = 'deleted' | 'not_found' | 'used_as_ingredient
  *   id so reference enrichment doesn't break with a ghost target.
  * - `food_item_sensitivities.food_item_id` — drop the assignments. They're
  *   live, not historical, so no reason to keep them around.
+ * - `ingredient_food_matches.food_item_id` — drop the remembered matches.
  * - `meal_food_items.food_item_id` — left alone. Meal snapshots are frozen
  *   by design; the dangling pointer is acceptable because every nutrient
  *   value the meal needs is already snapshotted onto the junction row.
@@ -299,6 +303,7 @@ export const deleteFoodItem = async (user: string, id: string): Promise<DeleteFo
     await query(tx, 'DELETE FROM food_item_sensitivities WHERE food_item_id = $1', [id])
     // Portion sizings — owned by this food; drop alongside the food itself.
     await query(tx, 'DELETE FROM food_item_portions WHERE food_item_id = $1', [id])
+    await query(tx, 'DELETE FROM ingredient_food_matches WHERE food_item_id = $1', [id])
     const result = await query(tx, 'DELETE FROM food_items WHERE id = $1', [id])
     return (result.rowCount ?? 0) > 0 ? 'deleted' : 'not_found'
   })
@@ -364,7 +369,12 @@ export const mergeFoodItems = async (
   user: string,
   sourceId: string,
   targetId: string,
-  options: { fillEmptyFromSource?: boolean; targetIsUserItem?: boolean } = {},
+  options: {
+    fillEmptyFromSource?: boolean
+    targetIsUserItem?: boolean
+    /** Of a central target, which cannot be looked up here. */
+    centralDefaultUnit?: string
+  } = {},
 ): Promise<MergeFoodItemResult> => {
   if (sourceId === targetId) throw new Error('Cannot merge a food item into itself')
 
@@ -436,6 +446,21 @@ export const mergeFoodItems = async (
       fillsApplied = await fillTargetFromSource(tx, sourceId, targetId)
     }
 
+    // What an ingredient's measure was of the source holds for the target only in the same base unit.
+    await query(
+      tx,
+      `UPDATE ingredient_food_matches
+          SET measure = NULL, base_amount = NULL, base_unit = NULL
+        WHERE food_item_id = $1
+          AND base_unit IS DISTINCT FROM
+              COALESCE((SELECT default_unit FROM food_items WHERE id = $2::uuid), $3::text)`,
+      [sourceId, targetId, options.centralDefaultUnit ?? null],
+    )
+    await query(tx, `UPDATE ingredient_food_matches SET food_item_id = $2 WHERE food_item_id = $1`, [
+      sourceId,
+      targetId,
+    ])
+
     // Source row goes last — its food_item_ingredients (parent rows) cascade
     // away on delete; that's the "ingredients are discarded" semantic.
     await query(tx, `DELETE FROM food_items WHERE id = $1`, [sourceId])
@@ -452,8 +477,8 @@ export const mergeFoodItems = async (
 const FILLABLE_FIELDS = [...NUTRIENT_FIELD_NAMES, 'icon', 'default_quantity', 'default_unit'] as const
 
 const fillTargetFromSource = async (tx: Queryable, sourceId: string, targetId: string): Promise<string[]> => {
-  const target = await selectFoodItemById(tx, targetId)
-  const source = await selectFoodItemById(tx, sourceId)
+  const target = await getFoodItemById(tx, targetId)
+  const source = await getFoodItemById(tx, sourceId)
   if (!target || !source) return []
 
   const fields: string[] = []

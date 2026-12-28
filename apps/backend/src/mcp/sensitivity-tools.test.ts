@@ -83,7 +83,20 @@ describe('MCP sensitivity-flag CRUD tools', () => {
     const { server, tools } = buildFakeServer()
     registerSensitivityTools(server, 'tester', fakeCentral())
     const text = await callTool(tools.get('add_sensitivity_flag')!, { name: 'dairy' })
-    expect(text).toMatch(/duplicate/i)
+    expect(text).toBe('A sensitivity flag with that name already exists')
+  })
+
+  test('update_sensitivity_flag surfaces unique-name conflicts as an error', async () => {
+    vi.mocked(dbBarrel.updateSensitivityFlag).mockRejectedValue(
+      Object.assign(new Error('duplicate key'), { code: '23505' }),
+    )
+    const { server, tools } = buildFakeServer()
+    registerSensitivityTools(server, 'tester', fakeCentral())
+    const text = await callTool(tools.get('update_sensitivity_flag')!, {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'dairy',
+    })
+    expect(text).toBe('A sensitivity flag with that name already exists')
   })
 
   test('update_sensitivity_flag returns "not found" when the row is missing', async () => {
@@ -126,6 +139,21 @@ describe('MCP set_food_item_sensitivities', () => {
       sensitivity_flag_ids: [flagId],
     })
     expect(text).toMatch(/not found/i)
+  })
+
+  test('names an unknown flag without the constraint', async () => {
+    vi.mocked(dbBarrel.getFoodItemById).mockResolvedValue(userItem(id))
+    vi.mocked(dbBarrel.setFoodItemSensitivities).mockRejectedValueOnce(
+      Object.assign(new Error('violates foreign key constraint'), { code: '23503' }),
+    )
+    const { server, tools } = buildFakeServer()
+    registerSensitivityTools(server, 'tester', fakeCentral())
+
+    const text = await callTool(tools.get('set_food_item_sensitivities')!, {
+      id,
+      sensitivity_flag_ids: [flagId],
+    })
+    expect(text).toBe('One or more of the sensitivity flags do not exist')
   })
 
   test('per-user food item — succeeds and returns the new assignment', async () => {

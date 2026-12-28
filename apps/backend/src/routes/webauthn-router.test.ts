@@ -9,8 +9,8 @@ import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { Auth } from '../auth.ts'
-import type { CentralDb } from '../services/central-db.ts'
-import type { InvitationAuth } from '../services/invitation.ts'
+import type { CentralDb, SignupMode } from '../services/central-db.ts'
+import type { InvitationAuth, InvitationValidationResult } from '../services/invitation.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 
 import * as dbIndex from '../db/index.ts'
@@ -43,6 +43,7 @@ const buildApp = (
     auth?: Partial<Auth>
     centralDb?: Partial<CentralDb>
     authenticatedUser?: string | null
+    invitation?: InvitationValidationResult
     loginMethods?: number
     recordPasskeyCount?: (username: string) => Promise<void>
     signupBudget?: SignupBudget
@@ -69,13 +70,14 @@ const buildApp = (
         deleteUserAccount: vi.fn(async () => true),
         ensureUserAccount: vi.fn(async () => true),
         getServerSetting: vi.fn(async () => null),
+        getSignupMode: vi.fn(async () => 'open'),
         isAdmin: vi.fn(async () => false),
         isUsernameDeleted: vi.fn(async () => false),
         setPasswordLogin: vi.fn(async () => true),
         ...options.centralDb,
       } as unknown as CentralDb,
       invitationAuth: {
-        validateInvitationToken: vi.fn(() => ({ valid: true })),
+        validateInvitationToken: vi.fn(async () => options.invitation ?? { valid: true }),
       } as unknown as InvitationAuth,
       loginMethods: options.loginMethods === undefined ? undefined : async () => options.loginMethods!,
       recordPasskeyCount: options.recordPasskeyCount,
@@ -89,6 +91,33 @@ const buildApp = (
 
 beforeEach(() => {
   vi.clearAllMocks()
+})
+
+describe('POST /webauthn/signup/options on an invite-only server', () => {
+  const signupOptions = (invitation: InvitationValidationResult) => {
+    const getSignupOptions = vi.fn(async () => ({ challenge: 's1' }) as never)
+    const app = buildApp(
+      { getSignupOptions },
+      { centralDb: { getSignupMode: async () => 'invite_only' }, invitation },
+    )
+    return supertest(app).post('/webauthn/signup/options').send({ invitation: 'token', username: 'admin' })
+  }
+
+  test.each([
+    [{ cancelled: true, valid: false }, 'This invitation has been cancelled'],
+    [{ expired: true, valid: false }, 'Invitation has expired'],
+    [{ valid: false }, 'Invalid invitation'],
+  ])('403 for %o', async (invitation, error) => {
+    const res = await signupOptions(invitation)
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({ error, options_json: '', success: false })
+  })
+
+  test('a valid invitation gets past the gate, to the username rule', async () => {
+    const res = await signupOptions({ valid: true })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toBe('This username is reserved')
+  })
 })
 
 describe('POST /webauthn/auth/options', () => {
@@ -237,6 +266,15 @@ describe('GET /webauthn/credentials', () => {
 })
 
 describe('POST /webauthn/signup/options', () => {
+  test('400 on an invitation too long to be one, which would be kept for the second step', async () => {
+    const getSignupOptions = vi.fn(async () => ({ challenge: 's1' }) as never)
+    const res = await supertest(buildApp({ getSignupOptions }))
+      .post('/webauthn/signup/options')
+      .send({ invitation: 'x'.repeat(513), username: 'alice' })
+    expect(res.status).toBe(400)
+    expect(getSignupOptions).not.toHaveBeenCalled()
+  })
+
   test('403 when signup is closed', async () => {
     const app = buildApp({}, { centralDb: { getSignupMode: vi.fn(async (): Promise<'closed'> => 'closed') } })
     const res = await supertest(app).post('/webauthn/signup/options').send({ username: 'alice' })
@@ -315,10 +353,12 @@ describe('POST /webauthn/signup/options', () => {
     const app = buildApp(webAuthn, {
       centralDb: { getSignupMode: vi.fn(async (): Promise<'open'> => 'open') },
     })
-    const res = await supertest(app).post('/webauthn/signup/options').send({ username: 'alice' })
+    const res = await supertest(app)
+      .post('/webauthn/signup/options')
+      .send({ invitation: 'invitation-1', username: 'alice' })
     expect(res.status).toBe(200)
     expect(JSON.parse(res.body.options_json)).toEqual({ challenge: 'sign-c' })
-    expect(webAuthn.getSignupOptions).toHaveBeenCalledWith('alice', expect.any(String))
+    expect(webAuthn.getSignupOptions).toHaveBeenCalledWith('alice', expect.any(String), 'invitation-1')
   })
 })
 
@@ -356,6 +396,46 @@ describe('POST /webauthn/signup/verify', () => {
       .send({ username: 'alice', response_json: '{}' })
     expect(res.status).toBe(400)
     expect(res.body.error).toBe('Verification failed')
+  })
+
+  test.each<[string, SignupMode, string | undefined, InvitationValidationResult, string]>([
+    [
+      'the invitation was cancelled',
+      'invite_only',
+      'token',
+      { cancelled: true, valid: false },
+      'This invitation has been cancelled',
+    ],
+    ['signup was closed', 'closed', 'token', { valid: true }, 'Signup is currently closed'],
+    [
+      'an open server became invite-only',
+      'invite_only',
+      undefined,
+      { valid: true },
+      'An invitation is required to sign up',
+    ],
+  ])('403 and nothing stored when %s after options', async (_name, mode, invitation, validation, error) => {
+    const insertHandle = vi.fn(async () => {})
+    const app = buildApp(
+      {
+        verifySignup: vi.fn(async () => ({
+          ...(await verifiedSignup().verifySignup!('alice', {} as never)),
+          invitation,
+        })),
+      },
+      {
+        centralDb: { getSignupMode: async () => mode, insertWebAuthnUserHandle: insertHandle },
+        invitation: validation,
+      },
+    )
+    const res = await supertest(app)
+      .post('/webauthn/signup/verify')
+      .send({ response_json: '{}', username: 'alice' })
+
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({ error, success: false, verified: true })
+    expect(insertHandle).not.toHaveBeenCalled()
+    expect(dbIndex.makeNewUserDb).not.toHaveBeenCalled()
   })
 
   test('409 when the name was reserved by a deletion between options and verify', async () => {

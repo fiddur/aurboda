@@ -476,7 +476,8 @@ site in the first place.
 
 **Token lifetimes:** Access tokens expire after 1 hour, refresh tokens after 30 days. An app's token does
 not expire. A refresh token works once: refreshing ends it and its access token, and a second refresh with
-it, or one after the client was disconnected, answers `400` with `invalid_grant`.
+it, or one after the client was disconnected, answers `400` with `invalid_grant`. A failure of the server's
+own answers `500` with `server_error`, so a client keeps its refresh token and tries again.
 
 **Token storage:** the central `oauth_tokens` table holds the SHA-256 of a token, never the token. Those
 issued before that was so are stored as they are, and keep working until they expire.
@@ -540,6 +541,7 @@ tool error to an API token or a connected MCP client.
 | Delete the account (`DELETE /api/account`)                                                                | `delete_my_account`                                                 |
 | Admin: delete a user or sign one out                                                                      | `delete_user`, `revoke_user_sessions`                               |
 | Admin: change the server settings (`PATCH /api/admin/settings`) or invite (`POST /api/admin/invitations`) | --                                                                  |
+| Admin: cancel the outstanding invitations (`POST /api/admin/invitations/cancel`)                          | --                                                                  |
 | Admin: add, change or delete a sign-in provider                                                           | `add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider` |
 | Admin: change the sign-in settings (`PATCH /api/admin/sign-in-settings`)                                  | `update_sign_in_settings`                                           |
 
@@ -664,3 +666,7 @@ The MCP server returns standard JSON-RPC error responses:
 - Invalid date formats will prompt for ISO 8601 format
 - Authentication errors return HTTP 401
 - Session mismatch errors return HTTP 403
+
+A tool that fails answers with a message written for the caller, such as "Activity not found". An internal
+failure (database, network or a bug) answers "Internal server error", or a short text such as "Merge failed",
+and the real error is logged on the server only.

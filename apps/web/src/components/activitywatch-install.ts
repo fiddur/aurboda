@@ -22,7 +22,7 @@ export const absoluteApiUrl = (apiUrl: string, origin: string): string => {
 export const installCommand = (os: InstallOs, apiUrl: string, token: string, browser = false): string =>
   os === 'windows'
     ? `$env:AURBODA_TOKEN='${token}'; ${browser ? "$env:AURBODA_BROWSER='1'; " : ''}irm ${apiUrl}/agents/activitywatch.ps1 | iex`
-    : `curl -fsSL ${apiUrl}/agents/activitywatch.sh | bash -s -- --token '${token}'${browser ? ' --browser' : ''}`
+    : `curl -fsSL ${apiUrl}/agents/activitywatch.sh | AURBODA_TOKEN='${token}' bash${browser ? ' -s -- --browser' : ''}`
 
 /** Long enough to recognise a key, too short to use one. */
 export const maskToken = (token: string): string => {

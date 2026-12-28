@@ -14,7 +14,7 @@ internal const val NATIVE_OIDC_BRIDGE = "AurbodaOidc"
 /** `OIDC_PROVIDER_ID_RE` in packages/api-spec/src/schemas/oidc.ts. */
 private val PROVIDER_ID_RE = Regex("^[a-z][a-z0-9_-]{1,30}$")
 
-private const val MAX_INVITATION_LENGTH = 2048
+private const val MAX_INVITATION_LENGTH = 512
 
 /** `EMAIL_MAX_LENGTH` in packages/api-spec/src/schemas/profile.ts: a login hint is the email typed. */
 private const val MAX_LOGIN_HINT_LENGTH = 254

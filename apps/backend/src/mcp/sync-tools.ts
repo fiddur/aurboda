@@ -61,6 +61,7 @@ import { resetProviderSyncState, resettableSyncProviders } from '../services/syn
 import { getSyncStatus } from '../services/sync-status.ts'
 import { syncWithingsForUser } from '../services/withings-sync.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 import { formatInTz } from './tz-utils.ts'
 
 type OuraClient = ReturnType<typeof ouraClient>
@@ -135,8 +136,7 @@ export const registerSyncTools = (
 
         return jsonResponse({ results: summary, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_oura', error), success: false })
       }
     },
   )
@@ -173,8 +173,7 @@ export const registerSyncTools = (
 
         return jsonResponse({ results: summary, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_garmin', error), success: false })
       }
     },
   )
@@ -204,8 +203,7 @@ export const registerSyncTools = (
         const queued = await reprocessGarminPushes(user, since ? new Date(since) : undefined)
         return jsonResponse({ queued, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('reprocess_garmin_pushes', error), success: false })
       }
     },
   )
@@ -233,8 +231,7 @@ export const registerSyncTools = (
           success: result.status === 'success',
         })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_rescuetime', error), success: false })
       }
     },
   )
@@ -262,8 +259,7 @@ export const registerSyncTools = (
 
         return jsonResponse({ results: summary, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_calendars', error), success: false })
       }
     },
   )
@@ -309,8 +305,7 @@ export const registerSyncTools = (
           success: result.status === 'success',
         })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_lastfm', error), success: false })
       }
     },
   )
@@ -333,8 +328,7 @@ export const registerSyncTools = (
         const result = await syncStrava(user, stravaQueue, { fullResync: full_resync })
         return jsonResponse({ result, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_strava', error), success: false })
       }
     },
   )
@@ -360,8 +354,7 @@ export const registerSyncTools = (
         })
         return jsonResponse({ result, success: result.status === 'success' })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_gravl', error), success: false })
       }
     },
   )
@@ -384,8 +377,7 @@ export const registerSyncTools = (
         }
         return jsonResponse({ result, success: result.status === 'success' })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('sync_withings', error), success: false })
       }
     },
   )
@@ -499,8 +491,7 @@ export const registerSyncTools = (
         const status = await getSyncStatus(user, provider, stravaQueue)
         return tzJsonResponse({ ...status, success: true }, tz)
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('get_sync_status', error), success: false })
       }
     },
   )
@@ -524,8 +515,7 @@ export const registerSyncTools = (
         await resetProviderSyncState(user, provider, data_type)
         return jsonResponse({ data_type: data_type ?? 'all', provider, reset: true, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('reset_sync_state', error), success: false })
       }
     },
   )
@@ -554,8 +544,7 @@ export const registerSyncTools = (
           tz,
         )
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('get_outbound_sync', error), success: false })
       }
     },
   )
@@ -578,8 +567,7 @@ export const registerSyncTools = (
         }
         return jsonResponse({ acknowledged, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('ack_outbound_sync', error), success: false })
       }
     },
   )
@@ -595,8 +583,7 @@ export const registerSyncTools = (
         const requeued = await requeueOutboundSync(user, id)
         return jsonResponse({ requeued, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('requeue_outbound_sync', error), success: false })
       }
     },
   )
@@ -621,8 +608,7 @@ export const registerSyncTools = (
           tz,
         )
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('get_outbound_sync_history', error), success: false })
       }
     },
   )

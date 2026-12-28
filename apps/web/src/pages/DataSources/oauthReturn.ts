@@ -6,12 +6,15 @@ import type { OAuthProvider } from '../../state/api/sync'
 
 export type { OAuthProvider }
 
-const returnParams = (provider: OAuthProvider) => [`${provider}_code`, `${provider}_state`] as const
+/** What names the parameters of a hand-over: the data source, or `site` for a recipe site. */
+export type OAuthReturnPrefix = OAuthProvider | 'site'
+
+const returnParams = (provider: OAuthReturnPrefix) => [`${provider}_code`, `${provider}_state`] as const
 
 /** The code and state the provider's callback hands to the page, for the signed-in user to finish with. */
 export const oauthReturn = (
   search: string,
-  provider: OAuthProvider,
+  provider: OAuthReturnPrefix,
 ): { code: string; state: string } | null => {
   const params = new URLSearchParams(search)
   const [codeParam, stateParam] = returnParams(provider)
@@ -20,7 +23,7 @@ export const oauthReturn = (
   return code && state ? { code, state } : null
 }
 
-export const withoutOAuthReturn = (search: string, provider: OAuthProvider): string => {
+export const withoutOAuthReturn = (search: string, provider: OAuthReturnPrefix): string => {
   const params = new URLSearchParams(search)
   for (const name of returnParams(provider)) params.delete(name)
   const rest = params.toString()
@@ -42,7 +45,7 @@ export const callbackErrorText = (providerName: string): string | null =>
     : oauthErrorText(new URLSearchParams(window.location.search).get('error'), providerName)
 
 export interface OAuthCompletionOptions {
-  provider: OAuthProvider
+  provider: OAuthReturnPrefix
   providerName: string
   complete: (code: string, state: string) => Promise<AuthActionResponse>
   onChanged: () => Promise<void>

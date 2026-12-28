@@ -827,9 +827,11 @@ export {
   getIngredients,
   getIngredientsBatch,
   setIngredients,
+  setIngredientsIn,
 } from './food-item-ingredients.ts'
 
 export {
+  countBaseUnitInPortion,
   deleteFoodItemPortion,
   deletePortionsForFoodItem,
   type FoodItemPortionRow,
@@ -838,9 +840,58 @@ export {
   insertFoodItemPortion,
   type InsertFoodItemPortionInput,
   listPortionsForFoodItem,
+  nameBaseUnitInAmounts,
   type UpdateFoodItemPortionInput,
   updateFoodItemPortion,
 } from './food-item-portions.ts'
+
+export {
+  findRecipeSource,
+  getFoodItemIdsByRecipeUrlKeys,
+  getRecipeMinimumsByFoodItemIds,
+  getRecipeSourceByFoodItemId,
+  insertRecipeSource,
+  listRecentRecipeRows,
+  type NewRecipeSource,
+  type RecentRecipeRow,
+  type RecipeMinimums,
+  type RecipeSourceRow,
+  retireRecipeUrlKey,
+  updateRecipeSource,
+} from './food-item-recipe-sources.ts'
+
+export {
+  getIngredientFoodMatches,
+  type IngredientFoodMatchRow,
+  upsertIngredientFoodMatches,
+} from './ingredient-food-matches.ts'
+
+export {
+  deleteRecipeSiteConnection,
+  getRecipeSiteConnection,
+  listRecipeSiteConnectionStates,
+  markRecipeSiteNeedsSignIn,
+  type NewRecipeSiteConnection,
+  type RecipeSiteConnectionRow,
+  type RecipeSiteConnectionState,
+  type RecipeSiteTokens,
+  storeRecipeSiteConnection,
+  storeRefreshedRecipeSiteTokens,
+} from './recipe-site-connections.ts'
+
+export {
+  deleteRecipeSite,
+  getRecipeSiteById,
+  getRecipeSiteByOrigin,
+  insertRecipeSite,
+  listRecipeSites,
+  listUnlistedRecipeHosts,
+  type NewRecipeSite,
+  type RecipeSitePatch,
+  type RecipeSiteRow,
+  type UnlistedRecipeHost,
+  updateRecipeSite,
+} from './recipe-sites.ts'
 
 export {
   type DailyNutrientTotal,

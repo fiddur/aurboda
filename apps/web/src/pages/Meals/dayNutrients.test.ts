@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import type { Meal } from '../../state/api'
 
-import { aggregateDayNutrients } from './dayNutrients'
+import { aggregateDayNutrients, dayMinimumFields } from './dayNutrients'
 
 const makeMeal = (partial: Partial<Meal>): Meal => ({ time: new Date(0), ...partial })
 
@@ -78,5 +78,17 @@ describe('aggregateDayNutrients', () => {
   test('honours a meal-level override that is lower than the aggregate', () => {
     const meals = [makeMeal({ calories: 80, nutrients: { calories: 120 } })]
     expect(aggregateDayNutrients(meals).calories).toBe(80)
+  })
+})
+
+describe('dayMinimumFields', () => {
+  test('is the union over the meals', () => {
+    const meals = [
+      makeMeal({ minimum_fields: ['fat', 'iron'] }),
+      makeMeal({}),
+      makeMeal({ minimum_fields: ['iron', 'calories'] }),
+    ]
+    expect(dayMinimumFields(meals)).toEqual(['fat', 'iron', 'calories'])
+    expect(dayMinimumFields([makeMeal({})])).toEqual([])
   })
 })

@@ -20,7 +20,9 @@ import {
   setFoodItemSensitivities,
   updateSensitivityFlag,
 } from '../db/index.ts'
+import { flagNameConflictMessage, unknownFlagMessage } from '../services/sensitivity-flag-errors.ts'
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerSensitivityTools = (server: McpServer, user: string, centralDb: CentralDb) => {
   server.tool(
@@ -42,7 +44,9 @@ export const registerSensitivityTools = (server: McpServer, user: string, centra
         const flag = await insertSensitivityFlag(user, params)
         return jsonResponse({ data: flag, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Insert failed')
+        return errorResponse(
+          flagNameConflictMessage(err) ?? toolErrorMessage('add_sensitivity_flag', err, 'Insert failed'),
+        )
       }
     },
   )
@@ -57,7 +61,9 @@ export const registerSensitivityTools = (server: McpServer, user: string, centra
         if (!flag) return errorResponse('Sensitivity flag not found')
         return jsonResponse({ data: flag, success: true })
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Update failed')
+        return errorResponse(
+          flagNameConflictMessage(err) ?? toolErrorMessage('update_sensitivity_flag', err, 'Update failed'),
+        )
       }
     },
   )
@@ -90,7 +96,10 @@ export const registerSensitivityTools = (server: McpServer, user: string, centra
       try {
         await setFoodItemSensitivities(user, id, sensitivity_flag_ids)
       } catch (err) {
-        return errorResponse(err instanceof Error ? err.message : 'Failed to set sensitivities')
+        return errorResponse(
+          unknownFlagMessage(err) ??
+            toolErrorMessage('set_food_item_sensitivities', err, 'Failed to set sensitivities'),
+        )
       }
       return jsonResponse({ data: { food_item_id: id, sensitivity_flag_ids }, success: true })
     },

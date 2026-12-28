@@ -446,6 +446,67 @@ const makeLink = (overrides: Partial<MealFoodItemLink> = {}): MealFoodItemLink =
     ...overrides,
   }) as unknown as MealFoodItemLink
 
+describe('buildScaledJunctionItem minimum fields', () => {
+  const food = { default_quantity: 100, default_unit: 'g', id: 'fi-1', name: 'Buns' } as Parameters<
+    typeof buildScaledJunctionItem
+  >[1]
+  const build = (minimumFields?: string[]) =>
+    buildScaledJunctionItem(
+      { name: 'Buns', quantity: 50, unit: 'g' },
+      food,
+      0,
+      { calories: 200, fat: 0 },
+      null,
+      minimumFields,
+    )
+
+  test('keeps those the row has a value for, 0 included', () => {
+    expect(build(['calories', 'iron', 'fat']).minimum_fields).toEqual(['calories', 'fat'])
+  })
+
+  test('leaves the field out when none is left', () => {
+    expect(build(['iron'])).not.toHaveProperty('minimum_fields')
+    expect(build()).not.toHaveProperty('minimum_fields')
+  })
+})
+
+describe('getMeal minimum_fields', () => {
+  const read = async (perItem: (string[] | undefined)[]) => {
+    mockGetMealById.mockResolvedValue({
+      created_at: new Date('2026-12-26T10:00:00Z'),
+      id: 'meal-1',
+      source: 'manual',
+      time: new Date('2026-12-26T08:00:00Z'),
+    })
+    const links = perItem.map(
+      (minimum_fields, sort_order): MealFoodItemLink => ({
+        calories: 100,
+        food_item_id: 'fi-1',
+        id: `mfi-${sort_order}`,
+        meal_id: 'meal-1',
+        minimum_fields,
+        sort_order,
+      }),
+    )
+    vi.mocked(db.getMealFoodItemsBatch).mockResolvedValueOnce(new Map([['meal-1', links]]))
+    return (await getMeal('testuser', 'meal-1')).data!
+  }
+
+  test('is the union of the items', async () => {
+    const meal = await read([['calories', 'fat'], undefined, ['fat', 'iron']])
+    expect(meal.minimum_fields).toEqual(['calories', 'fat', 'iron'])
+    expect(meal.food_items?.map((item) => item.minimum_fields)).toEqual([
+      ['calories', 'fat'],
+      undefined,
+      ['fat', 'iron'],
+    ])
+  })
+
+  test('is left out when no item has any', async () => {
+    expect((await read([undefined])).minimum_fields).toBeUndefined()
+  })
+})
+
 describe('hasIncompleteNutrients', () => {
   test('returns false when all items have calories', () => {
     const links = [makeLink({ calories: 200 }), makeLink({ id: 'link-2', calories: 150 })]

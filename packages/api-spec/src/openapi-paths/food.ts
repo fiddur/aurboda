@@ -3,6 +3,7 @@ import type { ZodOpenApiPathsObject, ZodOpenApiResponsesObject } from 'zod-opena
 import { z } from 'zod'
 
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
+import { foodItemDetailResponseSchema } from '../schemas/food-items.ts'
 import {
   addMealBodySchema,
   deleteMealResponseSchema,
@@ -27,6 +28,15 @@ import {
   nutrientRecommendationsResponseSchema,
   upsertNutrientRecommendationBodySchema,
 } from '../schemas/nutrient-recommendations.ts'
+import {
+  importRecipeBodySchema,
+  recentRecipesQuerySchema,
+  recentRecipesResponseSchema,
+  recipeIngredientsBodySchema,
+  recipeIngredientsResponseSchema,
+  recipePreviewBodySchema,
+  recipePreviewResponseSchema,
+} from '../schemas/recipes.ts'
 import {
   addSensitivityFlagBodySchema,
   deleteSensitivityFlagResponseSchema,
@@ -55,7 +65,86 @@ const addMealResponses: ZodOpenApiResponsesObject = {
   400: errorResponse('Invalid body, or a food item or portion that cannot be used'),
 }
 
+/** A function: a shared object becomes YAML aliases, of which the Kotlin generator reads at most 50. */
+const recipeReadFailures = (): ZodOpenApiResponsesObject => ({
+  400: errorResponse('Invalid body, or not a public https address'),
+  422: errorResponse('No recipe was found on the page'),
+  429: errorResponse('More than 30 recipes read in a minute'),
+  502: errorResponse('The page could not be read, or not without signing in to its collection'),
+})
+
 export const paths: ZodOpenApiPathsObject = {
+  '/food-items/from-recipe': {
+    post: {
+      description:
+        "Read the recipe at a web address and store it as the person's own food item, with its portions. The values are for `default_quantity` of `default_unit`: one portion, 100 g when the page does not say how many portions the recipe makes, or the whole recipe when they are worked out from `ingredients`. The same recipe imported again returns the food item it already is: unchanged, or with `refresh` with the numbers the page has now. Meals already logged keep theirs. For a page without usable numbers, `nutrients` takes typed values, and `ingredients` the foods the ingredients are, from which the values are worked out.",
+      requestBody: { content: { 'application/json': { schema: importRecipeBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: foodItemDetailResponseSchema } },
+          description: 'The food item with its detail',
+        },
+        ...recipeReadFailures(),
+        400: errorResponse(
+          'Invalid body, not a public https address, or an ingredient whose food or amount cannot be used',
+        ),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Import recipe from address',
+      tags: ['Food items'],
+    },
+  },
+  '/food-items/recent-recipes': {
+    get: {
+      description:
+        "List the person's food items that were imported from a recipe page, the latest used first. One that was never logged is placed by when it was read.",
+      requestParams: { query: recentRecipesQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: recentRecipesResponseSchema } },
+          description: 'The recipes, the latest used first',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List recent recipes',
+      tags: ['Food items'],
+    },
+  },
+  '/food-items/recipe-ingredients': {
+    post: {
+      description:
+        "Read the ingredients of the recipe at a web address and look for each among the person's foods and the shared library: up to five candidates a line that share a word with it or were chosen for it before, with the line's amount in a unit of the food where it can be told. Stores nothing. Show the person the matches, and import the recipe with the confirmed ones as `ingredients`.",
+      requestBody: { content: { 'application/json': { schema: recipeIngredientsBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: recipeIngredientsResponseSchema } },
+          description: 'The ingredient lines with their candidates',
+        },
+        ...recipeReadFailures(),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: "Match a recipe's ingredients to foods",
+      tags: ['Food items'],
+    },
+  },
+  '/food-items/recipe-preview': {
+    post: {
+      description:
+        "Read the recipe at a web address: Byggvir's JSON with full nutrition, else schema.org `Recipe` markup. Stores nothing. For a recipe that is in the library, `saved` has the numbers stored there and whether the page has others now; it is answered also when the page cannot be read any more.",
+      requestBody: { content: { 'application/json': { schema: recipePreviewBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: recipePreviewResponseSchema } },
+          description: 'The recipe as read',
+        },
+        ...recipeReadFailures(),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Preview recipe from address',
+      tags: ['Food items'],
+    },
+  },
   '/meals': {
     get: {
       description:

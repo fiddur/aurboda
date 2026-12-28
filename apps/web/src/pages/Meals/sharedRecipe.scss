@@ -1,0 +1,70 @@
+.shared-recipe {
+  overflow-wrap: anywhere;
+
+  h1 {
+    margin: 0 0 1rem;
+    font-size: 1.5rem;
+  }
+}
+
+.shared-recipe-meal label,
+.shared-recipe-paste label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+// Below 16px iOS zooms in on a focused field.
+.shared-recipe-meal select,
+.shared-recipe-meal input,
+.shared-recipe-paste input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.shared-recipe-meal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+
+  label {
+    flex: 1 1 10rem;
+  }
+}
+
+.shared-recipe-paste {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+
+  p {
+    margin: 0;
+  }
+
+  label {
+    align-self: stretch;
+  }
+
+  .btn-primary {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.9rem;
+    font-size: 0.95rem;
+  }
+}
+
+.shared-recipe-error {
+  margin: 0.75rem 0 0;
+  color: var(--color-danger-text);
+}

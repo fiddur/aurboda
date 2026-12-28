@@ -14,6 +14,7 @@ import { getChartData } from '../services/chart-data.ts'
 import { getChartFirstDay } from '../services/chart-first-day.ts'
 import { getUserTimezone } from '../services/settings.ts'
 import { jsonResponse, type McpServer } from './helpers.ts'
+import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerChartTools = (server: McpServer, user: string) => {
   server.tool(
@@ -82,8 +83,7 @@ Each screentime category is also an activity type (its activity_type_name), so s
         })
         return jsonResponse({ data: { buckets }, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('query_chart_data', error), success: false })
       }
     },
   )
@@ -102,8 +102,7 @@ Each screentime category is also an activity type (its activity_type_name), so s
         })
         return jsonResponse({ data: first_day === undefined ? {} : { first_day }, success: true })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error'
-        return jsonResponse({ error: message, success: false })
+        return jsonResponse({ error: toolErrorMessage('get_chart_first_day', error), success: false })
       }
     },
   )

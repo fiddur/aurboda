@@ -39,6 +39,7 @@ import {
   addPublicTagBlock,
   addRelay,
   apiErrorMessage,
+  cancelInvitations,
   fetchAdminSettings,
   fetchHiddenPublicTagPosts,
   fetchPublicTagBlocks,
@@ -1617,10 +1618,33 @@ function RelaysField() {
   )
 }
 
-function InvitationsSection() {
+const CANCEL_INVITATIONS_QUESTION =
+  'Cancel every invitation created so far? Their links stop working. New invitations will work.'
+
+function InvitationsSection({ cancelledAt }: { cancelledAt: string | null }) {
+  const queryClient = useQueryClient()
   const [invitation, setInvitation] = useState<InvitationResult | null>(null)
   const [invitationLoading, setInvitationLoading] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+
+  const handleCancelInvitations = useCallback(async () => {
+    if (!window.confirm(CANCEL_INVITATIONS_QUESTION)) return
+    setCancelling(true)
+    setCancelError(null)
+    try {
+      const at = await cancelInvitations()
+      setInvitation(null)
+      queryClient.setQueryData<AdminSettings>(
+        ['adminSettings'],
+        (current) => current && { ...current, invitations_cancelled_at: at.toISOString() },
+      )
+    } catch (err) {
+      setCancelError(apiErrorMessage(err, 'The invitations could not be cancelled'))
+    }
+    setCancelling(false)
+  }, [queryClient])
 
   const handleGenerateInvitation = useCallback(async () => {
     setInvitationLoading(true)
@@ -1649,14 +1673,15 @@ function InvitationsSection() {
     <section class="settings-section">
       <h2>Invitations</h2>
       <p class="section-description">
-        Generate invitation links to share with people you want to invite to sign up.
+        Generate invitation links to share with people you want to invite to sign up. A link works for anyone
+        who has it, any number of times, until it expires or is cancelled.
       </p>
 
       <button
         type="button"
         class="generate-button"
         onClick={handleGenerateInvitation}
-        disabled={invitationLoading}
+        disabled={invitationLoading || cancelling}
       >
         {invitationLoading ? 'Generating...' : 'Generate Invitation Link'}
       </button>
@@ -1672,6 +1697,23 @@ function InvitationsSection() {
           <p class="invitation-expiry">Expires in: {formatExpiryTime(invitation.expires_at)}</p>
         </div>
       )}
+
+      <div class="invitation-cancel">
+        <button
+          type="button"
+          class="clear-button"
+          onClick={handleCancelInvitations}
+          disabled={invitationLoading || cancelling}
+        >
+          {cancelling ? 'Cancelling...' : 'Cancel outstanding invitations'}
+        </button>
+        {cancelError && <p class="error">{cancelError}</p>}
+        {cancelledAt && (
+          <p class="field-description">
+            Invitations created before {new Date(cancelledAt).toLocaleString()} no longer work.
+          </p>
+        )}
+      </div>
     </section>
   )
 }
@@ -1795,7 +1837,9 @@ export function AdminSettings() {
 
       <SharedFoodLibrarySection />
 
-      {settings?.signup_mode === 'invite_only' && <InvitationsSection />}
+      {settings?.signup_mode === 'invite_only' && (
+        <InvitationsSection cancelledAt={settings.invitations_cancelled_at} />
+      )}
     </div>
   )
 }

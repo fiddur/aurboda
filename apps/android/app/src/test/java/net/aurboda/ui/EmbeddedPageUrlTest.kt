@@ -22,6 +22,10 @@ class EmbeddedPageUrlTest {
     @Test
     fun `an existing query string is extended, not doubled`() {
         assertEquals("https://aurboda.net/chart?metric=steps&embed=1", embeddedPageUrl("https://aurboda.net", "/chart?metric=steps", "github"))
+        assertEquals(
+            "https://aurboda.net/meals/share?url=https%3A%2F%2Fsite.example%2Fr%3Fa%3D1&embed=1",
+            embeddedPageUrl("https://aurboda.net", "/meals/share?url=https%3A%2F%2Fsite.example%2Fr%3Fa%3D1", "github"),
+        )
     }
 
     @Test

@@ -91,6 +91,8 @@ describe('OwnTracks Router', () => {
     loginToUserDb: vi.fn(),
     onLocationInserted: vi.fn(),
     resolveApiToken: vi.fn(async (token: string) => (token === 'aur_pat_alice' ? 'alice' : null)),
+    serviceRole: 'aurboda_service',
+    userExists: vi.fn(async (user: string) => user !== 'nodatabase'),
   }
 
   function createTestApp(failedLogins = createFailedLogins()) {
@@ -169,6 +171,27 @@ describe('OwnTracks Router', () => {
       expect(response.status).toBe(401)
       expect(response.body.error).toBe('Invalid credentials')
       expect(response.headers['www-authenticate']).toBe('Basic realm="OwnTracks"')
+    })
+
+    test.each([
+      ['the service role', 'aurboda_service'],
+      ['a role without a database', 'nodatabase'],
+    ])('answers %s as a wrong password, without attempting a login', async (_name, username) => {
+      const app = createTestApp()
+      const attempt = () =>
+        request(app)
+          .post('/ownTracks')
+          .set('Authorization', basicAuth(username, 'any'))
+          .send({ _type: 'location' })
+
+      const response = await attempt()
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: 'Invalid credentials', success: false })
+      expect(response.headers['www-authenticate']).toBe('Basic realm="OwnTracks"')
+
+      for (let i = 0; i < RATE_LIMITS.failed_logins_by_username.free_failures; i++) await attempt()
+      expect((await attempt()).status).toBe(429)
+      expect(mockDeps.loginToUserDb).not.toHaveBeenCalled()
     })
 
     test('returns 500 for non-auth database errors', async () => {

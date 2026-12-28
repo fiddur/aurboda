@@ -81,6 +81,11 @@ describe('toolAnnotations', () => {
     expect(toolAnnotations('match_routes')).toMatchObject({ readOnlyHint: false })
   })
 
+  test("matching a recipe's ingredients only reads, at the recipe's site", () => {
+    expect(toolAnnotations('match_recipe_ingredients')).toEqual(toolAnnotations('preview_recipe'))
+    expect(toolAnnotations('preview_recipe')).toMatchObject({ openWorldHint: true, readOnlyHint: true })
+  })
+
   test('exporting the database hands out a credential, so it is not read-only', () => {
     expect(toolAnnotations('export_data_dump')).toEqual({
       destructiveHint: false,

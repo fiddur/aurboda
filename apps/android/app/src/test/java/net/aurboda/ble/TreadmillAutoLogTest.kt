@@ -285,4 +285,142 @@ class TreadmillAutoLogTest {
       autoLogCaption(null, zone),
     )
   }
+
+  private val utc = ZoneId.of("UTC")
+
+  private fun outcome(
+    logged: Boolean,
+    fastMillis: Long = 0,
+    distanceMeters: Double = 1_204.0,
+  ) = TreadmillSessionOutcome(
+    start_millis = start,
+    end_millis = start + 600_000,
+    moving_millis = 600_000,
+    fast_millis = fastMillis,
+    distance_meters = distanceMeters,
+    logged = logged,
+  )
+
+  @Test
+  fun `a session under a minute of movement has no outcome`() {
+    assertNull(treadmillSessionOutcome(finished(movingMillis = 59_999), logged = true))
+    assertNull(treadmillSessionOutcome(finished(movingMillis = 59_999), logged = false))
+  }
+
+  @Test
+  fun `the outcome carries the session and whether it was logged`() {
+    val session = finished(movingMillis = 600_000, fastMillis = 300_000, distanceMeters = 1_204.0)
+
+    assertEquals(outcome(logged = true, fastMillis = 300_000), treadmillSessionOutcome(session, logged = true))
+    assertEquals(outcome(logged = false, fastMillis = 300_000), treadmillSessionOutcome(session, logged = false))
+    assertEquals(session, outcome(logged = false, fastMillis = 300_000).finished())
+  }
+
+  @Test
+  fun `logging a missed session marks it logged and gives its activity`() {
+    val missed = outcome(logged = false)
+
+    assertEquals(outcome(logged = true) to autoLoggedTreadmillActivity(missed.finished()), loggedNow(missed))
+  }
+
+  @Test
+  fun `a logged session is not logged again`() {
+    assertNull(loggedNow(outcome(logged = true)))
+  }
+
+  private fun TreadmillSessionOutcome.later(millis: Long) = copy(start_millis = start_millis + millis, end_millis = end_millis + millis)
+
+  @Test
+  fun `outcomes are shown for 24 hours after the session's end, oldest first`() {
+    val first = outcome(logged = false)
+    val second = first.later(1_000)
+    val end = first.end_millis
+
+    assertEquals(listOf(first, second), shownOutcomes(listOf(second, first), end + 2_000))
+    assertEquals(listOf(first, second), shownOutcomes(listOf(second, first), end + AUTO_LOG_OUTCOME_SHOWN_MS))
+    assertEquals(listOf(second), shownOutcomes(listOf(second, first), end + AUTO_LOG_OUTCOME_SHOWN_MS + 1))
+    assertEquals(emptyList<TreadmillSessionOutcome>(), shownOutcomes(emptyList(), end))
+  }
+
+  @Test
+  fun `a session still to log survives a later session, a logged one is replaced by it`() {
+    val missed = outcome(logged = false)
+    val logged = outcome(logged = true).later(1_000_000)
+    val latest = outcome(logged = true).later(2_000_000)
+
+    assertEquals(listOf(missed, latest), outcomesAfterSession(listOf(missed, logged), latest, latest.end_millis))
+  }
+
+  @Test
+  fun `a session older than a day is dropped when another ends`() {
+    val old = outcome(logged = false)
+    val ended = old.later(AUTO_LOG_OUTCOME_SHOWN_MS + 1)
+
+    assertEquals(listOf(ended), outcomesAfterSession(listOf(old), ended, ended.end_millis))
+  }
+
+  @Test
+  fun `two missed sessions that end at the same time are both kept`() {
+    val one = outcome(logged = false)
+    val other = outcome(logged = false, distanceMeters = 900.0)
+
+    val outcomes = outcomesAfterSession(outcomesAfterSession(emptyList(), one, one.end_millis), other, one.end_millis)
+
+    assertEquals(listOf(one, other), outcomes)
+    assertEquals(listOf(one, other), shownOutcomes(outcomes, one.end_millis))
+  }
+
+  @Test
+  fun `logging one missed session leaves the others`() {
+    val one = outcome(logged = false)
+    val other = one.later(1_000_000)
+
+    assertEquals(
+      listOf(one, other.copy(logged = true)) to autoLoggedTreadmillActivity(other.finished()),
+      outcomesAfterLogging(listOf(one, other), other),
+    )
+  }
+
+  @Test
+  fun `a session that is logged already or gone is not logged`() {
+    val missed = outcome(logged = false)
+    val logged = outcome(logged = true)
+
+    assertNull(outcomesAfterLogging(listOf(logged), logged))
+    assertNull(outcomesAfterLogging(listOf(logged), missed))
+    assertNull(outcomesAfterLogging(emptyList(), missed))
+  }
+
+  @Test
+  fun `the text of a logged session names its kind`() {
+    assertEquals(
+      "Logged a treadmill run, 11:00 to 11:10, 1.96 km.",
+      autoLogOutcomeText(
+        outcome(logged = true, fastMillis = 600_000, distanceMeters = 1_960.0),
+        ZoneId.of("Europe/Stockholm"),
+      ),
+    )
+    assertEquals("Logged a walk, 10:00 to 10:10, 1.20 km.", autoLogOutcomeText(outcome(logged = true), utc))
+  }
+
+  @Test
+  fun `the text of a missed session tells why`() {
+    assertEquals(
+      "A treadmill session from 10:00 to 10:10 (1.20 km) was not logged, because Log activity automatically was off.",
+      autoLogOutcomeText(outcome(logged = false), utc),
+    )
+  }
+
+  @Test
+  fun `the distance is in metres below a kilometre and left out at 0`() {
+    fun logged(distanceMeters: Double) = autoLogOutcomeText(outcome(logged = true, distanceMeters = distanceMeters), utc)
+
+    assertEquals("Logged a walk, 10:00 to 10:10, 640 m.", logged(640.2))
+    assertEquals("Logged a walk, 10:00 to 10:10, 1.00 km.", logged(999.6))
+    assertEquals("Logged a walk, 10:00 to 10:10.", logged(0.4))
+    assertEquals(
+      "A treadmill session from 10:00 to 10:10 was not logged, because Log activity automatically was off.",
+      autoLogOutcomeText(outcome(logged = false, distanceMeters = 0.0), utc),
+    )
+  }
 }

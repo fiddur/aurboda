@@ -8,6 +8,8 @@ import {
   parseOAuthScopes,
 } from '@aurboda/api-spec'
 
+import { canParseUrl } from '../../utils/canParseUrl'
+
 const REQUIRED = ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method'] as const
 
 /** The authorization request `/authorize` handed over in the query, or null when a required part is missing. */
@@ -54,7 +56,7 @@ export const consentAccess = (
 
 /** The host of an app's website, to show as text: the app chose the address. */
 export const websiteHost = (website: string | null | undefined): string | null => {
-  if (!website || !URL.canParse(website)) return null
+  if (!website || !canParseUrl(website)) return null
   return new URL(website).host || null
 }
 

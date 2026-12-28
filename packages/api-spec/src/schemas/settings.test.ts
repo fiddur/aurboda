@@ -63,9 +63,31 @@ describe('a calendar URL', () => {
       'webcals://calendar.example.org/basic.ics',
     ]) {
       assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url }).success, true, url)
-      assert.equal(calendarConfigSchema.safeParse({ name: 'Home', url }).success, true, url)
     }
     assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url: 'not a url' }).success, false)
+  })
+
+  it('may be left out of an update, and is never in the answer', () => {
+    assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home' }).success, true)
+    assert.equal(calendarConfigInputSchema.safeParse({ name: 'Home', url: '' }).success, false)
+    assert.equal('url' in calendarConfigSchema.shape, false)
+  })
+
+  it('may be stood in for by the ref of the answer, 16 lowercase hex characters', () => {
+    const accepts = (ref: unknown) => calendarConfigInputSchema.safeParse({ name: 'Home', ref }).success
+    assert.equal(accepts('0123456789abcdef'), true)
+    assert.equal(accepts(undefined), true)
+    for (const ref of [
+      '',
+      '0123456789abcde',
+      '0123456789abcdef0',
+      '0123456789ABCDEF',
+      '0123456789abcdeg',
+      '0123456789abcdef\n',
+      null,
+    ]) {
+      assert.equal(accepts(ref), false, JSON.stringify(ref))
+    }
   })
 })
 
@@ -106,8 +128,16 @@ describe("a calendar's sign-in", () => {
   })
 
   it('reads back as whether a password is set, never the password', () => {
-    assert.deepEqual(calendarConfigSchema.parse(calendar), { ...calendar, password_set: false })
+    const shown = { host: 'cloud.example.org', name: 'Home', ref: '0123456789abcdef' }
+    assert.deepEqual(calendarConfigSchema.parse(shown), { ...shown, password_set: false })
     assert.equal('password' in calendarConfigSchema.shape, false)
+  })
+
+  it('reads back with a ref of 16 lowercase hex characters only', () => {
+    for (const ref of ['', '0123456789abcde', '0123456789ABCDEF', '0123456789abcdeg', undefined]) {
+      const shown = { host: 'cloud.example.org', name: 'Home', ref }
+      assert.equal(calendarConfigSchema.safeParse(shown).success, false, JSON.stringify(ref))
+    }
   })
 })
 
