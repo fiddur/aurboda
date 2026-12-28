@@ -8,6 +8,7 @@ import type {
   ApiTokensResponse,
   AuthTokenResponse,
   BaseResponse,
+  ConfirmationResponse,
   CreateApiTokenBody,
   CreateApiTokenResponse,
   LoginResponse,
@@ -19,7 +20,7 @@ import type {
   UpdateApiTokenBody,
   VersionResponse,
 } from '@aurboda/api-spec'
-import type { Express } from 'express'
+import type { Express, Request } from 'express'
 import type { Client } from 'pg'
 
 import {
@@ -33,6 +34,7 @@ import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
+import type { ConfirmationWays, SessionConfirmations } from '../services/session-confirmations.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
@@ -71,6 +73,8 @@ interface AuthRoutesDeps extends SignInAccountDeps {
   auth: Auth
   authMiddleware: AnyMiddleware
   centralDb: CentralDb
+  confirmations: SessionConfirmations
+  confirmationWays: (username: string) => Promise<ConfirmationWays>
   failedLogins: FailedLogins
   invitationAuth: InvitationAuth
   userDb: Client
@@ -101,18 +105,18 @@ const passwordCheckFault = (user: string, err: unknown): Error => {
 
 /** The account creation `/signup` uses, for the other ways to sign up. */
 export const accountSignupDeps = ({
-  auth,
   centralDb,
+  confirmations,
   invitationAuth,
   signupBudget,
   userDb,
   startEmailVerification,
 }: Pick<
   AuthRoutesDeps,
-  'auth' | 'centralDb' | 'invitationAuth' | 'signupBudget' | 'userDb' | 'startEmailVerification'
+  'centralDb' | 'confirmations' | 'invitationAuth' | 'signupBudget' | 'userDb' | 'startEmailVerification'
 >): AccountSignupDeps => ({
   centralDb,
-  createToken: (username) => auth.createToken(username),
+  createToken: (username) => confirmations.signIn(username),
   invitationAuth,
   makeNewUserDb: (username, password) => makeNewUserDb(userDb, username, password),
   notifyAdmins: (username) =>
@@ -135,6 +139,8 @@ export const registerAuthRoutes = ({
   authMiddleware,
   centralDb,
   clearApiTokenNotice,
+  confirmations,
+  confirmationWays,
   failedLogins,
   invitationAuth,
   userDb,
@@ -147,8 +153,8 @@ export const registerAuthRoutes = ({
   startEmailVerification,
 }: AuthRoutesDeps): void => {
   const signupDeps = accountSignupDeps({
-    auth,
     centralDb,
+    confirmations,
     invitationAuth,
     signupBudget,
     startEmailVerification,
@@ -273,7 +279,7 @@ export const registerAuthRoutes = ({
     // the auth middleware migrate, and `query()` repairs drift lazily when a
     // statement hits a schema error (#1125).
     attempt.succeeded()
-    const token = auth.createToken(user)
+    const token = await confirmations.signIn(user)
     const isAdmin = await centralDb.isAdmin(user)
 
     centralDb
@@ -302,9 +308,25 @@ export const registerAuthRoutes = ({
     res.json({ is_admin: await centralDb.isAdmin(username), success: true, username })
   })
 
-  const sessionUser = (authorization: string | undefined): string | null => {
+  const askingToken = (req: Request): string => bearerToken(req.headers.authorization) ?? ''
+
+  httpd.get<Record<string, never>, ConfirmationResponse>(
+    '/auth/confirmation',
+    authMiddleware,
+    sessionOnly,
+    async (req, res) => {
+      const username = req.user!
+      const [confirmedUntil, ways] = await Promise.all([
+        confirmations.confirmedUntil(username, askingToken(req)),
+        confirmationWays(username),
+      ])
+      res.json({ ...ways, confirmed_until: confirmedUntil?.toISOString() ?? null, success: true })
+    },
+  )
+
+  const sessionUser = (token: string): string | null => {
     try {
-      return auth.getUsernameFromToken(bearerToken(authorization) ?? '')
+      return auth.getUsernameFromToken(token)
     } catch {
       return null
     }
@@ -314,12 +336,15 @@ export const registerAuthRoutes = ({
     '/auth/session/renew',
     authMiddleware,
     sessionOnly,
-    (req, res, next) => {
+    async (req, res, next) => {
       // Read again in the step that mints: the sessions may have been ended since the middleware
       // read it, and the new token would be issued after that.
-      const username = sessionUser(req.headers.authorization)
+      const asking = askingToken(req)
+      const username = sessionUser(asking)
       if (!username) return next(unauthorized)
-      res.json({ success: true, token: auth.createToken(username, { renewable: true }) })
+      const token = auth.createToken(username, { renewable: true })
+      await confirmations.carryOver(asking, token)
+      res.json({ success: true, token })
     },
   )
 
@@ -328,9 +353,11 @@ export const registerAuthRoutes = ({
     authMiddleware,
     sessionOnly,
     async (req, res, next) => {
+      const asking = askingToken(req)
       const result = await sessionRevocation.signOutEverywhere(
         req.user!,
-        () => sessionUser(req.headers.authorization) !== null,
+        () => sessionUser(asking) !== null,
+        asking,
       )
       if (!result.ok) {
         if (result.error === 'signed_out') return next(unauthorized)

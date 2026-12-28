@@ -284,9 +284,9 @@ Deleting an account, in order:
    this step the user's role and database keep signup from taking the name.
 4. Drops the user's database and Postgres role: every metric, activity, location, setting,
    integration token, passkey, feed post, follower and key pair.
-5. Removes every central row that names the user (admin entry, OAuth codes and tokens, API tokens, passkey user
-   handle, single sign-on links, flows and codes, Oura and Strava mappings, the `user_accounts` row and the usage counters) and clears their
-   name from the shared import jobs they started.
+5. Removes every central row that names the user (admin entry, OAuth codes and tokens, API tokens, session
+   confirmations, passkey user handle, single sign-on links, flows and codes, Oura and Strava mappings, the
+   `user_accounts` row and the usage counters) and clears their name from the shared import jobs they started.
 
 Steps 1 and 2 are best effort: a server or provider that cannot be reached is logged and skipped.
 Dropping the database must succeed; if it fails the request answers 500 and can be retried (the

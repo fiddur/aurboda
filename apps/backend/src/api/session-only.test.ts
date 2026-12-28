@@ -17,6 +17,7 @@ import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
 import type { OidcService } from '../services/oidc.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { SignupBudget } from '../services/rate-limit.ts'
+import type { ConfirmationWays, SessionConfirmations } from '../services/session-confirmations.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
@@ -60,6 +61,8 @@ const build = () => {
     authMiddleware: signedIn,
     centralDb: none<CentralDb>(),
     clearApiTokenNotice: async () => {},
+    confirmations: none<SessionConfirmations>(),
+    confirmationWays: none<() => Promise<ConfirmationWays>>(),
     failedLogins: none<FailedLogins>(),
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
@@ -93,9 +96,9 @@ const build = () => {
     '/webauthn',
     createWebAuthnRouter({
       signupBudget: none<SignupBudget>(),
-      auth: none<Auth>(),
       authMiddleware: signedIn,
       centralDb: none<CentralDb>(),
+      confirmations: none<SessionConfirmations>(),
       invitationAuth: none<InvitationAuth>(),
       userDb: none<Client>(),
       webAuthn: none<WebAuthnService>(),

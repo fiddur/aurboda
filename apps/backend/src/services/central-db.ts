@@ -88,6 +88,12 @@ import {
   type RelaysApi,
 } from './central-relays.ts'
 import {
+  createSessionConfirmationsApi,
+  CREATE_SESSION_CONFIRMATIONS_INDEX,
+  CREATE_SESSION_CONFIRMATIONS_TABLE,
+  type SessionConfirmationsApi,
+} from './central-session-confirmations.ts'
+import {
   ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
   ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS,
   ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
@@ -263,6 +269,7 @@ export interface CentralDb
     OidcApi,
     PublicTagsApi,
     RelaysApi,
+    SessionConfirmationsApi,
     SharedNutrientRecommendationsApi,
     UserAccountsApi,
     UserUsageApi,
@@ -794,6 +801,8 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await deps.withTransaction(separateSharedVerifiedEmails)
       await client.query(CREATE_ACCOUNT_EMAIL_TOKENS_TABLE)
       for (const stmt of CREATE_ACCOUNT_EMAIL_TOKENS_INDEXES) await client.query(stmt)
+      await client.query(CREATE_SESSION_CONFIRMATIONS_TABLE)
+      await client.query(CREATE_SESSION_CONFIRMATIONS_INDEX)
       await client.query(CREATE_DELETED_USERNAMES_TABLE)
       await client.query(CREATE_USER_USAGE_DAILY_TABLE)
       for (const stmt of CREATE_USER_USAGE_DAILY_INDEXES) await client.query(stmt)
@@ -842,6 +851,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     ...createOidcApi(getClient, deps.withTransaction),
     ...createPublicTagsApi(getClient),
     ...createRelaysApi(getClient),
+    ...createSessionConfirmationsApi(getClient),
     ...createSharedNutrientRecommendationsApi(getClient),
     ...createUserAccountsApi(getClient),
     ...createUserUsageApi(getClient),

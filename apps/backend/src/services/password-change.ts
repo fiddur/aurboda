@@ -37,7 +37,7 @@ export interface PasswordChangeDeps extends SessionEnderDeps {
   /** Resolves to whether the password is the account's; rejects when it could not be checked. */
   checkPassword: (username: string, password: string) => Promise<boolean>
   setPassword: (username: string, password: string) => Promise<void>
-  createSessionToken: (username: string, issuedAt: Date) => string
+  createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   audit: (username: string, message: string) => Promise<void>
   mailer: Pick<Mailer, 'sendAccountEmail'>
   log?: Pick<Console, 'error'>
@@ -105,7 +105,7 @@ export const createPasswordChange =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password change notice mail failed'))
-    return { ok: true, token: createSessionToken(username, sessionAfter(validFrom)) }
+    return { ok: true, token: await createSessionToken(username, sessionAfter(validFrom)) }
   }
 
 export type PasswordRemovalResult =
@@ -167,5 +167,5 @@ export const createPasswordRemoval =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password removal notice mail failed'))
-    return { ok: true, token: createSessionToken(username, sessionAfter(validFrom)) }
+    return { ok: true, token: await createSessionToken(username, sessionAfter(validFrom)) }
   }

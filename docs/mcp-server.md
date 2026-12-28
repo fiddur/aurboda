@@ -651,6 +651,7 @@ token, and the MCP tool answers a tool error to an API token or a connected MCP 
 | Operation                                                                                                 | MCP tool                                                            |
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Get or renew a session token (`GET /api/auth/token`, `POST /api/auth/session/renew`)                      | --                                                                  |
+| See whether this session is confirmed (`GET /api/auth/confirmation`)                                      | --                                                                  |
 | Sign out everywhere (`POST /api/auth/sessions/revoke-all`)                                                | --                                                                  |
 | Create, change or revoke an API token                                                                     | --                                                                  |
 | Allow an MCP client or an app (`POST /api/oauth/authorizations`)                                          | --                                                                  |

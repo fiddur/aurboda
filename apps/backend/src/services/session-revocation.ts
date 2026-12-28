@@ -32,10 +32,14 @@ export type SignOutUserResult = { ok: true } | { ok: false; error: 'not_found' |
 
 export interface SessionRevocation {
   /**
-   * Ends the account's sessions; the answer's renewable token is the one session left. `stillSignedIn` is
-   * whether the asking session is still valid.
+   * Ends the account's sessions; the answer's renewable token is the one session left, confirmed as long as
+   * `askingToken` was. `stillSignedIn` is whether the asking session is still valid.
    */
-  signOutEverywhere: (username: string, stillSignedIn: () => boolean) => Promise<SignOutEverywhereResult>
+  signOutEverywhere: (
+    username: string,
+    stillSignedIn: () => boolean,
+    askingToken: string,
+  ) => Promise<SignOutEverywhereResult>
   /** The same for another account, asked for by an admin. */
   signOutUser: (username: string, admin: string) => Promise<SignOutUserResult>
 }
@@ -45,6 +49,8 @@ export interface SessionRevocationDeps extends SessionEnderDeps {
   /** Whether the account has a `user_accounts` row to store its sessions' valid-from time on. */
   hasAccountRow: (username: string) => Promise<boolean>
   createToken: (username: string, options: TokenOptions) => string
+  /** Hands the confirmation of the asking session on to the new one (`SessionConfirmations`). Never rejects. */
+  carryOver: (from: string, to: string) => Promise<void>
   audit: (username: string, message: string, details?: Record<string, unknown>) => Promise<void>
 }
 
@@ -53,20 +59,20 @@ export const createSessionRevocation = ({
   userExists,
   hasAccountRow,
   createToken,
+  carryOver,
   audit,
   ...enderDeps
 }: SessionRevocationDeps): SessionRevocation => ({
-  signOutEverywhere: async (username, stillSignedIn) => {
+  signOutEverywhere: async (username, stillSignedIn, askingToken) => {
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     // No await between this and `endSessions`: another sign-out may have ended the asking session since
     // the request was authenticated, and it would otherwise get the one session left.
     if (!stillSignedIn()) return { error: 'signed_out', ok: false }
     const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Signed out everywhere; other sessions ended')
-    return {
-      ok: true,
-      token: createToken(username, { issuedAt: sessionAfter(validFrom), renewable: true }),
-    }
+    const token = createToken(username, { issuedAt: sessionAfter(validFrom), renewable: true })
+    await carryOver(askingToken, token)
+    return { ok: true, token }
   },
 
   signOutUser: async (username, admin) => {

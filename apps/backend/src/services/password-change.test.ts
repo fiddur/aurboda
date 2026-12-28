@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest'
 
 import type { MailMessage } from './email-templates.ts'
 
+import { createTestConfirmations } from '../test/confirmations.ts'
 import { createPasswordChange, createPasswordRemoval, type PasswordAttempt } from './password-change.ts'
 
 const NOW = new Date('2026-12-15T12:00:00Z')
@@ -14,12 +15,16 @@ const setup = ({
   otherWayIn = true,
 } = {}) => {
   const steps: string[] = []
+  const confirmations = createTestConfirmations({
+    auth: { createToken: (username, options) => `session-for-${username}@${options?.issuedAt?.getTime()}` },
+    now: () => NOW,
+  })
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
   const deps = {
     audit: vi.fn(async (_username: string, _message: string) => {}),
     checkPassword: vi.fn(async (_username: string, given: string) => given === password),
-    createSessionToken: vi.fn(
-      (username: string, issuedAt: Date) => `session-for-${username}@${issuedAt.getTime()}`,
+    createSessionToken: vi.fn((username: string, issuedAt: Date) =>
+      confirmations.signIn(username, { issuedAt }),
     ),
     getPasswordLogin: vi.fn(async (_username: string) => passwordLogin),
     hasAccountRow: vi.fn(async (_username: string) => accountRow),
@@ -58,6 +63,7 @@ const setup = ({
     attempt,
     beginAttempt,
     change: createPasswordChange(deps),
+    confirmations,
     deps,
     remove: createPasswordRemoval(removalDeps),
     removalDeps,
@@ -67,6 +73,15 @@ const setup = ({
 }
 
 const body = { current_password: 'old secret', new_password: 'new secret' }
+
+test.each(['change', 'remove'] as const)('the session a password %s starts is confirmed', async (action) => {
+  const { [action]: run, beginAttempt, confirmations } = setup()
+  const result = await run('alice', body, beginAttempt)
+  if (!result.ok) throw new Error(result.error)
+  expect(await confirmations.confirmedUntil('alice', result.token)).toEqual(
+    new Date(NOW.getTime() + 30 * 60_000),
+  )
+})
 
 describe('createPasswordChange', () => {
   test('sets the password, ends other sessions and answers a token issued at that time', async () => {

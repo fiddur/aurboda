@@ -134,6 +134,10 @@ cannot store a new one (an older Android app, a script holding a session token) 
 after it was issued; the web app and the Android app call it right after a sign-in and then daily
 (see [android-app.md](android-app.md#the-apps-session)). Swapping does not end the old token.
 
+For 30 minutes after a sign-in the server also remembers that the session came from one, as the hash of its token;
+`GET /auth/confirmation` tells until when (see
+[data-storage.md](data-storage.md#session_confirmations-central-database---confirmed-sessions)).
+
 ## Sign out everywhere
 
 **Settings → Sessions → Sign out everywhere** ends every other session of the account without

@@ -32,6 +32,7 @@ export const deleteOidcLinkRows = deleteWhereUsername('oidc_links')
 export const deleteOidcFlowRows = deleteWhereUsername('oidc_flows')
 export const deleteOidcCodeRows = deleteWhereUsername('oidc_codes')
 export const deleteOuraUserMappingRows = deleteWhereUsername('oura_user_mappings')
+export const deleteSessionConfirmationRows = deleteWhereUsername('session_confirmations')
 export const deleteStravaAthleteMappingRows = deleteWhereUsername('strava_athlete_mappings')
 export const deleteWahooUserMappingRows = deleteWhereUsername('wahoo_user_mappings')
 export const deleteUserAccountRow = deleteWhereUsername('user_accounts')
@@ -60,6 +61,7 @@ export const CENTRAL_USER_DELETES: Record<string, CentralUserDelete> = {
   oidc_links: deleteOidcLinkRows,
   oura_user_mappings: deleteOuraUserMappingRows,
   public_tag_posts: deleteLocalPublicTagPosts,
+  session_confirmations: deleteSessionConfirmationRows,
   strava_athlete_mappings: deleteStravaAthleteMappingRows,
   user_accounts: deleteUserAccountRow,
   user_usage_daily: deleteUserUsageRows,

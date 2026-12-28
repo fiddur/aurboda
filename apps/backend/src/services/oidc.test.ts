@@ -3,6 +3,8 @@ import { describe, expect, test, vi } from 'vitest'
 import type { AccountSignupInput, AccountSignupResult } from './account-signup.ts'
 import type { OidcCodeRecord, OidcFlowRecord, OidcLinkRecord, OidcProviderRecord } from './central-oidc.ts'
 
+import { createTestConfirmations } from '../test/confirmations.ts'
+import { createAccount as createRealAccount } from './account-signup.ts'
 import { oidcClientRefusedError, type OidcIdentity } from './oidc-client.ts'
 import {
   createOidcService,
@@ -17,6 +19,7 @@ import {
   trustedIdentity,
   usernameFromEmail,
 } from './oidc.ts'
+import { createSignupBudget } from './rate-limit.ts'
 
 const WEB = 'https://aurboda.test'
 const REDIRECT = 'https://aurboda.test/api/auth/oidc/callback'
@@ -194,11 +197,15 @@ const setup = ({
       _exclude: string,
     ) => {},
   )
+  const confirmations = createTestConfirmations({
+    auth: { createToken: (username) => `session-${username}` },
+    now: () => new Date(clock),
+  })
   const deps: OidcServiceDeps = {
     audit,
     auditAdmins,
     createAccount,
-    createSessionToken: (username) => `session-${username}`,
+    createSessionToken: (username) => confirmations.signIn(username),
     discardAccount,
     discover: vi.fn(async () => ({ authorizationUrl, exchange })),
     dynamicEnabled: vi.fn(async () => dynamicEnabled),
@@ -242,6 +249,7 @@ const setup = ({
     audit,
     auditAdmins,
     authorizationUrl,
+    confirmations,
     createAccount,
     deps,
     discardAccount,
@@ -354,7 +362,7 @@ describe('OIDC flow service', () => {
 
   describe('login', () => {
     test('a linked identity gets a login code that trades once for a session', async () => {
-      const { service, memory, startAndCallback, verifier } = setup()
+      const { confirmations, service, memory, startAndCallback, verifier } = setup()
       await memory.store.insertOidcLink({
         email: null,
         issuer: 'https://accounts.google.com',
@@ -373,6 +381,9 @@ describe('OIDC flow service', () => {
         token: 'session-ada',
         username: 'ada',
       })
+      expect(await confirmations.confirmedUntil('ada', 'session-ada')).toEqual(
+        new Date(T0.getTime() + 30 * 60_000),
+      )
       expect(await service.exchange(code, verifier())).toEqual({ ok: false })
     })
 
@@ -544,6 +555,38 @@ describe('OIDC flow service', () => {
         ok: false,
         status: 400,
       })
+    })
+
+    test('confirms the session it starts, the one createAccount made', async () => {
+      const { confirmations, createAccount, service, startAndCallback, verifier } = signupSetup()
+      createAccount.mockImplementation((input) =>
+        createRealAccount(
+          {
+            centralDb: {
+              addAdmin: async () => {},
+              ensureUserAccount: async () => true,
+              getAdminCount: async () => 1,
+              getServerSetting: async () => null,
+              getSignupMode: async () => 'open',
+              isUsernameDeleted: async () => false,
+            },
+            createToken: confirmations.signIn,
+            invitationAuth: { validateInvitationToken: async () => ({ valid: true }) },
+            makeNewUserDb: async () => {},
+            notifyAdmins: () => {},
+            roleExists: async () => false,
+            signupBudget: createSignupBudget(() => 0),
+            signupProfile: { setDisplayName: async () => {}, setEmail: async () => {} },
+          },
+          input,
+        ),
+      )
+      const code = fragmentCode(await startAndCallback())
+      const signup = await service.signup({ code, username: 'ada', verifier: verifier() })
+      if (!signup.ok) throw new Error(signup.error)
+      expect(await confirmations.confirmedUntil('ada', signup.token)).toEqual(
+        new Date(T0.getTime() + 30 * 60_000),
+      )
     })
 
     describe('no second account on a verified email (email_in_use)', () => {
