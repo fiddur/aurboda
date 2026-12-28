@@ -333,6 +333,16 @@ describe('refreshedPortions', () => {
     )
   })
 
+  test.each([
+    ['påse (1234 g)', 1234],
+    ['bit (12,5 g)', 12.5],
+    ['tredjedel (16.7 g)', 50 / 3],
+  ])('also in the name a person gave, as %s', (name, grams) => {
+    const named = [portion('g', 'g', 0.025), portion('b', name, grams * 0.025)]
+    const [, resized] = refreshed('bullar', named, { portion_weight_g: 50, servings: undefined }).updated
+    expect(resized.base_equivalent).toBeCloseTo(grams / 50, 10)
+  })
+
   test('the name with the weight is no longer than a unit may be', () => {
     const servings_text = 'b'.repeat(100)
     const { updated } = refreshed('g', [portion('b', servings_text, 60)], { servings_text })

@@ -193,16 +193,18 @@ const nameWithSize = (
   return names.find((name) => !others.some((other) => other.label_unit === name)) ?? names[0]
 }
 
-const WEIGHT_IN_NAME = /\((\d+(?:\.\d+)?) g\)(?: \d+)?$/
+const WEIGHT_IN_NAME = /\((\d+(?:[.,]\d+)?) g\)(?: \d+)?$/
+/** Of a weight written with three digits, as `nameWithSize` does. */
+const NAME_TOLERANCE = 0.005
 
 /** What a portion weighs when its name says so, as "bullar (50 g)" does; undefined for any other. */
 const weightInName = (
   { base_equivalent, label_unit }: StoredPortion,
   gram: number | undefined,
 ): number | undefined => {
-  const named = Number(WEIGHT_IN_NAME.exec(label_unit)?.[1])
+  const named = Number(WEIGHT_IN_NAME.exec(label_unit)?.[1].replace(',', '.'))
   const weight = gram && base_equivalent / gram
-  return weight !== undefined && Number(weight.toPrecision(3)) === named ? weight : undefined
+  return weight !== undefined && Math.abs(weight - named) <= NAME_TOLERANCE * named ? weight : undefined
 }
 
 /**
