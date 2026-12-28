@@ -51,6 +51,9 @@ const RANGE_WITH_A = new RegExp(
 )
 /** As in "250g/9oz flour". */
 const SECOND_MEASURE = new RegExp(`^\\s*/\\s*(?:${NUMBER})\\s*(\\p{L}+)(?!\\p{L})\\.?`, 'iu')
+/** What holds more than one piece, so that "2 paket lax (2 à 125 g)" can be two or four of them. */
+const PACKAGE =
+  /(?:paket|pkt|förp(?:ackning(?:ar)?)?|burk(?:ar)?|pås(?:e|ar)|ask(?:ar)?|tråg|låd(?:a|or)|kartong(?:er)?|(?<!\p{L})(?:cans?|tins?|jars?|pack(?:s|et|ets|ages?)?|bag(?:s)?|box(?:es)?|cartons?|trays?))(?!\p{L})/iu
 const PURPOSE =
   /\s+(?:till|för|for|to|as)\s+(?:servering|serveringen|garnering|dekoration|stekning|fritering|formen|pensling|serve|serving|garnish|fry|frying|taste)(?!\p{L}).*$/iu
 
@@ -146,44 +149,59 @@ const withPlainRange = (line: string): string =>
     return from < to && !isSizeOfPieces(from, to, after) ? `${before}${first}-${second}` : whole
   })
 
+interface PackageSize {
+  each?: Size
+  /** Of all of it, and of how many pieces when that is said. */
+  whole?: Size & { pieces?: number }
+}
+
 /** "(à 400 g)" is the size of each, and "(4 à 125 g)" and "(500 g, 4 à 125 g)" are the size of the whole. */
-const sizeInParentheses = (inside: string): { each?: Size; whole?: Size } => {
+const sizeInParentheses = (inside: string): PackageSize => {
   const start = sizeAtStart(inside)
   const each = sizeOfEach(inside, EACH_IN_PARENTHESES)
   if (!each) return { whole: start?.size }
   if (start) {
-    const saysHowMany = /\d/.test(each.rest.slice(start.length))
-    return { each: saysHowMany ? undefined : each.size, whole: start.size }
+    const others = each.rest.slice(start.length)
+    if (!/\d/.test(others)) return { each: each.size, whole: start.size }
+    return { whole: { ...start.size, pieces: leadingAmount(others.replace(/^[\s,;:]+/, '')).amount } }
   }
-  const count = leadingAmount(each.rest.trim()).amount
-  if (count === undefined) return { each: each.size }
-  const amount = positiveNumber(count * each.size.amount)
-  return { whole: amount === undefined ? undefined : { amount, unit: each.size.unit } }
+  const pieces = leadingAmount(each.rest.trim()).amount
+  if (pieces === undefined) return { each: each.size }
+  const amount = positiveNumber(pieces * each.size.amount)
+  return { whole: amount === undefined ? undefined : { amount, pieces, unit: each.size.unit } }
 }
 
-/** The line without its parentheses and without the size of a package, and that size. */
-const takePackageSize = (text: string): { each?: Size; rest: string; whole?: Size } => {
+/**
+ * The line without its parentheses and without the size of a package, and that size. A whole that is said after the
+ * size of each is something else, as in "1 burk (à 400 g) kikärter (240 g avrunnen)".
+ */
+const takePackageSize = (text: string): PackageSize & { rest: string } => {
   const line = withPlainRange(plainLine(text))
   const inParentheses = [...line.matchAll(PARENTHESES)].map(([, inside]) =>
     sizeInParentheses(withPlainRange(inside.trim())),
   )
   const outside = line.replaceAll(PARENTHESES, ' ')
   const each = sizeOfEach(outside, EACH)
+  if (each) return { each: each.size, rest: plainLine(each.rest) }
+  const firstEach = inParentheses.findIndex((size) => size.each)
+  const upToEach = firstEach === -1 ? inParentheses : inParentheses.slice(0, firstEach + 1)
   return {
-    each: each?.size ?? inParentheses.map((size) => size.each).find(Boolean),
-    rest: plainLine(each?.rest ?? outside),
-    whole: each ? undefined : inParentheses.map((size) => size.whole).find(Boolean),
+    each: inParentheses[firstEach]?.each,
+    rest: plainLine(outside),
+    whole: upToEach.map((size) => size.whole).find(Boolean),
   }
 }
 
 /**
  * "2 filéer à 150 g" is 300 g and "1 burk (400 ml)" is 400 ml. "2 burkar (400 g)" stays two, since that can be the
- * size of each or of both. An amount that is a weight or a volume already is kept.
+ * size of each or of both, but "4 laxfiléer (4 à 125 g)" says its own number again and is 500 g. An amount that is a
+ * weight or a volume already is kept.
  */
 export const withPackageSize = ({ amount, unit }: Amount, text: string): Amount => {
   if (isWeightOrVolume(unit)) return { amount, unit }
-  const { each, whole } = takePackageSize(text)
-  if (whole && (amount ?? 1) === 1) return whole
+  const { each, rest, whole } = takePackageSize(text)
+  const isSizeOfAll = whole?.pieces === amount && !PACKAGE.test(`${unit ?? ''} ${rest}`)
+  if (whole && ((amount ?? 1) === 1 || isSizeOfAll)) return { amount: whole.amount, unit: whole.unit }
   const total = each && positiveNumber((amount ?? 1) * each.amount)
   return total === undefined ? { amount, unit } : { amount: total, unit: each?.unit }
 }

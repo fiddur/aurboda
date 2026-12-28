@@ -9,6 +9,7 @@ import type { RecipeRead } from './types.ts'
 import { setIngredientsIn } from '../../db/food-item-ingredients.ts'
 import {
   countBaseUnitInPortion,
+  countPortionIn,
   deleteFoodItemPortion,
   type FoodItemPortionRow,
   insertFoodItemPortion,
@@ -24,7 +25,7 @@ import {
 } from '../../db/food-item-recipe-sources.ts'
 import { getFoodItemById, getFoodItemByName, updateFoodItem, upsertFoodItem } from '../../db/food-items.ts'
 import { upsertIngredientFoodMatches } from '../../db/ingredient-food-matches.ts'
-import { refreshedPortions, storedNumbers, storedNumbersHash } from './changes.ts'
+import { type RefreshedPortions, refreshedPortions, storedNumbers, storedNumbersHash } from './changes.ts'
 import { recipeContentHash, type RecipeFoodItem, recipeFoodItem, recipeUrlKey } from './food-item.ts'
 import {
   countIngredientLines,
@@ -145,6 +146,32 @@ const leaveBaseUnit = async (
   return formerUnit
 }
 
+/** Stores the food's units after a fresh read, with what was counted in them, and gives the one its old base unit is. */
+const followPortions = async (
+  tx: Queryable,
+  food: FoodItemEntity,
+  portions: FoodItemPortionRow[],
+  { default_unit, has_new_base, inserted, removed, same_as_base, updated }: RefreshedPortions,
+): Promise<FoodItemPortionRow | undefined> => {
+  const food_item_id = food.id
+  for (const id of removed) await deleteFoodItemPortion(tx, id)
+  for (const { base_equivalent, id, label_unit } of updated) {
+    await updateFoodItemPortion(tx, id, { base_equivalent, label_unit })
+    if (label_unit) await countPortionIn(tx, { food_item_id, id }, { id, label_unit })
+  }
+  const nextPlace = Math.max(-1, ...portions.map(({ sort_order }) => sort_order)) + 1
+  for (const [i, portion] of inserted.entries()) {
+    await insertFoodItemPortion(tx, { ...portion, food_item_id, sort_order: nextPlace + i })
+  }
+  if (!has_new_base) return undefined
+  const formerUnit = await leaveBaseUnit(tx, food, await listPortionsForFoodItem(tx, food_item_id))
+  if (same_as_base && default_unit) {
+    await countPortionIn(tx, { food_item_id, id: same_as_base }, { label_unit: default_unit })
+    await deleteFoodItemPortion(tx, same_as_base)
+  }
+  return formerUnit
+}
+
 /**
  * Puts the numbers of a fresh read in the place of the food's. Left alone are a composite, whose numbers are its
  * ingredients', and a food whose page has none, so that a refresh never leaves a food without them.
@@ -160,7 +187,7 @@ export const refreshRecipe = async (
   const fresh = recipeFoodItem(recipe, nutrients)
   if (!food || food.is_composite || Object.keys(fresh.nutrients).length === 0) return
   const portions = await listPortionsForFoodItem(tx, foodItemId)
-  const { default_unit, has_new_base, inserted, removed, updated } = refreshedPortions({
+  const refreshed = refreshedPortions({
     food,
     fresh,
     portion_weight_g: recipe.portion_weight_g,
@@ -168,15 +195,8 @@ export const refreshRecipe = async (
     servings_text,
   })
 
-  for (const id of removed) await deleteFoodItemPortion(tx, id)
-  for (const { base_equivalent, id } of updated) await updateFoodItemPortion(tx, id, { base_equivalent })
-  const nextPlace = Math.max(-1, ...portions.map(({ sort_order }) => sort_order)) + 1
-  for (const [i, portion] of inserted.entries()) {
-    await insertFoodItemPortion(tx, { ...portion, food_item_id: foodItemId, sort_order: nextPlace + i })
-  }
-
-  const sizes = await listPortionsForFoodItem(tx, foodItemId)
-  const formerUnit = has_new_base ? await leaveBaseUnit(tx, food, sizes) : undefined
+  const formerUnit = await followPortions(tx, food, portions, refreshed)
+  const { default_unit, has_new_base, removed } = refreshed
   const isLoggedInBaseUnit = !food.default_portion_id || removed.includes(food.default_portion_id)
   const item = await updateFoodItem(tx, foodItemId, {
     ...Object.fromEntries(NUTRIENT_FIELD_NAMES.map((field) => [field, fresh.nutrients[field] ?? null])),
@@ -189,6 +209,7 @@ export const refreshRecipe = async (
         : { default_log_quantity: null })),
   })
   if (!item) return
+  const sizes = await listPortionsForFoodItem(tx, foodItemId)
   const source = sourceOf(recipe, fresh, readInfo)
   await updateRecipeSource(tx, {
     ...source,

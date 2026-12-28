@@ -171,7 +171,24 @@ export interface RefreshedPortions {
   inserted: Sizing[]
   /** By id. Their size cannot be told in the new base. */
   removed: string[]
-  updated: Omit<StoredPortion, 'label_unit'>[]
+  /** The id of the portion that is what the new base unit is, in name and size. */
+  same_as_base: string | undefined
+  /** With a name when it gets another, since the new base unit has the one it had. */
+  updated: (Omit<StoredPortion, 'label_unit'> & Partial<Pick<StoredPortion, 'label_unit'>>)[]
+}
+
+/** Another name for a portion called as the new base unit is, with its size: "bullar (50 g)". */
+const nameBesideBase = (
+  { base_equivalent, label_unit }: StoredPortion,
+  others: StoredPortion[],
+  portion_weight_g: number | undefined,
+): string => {
+  const size =
+    portion_weight_g === undefined
+      ? `×${Number(base_equivalent.toPrecision(3))}`
+      : `${Number((base_equivalent * portion_weight_g).toPrecision(3))} g`
+  const names = [`${label_unit} (${size})`, ...others.map((_, i) => `${label_unit} (${size}) ${i + 2}`)]
+  return names.find((name) => !others.some((other) => other.label_unit === name)) ?? names[0]
 }
 
 /**
@@ -238,18 +255,41 @@ export const refreshedPortions = ({
     known ? [{ base_equivalent: sizing.base_equivalent, id: known.id }] : [],
   )
   const inserted = matched.flatMap(({ known, sizing }) => (known ? [] : [sizing]))
-  if (!has_new_base) return { default_unit, has_new_base, inserted, removed: [], updated }
+  if (!has_new_base) {
+    return { default_unit, has_new_base, inserted, removed: [], same_as_base: undefined, updated }
+  }
 
   const refreshed = new Set(updated.map(({ id }) => id))
   const others = portions.filter(({ id }) => !refreshed.has(id))
   const factor = baseFactor(given, portionNames)
   if (factor === undefined) {
-    return { default_unit, has_new_base, inserted, removed: others.map(({ id }) => id), updated }
+    return {
+      default_unit,
+      has_new_base,
+      inserted,
+      removed: others.map(({ id }) => id),
+      same_as_base: undefined,
+      updated,
+    }
   }
-  const converted = others.map(({ base_equivalent, id }) => ({
-    base_equivalent: base_equivalent * factor,
-    id,
+  const converted = others.map((portion) => ({
+    ...portion,
+    base_equivalent: portion.base_equivalent * factor,
   }))
+  // A gram is a gram, also when the food's weight changed meanwhile.
+  const same = converted.find(
+    ({ base_equivalent, label_unit }) =>
+      label_unit === default_unit && (label_unit === GRAM || isSameValue(base_equivalent, 1)),
+  )
+  const kept = converted
+    .filter((portion) => portion !== same)
+    .map((portion) => ({
+      base_equivalent: portion.base_equivalent,
+      id: portion.id,
+      ...(portion.label_unit === default_unit && {
+        label_unit: nameBesideBase(portion, converted, given.portion_weight_g),
+      }),
+    }))
   const hasFormerUnit = [...inserted, ...portions].some(({ label_unit }) => label_unit === food.default_unit)
   const formerUnit =
     food.default_unit === undefined || hasFormerUnit
@@ -260,6 +300,7 @@ export const refreshedPortions = ({
     has_new_base,
     inserted: [...inserted, ...formerUnit],
     removed: [],
-    updated: [...updated, ...converted],
+    same_as_base: same?.id,
+    updated: [...updated, ...kept],
   }
 }

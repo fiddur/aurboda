@@ -248,6 +248,7 @@ describe('refreshedPortions', () => {
       has_new_base: false,
       inserted: [],
       removed: [],
+      same_as_base: undefined,
       updated: [
         { base_equivalent: 0.01, id: 'g' },
         { base_equivalent: 10, id: 'r' },
@@ -280,9 +281,9 @@ describe('refreshedPortions', () => {
       has_new_base: true,
       inserted: [{ base_equivalent: 50, label_unit: 'bullar' }],
       removed: [],
+      same_as_base: 'g',
       updated: [
         { base_equivalent: 900, id: 'r' },
-        { base_equivalent: 1, id: 'g' },
         { base_equivalent: 150, id: 'p' },
       ],
     })
@@ -294,10 +295,43 @@ describe('refreshedPortions', () => {
       has_new_base: true,
       inserted: [{ base_equivalent: 0.02, label_unit: 'g' }],
       removed: [],
+      same_as_base: undefined,
       updated: [
         { base_equivalent: 20, id: 'r' },
         { base_equivalent: 0.8, id: 's' },
       ],
+    })
+  })
+
+  test('a portion with the name of the new base unit gets its weight in its name', () => {
+    const smaller = { portion_weight_g: 40, servings: 25 }
+    const updatedFrom = (...more: typeof inGrams) => refreshed('g', [...inGrams, ...more], smaller).updated
+    const bun = portion('b', 'bullar', 50)
+    expect(updatedFrom(bun)).toEqual([
+      { base_equivalent: 25, id: 'r' },
+      { base_equivalent: 1, id: 's' },
+      { base_equivalent: 1.25, id: 'b', label_unit: 'bullar (50 g)' },
+    ])
+    expect(updatedFrom(bun, portion('o', 'bullar (50 g)', 50))).toContainEqual({
+      base_equivalent: 1.25,
+      id: 'b',
+      label_unit: 'bullar (50 g) 2',
+    })
+  })
+
+  test('or its size, when no weight is known', () => {
+    const cups = [portion('b', 'bullar', 2)]
+    const change = { portion_weight_g: undefined }
+    expect(refreshed('dl', cups, change, { default_quantity: 4 }).updated).toEqual([
+      { base_equivalent: 0.5, id: 'b', label_unit: 'bullar (×0.5)' },
+    ])
+  })
+
+  test('and is the base unit when it has the same size', () => {
+    expect(refreshed('g', [...inGrams, portion('b', 'bullar', 50)])).toMatchObject({
+      default_unit: 'bullar',
+      same_as_base: 'b',
+      updated: [{ id: 'r' }, { id: 's' }],
     })
   })
 
@@ -307,6 +341,7 @@ describe('refreshedPortions', () => {
       has_new_base: true,
       inserted: [{ base_equivalent: 0.25, label_unit: 'dl' }],
       removed: [],
+      same_as_base: undefined,
       updated: [
         { base_equivalent: 0.02, id: 'g' },
         { base_equivalent: 20, id: 'r' },
@@ -336,6 +371,7 @@ describe('refreshedPortions', () => {
         { base_equivalent: 20, label_unit: 'recipe' },
       ],
       removed: [],
+      same_as_base: undefined,
       updated: [{ base_equivalent: 5, id: 'p' }],
     })
     expect(refreshed('recipe', plate, { servings: undefined }, { servings_text: undefined })).toMatchObject({
