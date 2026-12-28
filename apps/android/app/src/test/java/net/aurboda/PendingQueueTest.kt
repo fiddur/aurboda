@@ -90,7 +90,7 @@ class PendingQueueTest {
     @Test
     fun `an edited entry gets a new id, so its create is a new one`() {
         addPendingEntry(context, entry("e1"))
-        editPendingEntry(context, "e1") { it.copy(created_at = "2026-11-02T08:00:00Z") }
+        assertTrue(editPendingEntry(context, "e1") { it.copy(created_at = "2026-11-02T08:00:00Z") })
 
         val edited = getPendingEntries(context).single()
         assertEquals("2026-11-02T08:00:00Z", edited.created_at)
@@ -99,13 +99,14 @@ class PendingQueueTest {
     }
 
     @Test
-    fun `an entry being sent, or one whose activity exists, is not edited`() {
+    fun `an entry being sent, one whose activity exists, or one that is gone is not edited`() {
         addPendingEntry(context, entry("e2"), claim = true)
         addPendingEntry(context, entry("e3"))
         recordCreatedActivity(context, "e3", "a1")
 
-        editPendingEntry(context, "e2") { it.copy(created_at = "changed") }
-        editPendingEntry(context, "e3") { it.copy(created_at = "changed") }
+        assertFalse(editPendingEntry(context, "e2") { it.copy(created_at = "changed") })
+        assertFalse(editPendingEntry(context, "e3") { it.copy(created_at = "changed") })
+        assertFalse(editPendingEntry(context, "e4") { it.copy(created_at = "changed") })
 
         assertEquals(listOf(entry("e2"), entry("e3").withCreatedActivityId("a1")), getPendingEntries(context))
         releasePendingEntry("e2")

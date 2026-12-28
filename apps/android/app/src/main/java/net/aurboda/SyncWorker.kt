@@ -246,14 +246,20 @@ class SyncWorker(
       )
     }
     val activityTypes = getCachedActivityTypes(applicationContext)
+    val senders = pendingEntrySenders(httpClient, serverUrl, authToken)
     val sentPayloads = mutableListOf<PendingPayload>()
     var sent = 0
     var failed = 0
 
     for (queued in entries) {
-      val attempt = sendingPendingEntry(applicationContext, queued.id) { entry ->
-        if (entry.refused) null else sendQueuedEntry(entry, serverUrl, authToken, activityTypes)
-      }
+      val attempt = sendAndSettlePendingEntry(
+        applicationContext,
+        queued.id,
+        activityTypes,
+        senders,
+        wanted = { !it.refused },
+        countsAsFailure = { countsAsEntryFailure(syncStopOf(it.statusCode, it.message)) },
+      )
       if (attempt == null) {
         Log.d(TAG, "Pending entry ${queued.id} skipped: another sender holds or settled it")
         continue
@@ -264,17 +270,18 @@ class SyncWorker(
         reporter.updateStage(SyncStage.PendingData) { it.copy(sentRecords = sent) }
         continue
       }
-      if (countsAsEntryFailure(attempt.stop)) failed++
-      if (attempt.stop != null) {
+      val stop = syncStopOf(attempt.error.statusCode, attempt.error.message)
+      if (countsAsEntryFailure(stop)) failed++
+      if (stop != null) {
         refreshInUseLists(applicationContext, httpClient, serverUrl, authToken, sentPayloads, activityTypes)
         reporter.updateStage(SyncStage.PendingData) {
           it.copy(
             status = SyncStageStatus.Failed,
             message = "$sent uploaded, ${entries.size - sent} kept",
-            errorMessage = attempt.stop.message,
+            errorMessage = stop.message,
           )
         }
-        return attempt.stop
+        return stop
       }
     }
     refreshInUseLists(applicationContext, httpClient, serverUrl, authToken, sentPayloads, activityTypes)
@@ -285,67 +292,6 @@ class SyncWorker(
       )
     }
     return null
-  }
-
-  private data class EntryAttempt(
-    val payload: PendingPayload,
-    val created: Boolean,
-    val error: DataResult.Error?,
-    val stop: SyncStop?,
-  )
-
-  private suspend fun sendQueuedEntry(
-    entry: PendingEntry,
-    serverUrl: String,
-    authToken: String,
-    activityTypes: List<ActivityTypeDefinition>,
-  ): EntryAttempt {
-    var created = false
-    val error: DataResult.Error? = when (val data = entry.data) {
-      is PendingPayload.Activity -> {
-        val outcome = sendPendingActivity(
-          id = entry.id,
-          payload = data.payload,
-          types = activityTypes,
-          sendActivity = { body -> postActivity(httpClient, serverUrl, authToken, body) },
-          sendComment = { activityId, content ->
-            postEntityComment(httpClient, serverUrl, authToken, "activity", activityId, content)
-          },
-          saveActivityId = { activityId -> recordCreatedActivity(applicationContext, entry.id, activityId) },
-        )
-        created = outcome.activityCreated()
-        when (outcome) {
-          PendingActivityOutcome.Sent -> null
-          is PendingActivityOutcome.ActivityFailed -> outcome.error
-          is PendingActivityOutcome.CommentFailed -> outcome.error
-        }
-      }
-      is PendingPayload.Metric -> {
-        val body = net.aurboda.api.models.AddMetricBody(
-          metric = data.payload.metric,
-          value = data.payload.value,
-          time = data.payload.time,
-          unit = data.payload.unit,
-        )
-        when (val posted = postMetric(httpClient, serverUrl, authToken, body)) {
-          is DataResult.Success -> null
-          is DataResult.Error -> posted
-        }
-      }
-    }
-    val stop = error?.let { syncStopOf(it.statusCode, it.message) }
-    when {
-      error == null -> {
-        removePendingEntry(applicationContext, entry.id)
-        Log.d(TAG, "Pending entry ${entry.id} synced successfully")
-      }
-      countsAsEntryFailure(stop) -> {
-        markPendingEntryFailed(applicationContext, entry.id, error.message, error.statusCode)
-        Log.w(TAG, "Pending entry ${entry.id} failed: ${error.message}")
-      }
-      else -> Log.i(TAG, "Pending entry ${entry.id} kept (read-only): ${error.message}")
-    }
-    return EntryAttempt(entry.data, created, error, stop)
   }
 
   companion object {
