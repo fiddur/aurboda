@@ -61,6 +61,10 @@ export const isTokenScope = (name: string): name is TokenScope =>
 export const isSourceTokenScope = (name: string): name is SourceTokenScope =>
   (sourceTokenScopes as readonly string[]).includes(name)
 
+/** Scopes that are given alone: a source opens nothing else, and the whole account leaves nothing to add. */
+export const isLoneTokenScope = (scope: TokenScope): boolean =>
+  scope === 'account' || isSourceTokenScope(scope)
+
 /** Whoever may push records under `/sync/` may also push what the ActivityWatch agent does. */
 const alsoAllowedBy = (need: TokenNeed): TokenScope | null =>
   need === 'source:activitywatch' ? 'write:sources' : null
@@ -78,4 +82,5 @@ export const tokenScopesAllow = (scopes: readonly string[] | null, need: TokenNe
 }
 
 /** Whether a token gets in at `/mcp` at all. What it finds there is decided per tool. */
-export const tokenScopesOpenMcp = (scopes: readonly string[] | null): boolean => scopes === null
+export const tokenScopesOpenMcp = (scopes: readonly string[] | null): boolean =>
+  scopes === null || scopes.some((scope) => isTokenScope(scope) && !isSourceTokenScope(scope))

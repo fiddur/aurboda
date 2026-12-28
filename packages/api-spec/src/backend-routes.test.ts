@@ -30,6 +30,10 @@ describe('discoverBackendRoutes', () => {
     ])
   })
 
+  it('answers the full prefix of every router', () => {
+    assert.deepEqual(withoutManualMount.mounts, ['/', '/notes', '/parent', '/parent/child'])
+  })
+
   it('says where each route is registered', () => {
     const health = withoutManualMount.routes.find((r) => r.path === '/health')
     assert.deepEqual(health, { file: 'setup.ts', line: 4, method: 'GET', path: '/health' })

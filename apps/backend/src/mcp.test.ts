@@ -1,4 +1,11 @@
-import { defaultDashboardConfig } from '@aurboda/api-spec'
+import {
+  defaultDashboardConfig,
+  isSourceTokenScope,
+  MCP_TWINS,
+  tokenScopes,
+  tokenScopesAllow,
+  toolNeeds,
+} from '@aurboda/api-spec'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import express from 'express'
@@ -25,6 +32,7 @@ import * as mutations from './services/mutations.ts'
 import { PeriodError } from './services/periods.ts'
 import * as queries from './services/queries/index.ts'
 import * as dashboardData from './services/shared-dashboard-data.ts'
+import { isMutatingMcpTool } from './services/usage-channel.ts'
 import { createUsageRecorder, installUsageRecorder, type UsageRow } from './services/usage-recorder.ts'
 import { createTestApiTokenAuth } from './test/fake-api-tokens-db.ts'
 
@@ -379,6 +387,160 @@ describe('MCP Server', () => {
       apiTokens.rows[0]!.last_used_at = null
       await mcpPost(apiTokenApp()).set('Authorization', 'Bearer aur_pat_alice').send(body)
       expect(apiTokens.calls.recorded.map((use) => use.needs)).toEqual([needs])
+    })
+
+    describe('a token with scopes', () => {
+      type Deps = NonNullable<Parameters<typeof createMcpRouter>[1]>
+      interface Answer {
+        id: number
+        result: { content: { text: string }[]; isError?: boolean; tools?: { name: string }[] }
+      }
+
+      /** What makes the server register every tool it has. */
+      const everyDep: Deps = {
+        accountDeleter: {} as never,
+        accountEmail: {} as never,
+        accountPlans: {} as never,
+        adminUsers: {} as never,
+        autosharePreviewDeps: {} as never,
+        centralDb: {} as never,
+        changelog: [],
+        oidcProviders: {} as never,
+        postUpdateResender: {} as never,
+        publicTagModeration: {} as never,
+        relayActions: {} as never,
+        requestDumpLink: vi.fn(),
+        runNotificationAction: vi.fn(),
+        sessionRevocation: {} as never,
+        signInSettings: {} as never,
+        skipAutoshare: vi.fn(),
+        webPush: {} as never,
+      }
+
+      const client = (scopes: string[] | null, deps: Deps = {}) => {
+        const tokens = createTestApiTokenAuth([{ scopes, token: 'aur_pat_x', username: 'alice' }])
+        const app = express()
+        app.use(
+          '/mcp',
+          createMcpRouter(auth, { authorizeApiToken: tokens.apiTokenAuth.authorizeTools, ...deps }),
+        )
+        const send = async (body: object, credential = 'aur_pat_x') => {
+          const response = await mcpPost(app).set('Authorization', `Bearer ${credential}`).send(body)
+          expect(response.status).toBe(200)
+          return [...response.text.matchAll(/^data: (.*)$/gm)]
+            .map(([, data]) => JSON.parse(data!) as Answer)
+            .toSorted((a, b) => a.id - b.id)
+        }
+        const listed = async (credential?: string) =>
+          (await send({ id: 1, jsonrpc: '2.0', method: 'tools/list' }, credential))[0]!.result.tools!.map(
+            ({ name }) => name,
+          )
+        const say = async (name: string, args: object = {}) => {
+          const [answer] = await send({ ...call(name), params: { arguments: args, name } })
+          return { isError: answer!.result.isError, text: answer!.result.content[0]!.text }
+        }
+        return { ...tokens, listed, say, send }
+      }
+      const opens = (scopes: string[], tool: string) =>
+        tool === 'describe_tools' || toolNeeds(tool)!.every((need) => tokenScopesAllow(scopes, need))
+
+      test('full access is shown every tool, as a session is', async () => {
+        const { listed } = client(null, everyDep)
+        const tools = await listed()
+        expect(tools.toSorted()).toEqual([...Object.keys(MCP_TWINS), 'describe_tools'].toSorted())
+        expect(await listed(auth.createToken('alice'))).toEqual(tools)
+      })
+
+      test.each(
+        [
+          ...tokenScopes.filter((scope) => !isSourceTokenScope(scope)).map((scope) => [scope]),
+          ['read', 'write:food'],
+          ['read', 'write:tomorrow'],
+        ].map((scopes) => [scopes]),
+      )('is shown what %j opens, and no other tool', async (scopes) => {
+        const every = await client(null, everyDep).listed()
+        const tools = await client(scopes, everyDep).listed()
+        expect(tools).toEqual(every.filter((tool) => opens(scopes, tool)))
+        expect(tools.length).toBeGreaterThan(4)
+        expect(tools.length).toBeLessThan(every.length)
+      })
+
+      test('is shown no tool that changes something with read alone', async () => {
+        expect((await client(['read'], everyDep).listed()).filter(isMutatingMcpTool)).toEqual([])
+      })
+
+      test.each([[['write:food']], [['read', 'admin']], [['account']]])(
+        'is refused every tool outside %j by name, whatever the arguments',
+        async (scopes) => {
+          const { calls, rows, send } = client(scopes, everyDep)
+          const outside = (await client(null, everyDep).listed()).filter((tool) => !opens(scopes, tool))
+          for (let at = 0; at < outside.length; at += 20) {
+            const tools = outside.slice(at, at + 20)
+            const answers = await send(
+              tools.map((name, id) => ({ ...call(name, id), params: { arguments: { id: 5, q: [] }, name } })),
+            )
+            expect(answers.map(({ result }) => [result.isError, result.content[0]!.text])).toEqual(
+              tools.map((tool) => {
+                const need = toolNeeds(tool)!.find((candidate) => !tokenScopesAllow(scopes, candidate))!
+                return [true, need === 'unlisted' ? SESSION_ONLY_MESSAGE : apiTokenScopeMessage(scopes, need)]
+              }),
+            )
+          }
+          expect(calls.recorded.flatMap(({ needs }) => needs)).toEqual([])
+          expect(rows[0]!.last_used_at).not.toBeNull()
+        },
+      )
+
+      test('gets an answer and a refusal in one batch, and only the answer is recorded and counted', async () => {
+        const counted: UsageRow[] = []
+        const recorder = createUsageRecorder({ flush: async (rows) => void counted.push(...rows) })
+        installUsageRecorder(recorder)
+        try {
+          const { calls, send } = client(['read'])
+          const exerciseSearch = { arguments: { q: 'squat' }, name: 'search_exercise_catalog' }
+          const answers = await send([
+            { ...call('search_exercise_catalog'), params: exerciseSearch },
+            call('delete_metric', 2),
+            call('constructor', 3),
+            call('set_my_email', 4),
+          ])
+          expect(answers.map(({ result }) => result.isError)).toEqual([undefined, true, true, true])
+          expect(answers[1]!.result.content[0]!.text).toBe(
+            'This API token is limited and may not do this. It needs "Change body metrics and lab reports" (write:body). Change the token, or create another, in Settings under API tokens.',
+          )
+          expect(calls.recorded.map(({ needs }) => needs)).toEqual([['read']])
+          await recorder.flushNow()
+          expect(counted.map(({ count, kind }) => ({ count, kind }))).toEqual([{ count: 1, kind: 'read' }])
+        } finally {
+          installUsageRecorder(null)
+        }
+      })
+
+      test('learns of no other tool from describe_tools', async () => {
+        const { say } = client(['read'])
+        expect(
+          JSON.parse(
+            (await say('describe_tools', { names: ['add_meal', 'query_metrics', 'constructor'] })).text,
+          ),
+        ).toMatchObject({ tools: [{ name: 'query_metrics' }], unknown: ['add_meal', 'constructor'] })
+        expect(await say('describe_tools', { names: ['add_meal'] })).toEqual({
+          isError: true,
+          text: 'Unknown tool(s): add_meal',
+        })
+      })
+
+      test('may do what it is changed to from the next request on', async () => {
+        const { centralDb, listed, rows, say } = client(['read', 'write:food'])
+        expect(await listed()).toContain('add_meal')
+        await centralDb.updateApiToken('alice', rows[0]!.id, { scopes: ['read'] })
+        expect(await listed()).not.toContain('add_meal')
+        expect(await say('add_meal')).toEqual({
+          isError: true,
+          text: apiTokenScopeMessage(['read'], 'write:food'),
+        })
+        await centralDb.updateApiToken('alice', rows[0]!.id, { scopes: null })
+        expect(await listed()).toContain('add_meal')
+      })
     })
 
     test.each([undefined, 'https://aurboda.test'])(

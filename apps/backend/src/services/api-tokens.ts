@@ -1,9 +1,16 @@
-import type { ApiToken, CreateApiTokenBody, TokenNeed, UpdateApiTokenBody } from '@aurboda/api-spec'
+import type {
+  ApiToken,
+  CreateApiTokenBody,
+  TokenNeed,
+  TokenScope,
+  UpdateApiTokenBody,
+} from '@aurboda/api-spec'
 
 import {
   isSourceTokenScope,
   LEGACY_FULL_USE,
   tokenScopeInfo,
+  tokenScopes,
   tokenScopesAllow,
   tokenScopesOpenMcp,
   UUID_RE,
@@ -45,6 +52,7 @@ export interface ApiTokensDeps {
     ApiTokensApi,
     'createApiTokenWithinLimit' | 'deleteApiToken' | 'listApiTokens' | 'updateApiToken'
   >
+  isAdmin: (username: string) => Promise<boolean>
   now: () => Date
 }
 
@@ -54,10 +62,17 @@ interface BadExpiry {
   message: string
 }
 
+interface NotAdmin {
+  ok: false
+  reason: 'not_admin'
+  message: string
+}
+
 export type CreateApiTokenResult =
   | { ok: true; token: string; api_token: ApiToken }
   | { ok: false; reason: 'too_many' }
   | BadExpiry
+  | NotAdmin
 
 type Change<T> = { from: T; to: T }
 
@@ -71,6 +86,7 @@ export type UpdateApiTokenResult =
   | { ok: true; api_token: ApiToken; changes: ApiTokenChanges }
   | { ok: false; reason: 'not_found' }
   | BadExpiry
+  | NotAdmin
 
 const badExpiry = (expiresAt: Date | null | undefined, now: Date): BadExpiry | null => {
   if (!expiresAt) return null
@@ -89,18 +105,32 @@ const badExpiry = (expiresAt: Date | null | undefined, now: Date): BadExpiry | n
   return null
 }
 
+const adminScopeRefusal = async (
+  { isAdmin }: Pick<ApiTokensDeps, 'isAdmin'>,
+  username: string,
+  scopes: readonly TokenScope[] | null | undefined,
+): Promise<NotAdmin | null> =>
+  scopes?.includes('admin') && !(await isAdmin(username))
+    ? { message: 'Only an admin can let a token run the server.', ok: false, reason: 'not_admin' }
+    : null
+
+/** Each once, in one order, so that the same choice is always stored the same way. */
+const canonicalScopes = (scopes: readonly TokenScope[]): TokenScope[] =>
+  tokenScopes.filter((scope) => scopes.includes(scope))
+
 const parseExpiry = (expiresAt: string | null | undefined) =>
   typeof expiresAt === 'string' ? new Date(expiresAt) : expiresAt
 
 export const createApiToken = async (
   deps: ApiTokensDeps,
   username: string,
-  { expires_at, name, scopes = null }: CreateApiTokenBody,
+  { expires_at, name, scopes: asked = null }: CreateApiTokenBody,
 ): Promise<CreateApiTokenResult> => {
   const now = deps.now()
   const expiresAt = parseExpiry(expires_at) ?? null
-  const refused = badExpiry(expiresAt, now)
+  const refused = badExpiry(expiresAt, now) ?? (await adminScopeRefusal(deps, username, asked))
   if (refused) return refused
+  const scopes = asked && canonicalScopes(asked)
   const token = generateApiToken()
   const row = await deps.centralDb.createApiTokenWithinLimit(
     {
@@ -146,9 +176,13 @@ export const updateApiToken = async (
   if (!UUID_RE.test(id)) return { ok: false, reason: 'not_found' }
   const now = deps.now()
   const expiresAt = parseExpiry(expires_at)
-  const refused = badExpiry(expiresAt, now)
+  const refused = badExpiry(expiresAt, now) ?? (await adminScopeRefusal(deps, username, scopes))
   if (refused) return refused
-  const updated = await deps.centralDb.updateApiToken(username, id, { expires_at: expiresAt, name, scopes })
+  const updated = await deps.centralDb.updateApiToken(username, id, {
+    expires_at: expiresAt,
+    name,
+    scopes: scopes && canonicalScopes(scopes),
+  })
   if (!updated) return { ok: false, reason: 'not_found' }
   const after = serializeApiToken(updated.after, now)
   return {
@@ -175,6 +209,15 @@ export const apiTokenScopeMessage = (scopes: readonly string[] | null, need: Tok
   return `This API token is limited and may not do this. It needs "${tokenScopeInfo[need].label}" (${need}). ${CHANGE_HINT}`
 }
 
+/**
+ * The same at `/mcp`. A tool that needs a signed-in session has its own refusal, so what is `unlisted` here is one that
+ * only a token without scopes may call.
+ */
+export const apiTokenToolMessage = (scopes: readonly string[] | null, need: TokenNeed): string =>
+  need === 'unlisted'
+    ? 'This API token is limited, and no scope opens this tool: it needs a token without scopes.'
+    : apiTokenScopeMessage(scopes, need)
+
 /** Without the owner, so that a caller cannot take a refused token for a signed-in user. */
 export interface ApiTokenRefusal {
   outcome: 'refused'
@@ -194,8 +237,9 @@ export type ApiTokenToolsVerdict =
   | Exclude<ApiTokenVerdict, { outcome: 'accepted' }>
   | (Extract<ApiTokenVerdict, { outcome: 'accepted' }> & {
       /**
-       * The needs of the tools called. Without any the request counts as reading: a token whose record names one
-       * source alone is offered to be limited to it, which would shut it out of `/mcp`.
+       * The needs of the tools called that the scopes open. Without any, a token with scopes is only recorded as used
+       * now. One with full access counts as reading: when its record names one source alone it is offered to be limited
+       * to it, which would shut it out of `/mcp`.
        */
       recordUse: (needs: readonly TokenNeed[]) => void
     })
@@ -286,12 +330,12 @@ export const createApiTokenAuth = ({ centralDb, isDeletedUser, now }: ApiTokenAu
       const found = await find(token)
       if (!found) return { outcome: 'unknown' }
       const verdict = judge(found, 'account', tokenScopesOpenMcp(found.scopes))
-      return verdict.outcome === 'accepted'
-        ? {
-            ...verdict,
-            recordUse: (needs) => record(found, needs.length > 0 ? [...new Set(needs)] : ['read']),
-          }
-        : verdict
+      if (verdict.outcome !== 'accepted') return verdict
+      const withoutTools: readonly TokenNeed[] = found.scopes === null ? ['read'] : []
+      return {
+        ...verdict,
+        recordUse: (needs) => record(found, needs.length > 0 ? [...new Set(needs)] : withoutTools),
+      }
     },
     check,
     find,

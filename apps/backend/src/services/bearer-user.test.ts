@@ -167,6 +167,11 @@ describe('requestTokenNeed', () => {
     expect(need('PATCH', '/activities', { path: '/:whatever' })).toBe('write:activities')
   })
 
+  test('is the same however the caller spells the mount', () => {
+    expect(need('POST', '/Sync', { path: '/activitywatch' })).toBe('source:activitywatch')
+    expect(need('POST', '/MEALS', { path: '/' })).toBe('write:food')
+  })
+
   test('is unlisted for an unknown template, a list of paths, a pattern, and outside a route', () => {
     for (const route of [
       undefined,
@@ -177,7 +182,6 @@ describe('requestTokenNeed', () => {
     ]) {
       expect(need('POST', '/sync', route)).toBe('unlisted')
     }
-    expect(need('POST', '/Sync', { path: '/activitywatch' })).toBe('unlisted')
   })
 })
 

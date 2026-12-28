@@ -4,6 +4,7 @@
  */
 import type { AndroidApp } from '@aurboda/api-spec'
 
+import { tokenScopes, writeTokenScopes } from '@aurboda/api-spec'
 import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -783,7 +784,7 @@ describe('API tokens', () => {
         req.user = req.get('x-user') ?? 'alice'
         next()
       }) as never,
-      centralDb: { ...centralDb, deleteApiToken } as never,
+      centralDb: { ...centralDb, deleteApiToken, isAdmin: async (name: string) => name === 'root' } as never,
       clearApiTokenNotice,
       failedLogins: createFailedLogins(),
       httpd,
@@ -796,7 +797,7 @@ describe('API tokens', () => {
       userDb: {} as never,
       userExists: async () => true,
     })
-    return { deleteApiToken, http: supertest(httpd), rows }
+    return { deleteApiToken, http: supertest(httpd), rows, seed }
   }
   const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
 
@@ -862,7 +863,14 @@ describe('API tokens', () => {
   test.each([
     ['two scopes', { scopes: ['source:owntracks', 'source:scrobbles'] }],
     ['an empty list of scopes', { scopes: [] }],
-    ['an unknown scope', { scopes: ['read'] }],
+    ['the whole account beside another scope', { scopes: ['account', 'read'] }],
+    ['the whole account beside server administration', { scopes: ['admin', 'account'] }],
+    ['a source beside another scope', { scopes: ['source:owntracks', 'read'] }],
+    ['an unknown scope', { scopes: ['read:everything'] }],
+    ['what no scope opens', { scopes: ['unlisted'] }],
+    ['the scope that does not exist, for every area', { scopes: ['write'] }],
+    ['server administration, for someone who is no admin', { scopes: ['admin'] }],
+    ['it beside another scope, for someone who is no admin', { scopes: ['read', 'admin'] }],
     ['full as a scope', { scopes: ['full'] }],
     ['scopes that are no list', { scopes: 'source:owntracks' }],
     ['an expiry in the past', { expires_at: inDays(-1) }],
@@ -878,6 +886,61 @@ describe('API tokens', () => {
     const { id } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body.api_token
     expect((await http.patch(`/auth/tokens/${id}`).send(fields)).status).toBe(400)
     expect(rows[0]).toMatchObject({ expires_at: null, scopes: null })
+  })
+
+  test.each<[string[], string[]]>([
+    ...tokenScopes
+      .filter((scope) => scope !== 'admin')
+      .map((scope): [string[], string[]] => [[scope], [scope]]),
+    [
+      ['write:food', 'read', 'write:body', 'read'],
+      ['read', 'write:body', 'write:food'],
+    ],
+    [['read', ...writeTokenScopes].toReversed(), ['read', ...writeTokenScopes]],
+  ])('takes %j on create and on change, each scope once and in one order', async (scopes, stored) => {
+    const { http, rows } = buildTokenApp()
+    const made = await http.post('/auth/tokens').send({ name: 'Script', scopes })
+    expect(made.status).toBe(200)
+    expect(made.body.api_token.scopes).toEqual(stored)
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Other' })).body.api_token
+    expect((await http.patch(`/auth/tokens/${id}`).send({ scopes })).status).toBe(200)
+    expect(rows.map((row) => row.scopes)).toEqual([stored, stored])
+  })
+
+  test('says which scopes stand alone', async () => {
+    const { http } = buildTokenApp()
+    const refused = await http.post('/auth/tokens').send({ name: 'Script', scopes: ['account', 'read'] })
+    expect(refused.body.error).toContain('Give `account` and the scope of a data source alone')
+  })
+
+  test('only an admin gives a token the running of the server', async () => {
+    const { http, rows } = buildTokenApp()
+    const as = async (user: string) => {
+      const scopes = ['admin', 'read']
+      const made = await http.post('/auth/tokens').set('X-User', user).send({ name: 'Script', scopes })
+      const { id } = (await http.post('/auth/tokens').set('X-User', user).send({ name: 'Other' })).body
+        .api_token
+      return [made, await http.patch(`/auth/tokens/${id}`).set('X-User', user).send({ scopes })]
+    }
+    for (const response of await as('alice')) {
+      expect(response.status).toBe(400)
+      expect(response.body).toEqual({
+        error: 'Only an admin can let a token run the server.',
+        success: false,
+      })
+    }
+    expect(rows.map((row) => row.scopes)).toEqual([null])
+    for (const response of await as('root')) expect(response.status).toBe(200)
+    expect(rows.map((row) => row.scopes)).toEqual([null, ['read', 'admin'], ['read', 'admin']])
+  })
+
+  test('someone who is no admin any more may still rename such a token, and take the scope from it', async () => {
+    const { http, rows, seed } = buildTokenApp()
+    const { id } = seed({ scopes: ['read', 'admin'], token: 'aur_pat_x', username: 'alice' })
+    expect((await http.patch(`/auth/tokens/${id}`).send({ name: 'Old script' })).status).toBe(200)
+    expect(rows[0]).toMatchObject({ name: 'Old script', scopes: ['read', 'admin'] })
+    expect((await http.patch(`/auth/tokens/${id}`).send({ scopes: ['read'] })).status).toBe(200)
+    expect(rows[0]!.scopes).toEqual(['read'])
   })
 
   test('a misspelt field is refused by name, not dropped', async () => {

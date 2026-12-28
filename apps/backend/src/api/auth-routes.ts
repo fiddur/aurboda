@@ -341,7 +341,7 @@ export const registerAuthRoutes = ({
     },
   )
 
-  const apiTokenDeps = { centralDb, now: () => new Date() }
+  const apiTokenDeps = { centralDb, isAdmin: centralDb.isAdmin, now: () => new Date() }
 
   const clearNotice = (user: string, id: string, expiresAt: string | null): void => {
     clearApiTokenNotice(user, id, expiresAt).catch((err: unknown) => {
@@ -363,9 +363,9 @@ export const registerAuthRoutes = ({
       const result = await createApiToken(apiTokenDeps, user, req.body)
       if (!result.ok) {
         const error =
-          result.reason === 'bad_expiry'
-            ? result.message
-            : `You have ${MAX_API_TOKENS_PER_USER} API tokens already. Revoke one you no longer use first.`
+          result.reason === 'too_many'
+            ? `You have ${MAX_API_TOKENS_PER_USER} API tokens already. Revoke one you no longer use first.`
+            : result.message
         res.status(400).json({ error, success: false })
         return
       }
@@ -384,8 +384,9 @@ export const registerAuthRoutes = ({
       const user = req.user!
       const result = await updateApiToken(apiTokenDeps, user, req.params.id, req.body)
       if (!result.ok) {
-        if (result.reason === 'bad_expiry') res.status(400).json({ error: result.message, success: false })
-        else res.status(404).json({ error: 'API token not found', success: false })
+        if (result.reason === 'not_found') {
+          res.status(404).json({ error: 'API token not found', success: false })
+        } else res.status(400).json({ error: result.message, success: false })
         return
       }
       const { api_token, changes } = result

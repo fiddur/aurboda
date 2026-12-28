@@ -67,6 +67,16 @@ describe('renderEndpointsDoc', () => {
     assert.doesNotMatch(proxy, /`\/api\/activities`|`\/api\/admin\/users`/)
   })
 
+  it('lists an operation under the scope a token needs for it, with its MCP tools', () => {
+    const scopes = sectionOf(doc, '## Scopes of API tokens')
+    assert.match(
+      sectionOf(doc, '### Read all your data (`read`)'),
+      /\| GET +\| `\/api\/activities` +\| `query_activities` +\| List activities +\|/,
+    )
+    assert.match(sectionOf(doc, '### Run this server (`admin`)'), /`\/api\/admin\/users`/)
+    assert.doesNotMatch(scopes, /`\/api\/status`|`\/api\/public|write:food/)
+  })
+
   it('counts each audience, the derived ones included', () => {
     assert.match(doc, /\| `public` +\| .* \| 2 +\|/)
     assert.match(doc, /\| `user` +\| .* \| 1 +\|/)

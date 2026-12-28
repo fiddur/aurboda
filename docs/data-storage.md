@@ -619,6 +619,11 @@ ALTER TABLE api_tokens
     ADD COLUMN IF NOT EXISTS used_scopes_since TIMESTAMPTZ;  -- from when used_scopes is complete
 ```
 
+`scopes` is `NULL`, or a list of one or more of `source:owntracks`, `source:scrobbles`, `source:activitywatch`, `read`,
+`write:<area>`, `account` and `admin`, each once and always in the same order (`tokenScopes` in
+`packages/api-spec/src/token-scopes.ts`). A source scope and `account` stand alone. A scope that a version does not know
+opens nothing there.
+
 `token_hash` has two forms. A token with full access and no expiry is stored as the plain SHA-256 hex. One with scopes
 or an expiry is stored as `v2:` followed by a base64url SHA-256 computed from that hex. A version from before scopes and
 expiries can run against the same database, during a deploy or after a rollback: it looks for the plain form and gives
@@ -629,7 +634,8 @@ had scopes or an expiry keeps the second form when it loses them. A request look
 `used_scopes` holds what the token's requests asked for: a source scope, `read`, `write:<area>`, `account`, `admin`, or
 `unlisted` for an operation that no limited token may do; `full` comes from a version that did not tell them apart. The
 first such request of a token that has `full` restarts the record: it replaces the list and sets `used_scopes_since` to
-that moment, since what `full` stood for is not known.
+that moment, since what `full` stood for is not known. A token with scopes that only lists the tools at `/mcp` adds
+nothing to it.
 
 #### `oauth_clients`, `oauth_authorization_codes` and `oauth_tokens` (central database) - Connected Apps
 
