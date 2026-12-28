@@ -29,7 +29,7 @@ import {
 import { ApiTokenForm } from './ApiTokenForm'
 import { NewApiToken } from './NewApiToken'
 import { SettingsSection } from './SettingsSection'
-import { API_TOKENS_KEY } from './useSourceToken'
+import { API_TOKENS_KEY, useRereadApiTokens } from './useSourceToken'
 import './ApiTokensSettings.css'
 
 export function ApiTokensSettings() {
@@ -57,12 +57,11 @@ export function ApiTokensSettings() {
 }
 
 function CreateApiToken() {
-  const queryClient = useQueryClient()
   const [form, setForm] = useState(emptyTokenForm)
 
   const createMut = useMutation({
     mutationFn: ({ body }: { body: CreateApiTokenBody; sent: TokenForm }) => createApiToken(body),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: API_TOKENS_KEY }),
+    onSettled: useRereadApiTokens(),
     // Emptied only as it was sent: what was typed since is for the next token.
     onSuccess: (_created, { sent }) => setForm((current) => (current === sent ? emptyTokenForm : current)),
   })
@@ -93,12 +92,6 @@ function CreateApiToken() {
   )
 }
 
-/** The token is as it was when the form opened: against a list read again since, an untouched field would look changed. */
-interface TokenDraft {
-  form: TokenForm
-  token: ApiToken
-}
-
 const isInView = (element: Element): boolean => {
   const { bottom, top } = element.getBoundingClientRect()
   return bottom > 0 && top < window.innerHeight
@@ -106,24 +99,20 @@ const isInView = (element: Element): boolean => {
 
 function ApiTokenItem({ token }: { token: ApiToken }) {
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<TokenDraft | null>(null)
+  const [editing, setEditing] = useState(false)
   const item = useRef<HTMLLIElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: API_TOKENS_KEY })
+  const refresh = useRereadApiTokens()
   /** Shows the change at once. Reading the list again takes a while, and may fail. */
   const changeList = (change: (tokens: ApiToken[]) => ApiToken[]) =>
     queryClient.setQueryData<ApiToken[]>(API_TOKENS_KEY, (tokens) => tokens && change(tokens))
 
   const updateMut = useMutation({
-    mutationFn: ({ patch }: { patch: UpdateApiTokenBody; sent: TokenDraft | null }) =>
-      updateApiToken(token.id, patch),
+    mutationFn: (patch: UpdateApiTokenBody) => updateApiToken(token.id, patch),
     onSettled: refresh,
-    onSuccess: (changed, { sent }) => {
+    onSuccess: (changed) => {
       changeList((tokens) => tokens.map((other) => (other.id === changed.id ? changed : other)))
-      if (draft === sent) return showDraft(null)
-      // Changed while it was saved: it stays open with what is not saved yet.
-      updateMut.reset()
-      setDraft(draft && { form: draft.form, token: changed })
+      showForm(false)
     },
   })
   const revokeMut = useMutation({
@@ -135,9 +124,9 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
 
   // What had the focus goes with the form or the offer, and a keyboard user would start over from the top.
   // It stays where it is, and so does the page, once the user has gone on to something else during a save.
-  const showDraft = (shown: TokenDraft | null) => {
+  const showForm = (show: boolean) => {
     updateMut.reset()
-    setDraft(shown)
+    setEditing(show)
     const focused = document.activeElement
     if (focused && focused !== document.body && !item.current?.contains(focused)) return
     editButton.current?.focus({ preventScroll: !item.current || !isInView(item.current) })
@@ -145,13 +134,13 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
 
   // Closed now, the form would look cancelled while the save goes through. Not `disabled`: it takes the focus after.
   const onEdit = () => {
-    if (!updateMut.isPending) showDraft(draft ? null : { form: tokenFormOf(token), token })
+    if (!updateMut.isPending) showForm(!editing)
   }
 
   const onUpdate = (patch: UpdateApiTokenBody) => {
     const access = patch.scopes === undefined ? null : tokenAccessOf(patch.scopes)
     const question = accessConfirmMessage(token.name, tokenAccessOf(token.scopes), access)
-    if (question === null || window.confirm(question)) updateMut.mutate({ patch, sent: draft })
+    if (question === null || window.confirm(question)) updateMut.mutate(patch)
   }
 
   const onRevoke = () => {
@@ -174,7 +163,7 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
           type="button"
           class="btn-secondary"
           aria-disabled={updateMut.isPending}
-          aria-expanded={draft !== null}
+          aria-expanded={editing}
           aria-label={`Edit ${token.name}`}
           onClick={onEdit}
         >
@@ -190,12 +179,11 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
           Revoke
         </button>
       </div>
-      {draft ? (
+      {editing ? (
         <EditApiToken
-          draft={draft}
+          token={token}
           saving={updateMut.isPending}
-          onCancel={() => showDraft(null)}
-          onChange={setDraft}
+          onCancel={() => showForm(false)}
           onSave={onUpdate}
         />
       ) : (
@@ -238,19 +226,19 @@ function LimitOffer({
 }
 
 function EditApiToken({
-  draft,
   onCancel,
-  onChange,
   onSave,
   saving,
+  token: current,
 }: {
-  draft: TokenDraft
   onCancel: () => void
-  onChange: (draft: TokenDraft) => void
   onSave: (patch: UpdateApiTokenBody) => void
   saving: boolean
+  token: ApiToken
 }) {
-  const { form, token } = draft
+  // As it was when the form opened: against a list read again since, an untouched field would look changed.
+  const [token] = useState(current)
+  const [form, setForm] = useState(() => tokenFormOf(token))
   const now = new Date()
 
   const onSubmit = (e: Event) => {
@@ -258,18 +246,20 @@ function EditApiToken({
     const patch = tokenPatch(token, form, new Date())
     if (patch) onSave(patch)
     // As in the form for a new token: its date has passed.
-    else onChange({ ...draft })
+    else setForm({ ...form })
   }
 
   return (
     <form class="api-tokens-edit" onSubmit={onSubmit}>
-      <ApiTokenForm
-        form={form}
-        idPrefix={`api-token-${token.id}`}
-        now={now}
-        onChange={(changed) => onChange({ form: changed, token })}
-        token={token}
-      />
+      <fieldset class="api-token-fields" disabled={saving}>
+        <ApiTokenForm
+          form={form}
+          idPrefix={`api-token-${token.id}`}
+          now={now}
+          onChange={setForm}
+          token={token}
+        />
+      </fieldset>
       <div class="api-tokens-item-buttons">
         <button type="submit" class="btn-primary" disabled={saving || !tokenPatch(token, form, now)}>
           {saving ? 'Saving…' : 'Save'}

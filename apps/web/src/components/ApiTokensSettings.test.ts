@@ -213,6 +213,29 @@ describe('changing a token', () => {
     expect(mocks.updateApiToken.mock.calls).toEqual([['a', { scopes: ['source:scrobbles'] }]])
   })
 
+  it('asks nothing when its access stays as it is, and reads the list again after', async () => {
+    tokens = [tokenOf('a', 'Phone', { scopes: ['source:owntracks'] })]
+    await refresh()
+    const reads = listReads()
+    await click(button('Edit Phone'))
+    await enter('#api-token-a-name', 'New phone')
+    await click(button('Save'))
+    expect(mocks.updateApiToken.mock.calls).toEqual([['a', { name: 'New phone' }]])
+    expect(confirm).not.toHaveBeenCalled()
+    expect(listReads()).toBe(reads + 1)
+  })
+
+  it('asks by what its access is now, not by what it was when the form opened', async () => {
+    await click(button('Edit Phone'))
+    tokens = [tokenOf('a', 'Phone', { scopes: ['source:owntracks'] })]
+    await refresh()
+    await click(find('#api-token-a-source'))
+    await enter('[aria-label="Data source"]', 'source:owntracks', 'change')
+    await click(button('Save'))
+    expect(mocks.updateApiToken.mock.calls).toEqual([['a', { scopes: ['source:owntracks'] }]])
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('leaves alone what was changed elsewhere while the form was open', async () => {
     await click(button('Edit Phone'))
     tokens = [tokenOf('a', 'Phone', { expires_at: '2027-02-01T12:00:00.000Z', scopes: ['source:owntracks'] })]
@@ -270,6 +293,26 @@ describe('when the list cannot be read again after a change', () => {
   })
 })
 
+describe('while the list is read again', () => {
+  beforeEach(() => mocks.listApiTokens.mockReturnValue(new Promise(() => {})))
+
+  it('a new token is shown', async () => {
+    await enter('#new-api-token-name', 'Script')
+    await click(find('#new-api-token-full'))
+    await click(button('Create token'))
+    expect(find<HTMLInputElement>('[aria-label="New API token"]').value).toBe('aur_pat_secret')
+  })
+
+  it('what failed is told', async () => {
+    mocks.updateApiToken.mockRejectedValueOnce(new Error('offline'))
+    await click(button('Limit to OwnTracks'))
+    expect(row('Phone').textContent).toContain('The token could not be changed')
+    mocks.revokeApiToken.mockRejectedValueOnce(new Error('offline'))
+    await click(button('Revoke Script'))
+    expect(row('Script').textContent).toContain('The token could not be revoked')
+  })
+})
+
 describe('while a save is on its way', () => {
   const rename = async () => {
     await click(button('Edit Phone'))
@@ -283,12 +326,15 @@ describe('while a save is on its way', () => {
     await rename()
     expect(button('Cancel').disabled).toBe(true)
     expect(button('Saving…').disabled).toBe(true)
+    expect(find('#api-token-a-name').matches(':disabled')).toBe(true)
+    expect(button('Revoke Phone').disabled).toBe(true)
     await click(button('Edit Phone'))
     expect(root.querySelector('#api-token-a-name')).not.toBeNull()
 
     await save.fail()
     expect(row('Phone').textContent).toContain('The token could not be changed')
     expect(find<HTMLInputElement>('#api-token-a-name').value).toBe('New phone')
+    expect(find('#api-token-a-name').matches(':disabled')).toBe(false)
     await click(button('Cancel'))
     expect(root.querySelector('#api-token-a-name')).toBeNull()
     expect(row('Phone').textContent).not.toContain('The token could not be changed')
@@ -296,14 +342,14 @@ describe('while a save is on its way', () => {
 
   it.each([
     ['kept its focus', () => button('Saving…')],
-    // As in Chromium. jsdom does not take the focus from what is disabled, so it leaves a field instead.
+    // As in Chromium. jsdom does not take the focus from what is disabled, so it leaves another button instead.
     ['lost it when it was disabled', () => document.body],
   ])('the focus goes to Edit when it is done, and Save %s', async (_name, focused) => {
     const save = holdSave()
     await rename()
     if (focused() === document.body) {
-      find('#api-token-a-name').focus()
-      find('#api-token-a-name').blur()
+      button('Edit Script').focus()
+      button('Edit Script').blur()
     }
     expect(document.activeElement).toBe(focused())
     await save.finish()
@@ -332,22 +378,5 @@ describe('while a save is on its way', () => {
     const focus = vi.spyOn(button('Edit Phone'), 'focus')
     await save.finish()
     expect(focus.mock.calls).toEqual([[{ preventScroll }]])
-  })
-
-  it('what is typed meanwhile stays, and is all that is left to save', async () => {
-    const save = holdSave()
-    await click(button('Edit Phone'))
-    await click(find('#api-token-a-source'))
-    await enter('[aria-label="Data source"]', 'source:owntracks', 'change')
-    await click(button('Save'))
-    find('#api-token-a-name').focus()
-    await enter('#api-token-a-name', 'New phone')
-    await save.finish()
-    expect(row('Phone').textContent).toContain('Send your location from OwnTracks')
-    expect(document.activeElement).toBe(find('#api-token-a-name'))
-
-    await click(button('Save'))
-    expect(mocks.updateApiToken).toHaveBeenLastCalledWith('a', { name: 'New phone' })
-    expect(root.querySelector('#api-token-a-name')).toBeNull()
   })
 })

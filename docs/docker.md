@@ -273,7 +273,9 @@ password, and none of the above ends that. Go through these steps for every acco
 2. The user signs in and checks that the email address under **Settings → Profile** is theirs, since recovery
    links go to it, and that they know every passkey and linked sign-in provider in Settings.
 3. The user sets a new password under **Settings → Password**, which signs out everyone else. An account without
-   a password uses **Settings → Sessions → Sign out everywhere** instead.
+   a password uses **Settings → Sessions → Sign out everywhere** instead. If **Settings → Password** offers to
+   remove a password the user never set, someone else has set one: replace it with `\password <username>` as
+   above, and let the user remove it there, which signs out everyone else too.
 4. The user looks through their API tokens and connected apps in Settings, and their Health Bridge devices under
    Data sources, which all keep working after that, and once more at what step 2 names.
 

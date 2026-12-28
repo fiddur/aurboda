@@ -69,7 +69,8 @@
   text-align: left;
 }
 
-.api-token-access {
+.api-token-access,
+.api-token-fields {
   min-width: 0;
   margin-inline: 0;
   padding: 0;
