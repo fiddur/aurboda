@@ -1,9 +1,9 @@
 import { z } from 'zod'
 
-import { tokenScopes } from '../token-scopes.ts'
+import { sourceTokenScopes } from '../token-scopes.ts'
 import { baseResponseSchema, iso8601DateTimeSchema } from './common.ts'
 
-export const apiTokenScopeSchema = z.enum(tokenScopes).meta({
+export const apiTokenScopeSchema = z.enum(sourceTokenScopes).meta({
   description:
     'What a named API token is limited to: `source:owntracks` opens `POST /ownTracks` only, `source:scrobbles` the ListenBrainz (`/listenbrainz/1`) and Last.fm (`/audioscrobbler/2.0`) endpoints only, and `source:activitywatch` `POST /sync/activitywatch` only',
   id: 'ApiTokenScope',
@@ -29,7 +29,7 @@ export const apiTokenSchema = z
     }),
     used_scopes: z.array(z.string()).meta({
       description:
-        'What it has been used for since `used_scopes_since`: a source scope per receiver, and `full` for anything else',
+        'What it has been used for since `used_scopes_since`: a source scope per receiver, `read`, `write:<area>`, `admin`, and `account` for what only full access opens. `full` stands for a use that was not told apart, and `unlisted` for one that no limited token may make',
     }),
     used_scopes_since: iso8601DateTimeSchema.nullable().meta({
       description:

@@ -242,17 +242,13 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
   httpd.get(['/auth/oidc/callback', '/auth/oidc/signup-info'], limits.authRequests)
   httpd.post(['/signup', '/webauthn/signup/verify', '/auth/oidc/signup'], limits.signups)
   httpd.post('/health-bridge/v1/pairing/redeem', limits.healthBridgeRedeems)
-  httpd.post(
-    [
-      '/profile/avatar',
-      '/challenges/:id/banner',
-      '/feed/images',
-      '/notes/:id/attachments',
-      '/uploads',
-      '/icons',
-    ],
-    limits.uploads,
-  )
+  // One route each: `requestTokenNeed` reads the template of the route, which a list of paths does not have.
+  httpd.post('/profile/avatar', limits.uploads)
+  httpd.post('/challenges/:id/banner', limits.uploads)
+  httpd.post('/feed/images', limits.uploads)
+  httpd.post('/notes/:id/attachments', limits.uploads)
+  httpd.post('/uploads', limits.uploads)
+  httpd.post('/icons', limits.uploads)
   httpd.use(['/public', '/u', '/oembed'], limits.publicReads)
   httpd.get('/icons/:user/:id', limits.publicIcons)
   httpd.get(['/v1/statuses/:id', '/v1/statuses/:id/context', '/v2/instance'], limits.publicReads)

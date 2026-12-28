@@ -615,7 +615,7 @@ CREATE TABLE api_tokens (
 ALTER TABLE api_tokens
     ADD COLUMN IF NOT EXISTS scopes            TEXT[],       -- NULL = full access
     ADD COLUMN IF NOT EXISTS expires_at        TIMESTAMPTZ,  -- NULL = never expires
-    ADD COLUMN IF NOT EXISTS used_scopes       TEXT[],       -- what it was used for: a source scope, or 'full'
+    ADD COLUMN IF NOT EXISTS used_scopes       TEXT[],       -- what it was used for (below)
     ADD COLUMN IF NOT EXISTS used_scopes_since TIMESTAMPTZ;  -- from when used_scopes is complete
 ```
 
@@ -625,6 +625,11 @@ expiries can run against the same database, during a deploy or after a rollback:
 whatever it finds full access for good, so a token with either must not be there for it to find. It answers such a token
 `401`. The second form is computed from the first, so an existing token can be limited without its secret; one that has
 had scopes or an expiry keeps the second form when it loses them. A request looks for both.
+
+`used_scopes` holds what the token's requests asked for: a source scope, `read`, `write:<area>`, `account`, `admin`, or
+`unlisted` for an operation that no limited token may do; `full` comes from a version that did not tell them apart. The
+first such request of a token that has `full` restarts the record: it replaces the list and sets `used_scopes_since` to
+that moment, since what `full` stood for is not known.
 
 #### `oauth_clients`, `oauth_authorization_codes` and `oauth_tokens` (central database) - Connected Apps
 

@@ -34,6 +34,7 @@ import {
   type DiscoverChallengesResponse,
   type JoinChallengeBody,
   joinChallengeBodySchema,
+  tokenScopesAllow,
   type UpdateChallengeBody,
   updateChallengeBodySchema,
   type JoinedChallengeResponse,
@@ -101,7 +102,14 @@ export const createChallengesRouter = (
 ): TypedRouter => {
   const router = typedRouter()
   const thread = createThreadDeps({ deliver: threadOpts.deliver, webHost, ...threadOpts.federation })
-  const isAdmin = threadOpts.isAdmin ?? (async () => false)
+  /** An admin's token limited to other things does not carry the admin's powers here. */
+  const moderates = async ({
+    token_scopes,
+    user,
+  }: Pick<Express.Request, 'token_scopes' | 'user'>): Promise<boolean> =>
+    token_scopes !== undefined &&
+    tokenScopesAllow(token_scopes, 'admin') &&
+    ((await threadOpts.isAdmin?.(user!)) ?? false)
   const joined = threadOpts.joined ?? createJoinedChallengeDeps()
 
   router.get<Record<string, never>, ChallengesResponse>('/', authMiddleware, async (req, res) => {
@@ -175,7 +183,7 @@ export const createChallengesRouter = (
         user,
         req.query.challenge_url,
         req.query.cursor,
-        await isAdmin(user),
+        await moderates(req),
       )
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
       const { ok: _ok, ...view } = result
@@ -204,7 +212,7 @@ export const createChallengesRouter = (
       const result = await setChallengeThreadEntryHidden(
         thread,
         user,
-        await isAdmin(user),
+        await moderates(req),
         req.body.challenge_url,
         req.params.entryId,
         true,
@@ -223,7 +231,7 @@ export const createChallengesRouter = (
       const result = await setChallengeThreadEntryHidden(
         thread,
         user,
-        await isAdmin(user),
+        await moderates(req),
         req.query.challenge_url,
         req.params.entryId,
         false,

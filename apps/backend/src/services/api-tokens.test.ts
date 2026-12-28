@@ -315,31 +315,36 @@ describe('revokeApiToken', () => {
 
 describe('apiTokenScopeMessage', () => {
   test('names what the token is for, and nothing for a scope it does not know', () => {
-    expect(apiTokenScopeMessage(['source:scrobbles'])).toBe(
+    expect(apiTokenScopeMessage(['source:scrobbles'], 'read')).toBe(
       'This API token is only for scrobbler apps and is refused here. Create another token in Settings under API tokens.',
     )
-    const generic =
-      'This API token does not have access to this. Create another token in Settings under API tokens.'
-    for (const scopes of [[], ['read'], ['constructor']]) expect(apiTokenScopeMessage(scopes)).toBe(generic)
+    for (const scopes of [[], ['read'], ['constructor']]) {
+      expect(apiTokenScopeMessage(scopes, 'write:food')).toBe(
+        'This API token is limited and may not do this. It needs "Change meals and food items" (write:food). Change the token, or create another, in Settings under API tokens.',
+      )
+      expect(apiTokenScopeMessage(scopes, 'account')).toBe(
+        'This API token is limited, and this needs full access or a signed-in session.',
+      )
+    }
   })
 })
 
 describe('createApiTokenAuth', () => {
-  const NEEDS: TokenNeed[] = [...sourceTokenScopes, 'full']
+  const NEEDS: TokenNeed[] = [...sourceTokenScopes, 'read', 'write:food', 'admin', 'account', 'unlisted']
   const authFor = (seed: Partial<ApiTokenSeed> = {}, isDeletedUser?: (user: string) => boolean) =>
     createTestApiTokenAuth([{ id: ID_A, token: TOKEN, username: 'alice', ...seed }], {
       isDeletedUser,
       now: () => NOW,
     })
-  const accepted = { outcome: 'accepted', user: 'alice' }
+  const accepted = { outcome: 'accepted', scopes: null, user: 'alice' }
   const expired = {
     message: API_TOKEN_EXPIRED_MESSAGE,
     outcome: 'refused',
     reason: 'expired',
     status: 401,
   }
-  const wrongScope = (scopes: string[]) => ({
-    message: apiTokenScopeMessage(scopes),
+  const wrongScope = (scopes: string[], need: TokenNeed) => ({
+    message: apiTokenScopeMessage(scopes, need),
     outcome: 'refused',
     reason: 'wrong_scope',
     status: 403,
@@ -354,41 +359,47 @@ describe('createApiTokenAuth', () => {
   test.each(sourceTokenScopes)('a token for %s is accepted for that alone', async (scope) => {
     for (const need of NEEDS) {
       expect(await authFor({ scopes: [scope] }).apiTokenAuth.authorize(TOKEN, need)).toEqual(
-        need === scope ? accepted : wrongScope([scope]),
+        need === scope ? { ...accepted, scopes: [scope] } : wrongScope([scope], need),
       )
     }
   })
 
   test('an expired token of the wrong scope is expired', async () => {
     const { apiTokenAuth } = authFor({ expires_at: at(-HOUR), scopes: ['source:scrobbles'] })
-    expect(await apiTokenAuth.authorize(TOKEN, 'full')).toEqual(expired)
+    expect(await apiTokenAuth.authorize(TOKEN, 'account')).toEqual(expired)
   })
 
   test('an unknown stored scope and an empty list are refused everywhere', async () => {
-    for (const scopes of [[], ['read'], ['full']]) {
+    for (const scopes of [[], ['read:everything'], ['full'], ['unlisted']]) {
       for (const need of NEEDS) {
-        expect(await authFor({ scopes }).apiTokenAuth.authorize(TOKEN, need)).toEqual(wrongScope(scopes))
+        expect(await authFor({ scopes }).apiTokenAuth.authorize(TOKEN, need)).toEqual(
+          wrongScope(scopes, need),
+        )
       }
     }
   })
 
   test('the scopes decide, never the form of the hash', async () => {
     const widened = authFor({ token_hash: limitedTokenHash(plainTokenHash(TOKEN)) })
-    expect(await widened.apiTokenAuth.authorize(TOKEN, 'full')).toEqual(accepted)
+    expect(await widened.apiTokenAuth.authorize(TOKEN, 'account')).toEqual(accepted)
     const limited = authFor({ scopes: ['source:owntracks'], token_hash: plainTokenHash(TOKEN) })
-    expect(await limited.apiTokenAuth.authorize(TOKEN, 'full')).toEqual(wrongScope(['source:owntracks']))
+    expect(await limited.apiTokenAuth.authorize(TOKEN, 'account')).toEqual(
+      wrongScope(['source:owntracks'], 'account'),
+    )
   })
 
   test('expires exactly at expires_at', async () => {
-    expect(await authFor({ expires_at: at(1) }).apiTokenAuth.authorize(TOKEN, 'full')).toEqual(accepted)
-    expect(await authFor({ expires_at: NOW }).apiTokenAuth.authorize(TOKEN, 'full')).toEqual(expired)
+    expect(await authFor({ expires_at: at(1) }).apiTokenAuth.authorize(TOKEN, 'account')).toEqual(accepted)
+    expect(await authFor({ expires_at: NOW }).apiTokenAuth.authorize(TOKEN, 'account')).toEqual(expired)
   })
 
   test('an unknown token, and one without the prefix, which costs no lookup, are unknown', async () => {
     const { apiTokenAuth, calls } = authFor()
-    expect(await apiTokenAuth.authorize(`${API_TOKEN_PREFIX}other`, 'full')).toEqual({ outcome: 'unknown' })
+    expect(await apiTokenAuth.authorize(`${API_TOKEN_PREFIX}other`, 'account')).toEqual({
+      outcome: 'unknown',
+    })
     expect(calls.find).toBe(1)
-    expect(await apiTokenAuth.authorize('secret', 'full')).toEqual({ outcome: 'unknown' })
+    expect(await apiTokenAuth.authorize('secret', 'account')).toEqual({ outcome: 'unknown' })
     expect(await apiTokenAuth.find('secret')).toBeNull()
     expect(calls.find).toBe(1)
   })
@@ -397,7 +408,7 @@ describe('createApiTokenAuth', () => {
     for (const seed of [{}, { expires_at: at(-HOUR) }, { scopes: ['source:owntracks'] }]) {
       const { apiTokenAuth, calls } = authFor(seed, (user) => user === 'alice')
       expect(await apiTokenAuth.find(TOKEN)).toBeNull()
-      expect(await apiTokenAuth.authorize(TOKEN, 'full')).toEqual({ outcome: 'unknown' })
+      expect(await apiTokenAuth.authorize(TOKEN, 'account')).toEqual({ outcome: 'unknown' })
       expect(calls.recorded).toEqual([])
     }
   })
@@ -415,7 +426,7 @@ describe('createApiTokenAuth', () => {
     const { apiTokenAuth, calls, rows } = authFor()
     await apiTokenAuth.authorize(TOKEN, 'source:owntracks')
     await apiTokenAuth.authorize(TOKEN, 'source:owntracks')
-    expect(calls.recorded).toEqual([{ id: ID_A, need: 'source:owntracks' }])
+    expect(calls.recorded).toEqual([{ id: ID_A, needs: ['source:owntracks'] }])
     expect(rows[0]).toMatchObject({ last_used_at: NOW, used_scopes: ['source:owntracks'] })
   })
 
@@ -423,23 +434,23 @@ describe('createApiTokenAuth', () => {
     ['exactly five minutes ago', 5 * MINUTE, 0],
     ['more than five minutes ago', 5 * MINUTE + 1, 1],
   ])('a use last recorded %s', async (_name, ago, writes) => {
-    const { apiTokenAuth, calls } = authFor({ last_used_at: at(-ago), used_scopes: ['full'] })
-    await apiTokenAuth.authorize(TOKEN, 'full')
+    const { apiTokenAuth, calls } = authFor({ last_used_at: at(-ago), used_scopes: ['read'] })
+    await apiTokenAuth.authorize(TOKEN, 'read')
     expect(calls.recorded).toHaveLength(writes)
   })
 
   test('records a second need at once', async () => {
     const { apiTokenAuth, calls, rows } = authFor()
-    await apiTokenAuth.authorize(TOKEN, 'full')
+    await apiTokenAuth.authorize(TOKEN, 'account')
     await apiTokenAuth.authorize(TOKEN, 'source:scrobbles')
-    expect(calls.recorded.map(({ need }) => need)).toEqual(['full', 'source:scrobbles'])
-    expect(rows[0]!.used_scopes).toEqual(['full', 'source:scrobbles'])
+    expect(calls.recorded.map(({ needs }) => needs)).toEqual([['account'], ['source:scrobbles']])
+    expect(rows[0]!.used_scopes).toEqual(['account', 'source:scrobbles'])
   })
 
   test('a refused use records nothing', async () => {
     for (const seed of [{ scopes: ['source:owntracks'] }, { expires_at: at(-HOUR) }]) {
       const { apiTokenAuth, calls, rows } = authFor(seed)
-      await apiTokenAuth.authorize(TOKEN, 'full')
+      await apiTokenAuth.authorize(TOKEN, 'account')
       expect(calls.recorded).toEqual([])
       expect(rows[0]!.last_used_at).toBeNull()
     }
@@ -449,9 +460,9 @@ describe('createApiTokenAuth', () => {
     const { apiTokenAuth, calls } = authFor()
     const found = await apiTokenAuth.find(TOKEN)
     expect(found?.username).toBe('alice')
-    expect(apiTokenAuth.check(found, 'full')).toEqual(accepted)
+    expect(apiTokenAuth.check(found, 'account')).toEqual(accepted)
     expect(calls.recorded).toEqual([])
-    expect(apiTokenAuth.use(found, 'full')).toEqual(accepted)
+    expect(apiTokenAuth.use(found, 'account')).toEqual(accepted)
     expect(calls.recorded).toHaveLength(1)
   })
 
@@ -462,7 +473,7 @@ describe('createApiTokenAuth', () => {
     }
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      expect(await apiTokenAuth.authorize(TOKEN, 'full')).toEqual(accepted)
+      expect(await apiTokenAuth.authorize(TOKEN, 'account')).toEqual(accepted)
       await new Promise((resolve) => setImmediate(resolve))
       expect(logged).toHaveBeenCalledTimes(1)
     } finally {

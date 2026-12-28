@@ -151,7 +151,9 @@ Subscribing the same endpoint again updates it. The endpoint must be an HTTPS UR
 address (the outbound check federation uses), checked when subscribing and again before each send.
 A user keeps at most 20; past that the one that has gone longest without a push is dropped. Answers
 never include the keys: a subscription is listed with a browser label derived from its user agent
-("Firefox on Android").
+("Firefox on Android"). Subscribing [needs a signed-in session](../mcp-server.md#what-needs-a-signed-in-session): an
+API token is answered `403`, since a subscription is a way out of the account that is not tied to the credential
+that made it.
 
 **Sending.** When a notification with its push switch on is stored, the notifier queues a job
 (pg-boss queue `web-push`) and returns; the raise never waits for it nor fails because of it.

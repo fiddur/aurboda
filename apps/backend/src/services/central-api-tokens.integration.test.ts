@@ -502,14 +502,14 @@ describe('the hourly job', () => {
 })
 
 describe('recordApiTokenUse', () => {
-  test('forty concurrent uses of two needs leave two entries', async () => {
+  test('forty concurrent uses of three needs leave three entries', async () => {
     const { id } = await create('alice', 'Script')
     await Promise.all(
       Array.from({ length: 40 }, (_, i) =>
-        centralDb.recordApiTokenUse(id, i % 2 === 0 ? 'full' : 'source:owntracks'),
+        centralDb.recordApiTokenUse(id, i % 2 === 0 ? ['read', 'write:food'] : ['source:owntracks', 'read']),
       ),
     )
-    expect((await usesOf(id)).used_scopes?.sort()).toEqual(['full', 'source:owntracks'])
+    expect((await usesOf(id)).used_scopes?.sort()).toEqual(['read', 'source:owntracks', 'write:food'])
   })
 
   test('used_scopes_since is the creation for a new token and for an old one never used, and the first recorded use for one used before', async () => {
@@ -530,18 +530,35 @@ describe('recordApiTokenUse', () => {
     const before = (await centralPool.query<{ now: Date }>('SELECT NOW() AS now')).rows[0]!.now
 
     for (const { id } of [fresh, neverUsed, usedBefore]) {
-      await centralDb.recordApiTokenUse(id, 'source:owntracks')
-      await centralDb.recordApiTokenUse(id, 'source:owntracks')
-      await centralDb.recordApiTokenUse(id, 'full')
+      await centralDb.recordApiTokenUse(id, ['source:owntracks'])
+      await centralDb.recordApiTokenUse(id, ['source:owntracks'])
+      await centralDb.recordApiTokenUse(id, ['read'])
     }
     expect(await usesOf(fresh.id)).toMatchObject({ used_scopes_since: fresh.created_at })
     expect(await usesOf(neverUsed.id)).toMatchObject({
-      used_scopes: ['source:owntracks', 'full'],
+      used_scopes: ['source:owntracks', 'read'],
       used_scopes_since: past,
     })
     const recorded = await usesOf(usedBefore.id)
-    expect(recorded.used_scopes).toEqual(['source:owntracks', 'full'])
+    expect(recorded.used_scopes).toEqual(['source:owntracks', 'read'])
     expect(recorded.used_scopes_since!.getTime()).toBeGreaterThanOrEqual(before.getTime())
     expect(await find('alice-new')).toMatchObject({ last_used_at: expect.any(Date) })
+  })
+
+  test('what was recorded as full access starts over with the next use', async () => {
+    const past = new Date('2026-01-01T00:00:00Z')
+    const { id } = await create('alice', 'old record')
+    await centralPool.query(
+      `UPDATE api_tokens SET created_at = $2, last_used_at = $2, used_scopes = '{source:owntracks,full}',
+         used_scopes_since = $2 WHERE id = $1`,
+      [id, past],
+    )
+    await Promise.all([
+      centralDb.recordApiTokenUse(id, ['read']),
+      centralDb.recordApiTokenUse(id, ['write:food']),
+    ])
+    const after = await usesOf(id)
+    expect(after.used_scopes?.toSorted()).toEqual(['read', 'write:food'])
+    expect(after.used_scopes_since!.getTime()).toBeGreaterThan(past.getTime())
   })
 })

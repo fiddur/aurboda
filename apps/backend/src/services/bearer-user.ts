@@ -1,7 +1,7 @@
 import type { TokenNeed } from '@aurboda/api-spec'
 import type { Request } from 'express'
 
-import { requiredTokenScope } from '@aurboda/api-spec'
+import { operationNeed } from '@aurboda/api-spec'
 
 import type { Auth } from '../auth.ts'
 import type { FoundApiToken } from './central-api-tokens.ts'
@@ -35,9 +35,15 @@ export const isApiTokenRequest = (req: Request): boolean => {
   return token !== null && isApiToken(token)
 }
 
-/** Read where it is asked, never kept for the request: `baseUrl` and `path` differ per mount. */
-export const requestTokenNeed = (req: Request): TokenNeed =>
-  requiredTokenScope(req.method, req.baseUrl + req.path)
+/**
+ * What the route that matched asks for: its template, not the path of the request, which Express matches without
+ * regard to case. Read where it is asked, never kept: `baseUrl` and `route` differ per mount. Outside a route, as
+ * under `router.use`, it is `unlisted`.
+ */
+export const requestTokenNeed = (req: Request): TokenNeed => {
+  const template = (req.route as { path?: unknown } | undefined)?.path
+  return typeof template === 'string' ? operationNeed(req.method, req.baseUrl + template) : 'unlisted'
+}
 
 /**
  * The scheme is not checked beyond refusing Basic: clients that send the token after any
@@ -77,7 +83,7 @@ export const createBearerUser = ({ apiTokens, auth }: BearerAuthDeps): BearerAut
       const credential = await credentialOf(req)
       if (!credential) return { outcome: 'unknown' }
       return credential.kind === 'session'
-        ? { outcome: 'accepted', user: credential.user }
+        ? { outcome: 'accepted', scopes: null, user: credential.user }
         : judge(credential.found, need)
     }
 

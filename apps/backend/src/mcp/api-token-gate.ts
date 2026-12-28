@@ -21,6 +21,8 @@ export const sessionOnlyRefusals: Record<Exclude<McpCredentialKind, 'session'>, 
 
 const sessionOnlyTools = new Set<string>(SESSION_ONLY_TOOLS)
 
+export const isSessionOnlyTool = (name: string): boolean => sessionOnlyTools.has(name)
+
 /** For a request whose credential is not a session token: the REST twin of these tools is `sessionOnly`. */
 export const refuseSessionOnlyTools = (server: McpServer, message: string): void => {
   const result = { content: [{ text: message, type: 'text' as const }], isError: true }

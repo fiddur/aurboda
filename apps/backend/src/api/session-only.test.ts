@@ -33,6 +33,7 @@ import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createAdminSignInRouter } from '../routes/admin-sign-in-router.ts'
 import { createExportRouter, type ExportRouterDeps } from '../routes/export-router.ts'
+import { createNotificationsRouter, type NotificationsRouterDeps } from '../routes/notifications-router.ts'
 import { createOAuthConsentRouter } from '../routes/oauth-consent-router.ts'
 import { createOidcRouter } from '../routes/oidc-router.ts'
 import { createWebAuthnRouter } from '../routes/webauthn-router.ts'
@@ -105,6 +106,7 @@ const build = () => {
     '/health-bridge',
     createHealthBridgeRouter({ ...none<HealthBridgeRouterDeps>(), authMiddleware: signedIn }),
   )
+  app.use('/notifications', createNotificationsRouter(signedIn, none<NotificationsRouterDeps>()))
   app.use('/admin/oidc-providers', createAdminOidcRouter(signedIn, isAdmin, none<OidcProviderAdmin>()))
   app.use('/admin/sign-in-settings', createAdminSignInRouter(signedIn, isAdmin, none<SignInSettingsAdmin>()))
   app.use(

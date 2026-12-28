@@ -290,7 +290,10 @@ describe('OwnTracks Router', () => {
         .send(location)
 
       expect(response.status).toBe(403)
-      expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:scrobbles']), success: false })
+      expect(response.body).toEqual({
+        error: apiTokenScopeMessage(['source:scrobbles'], 'source:owntracks'),
+        success: false,
+      })
       expect(response.headers['www-authenticate']).toBeUndefined()
       expect(mockDeps.insertLocation).not.toHaveBeenCalled()
     })
@@ -313,7 +316,11 @@ describe('OwnTracks Router', () => {
     )
 
     test('a verdict that names someone else is refused, whatever the resolver was asked', async () => {
-      vi.mocked(mockDeps.authorizeApiToken).mockResolvedValueOnce({ outcome: 'accepted', user: 'alice' })
+      vi.mocked(mockDeps.authorizeApiToken).mockResolvedValueOnce({
+        outcome: 'accepted',
+        scopes: null,
+        user: 'alice',
+      })
       const response = await request(createTestApp())
         .post('/ownTracks')
         .set('Authorization', basicAuth('bob', 'aur_pat_alice'))

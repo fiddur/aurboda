@@ -490,6 +490,8 @@ declare global {
       user?: string
       /** The connected app whose scoped token the request carries. */
       app_client_id?: string
+      /** What the credential of the request is limited to; null for a session and for a token with full access. */
+      token_scopes?: readonly string[] | null
     }
   }
 }
@@ -2077,7 +2079,7 @@ const main = async () => {
       resolveFediverse,
       reprocessGarminPushes: reprocessGarminPushesForUser,
       sessionRevocation,
-      authorizeApiToken: apiTokenAuth.authorize,
+      authorizeApiToken: apiTokenAuth.authorizeTools,
       retroEnrichTimeline,
       stravaQueue: stravaQueue ?? undefined,
       sync: syncProvider,

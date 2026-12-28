@@ -1,4 +1,4 @@
-import { type SourceTokenScope, sourceTokenScopes } from '@aurboda/api-spec'
+import { type TokenNeed, tokenScopes, tokenScopesAllow } from '@aurboda/api-spec'
 import express, { json, Router } from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -56,7 +56,7 @@ const buildApp = (seeds: ApiTokenSeed[]) => {
 
   const app = express()
   mountRateLimits(app, rateLimits)
-  app.use('/mcp', createMcpRouter(auth, { authorizeApiToken }))
+  app.use('/mcp', createMcpRouter(auth, { authorizeApiToken: apiTokenAuth.authorizeTools }))
   const scrobbles = {
     authorizeApiToken,
     listScrobbles: async () => [],
@@ -77,6 +77,13 @@ const buildApp = (seeds: ApiTokenSeed[]) => {
     res.json({ success: true })
   }
   app.get('/activities', authMiddleware, reach)
+  app.use('/activities', Router().get('/recent', authMiddleware, reach).get('/:id', authMiddleware, reach))
+  app.use('/meals', Router().post('/', authMiddleware, reach).patch('/:id', authMiddleware, reach))
+  app.use('/feed', Router().post('/articles/preview', authMiddleware, reach))
+  app.use('/admin', Router().get('/users', authMiddleware, reach))
+  app.use('/oauth', Router().get('/connections', authMiddleware, reach))
+  app.get('/not-in-the-document', authMiddleware, reach)
+  app.use('/every', authMiddleware, reach)
   app.use('/sync', Router().post('/activitywatch', authMiddleware, reach))
   app.use(
     '/ownTracks',
@@ -105,7 +112,7 @@ type Http = ReturnType<typeof buildApp>['http']
 
 interface Surface {
   name: string
-  opens: SourceTokenScope | 'full'
+  opens: TokenNeed
   send: (http: Http, token: string) => Promise<supertest.Response>
   /** HTTP status of an expired token, where it is not 401. */
   expiredStatus?: number
@@ -114,11 +121,30 @@ interface Surface {
 const scrobble = { 'artist[0]': 'Artist', 'timestamp[0]': String(LISTENED_AT), 'track[0]': 'Track' }
 
 const SURFACES: Surface[] = [
-  {
-    name: 'a bearer route',
-    opens: 'full',
-    send: async (http, token) => http.get('/activities').set('Authorization', `Bearer ${token}`),
-  },
+  ...(
+    [
+      ['get', '/activities', 'read'],
+      ['get', '/activities/', 'read'],
+      ['head', '/activities', 'read'],
+      ['get', '/activities/recent', 'read'],
+      ['get', '/activities/3f2a', 'read'],
+      ['get', '/activities/%72ecent', 'read'],
+      ['post', '/meals', 'write:food'],
+      ['patch', '/meals/3f2a?read=1', 'write:food'],
+      ['post', '/feed/articles/preview', 'read'],
+      ['get', '/admin/users', 'admin'],
+      ['get', '/oauth/connections', 'account'],
+      ['get', '/not-in-the-document', 'unlisted'],
+      ['get', '/every/activities', 'unlisted'],
+      ['get', '/ACTIVITIES/recent', 'unlisted'],
+    ] as const
+  ).map(
+    ([method, path, opens]): Surface => ({
+      name: `${method} ${path}`,
+      opens,
+      send: async (http, token) => http[method](path).set('Authorization', `Bearer ${token}`),
+    }),
+  ),
   {
     name: 'POST /sync/activitywatch',
     opens: 'source:activitywatch',
@@ -127,7 +153,7 @@ const SURFACES: Surface[] = [
   },
   {
     name: '/mcp',
-    opens: 'full',
+    opens: 'unlisted',
     send: async (http, token) =>
       http
         .post('/mcp')
@@ -181,12 +207,12 @@ const SURFACES: Surface[] = [
 
 const TOKENS = [
   { scopes: null, title: 'a full token' },
-  ...sourceTokenScopes.map((scope) => ({ scopes: [scope], title: `a token for ${scope}` })),
+  ...tokenScopes.map((scope) => ({ scopes: [scope], title: `a token for ${scope}` })),
 ]
 
 const CASES = TOKENS.flatMap(({ scopes, title }) =>
   SURFACES.map((surface) => ({
-    allowed: scopes === null || scopes.some((scope) => scope === surface.opens),
+    allowed: tokenScopesAllow(scopes, surface.opens),
     scopes,
     surface,
     title: `${title} at ${surface.name}`,
@@ -197,7 +223,7 @@ beforeEach(() => {
   reached.length = 0
 })
 
-describe('a full token passes everywhere, and a source token at its own receiver only', () => {
+describe('a full token passes everywhere, and a limited one only where its scope is asked for', () => {
   test.each(CASES)('$title', async ({ allowed, scopes, surface }) => {
     const { calls, http } = buildApp([
       { expires_at: new Date(Date.now() + HOUR), scopes, token: 'aur_pat_x', username: 'alice' },
@@ -205,7 +231,9 @@ describe('a full token passes everywhere, and a source token at its own receiver
     const response = await surface.send(http, 'aur_pat_x')
 
     expect(response.status).toBe(allowed ? 200 : 403)
-    expect(calls.recorded.map(({ need }) => need)).toEqual(allowed ? [surface.opens] : [])
+    expect(calls.recorded.map(({ needs }) => needs)).toEqual(
+      allowed ? [[surface.name === '/mcp' ? 'read' : surface.opens]] : [],
+    )
     if (surface.name !== '/mcp') expect(reached).toEqual(allowed ? ['alice'] : [])
   })
 })
@@ -218,19 +246,20 @@ describe('an expired token passes nowhere', () => {
     const response = await surface.send(http, 'aur_pat_x')
 
     expect(response.status).toBe(surface.expiredStatus ?? 401)
-    expect(response.text).toContain('This API token has expired.')
+    if (surface.name !== 'head /activities') expect(response.text).toContain('This API token has expired.')
     expect(calls.recorded).toEqual([])
     expect(reached).toEqual([])
   })
 })
 
 describe('a token with a scope this version does not know, or none, passes nowhere', () => {
-  test.each([['read'], []].flatMap((scopes) => SURFACES.map((surface) => ({ scopes, surface }))))(
-    '$scopes at $surface.name',
-    async ({ scopes, surface }) => {
-      const { http } = buildApp([{ scopes, token: 'aur_pat_x', username: 'alice' }])
-      expect((await surface.send(http, 'aur_pat_x')).status).toBe(403)
-      expect(reached).toEqual([])
-    },
-  )
+  test.each(
+    [['read:everything'], ['unlisted'], ['full'], []].flatMap((scopes) =>
+      SURFACES.map((surface) => ({ scopes, surface })),
+    ),
+  )('$scopes at $surface.name', async ({ scopes, surface }) => {
+    const { http } = buildApp([{ scopes, token: 'aur_pat_x', username: 'alice' }])
+    expect((await surface.send(http, 'aur_pat_x')).status).toBe(403)
+    expect(reached).toEqual([])
+  })
 })

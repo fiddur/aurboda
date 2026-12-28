@@ -280,7 +280,7 @@ describe('createAuthMiddleware with a limited or expired API token', () => {
     const authMiddleware = createAuthMiddleware(bearerAuth, httpError(401, 'Unauthorized'))
     const seenUsers: (string | undefined)[] = []
     const ok = (req: express.Request, res: express.Response) => {
-      res.json({ user: req.user })
+      res.json({ scopes: req.token_scopes, user: req.user })
     }
     httpd.get('/activities', authMiddleware, ok)
     httpd.post('/activities', authMiddleware, ok)
@@ -305,7 +305,10 @@ describe('createAuthMiddleware with a limited or expired API token', () => {
     const response = await http.get('/activities').set(bearer)
 
     expect(response.status).toBe(403)
-    expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:owntracks']), success: false })
+    expect(response.body).toEqual({
+      error: apiTokenScopeMessage(['source:owntracks'], 'read'),
+      success: false,
+    })
     expect(response.headers['www-authenticate']).toBe('Bearer error="insufficient_scope"')
     expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
     expect(seenUsers).toEqual([undefined])
@@ -319,7 +322,7 @@ describe('createAuthMiddleware with a limited or expired API token', () => {
     for (const path of ['/sync/activitywatch', '/sync/activitywatch/']) {
       const response = await http.post(path).set(bearer).send({})
       expect(response.status).toBe(200)
-      expect(response.body).toEqual({ user: 'alice' })
+      expect(response.body).toMatchObject({ user: 'alice' })
     }
     expect((await http.get('/sync/activitywatch/status').set(bearer)).status).toBe(403)
     expect((await http.post('/activities').set(bearer).send({})).status).toBe(403)
@@ -365,11 +368,20 @@ describe('createAuthMiddleware with a limited or expired API token', () => {
     )
   })
 
+  test('tells the route what a token is limited to, and null when it is not', async () => {
+    seedToken({ scopes: ['read', 'write:tomorrow'] })
+    seedToken({ token: 'aur_pat_full' })
+    const { http } = buildScopedApp()
+    expect((await http.get('/activities').set(bearer)).body.scopes).toEqual(['read', 'write:tomorrow'])
+    const full = await http.get('/activities').set('Authorization', 'Bearer aur_pat_full')
+    expect(full.body.scopes).toBeNull()
+  })
+
   test('the audit log and the gate look the token up once', async () => {
     seedToken({})
     expect((await buildScopedApp().http.post('/activities').set(bearer).send({})).status).toBe(200)
     expect(apiTokens.calls.find).toBe(1)
-    expect(apiTokens.calls.recorded.map(({ need }) => need)).toEqual(['full'])
+    expect(apiTokens.calls.recorded.map(({ needs }) => needs)).toEqual([['write:activities']])
   })
 })
 
