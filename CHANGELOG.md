@@ -7,6 +7,13 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-28.2
+
+- **The Android app updates from your own server.** It is offered the version its server carries instead of the newest one on GitHub, and the download links point there too. [Read more](docs/android-app.md#update-channels)
+- **Reactions and replies on your own post's page.** You now see who liked the post and what people answered there, as on the Feed page.
+- **Old events deleted in Nextcloud go away here too.** An event you delete there is removed at the next read, however old it is. [Read more](docs/nextcloud.md#how-sync-works)
+- **A troublesome calendar no longer gets in the way.** One that fails waits its normal time before the next try, and a broken or very large one cannot hold up the server. [Read more](docs/calendars.md#troubleshooting)
+
 ## 2026-12-28
 
 - **Log a meal from a recipe's web address.** Paste the address where you add food, say how many portions you ate, and the recipe with its nutrition is on the meal and kept among your foods. [Read more](docs/features/recipes.md)
