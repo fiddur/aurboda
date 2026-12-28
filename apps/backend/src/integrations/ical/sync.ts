@@ -13,8 +13,9 @@ import {
   upsertSyncState,
 } from '../../db/index.ts'
 import { type CalendarCredentials, storedCalendarSignIn } from './credentials.ts'
-import { type CalendarEvent, type CalendarRawEvent, parseCalendarFeed, removedExternalIds } from './feed.ts'
+import { type CalendarEvent, type CalendarRawEvent, removedExternalIds } from './feed.ts'
 import { calendarAllowsPrivateAddresses, createFetchIcs, isCalendarRefusal } from './fetch.ts'
+import { readCalendarFeed } from './off-thread.ts'
 
 export interface SyncCalendarOptions {
   fetchIcs?: (url: string, credentials?: CalendarCredentials) => Promise<string>
@@ -81,7 +82,7 @@ export const storeCalendarFeed = async (
   ics: string,
   options?: StoreFeedOptions,
 ): Promise<{ events_processed: number; events_removed: number }> => {
-  const feed = parseCalendarFeed(ics, options?.now ?? new Date())
+  const feed = await readCalendarFeed(ics, options?.now ?? new Date())
 
   await restoreCalendarEventsBackInFeed(
     user,

@@ -117,6 +117,8 @@ export const resolveSyncInterval = (
  * the extra days simply have no new data and evaluation is idempotent.
  */
 const FIRST_SYNC_FALLBACK_DAYS = 90
+/** So that a short outage does not cost a day of a calendar that is synced once a day. */
+const MAX_CALENDAR_RETRY_MINUTES = 60
 
 /**
  * A refused sign-in is not tried again by itself, since servers slow down or block an address that keeps failing to
@@ -277,7 +279,10 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         if (!settings.calendars.some(isDue)) return
 
         auditInfo(user, 'sync', 'Auto-syncing calendars')
-        await syncAllCalendars(user, settings.calendars, { isDue, retryMinutes: interval })
+        await syncAllCalendars(user, settings.calendars, {
+          isDue,
+          retryMinutes: Math.min(interval, MAX_CALENDAR_RETRY_MINUTES),
+        })
       } catch (error) {
         auditError(user, 'sync', 'Failed to auto-sync calendars', { error: String(error) })
       }
