@@ -15,6 +15,14 @@ three verification mails an hour). A link confirms the address only while the ac
 the address it was sent to, and a newer link replaces the older one. Clearing or changing the address
 clears the verification; saving the same address again keeps it.
 
+**One account per address.** Several accounts may have the same address, but only one can have it
+verified, compared without case. The link of the others answers that another account on the server
+has already confirmed it. A unique index (`user_accounts_verified_email`) holds this, so the check
+cannot be passed by two links opened at once. On a server from before the index, the first start
+that creates it lets the oldest account keep a shared address; the others keep it unverified and get
+a notification to set another one (see [notifications](features/notifications.md)). They sign in as
+before, but have no recovery by email until then.
+
 Only a verified address is ever used for account mail, except the change notice below: an unverified
 one never gets a recovery link.
 
@@ -32,7 +40,8 @@ sets the address and sends the link, `POST /account/email/verification` sends it
 email, `429` past three an hour). The MCP twins are `get_my_email`, `set_my_email` and
 `send_email_verification`; `set_my_email` needs a session token, so an API token or a connected MCP
 client gets a tool error (see [mcp-server.md](mcp-server.md)). `POST /account/email/verify` `{ token }`, the link's target, is public
-and REST only, like `/login`.
+and REST only, like `/login`; it answers `400` for a link that no longer works and `409` when another
+account has the address.
 
 ## Resetting a password or recovering a passkey-only account
 
@@ -41,8 +50,8 @@ and REST only, like `/login`.
    address**.
 2. The answer is always the same, "If an account with a verified email matches, a link is on its
    way.", so it tells nobody which accounts exist. A username gets a link at that account's verified
-   address; an email address gets one link per account that verified it (at most five). Each account
-   gets at most three recovery links an hour.
+   address; an email address gets one for the account that verified it. Each account gets at most
+   three recovery links an hour.
 3. The mail names the account and links to `/recover?token=…`. The link works **once**, within **30
    minutes**, and only while the address it went to is still the account's verified email. Asking
    again replaces the earlier link. A new password that fails to save leaves the link unused, so it

@@ -6948,7 +6948,7 @@ export const openApiDocument = createDocument({
       '/account/email/verify': {
         post: {
           description:
-            'Confirm an account email address with the token from its emailed link (the web page `/verify-email?token=…` posts it). Public: the token is the credential. It verifies only while the account still has the address the link was sent to. Unknown, used and expired tokens get the same answer. No MCP twin, like `/login`.',
+            'Confirm an account email address with the token from its emailed link (the web page `/verify-email?token=…` posts it). Public: the token is the credential. It verifies only while the account still has the address the link was sent to, and only one account can have an address verified. Unknown, used and expired tokens get the same answer. No MCP twin, like `/login`.',
           requestBody: { content: { 'application/json': { schema: verifyEmailBodySchema } } },
           responses: {
             200: {
@@ -6959,6 +6959,10 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'The link is invalid, used or expired',
             },
+            409: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Another account has already verified the address; the link is used up',
+            },
           },
           summary: 'Verify an email address',
           tags: ['Auth'],
@@ -6968,7 +6972,7 @@ export const openApiDocument = createDocument({
       '/account/recovery/request': {
         post: {
           description:
-            "Ask for a password reset or passkey recovery link by username or email address. Always the same answer, whatever matched: the lookup and the mail happen afterwards. A username gets a link at that account's verified email; an email address gets one per account with that verified address (at most 5). Unverified addresses never get mail, and an account gets at most 3 links an hour. The link (`/recover?token=…`) is valid 30 minutes, once. Public and rate-limited per client IP. No MCP twin, like `/login`.",
+            "Ask for a password reset or passkey recovery link by username or email address. Always the same answer, whatever matched: the lookup and the mail happen afterwards. A username gets a link at that account's verified email; an email address gets one at the account that has verified it. Unverified addresses never get mail, and an account gets at most 3 links an hour. The link (`/recover?token=…`) is valid 30 minutes, once. Public and rate-limited per client IP. No MCP twin, like `/login`.",
           requestBody: { content: { 'application/json': { schema: recoveryRequestBodySchema } } },
           responses: {
             200: {

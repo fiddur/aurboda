@@ -89,7 +89,7 @@ export interface OidcServiceDeps {
     | 'getSignupMode'
     | 'insertOidcLink'
     | 'isAdmin'
-    | 'listAccountsByVerifiedEmail'
+    | 'getAccountByVerifiedEmail'
     | 'listOidcLinksForUser'
     | 'listOidcProviders'
     | 'markEmailVerified'
@@ -232,7 +232,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
   /** A verified provider email that an account here has verified already makes no second account. */
   const emailInUse = async (email: string | null | undefined, verified: boolean) =>
-    verified && !!email && (await store.listAccountsByVerifiedEmail(email, 1)).length > 0
+    verified && !!email && (await store.getAccountByVerifiedEmail(email)) !== null
 
   const issueCode = async (
     kind: OidcCodeKind,
