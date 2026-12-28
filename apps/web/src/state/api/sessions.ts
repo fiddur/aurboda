@@ -15,8 +15,8 @@ export const renewSessionToken = async (token: string): Promise<string> => {
   return response.data.token
 }
 
-/** Ends every other session of the account; the answer's token replaces the one held, which no longer works. */
-export const signOutEverywhere = async (): Promise<void> => {
+/** Ends every other session of the account; the token it answers replaces the one held, which no longer works. */
+export const signOutEverywhere = async (): Promise<string> => {
   const { token } = auth.value
   const response = await axios.post<SessionTokenResponse>(
     `${API_URL}/auth/sessions/revoke-all`,
@@ -24,4 +24,5 @@ export const signOutEverywhere = async (): Promise<void> => {
     { headers: { Authorization: `Bearer ${token}` } },
   )
   auth.value = { ...auth.value, token: response.data.token, token_renewed_at: Date.now() }
+  return response.data.token
 }

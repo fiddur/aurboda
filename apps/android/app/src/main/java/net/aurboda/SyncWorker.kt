@@ -146,6 +146,7 @@ class SyncWorker(
           try {
             val aw = processActivityWatchSync(
               apiUrl = credentials.apiUrl,
+              username = credentials.username,
               authToken = credentials.authToken,
               httpClient = httpClient,
               context = applicationContext,

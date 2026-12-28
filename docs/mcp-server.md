@@ -516,7 +516,7 @@ A session token works too:
 A session token cannot be listed or revoked one by one, and it ends when the account's password is
 changed or reset or the user signs out everywhere; API tokens and MCP sign-ins do not. The token
 `/api/login` answers does not expire by age; one swapped with `POST /api/auth/session/renew`, as the web
-app does, lasts 30 days (see [account-recovery.md](account-recovery.md#how-long-a-session-lasts)). Prefer an API token for anything long-lived.
+and Android apps do, lasts 30 days (see [account-recovery.md](account-recovery.md#how-long-a-session-lasts)). Prefer an API token for anything long-lived.
 
 All these authentication methods are supported simultaneously. Each request acts for the user its token belongs to.
 

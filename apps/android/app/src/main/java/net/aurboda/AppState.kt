@@ -163,7 +163,12 @@ class AppState(
         currentScreen = AppScreen.Main
     }
 
-    /** The stored token was replaced by one an embedded page handed back (a password change). */
+    /** The stored token may have been renewed: on resume by [SessionRenewalWorker] since, or just now by the app. */
+    fun onTokenRenewed() {
+        credentialsVersion++
+    }
+
+    /** The stored token was replaced by one an embedded page handed back (a password change, or Sign out everywhere). */
     fun onTokenReplaced(isAdmin: Boolean) {
         credentialsVersion++
         this.isAdmin = isAdmin

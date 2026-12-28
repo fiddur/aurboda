@@ -123,22 +123,26 @@ change it needs a signed-in session and has no MCP tool.
 
 A browser signed in to the web app stays signed in for **30 days from its last renewal**, and the web
 app renews its session once a day while it is used, so only a browser left alone for 30 days has to
-sign in again. The **Android app** and **API tokens** are not subject to it: neither expires by age.
+sign in again. The **Android app** works the same way: it renews its session once a day, when it is
+opened and in the background while the phone is on and has a network, so only a phone that has been
+off or offline for 30 days signs in again. **API tokens** do not expire by age.
 
 How: a session token is either _fixed_ or _renewable_, a mark authenticated by its encryption like
 its issue time. Every sign-in answers a fixed token, which has no maximum age, so a client that
-cannot store a new one (the Android app, a script holding a session token) keeps working.
+cannot store a new one (an older Android app, a script holding a session token) keeps working.
 `POST /auth/session/renew` swaps a valid session token for a renewable one, which is refused 30 days
-after it was issued; the web app calls it right after a sign-in and then daily. Swapping does not end
-the old token.
+after it was issued; the web app and the Android app call it right after a sign-in and then daily
+(see [android-app.md](android-app.md#the-apps-session)). Swapping does not end the old token.
 
 ## Sign out everywhere
 
 **Settings → Sessions → Sign out everywhere** ends every other session of the account without
 changing how it signs in, so it also works for an account that has only a passkey or a sign-in
 provider. It ends what a password change ends (below), keeps the browser that asked signed in, and
-records "Signed out everywhere; other sessions ended" in the audit log. The button is not shown on the
-Android app's own Settings page: use a browser.
+records "Signed out everywhere; other sessions ended" in the audit log. On the Android app's own
+Settings page it keeps the app signed in: the page hands the new token to the app
+(see [android-app.md](android-app.md#the-embed-contract-web--native)). An app whose WebView cannot take
+one does not show the button there: use a browser.
 
 Over the API it is `POST /auth/sessions/revoke-all`, which answers `{ success, token }` with a
 renewable token, or `409` for an account without an account record yet. It needs a signed-in session

@@ -23,3 +23,31 @@ suspend fun verifyHandedBackToken(
     }
     return HandbackDecision.Accept(username = info.username, isAdmin = info.isAdmin)
 }
+
+/**
+ * Stores a token a signed-in page handed back once the server has confirmed it. When the stored
+ * credentials changed while the check was out, it is checked again against the new ones: a renewed
+ * token must give way to it, since the page's action may have ended that one, while a sign-out or a
+ * later token must not.
+ *
+ * @return why the token was refused, or null when it was stored or nobody is signed in any more.
+ */
+suspend fun takeHandedBackToken(
+    authApi: AuthApi,
+    token: String,
+    credentials: () -> CredentialsManager.Credentials?,
+    store: (CredentialsManager.Credentials, HandbackDecision.Accept) -> Unit,
+): String? {
+    while (true) {
+        val signedIn = credentials() ?: return null
+        if (signedIn.authToken == token) return null
+        when (val decision = verifyHandedBackToken(authApi, signedIn.serverUrl, token, signedInAs = signedIn.username)) {
+            is HandbackDecision.Reject -> return decision.reason
+            is HandbackDecision.Accept ->
+                if (credentials() == signedIn) {
+                    store(signedIn, decision)
+                    return null
+                }
+        }
+    }
+}
