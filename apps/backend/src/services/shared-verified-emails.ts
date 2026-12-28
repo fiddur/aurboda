@@ -52,7 +52,10 @@ export const withdrawnVerificationNotification = (email: string): RaiseNotificat
 })
 
 export interface WithdrawnVerificationDeps {
-  centralDb: Pick<CentralDb, 'getServerSetting' | 'getUserAccount' | 'setServerSetting'>
+  centralDb: Pick<
+    CentralDb,
+    'getAccountByVerifiedEmail' | 'getServerSetting' | 'getUserAccount' | 'setServerSetting'
+  >
   raise: Notifier['raise']
   log?: Pick<Console, 'error'>
 }
@@ -70,6 +73,8 @@ export const notifyWithdrawnEmailVerifications = async ({
     try {
       const account = await centralDb.getUserAccount(username)
       if (!account?.email || account.email_verified_at) continue
+      // The account may have another address by now, or the older one may have given this one up.
+      if (!(await centralDb.getAccountByVerifiedEmail(account.email))) continue
       await raise(username, withdrawnVerificationNotification(account.email))
     } catch (error) {
       log.error(`⚠️ Could not tell ${username} that their email address is no longer confirmed:`, error)
