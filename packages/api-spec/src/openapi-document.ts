@@ -4106,6 +4106,11 @@ export const openApiDocument = createDocument({
               description:
                 'The password is right, but password sign-in is turned off on this server and the account has another way in (a passkey or a linked provider)',
             },
+            503: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description:
+                'The password could not be checked: the database is unreachable, or does not ask for passwords',
+            },
           },
           summary: 'Login',
           tags: ['Auth'],
@@ -6864,6 +6869,10 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Too many failed logins; try again later',
             },
+            503: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'The password could not be checked: the database does not ask for passwords',
+            },
           },
           security: [{ bearerAuth: [] }],
           summary: 'Change my password',
@@ -6894,6 +6903,10 @@ export const openApiDocument = createDocument({
             429: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Too many failed logins; try again later',
+            },
+            503: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'The password could not be checked: the database does not ask for passwords',
             },
           },
           security: [{ bearerAuth: [] }],

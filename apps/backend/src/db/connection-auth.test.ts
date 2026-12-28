@@ -14,13 +14,16 @@ const mocks = vi.hoisted(() => {
     end: ReturnType<typeof vi.fn>
   }[] = []
   const pools: { config: Record<string, unknown> }[] = []
-  return { connectImpl: { fn: async () => {} }, instances, pools }
+  return { connectImpl: { fn: async () => {} }, instances, pools, server: { asks: true } }
 })
 
 vi.mock('pg', () => ({
   Client: class {
     config: Record<string, unknown>
-    connect = vi.fn(() => mocks.connectImpl.fn())
+    connect = vi.fn(async () => {
+      if (mocks.server.asks) await (this.config.password as () => unknown)()
+      await mocks.connectImpl.fn()
+    })
     end = vi.fn(async () => {})
     query = vi.fn(async () => ({ rowCount: 0, rows: [] }))
 
@@ -42,7 +45,8 @@ vi.mock('pg', () => ({
   },
 }))
 
-const { _setDbForUser, getDbForUser, isInvalidPasswordError, loginToUserDb } = await import('./connection.ts')
+const { _setDbForUser, getDbForUser, isInvalidPasswordError, loginToUserDb, PASSWORD_NOT_CHECKED_ERROR } =
+  await import('./connection.ts')
 
 const pgError = (code: string, message = 'pg failure') => Object.assign(new Error(message), { code })
 
@@ -50,6 +54,7 @@ beforeEach(() => {
   mocks.instances.length = 0
   mocks.pools.length = 0
   mocks.connectImpl.fn = async () => {}
+  mocks.server.asks = true
 })
 
 describe('isInvalidPasswordError', () => {
@@ -86,12 +91,22 @@ describe('loginToUserDb', () => {
     expect(mocks.instances).toHaveLength(1)
     expect(mocks.instances[0]!.config).toMatchObject({
       database: 'aurboda_alice',
-      password: 'secret',
       user: 'alice',
     })
+    expect((mocks.instances[0]!.config.password as () => string)()).toBe('secret')
     // Without this, an unreachable server hangs the caller until the TCP
     // timeout instead of failing in seconds.
     expect(mocks.instances[0]!.config.connectionTimeoutMillis).toBeGreaterThan(0)
+  })
+
+  test('refuses a connection the server let in without asking for the password', async () => {
+    mocks.server.asks = false
+
+    await expect(loginToUserDb('alice', 'secret')).rejects.toMatchObject({
+      message: PASSWORD_NOT_CHECKED_ERROR,
+      status: 503,
+    })
+    expect(mocks.instances[0]!.end).toHaveBeenCalled()
   })
 
   test('verifies the password even when a client is already cached', async () => {

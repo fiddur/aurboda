@@ -1,7 +1,9 @@
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
+import { Socket } from 'node:net'
 import { Client, type QueryResult, type QueryResultRow } from 'pg'
 import format from 'pg-format'
 
+import { httpError } from '../http-error.ts'
 import { createTableStatements, schemaFingerprint, tableCreationOrder } from '../schema.ts'
 import { normalizeStructuredActivity } from '../services/activitypub/quant-wire.ts'
 import { rekeyStoredItemIcons } from './item-icons-migration.ts'
@@ -204,11 +206,24 @@ export const loginToUserDb = async (user: string, password: string) => {
   }
 }
 
+export const PASSWORD_NOT_CHECKED_ERROR =
+  'Password sign-in does not work on this server right now. Its administrator can find the reason in the server log.'
+
+export const passwordNotAskedMessage = (user: string | undefined): string =>
+  `PostgreSQL let "${user}" in without asking for a password, so no password can be checked and password ` +
+  'sign-in is refused. Require scram-sha-256 in pg_hba.conf for the address Aurboda connects from: see ' +
+  '"PostgreSQL must check passwords" in docs/docker.md.'
+
+/** `pg` calls `password` only when the server asks for it; `trust`, `peer` and `cert` never do. */
 const connectOnce = async (user: string, password: string) => {
+  let asked = false
   const client = new Client({
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     database: userDbName(user),
-    password,
+    password: () => {
+      asked = true
+      return password
+    },
     user,
   })
 
@@ -217,6 +232,38 @@ const connectOnce = async (user: string, password: string) => {
   } finally {
     await client.end().catch(() => {})
   }
+  if (!asked) {
+    throw Object.assign(httpError(503, PASSWORD_NOT_CHECKED_ERROR), { cause: passwordNotAskedMessage(user) })
+  }
+}
+
+/**
+ * Whether Postgres asks for a password before it lets `user` in. Drops the connection at the prompt,
+ * since a wrong password would be logged there as a failed sign-in.
+ */
+export const asksForPassword = async (user: string | undefined, database: string): Promise<boolean> => {
+  let asked = false
+  const stream = new Socket()
+  const client = new Client({
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    database,
+    password: () => {
+      asked = true
+      stream.destroy()
+      return ''
+    },
+    stream: () => stream,
+    user,
+  })
+
+  try {
+    await client.connect()
+  } catch (error) {
+    if (!asked) throw error
+  } finally {
+    await client.end().catch(() => {})
+  }
+  return asked
 }
 
 /** Creates the login role with a SCRAM verifier, so the clear password is never in the statement. */

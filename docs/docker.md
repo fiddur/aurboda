@@ -206,6 +206,50 @@ services:
     restart: unless-stopped
 ```
 
+### PostgreSQL must check passwords
+
+Aurboda keeps no passwords of its own. Each account is a PostgreSQL role, and signing in with a password
+means connecting as that role. So PostgreSQL has to ask for a password on the connections Aurboda makes.
+Where it does not (`trust`, `peer` or `cert` in `pg_hba.conf`), Aurboda refuses password sign-in: the login
+page says that password sign-in does not work on this server right now, and the server log names the reason,
+at startup too. OwnTracks phones that use the account's password are refused as well. Sessions already signed
+in, passkeys, sign-in providers and API tokens (also in OwnTracks) keep working.
+
+The bundled `docker-compose.yml` needs no change. The `postgres` and `postgis` images ask for a password on
+connections from other containers, but not on the Unix socket, `127.0.0.1` or `::1`. It matters when
+Aurboda and PostgreSQL
+
+- share a network, as containers of one Kubernetes pod or with `network_mode: service:postgres`,
+- run directly on the same machine, with a cluster made by a plain `initdb`, or
+- use `POSTGRES_HOST_AUTH_METHOD=trust`.
+
+To fix it, first set the service account's password to the one in `PGPASSWORD`; a wrong one went unnoticed
+while PostgreSQL did not ask:
+
+```bash
+docker compose exec postgres psql -U aurboda_service -d postgres -c '\password aurboda_service'
+```
+
+Then let PostgreSQL ask on every TCP connection. The file is in the data volume, so neither a newer image
+nor a changed environment variable changes it:
+
+```bash
+docker compose exec postgres sh -c 'sed -i -E "/^host[[:space:]]+all[[:space:]]+all[[:space:]]/s/trust$/scram-sha-256/" "$PGDATA/pg_hba.conf"'
+docker compose exec postgres psql -U aurboda_service -d postgres -c 'SELECT pg_reload_conf()'
+```
+
+Password sign-in works again at once, without restarting Aurboda. Each account's password is the one it
+last set; one that is forgotten is replaced by a [recovery link](account-recovery.md) or with
+`\password <username>` in `psql`. Accounts created on PostgreSQL 13 or older may have an md5 password: write
+`md5` instead of `scram-sha-256`, which accepts both kinds.
+
+The `local` line stays as it is, so `psql` and `pg_dump` run inside the container, and the `pg_isready`
+health check, need no password. Tools that connect to `127.0.0.1` do (`PGPASSWORD` or `~/.pgpass`). If
+`PGHOST` is a socket directory, set it to `127.0.0.1` instead of changing the `local` line.
+
+For a new volume, set `POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256` and leave
+`POSTGRES_HOST_AUTH_METHOD` unset. Both are read only when the volume is created.
+
 ## Production Deployment
 
 ### With Traefik (HTTPS)

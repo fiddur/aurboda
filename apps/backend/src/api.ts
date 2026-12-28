@@ -39,6 +39,7 @@ import { createAuth } from './auth.ts'
 import { closeAllUserPools, dropUserDb, getDbForUser } from './db/connection.ts'
 import { getLargestTables, getUserDatabaseSizes } from './db/database-sizes.ts'
 import {
+  asksForPassword,
   createChallengePost,
   emitLiveNotify,
   expandAncestorTypes,
@@ -387,6 +388,7 @@ import { createOidcProviderAdmin, oidcRedirectUri } from './services/oidc-provid
 import { createOidcService } from './services/oidc.ts'
 import { createPasswordChange, createPasswordRemoval } from './services/password-change.ts'
 import { createPasswordOnlyAccounts } from './services/password-only-accounts.ts'
+import { checkPasswordPrompt } from './services/password-prompt-check.ts'
 import { defaultPeopleDeps, raiseDueImportantDates } from './services/people.ts'
 import { createPgBoss } from './services/pg-boss.ts'
 import { createPlanNotificationScheduler } from './services/plan-notifications.ts'
@@ -1041,6 +1043,14 @@ const main = async () => {
       }
     }
   })
+
+  postListenCallbacks.push(() =>
+    checkPasswordPrompt({
+      asksForPassword,
+      listUsers: () => listUserNames(userDb),
+      serviceRole: process.env.PGUSER,
+    }),
+  )
 
   // Accounts from before signup dates were tracked get a row without one.
   postListenCallbacks.push(async () => {
