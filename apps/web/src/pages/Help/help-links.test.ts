@@ -1,11 +1,17 @@
 import { describe, expect, test } from 'vitest'
 
 import { docsUrl } from '../../utils/docs-url'
-import { BUG_REPORT_LINK, DISCUSSION_LINKS, DOCS_LINKS, versionLink } from './help-links'
+import {
+  BUG_REPORT_LINK,
+  DISCUSSION_LINKS,
+  DOCS_LINKS,
+  SECURITY_REPORT_LINK,
+  versionLink,
+} from './help-links'
 
 describe('help links', () => {
   test('every external link is https', () => {
-    for (const { href } of [...DISCUSSION_LINKS, BUG_REPORT_LINK, ...DOCS_LINKS]) {
+    for (const { href } of [...DISCUSSION_LINKS, BUG_REPORT_LINK, SECURITY_REPORT_LINK, ...DOCS_LINKS]) {
       expect(href).toMatch(/^https:\/\//)
     }
   })
@@ -14,6 +20,10 @@ describe('help links', () => {
     const hrefs = DISCUSSION_LINKS.map((l) => l.href)
     expect(hrefs.some((h) => h.includes('category=q-a'))).toBe(true)
     expect(hrefs.some((h) => h.includes('category=ideas'))).toBe(true)
+  })
+
+  test('a security report goes to the private form, not to a public issue', () => {
+    expect(SECURITY_REPORT_LINK.href).toBe('https://github.com/fiddur/aurboda/security/advisories/new')
   })
 
   test('every docs entry points into the documentation', () => {

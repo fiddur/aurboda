@@ -1,5 +1,5 @@
 export const systemTables: Record<string, string> = {
-  // MCP session persistence for surviving backend restarts
+  // Unused since the 2026-04-06 release, when MCP became stateless; it can be dropped.
   mcp_sessions: `
     CREATE TABLE IF NOT EXISTS mcp_sessions (
       session_id      UUID PRIMARY KEY,
