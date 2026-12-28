@@ -96,13 +96,17 @@ export const oauthAuthorizeQuerySchema = z
 
 export type OAuthAuthorizeQuery = z.infer<typeof oauthAuthorizeQuerySchema>
 
-const mcpClientAccessSchema = z.enum(mcpClientAccess).meta({ id: 'McpClientAccess' })
+const mcpClientAccessSchema = z.enum(mcpClientAccess).meta({
+  description:
+    'What an MCP client may do: `full` reads and changes the data, `read` reads all of it and changes nothing',
+  id: 'McpClientAccess',
+})
 
 export const oauthAuthorizationBodySchema = oauthAuthorizeQuerySchema
   .extend({
     access: mcpClientAccessSchema.optional().meta({
       description:
-        'What an MCP client may do: `full` (read and change the data, the default) or `read` (read all of it, change nothing). Refused for an app, whose scopes say it.',
+        'What an MCP client may do; `full` when it is left out. Refused for an app, whose scopes say it.',
     }),
   })
   .meta({
@@ -128,7 +132,7 @@ export const oauthClientInfoResponseSchema = baseResponseSchema
       .optional()
       .meta({ description: 'The redirect URIs the client registered' }),
     scopes: z.array(z.enum(oauthScopes)).optional().meta({
-      description: 'The scopes an app registered; absent for an MCP client, which gets the whole account',
+      description: 'The scopes an app registered; absent for an MCP client',
     }),
     website: z
       .string()

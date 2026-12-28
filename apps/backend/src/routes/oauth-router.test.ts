@@ -201,6 +201,24 @@ test.each([
   expect(res.body).toEqual(error)
 })
 
+test.each([
+  'client_id=a&client_id=b&code=c&code_verifier=v&grant_type=authorization_code&redirect_uri=r',
+  'client_id=a&code=c&code=d&code_verifier=v&grant_type=authorization_code&redirect_uri=r',
+  'client_id=a&grant_type=refresh_token&refresh_token=x&refresh_token=y',
+])('the token endpoint refuses a parameter given twice, as RFC 6749 says: %s', async (form) => {
+  const res = await supertest(discoveryApp()).post('/token').type('form').send(form)
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'A parameter is given twice' })
+})
+
+test('the token endpoint takes a repeated `resource`, as RFC 8707 has it', async () => {
+  const form = 'grant_type=password&resource=https%3A%2F%2Fa.test&resource=https%3A%2F%2Fb.test'
+  const res = await supertest(discoveryApp()).post('/token').type('form').send(form)
+
+  expect(res.body).toEqual({ error: 'unsupported_grant_type' })
+})
+
 test('/authorize answers a JSON POST as one it does not take, not as a server error', async () => {
   const res = await supertest(discoveryApp()).post('/authorize').send({ client_id: 'aur_client' })
 

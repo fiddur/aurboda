@@ -242,29 +242,6 @@ describe('oauth service', () => {
       ).rejects.toThrow('Invalid or expired authorization code')
     })
 
-    test('rejects client_id mismatch', async () => {
-      const pkce = makePkce()
-      mockDb.consumeAuthorizationCode.mockResolvedValue({
-        code: 'test-code',
-        client_id: 'aur_other',
-        username: 'testuser',
-        redirect_uri: 'https://example.com/cb',
-        code_challenge: pkce.challenge,
-        code_challenge_method: 'S256',
-        expires_at: new Date(Date.now() + 600_000),
-        used: true,
-      })
-
-      await expect(
-        exchangeAuthorizationCode(deps, {
-          code: 'test-code',
-          client_id: 'aur_test',
-          redirect_uri: 'https://example.com/cb',
-          code_verifier: pkce.verifier,
-        }),
-      ).rejects.toThrow('client_id mismatch')
-    })
-
     test('rejects bad PKCE verifier', async () => {
       const pkce = makePkce()
       mockDb.consumeAuthorizationCode.mockResolvedValue({
@@ -811,6 +788,11 @@ describe('apps and stored tokens', () => {
       const { app, token } = await connect('profile')
       for (const row of tokens) if (row.client_id === app.client_id) row.scope = 'read'
       expect(await validateAccessToken(deps, token.access_token)).toBeNull()
+      for (const row of tokens) if (row.client_id === app.client_id) row.token_type = 'refresh'
+      await expect(
+        refreshAccessToken(deps, { client_id: app.client_id, refresh_token: token.access_token }),
+      ).rejects.toMatchObject({ oauth_error: 'invalid_grant' })
+      for (const row of tokens) if (row.client_id === app.client_id) row.token_type = 'access'
       for (const row of tokens) if (row.scope === 'read') row.scope = 'profile'
       expect(await validateScopedToken(deps, pair.access_token, ['profile'])).toBeNull()
       expect(await validateScopedToken(deps, token.access_token, ['profile'])).not.toBeNull()
@@ -835,6 +817,18 @@ describe('apps and stored tokens', () => {
         expect((await listConnections(deps, 'alice'))[0]?.scopes).toEqual([])
       },
     )
+
+    test("another client's code is no use, and stays good for its own", async () => {
+      const { authorize, deps } = setup()
+      const [own, other] = [await registerClient(deps, mcpInput), await registerClient(deps, mcpInput)]
+      for (const access of ['full', 'read'] as const) {
+        const params = await authorize(own.client_id, undefined, access)
+        await expect(
+          exchangeAuthorizationCode(deps, { ...params, client_id: other.client_id }),
+        ).rejects.toMatchObject({ oauth_error: 'invalid_grant' })
+        expect(await exchangeAuthorizationCode(deps, params)).toHaveProperty('access_token')
+      }
+    })
 
     test('a code opens the whole account only when it was stored as issued, without a scope', async () => {
       const { authorize, codes, deps, tokens } = setup()

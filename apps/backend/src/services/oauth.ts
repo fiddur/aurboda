@@ -404,7 +404,6 @@ const consumeCode = async (
 ): Promise<OAuthAuthorizationCode> => {
   const authCode = await deps.centralDb.consumeAuthorizationCode(stored, params.client_id)
   if (!authCode) throw refusal('invalid_grant', 'Invalid or expired authorization code')
-  if (authCode.client_id !== params.client_id) throw refusal('invalid_grant', 'client_id mismatch')
   if (authCode.redirect_uri !== params.redirect_uri) throw refusal('invalid_grant', 'redirect_uri mismatch')
   if (!verifyPkceS256(params.code_verifier, authCode.code_challenge)) {
     throw refusal('invalid_grant', 'PKCE verification failed')
