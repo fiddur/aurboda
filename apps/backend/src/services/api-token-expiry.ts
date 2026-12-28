@@ -24,6 +24,8 @@ const daysFrom = (now: Date, days: number): Date => new Date(now.getTime() + day
 export const apiTokenExpiringKey = (id: string, expiresAt: string): string =>
   `api_token_expiring:${id}:${expiresAt}`
 
+const isoMinute = (iso: string): string => `${iso.slice(0, 10)} at ${iso.slice(11, 16)}`
+
 export const apiTokenExpiringNotice = (
   { expires_at, id, name }: Omit<ExpiringApiToken, 'username'>,
   now: Date,
@@ -31,7 +33,7 @@ export const apiTokenExpiringNotice = (
   const expiresAt = expires_at.toISOString()
   const days = Math.ceil((expires_at.getTime() - now.getTime()) / DAY_MS)
   return {
-    body: 'Whatever uses it stops working then. Create a new token in Settings to replace it.',
+    body: `It stops working on ${isoMinute(expiresAt)} (UTC). Give it a later expiry, or replace it, in Settings.`,
     data: { expires_at: expiresAt, token_id: id },
     dedupe_key: apiTokenExpiringKey(id, expiresAt),
     link: '/settings#api-tokens',
@@ -41,30 +43,49 @@ export const apiTokenExpiringNotice = (
 }
 
 export interface ApiTokenExpiryDeps {
-  centralDb: Pick<ApiTokensApi, 'deleteApiTokensExpiredBefore' | 'listExpiringApiTokens'>
+  centralDb: Pick<
+    ApiTokensApi,
+    'deleteApiTokensExpiredBefore' | 'findApiTokenExpiry' | 'listExpiringApiTokens'
+  >
+  clearNotice: ReturnType<typeof clearApiTokenNotice>
   raiseBestEffort: Notifier['raiseBestEffort']
   isDeletedUser: (user: string) => boolean
   now: () => Date
   log?: Pick<Console, 'error' | 'info'>
 }
 
+/**
+ * The user may have renewed or revoked the token since it was listed, and found no notice to clear. Read
+ * again after the notice is stored, so that either this or the user's change takes it back.
+ */
+const raiseNotice = async (
+  { centralDb, clearNotice, raiseBestEffort }: ApiTokenExpiryDeps,
+  token: ExpiringApiToken,
+  now: Date,
+): Promise<void> => {
+  await raiseBestEffort(token.username, apiTokenExpiringNotice(token, now))
+  const current = await centralDb.findApiTokenExpiry(token.id)
+  if (current?.expires_at?.getTime() === token.expires_at.getTime()) return
+  await clearNotice(token.username, token.id, token.expires_at.toISOString())
+}
+
 const raiseNotices = async (
-  { centralDb, isDeletedUser, raiseBestEffort }: ApiTokenExpiryDeps,
+  deps: ApiTokenExpiryDeps,
   now: Date,
   log: Pick<Console, 'error'>,
 ): Promise<void> => {
-  const tokens = await centralDb.listExpiringApiTokens({
+  const tokens = await deps.centralDb.listExpiringApiTokens({
     before: daysFrom(now, API_TOKEN_NOTICE_DAYS),
     minLifetimeMs: API_TOKEN_NOTICE_DAYS * DAY_MS,
     now,
     usedSince: daysFrom(now, -API_TOKEN_NOTICE_USED_WITHIN_DAYS),
   })
   for (const token of tokens) {
-    if (isDeletedUser(token.username)) continue
+    if (deps.isDeletedUser(token.username)) continue
     try {
-      await raiseBestEffort(token.username, apiTokenExpiringNotice(token, now))
+      await raiseNotice(deps, token, now)
     } catch (error) {
-      log.error(`⚠️ Could not tell ${token.username} that API token ${token.id} is about to expire:`, error)
+      log.error(`⚠️ The expiry notice of ${token.username}'s API token ${token.id} failed:`, error)
     }
   }
 }

@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
 import { NewApiToken } from '../../components/NewApiToken'
-import { apiErrorMessage, createApiToken, hasLocationsFromSource } from '../../state/api'
+import { useSourceToken } from '../../components/useSourceToken'
+import { apiTokenErrorMessage, hasLocationsFromSource } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote, StaleAlertField } from './shared'
 import './style.css'
@@ -24,7 +25,7 @@ export function OwnTracksSource() {
 
   const hasLocations = ownTracksQuery.data ?? false
 
-  const createTokenMut = useMutation({ mutationFn: () => createApiToken('OwnTracks') })
+  const createTokenMut = useSourceToken('OwnTracks', 'source:owntracks')
 
   if (!isLoggedIn) {
     return (
@@ -105,7 +106,7 @@ export function OwnTracksSource() {
           <h2>API token</h2>
           <p class="section-description">
             OwnTracks can use an API token instead of your password: your Aurboda username as the username,
-            and the token as the password.
+            and the token as the password. The token can only send locations.
           </p>
           <button
             type="button"
@@ -118,11 +119,11 @@ export function OwnTracksSource() {
           {createTokenMut.data && <NewApiToken token={createTokenMut.data.token} />}
           {createTokenMut.isError && (
             <p class="field-description warning">
-              {apiErrorMessage(createTokenMut.error, 'The token could not be created')}
+              {apiTokenErrorMessage(createTokenMut.error, 'The token could not be created')}
             </p>
           )}
           <p class="field-description">
-            <a href="/settings#api-tokens">Manage tokens in Settings</a>
+            Already have a token? <a href="/settings#api-tokens">You can limit it in Settings.</a>
           </p>
         </section>
       </div>

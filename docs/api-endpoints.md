@@ -455,6 +455,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/auth/tokens`                                          | `user`   | List API tokens                                       |
 | POST   | `/api/auth/tokens`                                          | `user`   | Create an API token                                   |
 | DELETE | `/api/auth/tokens/{id}`                                     | `user`   | Revoke an API token                                   |
+| PATCH  | `/api/auth/tokens/{id}`                                     | `user`   | Change an API token                                   |
 | POST   | `/api/auth/wahoo/complete`                                  | `user`   | Finish connecting Wahoo                               |
 | GET    | `/api/auth/wahoo/connect`                                   | `user`   | Start connecting Wahoo                                |
 | POST   | `/api/auth/wahoo/disconnect`                                | `user`   | Disconnect Wahoo                                      |

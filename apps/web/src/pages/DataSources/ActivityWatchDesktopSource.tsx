@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
-import { useState } from 'preact/hooks'
 
 import { ActivityWatchInstall } from '../../components/ActivityWatchInstall'
 import { NewApiToken } from '../../components/NewApiToken'
-import { createApiToken, fetchProductivity } from '../../state/api'
+import { useSourceToken } from '../../components/useSourceToken'
+import { apiTokenErrorMessage, fetchProductivity } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote, StaleAlertField } from './shared'
 import './style.css'
@@ -29,19 +29,7 @@ export function ActivityWatchDesktopSource() {
   )
   const hasData = awProductivity.length > 0
 
-  const [activityWatchToken, setActivityWatchToken] = useState<string>('')
-  const [tokenStatus, setTokenStatus] = useState<'idle' | 'loading' | 'error'>('idle')
-
-  const handleGenerateToken = async () => {
-    setTokenStatus('loading')
-    try {
-      const { token } = await createApiToken('ActivityWatch')
-      setActivityWatchToken(token)
-      setTokenStatus('idle')
-    } catch {
-      setTokenStatus('error')
-    }
-  }
+  const createTokenMut = useSourceToken('ActivityWatch', 'source:activitywatch')
 
   if (!isLoggedIn) {
     return (
@@ -134,18 +122,20 @@ export function ActivityWatchDesktopSource() {
             <button
               type="button"
               class="connect-button"
-              onClick={handleGenerateToken}
-              disabled={tokenStatus === 'loading'}
+              onClick={() => createTokenMut.mutate()}
+              disabled={createTokenMut.isPending}
             >
-              {tokenStatus === 'loading' ? 'Generating...' : 'Generate API Token'}
+              {createTokenMut.isPending ? 'Generating...' : 'Generate API Token'}
             </button>
-            {activityWatchToken && <NewApiToken token={activityWatchToken} />}
-            {tokenStatus === 'error' && (
-              <p class="field-description warning">The token could not be created. Try again.</p>
+            {createTokenMut.data && <NewApiToken token={createTokenMut.data.token} />}
+            {createTokenMut.isError && (
+              <p class="field-description warning">
+                {apiTokenErrorMessage(createTokenMut.error, 'The token could not be created. Try again.')}
+              </p>
             )}
+            <p class="field-description">The token is named ActivityWatch and can only send app usage.</p>
             <p class="field-description">
-              The token is named ActivityWatch and has full access to your data.{' '}
-              <a href="/settings#api-tokens">Revoke it in Settings</a> when you no longer use it.
+              Already have a token? <a href="/settings#api-tokens">You can limit it in Settings.</a>
             </p>
           </div>
         </section>

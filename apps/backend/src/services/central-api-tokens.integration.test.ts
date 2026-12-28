@@ -211,6 +211,16 @@ describe('central API tokens', () => {
     expect(await find('phone')).toMatchObject({ expires_at, id: scoped.id, scopes: ['source:owntracks'] })
   })
 
+  test('reads the expiry of a token by its id, and nothing for one that is gone', async () => {
+    const expires_at = new Date('2027-06-01T21:59:59.999Z')
+    const { id } = await createScoped('alice', 'Phone', 'phone', { expires_at })
+    const { id: other } = await create('alice', 'Script')
+    expect(await centralDb.findApiTokenExpiry(id)).toEqual({ expires_at })
+    expect(await centralDb.findApiTokenExpiry(other)).toEqual({ expires_at: null })
+    await centralDb.deleteApiToken('alice', id)
+    expect(await centralDb.findApiTokenExpiry(id)).toBeUndefined()
+  })
+
   test('the lookup uses the index of the hash', async () => {
     const client = await centralPool.connect()
     try {
@@ -450,6 +460,27 @@ describe('the hourly job', () => {
     expect(await centralDb.deleteApiTokensExpiredBefore(now)).toBe(2)
     expect(await names()).toEqual(['expires after it', 'expires at it'])
     expect(await centralDb.deleteApiTokensExpiredBefore(now)).toBe(0)
+  })
+
+  test('a long-expired token renewed at the same moment is not deleted', async () => {
+    const { id } = await createScoped('alice', 'Phone', 'phone', { expires_at: at(-300) })
+    const blocker = await centralPool.connect()
+    try {
+      await blocker.query('BEGIN')
+      await blocker.query('SELECT 1 FROM api_tokens WHERE id = $1 FOR UPDATE', [id])
+      const renewing = centralDb.updateApiToken('alice', id, { expires_at: at(90) })
+      await waitForLockWaiters(1)
+      const deleting = centralDb.deleteApiTokensExpiredBefore(at(-30))
+      await waitForLockWaiters(2)
+      await blocker.query('COMMIT')
+
+      expect((await renewing)?.after.expires_at).toEqual(at(90))
+      expect(await deleting).toBe(0)
+      expect(await find('phone')).toMatchObject({ expires_at: at(90), id })
+    } finally {
+      // Destroyed rather than pooled: a failure before the COMMIT leaves its transaction open.
+      blocker.release(true)
+    }
   })
 
   test('never lists or deletes a token without an expiry, whatever else is true of it', async () => {

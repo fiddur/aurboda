@@ -30,24 +30,38 @@ const script: ExpiringApiToken = {
 const setup = (overrides: Partial<ApiTokenExpiryDeps> = {}, tokens = [phone, script]) => {
   const listExpiringApiTokens = vi.fn(async () => tokens)
   const deleteApiTokensExpiredBefore = vi.fn(async (_date: Date) => 0)
+  const findApiTokenExpiry = vi.fn<ApiTokenExpiryDeps['centralDb']['findApiTokenExpiry']>(async (id) =>
+    tokens.find((token) => token.id === id),
+  )
   const raiseBestEffort = vi.fn<ApiTokenExpiryDeps['raiseBestEffort']>(async () => {})
+  const clearNotice = vi.fn<ApiTokenExpiryDeps['clearNotice']>(async () => {})
   const log = { error: vi.fn(), info: vi.fn() }
   const deps: ApiTokenExpiryDeps = {
-    centralDb: { deleteApiTokensExpiredBefore, listExpiringApiTokens },
+    centralDb: { deleteApiTokensExpiredBefore, findApiTokenExpiry, listExpiringApiTokens },
+    clearNotice,
     isDeletedUser: () => false,
     log,
     now: () => now,
     raiseBestEffort,
     ...overrides,
   }
-  return { deleteApiTokensExpiredBefore, deps, listExpiringApiTokens, log, raiseBestEffort }
+  return {
+    clearNotice,
+    deleteApiTokensExpiredBefore,
+    deps,
+    findApiTokenExpiry,
+    listExpiringApiTokens,
+    log,
+    raiseBestEffort,
+  }
 }
 
 describe('runApiTokenExpiry', () => {
   test('raises one notice per token, with its name, link and key', async () => {
-    const { deps, listExpiringApiTokens, raiseBestEffort } = setup()
+    const { clearNotice, deps, listExpiringApiTokens, raiseBestEffort } = setup()
     await runApiTokenExpiry(deps)
 
+    expect(clearNotice).not.toHaveBeenCalled()
     expect(listExpiringApiTokens.mock.calls).toEqual([
       [{ before: inDays(3), minLifetimeMs: 3 * DAY_MS, now, usedSince: inDays(-30) }],
     ])
@@ -55,7 +69,7 @@ describe('runApiTokenExpiry', () => {
       [
         'alice',
         {
-          body: 'Whatever uses it stops working then. Create a new token in Settings to replace it.',
+          body: 'It stops working on 2027-06-04 at 00:00 (UTC). Give it a later expiry, or replace it, in Settings.',
           data: { expires_at: '2027-06-04T00:00:00.000Z', token_id: phone.id },
           dedupe_key: `api_token_expiring:${phone.id}:2027-06-04T00:00:00.000Z`,
           link: '/settings#api-tokens',
@@ -65,6 +79,21 @@ describe('runApiTokenExpiry', () => {
       ],
       ['bob', expect.objectContaining({ title: 'Your API token "Script" expires in 2 days' })],
     ])
+  })
+
+  test.each<[string, { expires_at: Date | null } | undefined]>([
+    ['renewed', { expires_at: inDays(90) }],
+    ['given no expiry', { expires_at: null }],
+    ['revoked', undefined],
+  ])('takes back the notice of a token %s after it was listed', async (_name, current) => {
+    const { clearNotice, deps, findApiTokenExpiry, raiseBestEffort } = setup()
+    findApiTokenExpiry.mockResolvedValueOnce(current)
+    await runApiTokenExpiry(deps)
+    expect(raiseBestEffort).toHaveBeenCalledTimes(2)
+    expect(clearNotice.mock.calls).toEqual([['alice', phone.id, '2027-06-04T00:00:00.000Z']])
+    expect(raiseBestEffort.mock.invocationCallOrder[0]).toBeLessThan(
+      findApiTokenExpiry.mock.invocationCallOrder[0]!,
+    )
   })
 
   test('skips a deleted user', async () => {
@@ -118,6 +147,14 @@ describe('apiTokenExpiringNotice', () => {
   ])('says how long is left at %s', (_name, days, expected) => {
     const { title } = apiTokenExpiringNotice({ ...phone, expires_at: inDays(days) }, now)
     expect(title).toBe(`Your API token "OwnTracks on my phone" expires ${expected}`)
+  })
+
+  test('says to the minute when the token stops working', () => {
+    const { body } = apiTokenExpiringNotice(
+      { ...phone, expires_at: new Date('2027-06-03T21:59:59.999Z') },
+      now,
+    )
+    expect(body).toContain('It stops working on 2027-06-03 at 21:59 (UTC).')
   })
 
   test('holds no token or hash, whatever the row carries', () => {
