@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
 import { IcsFetchError } from './fetch.ts'
-import { syncAllCalendars, syncCalendar } from './sync.ts'
+import { storeCalendarFeed, type StoreFeedOptions, syncAllCalendars, syncCalendar } from './sync.ts'
 
 vi.mock('../../db/index.ts', () => ({
   getAllSyncStates: vi.fn().mockResolvedValue([]),
@@ -133,6 +133,22 @@ END:VCALENDAR`
     ].map((fn) => vi.mocked(fn as () => unknown).mock.invocationCallOrder[0])
     expect(restored).toBeLessThan(inserted)
     expect(inserted).toBeLessThan(removed)
+  })
+
+  test('of a whole calendar, events from before the ones it still has are gone too', async () => {
+    const old = {
+      end_time: null,
+      external_id: 'old@example.com',
+      start_time: new Date('2020-01-17T10:00:00Z'),
+    }
+    const removedFrom = async (options: StoreFeedOptions): Promise<string[]> => {
+      vi.mocked(db.getLiveCalendarEvents).mockResolvedValueOnce([old])
+      await storeCalendarFeed(user, 'Work', sampleIcs, options)
+      return vi.mocked(db.softDeleteCalendarEventsRemovedFromFeed).mock.lastCall![1]
+    }
+
+    expect(await removedFrom({ isWholeCalendar: true })).toEqual(['old@example.com'])
+    expect(await removedFrom({})).toEqual([])
   })
 
   test('a page that is not a calendar is an error, and removes nothing', async () => {

@@ -362,7 +362,8 @@ function NextcloudCalendarsSection({ onSaved }: { onSaved: () => Promise<void> }
             {isSaving ? 'Saving...' : 'Save'}
           </button>
           <p class="field-description">
-            Saving starts a sync. The events of a calendar you untick stay in Aurboda, and no longer change.
+            Saving starts a sync. The events of a calendar you untick stay in Aurboda, and no longer change
+            until you tick a calendar of the same name, which removes the ones it does not have.
           </p>
         </>
       )}
