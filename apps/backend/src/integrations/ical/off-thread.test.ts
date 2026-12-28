@@ -1,3 +1,4 @@
+import { serialize } from 'node:v8'
 import { Worker } from 'node:worker_threads'
 import { describe, expect, test } from 'vitest'
 
@@ -55,6 +56,20 @@ describe('createCalendarFeedReader', () => {
     )
     expect((await read(oneOffs(1), NOW)).events).toHaveLength(1)
     expect(workers).toHaveLength(2)
+  })
+
+  test('sends the text of a long series once, not with every occurrence', async () => {
+    const { read } = countingReader()
+    const series = (i: number) =>
+      `BEGIN:VEVENT\nUID:${i}\nDTSTART:20100101T100000Z\nRRULE:FREQ=DAILY\nSUMMARY:Daily\nDESCRIPTION:${'x'.repeat(100_000)}\nEND:VEVENT`
+    const ics = ['BEGIN:VCALENDAR', ...Array.from({ length: 10 }, (_, i) => series(i)), 'END:VCALENDAR'].join(
+      '\n',
+    )
+
+    const feed = await read(ics, NOW)
+
+    expect(feed.events).toHaveLength(50_000)
+    expect(serialize(feed).length).toBeLessThan(20_000_000)
   })
 
   test('does not hold up the event loop', async () => {

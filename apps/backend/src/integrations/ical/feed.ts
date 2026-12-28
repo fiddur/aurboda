@@ -1,15 +1,13 @@
 import ical from 'node-ical'
 import { RRuleTemporal } from 'rrule-temporal'
 
+/** One per occurrence, so it carries no text but its title: a copy of the feed has that text once for each. */
 export interface CalendarEvent {
   /** The uid for a one-off event, `${uid}/${occurrence key}` for an occurrence of a series. */
   external_id: string
-  uid: string
   summary: string
   start: Date
   end: Date | undefined
-  description: string | undefined
-  location: string | undefined
 }
 
 /** One per VEVENT component of the feed that is not cancelled. */
@@ -35,6 +33,8 @@ export interface CalendarFeed {
   uids: Map<string, FeedUid>
   /** The uids of the events that cannot be read, about which the feed says nothing. */
   unreadable: Set<string>
+  /** False when the text stops before the end of its last calendar: it then says nothing about what it lacks. */
+  is_complete: boolean
   /**
    * What the feed still covers: the earliest end among its one-off events (cancelled included), since a published
    * window keeps an event that still reaches into it. A feed of series alone says nothing about its window.
@@ -96,6 +96,8 @@ const MAX_ITERATIONS = 50_000
 const MAX_CANDIDATE_EVALUATIONS = 100_000
 const MAX_OCCURRENCES_PER_SERIES = 5_000
 const MAX_EVENTS_PER_FEED = 50_000
+/** What the ids and titles of all events may add up to, a series' own counted once per occurrence. */
+const MAX_REPEATED_TEXT = 25_000_000
 const MAX_PARSE_MS = 10_000
 /** node-ical compares every event with all before it when times are floating, so a large feed is read in parts. */
 const EVENTS_PER_PART = 200
@@ -108,6 +110,15 @@ const assertEventCount = (count: number): void => {
     throw new Error(`The calendar expands to more than ${MAX_EVENTS_PER_FEED.toLocaleString('en-US')} events`)
   }
 }
+
+const assertTextLength = (length: number): void => {
+  if (length > MAX_REPEATED_TEXT) {
+    throw new Error('The titles and ids of the expanded calendar are too long')
+  }
+}
+
+const textLength = (events: { external_id: string; summary: string }[]): number =>
+  events.reduce((length, { external_id, summary }) => length + external_id.length + summary.length, 0)
 
 const plusDays = (date: Date, days: number): Date => new Date(date.getTime() + days * DAY_MS)
 
@@ -309,17 +320,7 @@ const parseOneOff = (component: Component): ParsedUid => {
   const summary = textOf(component.summary)
   const events =
     span && summary && !isCancelled(component)
-      ? [
-          {
-            description: textOf(component.description),
-            end: span.end,
-            external_id: uid,
-            location: textOf(component.location),
-            start: span.start,
-            summary,
-            uid,
-          },
-        ]
+      ? [{ end: span.end, external_id: uid, start: span.start, summary }]
       : []
   return {
     covered_from: span?.end ?? span?.start,
@@ -357,13 +358,10 @@ const parseSeries = (component: ical.VEvent, limits: ParseLimits): ParsedUid => 
     if (!title) return []
     return [
       {
-        description: textOf(source.description),
         end: own?.end ?? (length === undefined ? undefined : new Date(start.getTime() + length)),
         external_id: `${uid}/${occurrenceKey(original.start, original.all_day)}`,
-        location: textOf(source.location),
         start,
         summary: title,
-        uid,
       },
     ]
   }
@@ -479,10 +477,11 @@ const readEventLine = (event: OpenEvent, line: string): void => {
  * a master into an override it met first, so that the master would keep the override's STATUS, LOCATION and other
  * fields it lacks itself. An event that is cut off is left out.
  */
-const eventGroups = (icsText: string): EventGroup[] => {
+const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: boolean } => {
   const groups = new Map<string, EventGroup>()
   /** The components the line is in, from the outermost. */
   let open: string[] = []
+  let isComplete = false
   let calendar: CalendarBlock = {}
   let event: OpenEvent = { is_override: false, lines: [], uid: undefined }
 
@@ -498,6 +497,7 @@ const eventGroups = (icsText: string): EventGroup[] => {
   const begin = (component: string): void => {
     if (component === 'VCALENDAR') {
       open = []
+      isComplete = false
       calendar = {}
     } else if (component === 'VEVENT') {
       open = []
@@ -507,6 +507,7 @@ const eventGroups = (icsText: string): EventGroup[] => {
   }
 
   const end = (component: string): void => {
+    if (component === 'VCALENDAR') isComplete = true
     if (!open.includes(component)) return
     open = open.slice(0, open.lastIndexOf(component))
     if (component === 'VEVENT') closeEvent(event)
@@ -519,7 +520,7 @@ const eventGroups = (icsText: string): EventGroup[] => {
     else if (open.at(-1) === 'VEVENT') readEventLine(event, line)
     else if (open.at(-1) === 'VTIMEZONE') calendar.tzid ??= /^TZID(?:;[^:]*)?:(.+)$/i.exec(line)?.[1]
   }
-  return [...groups.values()]
+  return { groups: [...groups.values()], is_complete: isComplete }
 }
 
 const underUid = (lines: string[], uid: string): string[] =>
@@ -583,8 +584,10 @@ export const parseCalendarFeed = (
 
   const parsed: ParsedUid[] = []
   let eventCount = 0
+  let repeatedText = 0
   const unreadable: string[] = []
-  for (const part of partsOf(eventGroups(icsText))) {
+  const { groups, is_complete } = eventGroups(icsText)
+  for (const part of partsOf(groups)) {
     assertInTime()
     const read = readPart(part)
     unreadable.push(...read.unreadable)
@@ -594,6 +597,8 @@ export const parseCalendarFeed = (
         : parseOneOff(component)
       eventCount += parsedUid.events.length
       assertEventCount(eventCount)
+      repeatedText += textLength(parsedUid.events) + textLength(parsedUid.raw_events)
+      assertTextLength(repeatedText)
       parsed.push(parsedUid)
     }
   }
@@ -607,6 +612,7 @@ export const parseCalendarFeed = (
   return {
     covered_from: earliest(parsed.map(({ covered_from }) => covered_from)),
     events: parsed.flatMap(({ events }) => events),
+    is_complete,
     raw_events: parsed.flatMap(({ raw_events }) => raw_events),
     uids: new Map(parsed.map(({ uid, feed_uid }) => [uid, feed_uid])),
     unreadable: new Set(unreadable),
@@ -622,13 +628,15 @@ const splitOccurrenceId = (externalId: string): { uid: string; key: string } | u
 /**
  * The stored events the feed says are gone. A published feed may cover only a recent window, so an event whose uid
  * the feed does not mention is only gone when it reaches into what the feed still covers. A whole calendar has no
- * such window, but one without any event reads the same as a broken answer, so it removes nothing.
+ * such window, but one without any event reads the same as a broken answer, so it removes nothing. Neither does a
+ * feed that was cut short.
  */
 export const removedExternalIds = (
   stored: StoredCalendarEvent[],
   feed: CalendarFeed,
   isWholeCalendar = false,
 ): string[] => {
+  if (!feed.is_complete) return []
   const present = new Set(feed.events.map(({ external_id }) => external_id))
   const mentionsAll = isWholeCalendar && feed.uids.size > 0
   const isRemoved = ({ external_id, start_time, end_time }: StoredCalendarEvent): boolean => {
