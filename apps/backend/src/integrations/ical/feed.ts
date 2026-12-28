@@ -425,10 +425,12 @@ interface EventGroup {
   uid: string
   /** The one it was first met in. */
   calendar: CalendarBlock
-  lines: string[]
+  masters: string[]
+  overrides: string[]
 }
 
 interface OpenEvent {
+  is_override: boolean
   lines: string[]
   uid: string | undefined
 }
@@ -465,13 +467,15 @@ const readEventLine = (event: OpenEvent, line: string): void => {
   const name = /^[A-Z-]+(?=[;:])/i.exec(line)?.[0].toUpperCase()
   if (name === 'UID') event.uid ??= unescaped(line.slice(line.indexOf(':') + 1))
   if (name === undefined || !EVENT_PROPERTIES.has(name)) return
+  event.is_override ||= name === 'RECURRENCE-ID'
   event.lines.push(name + line.slice(name.length))
   if (name === 'RRULE') event.lines.push(`X-${RULE_MARK}:yes`)
 }
 
 /**
  * The events of every calendar in the text by uid, where node-ical returns only the last of several calendars and
- * fails them all on one event it cannot read. An event that is cut off is left out.
+ * fails them all on one event it cannot read. An event's overrides are kept apart, to come after it: node-ical takes
+ * an override with a rule for the series itself when it meets that one first. An event that is cut off is left out.
  */
 const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: boolean } => {
   const groups = new Map<string, EventGroup>()
@@ -479,14 +483,15 @@ const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: bool
   let open: string[] = []
   let isComplete = false
   let calendar: CalendarBlock = {}
-  let event: OpenEvent = { lines: [], uid: undefined }
+  let event: OpenEvent = { is_override: false, lines: [], uid: undefined }
 
-  const closeEvent = ({ lines, uid }: OpenEvent): void => {
+  const closeEvent = ({ is_override, lines, uid }: OpenEvent): void => {
     if (!uid) return
-    const group = groups.getOrInsertComputed(uid, () => ({ calendar, lines: [], uid }))
-    group.lines.push('BEGIN:VEVENT')
-    for (const line of lines) group.lines.push(line)
-    group.lines.push('END:VEVENT')
+    const group = groups.getOrInsertComputed(uid, () => ({ calendar, masters: [], overrides: [], uid }))
+    const target = is_override ? group.overrides : group.masters
+    target.push('BEGIN:VEVENT')
+    for (const line of lines) target.push(line)
+    target.push('END:VEVENT')
   }
 
   const begin = (component: string): void => {
@@ -496,7 +501,7 @@ const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: bool
       calendar = {}
     } else if (component === 'VEVENT') {
       open = []
-      event = { lines: [], uid: undefined }
+      event = { is_override: false, lines: [], uid: undefined }
     }
     open.push(component)
   }
@@ -536,7 +541,7 @@ const parseGroups = (groups: EventGroup[]): ReadPart => {
     [
       'BEGIN:VCALENDAR',
       ...(tzid ? ['BEGIN:VTIMEZONE', `TZID:${tzid}`, 'END:VTIMEZONE'] : []),
-      ...groups.flatMap(({ lines }, i) => underUid(lines, `event-${i}`)),
+      ...groups.flatMap(({ masters, overrides }, i) => underUid([...masters, ...overrides], `event-${i}`)),
       'END:VCALENDAR',
     ].join('\n'),
   )

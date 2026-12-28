@@ -183,6 +183,19 @@ SUMMARY:Walk${extra}`
     expect(ids(feed)).toEqual(['daily/2025-03-01T10:00:00.000Z', 'daily/2025-03-03T10:00:00.000Z'])
   })
 
+  test('an override with a rule and a later revision of its own does not replace the series listed after it', () => {
+    const feed = parse(
+      `UID:daily\nSEQUENCE:1\nRECURRENCE-ID:20250302T100000Z\nDTSTART:20250302T120000Z\nDTEND:20250302T123000Z
+RRULE:FREQ=DAILY;COUNT=3\nSUMMARY:Later`,
+      daily('\nSEQUENCE:0'),
+    )
+    expect(times(feed)).toEqual([
+      'daily/2025-03-01T10:00:00.000Z 2025-03-01T10:00:00.000Z 2025-03-01T10:30:00.000Z Walk',
+      'daily/2025-03-02T10:00:00.000Z 2025-03-02T12:00:00.000Z 2025-03-02T12:30:00.000Z Later',
+      'daily/2025-03-03T10:00:00.000Z 2025-03-03T10:00:00.000Z 2025-03-03T10:30:00.000Z Walk',
+    ])
+  })
+
   test('an override listed first is moved in a feed with CRLF lines, and in one that is cut off', () => {
     const feed = calendarOf(
       'UID:daily\nRECURRENCE-ID:20250302T100000Z\nDTSTART:20250302T100000Z\nSUMMARY:Walk\nSTATUS:CANCELLED',
