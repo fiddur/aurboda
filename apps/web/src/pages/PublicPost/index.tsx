@@ -44,7 +44,7 @@ export function PublicPost() {
   if (!post || isNotFound(query.error)) {
     return (
       <div class="public-profile">
-        <PublicMissing error={query.error} what="Post" reason="This post doesn't exist or isn't public.">
+        <PublicMissing query={query} what="Post" reason="This post doesn't exist or isn't public.">
           <p>
             <a href={profileUrl}>@{username}</a>
           </p>

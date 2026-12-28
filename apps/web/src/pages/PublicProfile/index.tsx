@@ -119,7 +119,7 @@ export function PublicProfile() {
   if (!query.data?.success || isNotFound(query.error)) {
     return (
       <div class="public-profile">
-        <PublicMissing error={query.error} what="Profile" reason="No public profile exists for this user." />
+        <PublicMissing query={query} what="Profile" reason="No public profile exists for this user." />
       </div>
     )
   }
