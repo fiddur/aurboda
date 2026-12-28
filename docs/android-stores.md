@@ -5,16 +5,17 @@ The Android app (`apps/android`) is built in three **product flavors** on one fl
 (`net.aurboda`), so an install from one channel is replaced by an install from another only when
 both are signed with the same key. Each flavor sets `BuildConfig.CHANNEL` to its name.
 
-| Flavor   | Where it goes                              | Updates                                                                         | Embedded pages get    |
-| -------- | ------------------------------------------ | ------------------------------------------------------------------------------- | --------------------- |
-| `github` | `aurboda.apk` on GitHub releases (default) | Itself, from `version.json` ([update channels](android-app.md#update-channels)) | `?embed=1`            |
-| `play`   | Google Play                                | Google Play                                                                     | `?embed=1&store=play` |
-| `fdroid` | F-Droid / IzzyOnDroid                      | The F-Droid client                                                              | `?embed=1`            |
+| Flavor   | Where it goes                                                                 | Updates                                                                                        | Embedded pages get    |
+| -------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------- |
+| `github` | `aurboda.apk` in every server's Docker image and on GitHub releases (default) | Itself, from the server it is signed in to ([update channels](android-app.md#update-channels)) | `?embed=1`            |
+| `play`   | Google Play                                                                   | Google Play                                                                                    | `?embed=1&store=play` |
+| `fdroid` | F-Droid / IzzyOnDroid                                                         | The F-Droid client                                                                             | `?embed=1`            |
 
 ## What differs between the flavors
 
-- **Self-update.** `src/github/java/net/aurboda/update/` holds the updater (`checkForUpdate`, the
-  download and install dialogs, and `SelfUpdate`, the composable `MainActivity` calls).
+- **Self-update.** `src/github/java/net/aurboda/update/` holds the updater (`checkForUpdate`, which
+  asks the server the user is signed in to, the download and its hash check, the dialogs, and
+  `SelfUpdate`, the composable `MainActivity` calls).
   `src/store/java/net/aurboda/update/SelfUpdate.kt` is a no-op with the same signature, added to the
   `play` and `fdroid` source sets in `app/build.gradle.kts`, so `MainActivity` has no flavor checks.
   A store must not let an app install APKs by itself, so `REQUEST_INSTALL_PACKAGES` and the APK
@@ -50,8 +51,8 @@ root):
 
 `pnpm build:android` builds the GitHub debug APK. CI (`.github/workflows/ci.yml`) runs the GitHub
 unit tests and compiles the debug build of all three flavors; the release pipeline
-(`.github/workflows/android.yml`) builds and publishes only the `github` release APK, still as
-`aurboda.apk` with its `version.json`.
+(`.github/workflows/android.yml`) builds only the `github` release APK, `aurboda.apk` with its
+`version.json`, for the Docker image and the GitHub release.
 
 ## Store listing
 
