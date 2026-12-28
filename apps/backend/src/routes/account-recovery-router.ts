@@ -18,6 +18,9 @@ import { validateBody } from '../validation.ts'
 
 export const INVALID_LINK_ERROR = 'This link is invalid, already used or expired'
 
+export const EMAIL_IN_USE_ERROR =
+  'Another account on this server has already confirmed this address. Log in to that account instead, or give this one another address in its Settings.'
+
 export const RECOVERY_PASSWORD_OFF_ERROR =
   'Password sign-in is turned off on this server. Use the link to sign in, then add a passkey or link a sign-in provider.'
 
@@ -32,7 +35,9 @@ export const createAccountRecoveryRouter = (recovery: AccountRecovery): TypedRou
     '/email/verify',
     validateBody(verifyEmailBodySchema),
     async (req, res) => {
-      if (!(await recovery.verifyEmail(req.body.token))) {
+      const outcome = await recovery.verifyEmail(req.body.token)
+      if (outcome === 'in_use') return res.status(409).json({ error: EMAIL_IN_USE_ERROR, success: false })
+      if (outcome === 'invalid_link') {
         return res.status(400).json({ error: INVALID_LINK_ERROR, success: false })
       }
       res.json({ success: true })

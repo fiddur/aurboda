@@ -2,6 +2,8 @@ import type { AccountPlan } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 
+import { isUniqueViolation } from '../db/pg-errors.ts'
+
 export interface UserAccount {
   username: string
   /** `null` for an account that existed before signup dates were tracked. */
@@ -20,6 +22,9 @@ export interface UserAccount {
   /** Recovery by email is refused before this time; null when a verified address was never replaced. */
   email_recovery_from: Date | null
 }
+
+/** `in_use`: another account has verified the address. `changed`: the account has another address now. */
+export type EmailVerificationOutcome = 'verified' | 'in_use' | 'changed'
 
 export interface UserPlanFields {
   plan?: AccountPlan | null
@@ -127,12 +132,12 @@ export interface UserAccountsApi {
    */
   setUserEmail: (username: string, email: string | null, recoveryFrom: Date) => Promise<UserAccount | null>
   /**
-   * Marks the account's email verified, only while it still is `email`. Resolves to whether it
-   * did.
+   * Marks the account's email verified, only while it still is `email`. Call it only for an address
+   * that the emailed link or a provider's `email_verified` has proven to be the user's.
    */
-  markEmailVerified: (username: string, email: string) => Promise<boolean>
-  /** The accounts whose verified email is `email`, compared without case, at most `limit`. */
-  listAccountsByVerifiedEmail: (email: string, limit: number) => Promise<UserAccount[]>
+  markEmailVerified: (username: string, email: string) => Promise<EmailVerificationOutcome>
+  /** The account whose verified email is `email`, compared without case. */
+  getAccountByVerifiedEmail: (email: string) => Promise<UserAccount | null>
   /** Whether the account's password is one its user knows; true for an account without a row. */
   getPasswordLogin: (username: string) => Promise<boolean>
   /** Resolves to whether the account has a row to set it on. */
@@ -200,6 +205,15 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
     return (result.rowCount ?? 0) > 0
   },
 
+  getAccountByVerifiedEmail: async (email) => {
+    const client = await getClient()
+    const result = await client.query(
+      `SELECT ${COLUMNS} FROM user_accounts WHERE lower(email) = lower($1) AND email_verified_at IS NOT NULL`,
+      [email],
+    )
+    return result.rows.length > 0 ? mapRow(result.rows[0]) : null
+  },
+
   getPasswordLogin: async (username) => {
     const client = await getClient()
     const result = await client.query<{ password_login: boolean }>(
@@ -213,17 +227,6 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
     const client = await getClient()
     const result = await client.query(`SELECT ${COLUMNS} FROM user_accounts WHERE username = $1`, [username])
     return result.rows.length > 0 ? mapRow(result.rows[0]) : null
-  },
-
-  listAccountsByVerifiedEmail: async (email, limit) => {
-    const client = await getClient()
-    const result = await client.query(
-      `SELECT ${COLUMNS} FROM user_accounts
-       WHERE lower(email) = lower($1) AND email_verified_at IS NOT NULL
-       ORDER BY username LIMIT $2`,
-      [email, limit],
-    )
-    return result.rows.map(mapRow)
   },
 
   listSessionsValidFrom: async () => {
@@ -259,11 +262,16 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
 
   markEmailVerified: async (username, email) => {
     const client = await getClient()
-    const result = await client.query(
-      'UPDATE user_accounts SET email_verified_at = NOW() WHERE username = $1 AND email = $2',
-      [username, email],
-    )
-    return (result.rowCount ?? 0) > 0
+    try {
+      const result = await client.query(
+        'UPDATE user_accounts SET email_verified_at = NOW() WHERE username = $1 AND email = $2',
+        [username, email],
+      )
+      return (result.rowCount ?? 0) > 0 ? 'verified' : 'changed'
+    } catch (error) {
+      if (isUniqueViolation(error)) return 'in_use'
+      throw error
+    }
   },
 
   setPasskeyCount: async (username, count) => {

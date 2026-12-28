@@ -95,17 +95,16 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
         return link
       },
     ),
+    getAccountByVerifiedEmail: vi.fn(async (email: string) => {
+      const found = [...emails].find(([, e]) => e.verified && e.email.toLowerCase() === email.toLowerCase())
+      return found ? ({ username: found[0] } as never) : null
+    }),
     isAdmin: vi.fn(async () => false),
-    listAccountsByVerifiedEmail: vi.fn(async (email: string, _limit: number) =>
-      [...emails]
-        .filter(([, e]) => e.verified && e.email.toLowerCase() === email.toLowerCase())
-        .map(([username]) => ({ username }) as never),
-    ),
     listOidcLinksForUser: vi.fn(async (username: string) => links.filter((l) => l.username === username)),
     listOidcProviders: vi.fn(async () => providers),
     markEmailVerified: vi.fn(async (username: string, email: string) => {
       emails.set(username, { email, verified: true })
-      return true
+      return 'verified' as const
     }),
     peekOidcCode: vi.fn(async (hash: string) => codes.get(hash) ?? null),
     pruneDynamicOidcProviders: vi.fn(async (_unusedBefore: Date, _keep: number) => 0),

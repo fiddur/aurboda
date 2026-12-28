@@ -57,6 +57,8 @@ const setup = ({
     }),
   }
 
+  const verifiedWith = (email: string) =>
+    [...rows.values()].find((a) => a.email?.toLowerCase() === email.toLowerCase() && a.email_verified_at)
   const centralDb = {
     consumeAccountEmailToken: vi.fn(
       async (
@@ -75,6 +77,7 @@ const setup = ({
         return consumed
       },
     ),
+    getAccountByVerifiedEmail: vi.fn(async (email: string) => verifiedWith(email) ?? null),
     getUserAccount: vi.fn(async (username: string) => rows.get(username) ?? null),
     isAdmin: vi.fn(async (username: string) => username === 'root'),
     issueAccountEmailToken: vi.fn(async (issue: AccountEmailTokenIssue) => {
@@ -84,16 +87,12 @@ const setup = ({
       }
       tokens.push({ ...issue, used: false })
     }),
-    listAccountsByVerifiedEmail: vi.fn(async (email: string, limit: number) =>
-      [...rows.values()]
-        .filter((a) => a.email?.toLowerCase() === email.toLowerCase() && a.email_verified_at)
-        .slice(0, limit),
-    ),
     markEmailVerified: vi.fn(async (username: string, email: string) => {
       const row = rows.get(username)
-      if (!row || row.email !== email) return false
+      if (!row || row.email !== email) return 'changed' as const
+      if ((verifiedWith(email) ?? row) !== row) return 'in_use' as const
       row.email_verified_at = now()
-      return true
+      return 'verified' as const
     }),
   }
   const setPassword = vi.fn(
@@ -203,16 +202,16 @@ describe('verifyEmail', () => {
   test('verifies the address once', async () => {
     const { recovery, rows } = setup({ accounts: [account('alice', 'alice@example.com', false)] })
     await recovery.sendVerification('alice')
-    expect(await recovery.verifyEmail('token-1')).toBe(true)
+    expect(await recovery.verifyEmail('token-1')).toBe('verified')
     expect(rows.get('alice')?.email_verified_at).not.toBeNull()
-    expect(await recovery.verifyEmail('token-1')).toBe(false)
+    expect(await recovery.verifyEmail('token-1')).toBe('invalid_link')
   })
 
   test('only while the account still has the address the link went to', async () => {
     const { recovery, rows } = setup({ accounts: [account('alice', 'alice@example.com', false)] })
     await recovery.sendVerification('alice')
     rows.get('alice')!.email = 'new@example.com'
-    expect(await recovery.verifyEmail('token-1')).toBe(false)
+    expect(await recovery.verifyEmail('token-1')).toBe('invalid_link')
     expect(rows.get('alice')?.email_verified_at).toBeNull()
   })
 
@@ -220,17 +219,26 @@ describe('verifyEmail', () => {
     const { advance, recovery } = setup({ accounts: [account('alice', 'alice@example.com', false)] })
     await recovery.sendVerification('alice')
     await recovery.sendVerification('alice')
-    expect(await recovery.verifyEmail('token-1')).toBe(false)
-    expect(await recovery.verifyEmail('nope')).toBe(false)
+    expect(await recovery.verifyEmail('token-1')).toBe('invalid_link')
+    expect(await recovery.verifyEmail('nope')).toBe('invalid_link')
     advance(24 * 3600 * 1000 + 1)
-    expect(await recovery.verifyEmail('token-2')).toBe(false)
+    expect(await recovery.verifyEmail('token-2')).toBe('invalid_link')
+  })
+
+  test('refuses an address that another account has verified', async () => {
+    const { recovery, rows } = setup({
+      accounts: [account('alice', 'alice@example.com', true), account('alice2', 'Alice@Example.com', false)],
+    })
+    await recovery.sendVerification('alice2')
+    expect(await recovery.verifyEmail('token-1')).toBe('in_use')
+    expect(rows.get('alice2')?.email_verified_at).toBeNull()
   })
 })
 
 describe('requestRecovery', () => {
   const accounts = [
     account('alice', 'alice@example.com', true),
-    account('alice2', 'Alice@Example.com', true),
+    account('alice2', 'Alice@Example.com', false),
     account('bob', 'bob@example.com', false),
   ]
 
@@ -245,11 +253,11 @@ describe('requestRecovery', () => {
     expect(tokens[0].expires_at.getTime() - T0).toBe(30 * 60 * 1000)
   })
 
-  test('an email address gets a link for each account that verified it', async () => {
+  test('an email address gets a link for the account that verified it', async () => {
     const { recovery, sent } = setup({ accounts })
     await recovery.requestRecovery('ALICE@example.com')
-    expect(sent.map((s) => s.to)).toEqual(['alice@example.com', 'Alice@Example.com'])
-    expect(sent[1].message.text).toContain('"alice2"')
+    expect(sent.map((s) => s.to)).toEqual(['alice@example.com'])
+    expect(sent[0].message.text).toContain('"alice"')
   })
 
   test.each(['bob', 'bob@example.com', 'nobody', 'nobody@example.com', 'Robert; DROP'])(

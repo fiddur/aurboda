@@ -600,6 +600,7 @@ describe('listNotificationTypeSettings', () => {
       'goal_out_of_range',
       'goal_streak',
       'plan_trial_ending',
+      'email_unconfirmed',
       'api_token_expiring',
       'release',
       'admin_signup',

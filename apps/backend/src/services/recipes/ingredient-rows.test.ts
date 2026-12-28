@@ -78,6 +78,8 @@ describe('parseIngredientLine', () => {
     ['2 tvåpack lax (2 à 125 g)', 2, undefined, 'tvåpack lax'],
     ['2 packs salmon (2 à 125 g)', 2, undefined, 'packs salmon'],
     ['4 laxfiléer (4 à 125 g)', 500, 'g', 'laxfiléer'],
+    ['12 köttbullar (12 à 20 g)', 240, 'g', 'köttbullar'],
+    ['8 köttbullar (12 à 20 g)', 8, undefined, 'köttbullar'],
     ['4 st laxfiléer (4 st à 125 g)', 500, 'g', 'laxfiléer'],
     ['4 laxfiléer (500 g, 4 à 125 g)', 500, 'g', 'laxfiléer'],
     ['4 pecan pies (4 à 125 g)', 500, 'g', 'pecan pies'],
