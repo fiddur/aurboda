@@ -32,7 +32,7 @@ export interface NextcloudSyncDeps {
     calendarName: string,
     ics: string,
     options: { now: Date; isWholeCalendar: true },
-  ) => Promise<{ events_processed: number; events_removed: number }>
+  ) => Promise<{ events_processed: number; events_removed: number; is_complete: boolean }>
   setCalendarSynced: (
     user: string,
     href: string,
@@ -101,8 +101,13 @@ const syncOne = async (
       password: connection.app_password,
       username: connection.login_name,
     })
-    const stored = await deps.storeFeed(user, chosen.name, ics, { isWholeCalendar: true, now })
-    await deps.setCalendarSynced(user, chosen.href, { ctag: listed.ctag, synced_at: now })
+    const { is_complete, ...stored } = await deps.storeFeed(user, chosen.name, ics, {
+      isWholeCalendar: true,
+      now,
+    })
+    // An answer cut short is no read of this ctag: kept, it would hide the missing events until the next change.
+    const ctag = is_complete ? listed.ctag : undefined
+    await deps.setCalendarSynced(user, chosen.href, { ctag, synced_at: now })
     return { ...stored, status: 'synced' }
   } catch (error) {
     const message = errorText(error)
