@@ -1,4 +1,4 @@
-import ical from 'node-ical'
+import ical, { type DateWithTimeZone, type ParameterValue, type VEvent } from 'node-ical'
 import { RRuleTemporal } from 'rrule-temporal'
 
 /** One per occurrence, so it carries no text but its title: a copy of the feed has that text once for each. */
@@ -49,7 +49,7 @@ export interface StoredCalendarEvent {
 }
 
 type Component = Pick<
-  ical.VEvent,
+  VEvent,
   | 'datetype'
   | 'description'
   | 'end'
@@ -99,7 +99,7 @@ const MAX_EVENTS_PER_FEED = 50_000
 /** What the ids and titles of all events may add up to, a series' own counted once per occurrence. */
 const MAX_REPEATED_TEXT = 25_000_000
 const MAX_PARSE_MS = 10_000
-/** node-ical compares every event with all before it when times are floating, so a large feed is read in parts. */
+/** A part is read event by event when node-ical fails on it, and the time is checked between parts. */
 const EVENTS_PER_PART = 200
 
 const SEARCH_EXHAUSTED = /^Maximum iterations \(\d+\) exceeded/
@@ -181,7 +181,7 @@ const inZone = (instant: Date, zone: string | undefined): Original => {
 const isDate = (value: unknown): value is Date => value instanceof Date && !Number.isNaN(value.getTime())
 
 /** The calendar date an EXDATE or RECURRENCE-ID names, a timed one in its own zone. */
-const namedDay = (date: ical.DateWithTimeZone): string =>
+const namedDay = (date: DateWithTimeZone): string =>
   date.dateOnly === true ? dateKeyOf(calendarDay(date)) : inZone(date, date.tz).day
 
 /**
@@ -230,7 +230,7 @@ const parseRdate = (
 const rdateOriginals = (component: Component): Original[] => {
   const { rdate } = component
   if (rdate === undefined) return []
-  const entries = (Array.isArray(rdate) ? rdate : [rdate]).map((entry: string | ical.ParameterValue) => ({
+  const entries = (Array.isArray(rdate) ? rdate : [rdate]).map((entry: string | ParameterValue) => ({
     tzid: typeof entry === 'string' ? undefined : entry.params?.TZID?.replaceAll('"', ''),
     values: (textOf(entry) ?? '').split(','),
   }))
@@ -331,7 +331,7 @@ const parseOneOff = (component: Component): ParsedUid => {
   }
 }
 
-const parseSeries = (component: ical.VEvent, limits: ParseLimits): ParsedUid => {
+const parseSeries = (component: VEvent, limits: ParseLimits): ParsedUid => {
   const { uid } = component
   const span = spanOf(component)
   const isMaster = component.recurrenceid === undefined
@@ -425,20 +425,15 @@ interface EventGroup {
   uid: string
   /** The one it was first met in. */
   calendar: CalendarBlock
-  masters: string[]
-  overrides: string[]
+  lines: string[]
 }
 
 interface OpenEvent {
-  is_override: boolean
   lines: string[]
   uid: string | undefined
 }
 
-/**
- * The only properties node-ical gets to see. It keeps every property under the name the feed gives it, so an unusual
- * name can replace parts of node-ical itself and change how all later feeds are read.
- */
+/** The only properties node-ical gets to see: it keeps any other under the name the feed gives it. */
 const EVENT_PROPERTIES = new Set([
   'DESCRIPTION',
   'DTEND',
@@ -454,6 +449,9 @@ const EVENT_PROPERTIES = new Set([
   'SUMMARY',
 ])
 
+/** Set on an event with a rule, since node-ical drops a rule it cannot read and returns the event as a one-off. */
+const RULE_MARK = 'HAS-RRULE'
+
 /** A text value as node-ical reads it: stored events are found again by the uid it once gave. */
 const unescaped = (value: string): string =>
   value
@@ -467,15 +465,13 @@ const readEventLine = (event: OpenEvent, line: string): void => {
   const name = /^[A-Z-]+(?=[;:])/i.exec(line)?.[0].toUpperCase()
   if (name === 'UID') event.uid ??= unescaped(line.slice(line.indexOf(':') + 1))
   if (name === undefined || !EVENT_PROPERTIES.has(name)) return
-  event.is_override ||= name === 'RECURRENCE-ID'
   event.lines.push(name + line.slice(name.length))
+  if (name === 'RRULE') event.lines.push(`X-${RULE_MARK}:yes`)
 }
 
 /**
  * The events of every calendar in the text by uid, where node-ical returns only the last of several calendars and
- * fails them all on one event it cannot read. An event's overrides are kept apart, to come after it: node-ical merges
- * a master into an override it met first, so that the master would keep the override's STATUS, LOCATION and other
- * fields it lacks itself. An event that is cut off is left out.
+ * fails them all on one event it cannot read. An event that is cut off is left out.
  */
 const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: boolean } => {
   const groups = new Map<string, EventGroup>()
@@ -483,15 +479,14 @@ const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: bool
   let open: string[] = []
   let isComplete = false
   let calendar: CalendarBlock = {}
-  let event: OpenEvent = { is_override: false, lines: [], uid: undefined }
+  let event: OpenEvent = { lines: [], uid: undefined }
 
-  const closeEvent = ({ is_override, lines, uid }: OpenEvent): void => {
+  const closeEvent = ({ lines, uid }: OpenEvent): void => {
     if (!uid) return
-    const group = groups.getOrInsertComputed(uid, () => ({ calendar, masters: [], overrides: [], uid }))
-    const target = is_override ? group.overrides : group.masters
-    target.push('BEGIN:VEVENT')
-    for (const line of lines) target.push(line)
-    target.push('END:VEVENT')
+    const group = groups.getOrInsertComputed(uid, () => ({ calendar, lines: [], uid }))
+    group.lines.push('BEGIN:VEVENT')
+    for (const line of lines) group.lines.push(line)
+    group.lines.push('END:VEVENT')
   }
 
   const begin = (component: string): void => {
@@ -501,7 +496,7 @@ const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: bool
       calendar = {}
     } else if (component === 'VEVENT') {
       open = []
-      event = { is_override: false, lines: [], uid: undefined }
+      event = { lines: [], uid: undefined }
     }
     open.push(component)
   }
@@ -526,21 +521,33 @@ const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: bool
 const underUid = (lines: string[], uid: string): string[] =>
   lines.flatMap((line) => (line === 'BEGIN:VEVENT' ? [line, `UID:${uid}`] : [line]))
 
+interface ReadPart {
+  events: VEvent[]
+  /** The uids of the events that node-ical fails on. */
+  unreadable: string[]
+}
+
+const isRuleDropped = (component: VEvent): boolean => component[RULE_MARK] !== undefined && !component.rrule
+
 /** The groups' events, read under a name of our own: node-ical's result is an object keyed by uid. */
-const parseGroups = (groups: EventGroup[]): ical.VEvent[] => {
+const parseGroups = (groups: EventGroup[]): ReadPart => {
   const { tzid } = groups[0].calendar
   const components = ical.sync.parseICS(
     [
       'BEGIN:VCALENDAR',
       ...(tzid ? ['BEGIN:VTIMEZONE', `TZID:${tzid}`, 'END:VTIMEZONE'] : []),
-      ...groups.flatMap(({ masters, overrides }, i) => underUid([...masters, ...overrides], `event-${i}`)),
+      ...groups.flatMap(({ lines }, i) => underUid(lines, `event-${i}`)),
       'END:VCALENDAR',
     ].join('\n'),
   )
-  return groups.flatMap(({ uid }, i) => {
+  const events = groups.flatMap(({ uid }, i) => {
     const component = components[`event-${i}`]
     return component?.type === 'VEVENT' ? [{ ...component, uid }] : []
   })
+  return {
+    events: events.filter((component) => !isRuleDropped(component)),
+    unreadable: events.filter(isRuleDropped).map(({ uid }) => uid),
+  }
 }
 
 /** The groups in parts of one time zone each. */
@@ -551,10 +558,9 @@ const partsOf = (groups: EventGroup[]): EventGroup[][] =>
     ),
   )
 
-/** The events of a part, and the uids of those that node-ical fails on. */
-const readPart = (groups: EventGroup[]): { events: ical.VEvent[]; unreadable: string[] } => {
-  const events = attempt(() => parseGroups(groups))
-  if (events) return { events, unreadable: [] }
+const readPart = (groups: EventGroup[]): ReadPart => {
+  const read = attempt(() => parseGroups(groups))
+  if (read) return read
   if (groups.length === 1) return { events: [], unreadable: [groups[0].uid] }
   const each = groups.map((group) => readPart([group]))
   return {
@@ -566,7 +572,7 @@ const readPart = (groups: EventGroup[]): { events: ical.VEvent[]; unreadable: st
 const earliest = (dates: (Date | undefined)[]): Date | undefined =>
   dates.reduce((first, date) => (date && (!first || date < first) ? date : first), undefined)
 
-const isSeries = (component: ical.VEvent): boolean =>
+const isSeries = (component: VEvent): boolean =>
   Boolean(component.rrule || component.rdate || component.recurrenceid || component.recurrences)
 
 export const parseCalendarFeed = (

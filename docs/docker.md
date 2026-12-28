@@ -517,13 +517,12 @@ starts it. Another version changes the models.
 Some packages are held at an exact version in `package.json`, and Dependabot ignores them
 (`.github/dependabot.yml`). Upgrading one is its own pull request:
 
-| Package                               | Held at | Why                                                                                               |
-| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `pg`                                  | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
-| `pg-boss`                             | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
-| `node-ical` (with `rrule-temporal` 1) | 0.25.1  | Later versions fail a whole calendar feed on one invalid recurrence rule                          |
-| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin models                       |
-| `oxfmt`                               | 0.41.0  | A newer formatter reformats files across the repository                                           |
+| Package   | Held at | Why                                                                                               |
+| --------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `pg`      | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
+| `pg-boss` | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
+| `zod`     | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin models                       |
+| `oxfmt`   | 0.41.0  | A newer formatter reformats files across the repository                                           |
 
 ### Cutting a release
 
