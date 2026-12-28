@@ -69,10 +69,25 @@ const refresh = async () => {
 }
 /** Leaves the next save on its way until it is told how it went. */
 const holdSave = () => {
-  const save = Promise.withResolvers<void>()
-  mocks.updateApiToken.mockReturnValueOnce(save.promise)
-  return save
+  const answer = Promise.withResolvers<ApiToken>()
+  mocks.updateApiToken.mockReturnValueOnce(answer.promise)
+  return {
+    fail: () => {
+      answer.reject(new Error('offline'))
+      return settle()
+    },
+    finish: () => {
+      const [id, patch] = mocks.updateApiToken.mock.lastCall! as [string, UpdateApiTokenBody]
+      tokens = tokens.map((token) => (token.id === id ? ({ ...token, ...patch } as ApiToken) : token))
+      answer.resolve(tokens.find((token) => token.id === id)!)
+      return settle()
+    },
+  }
 }
+/** jsdom lays nothing out: every element is at 0, which is not in view. */
+const scrollTo = (element: Element, top: number) =>
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 360, 200))
+const listReads = () => mocks.listApiTokens.mock.calls.length
 const row = (name: string) =>
   [...root.querySelectorAll('li')].find((li) => li.querySelector('.api-tokens-name')?.textContent === name)!
 
@@ -81,11 +96,15 @@ beforeEach(async () => {
   vi.stubGlobal('confirm', confirm)
   confirm.mockReturnValue(true)
   document.body.append(root)
-  tokens = [tokenOf('a', 'Phone'), tokenOf('b', 'Script')]
+  tokens = [tokenOf('a', 'Phone', { used_scopes: ['source:owntracks'] }), tokenOf('b', 'Script')]
   mocks.listApiTokens.mockImplementation(async () => tokens)
   mocks.createApiToken.mockImplementation(async () => ({ token: 'aur_pat_secret' }))
   mocks.updateApiToken.mockImplementation(async (id: string, patch: UpdateApiTokenBody) => {
     tokens = tokens.map((token) => (token.id === id ? ({ ...token, ...patch } as ApiToken) : token))
+    return tokens.find((token) => token.id === id)
+  })
+  mocks.revokeApiToken.mockImplementation(async (id: string) => {
+    tokens = tokens.filter((token) => token.id !== id)
   })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   act(() => render(h(QueryClientProvider, { client }, h(ApiTokensSettings, null)), root))
@@ -124,6 +143,28 @@ describe('creating a token', () => {
     expect(mocks.createApiToken.mock.calls.map(([body]) => body)).toEqual([
       { expires_at: null, name: 'Script', scopes: null },
     ])
+  })
+
+  it('reads the list again after', async () => {
+    const reads = listReads()
+    await enter('#new-api-token-name', 'Script')
+    await click(find('#new-api-token-full'))
+    await click(create())
+    expect(listReads()).toBe(reads + 1)
+    expect(find<HTMLInputElement>('#new-api-token-name').value).toBe('')
+  })
+
+  it('keeps what is typed for the next one meanwhile', async () => {
+    const answer = Promise.withResolvers<{ token: string }>()
+    mocks.createApiToken.mockReturnValueOnce(answer.promise)
+    await enter('#new-api-token-name', 'Script')
+    await click(find('#new-api-token-full'))
+    await click(create())
+    await enter('#new-api-token-name', 'Next')
+    answer.resolve({ token: 'aur_pat_secret' })
+    await settle()
+    expect(find<HTMLInputElement>('[aria-label="New API token"]').value).toBe('aur_pat_secret')
+    expect(find<HTMLInputElement>('#new-api-token-name').value).toBe('Next')
   })
 
   it('says so when the chosen day has begun since', async () => {
@@ -184,6 +225,51 @@ describe('changing a token', () => {
   })
 })
 
+describe('changing its expiry', () => {
+  it('says so when the chosen day has begun since', async () => {
+    await click(button('Edit Phone'))
+    await enter('#api-token-a-expiry', 'date', 'change')
+    await enter('#api-token-a-date', '2026-12-29')
+    vi.setSystemTime(new Date('2026-12-29T00:00:30Z'))
+    await click(button('Save'))
+    expect(mocks.updateApiToken).not.toHaveBeenCalled()
+    expect(find('#api-token-a-date-help').textContent).toBe('Choose a day from tomorrow to ten years ahead.')
+  })
+})
+
+describe('revoking a token', () => {
+  it('asks first, and reads the list again after', async () => {
+    const reads = listReads()
+    confirm.mockReturnValueOnce(false)
+    await click(button('Revoke Phone'))
+    expect(confirm).toHaveBeenLastCalledWith('Revoke "Phone"? Anything using it stops working.')
+    expect(mocks.revokeApiToken).not.toHaveBeenCalled()
+
+    await click(button('Revoke Phone'))
+    expect(mocks.revokeApiToken.mock.calls).toEqual([['a']])
+    expect(listReads()).toBe(reads + 1)
+    expect(row('Phone')).toBeUndefined()
+  })
+})
+
+describe('when the list cannot be read again after a change', () => {
+  beforeEach(() => mocks.listApiTokens.mockRejectedValue(new Error('offline')))
+
+  it('a token says what it may do now, and its form does too', async () => {
+    await click(button('Limit to OwnTracks'))
+    expect(row('Phone').textContent).toContain('Send your location from OwnTracks')
+    expect(row('Script').textContent).toContain('Read and change all your data')
+    await click(button('Edit Phone'))
+    expect(find<HTMLInputElement>('#api-token-a-source').checked).toBe(true)
+  })
+
+  it('a revoked token is gone', async () => {
+    await click(button('Revoke Phone'))
+    expect(row('Phone')).toBeUndefined()
+    expect(row('Script')).toBeDefined()
+  })
+})
+
 describe('while a save is on its way', () => {
   const rename = async () => {
     await click(button('Edit Phone'))
@@ -192,38 +278,76 @@ describe('while a save is on its way', () => {
     await click(button('Save'))
   }
 
-  it('the form cannot be closed, as if the change were taken back', async () => {
+  it('the form cannot be closed, as if the change were taken back, or sent again', async () => {
     const save = holdSave()
     await rename()
     expect(button('Cancel').disabled).toBe(true)
+    expect(button('Saving…').disabled).toBe(true)
     await click(button('Edit Phone'))
     expect(root.querySelector('#api-token-a-name')).not.toBeNull()
 
-    save.reject(new Error('offline'))
-    await settle()
+    await save.fail()
     expect(row('Phone').textContent).toContain('The token could not be changed')
     expect(find<HTMLInputElement>('#api-token-a-name').value).toBe('New phone')
     await click(button('Cancel'))
     expect(root.querySelector('#api-token-a-name')).toBeNull()
+    expect(row('Phone').textContent).not.toContain('The token could not be changed')
   })
 
-  it('the focus goes to Edit when it is done', async () => {
+  it.each([
+    ['kept its focus', () => button('Saving…')],
+    // As in Chromium. jsdom does not take the focus from what is disabled, so it leaves a field instead.
+    ['lost it when it was disabled', () => document.body],
+  ])('the focus goes to Edit when it is done, and Save %s', async (_name, focused) => {
     const save = holdSave()
     await rename()
-    save.resolve()
-    await settle()
+    if (focused() === document.body) {
+      find('#api-token-a-name').focus()
+      find('#api-token-a-name').blur()
+    }
+    expect(document.activeElement).toBe(focused())
+    await save.finish()
     expect(root.querySelector('#api-token-a-name')).toBeNull()
-    expect(document.activeElement).toBe(button('Edit Phone'))
+    expect(document.activeElement).toBe(button('Edit New phone'))
   })
 
-  it('but stays where the user has gone on to', async () => {
+  it('the focus stays where the user has gone on to', async () => {
     const save = holdSave()
     await rename()
     await click(button('Edit Script'))
     find('#api-token-b-name').focus()
-    save.resolve()
-    await settle()
+    await save.finish()
     expect(root.querySelector('#api-token-a-name')).toBeNull()
     expect(document.activeElement).toBe(find('#api-token-b-name'))
+  })
+
+  it.each([
+    ['above', -5000, true],
+    ['below', 5000, true],
+    ['in view', 100, false],
+  ])('the page stays where it is unless the token is in view: %s', async (_name, top, preventScroll) => {
+    const save = holdSave()
+    await rename()
+    scrollTo(row('Phone'), top)
+    const focus = vi.spyOn(button('Edit Phone'), 'focus')
+    await save.finish()
+    expect(focus.mock.calls).toEqual([[{ preventScroll }]])
+  })
+
+  it('what is typed meanwhile stays, and is all that is left to save', async () => {
+    const save = holdSave()
+    await click(button('Edit Phone'))
+    await click(find('#api-token-a-source'))
+    await enter('[aria-label="Data source"]', 'source:owntracks', 'change')
+    await click(button('Save'))
+    find('#api-token-a-name').focus()
+    await enter('#api-token-a-name', 'New phone')
+    await save.finish()
+    expect(row('Phone').textContent).toContain('Send your location from OwnTracks')
+    expect(document.activeElement).toBe(find('#api-token-a-name'))
+
+    await click(button('Save'))
+    expect(mocks.updateApiToken).toHaveBeenLastCalledWith('a', { name: 'New phone' })
+    expect(root.querySelector('#api-token-a-name')).toBeNull()
   })
 })

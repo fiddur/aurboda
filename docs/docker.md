@@ -266,14 +266,16 @@ last set; one that is forgotten is replaced by a [recovery link](account-recover
 `\password <username>` in `psql`.
 
 If others could reach the server while PostgreSQL did not ask, someone may have signed in without knowing a
-password, and none of the above ends that. Use **Sign out everywhere** on each user's
-[admin page](admin.md#signing-a-user-out), and ask the users to
+password, and none of the above ends that. Go through these steps for every account, the admins' first:
 
-- check that the email address under **Settings → Profile** is theirs, since recovery links go to it,
-- set a new password under **Settings → Password**. If it does not accept the one they know, someone may have
-  changed it: once the address is right, they can use a recovery link, or you can set one with `psql` as above,
-- look through their API tokens, connected apps, passkeys and linked sign-in providers in Settings, and their
-  Health Bridge devices under Data sources.
+1. Use **Sign out everywhere** on the user's [admin page](admin.md#signing-a-user-out). If the user cannot sign
+   in with the password they know, someone may have changed it: set one with `\password <username>` as above.
+2. The user signs in and checks that the email address under **Settings → Profile** is theirs, since recovery
+   links go to it, and that they know every passkey and linked sign-in provider in Settings.
+3. The user sets a new password under **Settings → Password**, which signs out everyone else. An account without
+   a password uses **Settings → Sessions → Sign out everywhere** instead.
+4. The user looks through their API tokens and connected apps in Settings, and their Health Bridge devices under
+   Data sources, which all keep working after that, and once more at what step 2 names.
 
 An admin's account gives access to more: look through the [sign-in providers](sso.md), the
 [mail server](admin.md#email-smtp) and the other admin settings, and cancel outstanding

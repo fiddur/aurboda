@@ -169,14 +169,14 @@ describe('in a time zone that changes its clocks', () => {
     const ends = (dates: string[]) =>
       `${JSON.stringify(dates)}.map((date) => expiryFor('date', date, new Date()))`
     // Chile goes from 24:00 back to 23:00, and from 24:00 on to 01:00.
-    expect(run('America/Santiago', ends(['2027-04-02', '2027-04-03', '2027-09-04']))).toEqual([
-      '2027-04-03T02:59:59.999Z',
-      '2027-04-04T03:59:59.999Z',
-      '2027-09-05T03:59:59.999Z',
+    expect(run('America/Santiago', ends(['2026-04-03', '2026-04-04', '2026-09-05']))).toEqual([
+      '2026-04-04T02:59:59.999Z',
+      '2026-04-05T03:59:59.999Z',
+      '2026-09-06T03:59:59.999Z',
     ])
-    expect(run('Europe/Stockholm', ends(['2027-03-28', '2027-10-31']))).toEqual([
-      '2027-03-28T21:59:59.999Z',
-      '2027-10-31T22:59:59.999Z',
+    expect(run('Europe/Stockholm', ends(['2026-03-29', '2026-10-25']))).toEqual([
+      '2026-03-29T21:59:59.999Z',
+      '2026-10-25T22:59:59.999Z',
     ])
   })
 

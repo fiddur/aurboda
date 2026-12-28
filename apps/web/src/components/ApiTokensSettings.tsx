@@ -1,4 +1,4 @@
-import type { ApiToken, UpdateApiTokenBody } from '@aurboda/api-spec'
+import type { ApiToken, CreateApiTokenBody, UpdateApiTokenBody } from '@aurboda/api-spec'
 
 import { tokenScopeInfo } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -22,6 +22,7 @@ import {
   revokeConfirmMessage,
   tokenAccessLabel,
   tokenAccessOf,
+  type TokenForm,
   tokenFormOf,
   tokenPatch,
 } from './api-tokens'
@@ -60,9 +61,10 @@ function CreateApiToken() {
   const [form, setForm] = useState(emptyTokenForm)
 
   const createMut = useMutation({
-    mutationFn: createApiToken,
+    mutationFn: ({ body }: { body: CreateApiTokenBody; sent: TokenForm }) => createApiToken(body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: API_TOKENS_KEY }),
-    onSuccess: () => setForm(emptyTokenForm),
+    // Emptied only as it was sent: what was typed since is for the next token.
+    onSuccess: (_created, { sent }) => setForm((current) => (current === sent ? emptyTokenForm : current)),
   })
 
   const now = new Date()
@@ -70,7 +72,7 @@ function CreateApiToken() {
   const onCreate = (e: Event) => {
     e.preventDefault()
     const body = newTokenBody(form, new Date())
-    if (body) createMut.mutate(body)
+    if (body) createMut.mutate({ body, sent: form })
     // Its date has passed since the form was drawn. Drawn again, it says so.
     else setForm({ ...form })
   }
@@ -91,39 +93,65 @@ function CreateApiToken() {
   )
 }
 
+/** The token is as it was when the form opened: against a list read again since, an untouched field would look changed. */
+interface TokenDraft {
+  form: TokenForm
+  token: ApiToken
+}
+
+const isInView = (element: Element): boolean => {
+  const { bottom, top } = element.getBoundingClientRect()
+  return bottom > 0 && top < window.innerHeight
+}
+
 function ApiTokenItem({ token }: { token: ApiToken }) {
   const queryClient = useQueryClient()
-  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<TokenDraft | null>(null)
   const item = useRef<HTMLLIElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: API_TOKENS_KEY })
+  /** Shows the change at once. Reading the list again takes a while, and may fail. */
+  const changeList = (change: (tokens: ApiToken[]) => ApiToken[]) =>
+    queryClient.setQueryData<ApiToken[]>(API_TOKENS_KEY, (tokens) => tokens && change(tokens))
 
   const updateMut = useMutation({
-    mutationFn: (patch: UpdateApiTokenBody) => updateApiToken(token.id, patch),
+    mutationFn: ({ patch }: { patch: UpdateApiTokenBody; sent: TokenDraft | null }) =>
+      updateApiToken(token.id, patch),
     onSettled: refresh,
-    onSuccess: () => showForm(false),
+    onSuccess: (changed, { sent }) => {
+      changeList((tokens) => tokens.map((other) => (other.id === changed.id ? changed : other)))
+      if (draft === sent) return showDraft(null)
+      // Changed while it was saved: it stays open with what is not saved yet.
+      updateMut.reset()
+      setDraft(draft && { form: draft.form, token: changed })
+    },
   })
-  const revokeMut = useMutation({ mutationFn: () => revokeApiToken(token.id), onSettled: refresh })
+  const revokeMut = useMutation({
+    mutationFn: () => revokeApiToken(token.id),
+    onSettled: refresh,
+    onSuccess: () => changeList((tokens) => tokens.filter(({ id }) => id !== token.id)),
+  })
   const isPending = updateMut.isPending || revokeMut.isPending
 
   // What had the focus goes with the form or the offer, and a keyboard user would start over from the top.
-  // It stays where it is once the user has gone on to something else while the save was on its way.
-  const showForm = (show: boolean) => {
+  // It stays where it is, and so does the page, once the user has gone on to something else during a save.
+  const showDraft = (shown: TokenDraft | null) => {
     updateMut.reset()
-    setEditing(show)
+    setDraft(shown)
     const focused = document.activeElement
-    if (!focused || focused === document.body || item.current?.contains(focused)) editButton.current?.focus()
+    if (focused && focused !== document.body && !item.current?.contains(focused)) return
+    editButton.current?.focus({ preventScroll: !item.current || !isInView(item.current) })
   }
 
   // Closed now, the form would look cancelled while the save goes through. Not `disabled`: it takes the focus after.
   const onEdit = () => {
-    if (!updateMut.isPending) showForm(!editing)
+    if (!updateMut.isPending) showDraft(draft ? null : { form: tokenFormOf(token), token })
   }
 
   const onUpdate = (patch: UpdateApiTokenBody) => {
     const access = patch.scopes === undefined ? null : tokenAccessOf(patch.scopes)
     const question = accessConfirmMessage(token.name, tokenAccessOf(token.scopes), access)
-    if (question === null || window.confirm(question)) updateMut.mutate(patch)
+    if (question === null || window.confirm(question)) updateMut.mutate({ patch, sent: draft })
   }
 
   const onRevoke = () => {
@@ -146,7 +174,7 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
           type="button"
           class="btn-secondary"
           aria-disabled={updateMut.isPending}
-          aria-expanded={editing}
+          aria-expanded={draft !== null}
           aria-label={`Edit ${token.name}`}
           onClick={onEdit}
         >
@@ -162,11 +190,12 @@ function ApiTokenItem({ token }: { token: ApiToken }) {
           Revoke
         </button>
       </div>
-      {editing ? (
+      {draft ? (
         <EditApiToken
-          token={token}
+          draft={draft}
           saving={updateMut.isPending}
-          onCancel={() => showForm(false)}
+          onCancel={() => showDraft(null)}
+          onChange={setDraft}
           onSave={onUpdate}
         />
       ) : (
@@ -209,19 +238,19 @@ function LimitOffer({
 }
 
 function EditApiToken({
+  draft,
   onCancel,
+  onChange,
   onSave,
   saving,
-  token: current,
 }: {
+  draft: TokenDraft
   onCancel: () => void
+  onChange: (draft: TokenDraft) => void
   onSave: (patch: UpdateApiTokenBody) => void
   saving: boolean
-  token: ApiToken
 }) {
-  // As it was when the form opened: against a list read again since, an untouched field would look changed.
-  const [token] = useState(current)
-  const [form, setForm] = useState(() => tokenFormOf(token))
+  const { form, token } = draft
   const now = new Date()
 
   const onSubmit = (e: Event) => {
@@ -229,7 +258,7 @@ function EditApiToken({
     const patch = tokenPatch(token, form, new Date())
     if (patch) onSave(patch)
     // As in the form for a new token: its date has passed.
-    else setForm({ ...form })
+    else onChange({ ...draft })
   }
 
   return (
@@ -238,7 +267,7 @@ function EditApiToken({
         form={form}
         idPrefix={`api-token-${token.id}`}
         now={now}
-        onChange={setForm}
+        onChange={(changed) => onChange({ form: changed, token })}
         token={token}
       />
       <div class="api-tokens-item-buttons">
