@@ -1,3 +1,4 @@
+import { sourceTokenScopes } from '@aurboda/api-spec'
 import express, { type Request } from 'express'
 import supertest from 'supertest'
 import { describe, expect, test } from 'vitest'
@@ -444,7 +445,11 @@ describe('bearerAccount', () => {
 
   test("a token that will be refused draws nothing from its owner's upload budget", async () => {
     const { apiTokenAuth } = createTestApiTokenAuth([
-      { scopes: ['source:owntracks'], token: 'aur_pat_phone', username: 'alice' },
+      ...sourceTokenScopes.map((scope) => ({
+        scopes: [scope],
+        token: `aur_pat_${scope}`,
+        username: 'alice',
+      })),
       { expires_at: new Date(0), token: 'aur_pat_expired', username: 'alice' },
       { token: 'aur_pat_full', username: 'alice' },
     ])
@@ -469,7 +474,7 @@ describe('bearerAccount', () => {
       (await supertest(app).post('/uploads').set('Authorization', `Bearer ${token}`)).status
 
     for (let i = 0; i <= RATE_LIMITS.uploads.capacity; i++) {
-      expect(await upload('aur_pat_phone')).toBe(200)
+      for (const scope of sourceTokenScopes) expect(await upload(`aur_pat_${scope}`)).toBe(200)
       expect(await upload('aur_pat_expired')).toBe(200)
     }
     for (let i = 0; i < RATE_LIMITS.uploads.capacity; i++) expect(await upload('aur_pat_full')).toBe(200)

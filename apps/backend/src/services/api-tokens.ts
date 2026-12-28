@@ -11,7 +11,6 @@ export const API_TOKEN_PREFIX = 'aur_pat_'
 export const MAX_API_TOKENS_PER_USER = 50
 /** A location post every few seconds must not write the token's row every time. */
 export const LAST_USED_RESOLUTION_MS = 5 * 60 * 1000
-/** Longer than a deploy overlap, in which the version before expiries does not refuse an expired token. */
 const MIN_EXPIRY_MS = 60 * 60 * 1000
 const MAX_EXPIRY_YEARS = 10
 
