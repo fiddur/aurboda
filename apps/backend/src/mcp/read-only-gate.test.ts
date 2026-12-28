@@ -91,6 +91,7 @@ describe('isToolAllowedWhenReadOnly', () => {
     'add_person_date',
     'update_person_date',
     'delete_person_date',
+    'check_archive_import_paths',
     'create_health_bridge_pairing',
     'match_routes',
     'match_segment',

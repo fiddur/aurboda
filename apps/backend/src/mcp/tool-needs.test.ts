@@ -5,7 +5,6 @@ import { isMutatingMcpTool } from '../services/usage-channel.ts'
 
 /** They change nothing of yours, but show what is not read: ways into the account, or what is on another server. */
 const READING_TOOLS_WITH_ANOTHER_NEED = {
-  check_archive_import_paths: ['write:sources'],
   export_data_dump: ['unlisted'],
   find_food_by_barcode: ['write:food'],
   get_dropbox_folder: ['write:sources'],

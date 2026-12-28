@@ -22,7 +22,6 @@ const ALLOWED_POSTS = new Set([
   '/notifications/push/test',
   '/oauth/authorizations',
 ])
-const ARCHIVE_IMPORT_CHECK = /^\/archive-imports\/[^/]+\/check$/
 const ACTIVITY_SHARE_PREVIEW = /^\/feed\/activities\/[^/]+\/preview$/
 const NOTIFICATION_READ = /^\/notifications\/(read-all|[^/]+\/read)$/
 const NOTIFICATION_PREFERENCE = /^\/notifications\/types\/[^/]+$/
@@ -49,7 +48,6 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
   POST: [
     (path) => ALLOWED_POSTS.has(path),
     (path) => ACTIVITY_SHARE_PREVIEW.test(path),
-    (path) => ARCHIVE_IMPORT_CHECK.test(path),
     (path) => NOTIFICATION_READ.test(path),
   ],
   PUT: [(path) => path === '/account/email', (path) => NOTIFICATION_PREFERENCE.test(path)],

@@ -379,8 +379,9 @@ their account. No new data is stored until the plan is renewed:
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
   `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notification_read`,
-  `mark_all_notifications_read`, `set_notification_preference`, `delete_push_subscription` and
-  `send_test_push` still work (`run_notification_action` does not).
+  `mark_all_notifications_read`, `set_notification_preference`, `delete_push_subscription`,
+  `send_test_push`, `disconnect_app` and `revoke_health_bridge_device` still work
+  (`run_notification_action` does not).
 - OwnTracks posts answer `402` with the same body.
 - Oura, Strava, Withings and Wahoo webhooks are acknowledged but not processed, and the background and on-demand
   pulls (Oura, Garmin, Gravl, Dropbox, Withings, Wahoo, RescueTime, Last.fm, calendars) skip the user. Strava jobs queued
