@@ -9,7 +9,6 @@ overrides:
   es-toolkit: '>=1.53.1 <2'
   satori>fflate: '>=0.7.5 <0.8'
   oxfmt>tinypool: '>=2.1.2 <3'
-  node-ical>rrule-temporal: 1.4.5
 
 importers:
 
@@ -109,8 +108,8 @@ importers:
         specifier: ^2.1.1
         version: 2.5.0
       node-ical:
-        specifier: 0.25.1
-        version: 0.25.1
+        specifier: ^0.27.7
+        version: 0.27.7
       nodemailer:
         specifier: ^10.3.1
         version: 10.6.11
@@ -3935,9 +3934,9 @@ packages:
   node-html-parser@6.1.13:
     resolution: {integrity: sha512-qIsTMOY4C/dAa5Q5vsobRpOOvPfC4pB61UVW2uSwZNUp0QU/jCekTal1vMmbO0DgdHeLUJpv/ARmDqErVxA3Sg==}
 
-  node-ical@0.25.1:
-    resolution: {integrity: sha512-YD8j+av9f1tlrWBkGjHi8Okv5yKyQPCRLV1IGDW5DgNHXhmoALLeKNdex9govQEJP/HipQDc5YQs2hu81XE/wA==}
-    engines: {node: '>=18'}
+  node-ical@0.27.7:
+    resolution: {integrity: sha512-F7IVw0ba9N1+uuf6LTVbQwAmCkTtxEwEu3FOvB1LbmUbOEwqtQ4UrNofgTPvZ5V7v80Fy9k/CjVs3l/AQwI12g==}
+    engines: {node: '>=22'}
 
   node-releases@2.0.70:
     resolution: {integrity: sha512-y/7KPRPlbPTIQqq+nXYiP3FPcnKP/9jGrMDENgjy72T2S6XhtnSjry0wbQhi7h/CR5BuR5Q4gN7zURnq9BEWIA==}
@@ -4299,9 +4298,6 @@ packages:
   router@2.3.0:
     resolution: {integrity: sha512-bpowRfGjEPe8t9R6fJIzhwmyCGAXwKvxBUsgJm+bJukwdcWmUXbMo7p22w7aYmQBPQTUMNqMV39YX0kMou3z8w==}
     engines: {node: '>= 18'}
-
-  rrule-temporal@1.4.5:
-    resolution: {integrity: sha512-g0qDEx7Wk1eaOKyZvBSTAz/DAfPnS+7GZT3vRShue6zIGCjkHWJs6evnGb7Nx2SVGKxOyMDUtKBBI53HMaFDKQ==}
 
   rrule-temporal@2.3.2:
     resolution: {integrity: sha512-NDvcBI/Xclxoih+UiPDfV/1cHeoJqyOa7B0Z0O4SqjVgixuwTR8K0mUCoQekEIEPUiTxac/OfaURzrevRpQK9Q==}
@@ -9302,9 +9298,10 @@ snapshots:
       css-select: 5.2.2
       he: 1.2.0
 
-  node-ical@0.25.1:
+  node-ical@0.27.7:
     dependencies:
-      rrule-temporal: 1.4.5
+      rrule-temporal: 2.3.2
+      temporal-polyfill: 1.0.9
 
   node-releases@2.0.70: {}
 
@@ -9759,10 +9756,6 @@ snapshots:
       path-to-regexp: 8.4.2
     transitivePeerDependencies:
       - supports-color
-
-  rrule-temporal@1.4.5:
-    dependencies:
-      '@js-temporal/polyfill': 0.5.1
 
   rrule-temporal@2.3.2:
     dependencies:
