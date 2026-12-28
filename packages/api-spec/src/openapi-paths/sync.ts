@@ -114,7 +114,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/ownTracks': {
     post: {
       description:
-        "The OwnTracks HTTP endpoint: point the OwnTracks app's HTTP mode here. Authenticates with HTTP Basic auth, not a bearer token: the Aurboda username, and as the password the account password or an API token (`POST /auth/tokens`). A passkey-only account uses an API token. A `location` message is stored as a location point with source owntracks (its `inregions` becoming the point's regions), a `waypoint` message as a place, and a `status` message is accepted and dropped; other message types are ignored. Answers an empty JSON array, the empty list of messages OwnTracks expects back.",
+        "The OwnTracks HTTP endpoint: point the OwnTracks app's HTTP mode here. Authenticates with HTTP Basic auth, not a bearer token: the Aurboda username, and as the password the account password or an API token (`POST /auth/tokens`). A passkey-only account uses an API token. A token limited to `source:owntracks` is enough. A `location` message is stored as a location point with source owntracks (its `inregions` becoming the point's regions), a `waypoint` message as a place, and a `status` message is accepted and dropped; other message types are ignored. Answers an empty JSON array, the empty list of messages OwnTracks expects back.",
       requestBody: {
         content: {
           'application/json': {
@@ -136,12 +136,15 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: ownTracksResponseSchema } },
           description: 'Accepted; an empty list of messages back',
         },
-        401: errorResponse('No Basic credentials, or the username, password or API token is wrong'),
+        401: errorResponse(
+          'No Basic credentials, the username, password or API token is wrong, or the API token has expired',
+        ),
         402: {
           content: { 'application/json': { schema: accountReadOnlyResponseSchema } },
           description:
             'The account is read-only: its plan expired past the grace period, so no new data is stored until it is renewed',
         },
+        403: errorResponse('The API token is limited to another data source'),
         500: errorResponse('Storing the message failed'),
       },
       summary: 'Receive an OwnTracks message',
@@ -152,7 +155,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/activitywatch': {
     post: {
       description:
-        "Push ActivityWatch window events from a device, as the ActivityWatch push agent does. Events are stored as screen time per device (`device_name`; existing records are matched by their source, start time, app and device) and categorised by the user's screen time categories. When the batch inserts or extends records, triggers deduction rule evaluation over the submitted events' time range.",
+        "Push ActivityWatch window events from a device, as the ActivityWatch push agent does. Events are stored as screen time per device (`device_name`; existing records are matched by their source, start time, app and device) and categorised by the user's screen time categories. When the batch inserts or extends records, triggers deduction rule evaluation over the submitted events' time range. An API token limited to `source:activitywatch` is enough.",
       requestBody: { content: { 'application/json': { schema: syncActivityWatchBodySchema } } },
       responses: {
         200: {
@@ -160,6 +163,8 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The import transaction committed',
         },
         400: errorResponse('Invalid body'),
+        401: errorResponse('Not authenticated, or the API token has expired'),
+        403: errorResponse('The API token is limited to another data source'),
         500: errorResponse('Import failed and the batch can be retried'),
       },
       security: [{ bearerAuth: [] }],

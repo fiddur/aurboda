@@ -213,7 +213,8 @@ portion, the person's own portions are converted, and the old base unit becomes 
 foods counted in it now use, so "2 bullar" stays two buns. What was logged without a quantity counts as the old base
 quantity. A portion that has the name of the new base unit becomes the base unit when it is of the same size, as `g`
 does once the food is per 100 g. Otherwise its weight goes in its name, on the meals too: "bullar (50 g)" when one
-of the `bullar` is 40 g now. Without a known weight the person's portions are removed, since their size would be
+of the `bullar` is 40 g now. A portion with its weight in its name keeps that weight when the page gives the base
+unit another. Without a known weight the person's portions are removed, since their size would be
 wrong, a default amount that counted in them or in the old base unit is cleared, and what was logged in the old base
 unit, or without a unit, keeps its numbers for good.
 

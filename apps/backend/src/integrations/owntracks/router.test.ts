@@ -3,18 +3,20 @@ import request from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createRateLimits } from '../../api/rate-limit-middleware.ts'
+import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from '../../services/api-tokens.ts'
 import {
   createTokenBucketLimiter,
   RATE_LIMITS,
   tooManyFailedLoginsMessage,
 } from '../../services/rate-limit.ts'
+import { createTestApiTokenAuth } from '../../test/fake-api-tokens-db.ts'
 import { createOwnTracksRouter, type OwnTracksDeps, parseBasicAuth } from './router.ts'
 
-const createFailedLogins = () =>
+const createFailedLogins = (now = () => 0) =>
   createRateLimits({
     accountOf: () => undefined,
     clientIp: () => '203.0.113.7',
-    now: () => 0,
+    now,
     uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
   }).failedLogins
 
@@ -85,12 +87,24 @@ describe('parseBasicAuth', () => {
 })
 
 describe('OwnTracks Router', () => {
+  const tokens = createTestApiTokenAuth([
+    { token: 'aur_pat_alice', username: 'alice' },
+    { scopes: ['source:owntracks'], token: 'aur_pat_phone', username: 'alice' },
+    { scopes: ['source:scrobbles'], token: 'aur_pat_scrobbler', username: 'alice' },
+    { expires_at: new Date(0), token: 'aur_pat_expired', username: 'alice' },
+    {
+      expires_at: new Date(0),
+      scopes: ['source:owntracks'],
+      token: 'aur_pat_expired_phone',
+      username: 'alice',
+    },
+  ])
   const mockDeps: Omit<OwnTracksDeps, 'failedLogins'> = {
     insertLocation: vi.fn(),
     insertPlace: vi.fn(),
     loginToUserDb: vi.fn(),
     onLocationInserted: vi.fn(),
-    resolveApiToken: vi.fn(async (token: string) => (token === 'aur_pat_alice' ? 'alice' : null)),
+    authorizeApiToken: vi.fn(tokens.apiTokenAuth.authorize),
     serviceRole: 'aurboda_service',
     userExists: vi.fn(async (user: string) => user !== 'nodatabase'),
   }
@@ -248,6 +262,82 @@ describe('OwnTracks Router', () => {
       expect(mockDeps.loginToUserDb).not.toHaveBeenCalled()
     })
 
+    test('a token made for OwnTracks stores the location', async () => {
+      vi.mocked(mockDeps.insertLocation).mockResolvedValue()
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('alice', 'aur_pat_phone'))
+        .send(location)
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.insertLocation).toHaveBeenCalledWith('alice', expect.objectContaining({ lat: 59.3293 }))
+    })
+
+    test.each(['aur_pat_expired', 'aur_pat_expired_phone'])('%s is a 401 that says so', async (token) => {
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('alice', token))
+        .send(location)
+
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: API_TOKEN_EXPIRED_MESSAGE, success: false })
+      expect(response.headers['www-authenticate']).toBe('Basic realm="OwnTracks"')
+      expect(mockDeps.insertLocation).not.toHaveBeenCalled()
+    })
+
+    test('a token for another source is a 403 that says so, without a challenge', async () => {
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('alice', 'aur_pat_scrobbler'))
+        .send(location)
+
+      expect(response.status).toBe(403)
+      expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:scrobbles']), success: false })
+      expect(response.headers['www-authenticate']).toBeUndefined()
+      expect(mockDeps.insertLocation).not.toHaveBeenCalled()
+    })
+
+    test.each(['aur_pat_expired', 'aur_pat_scrobbler', 'aur_pat_phone'])(
+      "another user's name with %s is the generic 401, and no use of the token",
+      async (token) => {
+        tokens.calls.recorded.length = 0
+        for (const row of tokens.rows) row.last_used_at = null
+        const response = await request(createTestApp())
+          .post('/ownTracks')
+          .set('Authorization', basicAuth('bob', token))
+          .send(location)
+
+        expect(response.status).toBe(401)
+        expect(response.body).toEqual({ error: 'Invalid credentials', success: false })
+        expect(mockDeps.insertLocation).not.toHaveBeenCalled()
+        expect(tokens.calls.recorded).toEqual([])
+      },
+    )
+
+    test('a verdict that names someone else is refused, whatever the resolver was asked', async () => {
+      vi.mocked(mockDeps.authorizeApiToken).mockResolvedValueOnce({ outcome: 'accepted', user: 'alice' })
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('bob', 'aur_pat_alice'))
+        .send(location)
+
+      expect(response.status).toBe(401)
+      expect(mockDeps.insertLocation).not.toHaveBeenCalled()
+    })
+
+    test('a token lookup that fails is a server fault', async () => {
+      vi.mocked(mockDeps.authorizeApiToken).mockRejectedValueOnce(new Error('Connection refused'))
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('alice', 'aur_pat_alice'))
+        .send(location)
+
+      expect(response.status).toBe(500)
+      expect(response.body).toEqual({ error: 'Internal server error', success: false })
+      logged.mockRestore()
+    })
+
     test('an unknown token is refused without a password check', async () => {
       const response = await request(createTestApp())
         .post('/ownTracks')
@@ -270,7 +360,7 @@ describe('OwnTracks Router', () => {
 
       expect(response.status).toBe(200)
       expect(mockDeps.loginToUserDb).toHaveBeenCalledWith('alice', 'secret')
-      expect(mockDeps.resolveApiToken).not.toHaveBeenCalled()
+      expect(mockDeps.authorizeApiToken).not.toHaveBeenCalled()
     })
   })
 
@@ -330,18 +420,53 @@ describe('OwnTracks Router', () => {
       expect(mockDeps.loginToUserDb).not.toHaveBeenCalled()
     })
 
-    test('a token that is not the named user’s counts as a failure', async () => {
+    test.each([
+      ['an expired', 'aur_pat_expired', 401],
+      ['a wrong-scope', 'aur_pat_scrobbler', 403],
+      ['an unknown', 'aur_pat_revoked', 401],
+    ])('%s token does not count as a failed login', async (_name, token, status) => {
       const app = createTestApp()
-      for (let i = 0; i <= free; i++) expect((await post(app, 'alice', 'aur_pat_revoked')).status).toBe(401)
-      expect((await post(app, 'alice', 'aur_pat_alice')).status).toBe(429)
+      for (let i = 0; i <= free + 1; i++) expect((await post(app, 'alice', token)).status).toBe(status)
+      expect((await post(app, 'alice', 'aur_pat_alice')).status).toBe(200)
+    })
+
+    test("another user's name with a token does not count against that user", async () => {
+      const app = createTestApp()
+      for (let i = 0; i <= free + 1; i++) expect((await post(app, 'bob', 'aur_pat_alice')).status).toBe(401)
+      vi.mocked(mockDeps.loginToUserDb).mockResolvedValue()
+      expect((await post(app, 'bob', 'right')).status).toBe(200)
+    })
+
+    test('a token is answered as ever while the password has to wait', async () => {
+      const app = createTestApp()
+      wrongPassword()
+      await fail(app, free + 1)
+      expect((await post(app, 'alice', 'right')).status).toBe(429)
+      expect((await post(app, 'alice', 'aur_pat_alice')).status).toBe(200)
+      expect((await post(app, 'alice', 'aur_pat_expired')).status).toBe(401)
+      expect((await post(app, 'alice', 'aur_pat_revoked')).status).toBe(401)
+    })
+
+    test("a phone that goes on sending a token does not draw out the wait for its owner's password", async () => {
+      let now = 0
+      const failedLogins = createFailedLogins(() => now)
+      const app = createTestApp(failedLogins)
+      wrongPassword()
+      await fail(app, free + 1)
+      vi.mocked(mockDeps.loginToUserDb).mockResolvedValue()
+
+      now = 900
+      for (const token of ['aur_pat_alice', 'aur_pat_revoked']) await post(app, 'alice', token)
+      expect((await post(app, 'alice', 'right')).status).toBe(429)
+      now = 1000
+      expect((await post(app, 'alice', 'right')).status).toBe(200)
     })
 
     test('counts against the budget POST /login draws on, whatever the case of the name', async () => {
       const failedLogins = createFailedLogins()
       for (let i = 0; i <= free; i++) failedLogins.begin({} as express.Request, 'alice')
 
-      const response = await post(createTestApp(failedLogins), 'Alice', 'aur_pat_alice')
-      expect(response.status).toBe(429)
+      expect((await post(createTestApp(failedLogins), 'Alice', 'right')).status).toBe(429)
     })
 
     test('the right password clears the failures', async () => {

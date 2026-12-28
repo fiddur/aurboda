@@ -33,6 +33,7 @@ import {
   type MatchedIngredient,
   matchesToRemember,
 } from './matched.ts'
+import { withSuffix } from './text.ts'
 
 const MAX_NAME = 255
 const MAX_HOST_IN_NAME = 100
@@ -45,15 +46,12 @@ export const identityOf = (recipe: RecipeRead): RecipeIdentity => ({
   url_key: recipeUrlKey(recipe.url),
 })
 
-const withSuffix = (name: string, suffix: string): string =>
-  `${name.slice(0, MAX_NAME - suffix.length).toWellFormed()}${suffix}`
-
 /** `upsertFoodItem` overwrites the food item that has the name, so a recipe needs one of its own. */
 const freeName = async (tx: Queryable, name: string, host: string): Promise<string> => {
   const site = ` (${host.slice(0, MAX_HOST_IN_NAME)})`
   let candidate = name
   for (let n = 1; await getFoodItemByName(tx, candidate); n++) {
-    candidate = withSuffix(name, n === 1 ? site : `${site} ${n}`)
+    candidate = withSuffix(name, n === 1 ? site : `${site} ${n}`, MAX_NAME)
   }
   return candidate
 }

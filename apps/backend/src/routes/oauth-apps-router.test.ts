@@ -11,6 +11,7 @@ import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
 import { createMcpRouter } from '../mcp.ts'
 import { createBearerUser } from '../services/bearer-user.ts'
 import { validateScopedToken } from '../services/oauth.ts'
+import { createTestApiTokenAuth } from '../test/fake-api-tokens-db.ts'
 import { createFakeOAuthDb } from '../test/fake-oauth-db.ts'
 import { createOAuthAppsRouter } from './oauth-apps-router.ts'
 import { createOAuthConsentRouter } from './oauth-consent-router.ts'
@@ -46,8 +47,8 @@ const setup = () => {
     '/oauth',
     createOAuthConsentRouter(signedIn, deps, async () => {}),
   )
-  const bearerUser = createBearerUser({ auth, resolveApiToken: async () => null })
-  app.get('/metrics', createAuthMiddleware(bearerUser, httpError(401, 'Unauthorized')), (_req, res) => {
+  const bearerAuth = createBearerUser({ apiTokens: createTestApiTokenAuth([]).apiTokenAuth, auth })
+  app.get('/metrics', createAuthMiddleware(bearerAuth, httpError(401, 'Unauthorized')), (_req, res) => {
     res.json({ success: true })
   })
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

@@ -18,6 +18,10 @@ export const pageText = (value: unknown, max: number): string | undefined => {
   return text === '' ? undefined : text
 }
 
+/** The name with the suffix whole, cut before it to fit. */
+export const withSuffix = (name: string, suffix: string, max: number): string =>
+  `${name.slice(0, max - suffix.length).toWellFormed()}${suffix}`
+
 export const positiveNumber = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 
