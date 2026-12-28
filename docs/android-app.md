@@ -1004,35 +1004,59 @@ Add tab's pending queue.
 
 ## Update channels
 
-Only the `github` build flavor (the APK on GitHub releases) updates itself; the Google Play and
-F-Droid builds are updated by their store and share a no-op `SelfUpdate`. See
+Only the `github` build flavor (the APK servers carry and GitHub releases hold) updates itself; the
+Google Play and F-Droid builds are updated by their store and share a no-op `SelfUpdate`. See
 [Android distribution: GitHub, Google Play and F-Droid](android-stores.md) for the flavors.
 
-The `github` build checks `BuildConfig.VERSION_JSON_URL` for a newer build (`checkForUpdate`,
-called from `SelfUpdate` in `src/github/java/net/aurboda/update/`). CI bakes the URL in per branch
-(`.github/workflows/android.yml`):
+**The server is the channel.** The Docker image carries the signed APK built from the same commit, and the app
+updates from the server it is signed in to, so app and server stay on the same version: an app signed in to a
+server on `:latest` follows the releases, one on `:develop` follows develop.
 
-| Built from | Release                             | `VERSION_JSON_URL`                      |
-| ---------- | ----------------------------------- | --------------------------------------- |
-| `main`     | `v1.0.<versionCode>`, marked latest | `releases/latest/download/version.json` |
-| `develop`  | pre-release on the fixed tag `beta` | `releases/download/beta/version.json`   |
+- `GET /api/status` tells what the server carries as `android_app`: `version_code`, `version_name`,
+  `size_bytes` and `sha256`, or null when it carries none.
+- `GET /api/android/aurboda.apk` is the file, without authentication. The web app's download links point there,
+  or to the latest GitHub release when the server carries none.
 
-A stable install therefore only ever updates to the next main release; a beta install
-(APK from the `beta` pre-release) follows develop. Local builds default to the beta
-channel. A `downloadUrl` that is not `https://` is refused as a failed check, unless the build's
-`VERSION_JSON_URL` is itself `http://`. The tag is `beta`, not `develop`: a tag named like a branch shadows the branch in
-git ref resolution (`git fetch origin develop` would fetch the tag). `versionCode` is `git rev-list --count HEAD` (`scripts/release-version.sh`), monotonic within each channel. On `main`
-every release builds the APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the
-release's Docker image tag (`.github/workflows/release.yml`); its release notes are the release PR's change list.
+The backend reads `apk/aurboda.apk` and `apk/version.json` at the repository root (`/app/apk/` in the image)
+once at startup (`apps/backend/src/services/android-app.ts`). `docker.yml` puts them there before the image build;
+a build from source has neither and offers no app.
 
-`android.yml` has three jobs, so that third-party setup actions and npm and Gradle dependencies never run beside the
-signing key, nor either beside the token that publishes:
+When the app starts signed in, or the user signs in, `SelfUpdate` (`src/github/java/net/aurboda/update/`) asks
+that server (`checkForUpdate`) and offers its app when the `versionCode` is higher than its own. An older one is never offered, since
+Android refuses a downgrade, and a server from before `android_app` offers nothing. Android's `DownloadManager`
+fetches the APK, and it is offered for install only when its SHA-256 is the one the server told; otherwise it is
+deleted, with "The downloaded file was damaged. Try again." A finished download from an earlier start is checked the
+same way before it is offered. Signing in to another server starts over with that server's app. Android itself
+installs an update only when it is signed with the same key as the installed app.
 
-| Job       | Does                                                                                                     | Holds                                        |
-| --------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `build`   | Builds the unsigned release APK and runs the unit tests; on a push also writes `version.json`            | No secrets, a read-only token                |
-| `sign`    | Aligns and signs the APK, verifies it and logs the certificate's SHA-256; artifact `aurboda-release-apk` | The four `ANDROID_*` secrets, no permissions |
-| `publish` | Creates the GitHub release with `aurboda.apk` and `version.json`; on a push only                         | A token that can write releases              |
+`versionCode` is `git rev-list --count HEAD` (`scripts/release-version.sh`), which grows with every build of a branch.
+
+**GitHub releases** hold the same APK, to install the app without a server that carries it:
+
+| Built from | Release                             |
+| ---------- | ----------------------------------- |
+| `main`     | `v1.0.<versionCode>`, marked latest |
+| `develop`  | pre-release on the fixed tag `beta` |
+
+They also hold a `version.json`. Installs from before the app asked its server read it there
+(`releases/latest/download/version.json`, or `releases/download/beta/version.json` in a develop build), and through it
+reach a version that does. The tag is `beta`, not `develop`: a tag named like a branch
+shadows the branch in git ref resolution (`git fetch origin develop` would fetch the tag). On `main` every release builds the
+APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the release's Docker image tag
+(`.github/workflows/release.yml`); its release notes are the release PR's change list.
+
+`.github/workflows/docker.yml` calls `android.yml` before it builds the image. `android.yml` has four jobs, so that
+third-party setup actions and npm and Gradle dependencies never run beside the signing key, nor either beside the token
+that publishes:
+
+| Job       | Does                                                                                                                               | Holds                                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `build`   | Builds the unsigned release APK and writes `version.json`                                                                          | No secrets, a read-only token                |
+| `test`    | Runs the unit tests, beside `build`; a failure stops `sign`                                                                        | No secrets, a read-only token                |
+| `sign`    | Aligns, signs and verifies the APK, logs the certificate's SHA-256; artifact `aurboda-release-apk` (`aurboda.apk`, `version.json`) | The four `ANDROID_*` secrets, no permissions |
+| `publish` | Creates the GitHub release with that artifact's two files; on a push only                                                          | A token that can write releases              |
+
+The image build takes the same artifact, and fails when the APK's version is not the one of its commit.
 
 A manual run (_Actions → Build Android APK → Run workflow_) builds and signs without publishing, which is how
 to test a change to the pipeline before it merges. The secrets are listed in
@@ -1052,7 +1076,7 @@ AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the ser
 password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`,
 so the login screenshots show the "Not encrypted" line under the server URL
 ([Server URL and unencrypted servers](#server-url-and-unencrypted-servers)).
-The self-updater points at an unreachable URL, so no update prompt covers the screens.
+That server carries no app, so no update prompt covers the screens; `UpdateTest` has a run of its own at the end.
 
 `SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
 `example.invalid` to show the no-provider sentence (`login-no-provider`), then the username
@@ -1095,12 +1119,20 @@ on Settings with the notice to add another way in (`add-method`); after **Log Ou
 app stays signed out (`refused`; its screenshots are prefixed `password-off-`). The switch is turned
 back on in a `finally`, and the test fails when that does not work, so the other tests find it on.
 
-All three tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
+`UpdateTest` updates the app from its server. After the run of the other tests,
+`scripts/android-emulator-update-run.sh` copies a second debug build, version `1.0.1000000`, and its
+`version.json` into the backend's `/app/apk/`, restarts it, and runs this test alone with the `updateVersion`
+argument, without which it is skipped. It logs in, waits for the offer (`available`), taps **Update**, waits
+until `DownloadManager` is done and the hash is checked (`ready`), and taps **Install**, which opens Android's
+installer or its question about installing from this app (`installer`; its screenshots are prefixed `update-`).
+It stops there, since a finished install would replace the app under test.
+
+All the tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
 steps they share, the two-step login among them), so their order does not matter.
 
 The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
-(the whole device log), `backend.log` and the instrumented test report; the job summary lists the
-files. A session that has `gh` (REST calls only) lists it with
+(the whole device log), `backend.log` and the instrumented test reports (`test-report/`, and
+`update-test-report/` of the update run); the job summary lists the files. A session that has `gh` (REST calls only) lists it with
 `gh api repos/<owner>/<repo>/actions/runs/<run>/artifacts` and downloads the zip from
 `gh api repos/<owner>/<repo>/actions/artifacts/<id>/zip`; with only the GitHub MCP tools,
 `download_workflow_run_artifact` gives its download URL.

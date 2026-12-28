@@ -106,7 +106,7 @@ server itself ([strava.md](strava.md)).
 Docker images are built and pushed to Docker Hub by GitHub Actions: `fiddur/aurboda:latest`
 from `main` (releases) and `fiddur/aurboda:develop` from `develop` (every merged PR). Each
 release is also tagged with its own version, `fiddur/aurboda:v1.0.<n>`, the same number as the
-Android app of that release; see [Versions and rollback](#versions-and-rollback).
+Android app of that release, which the image carries; see [Versions and rollback](#versions-and-rollback).
 
 ### Pull the latest image:
 
@@ -172,6 +172,12 @@ Rolling back past the release that brought renewable sessions (see
 app out: an older release reads such a session as one without an issue time, and refuses it for an
 account whose sessions were ended once (a password change or reset, or **Sign out everywhere**). Sign
 in again; API tokens and data are not affected.
+
+The server carries the Android app built from its own commit, at `/api/android/aurboda.apk`, and the app
+updates from the server it is signed in to ([Update channels](android-app.md#update-channels)): upgrading the
+server is what brings the next app. A rollback does not take the app back. Android installs no
+older version over a newer one, so a phone that already updated keeps the newer app, which is offered nothing until
+the server is past that version again.
 
 ### Using existing PostgreSQL
 
@@ -325,6 +331,11 @@ version uses it.
 docker build -t aurboda .
 ```
 
+An image built from source carries no Android app: `apk/` in the repository is empty, `android_app` in
+`/api/status` is null, the web app links to the latest GitHub release instead, and the app is offered no updates. To carry one, put
+`aurboda.apk` and `version.json` from a [release](https://github.com/fiddur/aurboda/releases) in `apk/` before the
+build.
+
 ### Run locally:
 
 ```bash
@@ -455,12 +466,13 @@ The container monitors both nginx and the backend. If either process crashes, th
 Docker images are built automatically by GitHub Actions:
 
 - **Trigger**: Push to `develop` (`.github/workflows/docker.yml`) or to `main`, where
-  `.github/workflows/release.yml` calls it on every release
+  `.github/workflows/release.yml` calls it on every release. It first calls `android.yml`, whose signed APK
+  goes into the image
 - **Registry**: Docker Hub
 - **Image**: `fiddur/aurboda`
 - **Tags**:
   - `latest` - from `main`: released state, what production runs
-  - `v1.0.<n>` - from `main`: one release, never moved (the same number as its Android release)
+  - `v1.0.<n>` - from `main`: one release, never moved (the same number as the Android app it carries)
   - `develop` - from `develop`: every merged PR, for beta instances
   - `<sha>` - specific commit (both branches)
 
@@ -477,9 +489,9 @@ The repository secrets each workflow needs, besides the `GITHUB_TOKEN` GitHub pr
 
 | Workflow                                         | Secrets                                                                                             |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `docker.yml`                                     | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`                                                             |
+| `docker.yml`                                     | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, and those of `android.yml`, which it calls                 |
 | `android.yml` (the `sign` job only)              | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
-| `release.yml`                                    | Those of `docker.yml` and `android.yml`, which it calls                                             |
+| `release.yml`                                    | Those of `docker.yml`, which it calls                                                               |
 | `release-pr.yml`                                 | `RELEASE_PR_TOKEN`, optional: without it the release PR's checks do not start by themselves         |
 | `ci.yml`, `android-emulator.yml` and `audit.yml` | None                                                                                                |
 
@@ -528,10 +540,10 @@ scripts/release-pr.sh        # opens or refreshes the PR, body = What's new + me
 image fresh and as an upgrade of the previous release's image, and post a gate review. Merging
 it runs `.github/workflows/release.yml`, which gives the release its number, `v1.0.<n>`
 (`scripts/release-version.sh`: the commit count of the merge commit on `main`), and on every
-release, whatever it touches, pushes `fiddur/aurboda:latest` and `fiddur/aurboda:v1.0.<n>` and
-publishes the stable Android release `v1.0.<n>`, whose notes are the release PR's What's new
-section and change list (`scripts/release-notes.sh`). `develop` keeps feeding the `develop` image and the `beta` Android
-pre-release.
+release, whatever it touches, builds the Android app, publishes it as the GitHub release `v1.0.<n>`, whose
+notes are the release PR's What's new section and change list (`scripts/release-notes.sh`), and
+then pushes `fiddur/aurboda:latest` and `fiddur/aurboda:v1.0.<n>` with that app in them. `develop` keeps feeding the
+`develop` image, with its own app, and the `beta` Android pre-release.
 The previous release is `main`'s tip before the release PR merges, and the upgrade leg starts
 from the image that release shipped: the last image-relevant commit on the `develop` tip it
 released, which `develop`'s own build already tagged `fiddur/aurboda:<sha7>`. The tryout derives
