@@ -212,8 +212,8 @@ Aurboda keeps no passwords of its own. Each account is a PostgreSQL role, and si
 means connecting as that role. So PostgreSQL has to ask for a password on the connections Aurboda makes.
 Where it lets them in without one (`trust`, or a `peer` or `cert` line that fits, in `pg_hba.conf`), Aurboda
 refuses password sign-in: the login page says that password sign-in does not work on this server right now, and
-the server log names the reason, at startup too. OwnTracks phones that use the account's password are refused as well. Sessions already signed
-in, passkeys, sign-in providers and API tokens (also in OwnTracks) keep working.
+the server log names the reason, at startup too. OwnTracks phones that use the account's password are refused as
+well. Sessions already signed in, passkeys, sign-in providers and API tokens (also in OwnTracks) keep working.
 
 The bundled `docker-compose.yml` needs no change. The `postgres` and `postgis` images ask for a password on
 connections from other containers, but not on the Unix socket, `127.0.0.1` or `::1`. It matters when
@@ -254,15 +254,21 @@ If you chose the wrong one, run both commands again with the other. Last, look a
 docker compose exec postgres psql -U aurboda_service -d postgres -c 'SELECT type, database, user_name, address, auth_method, error FROM pg_hba_file_rules'
 ```
 
-Every line whose type starts with `host` should now say `scram-sha-256` or `md5`. One that still says `trust`
-was added by hand: change it in the file, and reload again.
+Every line whose type starts with `host` should now say `scram-sha-256` or `md5`. Change one that still says
+`trust` in the file by hand, and reload again. `error` has to be empty in every line: with a mistake in any of
+them PostgreSQL keeps the rules it had.
 
 Without Docker Compose, run the same `psql` commands as a superuser, and the `sed` on the file that
-`SHOW hba_file` names.
+`SHOW hba_file` names. The `sed` of macOS needs `-i ''` in place of `-i`.
 
 Password sign-in works again at once, without restarting Aurboda. Each account's password is the one it
 last set; one that is forgotten is replaced by a [recovery link](account-recovery.md) or with
 `\password <username>` in `psql`.
+
+If others could reach the server while PostgreSQL did not ask, someone may have signed in without knowing a
+password, and none of the above ends that. Use **Sign out everywhere** on each user's
+[admin page](admin.md#signing-a-user-out), and ask the users to look through their API tokens, connected apps, passkeys,
+linked sign-in providers and Health Bridge devices in Settings.
 
 The `local` line stays as it is, so `psql` and `pg_dump` run inside the container, and the `pg_isready`
 health check, need no password. Tools that connect to `127.0.0.1` do (`PGPASSWORD` or `~/.pgpass`). If

@@ -72,6 +72,13 @@ test('a server that shuts down right after letting the user in is no stray error
   expect(await attempts.asksForPassword()).toBe(false)
 })
 
+test('leaves no timer running', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await startServer(LET_IN)
+  await attempts.asksForPassword()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 test('a server that never closes the connection is given up on', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const goodbye = Promise.withResolvers<void>()
