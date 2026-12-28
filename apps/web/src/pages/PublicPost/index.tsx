@@ -2,14 +2,17 @@
  * PublicPost - one public/unlisted feed post at /u/:username/posts/:postId, the
  * page a federated Note's id URL redirects a browser to. Rendered without app
  * chrome. A visitor reads it unauthenticated; the signed-in author reads any of
- * their own posts here, a followers-only one too.
+ * their own posts here, a followers-only one too, with who reacted and the replies.
  */
 import { useQuery } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 
 import { avatarUrl, fetchOwnFeedPost, fetchPublicPost } from '../../state/api'
 import { auth } from '../../state/auth'
+import { isNotFound } from '../../utils/is-not-found'
 import { FeedPostCard } from '../Feed/FeedPostCard'
+import { PostReactionSummary } from '../Feed/PostReactions'
+import { PostReplySummary } from '../Feed/PostReplies'
 import { publicAuthor } from '../PublicProfile/public-author'
 import '../PublicProfile/style.css'
 import { ownsPostPage } from './post-page'
@@ -37,7 +40,7 @@ export function PublicPost() {
   }
 
   const post = query.data?.success ? query.data.post : undefined
-  if (query.isError || !post) {
+  if (!post || isNotFound(query.error)) {
     return (
       <div class="public-profile">
         <h1>Post not found</h1>
@@ -67,7 +70,19 @@ export function PublicPost() {
           Only you and your followers can open this post. Anyone else sees “Post not found”.
         </p>
       )}
-      <FeedPostCard post={post} author={publicAuthor(username)} visitor={!own} />
+      <FeedPostCard
+        post={post}
+        author={publicAuthor(username)}
+        visitor={!own}
+        footer={
+          own && (
+            <>
+              <PostReactionSummary post={post} initiallyExpanded />
+              <PostReplySummary post={post} initiallyExpanded />
+            </>
+          )
+        }
+      />
     </div>
   )
 }

@@ -14,17 +14,11 @@
   border-radius: 4px;
 }
 
-.feed-empty,
-.feed-error {
+.feed-empty {
   padding: 1rem;
   border-radius: 8px;
   background: var(--gray-50);
   color: var(--gray-700);
-}
-
-.feed-error {
-  background: var(--red-100);
-  color: var(--red-800);
 }
 
 .feed-section-title {
