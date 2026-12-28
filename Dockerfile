@@ -70,6 +70,10 @@ COPY nginx.conf /etc/nginx/http.d/default.conf
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
+# The Android app this server carries, put there by docker.yml; a build from source has only .gitkeep.
+# Late, since it changes with every build.
+COPY apk ./apk
+
 ARG BUILD_SHA=unknown
 ARG APP_VERSION=
 ENV NODE_ENV=production
