@@ -78,6 +78,8 @@ interface AuthRoutesDeps extends SignInAccountDeps {
   passwordOnly: Pick<PasswordOnlyAccounts, 'isPasswordOnly'>
   sessionRevocation: Pick<SessionRevocation, 'signOutEverywhere'>
   signupBudget: SignupBudget
+  /** Takes back the notice that a token expires at `expiresAt`, once that no longer holds. */
+  clearApiTokenNotice?: (user: string, id: string, expiresAt: string | null) => Promise<void>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
 }
@@ -125,6 +127,7 @@ export const registerAuthRoutes = ({
   auth,
   authMiddleware,
   centralDb,
+  clearApiTokenNotice,
   failedLogins,
   invitationAuth,
   userDb,
@@ -337,6 +340,12 @@ export const registerAuthRoutes = ({
 
   const apiTokenDeps = { centralDb, now: () => new Date() }
 
+  const clearNotice = (user: string, id: string, expiresAt: string | null): void => {
+    clearApiTokenNotice?.(user, id, expiresAt).catch((err: unknown) => {
+      console.error(`Failed to clear the expiry notice of API token ${id}:`, err)
+    })
+  }
+
   httpd.get<Record<string, never>, ApiTokensResponse>('/auth/tokens', authMiddleware, async (req, res) => {
     res.json({ success: true, tokens: await listApiTokens(apiTokenDeps, req.user!) })
   })
@@ -377,6 +386,7 @@ export const registerAuthRoutes = ({
         return
       }
       const { api_token, changes } = result
+      if (changes.expires_at) clearNotice(user, api_token.id, changes.expires_at.from)
       if (Object.keys(changes).length > 0) {
         auditInfo(user, 'auth', 'API token changed', { changes, id: api_token.id, name: api_token.name })
       }
@@ -396,6 +406,7 @@ export const registerAuthRoutes = ({
         res.status(404).json({ error: 'API token not found', success: false })
         return
       }
+      clearNotice(user, revoked.id, revoked.expires_at)
       auditInfo(user, 'auth', 'API token revoked', { id: revoked.id, name: revoked.name })
       res.json({ success: true })
     },

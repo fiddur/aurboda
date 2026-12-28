@@ -360,6 +360,116 @@ describe('updateApiToken', () => {
   })
 })
 
+describe('the hourly job', () => {
+  const now = new Date('2027-06-01T12:00:00Z')
+  const DAY_MS = 86_400_000
+  const at = (days: number, ms = 0) => new Date(now.getTime() + days * DAY_MS + ms)
+
+  interface Dates {
+    created_at: Date
+    expires_at: Date | null
+    last_used_at: Date | null
+  }
+
+  const createDated = async (name: string, dates: Dates, username = 'alice') => {
+    const { id } = await create(username, name)
+    await centralPool.query(
+      'UPDATE api_tokens SET created_at = $2, expires_at = $3, last_used_at = $4 WHERE id = $1',
+      [id, dates.created_at, dates.expires_at, dates.last_used_at],
+    )
+  }
+
+  const names = async () =>
+    (await centralPool.query<{ name: string }>('SELECT name FROM api_tokens ORDER BY name')).rows.map(
+      ({ name }) => name,
+    )
+
+  const expiring = () =>
+    centralDb.listExpiringApiTokens({
+      before: at(3),
+      minLifetimeMs: 3 * DAY_MS,
+      now,
+      usedSince: at(-30),
+    })
+
+  const neverExpiring: [string, Dates][] = [
+    ['used now', { created_at: at(-400), expires_at: null, last_used_at: now }],
+    ['used long ago', { created_at: at(-400), expires_at: null, last_used_at: at(-399) }],
+    ['never used', { created_at: at(-400), expires_at: null, last_used_at: null }],
+    ['new', { created_at: now, expires_at: null, last_used_at: now }],
+  ]
+
+  test('lists only tokens in the window, used lately and made to live longer than it', async () => {
+    const listed: [string, Dates][] = [
+      ['a ms left', { created_at: at(-90), expires_at: at(0, 1), last_used_at: at(-1) }],
+      ['last used 30 days ago', { created_at: at(-90), expires_at: at(1), last_used_at: at(-30) }],
+      ['made for 3 days and a ms', { created_at: at(-1, -1), expires_at: at(2), last_used_at: at(-1) }],
+      ['3 days left', { created_at: at(-90), expires_at: at(3), last_used_at: at(-1) }],
+    ]
+    const leftOut: [string, Dates][] = [
+      ['expired now', { created_at: at(-90), expires_at: now, last_used_at: at(-1) }],
+      ['expired', { created_at: at(-90), expires_at: at(-1), last_used_at: at(-2) }],
+      ['over 3 days left', { created_at: at(-90), expires_at: at(3, 1), last_used_at: at(-1) }],
+      ['used over 30 days ago', { created_at: at(-90), expires_at: at(1), last_used_at: at(-30, -1) }],
+      ['never used', { created_at: at(-90), expires_at: at(1), last_used_at: null }],
+      ['made for 3 days', { created_at: at(-1), expires_at: at(2), last_used_at: at(-1) }],
+    ]
+    for (const [name, dates] of [...listed, ...leftOut]) await createDated(name, dates, 'alice')
+    await createDated('of another', { created_at: at(-9), expires_at: at(2.5), last_used_at: now }, 'bob')
+
+    const tokens = await expiring()
+    expect(tokens.map(({ name }) => name)).toEqual([
+      'a ms left',
+      'last used 30 days ago',
+      'made for 3 days and a ms',
+      'of another',
+      '3 days left',
+    ])
+    expect(tokens[3]).toEqual({
+      expires_at: at(2.5),
+      id: expect.any(String),
+      name: 'of another',
+      username: 'bob',
+    })
+  })
+
+  test('deletes only tokens expired before the date', async () => {
+    for (const [name, days, ms] of [
+      ['expired before it', 0, -1],
+      ['expired long before it', -300, 0],
+      ['expires at it', 0, 0],
+      ['expires after it', 0, 1],
+    ] as const) {
+      await createDated(name, {
+        created_at: at(-400),
+        expires_at: at(days, ms),
+        last_used_at: at(-399),
+      })
+    }
+
+    expect(await centralDb.deleteApiTokensExpiredBefore(now)).toBe(2)
+    expect(await names()).toEqual(['expires after it', 'expires at it'])
+    expect(await centralDb.deleteApiTokensExpiredBefore(now)).toBe(0)
+  })
+
+  test('never lists or deletes a token without an expiry, whatever else is true of it', async () => {
+    for (const [name, dates] of neverExpiring) await createDated(name, dates)
+    const { id } = await createScoped('alice', 'once had an expiry', 'phone', { expires_at: at(1) })
+    await centralDb.updateApiToken('alice', id, { expires_at: null })
+    await centralPool.query('UPDATE api_tokens SET created_at = $2, last_used_at = $3 WHERE id = $1', [
+      id,
+      at(-400),
+      now,
+    ])
+    const all = [...neverExpiring.map(([name]) => name), 'once had an expiry'].sort()
+
+    expect(await expiring()).toEqual([])
+    expect(await centralDb.deleteApiTokensExpiredBefore(now)).toBe(0)
+    expect(await centralDb.deleteApiTokensExpiredBefore(at(36_500))).toBe(0)
+    expect(await names()).toEqual(all)
+  })
+})
+
 describe('recordApiTokenUse', () => {
   test('forty concurrent uses of two needs leave two entries', async () => {
     const { id } = await create('alice', 'Script')
