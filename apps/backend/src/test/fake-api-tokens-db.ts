@@ -28,7 +28,7 @@ export const createFakeApiTokensDb = (now: () => Date = () => new Date()) => {
 
   const withoutHash = ({ token_hash: _hash, ...row }: StoredApiToken): ApiTokenRow => row
 
-  const centralDb: ApiTokensApi = {
+  const centralDb: Omit<ApiTokensApi, 'deleteApiTokensExpiredBefore' | 'listExpiringApiTokens'> = {
     createApiTokenWithinLimit: async (token, limit) => {
       if (rows.filter((row) => row.username === token.username).length >= limit) return undefined
       const scopes = token.scopes && [...token.scopes]
