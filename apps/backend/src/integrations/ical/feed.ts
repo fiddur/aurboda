@@ -260,13 +260,17 @@ const searchRule = (rruleString: string, from: Date, to: Date): RuleSearch => {
   }
 }
 
+/** rrule-temporal ends the zone at the first colon of the line, so an offset (+02:00) goes without its own. */
+const withReadableZone = (rruleString: string): string =>
+  rruleString.replace(/^(DTSTART;TZID=[+-]\d\d):(\d\d:)/, '$1$2')
+
 const ruleOriginals = (
   component: Component,
   span: Span,
   { now, assertInTime }: ParseLimits,
 ): { originals: Original[]; complete_from: Date | undefined } => {
   if (!component.rrule) return { complete_from: undefined, originals: [] }
-  const rruleString = component.rrule.toString()
+  const rruleString = withReadableZone(component.rrule.toString())
   const horizon = plusDays(now, HORIZON_DAYS)
   const recent = plusDays(now, -RETRY_DAYS)
   const retryFrom = recent > span.start ? recent : span.start

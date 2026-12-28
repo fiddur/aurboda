@@ -183,6 +183,17 @@ SUMMARY:Walk${extra}`
     expect(ids(feed)).toEqual(['daily/2025-03-01T10:00:00.000Z', 'daily/2025-03-03T10:00:00.000Z'])
   })
 
+  test.each([
+    ['GMT+0200', '07:00'],
+    ['GMT+0530', '03:30'],
+    ['"(UTC-03:30) Somewhere"', '12:30'],
+  ])('a series in %s, an offset without a zone name, is expanded', (tzid, utc) => {
+    const feed = parse(
+      `UID:offset\nDTSTART;TZID=${tzid}:20250310T090000\nRRULE:FREQ=WEEKLY;COUNT=3\nEXDATE;TZID=${tzid}:20250317T090000\nSUMMARY:Call`,
+    )
+    expect(ids(feed)).toEqual([`offset/2025-03-10T${utc}:00.000Z`, `offset/2025-03-24T${utc}:00.000Z`])
+  })
+
   test('an override with a rule and a later revision of its own does not replace the series listed after it', () => {
     const feed = parse(
       `UID:daily\nSEQUENCE:1\nRECURRENCE-ID:20250302T100000Z\nDTSTART:20250302T120000Z\nDTEND:20250302T123000Z
