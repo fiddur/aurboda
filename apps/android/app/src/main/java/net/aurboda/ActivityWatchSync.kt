@@ -214,8 +214,10 @@ suspend fun pushEventsToAurboda(
     AurbodaAwSyncResponse(success = false, error = e.message)
   }
 
+/** [username]: whose [authToken] it is, the account the run is for. */
 suspend fun processActivityWatchSync(
   apiUrl: String,
+  username: String,
   authToken: String,
   httpClient: HttpClient,
   context: Context,
@@ -232,7 +234,7 @@ suspend fun processActivityWatchSync(
     }
     try {
       val local = AwLocalApi(localClient, CredentialsManager.getActivityWatchKey(context))
-      syncActivityWatch(apiUrl, authToken, httpClient, local, context)
+      syncActivityWatch(apiUrl, username, authToken, httpClient, local, context)
     } catch (e: AwLocalAuthException) {
       Log.w(TAG, e.message.orEmpty())
       ActivityWatchSyncResult(available = true, error = e.message)
@@ -356,6 +358,7 @@ private suspend fun syncAwBucket(
 
 private suspend fun syncActivityWatch(
   apiUrl: String,
+  username: String,
   authToken: String,
   httpClient: HttpClient,
   local: AwLocalApi,
@@ -363,11 +366,11 @@ private suspend fun syncActivityWatch(
 ): ActivityWatchSyncResult {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   val credentials = CredentialsManager.getCredentials(context)
-  if (credentials == null || credentials.apiUrl != apiUrl || credentials.authToken != authToken) {
+  if (credentials == null || credentials.apiUrl != apiUrl || credentials.username != username) {
     return ActivityWatchSyncResult(error = "Sign-in changed. Run sync again for the current account.")
   }
   val browser = isActivityWatchBrowserEnabled(context)
-  val prefix = "${awHistoryPrefix(browser)}$apiUrl/${credentials.username}/"
+  val prefix = "${awHistoryPrefix(browser)}$apiUrl/$username/"
   val confirmedKey = "${prefix}last_confirmed"
   val upload = AwUpload(
     httpClient, apiUrl, authToken, local, prefs, confirmedKey,

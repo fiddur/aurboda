@@ -181,12 +181,16 @@ describe('separating the accounts that share a verified address', () => {
       'newer',
       'newest',
     ])
+
+    await centralDb.setServerSetting('withdrawn_email_verifications', [])
+    await centralDb.initializeCentralDb()
+    expect(await centralDb.getServerSetting('withdrawn_email_verifications')).toEqual([])
+    expect(await verifiedUsernames()).toEqual(['alone', 'older', 'undated'])
   })
 
-  test('runs once, and lists nobody when no address is shared', async () => {
+  test('lists nobody when no address is shared', async () => {
     await insert('alice', 'alice@example.com', { createdAt: '2026-11-01T00:00:00Z' })
     await insert('bob', 'bob@example.com', { createdAt: '2026-11-01T00:00:00Z' })
-    await centralDb.initializeCentralDb()
     await centralDb.initializeCentralDb()
     expect(await verifiedUsernames()).toEqual(['alice', 'bob'])
     expect(await centralDb.getServerSetting('withdrawn_email_verifications')).toBeNull()

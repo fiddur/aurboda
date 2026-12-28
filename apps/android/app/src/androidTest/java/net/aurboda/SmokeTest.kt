@@ -18,6 +18,7 @@ import androidx.test.espresso.web.webdriver.Locator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import net.aurboda.api.menu.notificationsLink
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -28,8 +29,8 @@ import org.junit.runner.RunWith
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
  * opens every bottom tab and one embedded page, rotates the activity on that page, follows a link
- * inside it and recreates the activity there, then has its token refused, with a screenshot after each
- * step. Its instrumentation arguments name the server and the user; without them it is skipped.
+ * inside it and recreates the activity there, signs out everywhere else on it, then has its token refused,
+ * with a screenshot after each step. Its instrumentation arguments name the server and the user; without them it is skipped.
  */
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {
@@ -57,6 +58,7 @@ class SmokeTest {
     logIn(serverUrl!!, username!!, password!!)
     steps.settle()
     steps.screenshot("home")
+    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { storedCredentials().tokenRenewedAt != null }
 
     for (tab in listOf("Add", "Feed", "Sync", "More")) {
       steps.dismissForeignWindow()
@@ -72,8 +74,12 @@ class SmokeTest {
 
     staysOnThePageWhenRotated()
     staysOnThePageWhenRecreated()
+    staysSignedInWhenSigningOutEverywhere(EmulatorApi(serverUrl.trimEnd('/')))
     signedOutByTheServer()
   }
+
+  private fun storedCredentials(): CredentialsManager.Credentials =
+    CredentialsManager.getCredentials(instrumentation.targetContext) ?: error("not signed in")
 
   private fun staysOnThePageWhenRotated() {
     val before = currentActivity()
@@ -104,6 +110,24 @@ class SmokeTest {
     steps.screenshot("recreated")
   }
 
+  /** From the Settings page: the page hands the app the one token that still works. */
+  private fun staysSignedInWhenSigningOutEverywhere(api: EmulatorApi) {
+    val before = storedCredentials().authToken
+    steps.inPage {
+      steps.runInPage("window.confirm=function(){return true}")
+      steps.webView()
+        .withElement(findElement(Locator.XPATH, "//button[normalize-space()='Sign out everywhere']"))
+        .perform(webScrollIntoView())
+        .perform(webClick())
+    }
+    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { storedCredentials().authToken != before }
+    steps.settle()
+    assertMoreSelected()
+    assertEquals(200, api.send("GET", "/auth/session", token = storedCredentials().authToken).status)
+    assertEquals(401, api.send("GET", "/auth/session", token = before).status)
+    steps.screenshot("signed-out-everywhere-else")
+  }
+
   private fun rotateTo(requested: Int, expected: Int) {
     compose.activityRule.scenario.onActivity { it.requestedOrientation = requested }
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) {
@@ -132,9 +156,8 @@ class SmokeTest {
    * app checks it and lands on the login screen with the reason.
    */
   private fun signedOutByTheServer() {
-    val context = instrumentation.targetContext
-    val stored = CredentialsManager.getCredentials(context) ?: error("not signed in")
-    CredentialsManager.saveCredentials(context, stored.serverUrl, stored.username, "aaaa-bbbb-cccc")
+    val stored = storedCredentials()
+    CredentialsManager.saveCredentials(instrumentation.targetContext, stored.serverUrl, stored.username, "aaaa-bbbb-cccc")
     compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
     compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { steps.shows(SESSION_REFUSED_MESSAGE) }

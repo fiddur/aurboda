@@ -126,25 +126,28 @@ fun removePendingEntry(context: Context, id: String) {
     Log.d(TAG, "Removed pending entry $id, remaining: ${entries.size}")
 }
 
-private fun PendingEntry.hasCreatedActivity(): Boolean =
+fun PendingEntry.hasCreatedActivity(): Boolean =
     (data as? PendingPayload.Activity)?.payload?.created_activity_id != null
 
 /**
  * An edited entry is a new create to the server, so it gets a new id: the old one may name an
  * activity whose answer was lost, or one deleted since, and a create with it would not carry the
- * edit. An entry that is being sent, or whose activity exists, is left as it is.
+ * edit. False, with nothing changed, for an entry that is being sent, whose activity exists, or
+ * that is gone.
  */
-fun editPendingEntry(context: Context, id: String, edit: (PendingEntry) -> PendingEntry) {
-    synchronized(queueLock) {
-        if (id !in claimedEntryIds) {
+fun editPendingEntry(context: Context, id: String, edit: (PendingEntry) -> PendingEntry): Boolean {
+    val edited = synchronized(queueLock) {
+        val editable = id !in claimedEntryIds &&
+            getPendingEntries(context).any { it.id == id && !it.hasCreatedActivity() }
+        if (editable) {
             changePendingEntries(context) { queued ->
-                queued.map {
-                    if (it.id == id && !it.hasCreatedActivity()) edit(it).copy(id = UUID.randomUUID().toString()) else it
-                }
+                queued.map { if (it.id == id) edit(it).copy(id = UUID.randomUUID().toString()) else it }
             }
         }
+        editable
     }
-    Log.d(TAG, "Edited pending entry $id")
+    if (edited) Log.d(TAG, "Edited pending entry $id")
+    return edited
 }
 
 fun PendingEntry.withCreatedActivityId(activityId: String): PendingEntry =

@@ -318,17 +318,11 @@ fun AurbodaApp(
   val authHandback: (String) -> Unit = remember(appState, authApi) {
     { token ->
       scope.launch {
-        val creds = appState.credentials ?: return@launch
-        val decision = verifyHandedBackToken(authApi, creds.serverUrl, token, signedInAs = creds.username)
-        when (decision) {
-          is HandbackDecision.Accept ->
-            // Not after a logout or another sign-in while the check was out.
-            if (token != creds.authToken && appState.credentials == creds) {
-              CredentialsManager.saveCredentials(context, creds.serverUrl, decision.username, token)
-              appState.onTokenReplaced(decision.isAdmin)
-            }
-          is HandbackDecision.Reject -> Log.w(AUTH_HANDBACK_TAG, "Handed-back token refused: ${decision.reason}")
+        val refusal = takeHandedBackToken(authApi, token, { appState.credentials }) { signedIn, accepted ->
+          CredentialsManager.saveCredentials(context, signedIn.serverUrl, accepted.username, token)
+          appState.onTokenReplaced(accepted.isAdmin)
         }
+        if (refusal != null) Log.w(AUTH_HANDBACK_TAG, "Handed-back token refused: $refusal")
       }
     }
   }
@@ -369,6 +363,9 @@ fun AurbodaApp(
           if (event == Lifecycle.Event.ON_RESUME) {
             scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
             scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
+            appState.onTokenRenewed()
+            scope.launch { if (renewStoredSession(context, ktorHttpClient)) appState.onTokenRenewed() }
+            SessionRenewalWorker.schedule(context)
             net.aurboda.widget.ActivityTimerSyncWorker.enqueue(context)
             net.aurboda.phonesensors.PhoneSensorService.ensureRunning(context)
           }
@@ -459,6 +456,7 @@ fun AurbodaApp(
             syncContent = { modifier ->
               HealthConnectScreen(
                 apiUrl = credentials.apiUrl,
+                username = credentials.username,
                 authToken = credentials.authToken,
                 modifier = modifier,
               )
@@ -549,6 +547,7 @@ fun AurbodaApp(
 @Composable
 fun HealthConnectScreen(
   apiUrl: String,
+  username: String,
   authToken: String,
   modifier: Modifier = Modifier,
 ) {
@@ -819,6 +818,7 @@ fun HealthConnectScreen(
           val r =
             processActivityWatchSync(
               apiUrl = apiUrl,
+              username = username,
               authToken = authToken,
               httpClient = ktorHttpClient,
               context = currentContext,
@@ -1349,6 +1349,7 @@ fun HealthConnectScreenPreview() {
   AurbodaAppTheme {
     HealthConnectScreen(
       apiUrl = "https://example.com/api",
+      username = "preview",
       authToken = "preview-token",
     )
   }

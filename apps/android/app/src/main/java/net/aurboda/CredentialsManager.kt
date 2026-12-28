@@ -12,6 +12,7 @@ object CredentialsManager {
     private const val KEY_SERVER_URL = "serverUrl"
     private const val KEY_USERNAME = "username"
     private const val KEY_AUTH_TOKEN = "authToken"
+    private const val KEY_TOKEN_RENEWED_AT = "tokenRenewedAt"
 
     private fun getEncryptedPrefs(context: Context, name: String = PREFS_NAME): SharedPreferences {
         val masterKey = MasterKey.Builder(context)
@@ -30,19 +31,38 @@ object CredentialsManager {
     data class Credentials(
         val serverUrl: String,
         val username: String,
-        val authToken: String
+        val authToken: String,
+        /** When the app renewed the token; null for one from a sign-in or an embedded page. */
+        val tokenRenewedAt: Long? = null,
     ) {
         val apiUrl: String get() = "${serverUrl.trimEnd('/')}/api"
     }
 
+    @Synchronized
     fun saveCredentials(context: Context, serverUrl: String, username: String, token: String) {
         Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
             putString(KEY_USERNAME, username)
             putString(KEY_AUTH_TOKEN, token)
+            remove(KEY_TOKEN_RENEWED_AT)
             apply()
         }
+    }
+
+    /**
+     * Stores a renewed token, only while the credentials still are [expected]: a sign-out, another
+     * sign-in or a handed-back token since then stays.
+     */
+    @Synchronized
+    fun replaceToken(context: Context, expected: Credentials, token: String, renewedAt: Long): Boolean {
+        if (getCredentials(context) != expected) return false
+        getEncryptedPrefs(context).edit().apply {
+            putString(KEY_AUTH_TOKEN, token)
+            putLong(KEY_TOKEN_RENEWED_AT, renewedAt)
+            apply()
+        }
+        return true
     }
 
     fun getCredentials(context: Context): Credentials? {
@@ -53,7 +73,8 @@ object CredentialsManager {
 
         return if (serverUrl != null && username != null && token != null) {
             Log.d(TAG, "Loaded credentials for user: $username")
-            Credentials(serverUrl, username, token)
+            val renewedAt = if (prefs.contains(KEY_TOKEN_RENEWED_AT)) prefs.getLong(KEY_TOKEN_RENEWED_AT, 0) else null
+            Credentials(serverUrl, username, token, renewedAt)
         } else {
             Log.d(TAG, "No credentials found")
             null
@@ -67,6 +88,7 @@ object CredentialsManager {
         getEncryptedPrefs(context, "ActivityWatchLocalSecrets").edit().putString("key", key).apply()
     }
 
+    @Synchronized
     fun clearCredentials(context: Context) {
         Log.d(TAG, "Clearing credentials")
         getEncryptedPrefs(context).edit().clear().apply()
