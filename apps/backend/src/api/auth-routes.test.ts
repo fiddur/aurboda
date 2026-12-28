@@ -750,7 +750,10 @@ describe('GET /status', () => {
 })
 
 describe('API tokens', () => {
-  const buildTokenApp = (count = 0) => {
+  const buildTokenApp = (
+    count = 0,
+    clearApiTokenNotice?: (user: string, id: string, expiresAt: string | null) => Promise<void>,
+  ) => {
     const { centralDb, rows, seed } = createFakeApiTokensDb()
     for (let i = 0; i < count; i++) seed({ token: `aur_pat_${i}`, username: 'alice' })
     const deleteApiToken = vi.fn(centralDb.deleteApiToken)
@@ -764,6 +767,7 @@ describe('API tokens', () => {
         next()
       }) as never,
       centralDb: { ...centralDb, deleteApiToken } as never,
+      clearApiTokenNotice,
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,
@@ -989,6 +993,51 @@ describe('API tokens', () => {
       name: 'OwnTracks',
     })
     expect((await http.delete(`/auth/tokens/${id}`)).status).toBe(404)
+  })
+
+  test('changing the expiry clears the notice of the old one; renaming does not', async () => {
+    const clearNotice = vi.fn(async () => {})
+    const { http } = buildTokenApp(0, clearNotice)
+    const expires_at = inDays(2)
+    const { id } = (await http.post('/auth/tokens').send({ expires_at, name: 'Phone' })).body.api_token
+
+    await http.patch(`/auth/tokens/${id}`).send({ name: 'Tablet' })
+    await http.patch(`/auth/tokens/${id}`).send({ expires_at, name: 'Tablet' })
+    await http.patch(`/auth/tokens/${id}`).send({ expires_at: inDays(-1) })
+    await http.patch(`/auth/tokens/${id}`).set('X-User', 'bob').send({ expires_at: null })
+    expect(clearNotice).not.toHaveBeenCalled()
+
+    expect((await http.patch(`/auth/tokens/${id}`).send({ expires_at: inDays(90) })).status).toBe(200)
+    expect(clearNotice.mock.calls).toEqual([['alice', id, expires_at]])
+  })
+
+  test('revoking a token clears its notice', async () => {
+    const clearNotice = vi.fn(async () => {})
+    const { http } = buildTokenApp(0, clearNotice)
+    const expires_at = inDays(2)
+    const { id } = (await http.post('/auth/tokens').send({ expires_at, name: 'Phone' })).body.api_token
+
+    expect((await http.delete(`/auth/tokens/${id}`).set('X-User', 'bob')).status).toBe(404)
+    expect(clearNotice).not.toHaveBeenCalled()
+    expect((await http.delete(`/auth/tokens/${id}`)).status).toBe(200)
+    expect(clearNotice.mock.calls).toEqual([['alice', id, expires_at]])
+  })
+
+  test('a notice that is not cleared, or not yet, neither fails nor delays the request', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const clearNotice = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('no database'))
+      .mockReturnValueOnce(new Promise(() => {}))
+    const { http } = buildTokenApp(0, clearNotice)
+    const { id } = (await http.post('/auth/tokens').send({ expires_at: inDays(2), name: 'Phone' })).body
+      .api_token
+
+    expect((await http.patch(`/auth/tokens/${id}`).send({ expires_at: null })).status).toBe(200)
+    expect((await http.delete(`/auth/tokens/${id}`)).status).toBe(200)
+    expect(clearNotice).toHaveBeenCalledTimes(2)
+    expect(logged).toHaveBeenCalledTimes(1)
+    logged.mockRestore()
   })
 })
 

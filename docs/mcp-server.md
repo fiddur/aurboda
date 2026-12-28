@@ -525,8 +525,12 @@ for, and `WWW-Authenticate: Bearer error="insufficient_scope"`. An expired token
 error that says so, and `error="invalid_token"`. An unknown or revoked token is a plain `401`. OwnTracks and the
 scrobbler endpoints answer the same refusals in their own protocols; see their pages.
 
-`GET /api/auth/tokens` lists the tokens, expired ones too, each with what it has been used for (`used_scopes`) and
-since when that is known (`used_scopes_since`), so you can see whether a full token could be limited.
+You get a [notification](features/notifications.md#api-token-expiry) 3 days before a token you use expires. An
+expired token stays in the list for 30 days, in which a new expiry makes it work again, and is then deleted. A token
+that never expires is never deleted this way.
+
+`GET /api/auth/tokens` lists the tokens, those expired in the last 30 days too, each with what it has been used for
+(`used_scopes`) and since when that is known (`used_scopes_since`), so you can see whether a full token could be limited.
 
 A session token works too:
 

@@ -63,6 +63,22 @@ export interface ApiTokenPatch {
   expires_at?: Date | null
 }
 
+export interface ExpiringApiToken {
+  id: string
+  username: string
+  name: string
+  expires_at: Date
+}
+
+export interface ExpiringApiTokensQuery {
+  now: Date
+  /** The last expiry to list; one at or before `now` has passed and is left out. */
+  before: Date
+  usedSince: Date
+  /** Only tokens whose expiry is further than this from their creation. */
+  minLifetimeMs: number
+}
+
 export interface ApiTokensApi {
   /** Resolves undefined, storing nothing, when the user already has `limit` tokens. */
   createApiTokenWithinLimit: (token: NewApiToken, limit: number) => Promise<ApiTokenRow | undefined>
@@ -79,6 +95,10 @@ export interface ApiTokensApi {
   /** The token stored under any of the hashes. */
   findApiTokenByHash: (hashes: readonly string[]) => Promise<FoundApiToken | null>
   recordApiTokenUse: (id: string, need: TokenNeed) => Promise<void>
+  /** Every user's, soonest first. A token without an expiry is never among them. */
+  listExpiringApiTokens: (query: ExpiringApiTokensQuery) => Promise<ExpiringApiToken[]>
+  /** Every user's; a token without an expiry always stays. Resolves to the number deleted. */
+  deleteApiTokensExpiredBefore: (date: Date) => Promise<number>
 }
 
 const ROW_COLUMNS =
@@ -118,6 +138,12 @@ export const createApiTokensApi = (
     return (result.rowCount ?? 0) > 0
   },
 
+  deleteApiTokensExpiredBefore: async (date) => {
+    const client = await getClient()
+    const result = await client.query('DELETE FROM api_tokens WHERE expires_at < $1', [date])
+    return result.rowCount ?? 0
+  },
+
   findApiTokenByHash: async (hashes) => {
     const client = await getClient()
     const result = await client.query<FoundApiToken>(
@@ -133,6 +159,19 @@ export const createApiTokensApi = (
     const result = await client.query<ApiTokenRow>(
       `SELECT ${ROW_COLUMNS} FROM api_tokens WHERE username = $1 ORDER BY created_at DESC, id`,
       [username],
+    )
+    return result.rows
+  },
+
+  listExpiringApiTokens: async ({ before, minLifetimeMs, now, usedSince }) => {
+    const client = await getClient()
+    const result = await client.query<ExpiringApiToken>(
+      `SELECT id, username, name, expires_at FROM api_tokens
+       WHERE expires_at > $1 AND expires_at <= $2
+         AND last_used_at >= $3
+         AND expires_at - created_at > $4 * INTERVAL '1 millisecond'
+       ORDER BY expires_at, id`,
+      [now, before, usedSince, minLifetimeMs],
     )
     return result.rows
   },

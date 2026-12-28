@@ -38,6 +38,7 @@ export const notificationTypes = [
   'goal_out_of_range',
   'goal_streak',
   'plan_trial_ending',
+  'api_token_expiring',
   'release',
 ] as const
 
@@ -262,6 +263,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Your free trial ends in 14, 3 or 1 days (also mailed to a confirmed email address)',
     group: 'app',
     label: 'Trial ending',
+  },
+  api_token_expiring: {
+    admin_only: false,
+    description: 'An API token you use is about to expire',
+    group: 'app',
+    label: 'API tokens',
   },
   release: {
     admin_only: false,

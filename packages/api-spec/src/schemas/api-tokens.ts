@@ -115,9 +115,10 @@ export type CreateApiTokenResponse = z.infer<typeof createApiTokenResponseSchema
 
 export const apiTokensResponseSchema = baseResponseSchema
   .extend({
-    tokens: z
-      .array(apiTokenSchema)
-      .meta({ description: 'The user’s API tokens, newest first, expired ones included' }),
+    tokens: z.array(apiTokenSchema).meta({
+      description:
+        'The user’s API tokens, newest first, expired ones included until 30 days after they expired',
+    }),
   })
   .meta({ description: 'The signed-in user’s API tokens', id: 'ApiTokensResponse' })
 
