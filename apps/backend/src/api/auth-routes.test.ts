@@ -391,7 +391,7 @@ describe('POST /login', () => {
     vi.mocked(db.isInvalidPasswordError).mockReturnValue(false)
     const app = buildApp()
 
-    for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures; i++) {
+    for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures + 1; i++) {
       const response = await supertest(app).post('/login').send({ password: 'secret', username: 'alice' })
       expect(response.status).toBe(503)
       expect(response.body.error).toBe('Password sign-in does not work')
