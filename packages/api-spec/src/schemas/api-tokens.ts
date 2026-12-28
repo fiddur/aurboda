@@ -33,7 +33,7 @@ export const apiTokenSchema = z
     }),
     used_scopes_since: iso8601DateTimeSchema.nullable().meta({
       description:
-        'From when `used_scopes` is complete: the token’s creation, or later for a token that was in use before this was recorded; null when nothing is recorded yet',
+        'From when `used_scopes` is complete: the token’s creation; or when it was given more in `scopes`, or a new expiry after it had expired, either of which empties `used_scopes`; or later for a token that was in use before this was recorded. Null when nothing is recorded yet',
     }),
   })
   .meta({

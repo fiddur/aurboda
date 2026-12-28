@@ -635,8 +635,8 @@ had scopes or an expiry keeps the second form when it loses them. A request look
 `unlisted` for an operation that no limited token may do; `full` comes from a version that did not tell them apart. The
 first such request of a token that has `full` restarts the record: it replaces the list and sets `used_scopes_since` to
 that moment, since what `full` stood for is not known. The record also starts over, empty, when a change of `scopes`
-lets the token do more: until then it could not have used that. A limited token that only lists the tools at `/mcp` adds
-nothing to it.
+lets the token do more, or when an expired token gets a new expiry: until then it could not have used that. A limited
+token that only lists the tools at `/mcp` adds nothing to it.
 
 #### `oauth_clients`, `oauth_authorization_codes` and `oauth_tokens` (central database) - Connected Apps
 

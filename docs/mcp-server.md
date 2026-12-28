@@ -607,9 +607,9 @@ When a token with full access has been used for only a part of it for as long as
 days, Settings says for what and offers to limit it: **Limit to OwnTracks**, say, for one data source, or **Limit to
 that** for reading and the parts it changed. For an admin's token that needed the whole account but never ran the server,
 the button is **Take that away**. 35 days is longer than any month, so that a script that runs once a month has shown
-itself. The record starts over when the token is given more. There is no offer when the record does not say enough
-(`full` or `unlisted` is in it), or when no choice on the page covers just what the token did, such as a data source and
-something else.
+itself. The record starts over when the token is given more, or a new expiry after it had expired. There is no offer when
+the record does not say enough (`full` or `unlisted` is in it), or when no choice on the page covers just what the token
+did, such as a data source and something else.
 
 A session token works too:
 

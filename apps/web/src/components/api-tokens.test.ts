@@ -305,16 +305,13 @@ describe('limitOffer', () => {
     expect(limitOffer(recordedFor(100, { used_scopes: ['account', 'admin'] }), now, true)).toBeNull()
   })
 
-  test('takes no notice of tries to run the server by someone who is no admin', () => {
+  test('leaves out no use of running the server, whoever is asking', () => {
     const offerFor = (used_scopes: string[], isAdmin: boolean, scopes: string[] | null = null) =>
       limitOffer(recordedFor(100, { scopes, used_scopes }), now, isAdmin)
 
-    const offer = offerFor(['read', 'admin'], false)
-    expect(offer?.scopes).toEqual(['read'])
-    expect(offer?.text).toMatch(/: Read all your data\.$/)
-    expect(offerFor(['source:owntracks', 'admin'], false)?.scopes).toEqual(['source:owntracks'])
-    expect(offerFor(['admin'], false)).toBeNull()
-
+    for (const used of [['read', 'admin'], ['source:owntracks', 'admin'], ['account', 'admin'], ['admin']]) {
+      expect(offerFor(used, false)).toBeNull()
+    }
     expect(offerFor(['read', 'admin'], true)?.scopes).toEqual(['read', 'admin'])
     expect(offerFor(['source:owntracks', 'admin'], true)).toBeNull()
     // Used for it before that was taken away: "only used for" the rest would not be true.
@@ -371,6 +368,13 @@ describe('accessConfirmMessage', () => {
       ['write:food'],
       false,
       `Change what "X" may do? Anyone who has it can then do this: Change meals and food items.${STOPS}`,
+    ],
+    [
+      'running the server taken off by who is no admin, or not known to be',
+      ['read', 'admin'],
+      ['read'],
+      false,
+      'Stop "X" from running this server? Anything that uses it for that stops working.',
     ],
     ['nothing, of what is not known', ['read', 'write:later'], ['write:later', 'read'], false, null],
     [
@@ -464,6 +468,8 @@ describe('the choices of the form', () => {
     // For whoever is no admin as well: the page can be wrong about that, and they can become one.
     for (const isAdmin of [true, false]) expect(chosenScopes(chooseUse('full'), isAdmin)).toEqual(['account'])
     expect(chosenScopes({ ...chooseUse('full'), admin: true }, true)).toBeNull()
+    // Ticked before the server said that they are no admin any more.
+    expect(chosenScopes({ ...chooseUse('full'), admin: true }, false)).toEqual(['account'])
     expect(chosenScopes({ ...chooseUse('areas'), admin: true }, true)).toEqual(['read', 'admin'])
     expect(chosenScopes({ ...chooseUse('areas'), admin: true }, false)).toEqual(['read'])
     expect(chosenScopes({ ...chooseUse('read'), admin: true }, true)).toEqual(['read'])

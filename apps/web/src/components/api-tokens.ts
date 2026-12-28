@@ -139,8 +139,10 @@ const opens = (scopes: Scopes, isAdmin: boolean): TokenScope[] =>
 const without = (a: readonly TokenScope[], b: readonly TokenScope[]): TokenScope[] =>
   a.filter((scope) => !b.includes(scope))
 
+/** `admin` counts when the token names it, whoever is asking: the page can be wrong about who is an admin. */
 const accessChange = (from: Scopes, to: Scopes, isAdmin: boolean) => {
-  const [before, after] = [opens(from, isAdmin), opens(to, isAdmin)]
+  const countsAdmin = isAdmin || (from?.includes('admin') ?? false)
+  const [before, after] = [opens(from, countsAdmin), opens(to, countsAdmin)]
   return { gains: without(after, before), loses: without(before, after) }
 }
 
@@ -167,9 +169,9 @@ export const limitOffer = (
 ): LimitOffer | null => {
   if (expired || used_scopes_since === null || !isFullAccess(scopes)) return null
   if (now.getTime() - Date.parse(used_scopes_since) < LIMIT_OFFER_DAYS * DAY_MS) return null
-  // Of someone who is no admin it only says that running the server was tried, and refused.
-  const offered = scopesForUses(isAdmin ? used_scopes : used_scopes.filter((use) => use !== 'admin'))
-  if (!offered) return null
+  const offered = scopesForUses(used_scopes)
+  // Running the server is on record, and only an admin can give a token that.
+  if (!offered || (offered.includes('admin') && !isAdmin)) return null
   const { gains, loses } = accessChange(scopes, offered, isAdmin)
   if (gains.length > 0 || loses.length === 0) return null
   const since = formatDate(used_scopes_since)
@@ -285,7 +287,7 @@ export const chosenScopes = (
       return scopes.length > 0 ? scopes : undefined
     }
     case 'full':
-      return admin ? null : ['account']
+      return withAdmin ? null : ['account']
   }
 }
 

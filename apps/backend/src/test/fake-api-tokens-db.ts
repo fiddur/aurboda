@@ -71,7 +71,9 @@ export const createFakeApiTokensDb = (now: () => Date = () => new Date()) => {
       if (patch.expires_at !== undefined) row.expires_at = patch.expires_at
       if (patch.scopes !== undefined) row.scopes = patch.scopes && [...patch.scopes]
       row.token_hash = storedTokenHash(row.token_hash, row)
-      if (tokenScopesWiden(before.scopes, row.scopes)) {
+      const isRenewed =
+        patch.expires_at !== undefined && before.expires_at !== null && before.expires_at <= now()
+      if (isRenewed || tokenScopesWiden(before.scopes, row.scopes)) {
         row.used_scopes = []
         row.used_scopes_since = now()
       }
