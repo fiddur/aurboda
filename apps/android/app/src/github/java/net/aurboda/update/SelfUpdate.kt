@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -12,37 +13,45 @@ import androidx.compose.ui.platform.LocalContext
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.launch
 import net.aurboda.BuildConfig
+import net.aurboda.api.models.AndroidApp
 import java.io.File
 
-/** Update channel baked in at build time: stable (main) or beta (develop), see build.gradle.kts. */
-private const val VERSION_JSON_URL = BuildConfig.VERSION_JSON_URL
+private const val DAMAGED_DOWNLOAD_MESSAGE = "The downloaded file was damaged. Try again."
 
 /**
- * Checks the GitHub release channel for a newer APK and walks the user through downloading and
- * installing it. Only the `github` flavor has this; the store flavors' stand-in does nothing.
+ * Checks whether the server at [apiUrl], the one the user is signed in to, carries a newer app and
+ * walks the user through downloading and installing it; null, signed out, checks nothing. Only the
+ * `github` flavor has this; the store flavors' stand-in does nothing.
  */
+@Composable
+fun SelfUpdate(httpClient: HttpClient, apiUrl: String?) {
+  if (apiUrl == null) return
+  // Another server starts over: nothing found on, or still coming from, the previous one is offered.
+  key(apiUrl) { UpdateFromServer(httpClient, apiUrl) }
+}
+
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
-fun SelfUpdate(httpClient: HttpClient) {
+private fun UpdateFromServer(httpClient: HttpClient, apiUrl: String) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
-  var updateAvailable by remember { mutableStateOf<VersionInfo?>(null) }
+  var updateAvailable by remember { mutableStateOf<AndroidApp?>(null) }
   var showUpdateDialog by remember { mutableStateOf(false) }
   var showDownloadingDialog by remember { mutableStateOf(false) }
   var showInstallDialog by remember { mutableStateOf(false) }
   var downloadedApkFile by remember { mutableStateOf<File?>(null) }
   var updateError by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(Unit) {
+  LaunchedEffect(apiUrl) {
     val currentVersionCode = BuildConfig.VERSION_CODE_INT
     Log.d("UpdateChecker", "Checking for updates. Current version code: $currentVersionCode")
-    when (val result = checkForUpdate(httpClient, VERSION_JSON_URL, currentVersionCode)) {
+    when (val result = checkForUpdate(httpClient, apiUrl, currentVersionCode)) {
       is UpdateCheckResult.UpdateAvailable -> {
-        Log.d("UpdateChecker", "Update available: ${result.versionInfo.versionName}")
-        updateAvailable = result.versionInfo
+        Log.d("UpdateChecker", "Update available: ${result.app.versionName}")
+        updateAvailable = result.app
 
-        when (val downloadState = getExistingDownloadState(context, result.versionInfo.versionName)) {
+        when (val downloadState = getExistingDownloadState(context, result.app)) {
           is DownloadState.Downloaded -> {
             Log.d("UpdateChecker", "APK already downloaded: ${downloadState.apkFile.name}")
             downloadedApkFile = downloadState.apkFile
@@ -67,20 +76,26 @@ fun SelfUpdate(httpClient: HttpClient) {
   }
 
   if (showUpdateDialog && updateAvailable != null) {
+    val app = updateAvailable!!
     UpdateAvailableDialog(
-      versionInfo = updateAvailable!!,
+      versionName = app.versionName,
       onUpdate = {
         showUpdateDialog = false
         showDownloadingDialog = true
         downloadUpdate(
           context = context,
-          downloadUrl = updateAvailable!!.downloadUrl,
-          versionName = updateAvailable!!.versionName,
+          url = apkUrl(apiUrl),
+          app = app,
           onDownloadComplete = { apkFile ->
             scope.launch {
+              val intact = verifyDownload(context, apkFile, app)
               showDownloadingDialog = false
-              downloadedApkFile = apkFile
-              showInstallDialog = true
+              if (intact) {
+                downloadedApkFile = apkFile
+                showInstallDialog = true
+              } else {
+                updateError = DAMAGED_DOWNLOAD_MESSAGE
+              }
             }
           },
           onDownloadFailed = { error ->
@@ -97,7 +112,7 @@ fun SelfUpdate(httpClient: HttpClient) {
 
   if (showInstallDialog && updateAvailable != null && downloadedApkFile != null) {
     UpdateReadyToInstallDialog(
-      versionInfo = updateAvailable!!,
+      versionName = updateAvailable!!.versionName,
       onInstall = {
         showInstallDialog = false
         installApk(context, downloadedApkFile!!)

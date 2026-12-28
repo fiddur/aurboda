@@ -2,7 +2,8 @@ name: Android emulator
 
 # The Android app on an emulator against a backend built from the same commit, for a session
 # that has no emulator of its own (see docs/android-app.md, "Emulator runs"). It runs the
-# instrumented tests and uploads a screenshot per step and the logcat as the `emulator-output`
+# instrumented tests, then lets the backend carry a newer build of the app and runs the test that
+# updates from it. A screenshot per step and the logcat are uploaded as the `emulator-output`
 # artifact. Started by hand for a branch, or by the `emulator` label on a pull request (again on
 # every push while the label stays). Not a required check.
 on:
@@ -26,7 +27,7 @@ jobs:
       group: android-emulator-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
 
     env:
       API_LEVEL: 34
@@ -105,10 +106,15 @@ jobs:
       - name: Build the app and its tests
         working-directory: apps/android
         env:
-          # An unreachable update channel, so the self-updater offers no newer build.
-          VERSION_JSON_URL: http://127.0.0.1:9/version.json
+          UPDATE_VERSION_CODE: 1000000
+        # The first build is the update the server carries in the second run of the tests; the app
+        # under test is the one after it, version 1.0.1.
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+          VERSION_CODE="$UPDATE_VERSION_CODE" ./gradlew assembleGithubDebug
+          mkdir -p ../../emulator-update
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk ../../emulator-update/aurboda.apk
+          printf '{"versionCode":%s,"versionName":"1.0.%s"}\n' "$UPDATE_VERSION_CODE" "$UPDATE_VERSION_CODE" > ../../emulator-update/version.json
           ./gradlew assembleGithubDebug assembleGithubDebugAndroidTest
 
       - name: Cache the AVD
@@ -135,8 +141,6 @@ jobs:
 
       - name: Run the instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        env:
-          VERSION_JSON_URL: http://127.0.0.1:9/version.json
         with:
           api-level: ${{ env.API_LEVEL }}
           target: google_apis
@@ -152,6 +156,9 @@ jobs:
             adb shell rm -rf "$SCREENSHOT_DIR"
             ./gradlew connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.serverUrl="http://10.0.2.2:$BACKEND_PORT" -Pandroid.testInstrumentationRunnerArguments.username="$TEST_USER" -Pandroid.testInstrumentationRunnerArguments.password="$TEST_PASSWORD" -Pandroid.testInstrumentationRunnerArguments.screenshotDir="$SCREENSHOT_DIR" || touch ../../emulator-tests-failed
             mkdir -p ../../emulator-output
+            cp -r app/build/reports/androidTests ../../emulator-output/test-report || true
+            ../../scripts/android-emulator-update-run.sh ../../emulator-update || touch ../../emulator-tests-failed
+            cp -r app/build/reports/androidTests ../../emulator-output/update-test-report || true
             adb pull "$SCREENSHOT_DIR" ../../emulator-output/screenshots || true
             adb logcat -d -v threadtime > ../../emulator-output/logcat.txt
 
@@ -159,7 +166,6 @@ jobs:
         if: always()
         run: |
           mkdir -p emulator-output
-          cp -r apps/android/app/build/reports/androidTests emulator-output/test-report 2>/dev/null || true
           docker compose -f tryouts/docker-compose.yml logs aurboda > emulator-output/backend.log 2>&1 || true
           {
             echo "## Emulator output"
