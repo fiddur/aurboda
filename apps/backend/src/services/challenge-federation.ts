@@ -497,6 +497,23 @@ export const leaveChallenge = async (
   return deleteChallengeParticipation(user, participation.id)
 }
 
+/** Leaves every challenge the user joined, for an account about to be deleted. One that fails does not stop the others. */
+export const leaveAllChallenges = async (
+  user: string,
+  ctx: { webHost: string; apiBaseUrl: string },
+): Promise<void> => {
+  for (const { challenge_url, id } of await listChallengeParticipations(user)) {
+    try {
+      await leaveChallenge(user, id, ctx)
+    } catch (error) {
+      console.warn(
+        `⚠️ Challenge leave: ${user} could not leave ${challenge_url}:`,
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
+}
+
 /** A row stored under an older spelling of the URL (before canonicalisation) is the same challenge. */
 const findParticipation = async (
   user: string,

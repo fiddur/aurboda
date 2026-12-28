@@ -48,6 +48,7 @@ const {
   discoverInstance,
   JoinChallengeError,
   joinChallenge,
+  leaveAllChallenges,
   leaveChallenge,
   parsePublicChallenge,
   previewChallenge,
@@ -869,6 +870,29 @@ describe('leaveChallenge', () => {
     expect(await leaveChallenge('ola', 'p1', ctx)).toBe(true)
     expect(db.getChallengeMemberByIdentity).not.toHaveBeenCalled()
     expect(db.deleteChallengeParticipation).toHaveBeenCalledWith('ola', 'p1')
+  })
+
+  test('leaveAllChallenges leaves each one, also after one that fails', async () => {
+    const joined = ['a', 'b'].map((slug) =>
+      participationRecord({ challenge_url: `https://home.example/u/freja/${slug}`, id: slug }),
+    )
+    vi.mocked(db.listChallengeParticipations).mockResolvedValue(joined)
+    vi.mocked(db.getParticipationById).mockImplementation(
+      async (_user, id) => joined.find((participation) => participation.id === id) ?? null,
+    )
+    vi.mocked(db.getChallengeBySlug).mockImplementation(async (_host, slug) => {
+      if (slug === 'a') throw new Error('host database down')
+      return { id: 'c-b' } as ChallengeRecord
+    })
+    vi.mocked(db.getChallengeMemberByIdentity).mockResolvedValue({ id: 'm-b' } as ChallengeMemberRecord)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await leaveAllChallenges('ola', ctx)
+
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(db.removeChallengeMember).mock.calls).toEqual([['freja', 'c-b', 'm-b']])
+    expect(vi.mocked(db.deleteChallengeParticipation).mock.calls).toEqual([['ola', 'b']])
+    warn.mockRestore()
   })
 
   test('an unknown participation is not found', async () => {

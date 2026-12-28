@@ -63,6 +63,7 @@ export function PublicChallenge({
         challenge={challenge}
         standings={standingsQuery.data}
         loading={standingsQuery.isLoading}
+        failed={standingsQuery.isLoadingError}
         attribution={
           <a class="public-attribution" href={`/u/${encodeURIComponent(username)}`}>
             @{username}

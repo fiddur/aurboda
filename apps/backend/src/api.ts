@@ -273,6 +273,7 @@ import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
 import { createChallengeDiscovery, defaultChallengeDiscoveryDeps } from './services/challenge-discovery.ts'
+import { leaveAllChallenges } from './services/challenge-federation.ts'
 import {
   notifyFinishedParticipations,
   notifyHostedChallengeFinished,
@@ -1358,6 +1359,7 @@ const main = async () => {
     announceDeletion: (user) => deliverActorDelete(feedDeps, user),
     centralDb,
     dropUserDb: (user) => dropUserDb(userDb, user),
+    leaveChallenges: (user) => leaveAllChallenges(user, { apiBaseUrl, webHost }),
     integrations: [
       { disconnect: (user) => oura.disconnect(user), name: 'Oura' },
       { disconnect: (user) => strava.deauthorize(user), name: 'Strava' },

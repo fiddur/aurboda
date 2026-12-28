@@ -23,12 +23,15 @@ export function ChallengeView({
   challenge,
   standings: allStandings,
   loading,
+  failed = false,
   attribution,
   actions,
 }: {
   challenge: PublicChallenge
   standings: ChallengeStanding[] | undefined
   loading: boolean
+  /** The standings could not be loaded, and none are held from before. */
+  failed?: boolean
   attribution: ComponentChildren
   actions: ComponentChildren
 }) {
@@ -77,6 +80,10 @@ export function ChallengeView({
       <div class="challenge-race-chart">
         {loading ? (
           <div class="public-loading">Loading standings…</div>
+        ) : failed ? (
+          <p class="public-muted" role="alert">
+            The standings could not be loaded. Try again in a while.
+          </p>
         ) : series.length > 0 ? (
           <TrendLineChart
             data={[]}
@@ -96,44 +103,47 @@ export function ChallengeView({
       {ended && standings.some((s) => s.total > 0) && (
         <p class="challenge-final">🏁 Finished — standings settle once the host has announced the result</p>
       )}
-      <table class="challenge-leaderboard">
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Member</th>
-            <th>{totalHeader(spec)}</th>
-            <th>Updated</th>
-          </tr>
-        </thead>
-        <tbody>
-          {standings.map((s, i) => (
-            <tr
-              key={s.identity_base_url}
-              class={ended && ranks[i] === 1 && s.total > 0 ? 'challenge-winner' : ''}
-            >
-              <td>
-                {ended && s.total > 0 && podiumMedal(ranks[i]) ? (
-                  <span title={`#${ranks[i]}`}>{podiumMedal(ranks[i])}</span>
-                ) : (
-                  ranks[i]
-                )}
-              </td>
-              <td>
-                <span
-                  aria-hidden="true"
-                  class="challenge-member-color"
-                  style={{ background: standingColor(s, i) }}
-                />
-                {s.display_name} <span class="challenge-member-host">· {shortHost(s.identity_base_url)}</span>
-              </td>
-              <td>{formatTotal(spec, s.total)}</td>
-              <td class="challenge-member-updated">
-                {s.stale ? '⚠ stale' : s.last_updated ? formatUpdated(s.last_updated) : '—'}
-              </td>
+      {!failed && (
+        <table class="challenge-leaderboard">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Member</th>
+              <th>{totalHeader(spec)}</th>
+              <th>Updated</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {standings.map((s, i) => (
+              <tr
+                key={s.identity_base_url}
+                class={ended && ranks[i] === 1 && s.total > 0 ? 'challenge-winner' : ''}
+              >
+                <td>
+                  {ended && s.total > 0 && podiumMedal(ranks[i]) ? (
+                    <span title={`#${ranks[i]}`}>{podiumMedal(ranks[i])}</span>
+                  ) : (
+                    ranks[i]
+                  )}
+                </td>
+                <td>
+                  <span
+                    aria-hidden="true"
+                    class="challenge-member-color"
+                    style={{ background: standingColor(s, i) }}
+                  />
+                  {s.display_name}{' '}
+                  <span class="challenge-member-host">· {shortHost(s.identity_base_url)}</span>
+                </td>
+                <td>{formatTotal(spec, s.total)}</td>
+                <td class="challenge-member-updated">
+                  {s.stale ? '⚠ stale' : s.last_updated ? formatUpdated(s.last_updated) : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </>
   )
 }
