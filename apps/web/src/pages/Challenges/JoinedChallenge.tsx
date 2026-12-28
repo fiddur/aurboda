@@ -62,10 +62,12 @@ export function JoinedChallenge() {
     )
   }
 
-  if (query.isError) {
+  if (query.isError || query.isPending) {
     return (
       <div class="dashboard public-dashboard public-challenge">
-        <p class="challenges-empty">{query.error.message}</p>
+        <p class="challenges-empty" role="alert">
+          {query.error?.message ?? 'The challenge could not be loaded. Try again in a moment.'}
+        </p>
       </div>
     )
   }

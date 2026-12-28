@@ -831,6 +831,7 @@ export {
 
 export {
   countBaseUnitInPortion,
+  countPortionIn,
   deleteFoodItemPortion,
   deletePortionsForFoodItem,
   type FoodItemPortionRow,
