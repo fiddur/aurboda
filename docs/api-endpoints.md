@@ -447,6 +447,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/auth/oura/complete`                                   | `user`   | Finish connecting Oura                                |
 | GET    | `/api/auth/oura/connect`                                    | `user`   | Start connecting Oura                                 |
 | POST   | `/api/auth/oura/disconnect`                                 | `user`   | Disconnect Oura                                       |
+| GET    | `/api/auth/session`                                         | `user`   | Who is signed in                                      |
 | POST   | `/api/auth/session/renew`                                   | `user`   | Renew my session                                      |
 | POST   | `/api/auth/sessions/revoke-all`                             | `user`   | Sign out everywhere                                   |
 | POST   | `/api/auth/strava/complete`                                 | `user`   | Finish connecting Strava                              |
