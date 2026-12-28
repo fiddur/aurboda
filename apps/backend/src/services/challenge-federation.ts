@@ -502,16 +502,17 @@ export const leaveAllChallenges = async (
   user: string,
   ctx: { webHost: string; apiBaseUrl: string },
 ): Promise<void> => {
-  for (const { challenge_url, id } of await listChallengeParticipations(user)) {
-    try {
-      await leaveChallenge(user, id, ctx)
-    } catch (error) {
-      console.warn(
-        `⚠️ Challenge leave: ${user} could not leave ${challenge_url}:`,
-        error instanceof Error ? error.message : error,
-      )
-    }
-  }
+  // All at once: a host that does not answer takes its whole timeout, and one after another they outlast the proxy's.
+  await Promise.all(
+    (await listChallengeParticipations(user)).map(({ challenge_url, id }) =>
+      leaveChallenge(user, id, ctx).catch((error: unknown) =>
+        console.warn(
+          `⚠️ Challenge leave: ${user} could not leave ${challenge_url}:`,
+          error instanceof Error ? error.message : error,
+        ),
+      ),
+    ),
+  )
 }
 
 /** A row stored under an older spelling of the URL (before canonicalisation) is the same challenge. */
