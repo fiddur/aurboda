@@ -1,12 +1,10 @@
 import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
+import type { ApiTokenAuth, ApiTokenVerdict } from '../../services/api-tokens.ts'
 import type { Scrobble } from '../../services/scrobbles.ts'
 import type { ListensPage, StoredScrobbleRow } from './listenbrainz-read.ts'
 
-import { isApiToken } from '../../services/api-tokens.ts'
-
 export interface ScrobbleReceiverDeps {
-  /** The owner of a named API token, or null for an unknown, revoked or deleted user's one. */
-  resolveApiToken: (token: string) => Promise<string | null>
+  authorizeApiToken: ApiTokenAuth['authorize']
   /** The 402 body for a read-only account (plan expired past the grace period), which stores nothing new. */
   readOnlyRefusal: (user: string) => Promise<ReadOnlyRefusal | null>
   storeScrobbles: (user: string, scrobbles: Scrobble[]) => Promise<{ stored: number }>
@@ -26,10 +24,11 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export const isTooFarAhead = (timestamp: Date, now: Date): boolean =>
   !(timestamp.getTime() - now.getTime() <= DAY_MS)
 
-export const resolveToken = async (
-  deps: Pick<ScrobbleReceiverDeps, 'resolveApiToken'>,
+export const authorizeScrobbler = async (
+  deps: Pick<ScrobbleReceiverDeps, 'authorizeApiToken'>,
   token: string | undefined,
-): Promise<string | null> => (token && isApiToken(token) ? deps.resolveApiToken(token) : null)
+): Promise<ApiTokenVerdict> =>
+  token ? deps.authorizeApiToken(token, 'source:scrobbles') : { outcome: 'unknown' }
 
 /** Stores the plays and runs the deduction and tag rules over their span, as the Last.fm pull does. */
 export const receiveScrobbles = async (

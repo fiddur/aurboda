@@ -114,7 +114,8 @@ change it needs a signed-in session and has no MCP tool.
 
 A browser signed in to the web app stays signed in for **30 days from its last renewal**, and the web
 app renews its session once a day while it is used, so only a browser left alone for 30 days has to
-sign in again. The **Android app** and **API tokens** are not subject to it: neither expires by age.
+sign in again. The **Android app** and **API tokens** are not subject to it: the app's session does not expire by
+age, and an API token expires only if you gave it an expiry.
 
 How: a session token is either _fixed_ or _renewable_, a mark authenticated by its encryption like
 its issue time. Every sign-in answers a fixed token, which has no maximum age, so a client that

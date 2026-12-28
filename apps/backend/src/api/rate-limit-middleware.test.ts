@@ -1,9 +1,13 @@
+import { sourceTokenScopes } from '@aurboda/api-spec'
 import express, { type Request } from 'express'
 import supertest from 'supertest'
 import { describe, expect, test } from 'vitest'
 
+import { createAuth } from '../auth.ts'
 import { errorResponseBody, isHttpError } from '../http-error.ts'
+import { createBearerUser } from '../services/bearer-user.ts'
 import { createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
+import { type ApiTokenSeed, createTestApiTokenAuth } from '../test/fake-api-tokens-db.ts'
 import {
   bearerAccount,
   createClientIp,
@@ -411,22 +415,69 @@ describe('limitBy with an asynchronous key', () => {
 
 describe('bearerAccount', () => {
   const request = (authorization?: string) =>
-    ({ headers: authorization === undefined ? {} : { authorization } }) as Request
+    ({
+      baseUrl: '',
+      headers: authorization === undefined ? {} : { authorization },
+      method: 'POST',
+      path: '/uploads',
+    }) as Request
+  const setup = (seeds: ApiTokenSeed[]) => {
+    const { apiTokenAuth, calls } = createTestApiTokenAuth(seeds)
+    const auth = createAuth('test-secret-key-32-bytes-long!!!')
+    return { accountOf: bearerAccount(createBearerUser({ apiTokens: apiTokenAuth, auth })), auth, calls }
+  }
 
-  test('answers the user the bearer token names', async () => {
-    const accountOf = bearerAccount(async () => 'alice')
+  test('answers the user the bearer token names, recording no use of it', async () => {
+    const { accountOf, auth, calls } = setup([{ token: 'aur_pat_x', username: 'alice' }])
     expect(await accountOf(request('Bearer aur_pat_x'))).toBe('alice')
+    expect(await accountOf(request(`Bearer ${auth.createToken('bob')}`))).toBe('bob')
+    expect(calls.recorded).toEqual([])
   })
 
-  test('answers undefined without a header or for an unknown token, without asking', async () => {
-    let asked = 0
-    const accountOf = bearerAccount(async () => {
-      asked += 1
-      return null
-    })
+  test('answers undefined without a header, without asking, and for an unknown token', async () => {
+    const { accountOf, calls } = setup([])
     expect(await accountOf(request())).toBeUndefined()
-    expect(asked).toBe(0)
+    expect(calls.find).toBe(0)
+    expect(await accountOf(request('Bearer aur_pat_nope'))).toBeUndefined()
+    expect(calls.find).toBe(1)
     expect(await accountOf(request('Bearer nope'))).toBeUndefined()
-    expect(asked).toBe(1)
+  })
+
+  test("a token that will be refused draws nothing from its owner's upload budget", async () => {
+    const { apiTokenAuth } = createTestApiTokenAuth([
+      ...sourceTokenScopes.map((scope) => ({
+        scopes: [scope],
+        token: `aur_pat_${scope}`,
+        username: 'alice',
+      })),
+      { expires_at: new Date(0), token: 'aur_pat_expired', username: 'alice' },
+      { token: 'aur_pat_full', username: 'alice' },
+    ])
+    const bearerAuth = createBearerUser({
+      apiTokens: apiTokenAuth,
+      auth: createAuth('test-secret-key-32-bytes-long!!!'),
+    })
+    const app = express()
+    mountRateLimits(
+      app,
+      createRateLimits({
+        accountOf: bearerAccount(bearerAuth),
+        clientIp: () => undefined,
+        now: () => 0,
+        uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
+      }),
+    )
+    app.post('/uploads', (_req, res) => {
+      res.json({ success: true })
+    })
+    const upload = async (token: string) =>
+      (await supertest(app).post('/uploads').set('Authorization', `Bearer ${token}`)).status
+
+    for (let i = 0; i <= RATE_LIMITS.uploads.capacity; i++) {
+      for (const scope of sourceTokenScopes) expect(await upload(`aur_pat_${scope}`)).toBe(200)
+      expect(await upload('aur_pat_expired')).toBe(200)
+    }
+    for (let i = 0; i < RATE_LIMITS.uploads.capacity; i++) expect(await upload('aur_pat_full')).toBe(200)
+    expect(await upload('aur_pat_full')).toBe(429)
   })
 })

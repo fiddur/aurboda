@@ -39,6 +39,7 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
     (path) => HEALTH_BRIDGE_DEVICE.test(path),
     (path) => OAUTH_CONNECTION.test(path),
   ],
+  PATCH: [(path) => API_TOKEN.test(path)],
   POST: [
     (path) => ALLOWED_POSTS.has(path),
     (path) => ACTIVITY_SHARE_PREVIEW.test(path),
@@ -50,8 +51,8 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
 /**
  * Whether a request is allowed for a read-only account: every read, plus the previews that store
  * nothing, exporting the data, deleting the account, managing passkeys, linked sign-in providers and
- * API tokens (creating one stores no user data, and revoking one is a security action), changing the
- * password (a security action), renewing the session and signing out everywhere, revoking a paired Health Bridge device or disconnecting an app (security actions too),
+ * API tokens (creating one stores no user data, and changing or revoking one is a security action),
+ * changing the password (a security action), renewing the session and signing out everywhere, revoking a paired Health Bridge device or disconnecting an app (security actions too),
  * setting and verifying the account's email and managing its notification preferences and browser
  * push (so an expired account can still be reached about renewing: push is how it hears that its plan
  * needs renewing), marking notifications read (the reminders about its plan are addressed to exactly
