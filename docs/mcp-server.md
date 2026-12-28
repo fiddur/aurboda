@@ -517,32 +517,33 @@ Over the API these are `scopes` and `expires_at`, in the body of `POST /api/auth
 `PATCH /api/auth/tokens/{id}`. An expiry is from an hour to ten years ahead. A token without `scopes` has full access,
 one without `expires_at` never expires, and a token made before these existed has neither.
 
-| Scope                  | What a token with it can do                                                                              |
-| ---------------------- | -------------------------------------------------------------------------------------------------------- |
-| none (`scopes: null`)  | Read and change all your data, `/mcp` included; run the server too if you are an admin                   |
-| `account`              | The same, without running the server                                                                     |
-| `read`                 | Read everything you see in Aurboda, also what others share with you and the links of unlisted dashboards |
-| `write:activities`     | Change activities, check-ins, routes and plans. Your auto-share rules can post a new activity            |
-| `write:body`           | Change body metrics and lab reports                                                                      |
-| `write:food`           | Change meals and food items, and look up foods and recipes elsewhere                                     |
-| `write:journal`        | Change the journal and people                                                                            |
-| `write:locations`      | Change named places                                                                                      |
-| `write:screen`         | Change screen time and media                                                                             |
-| `write:social`         | Post, follow and share as you. Sharing can make any of your data public, whatever else the token may do  |
-| `write:sources`        | Connect, sync and import data sources, which adds data of every kind                                     |
-| `write:settings`       | Change settings: also goals, dashboards, who may follow you, and keys of data sources                    |
-| `admin`                | Run the server. Only an admin can give it, and it works only while its owner is an admin                 |
-| `source:owntracks`     | Send your location to [`POST /ownTracks`](owntracks.md)                                                  |
-| `source:scrobbles`     | Send scrobbles and read them back, as a [scrobbler app](lastfm.md#endpoints)                             |
-| `source:activitywatch` | Send app usage from [ActivityWatch](activitywatch.md) (`POST /sync/activitywatch`)                       |
+| Scope                  | What a token with it can do                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| none (`scopes: null`)  | Read and change all your data, `/mcp` included; run the server too if you are an admin                                              |
+| `account`              | The same, without running the server                                                                                                |
+| `read`                 | Read everything you see in Aurboda, also what others share with you and the links of unlisted dashboards                            |
+| `write:activities`     | Change activities, check-ins, routes and plans. A check-in can log a body metric, and your auto-share rules can post a new activity |
+| `write:body`           | Change body metrics and lab reports                                                                                                 |
+| `write:food`           | Change meals and food items, and look up foods and recipes elsewhere                                                                |
+| `write:journal`        | Change the journal and people                                                                                                       |
+| `write:locations`      | Change named places                                                                                                                 |
+| `write:screen`         | Change screen time and media                                                                                                        |
+| `write:social`         | Post, follow and share as you. Sharing can make any of your data public, whatever else the token may do                             |
+| `write:sources`        | Connect, sync and import data sources, which adds data of every kind. Your auto-share rules can post a new activity                 |
+| `write:settings`       | Change settings: also goals, dashboards, who may follow you, keys of data sources, and tag mappings, which change activities        |
+| `admin`                | Run the server. Only an admin can give it, and it works only while its owner is an admin                                            |
+| `source:owntracks`     | Send your location to [`POST /ownTracks`](owntracks.md)                                                                             |
+| `source:scrobbles`     | Send scrobbles and read them back, as a [scrobbler app](lastfm.md#endpoints)                                                        |
+| `source:activitywatch` | Send app usage from [ActivityWatch](activitywatch.md) (`POST /sync/activitywatch`)                                                  |
 
 `account` and the scope of a data source are given alone; the others can be combined.
 [Scopes of API tokens](api-endpoints.md#scopes-of-api-tokens) lists every endpoint and MCP tool a scope opens.
 
-- A `write` scope does not include `read`, but the answer to a change contains what was changed.
-- `read` does not show how you sign in, your tokens or your connected apps, and nothing shows a stored key. An admin's
-  `read` also shows the [notifications](features/notifications.md) an admin gets, and `write:settings` turns them on
-  and off.
+- A `write` scope does not include `read`, but an answer can show what is there: a change what was changed, a change of
+  a setting all your settings, and `write:sources` what a connected source offers, such as calendars and contacts.
+- `read` does not show how you sign in, your tokens or your connected apps, and nothing shows a stored key. It does
+  show your [notifications](features/notifications.md), so also that a token is about to expire and, for an admin,
+  those an admin gets; `write:settings` turns these on and off.
 - `read` changes nothing you entered, but reading some pages can start a sync that was due.
 - A token cannot give itself or another token a scope: only you can, signed in.
 
@@ -581,7 +582,7 @@ that never expires is never deleted this way.
 `account` for what shows or changes a way into the account or spans several areas, `admin` for running the server and
 for hiding a comment in someone else's challenge, and `unlisted` for an attempt at what needs a signed-in session. At
 `/mcp` they are those of the tools the token called, and for a token with full access `read` for a request that called
-none. A refused call is not recorded.
+none. A call that the token's scopes do not open is not recorded.
 
 When a token with full access has been used for one data source and nothing else for as long as that is known, and that
 is at least 35 days, Settings says so and offers to limit it to that source. 35 days is longer than any month, so that a

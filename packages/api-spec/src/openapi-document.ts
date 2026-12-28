@@ -764,7 +764,7 @@ export const openApiDocument = createDocument({
       '/challenges/thread/entries/{entryId}/hidden': {
         delete: {
           description:
-            "Show a hidden thread entry again. The host of the challenge or an admin only, on the host's own server.",
+            "Show a hidden thread entry again. The host of the challenge or an admin only, on the host's own server. When that admin is not the host, an API token with scopes needs `write:social` and `admin` together.",
           requestParams: {
             path: z.object({ entryId: z.string().meta({ description: 'Thread entry ID' }) }),
             query: challengeThreadHideQuerySchema,
@@ -789,7 +789,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            "Hide a thread entry (and, for a top-level entry, its replies) from everyone but the host. The host of the challenge or an admin only, on the host's own server.",
+            "Hide a thread entry (and, for a top-level entry, its replies) from everyone but the host. The host of the challenge or an admin only, on the host's own server. When that admin is not the host, an API token with scopes needs `write:social` and `admin` together.",
           requestBody: { content: { 'application/json': { schema: challengeThreadHideBodySchema } } },
           requestParams: { path: z.object({ entryId: z.string().meta({ description: 'Thread entry ID' }) }) },
           responses: {

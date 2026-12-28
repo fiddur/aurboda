@@ -5,7 +5,7 @@ import { baseResponseSchema, iso8601DateTimeSchema } from './common.ts'
 
 export const apiTokenScopeSchema = z.enum(tokenScopes).meta({
   description:
-    'What a named API token may do: `read` reads all your data, `write:<area>` changes that area and reads nothing, `account` does both for the whole account but does not run the server, and `admin` runs the server. `source:owntracks` opens `POST /ownTracks` only, `source:scrobbles` the ListenBrainz (`/listenbrainz/1`) and Last.fm (`/audioscrobbler/2.0`) endpoints only, and `source:activitywatch` `POST /sync/activitywatch` only. Each operation says which scopes open it',
+    'What a named API token may do: `read` reads all your data, `write:<area>` changes that area and does not open `read`, though its answers can show what is there (`write:settings` all your settings, `write:sources` what a connected source offers), `account` does both for the whole account but does not run the server, and `admin` runs the server. `source:owntracks` opens `POST /ownTracks` only, `source:scrobbles` the ListenBrainz (`/listenbrainz/1`) and Last.fm (`/audioscrobbler/2.0`) endpoints only, and `source:activitywatch` `POST /sync/activitywatch` only. Each operation says which scopes open it',
   id: 'ApiTokenScope',
 })
 
