@@ -274,7 +274,7 @@ connected MCP client. Point the user at
 Deleting an account, in order:
 
 1. Sends a `Delete` of the actor to the user's followers on other servers, so they drop the follow
-   and the cached profile.
+   and the cached profile. Then leaves the challenges the user joined, so their hosts' standings drop them.
 2. Revokes the Oura, Strava, Gravl, Dropbox and Wahoo grants upstream, and those at Byggvir collections, cancels
    the Withings notification subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin,
    Withings and Wahoo user mappings.

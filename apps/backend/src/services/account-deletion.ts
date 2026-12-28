@@ -36,6 +36,8 @@ export interface AccountDeletionDeps {
   dropUserDb: (username: string) => Promise<void>
   /** Tells the user's followers on other servers that the actor is gone. Needs the user's database. */
   announceDeletion: (username: string) => Promise<void>
+  /** Takes the user out of the challenges they joined. Needs the user's database, which lists them. */
+  leaveChallenges: (username: string) => Promise<void>
   /** Upstream grants to revoke while the tokens are still readable from the user's database. */
   integrations: IntegrationDisconnector[]
   /** Called once the user is about to lose their database, so their tokens stop working. */
@@ -159,6 +161,7 @@ export const createAccountDeleter = (deps: AccountDeletionDeps): AccountDeleter 
     if (await isLastAdmin(username, users)) return fail('last_admin')
 
     await bestEffort('federation Delete', username, () => deps.announceDeletion(username))
+    await bestEffort('leaving challenges', username, () => deps.leaveChallenges(username))
     for (const integration of deps.integrations) {
       await bestEffort(`${integration.name} disconnect`, username, () => integration.disconnect(username))
     }

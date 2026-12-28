@@ -6,16 +6,17 @@
 import type { ArticleDraft, FeedPost, FeedPostsResponse } from '@aurboda/api-spec'
 import type { InfiniteData } from '@tanstack/react-query'
 
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
 import { ArticleEditorDialog } from '../../components/ArticleEditorDialog'
 import { ArticleExportDialog } from '../../components/ArticleExportDialog'
 import { ShareActivityDialog } from '../../components/ShareActivityDialog'
-import { avatarUrl, deleteFeedPost, fetchFeed } from '../../state/api'
+import { deleteFeedPost, fetchFeed, fetchUserSettings } from '../../state/api'
 import { auth } from '../../state/auth'
 import { claimClick, isPlainLeftClick } from '../../utils/plainClick'
+import { publicAuthor } from '../PublicProfile/public-author'
 import { ArticleDrafts } from './ArticleDrafts'
 import { AutoShareRulesPanel } from './AutoShareRulesPanel'
 import { type FeedTab, feedTabFromQuery, feedTabUrl } from './feed-tab'
@@ -169,16 +170,12 @@ export function Feed() {
   const [composer, setComposer] = useState<{ draft?: ArticleDraft } | null>(null)
 
   const username = auth.value.user ?? ''
-  // The actor handle host is the web host the user is browsing (`<user>@<host>`);
-  // the actor lives at `<host>/users/<user>` and WebFinger resolves that host.
-  const host = window.location.host
-  const author: PostAuthor = {
-    avatarUrl: avatarUrl(username),
-    displayName: username,
-    handle: `@${username}@${host}`,
-    profileUrl: `/u/${encodeURIComponent(username)}`,
-    username,
-  }
+  const settings = useQuery({
+    enabled: Boolean(auth.value.token),
+    queryFn: fetchUserSettings,
+    queryKey: ['userSettings'],
+  })
+  const author = publicAuthor(username, settings.data?.display_name)
 
   return (
     <div class="page feed-page">

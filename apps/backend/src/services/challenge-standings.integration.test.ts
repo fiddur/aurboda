@@ -3,11 +3,12 @@
  * in-process plus a remote member fetched (mocked) from a data endpoint, with
  * TTL caching. Runs against a real PostgreSQL via testcontainers.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
 
 import type * as FederationModule from './challenge-federation.ts'
 
-import { createChallenge, insertTimeSeries, upsertChallengeMember } from '../db/index.ts'
+import { _setDbForUser, createChallenge, insertTimeSeries, upsertChallengeMember } from '../db/index.ts'
+import { createRolePool } from '../db/pool.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { fetchMemberData } from './challenge-federation.ts'
 import { getChallengeStandings } from './challenge-standings.ts'
@@ -115,6 +116,60 @@ describe('getChallengeStandings integration', () => {
     expect(cachedBob?.total).toBe(300)
     expect(cachedBob?.last_updated).toBe(remoteReported)
     expect(vi.mocked(fetchMemberData)).toHaveBeenCalledTimes(1)
+  })
+
+  test('a local member whose account is deleted is left out, one that cannot be read is stale', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(user, [
+      { metric: 'resting_heart_rate', source: 'manual', time: new Date('2026-06-01T08:00:00Z'), value: 50 },
+    ])
+    const challenge = await createChallenge(user, {
+      announce_winner: true,
+      end_ts: new Date('2026-06-03T00:00:00Z'),
+      is_public: true,
+      name: 'RHR sum',
+      spec: {
+        activity_type_id: null,
+        aggregation: 'sum',
+        bucket_size: '1d',
+        filter_field: null,
+        filter_value: null,
+        measure: null,
+        pattern: 'resting_heart_rate',
+        source_type: 'metric',
+        unit: 'bpm',
+      },
+      start_ts: new Date('2026-06-01T00:00:00Z'),
+      timezone: 'UTC',
+    })
+    const uri = new URL(inject('pgAdminUri')!)
+    uri.pathname = '/aurboda_gone'
+    _setDbForUser('gone', createRolePool({ connectionString: uri.toString(), max: 1 }))
+    _setDbForUser('broken', {
+      query: async () => {
+        throw new Error('too many connections')
+      },
+    } as never)
+    for (const local_user of ['gone', user, 'broken']) {
+      await upsertChallengeMember(user, challenge.id, {
+        display_name: local_user,
+        identity_base_url: `https://local/u/${local_user}`,
+        kind: 'local',
+        local_user,
+      })
+    }
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const standings = await getChallengeStandings(user, challenge)
+
+    expect(
+      standings.map(({ display_name, join_order, stale, total }) => [display_name, join_order, stale, total]),
+    ).toEqual([
+      [user, 1, false, 50],
+      ['broken', 2, true, 0],
+    ])
+    expect(logged).toHaveBeenCalledTimes(1)
+    logged.mockRestore()
   })
 
   test('a remote member with no data reports last_updated=null (#843)', async () => {

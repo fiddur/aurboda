@@ -177,7 +177,7 @@ import { storeCalendarFeed } from './integrations/ical/sync.ts'
 import { createNextcloudClient } from './integrations/nextcloud/client.ts'
 import { NEXTCLOUD_PROVIDER, syncNextcloudCalendars } from './integrations/nextcloud/sync.ts'
 import { defaultWeatherSyncDeps, syncWeather } from './integrations/open-meteo/sync.ts'
-import { ouraClient } from './integrations/oura/client.ts'
+import { ouraClient, type OuraCredentialGetter } from './integrations/oura/client.ts'
 import { ouraWebhookBodyParser } from './integrations/oura/webhook-signature.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
 import { createAudioscrobblerRouter } from './integrations/scrobble-receiver/audioscrobbler-router.ts'
@@ -274,6 +274,7 @@ import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
 import { createChallengeDiscovery, defaultChallengeDiscoveryDeps } from './services/challenge-discovery.ts'
+import { leaveAllChallenges } from './services/challenge-federation.ts'
 import {
   notifyFinishedParticipations,
   notifyHostedChallengeFinished,
@@ -623,11 +624,12 @@ const main = async () => {
     console.info('DEPRECATION: OURA_CLIENT/OURA_SECRET envs are deprecated. Use Admin Settings.')
   }
 
-  const getOuraCredentials = async () => {
-    const [clientId, clientSecret] = await Promise.all([
-      centralDb.getServerSetting('oura_client_id'),
-      centralDb.getServerSetting('oura_client_secret'),
-    ])
+  const getOuraCredentials: OuraCredentialGetter = async (change = {}) => {
+    const [clientId, clientSecret] = await Promise.all(
+      (['oura_client_id', 'oura_client_secret'] as const).map(async (key) =>
+        change[key] === undefined ? centralDb.getServerSetting(key) : change[key],
+      ),
+    )
     if (!clientId || !clientSecret) {
       throw new Error('Oura not configured — set credentials in Admin Settings')
     }
@@ -1356,6 +1358,7 @@ const main = async () => {
     announceDeletion: (user) => deliverActorDelete(feedDeps, user),
     centralDb,
     dropUserDb: (user) => dropUserDb(userDb, user),
+    leaveChallenges: (user) => leaveAllChallenges(user, { apiBaseUrl, webHost }),
     integrations: [
       { disconnect: (user) => oura.disconnect(user), name: 'Oura' },
       { disconnect: (user) => strava.deauthorize(user), name: 'Strava' },

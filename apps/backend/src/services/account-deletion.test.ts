@@ -10,6 +10,7 @@ const setup = (
     users?: string[]
     reserved?: string[]
     announce?: () => Promise<void>
+    leaveChallenges?: () => Promise<void>
     drop?: () => Promise<void>
     central?: () => Promise<void>
     stravaDisconnect?: () => Promise<void>
@@ -69,6 +70,7 @@ const setup = (
       },
     },
     dropUserDb: step('drop', overrides.drop),
+    leaveChallenges: step('leaveChallenges', overrides.leaveChallenges),
     integrations: [
       { disconnect: step('oura'), name: 'Oura' },
       { disconnect: step('strava', overrides.stravaDisconnect), name: 'Strava' },
@@ -88,6 +90,7 @@ describe('createAccountDeleter', () => {
     expect(await deleteAccount('alice', { actor: 'alice', confirmUsername: 'alice' })).toEqual({ ok: true })
     expect(calls).toEqual([
       'announce(alice)',
+      'leaveChallenges(alice)',
       'oura(alice)',
       'strava(alice)',
       'ouraMapping(alice)',
@@ -199,10 +202,13 @@ describe('createAccountDeleter', () => {
     expect(calls).toEqual([])
   })
 
-  test('carries on when the federation Delete or an integration revoke fails', async () => {
+  test('carries on when the federation Delete, leaving challenges or an integration revoke fails', async () => {
     const { calls, deleteAccount } = setup({
       announce: async () => {
         throw new Error('remote down')
+      },
+      leaveChallenges: async () => {
+        throw new Error('no participations table')
       },
       stravaDisconnect: async () => {
         throw new Error('strava 500')

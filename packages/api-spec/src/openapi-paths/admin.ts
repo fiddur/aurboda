@@ -133,7 +133,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The updated settings',
         },
         400: errorResponse(
-          'Invalid body, an official feed user that does not exist, or official feed authors on other servers without a tag',
+          'Invalid body, an official feed user that does not exist, or official feed authors on other servers without a tag, or the Oura webhook turned on where it cannot run (`oura_webhook_available`)',
         ),
         403: notAdmin,
       },

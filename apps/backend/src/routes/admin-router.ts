@@ -283,6 +283,15 @@ export const createAdminRouter = (
         tag_actor_host,
         trial_days,
       } = req.body
+      if (
+        oura_webhook_enabled &&
+        !(await ouraWebhookManager?.canEnable({ oura_client_id, oura_client_secret }))
+      ) {
+        return res.status(400).json({
+          error: 'The Oura webhook needs a server address on https and the Oura client id and secret',
+          success: false,
+        })
+      }
       const legacyFeed =
         blog_username === undefined
           ? undefined

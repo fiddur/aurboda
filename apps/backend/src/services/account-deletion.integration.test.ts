@@ -71,6 +71,7 @@ describe('account deletion', () => {
       centralDb,
       dropUserDb: (name) => dropUserDb(admin, name),
       integrations: [],
+      leaveChallenges: async () => {},
       listUsers: () => listUserNames(admin),
       log: { error: () => {}, info: () => {}, warn: () => {} },
       onDeleted: (name) => deleted.push(name),

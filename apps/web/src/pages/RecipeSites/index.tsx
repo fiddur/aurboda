@@ -30,13 +30,23 @@ function ErrorLine({ message }: { message: string | undefined }) {
   )
 }
 
-function RenameForm({ site, onClose }: { site: RecipeSite; onClose: () => void }) {
-  const queryClient = useQueryClient()
+/** Reads the sites again after something on the page changed them. */
+type OnChanged = () => Promise<void>
+
+function RenameForm({
+  site,
+  onChanged,
+  onClose,
+}: {
+  site: RecipeSite
+  onChanged: OnChanged
+  onClose: () => void
+}) {
   const [name, setName] = useState(site.name)
   const rename = useMutation({
     mutationFn: async (next: string) => {
       await updateRecipeSiteApi(site.id, { name: next })
-      await refreshRecipeSites(queryClient)
+      await onChanged()
     },
     onSuccess: onClose,
   })
@@ -78,12 +88,13 @@ const siteNote = ({ connection, search_kind }: RecipeSite): string => {
 /** Signing in goes through the collection's own page, in the person's browser also from the Android app. */
 function SignInButtons({
   site,
+  onChanged,
   onError,
 }: {
   site: RecipeSite
+  onChanged: OnChanged
   onError: (message: string | undefined) => void
 }) {
-  const queryClient = useQueryClient()
   const callbacks = {
     onError: (error: Error) => onError(error.message),
     onMutate: () => onError(undefined),
@@ -96,7 +107,7 @@ function SignInButtons({
     ...callbacks,
     mutationFn: async () => {
       await disconnectRecipeSiteApi(site.id)
-      await refreshRecipeSites(queryClient)
+      await onChanged()
     },
   })
   if (!site.connection) return null
@@ -131,22 +142,29 @@ function SignInButtons({
   )
 }
 
-function SiteRow({ site, onRemoved }: { site: RecipeSite; onRemoved: () => void }) {
-  const queryClient = useQueryClient()
+function SiteRow({
+  site,
+  onChanged,
+  onRemoved,
+}: {
+  site: RecipeSite
+  onChanged: OnChanged
+  onRemoved: () => void
+}) {
   const [renaming, setRenaming] = useState(false)
   const [signInError, setSignInError] = useState<string>()
   const remove = useMutation({
     mutationFn: async () => {
       await removeRecipeSiteApi(site.id)
       onRemoved()
-      await refreshRecipeSites(queryClient)
+      await onChanged()
     },
   })
 
   return (
     <li>
       {renaming ? (
-        <RenameForm site={site} onClose={() => setRenaming(false)} />
+        <RenameForm site={site} onChanged={onChanged} onClose={() => setRenaming(false)} />
       ) : (
         <div class="recipe-sites-row">
           <div class="recipe-sites-text">
@@ -156,7 +174,7 @@ function SiteRow({ site, onRemoved }: { site: RecipeSite; onRemoved: () => void 
             </a>
             <span class="recipe-sites-note">{siteNote(site)}</span>
           </div>
-          <SignInButtons site={site} onError={setSignInError} />
+          <SignInButtons site={site} onChanged={onChanged} onError={setSignInError} />
           <button
             type="button"
             class="btn-secondary"
@@ -182,21 +200,19 @@ function SiteRow({ site, onRemoved }: { site: RecipeSite; onRemoved: () => void 
   )
 }
 
-const useAddSite = () => {
-  const queryClient = useQueryClient()
-  return useMutation({
+const useAddSite = (onChanged: OnChanged) =>
+  useMutation({
     mutationFn: async (url: string) => {
       const site = await addRecipeSiteApi(url)
-      await refreshRecipeSites(queryClient)
+      await onChanged()
       return site
     },
   })
-}
 
-function AddSiteForm({ sites }: { sites: RecipeSite[] }) {
+function AddSiteForm({ sites, onChanged }: { sites: RecipeSite[]; onChanged: OnChanged }) {
   const [text, setText] = useState('')
   const [notice, setNotice] = useState<{ kind: 'error' | 'status'; text: string } | null>(null)
-  const add = useAddSite()
+  const add = useAddSite(onChanged)
 
   const handleSubmit = (e: Event) => {
     e.preventDefault()
@@ -243,9 +259,15 @@ function AddSiteForm({ sites }: { sites: RecipeSite[] }) {
   )
 }
 
-function SuggestionRow({ suggestion }: { suggestion: RecipeSiteSuggestion }) {
+function SuggestionRow({
+  suggestion,
+  onChanged,
+}: {
+  suggestion: RecipeSiteSuggestion
+  onChanged: OnChanged
+}) {
   const { host, origin, recipe_count } = suggestion
-  const add = useAddSite()
+  const add = useAddSite(onChanged)
   return (
     <li>
       <div class="recipe-sites-row">
@@ -272,7 +294,7 @@ function SuggestionRow({ suggestion }: { suggestion: RecipeSiteSuggestion }) {
   )
 }
 
-function Suggestions() {
+function Suggestions({ onChanged }: { onChanged: OnChanged }) {
   const { data: suggestions = [] } = useQuery({
     queryFn: fetchRecipeSiteSuggestionsApi,
     queryKey: RECIPE_SITE_SUGGESTIONS_KEY,
@@ -284,39 +306,38 @@ function Suggestions() {
       <h2>From your log</h2>
       <ul class="recipe-sites-list">
         {suggestions.map((suggestion) => (
-          <SuggestionRow key={suggestion.host} suggestion={suggestion} />
+          <SuggestionRow key={suggestion.host} suggestion={suggestion} onChanged={onChanged} />
         ))}
       </ul>
     </section>
   )
 }
 
-/** Finishes a sign-in that the collection's answer handed to this page, and says how it went. */
-function SignInResult() {
-  const queryClient = useQueryClient()
-  const [error, setError] = useState(() => callbackErrorText('Byggvir'))
-  const [signedInTo, setSignedInTo] = useState<string | null>(null)
+interface SignInResult {
+  error: string | null
+  signedInTo: string | null
+}
+
+/** Finishes a sign-in that the collection's answer handed to this page. `clear` drops what came of it. */
+const useSignInResult = (refresh: OnChanged) => {
+  const [result, setResult] = useState<SignInResult>(() => ({
+    error: callbackErrorText('Byggvir'),
+    signedInTo: null,
+  }))
   const complete = useCallback(async (code: string, state: string) => {
     const site = await completeRecipeSiteSignInApi(code, state)
-    setSignedInTo(site.name)
+    setResult({ error: null, signedInTo: site.name })
     return { success: true }
   }, [])
-  const onChanged = useCallback(() => refreshRecipeSites(queryClient), [queryClient])
   const finishing = useOAuthCompletion({
     complete,
-    onChanged,
+    onChanged: refresh,
     provider: 'site',
     providerName: 'Byggvir',
-    setError,
+    setError: (error) => setResult((current) => ({ ...current, error })),
   })
-
-  return (
-    <>
-      {finishing && signedInTo === null && <p role="status">Finishing the sign-in…</p>}
-      {signedInTo !== null && <p role="status">Signed in to {signedInTo}.</p>}
-      <ErrorLine message={error ?? undefined} />
-    </>
-  )
+  const clear = () => setResult({ error: null, signedInTo: null })
+  return { ...result, clear, finishing }
 }
 
 function SiteList() {
@@ -324,6 +345,12 @@ function SiteList() {
   // A sign-in started in the Android app ends in the browser, so what it did is read on the way back.
   const { data: sites = [], error, isLoading } = useRecipeSites({ refetchOnReturn: true })
   const [removed, setRemoved] = useState<RecipeSite | null>(null)
+  const refresh = useCallback(() => refreshRecipeSites(queryClient), [queryClient])
+  const signIn = useSignInResult(refresh)
+  const onChanged = () => {
+    signIn.clear()
+    return refresh()
+  }
 
   const restore = async ({ name, origin, search_kind, sort_order }: RecipeSite) => {
     try {
@@ -337,13 +364,15 @@ function SiteList() {
         )
       }
     } finally {
-      await refreshRecipeSites(queryClient)
+      await onChanged()
     }
   }
 
   return (
     <>
-      <SignInResult />
+      {signIn.finishing && signIn.signedInTo === null && <p role="status">Finishing the sign-in…</p>}
+      {signIn.signedInTo !== null && <p role="status">Signed in to {signIn.signedInTo}.</p>}
+      <ErrorLine message={signIn.error ?? undefined} />
       {removed && (
         <UndoBar
           key={removed.id}
@@ -358,12 +387,12 @@ function SiteList() {
       {sites.length > 0 && (
         <ul class="recipe-sites-list">
           {sites.map((site) => (
-            <SiteRow key={site.id} site={site} onRemoved={() => setRemoved(site)} />
+            <SiteRow key={site.id} site={site} onChanged={onChanged} onRemoved={() => setRemoved(site)} />
           ))}
         </ul>
       )}
-      <AddSiteForm sites={sites} />
-      <Suggestions />
+      <AddSiteForm sites={sites} onChanged={onChanged} />
+      <Suggestions onChanged={onChanged} />
     </>
   )
 }

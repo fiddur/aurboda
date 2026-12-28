@@ -51,6 +51,13 @@ describe('oura-webhook-manager', () => {
       const manager = createOuraWebhookManager(deps)
       expect(await manager.canEnable()).toBe(false)
     })
+
+    test('looks at the credentials about to be stored', async () => {
+      const deps = createDeps('https://aurboda.net')
+      const change = { oura_client_id: 'new', oura_client_secret: null }
+      await createOuraWebhookManager(deps).canEnable(change)
+      expect(deps.getCredentials).toHaveBeenCalledWith(change)
+    })
   })
 
   describe('enable', () => {
