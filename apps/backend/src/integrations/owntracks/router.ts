@@ -45,11 +45,7 @@ export interface OwnTracksDeps extends SignInAccountDeps {
   readOnlyRefusal?: (user: string) => Promise<ReadOnlyRefusal | null>
 }
 
-/**
- * An empty username or password counts as invalid: `pg` treats an empty
- * password as unset and falls back to PGPASSWORD from the environment, so
- * passing one down would authenticate as the service role instead of failing.
- */
+/** An empty username or password counts as invalid. */
 export function parseBasicAuth(
   authHeader: string | undefined,
 ): { username: string; password: string } | undefined {

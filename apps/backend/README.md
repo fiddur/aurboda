@@ -42,6 +42,9 @@ The service account needs `CREATEDB` privilege to create per-user databases, and
 sudo -u postgres psql -c "CREATE USER aurboda_service WITH ENCRYPTED PASSWORD 'your_password' CREATEDB SUPERUSER"
 ```
 
+PostgreSQL has to ask for passwords on that connection, also from localhost, or password sign-in is refused: see
+[PostgreSQL must check passwords](/docs/docker.md#postgresql-must-check-passwords).
+
 ### Database Naming Convention
 
 Each user gets their own database named `aurboda_{username}`. For example:

@@ -337,9 +337,7 @@ describe('POST /login', () => {
     expect(response.body.error).toBe('Unauthorized')
   })
 
-  test('rejects an empty password rather than letting pg fall back to PGPASSWORD', async () => {
-    // `pg` treats '' as unset and uses PGPASSWORD from the environment, so an
-    // empty password would be a connection attempt as the service role.
+  test('rejects an empty password without asking the database', async () => {
     const response = await login({ password: '', username: 'alice' })
 
     expect(response.status).toBe(401)
@@ -385,6 +383,20 @@ describe('POST /login', () => {
 
     expect(JSON.stringify(response.body)).not.toContain('ECONNREFUSED')
     expect(JSON.stringify(response.body)).not.toContain('10.0.0.7')
+  })
+
+  test('passes on an error written for the client, and does not count it as a failed login', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(db.loginToUserDb).mockRejectedValue(httpError(503, 'Password sign-in does not work'))
+    vi.mocked(db.isInvalidPasswordError).mockReturnValue(false)
+    const app = buildApp()
+
+    for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures + 1; i++) {
+      const response = await supertest(app).post('/login').send({ password: 'secret', username: 'alice' })
+      expect(response.status).toBe(503)
+      expect(response.body.error).toBe('Password sign-in does not work')
+    }
+    consoleError.mockRestore()
   })
 
   test('does no schema work at all — login only authenticates', async () => {
