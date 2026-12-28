@@ -28,12 +28,19 @@ the account's data and can be revoked under Settings → API tokens at any time;
 A token is only accepted together with the username of the account it belongs to. The username is
 matched without regard to case, so a phone keyboard's capital first letter does no harm.
 
-Failed sign-ins here count against the same limit as the web sign-in page's (see
-[Rate limits](admin.md#rate-limits)): after 5 for a username each further attempt waits a moment,
-up to a minute, and is answered `429` with a `Retry-After` header. A wrong or revoked token counts
-as a failure too; the right password clears the count.
+A token can also be limited to OwnTracks: it then opens this endpoint and nothing else, so a lost phone does not
+hold a key to all your data. For now such a token is made over the API, with `POST /api/auth/tokens` and
+`"scopes": ["source:owntracks"]`, and an existing one is limited with `PATCH /api/auth/tokens/{id}` (see
+[API tokens](mcp-server.md#bearer-token-for-claude-desktop--api-clients)). Tokens with full access keep working here.
 
-A token reads and writes the account's data, but it cannot create or revoke tokens, add or remove a passkey
+Wrong passwords here count against the same limit as the web sign-in page's (see
+[Rate limits](admin.md#rate-limits)): after 5 for a username each further attempt waits a moment,
+up to a minute, and is answered `429` with a `Retry-After` header. The right password clears the count.
+An API token has no part in that limit. It is never counted, whether it is wrong, revoked, expired or for
+something else, and it is answered as usual while the username waits, so someone guessing at your password does
+not stop your locations, and a phone that keeps sending an old token does not keep you from signing in.
+
+A token with full access reads and writes the account's data, but it cannot create or revoke tokens, add or remove a passkey
 or a linked sign-in provider, connect an MCP client, set the account's email address, export the whole
 database or delete the account. Those [need a signed-in session](mcp-server.md#what-needs-a-signed-in-session),
 so nothing a leaked token did to how the account is signed in to can outlast revoking it.
@@ -103,11 +110,12 @@ This empty JSON array response is expected by OwnTracks and indicates success.
 
 ## Error Responses
 
-| Status | Description                    |
-| ------ | ------------------------------ |
-| 401    | Missing or invalid credentials |
-| 429    | Too many failed sign-ins       |
-| 500    | Server error                   |
+| Status | Description                                                                          |
+| ------ | ------------------------------------------------------------------------------------ |
+| 401    | Missing or invalid credentials, or an API token that has expired (the error says so) |
+| 403    | An API token that is limited to something other than OwnTracks                       |
+| 429    | Too many failed sign-ins with a password                                             |
+| 500    | Server error                                                                         |
 
 ## Security
 
@@ -120,8 +128,8 @@ This empty JSON array response is expected by OwnTracks and indicates success.
 ### "Unauthorized" error
 
 - Verify your username and password (or API token) are correct
-- Ensure you're using the same credentials as for the web interface, or a token that has not been revoked
-  and belongs to that username
+- Ensure you're using the same credentials as for the web interface, or a token that has not been revoked,
+  has not expired and belongs to that username
 - Check that HTTP Basic Auth is being sent (not Bearer token)
 
 ### No data appearing

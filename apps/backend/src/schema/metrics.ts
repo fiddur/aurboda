@@ -88,7 +88,10 @@ export const metricsTables: Record<string, string> = {
   // default separately for the reason time_series_updated_at is; a row from before the column stays NULL.
   raw_records_first_received_at: `
     ALTER TABLE raw_records ADD COLUMN IF NOT EXISTS first_received_at TIMESTAMPTZ;
-    ALTER TABLE raw_records ALTER COLUMN first_received_at SET DEFAULT NOW();
+    ALTER TABLE raw_records ALTER COLUMN first_received_at SET DEFAULT NOW()
+  `,
+  // On its own, since a statement here is one transaction: the ALTER TABLE locks out reads until it is over.
+  raw_records_first_received_index: `
     CREATE INDEX IF NOT EXISTS idx_raw_records_source_first_received
       ON raw_records (source, first_received_at) WHERE first_received_at IS NOT NULL
   `,

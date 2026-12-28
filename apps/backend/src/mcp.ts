@@ -32,6 +32,7 @@ import type { AccountEmailDeps } from './services/account-email.ts'
 import type { AccountPlans } from './services/account-plan.ts'
 import type { PostUpdateResender } from './services/activitypub/post-update-resend.ts'
 import type { AdminUsers } from './services/admin-users.ts'
+import type { ApiTokenAuth, ApiTokenRefusal } from './services/api-tokens.ts'
 import type { ArticleMentionDeps } from './services/article-mentions.ts'
 import type { ArticlePreviewer } from './services/article-preview.ts'
 import type { SkipAutoshare } from './services/autoshare-skip.ts'
@@ -136,6 +137,7 @@ import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
 import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
+import { bearerErrorOf } from './services/api-tokens.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { auditInfo } from './services/audit-log.ts'
 import { checkInDeps } from './services/check-ins.ts'
@@ -203,8 +205,7 @@ interface McpDeps {
   /** The releases of `CHANGELOG.md` (`get_changelog`). */
   changelog?: readonly ChangelogRelease[]
   centralDb?: CentralDb
-  /** The owner of a named API token (`aur_pat_…`), or null. */
-  resolveApiToken?: (token: string) => Promise<string | null>
+  authorizeApiToken?: ApiTokenAuth['authorize']
   deductionQueue?: DeductionQueue
   /** Open challenges from followed peers (`discover_challenges`). */
   discoverChallenges?: DiscoverChallenges
@@ -416,6 +417,11 @@ interface McpCredential {
   user: string
 }
 
+type McpCredentialVerdict =
+  | { outcome: 'accepted'; credential: McpCredential }
+  | { outcome: 'unknown' }
+  | ApiTokenRefusal
+
 interface McpLocals {
   credential: McpCredential
 }
@@ -423,29 +429,42 @@ interface McpLocals {
 export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
   const router = Router()
 
-  const getCredential = async (req: Request): Promise<McpCredential | null> => {
-    const authHeader = req.headers.authorization
-    if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+  const accountToken = async (kind: McpCredentialKind, token: string): Promise<string | null> => {
+    if (kind === 'oauth' && deps.centralDb) {
+      return validateAccessToken({ centralDb: deps.centralDb }, token)
+    }
+    // Fall back to existing AES-256-GCM token
+    try {
+      return auth.getUsernameFromToken(token)
+    } catch {
       return null
     }
+  }
+
+  const getCredential = async (req: Request): Promise<McpCredentialVerdict> => {
+    const authHeader = req.headers.authorization
+    if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) return { outcome: 'unknown' }
     const token = authHeader.slice('Bearer '.length)
     const kind = mcpCredentialKind(token)
 
-    const user = await (async () => {
-      if (kind === 'oauth' && deps.centralDb) {
-        return validateAccessToken({ centralDb: deps.centralDb }, token)
-      }
+    const accepted = (user: string | null): McpCredentialVerdict =>
+      !user || deps.isDeletedUser?.(user)
+        ? { outcome: 'unknown' }
+        : { credential: { kind, user }, outcome: 'accepted' }
 
-      if (kind === 'api_token') return deps.resolveApiToken ? deps.resolveApiToken(token) : null
+    if (kind !== 'api_token') return accepted(await accountToken(kind, token))
+    const verdict = (await deps.authorizeApiToken?.(token, 'full')) ?? { outcome: 'unknown' }
+    return verdict.outcome === 'accepted' ? accepted(verdict.user) : verdict
+  }
 
-      // Fall back to existing AES-256-GCM token
-      try {
-        return auth.getUsernameFromToken(token)
-      } catch {
-        return null
-      }
-    })()
-    return !user || deps.isDeletedUser?.(user) ? null : { kind, user }
+  const authChallenge = (refusal?: ApiTokenRefusal): string | undefined => {
+    const parts = [
+      ...(refusal ? [`error="${bearerErrorOf[refusal.reason]}"`] : []),
+      ...(deps.webHost && refusal?.reason !== 'wrong_scope'
+        ? [`resource_metadata="${deps.webHost}/.well-known/oauth-protected-resource/mcp"`]
+        : []),
+    ]
+    return parts.length > 0 ? `Bearer ${parts.join(', ')}` : undefined
   }
 
   const requireCredential = async (
@@ -453,19 +472,16 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     res: Response<unknown, McpLocals>,
     next: NextFunction,
   ): Promise<void> => {
-    const credential = await getCredential(req)
-    if (!credential) {
-      if (deps.webHost) {
-        res.set(
-          'WWW-Authenticate',
-          `Bearer resource_metadata="${deps.webHost}/.well-known/oauth-protected-resource/mcp"`,
-        )
-      }
-      res.status(401).json({ error: 'Unauthorized' })
+    const verdict = await getCredential(req)
+    if (verdict.outcome === 'accepted') {
+      res.locals.credential = verdict.credential
+      next()
       return
     }
-    res.locals.credential = credential
-    next()
+    const refusal = verdict.outcome === 'refused' ? verdict : undefined
+    const challenge = authChallenge(refusal)
+    if (challenge) res.set('WWW-Authenticate', challenge)
+    res.status(refusal?.status ?? 401).json({ error: refusal?.message ?? 'Unauthorized' })
   }
 
   const parseBody = json({ limit: '4mb' })

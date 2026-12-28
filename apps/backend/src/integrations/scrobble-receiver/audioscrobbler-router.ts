@@ -2,6 +2,8 @@ import type { ErrorRequestHandler, Response } from 'express'
 
 import { urlencoded } from 'express'
 
+import type { ApiTokenVerdict } from '../../services/api-tokens.ts'
+
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
 import {
   AUDIOSCROBBLER_ERRORS,
@@ -17,14 +19,18 @@ import {
   sessionReply,
 } from './audioscrobbler.ts'
 import {
+  authorizeScrobbler,
   bodyErrorStatus,
   errorKind,
   receiveScrobbles,
-  resolveToken,
   type ScrobbleReceiverDeps,
 } from './receive.ts'
 
 export const MAX_AUDIOSCROBBLER_BODY = '1mb'
+
+/** 403 with Last.fm's code whatever is wrong with the token, an expired one too: its clients read the code. */
+const tokenRefusal = (verdict: ApiTokenVerdict, error: { code: number; message: string }) =>
+  errorReply(403, error, verdict.outcome === 'refused' ? verdict.message : undefined)
 
 /**
  * One Last.fm 2.0 API call. `api_key` and `api_sig` are not checked: each app signs with its own
@@ -40,15 +46,18 @@ export const answerAudioscrobblerCall = async (
 
   if (method === 'auth.getmobilesession') {
     const token = params.password
-    const user = await resolveToken(deps, token)
-    return user && token ? sessionReply(user, token) : errorReply(403, AUDIOSCROBBLER_ERRORS.authFailed)
+    const verdict = await authorizeScrobbler(deps, token)
+    return verdict.outcome === 'accepted' && token
+      ? sessionReply(verdict.user, token)
+      : tokenRefusal(verdict, AUDIOSCROBBLER_ERRORS.authFailed)
   }
   if (method !== 'track.scrobble' && method !== 'track.updatenowplaying') {
     return errorReply(400, AUDIOSCROBBLER_ERRORS.invalidMethod)
   }
 
-  const user = await resolveToken(deps, params.sk)
-  if (!user) return errorReply(403, AUDIOSCROBBLER_ERRORS.badSession)
+  const verdict = await authorizeScrobbler(deps, params.sk)
+  if (verdict.outcome !== 'accepted') return tokenRefusal(verdict, AUDIOSCROBBLER_ERRORS.badSession)
+  const { user } = verdict
   if (method === 'track.updatenowplaying') return nowPlayingReply(params)
 
   const parsed = parseScrobbleParams(params, now())

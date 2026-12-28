@@ -13,6 +13,7 @@ export const SESSION_ONLY_OPERATIONS = [
   'POST /auth/sessions/revoke-all',
   'POST /auth/tokens',
   'DELETE /auth/tokens/{id}',
+  'PATCH /auth/tokens/{id}',
   'POST /oauth/authorizations',
   'DELETE /account',
   'POST /export/dump-link',

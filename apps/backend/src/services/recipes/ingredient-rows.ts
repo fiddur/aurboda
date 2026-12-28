@@ -53,7 +53,7 @@ const RANGE_WITH_A = new RegExp(
 const SECOND_MEASURE = new RegExp(`^\\s*/\\s*(?:${NUMBER})\\s*(\\p{L}+)(?!\\p{L})\\.?`, 'iu')
 /** What holds more than one piece, so that "2 paket lax (2 à 125 g)" can be two or four of them. */
 const PACKAGE =
-  /(?:paket|pkt|förp(?:ackning(?:ar)?)?|burk(?:ar)?|pås(?:e|ar)|ask(?:ar)?|tråg|låd(?:a|or)|kartong(?:er)?|(?<!\p{L})(?:cans?|tins?|jars?|pack(?:s|et|ets|ages?)?|bag(?:s)?|box(?:es)?|cartons?|trays?))(?!\p{L})/iu
+  /(?:paket|pack|pkt|frp|fp|förp(?:ackning(?:ar)?)?|burk(?:ar)?|pås(?:e|ar)|ask(?:ar)?|tråg|låd(?:a|or)|kartong(?:er)?|(?<!\p{L})(?:cans?|tins?|jars?|pack(?:s|et|ets|ages?)|bag(?:s)?|box(?:es)?|cartons?|trays?))(?!\p{L})/iu
 const PURPOSE =
   /\s+(?:till|för|for|to|as)\s+(?:servering|serveringen|garnering|dekoration|stekning|fritering|formen|pensling|serve|serving|garnish|fry|frying|taste)(?!\p{L}).*$/iu
 

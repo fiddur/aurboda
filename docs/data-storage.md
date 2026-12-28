@@ -29,8 +29,9 @@ CREATE TABLE raw_records (
     record_type     VARCHAR(100) NOT NULL, -- 'HeartRateRecord', 'SleepSessionRecord', etc.
     external_id     VARCHAR(255),          -- Original ID from source (for deduplication)
     recorded_at     TIMESTAMPTZ NOT NULL,  -- When the measurement was taken
-    received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- When we received it
+    received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- When we last received it
     data            JSONB NOT NULL,        -- Full original payload
+    first_received_at TIMESTAMPTZ DEFAULT NOW(), -- When we first received it; NULL for a row from before the column
 
     CONSTRAINT unique_source_record UNIQUE (source, record_type, external_id)
 );
@@ -38,6 +39,8 @@ CREATE TABLE raw_records (
 CREATE INDEX idx_raw_records_source_time ON raw_records (source, recorded_at);
 CREATE INDEX idx_raw_records_type_time ON raw_records (record_type, recorded_at);
 CREATE INDEX idx_raw_records_data ON raw_records USING GIN (data);
+CREATE INDEX idx_raw_records_source_first_received ON raw_records (source, first_received_at)
+    WHERE first_received_at IS NOT NULL;
 ```
 
 **Use cases:**
@@ -593,7 +596,7 @@ CREATE TABLE oauth_tokens (
 
 The tokens a user creates under **Settings → API tokens** (`POST /auth/tokens`) live in the central
 database (`CENTRAL_DB`), not in the user's own, since a request has to be resolved to its user before
-that user's database is known. Only the SHA-256 of a token is stored: the secret is shown once, at
+that user's database is known. Only a hash of a token is stored: the secret is shown once, at
 creation. Revoking a token deletes its row, and deleting the account deletes all of the user's. A token
 cannot create a credential that outlives it (see [MCP server](mcp-server.md#bearer-token-for-claude-desktop--api-clients)).
 
@@ -602,11 +605,24 @@ CREATE TABLE api_tokens (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username      VARCHAR(255) NOT NULL,
     name          VARCHAR(100) NOT NULL,
-    token_hash    CHAR(64) NOT NULL UNIQUE,  -- SHA-256 hex of the token
+    token_hash    CHAR(64) NOT NULL UNIQUE,  -- a hash of the token, in one of two forms (below)
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_used_at  TIMESTAMPTZ                -- updated at most every five minutes
 );
+
+ALTER TABLE api_tokens
+    ADD COLUMN IF NOT EXISTS scopes            TEXT[],       -- NULL = full access
+    ADD COLUMN IF NOT EXISTS expires_at        TIMESTAMPTZ,  -- NULL = never expires
+    ADD COLUMN IF NOT EXISTS used_scopes       TEXT[],       -- what it was used for: a source scope, or 'full'
+    ADD COLUMN IF NOT EXISTS used_scopes_since TIMESTAMPTZ;  -- from when used_scopes is complete
 ```
+
+`token_hash` has two forms. A token with full access and no expiry is stored as the plain SHA-256 hex. One with scopes
+or an expiry is stored as `v2:` followed by a base64url SHA-256 computed from that hex. A version from before scopes and
+expiries can run against the same database, during a deploy or after a rollback: it looks for the plain form and gives
+whatever it finds full access for good, so a token with either must not be there for it to find. It answers such a token
+`401`. The second form is computed from the first, so an existing token can be limited without its secret; one that has
+had scopes or an expiry keeps the second form when it loses them. A request looks for both.
 
 #### `oauth_clients`, `oauth_authorization_codes` and `oauth_tokens` (central database) - Connected Apps
 

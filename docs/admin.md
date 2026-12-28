@@ -84,8 +84,9 @@ temporarily limited" is looking at that ceiling: about six addresses each creati
 accounts use it up, after which one account can be created every two minutes.
 
 **Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
-the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are
-counted per username and per client IP, the two endpoints together. After 5 failures for a username (20 from an IP) each further attempt waits 1 s,
+the Basic auth of [`POST /ownTracks`](owntracks.md#authentication)) are
+counted per username and per client IP, the two endpoints together. An API token sent as the password to
+`/ownTracks` has no part in it: it is neither counted nor made to wait. After 5 failures for a username (20 from an IP) each further attempt waits 1 s,
 doubling with every failure up to one minute; the counts are forgotten 15 minutes after the last
 failure, and a correct password, or a password reset by an emailed link, clears the username's. The wait never grows past a minute, so
 nobody can lock someone else out, and while it lasts even the right password is answered `429`
@@ -367,12 +368,13 @@ their account. No new data is stored until the plan is renewed:
 - Authenticated REST writes (`POST`, `PUT`, `PATCH`, `DELETE`) answer `402` with
   `{ "success": false, "error": "This account is read-only until the plan is renewed", "payment_url": … }`
   (the `AccountReadOnlyResponse` schema in the OpenAPI document).
-  Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email`, passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), marking
+  Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email` and its verification, changing the password,
+  passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), API tokens (`/auth/tokens`), renewing
+  the session and signing out everywhere, connecting an MCP client and disconnecting an app or a Health Bridge device, marking
   notifications read, the notification switches (`PUT /notifications/types/:type`), browser push
   (`POST /notifications/push/subscriptions`, `DELETE /notifications/push/subscriptions/:id`,
   `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and the
-  previews that store nothing (`POST /autoshare-rules/preview`, `/deduction-rules/preview`,
-  `/feed/activities/:id/preview` and `/feed/exercises/preview`).
+  previews that store nothing. `packages/api-spec/src/read-only.ts` has the list.
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
   `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notification_read`,
