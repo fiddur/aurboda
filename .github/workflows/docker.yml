@@ -24,11 +24,11 @@ on:
   workflow_call:
   workflow_dispatch:
 
-# A release is never cancelled, so every v1.0.<n> gets its image; :latest still
-# ends on the newest release since main's runs queue instead of overlapping.
+# A running build is never cancelled: android.yml replaces the beta release inside it, by deleting
+# it first. While one runs only the newest later push waits, so a merge in between gets no image.
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
