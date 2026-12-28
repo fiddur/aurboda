@@ -565,6 +565,22 @@ describe('removedExternalIds', () => {
     ).toEqual(['gone', 'gone-days', 'gone-series/2025-03-15', 'https://example.com/not-a-key'])
   })
 
+  test('a whole calendar drops every event it does not mention, but none when it has no events at all', () => {
+    const old = [stored('old', '2024-01-01'), stored('old-series/2024-01-08', '2024-01-08'), stored('kept')]
+    const cut = stored('s/2025-03-01')
+    const feed = feedOf(
+      ['kept'],
+      [
+        ['kept', { recurring: false }],
+        ['s', { complete_from: new Date('2025-03-02T00:00:00Z') }],
+      ],
+      at('2025-03-10'),
+    )
+    expect(removedExternalIds([...old, cut], feed)).toEqual([])
+    expect(removedExternalIds([...old, cut], feed, true)).toEqual(['old', 'old-series/2024-01-08'])
+    expect(removedExternalIds([...old, cut], feedOf([], []), true)).toEqual([])
+  })
+
   test('a long event that still reaches into the window does not make older events count as gone', () => {
     const feed = parse(
       'UID:leave\nDTSTART;VALUE=DATE:20250101\nDTEND;VALUE=DATE:20250601\nSUMMARY:Leave',

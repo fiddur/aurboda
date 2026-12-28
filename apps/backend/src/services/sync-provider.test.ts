@@ -69,6 +69,8 @@ vi.mock('../integrations/gravl/sync.ts', () => ({
   syncGravlWorkouts: vi.fn(),
 }))
 
+vi.mock('../integrations/ical/sync.ts', () => ({ syncAllCalendars: vi.fn() }))
+
 vi.mock('../integrations/withings/sync.ts', () => ({
   isRateLimited: vi.fn().mockReturnValue(false),
   syncWithingsHistoryStep: vi.fn(),
@@ -83,6 +85,7 @@ import type { WithingsClient } from '../integrations/withings/client.ts'
 
 import { hasGarminConnection, syncGarminDataType } from '../integrations/garmin/sync.ts'
 import { syncGravlWorkouts } from '../integrations/gravl/sync.ts'
+import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { syncLastFmData } from '../integrations/lastfm/sync.ts'
 import { historyFailedLately, nextOuraHistoryPass, syncOuraDataType } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
@@ -960,5 +963,140 @@ describe('createSyncProvider › syncWahooIfNeeded', () => {
     const client = wahoo()
     await createSyncProvider({ recheckMs: 0, wahoo: client }).syncWahooIfNeeded('alice')
     expect(client.syncNow).not.toHaveBeenCalled()
+  })
+})
+
+describe('createSyncProvider › syncCalendarsIfNeeded', () => {
+  const NOW = new Date('2026-06-01T12:00:00Z')
+  const minutes = (count: number) => new Date(NOW.getTime() + count * 60_000)
+  const link = { name: 'Link', url: 'https://example.com/link.ics' }
+  const signedIn = {
+    name: 'Private',
+    password: 'made-up',
+    url: 'https://example.com/p.ics',
+    username: 'alice',
+  }
+  const signedInByUrl = { name: 'Legacy', url: 'https://alice:made-up@example.com/l.ics' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const syncedNames = async (
+    calendars: { name: string; url: string }[],
+    states: object[],
+    sync_intervals?: Record<string, number>,
+  ): Promise<string[]> => {
+    vi.mocked(getSettings).mockResolvedValue({ calendars, sync_intervals } as never)
+    vi.mocked(dbIndex.getAllSyncStates).mockResolvedValue(states as never)
+    await createSyncProvider({}).syncCalendarsIfNeeded('alice')
+    const call = vi.mocked(syncAllCalendars).mock.lastCall
+    return call ? call[1].filter(call[2]!.isDue!).map(({ name }) => name) : []
+  }
+
+  test('each calendar is due by its own last sync, one never synced at once', async () => {
+    expect(
+      await syncedNames(
+        [link, signedIn, { ...link, name: 'New' }],
+        [
+          { data_type: 'Link', last_sync_time: minutes(-10), status: 'idle' },
+          { data_type: 'Private', last_sync_time: minutes(-31), status: 'idle' },
+        ],
+      ),
+    ).toEqual(['Private', 'New'])
+    expect(vi.mocked(syncAllCalendars).mock.lastCall?.[2]).toMatchObject({ retryMinutes: 30 })
+  })
+
+  test('syncs nothing while every calendar is fresh or waits after a failure', async () => {
+    expect(
+      await syncedNames(
+        [link, signedIn],
+        [
+          { data_type: 'Link', last_sync_time: minutes(-600), retry_after: minutes(1), status: 'error' },
+          { data_type: 'Private', last_sync_time: minutes(-1), status: 'idle' },
+        ],
+      ),
+    ).toEqual([])
+    expect(syncAllCalendars).not.toHaveBeenCalled()
+  })
+
+  test('a failed calendar is tried again when its wait is over', async () => {
+    const failed = { data_type: 'Link', last_sync_time: minutes(-600), status: 'error' }
+    expect(await syncedNames([link], [{ ...failed, retry_after: minutes(0) }])).toEqual(['Link'])
+  })
+
+  test('a refused sign-in is left alone, a refused link without one is tried again', async () => {
+    const refused = { auth_failed_at: minutes(-600), retry_after: minutes(-1), status: 'error' }
+    expect(
+      await syncedNames(
+        [signedIn, signedInByUrl, link],
+        ['Private', 'Legacy', 'Link'].map((data_type) => ({ ...refused, data_type })),
+      ),
+    ).toEqual(['Link'])
+  })
+
+  test('the user’s own interval decides how old is due and how long a failure waits', async () => {
+    const states = [{ data_type: 'Link', last_sync_time: minutes(-90), status: 'idle' }]
+    expect(await syncedNames([link], states, { calendar: 120 })).toEqual([])
+    expect(await syncedNames([link], states, { calendar: 60 })).toEqual(['Link'])
+    expect(vi.mocked(syncAllCalendars).mock.lastCall?.[2]).toMatchObject({ retryMinutes: 60 })
+  })
+})
+
+describe('createSyncProvider › a refused key or token', () => {
+  const NOW = new Date('2026-06-01T12:00:00Z')
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    vi.mocked(getSettings).mockResolvedValue({
+      home_assistant_entity_id: 'person.alice',
+      home_assistant_token: 'made-up',
+      home_assistant_url: 'https://ha.example.com',
+      lastfm_username: 'alice',
+      rescue_time_key: 'made-up',
+    } as never)
+    vi.mocked(syncLastFmData).mockResolvedValue({ scrobbles_processed: 0, status: 'success' })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const syncHomeAssistant = vi.fn()
+  const provider = () =>
+    createSyncProvider({
+      getLastFmApiKey: async () => 'api-key',
+      gravl: { connectionKind: vi.fn().mockResolvedValue('token') } as unknown as GravlClient,
+      syncHomeAssistant,
+    })
+
+  test.each([
+    ['syncGravlIfNeeded', syncGravlWorkouts],
+    ['syncHomeAssistantIfNeeded', syncHomeAssistant],
+    ['syncLastFmIfNeeded', syncLastFmData],
+    ['syncRescueTimeIfNeeded', syncRescueTimeData],
+  ] as const)('%s waits six hours after the refused try', async (method, sync) => {
+    const triedAt = (iso: string) =>
+      vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+        auth_failed_at: new Date('2026-05-20T00:00:00Z'),
+        status: 'error',
+        updated_at: new Date(iso),
+      } as never)
+
+    triedAt('2026-06-01T06:01:00Z')
+    await provider()[method]('alice')
+    expect(sync).not.toHaveBeenCalled()
+
+    triedAt('2026-06-01T06:00:00Z')
+    await provider()[method]('alice')
+    expect(sync).toHaveBeenCalledTimes(1)
   })
 })

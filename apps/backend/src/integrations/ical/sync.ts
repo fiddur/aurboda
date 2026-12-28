@@ -1,5 +1,7 @@
 import type { CalendarSyncResult } from '@aurboda/api-spec'
 
+import { addMinutes } from 'date-fns'
+
 import type { Activity, CalendarConfig, RawRecord } from '../../db/types.ts'
 
 import {
@@ -19,9 +21,24 @@ export interface SyncCalendarOptions {
   now?: Date
   /** Leaves the stored events the feed no longer has. */
   skipRemoval?: boolean
+  /** How long the automatic sync leaves a calendar alone after a failure. */
+  retryMinutes?: number
+}
+
+export interface StoreFeedOptions {
+  now?: Date
+  skipRemoval?: boolean
+  /** The feed is everything the calendar has, not a published window of it. */
+  isWholeCalendar?: boolean
+}
+
+export interface SyncAllCalendarsOptions extends SyncCalendarOptions {
+  /** Which of the calendars to sync; the others still count for the names. */
+  isDue?: (calendar: CalendarConfig) => boolean
 }
 
 const WRITE_CHUNK = 500
+const DEFAULT_RETRY_MINUTES = 30
 
 const defaultFetchIcs = (url: string, credentials?: CalendarCredentials): Promise<string> =>
   createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url, credentials)
@@ -62,7 +79,7 @@ export const storeCalendarFeed = async (
   user: string,
   calendarName: string,
   ics: string,
-  options?: Pick<SyncCalendarOptions, 'now' | 'skipRemoval'>,
+  options?: StoreFeedOptions,
 ): Promise<{ events_processed: number; events_removed: number }> => {
   const feed = parseCalendarFeed(ics, options?.now ?? new Date())
 
@@ -86,7 +103,7 @@ export const storeCalendarFeed = async (
     ? 0
     : await softDeleteCalendarEventsRemovedFromFeed(
         user,
-        removedExternalIds(await getLiveCalendarEvents(user, calendarName), feed),
+        removedExternalIds(await getLiveCalendarEvents(user, calendarName), feed, options?.isWholeCalendar),
       )
   return { events_processed: feed.events.length, events_removed: eventsRemoved }
 }
@@ -123,6 +140,7 @@ export const syncCalendar = async (
       data_type: calendar.name,
       error_message: message,
       provider: 'calendar',
+      retry_after: addMinutes(new Date(), options?.retryMinutes ?? DEFAULT_RETRY_MINUTES),
       status: 'error',
     }).catch(() => {}) // Don't fail on sync state update error
 
@@ -140,15 +158,15 @@ export const syncCalendar = async (
 export const syncAllCalendars = async (
   user: string,
   calendars: CalendarConfig[],
-  options?: SyncCalendarOptions,
+  { isDue = () => true, ...options }: SyncAllCalendarsOptions = {},
 ): Promise<CalendarSyncResult[]> => {
   const results: CalendarSyncResult[] = []
 
-  for (const calendar of calendars) {
+  for (const calendar of calendars.filter(isDue)) {
     const isNameShared = calendars.filter(({ name }) => name === calendar.name).length > 1
     const result = await syncCalendar(user, calendar, {
       ...options,
-      skipRemoval: options?.skipRemoval || isNameShared,
+      skipRemoval: options.skipRemoval || isNameShared,
     })
     results.push(result)
   }

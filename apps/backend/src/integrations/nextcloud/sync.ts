@@ -31,7 +31,7 @@ export interface NextcloudSyncDeps {
     user: string,
     calendarName: string,
     ics: string,
-    options: { now: Date },
+    options: { now: Date; isWholeCalendar: true },
   ) => Promise<{ events_processed: number; events_removed: number }>
   setCalendarSynced: (
     user: string,
@@ -101,7 +101,7 @@ const syncOne = async (
       password: connection.app_password,
       username: connection.login_name,
     })
-    const stored = await deps.storeFeed(user, chosen.name, ics, { now })
+    const stored = await deps.storeFeed(user, chosen.name, ics, { isWholeCalendar: true, now })
     await deps.setCalendarSynced(user, chosen.href, { ctag: listed.ctag, synced_at: now })
     return { ...stored, status: 'synced' }
   } catch (error) {

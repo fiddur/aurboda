@@ -507,16 +507,23 @@ const splitOccurrenceId = (externalId: string): { uid: string; key: string } | u
 
 /**
  * The stored events the feed says are gone. A published feed may cover only a recent window, so an event whose uid
- * the feed does not mention is only gone when it reaches into what the feed still covers.
+ * the feed does not mention is only gone when it reaches into what the feed still covers. A whole calendar has no
+ * such window, but one without any event reads the same as a broken answer, so it removes nothing.
  */
-export const removedExternalIds = (stored: StoredCalendarEvent[], feed: CalendarFeed): string[] => {
+export const removedExternalIds = (
+  stored: StoredCalendarEvent[],
+  feed: CalendarFeed,
+  isWholeCalendar = false,
+): string[] => {
   const present = new Set(feed.events.map(({ external_id }) => external_id))
+  const mentionsAll = isWholeCalendar && feed.uids.size > 0
   const isRemoved = ({ external_id, start_time, end_time }: StoredCalendarEvent): boolean => {
     if (present.has(external_id)) return false
     if (feed.uids.has(external_id)) return true
     const occurrence = splitOccurrenceId(external_id)
     const series = occurrence && feed.uids.get(occurrence.uid)
     if (series) return !series.complete_from || new Date(occurrence.key) >= series.complete_from
+    if (mentionsAll) return true
     return feed.covered_from !== undefined && (end_time ?? start_time) >= feed.covered_from
   }
   return stored.filter(isRemoved).map(({ external_id }) => external_id)

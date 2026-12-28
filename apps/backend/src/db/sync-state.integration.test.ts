@@ -148,4 +148,16 @@ describe('sync state auth failures', () => {
     ])
     expect((await getSyncState(user, 'rescuetime', 'productivity'))?.status).toBe('error')
   })
+
+  test('clearSyncAuthFailures ends the wait after an error, but not a rate-limit hold', async () => {
+    const user = getTestUser()
+    const wait = { provider: 'calendar', retry_after: new Date('2030-01-01T00:00:00Z') }
+    await upsertSyncState(user, { ...wait, auth_failed_at: t1, data_type: 'Work', status: 'error' })
+    await upsertSyncState(user, { ...wait, data_type: 'Held', status: 'rate_limited' })
+
+    await clearSyncAuthFailures(user, ['calendar'])
+
+    expect((await getSyncState(user, 'calendar', 'Work'))?.retry_after).toBeUndefined()
+    expect((await getSyncState(user, 'calendar', 'Held'))?.retry_after).toEqual(wait.retry_after)
+  })
 })

@@ -2,7 +2,7 @@ import type { HomeAssistantSyncResult, WeatherSyncResult } from '@aurboda/api-sp
 
 import { isBefore, subDays, subMinutes } from 'date-fns'
 
-import type { SyncIntervals, SyncState } from '../db/types.ts'
+import type { CalendarConfig, SyncIntervals, SyncState } from '../db/types.ts'
 import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
@@ -34,6 +34,7 @@ import {
   HOME_ASSISTANT_PROVIDER,
   homeAssistantConnection,
 } from '../integrations/home-assistant/sync.ts'
+import { storedCalendarSignIn } from '../integrations/ical/credentials.ts'
 import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { DEFAULT_SYNC_HISTORY_DAYS, syncLastFmData } from '../integrations/lastfm/sync.ts'
 import { NEXTCLOUD_FILES_DATA_TYPE } from '../integrations/nextcloud/files-sync.ts'
@@ -65,7 +66,7 @@ import {
 import { auditError, auditInfo, auditWarn } from './audit-log.ts'
 import { NEXTCLOUD_CONTACTS_DATA_TYPE } from './nextcloud-contacts.ts'
 import { getSettings } from './settings.ts'
-import { isRateLimited } from './sync-hold.ts'
+import { isRateLimited, isRefusedLately, isSyncedWithin, isWaitingAfterError } from './sync-hold.ts'
 import { syncWithingsForUser } from './withings-sync.ts'
 
 export const DEFAULT_SYNC_THRESHOLD_MINUTES = 30
@@ -116,6 +117,21 @@ export const resolveSyncInterval = (
  * the extra days simply have no new data and evaluation is idempotent.
  */
 const FIRST_SYNC_FALLBACK_DAYS = 90
+
+/**
+ * A refused sign-in is not tried again by itself, since servers slow down or block an address that keeps failing to
+ * sign in. A refused link without a sign-in is, as nothing in the settings would have to change for it to work again.
+ */
+const isCalendarDue = (
+  calendar: CalendarConfig,
+  state: SyncState | null,
+  intervalMinutes: number,
+  now: Date,
+): boolean => {
+  if (isWaitingAfterError(state, now)) return false
+  if (state?.auth_failed_at && storedCalendarSignIn(calendar).username) return false
+  return !isSyncedWithin(state, intervalMinutes, now)
+}
 
 type OuraClientType = ReturnType<typeof ouraClient>
 
@@ -251,16 +267,17 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         const settings = await getSettings(user)
         if (!settings.calendars || settings.calendars.length === 0) return
 
-        // Check if any calendar needs sync by checking the first one
-        // (they all get synced together)
-        const syncState = await getSyncState(user, 'calendar', settings.calendars[0].name)
-        const thresholdTime = subMinutes(new Date(), thresholdFor(settings.sync_intervals, 'calendar'))
-        if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) {
-          return
-        }
+        const states = new Map(
+          (await getAllSyncStates(user, 'calendar')).map((state) => [state.data_type, state]),
+        )
+        const interval = thresholdFor(settings.sync_intervals, 'calendar')
+        const now = new Date()
+        const isDue = (calendar: CalendarConfig): boolean =>
+          isCalendarDue(calendar, states.get(calendar.name) ?? null, interval, now)
+        if (!settings.calendars.some(isDue)) return
 
         auditInfo(user, 'sync', 'Auto-syncing calendars')
-        await syncAllCalendars(user, settings.calendars)
+        await syncAllCalendars(user, settings.calendars, { isDue, retryMinutes: interval })
       } catch (error) {
         auditError(user, 'sync', 'Failed to auto-sync calendars', { error: String(error) })
       }
@@ -356,13 +373,11 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
           })
           return
         }
+        if (isRefusedLately(syncState)) return
 
         const settings = await getSettings(user)
         const now = new Date()
-        const thresholdTime = subMinutes(now, thresholdFor(settings.sync_intervals, 'gravl'))
-        if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) {
-          return
-        }
+        if (isSyncedWithin(syncState, thresholdFor(settings.sync_intervals, 'gravl'), now)) return
 
         auditInfo(user, 'sync', 'Auto-syncing Gravl workouts')
         const windowStart = syncState?.last_sync_time ?? subDays(now, GRAVL_HISTORY_DAYS)
@@ -389,12 +404,8 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
           HOME_ASSISTANT_DEFAULT_INTERVAL_MINUTES,
         )
         const now = new Date()
-        if (syncState?.last_sync_time && isBefore(subMinutes(now, interval), syncState.last_sync_time)) {
-          return
-        }
-        if (syncState?.status === 'error' && syncState.retry_after && isBefore(now, syncState.retry_after)) {
-          return
-        }
+        if (isSyncedWithin(syncState, interval, now)) return
+        if (isWaitingAfterError(syncState, now) || isRefusedLately(syncState, now)) return
 
         await config.syncHomeAssistant(user)
       } catch (error) {
@@ -414,10 +425,8 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
 
         const syncState = await getSyncState(user, 'lastfm', 'scrobbles')
         const now = new Date()
-        const thresholdTime = subMinutes(now, thresholdFor(settings.sync_intervals, 'lastfm'))
-        if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) {
-          return
-        }
+        if (isRefusedLately(syncState, now)) return
+        if (isSyncedWithin(syncState, thresholdFor(settings.sync_intervals, 'lastfm'), now)) return
 
         auditInfo(user, 'sync', 'Auto-syncing Last.fm scrobbles')
         // The sync fetches scrobbles from last_sync_time (or 30 days back on the
@@ -490,7 +499,7 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
 
         const syncState = await getSyncState(user, 'rescuetime', 'productivity')
 
-        if (isRescueTimeRateLimited(syncState)) return
+        if (isRescueTimeRateLimited(syncState) || isRefusedLately(syncState)) return
         if (!rescueTimeNeedsSync(syncState, thresholdFor(settings.sync_intervals, 'rescuetime'))) return
 
         auditInfo(user, 'sync', 'Auto-syncing RescueTime productivity')
@@ -515,12 +524,8 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
           WEATHER_DEFAULT_INTERVAL_MINUTES,
         )
         const now = new Date()
-        if (syncState?.last_sync_time && isBefore(subMinutes(now, interval), syncState.last_sync_time)) {
-          return
-        }
-        if (syncState?.status === 'error' && syncState.retry_after && isBefore(now, syncState.retry_after)) {
-          return
-        }
+        if (isSyncedWithin(syncState, interval, now)) return
+        if (isWaitingAfterError(syncState, now)) return
 
         await config.syncWeather(user)
       } catch (error) {

@@ -86,7 +86,10 @@ Options:
 
 ### Auto-Sync
 
-Calendar data is automatically refreshed before tag-related queries if the last sync was more than 30 minutes ago.
+Calendar data is refreshed in the background, and before tag-related queries, when a calendar's last sync was more than 30 minutes ago (or its `sync_intervals.calendar`, see [Sync Behavior](./data-sources.md#sync-behavior)). Each calendar is judged on its own:
+
+- One that **failed** is tried again after the same interval, not at every check.
+- One whose **sign-in was refused** (`401` or `403` with a user name saved) is not tried again until its URL, user name or password changes, since servers slow down or block an address that keeps failing to sign in. A manual sync still tries it. A refused calendar without a sign-in is tried again like any other failure.
 
 ### Sync Process
 

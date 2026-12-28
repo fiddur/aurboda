@@ -46,7 +46,7 @@ private and loopback addresses, and plain `http`. It is the same setting as for 
 
 A calendar you untick is no longer synced. Its events stay in Aurboda, under its name: a calendar chosen
 later that gets the same name (another account's `Personal` after a disconnect, say) takes them over, and
-removes the ones it does not have within the period it covers.
+removes the ones it does not have.
 
 A calendar that is also added [with a link](./calendars.md) is read twice: both write the same events, which
 carry the name of whichever synced last. Remove the link once the calendar is chosen here.
@@ -103,6 +103,9 @@ yourself: it is named Aurboda, under **Settings → Security → Devices & sessi
   `calendars`), and one failing address book does not stop the others.
 - **Activity files** are read last, with a sync state of their own (`files`): a failure there does not stop the
   calendars or contacts, nor the other way round. [How the folder is read](#how-the-folder-is-read) has the rules.
+- **An event deleted in Nextcloud** is removed from Aurboda at the next read, however old it is: Nextcloud sends the
+  whole calendar, not the recent window a [published calendar](./calendars.md#data-synced) may have. A calendar that
+  comes back without any event removes nothing, so the last event of a calendar you emptied stays.
 - **Reset** (`DELETE /api/sync/nextcloud/state`, MCP `reset_sync_state` with `provider: "nextcloud"`) forgets
   the sync state and the change tags; the next pass reads every chosen calendar and every address book with
   linked contacts, and lists the whole folder of activity files again; the importer skips the files it has.

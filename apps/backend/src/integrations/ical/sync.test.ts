@@ -213,6 +213,22 @@ END:VCALENDAR`
     expect(vi.mocked(db.upsertSyncState).mock.lastCall?.[1].auth_failed_at).toBeUndefined()
   })
 
+  test('a failure asks the automatic sync to wait, half an hour unless told how long', async () => {
+    const before = Date.now()
+    const waitAfter = async (retryMinutes?: number): Promise<number> => {
+      await syncCalendar(user, calendar, {
+        fetchIcs: vi.fn().mockRejectedValue(new Error('down')),
+        retryMinutes,
+      })
+      const state = vi.mocked(db.upsertSyncState).mock.lastCall?.[1]
+      expect(state).toMatchObject({ status: 'error' })
+      expect(state).not.toHaveProperty('last_sync_time')
+      return Math.floor((state!.retry_after!.getTime() - before) / 60_000)
+    }
+    expect(await waitAfter()).toBe(30)
+    expect(await waitAfter(120)).toBe(120)
+  })
+
   test('fetches with the sign-in of the calendar, stored in fields or in the URL', async () => {
     const fetchIcs = vi.fn().mockResolvedValue(emptyIcs)
     const url = 'https://cloud.example.org/home.ics'
@@ -299,6 +315,24 @@ describe('syncAllCalendars', () => {
       ['Calendar', 'success', 0],
     ])
     expect(vi.mocked(db.softDeleteCalendarEventsRemovedFromFeed).mock.calls).toEqual([[user, ['gone']]])
+  })
+
+  test('syncs only the due calendars, and a name shared with one that is not due still removes nothing', async () => {
+    const fetchIcs = vi.fn().mockResolvedValue(sampleIcs)
+    const urls = ['a', 'b', 'c'].map((name) => `https://example.com/${name}.ics`)
+    const results = await syncAllCalendars(
+      user,
+      [
+        { name: 'Calendar', url: urls[0] },
+        { name: 'Calendar', url: urls[1] },
+        { name: 'Personal', url: urls[2] },
+      ],
+      { fetchIcs, isDue: ({ url }) => url === urls[0] },
+    )
+
+    expect(results.map(({ calendar }) => calendar)).toEqual(['Calendar'])
+    expect(fetchIcs).toHaveBeenCalledExactlyOnceWith(urls[0], undefined)
+    expect(db.softDeleteCalendarEventsRemovedFromFeed).not.toHaveBeenCalled()
   })
 
   test('returns empty array when no calendars configured', async () => {
