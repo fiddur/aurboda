@@ -1,26 +1,23 @@
 name: Build Android APK
 
-# develop → pre-release on the fixed tag `beta` (beta channel; not `develop`,
-#           a tag named like a branch shadows it in git ref resolution)
-# main    → release v1.0.<versionCode>, marked latest (stable channel), called
-#           from release.yml on every release; its notes are the release PR's changes
-# The APK built on each branch follows its own channel, see
-# VERSION_JSON_URL in apps/android/app/build.gradle.kts.
+# Called by docker.yml on every push to develop and (through release.yml) main, before the image
+# build, which takes the signed APK so that every server carries the app of its own commit.
+# The app updates from the server it is signed in to. The GitHub releases remain for installing the
+# app without one, and `version.json` on them for installs from before the server was asked:
 #
-# Three jobs, so that third-party code (setup actions, npm and Gradle dependencies) never
+# develop → pre-release on the fixed tag `beta` (not `develop`,
+#           a tag named like a branch shadows it in git ref resolution)
+# main    → release v1.0.<versionCode>, marked latest; its notes are the release PR's changes
+#
+# Four jobs, so that third-party code (setup actions, npm and Gradle dependencies) never
 # runs beside the signing key, nor either beside the token that publishes:
 #   build   → unsigned APK and version.json; no secrets
-#   sign    → signed APK; the ANDROID_* secrets, no token permissions, no checkout
+#   test    → the unit tests, beside the build; no secrets
+#   sign    → aurboda.apk, signed, with its version.json as the artifact `aurboda-release-apk`;
+#             the ANDROID_* secrets, no token permissions, no checkout
 #   publish → the GitHub release; the write token, pushes only
 # A manual run builds and signs without publishing.
 on:
-  push:
-    branches:
-      - develop
-    paths:
-      - 'apps/android/**'
-      - 'apps/web/public/sounds/**'
-      - '.github/workflows/android.yml'
   workflow_call:
   workflow_dispatch:
 
@@ -62,12 +59,10 @@ jobs:
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then
             echo "name=stable" >> $GITHUB_OUTPUT
             echo "tag=$VERSION_TAG" >> $GITHUB_OUTPUT
-            echo "version_json_url=$REPO_URL/releases/latest/download/version.json" >> $GITHUB_OUTPUT
             echo "download_url=$REPO_URL/releases/latest/download/aurboda.apk" >> $GITHUB_OUTPUT
           else
             echo "name=beta" >> $GITHUB_OUTPUT
             echo "tag=beta" >> $GITHUB_OUTPUT
-            echo "version_json_url=$REPO_URL/releases/download/beta/version.json" >> $GITHUB_OUTPUT
             echo "download_url=$REPO_URL/releases/download/beta/aurboda.apk" >> $GITHUB_OUTPUT
           fi
 
@@ -110,11 +105,9 @@ jobs:
       - name: Build release APK
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
-          VERSION_JSON_URL: ${{ steps.channel.outputs.version_json_url }}
         run: ./gradlew assembleGithubRelease
 
       - name: Generate version.json
-        if: github.event_name == 'push'
         run: |
           cat > app/build/outputs/apk/github/release/version.json << EOF
           {
@@ -135,6 +128,55 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  test:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: apps/android
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The default 'enhanced' cache is a proprietary component whose terms
+          # of use an upgrade accepts; 'basic' is the MIT one on actions/cache.
+          cache-provider: basic
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - name: Install api-spec dependencies
+        working-directory: .
+        run: pnpm --filter @aurboda/api-spec install
+
+      - name: Generate Kotlin models from OpenAPI
+        working-directory: .
+        run: pnpm --filter @aurboda/api-spec build && pnpm --filter @aurboda/api-spec generate
+
+      - name: Create local.properties
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
       - name: Run unit tests
         run: ./gradlew testGithubDebugUnitTest
 
@@ -147,7 +189,7 @@ jobs:
           retention-days: 7
 
   sign:
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     permissions: {}
 
@@ -191,7 +233,7 @@ jobs:
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --key-pass env:ANDROID_KEY_PASSWORD \
-            --out signed/app-github-release.apk \
+            --out signed/aurboda.apk \
             aligned.apk
 
       - name: Delete keystore
@@ -199,13 +241,18 @@ jobs:
         run: rm -f "$RUNNER_TEMP/aurboda-release.keystore"
 
       - name: Verify signature and print the certificate
-        run: '"$BUILD_TOOLS/apksigner" verify --print-certs signed/app-github-release.apk'
+        run: '"$BUILD_TOOLS/apksigner" verify --print-certs signed/aurboda.apk'
 
-      - name: Upload release APK
+      - name: Put version.json beside the APK
+        run: cp unsigned/version.json signed/
+
+      - name: Upload release APK and version.json
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aurboda-release-apk
-          path: signed/app-github-release.apk
+          path: |
+            signed/aurboda.apk
+            signed/version.json
           if-no-files-found: error
           retention-days: 30
 
@@ -223,23 +270,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download version.json
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: aurboda-unsigned-build
-          path: unsigned
-
-      - name: Download signed APK
+      - name: Download signed APK and version.json
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: aurboda-release-apk
           path: signed
-
-      - name: Prepare APK for release
-        run: |
-          mkdir -p apps/android/app/build/outputs/apk/github/release
-          cp signed/app-github-release.apk apps/android/app/build/outputs/apk/github/release/aurboda.apk
-          cp unsigned/version.json apps/android/app/build/outputs/apk/github/release/version.json
 
       - name: Publish development pre-release
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
@@ -248,8 +283,7 @@ jobs:
         run: |
           cd ${{ github.workspace }}
           # One moving pre-release on the fixed tag `beta`. Being a pre-release
-          # it is never what releases/latest resolves to, so stable installs
-          # (channel = releases/latest) do not see it. --target pins the tag to
+          # it is never what releases/latest resolves to. --target pins the tag to
           # the commit that was built (gh would otherwise use the default branch).
           gh release delete beta --yes --cleanup-tag || true
           # A tag left behind without its release would keep the new pre-release on the old commit.
@@ -258,14 +292,14 @@ jobs:
             --target "${{ github.sha }}" \
             --prerelease \
             --title "Latest Development Build" \
-            --notes "Automatically updated on each push to develop. Beta channel: installs from this APK keep following develop.
+            --notes "Automatically updated on each push to develop. The app updates itself from the server it is signed in to.
 
           **Download:** [aurboda.apk](${{ needs.build.outputs.download_url }})
 
           Built from commit: ${{ github.sha }}
           Version code: ${{ needs.build.outputs.version_code }}" \
-            apps/android/app/build/outputs/apk/github/release/aurboda.apk \
-            apps/android/app/build/outputs/apk/github/release/version.json
+            signed/aurboda.apk \
+            signed/version.json
 
       - name: Publish stable release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -280,7 +314,7 @@ jobs:
 
           ## Install
 
-          - **Android:** [aurboda.apk](${{ needs.build.outputs.download_url }}). Installs from this APK follow releases/latest.
+          - **Android:** [aurboda.apk](${{ needs.build.outputs.download_url }}). The app updates itself from the server it is signed in to.
           - **Server:** \`fiddur/aurboda:${{ needs.build.outputs.channel_tag }}\` (also \`:latest\` until the next release); see [docs/docker.md](https://github.com/${{ github.repository }}/blob/main/docs/docker.md#versions-and-rollback).
 
           Built from commit: ${{ github.sha }}
@@ -295,8 +329,8 @@ jobs:
             --latest \
             --title "Aurboda ${{ needs.build.outputs.version_name }}" \
             --notes-file "$notes" \
-            apps/android/app/build/outputs/apk/github/release/aurboda.apk \
-            apps/android/app/build/outputs/apk/github/release/version.json
+            signed/aurboda.apk \
+            signed/version.json
           # Before stable/beta channels existed, the develop build lived on a
           # release named `latest`. Remove it once a real stable release exists so
           # releases/latest resolves to this one. (Download links use the

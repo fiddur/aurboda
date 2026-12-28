@@ -54,6 +54,7 @@ const build = () => {
   const app = express()
   app.use(express.json())
   registerAuthRoutes({
+    androidApp: null,
     auth: none<Auth>(),
     authMiddleware: signedIn,
     centralDb: none<CentralDb>(),

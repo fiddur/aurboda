@@ -69,9 +69,11 @@ bearer token the rig writes.
 3. Read the title, the body and the diff (`get_diff`, or `get_files` when the diff is large). If
    the change touches only markdown and documentation, `.github/`, `tryouts/` itself, or only
    `apps/android`, stop without filing anything and without commenting — say in one line that
-   there is nothing to run here. (Those paths also build no image:
-   `.github/workflows/docker.yml` only fires on apps/backend, apps/web, packages, pnpm-lock.yaml,
-   Dockerfile, nginx.conf and entrypoint.sh.)
+   there is nothing to run here. (An image is built only for the `paths` in
+   `.github/workflows/docker.yml`: apps/android, apps/backend, apps/web, packages, pnpm-lock.yaml,
+   Dockerfile, nginx.conf, entrypoint.sh, CHANGELOG.md, scripts/release-version.sh, docker.yml
+   and android.yml. An `apps/android` change does build one, for the app it carries, but the app
+   itself cannot be run here.)
 4. Check out the merged tree, for reading the diff and the recipes at the merged version:
    git fetch origin develop && git checkout --detach <merge_commit_sha>
    SHORT_SHA is the first 7 characters of that merge sha.
@@ -196,7 +198,7 @@ bearer token the rig writes.
    head's own tag often does not exist; the release image is the last first-parent commit that
    touched one of those paths (the `paths` filter in `.github/workflows/docker.yml`; keep this
    list and PREV_SHA's below in step with it):
-   IMAGE_SHA=$(git log --first-parent -1 --format=%H "$HEAD_SHA" -- apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh CHANGELOG.md .github/workflows/docker.yml | cut -c1-7)
+   IMAGE_SHA=$(git log --first-parent -1 --format=%H "$HEAD_SHA" -- apps/android apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh CHANGELOG.md scripts/release-version.sh .github/workflows/docker.yml .github/workflows/android.yml | cut -c1-7)
    (`--first-parent` matters: a feature-branch commit was never built. `cut -c1-7` matters:
    CI tags with 7 characters and `%h` prints 8 in this repository.) Name IMAGE_SHA in the
    review whenever it differs from SHORT_SHA, with "nothing image-relevant between them".
@@ -205,7 +207,7 @@ bearer token the rig writes.
    `develop` tip it released, and the image that release shipped is the last first-parent commit
    from there that touched an image path — the same rule and the same path list as IMAGE_SHA:
    PREV_HEAD=$(git rev-parse --verify -q origin/main^2 || git rev-parse origin/main)
-   PREV_SHA=$(git log --first-parent -1 --format=%H "$PREV_HEAD" -- apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh CHANGELOG.md .github/workflows/docker.yml | cut -c1-7)
+   PREV_SHA=$(git log --first-parent -1 --format=%H "$PREV_HEAD" -- apps/android apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh CHANGELOG.md scripts/release-version.sh .github/workflows/docker.yml .github/workflows/android.yml | cut -c1-7)
    (The `|| git rev-parse origin/main` is for a `main` whose tip is not a merge commit; then its
    own history is walked.) If either command fails, leg B is "not run" — say so in the review.
 6. `docker ps`. If there is no daemon, `up.sh` starts one; the repository's tryouts/AGENTS.md says
@@ -272,6 +274,9 @@ Then `tryouts/down.sh --purge`, and stop. Never merge, commit, push, or open a p
 
 ### What this does not cover
 
-Production itself, as above. And the Android app: a release also publishes the stable APK from
-`main` (`.github/workflows/android.yml`), which only CI's Android job checks; `apps/android`
-changes in the release list are "not drivable here" in the review, not a gap to work around.
+Production itself, as above. And running the Android app: the image carries an APK that the tryout can
+download and compare with `/api/status` (`recipes.md`, "The Android app the server carries"), but
+not install, and the release's own APK is built from `main` after the merge
+(`.github/workflows/android.yml`). CI's Android job and the emulator workflow check the app;
+`apps/android` changes in the release list are "not drivable here" in the review, not a gap to
+work around.

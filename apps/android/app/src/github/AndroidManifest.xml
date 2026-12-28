@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Self-update (net.aurboda.update) installs the APK it downloads from GitHub releases -->
+    <!-- Self-update (net.aurboda.update) installs the APK it downloads from the user's server -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application>

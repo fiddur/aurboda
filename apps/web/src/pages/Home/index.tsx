@@ -6,7 +6,8 @@ import { Footer } from '../../components/Footer'
 import { guestSignup, type GuestSignup, heroBillingLine } from '../../components/guest-signup'
 import { ImageViewerLink } from '../../components/ImageViewer'
 import { PublicTagLinks } from '../../components/PublicTagLinks'
-import { auth, ensureStatusLoaded, serverBilling, signupMode } from '../../state/auth'
+import { androidApp, auth, ensureStatusLoaded, serverBilling, signupMode } from '../../state/auth'
+import { apkUrl } from '../../utils/apkUrl'
 import { docsUrl } from '../../utils/docs-url'
 import { Dashboard } from '../Dashboard'
 import './style.css'
@@ -16,7 +17,6 @@ const PHONE = '(max-width: 640px)'
 const DARK = '(prefers-color-scheme: dark)'
 const GITHUB = 'https://github.com/fiddur/aurboda'
 const DISCUSSIONS = `${GITHUB}/discussions`
-const APK_URL = 'https://github.com/fiddur/aurboda/releases/latest/download/aurboda.apk'
 
 interface ShotFile {
   name: string
@@ -422,10 +422,9 @@ function Welcome({ signup }: { signup: GuestSignup }) {
             </p>
           </div>
           <a
-            href={APK_URL}
+            href={apkUrl(androidApp.value)}
+            download="aurboda.apk"
             class="welcome-button welcome-button-primary"
-            target="_blank"
-            rel="noopener noreferrer"
           >
             Download the Android app (APK)
           </a>
