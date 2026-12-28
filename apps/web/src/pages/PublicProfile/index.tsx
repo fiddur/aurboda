@@ -78,6 +78,21 @@ function PublicProfileHeader({
   )
 }
 
+function NoPosts({ loaded, tag }: { loaded: boolean; tag: string | null }) {
+  if (!loaded) {
+    return (
+      <p class="public-muted" role="alert">
+        The posts could not be loaded. Try again in a moment.
+      </p>
+    )
+  }
+  return (
+    <p class="public-muted">
+      {tag ? `This user has no public posts tagged #${tag}.` : 'This user has no public posts.'}
+    </p>
+  )
+}
+
 export function PublicProfile() {
   const { params, query: search } = useRoute()
   const username = params.username
@@ -146,9 +161,7 @@ export function PublicProfile() {
         {postsQuery.isLoading ? (
           <p class="public-muted">Loading…</p>
         ) : posts.length === 0 ? (
-          <p class="public-muted">
-            {tag ? `This user has no public posts tagged #${tag}.` : 'This user has no public posts.'}
-          </p>
+          <NoPosts loaded={postsQuery.data !== undefined} tag={tag} />
         ) : (
           posts.map((post) => <FeedPostCard key={post.id} post={post} author={author} visitor />)
         )}
