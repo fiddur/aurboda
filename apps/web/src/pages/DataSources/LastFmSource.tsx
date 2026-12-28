@@ -6,7 +6,7 @@ import { useCallback, useState } from 'preact/hooks'
 import { NewApiToken } from '../../components/NewApiToken'
 import { API_URL } from '../../config'
 import {
-  apiErrorMessage,
+  apiTokenErrorMessage,
   createApiToken,
   fetchDataSourcesOverview,
   fetchUserSettings,
@@ -189,7 +189,9 @@ function UrlField({ hint, label, value }: { hint?: ComponentChildren; label: str
 }
 
 function ScrobbleTokenButton() {
-  const createTokenMut = useMutation({ mutationFn: () => createApiToken('Scrobbler') })
+  const createTokenMut = useMutation({
+    mutationFn: () => createApiToken({ name: 'Scrobbler', scopes: ['source:scrobbles'] }),
+  })
   return (
     <>
       <button
@@ -203,7 +205,7 @@ function ScrobbleTokenButton() {
       {createTokenMut.data && <NewApiToken token={createTokenMut.data.token} />}
       {createTokenMut.isError && (
         <p class="field-description warning">
-          {apiErrorMessage(createTokenMut.error, 'The token could not be created')}
+          {apiTokenErrorMessage(createTokenMut.error, 'The token could not be created')}
         </p>
       )}
     </>
@@ -260,12 +262,12 @@ function ScrobbleStraightSection() {
       <UrlField label="Last.fm / GNU FM API root" value={urls.audioscrobbler} />
       <p class="section-description">
         The app authenticates with an API token: as the user token for ListenBrainz, or as the password, with
-        any username, for GNU FM.
+        any username, for GNU FM. The token can only send scrobbles and read them back.
       </p>
       <ScrobbleTokenButton />
       <ScrobbleApps submitUrl={urls.listenbrainzSubmit} />
       <p class="field-description">
-        <a href="/settings#api-tokens">Manage tokens in Settings</a>
+        Already have a token? <a href="/settings#api-tokens">You can limit it in Settings.</a>
       </p>
     </section>
   )

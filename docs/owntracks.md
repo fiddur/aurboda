@@ -22,16 +22,17 @@ working here even when the admin has turned [password sign-in](sso.md#password-s
 ([#2497](https://github.com/fiddur/aurboda/issues/2497)), but a token is the better choice.
 
 An API token is the way in for an account without a password, such as one that signs in with a passkey or a
-linked sign-in provider. Create one under **Settings → API tokens**, or with **Create a token for OwnTracks**
-on the OwnTracks data source page. The token is shown once; copy it into OwnTracks then. It has full access to
-the account's data and can be revoked under Settings → API tokens at any time; a revoked token stops working at once.
+linked sign-in provider. **Create a token for OwnTracks** on the OwnTracks data source page makes one that can
+only send locations: it opens this endpoint and nothing else, so a lost phone does not hold a key to all your data.
+The token is shown once; copy it into OwnTracks then. It can be revoked under **Settings → API tokens** at any time;
+a revoked token stops working at once.
 A token is only accepted together with the username of the account it belongs to. The username is
 matched without regard to case, so a phone keyboard's capital first letter does no harm.
 
-A token can also be limited to OwnTracks: it then opens this endpoint and nothing else, so a lost phone does not
-hold a key to all your data. For now such a token is made over the API, with `POST /api/auth/tokens` and
-`"scopes": ["source:owntracks"]`, and an existing one is limited with `PATCH /api/auth/tokens/{id}` (see
-[API tokens](mcp-server.md#bearer-token-for-claude-desktop--api-clients)). Tokens with full access keep working here.
+A token with full access works here too, and keeps working. To limit one that OwnTracks already uses, press **Edit**
+on it under **Settings → API tokens** and choose **One data source**, OwnTracks. The token itself stays the same, so
+there is nothing to change on the phone. See
+[API tokens](mcp-server.md#bearer-token-for-claude-desktop--api-clients).
 
 Wrong passwords here count against the same limit as the web sign-in page's (see
 [Rate limits](admin.md#rate-limits)): after 5 for a username each further attempt waits a moment,

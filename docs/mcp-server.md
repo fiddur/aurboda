@@ -503,14 +503,17 @@ A connected MCP client cannot do what needs a signed-in session, the same limit 
 
 ### Bearer Token (for Claude Desktop / API clients)
 
-For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one under
-**Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
+For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one with
+**Full access** under **Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
 `Authorization: Bearer aur_pat_…`. It reads and writes the account's data, is shown once, and can be
 revoked there at any time. It cannot do [what needs a signed-in session](#what-needs-a-signed-in-session).
 
-A token may have an expiry, from an hour to ten years ahead, and may be limited to one data source. Give either
-in the body of `POST /api/auth/tokens`, as `expires_at` and `scopes`, or change them later with
-`PATCH /api/auth/tokens/{id}`; the Settings page does not offer them yet. A token without `scopes` has full access,
+A token can instead be limited to **One data source**, and can be given an expiry: **In 7 days**, **In 30 days**,
+**In 90 days** or **On a date**, which is the end of that day where you are. Without one it never expires. **Edit**
+changes the name, the access and the expiry later; the token itself stays the same.
+
+Over the API these are `scopes` and `expires_at`, in the body of `POST /api/auth/tokens` and of
+`PATCH /api/auth/tokens/{id}`. An expiry is from an hour to ten years ahead. A token without `scopes` has full access,
 one without `expires_at` never expires, and a token made before these existed has neither.
 
 | Scope                  | What a token with it can do                                                        |
@@ -530,7 +533,10 @@ expired token stays in the list for 30 days, in which a new expiry makes it work
 that never expires is never deleted this way.
 
 `GET /api/auth/tokens` lists the tokens, those expired in the last 30 days too, each with what it has been used for
-(`used_scopes`) and since when that is known (`used_scopes_since`), so you can see whether a full token could be limited.
+(`used_scopes`) and since when that is known (`used_scopes_since`). When a token with full access has been used for
+one data source and nothing else for as long as that is known, and that is at least 35 days, Settings says so and
+offers to limit it to that source. 35 days is longer than any month, so that a script that runs once a month has shown
+itself.
 
 A session token works too:
 

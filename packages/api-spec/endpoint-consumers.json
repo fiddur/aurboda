@@ -346,6 +346,7 @@
     "PATCH /admin/settings",
     "PATCH /admin/sign-in-settings",
     "PATCH /admin/users/{username}/plan",
+    "PATCH /auth/tokens/{id}",
     "PATCH /autoshare-rules/{id}",
     "PATCH /check-in-forms/{id}",
     "PATCH /check-ins/{id}",

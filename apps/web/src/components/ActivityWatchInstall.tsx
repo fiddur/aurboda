@@ -1,7 +1,8 @@
+import { useMutation } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { API_URL } from '../config'
-import { createApiToken } from '../state/api'
+import { apiTokenErrorMessage, createApiToken } from '../state/api'
 import {
   absoluteApiUrl,
   detectInstallOs,
@@ -23,24 +24,16 @@ const initialOs = (): InstallOs =>
 /** OS tabs and the one-line ActivityWatch installer command, with the user's key fetched on request. */
 export function ActivityWatchInstall({ manualHref }: Props) {
   const [os, setOs] = useState<InstallOs>(initialOs)
-  const [token, setToken] = useState<string | null>(null)
   const [browser, setBrowser] = useState(false)
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
+  const createTokenMut = useMutation({
+    mutationFn: () => createApiToken({ name: 'ActivityWatch', scopes: ['source:activitywatch'] }),
+  })
+  const token = createTokenMut.data?.token
   const apiUrl = absoluteApiUrl(API_URL, window.location.origin)
   const { copied, copy } = useCopyLink(
     token ? installCommand(os, apiUrl, token, browser) : '',
     'Copy this command:',
   )
-
-  const showCommand = async () => {
-    setStatus('loading')
-    try {
-      setToken((await createApiToken('ActivityWatch')).token)
-      setStatus('idle')
-    } catch {
-      setStatus('error')
-    }
-  }
 
   return (
     <div class="aw-install">
@@ -84,15 +77,19 @@ export function ActivityWatchInstall({ manualHref }: Props) {
           <button
             type="button"
             class="aw-install-reveal"
-            onClick={showCommand}
-            disabled={status === 'loading'}
+            onClick={() => createTokenMut.mutate()}
+            disabled={createTokenMut.isPending}
           >
-            {status === 'loading' ? 'Creating your key…' : 'Show my command'}
+            {createTokenMut.isPending ? 'Creating your key…' : 'Show my command'}
           </button>
         )}
       </div>
 
-      {status === 'error' && <p class="aw-install-error">Could not create your key. Try again.</p>}
+      {createTokenMut.isError && (
+        <p class="aw-install-error">
+          {apiTokenErrorMessage(createTokenMut.error, 'Could not create your key. Try again.')}
+        </p>
+      )}
       <p class="aw-install-note">
         {os === 'windows'
           ? 'Paste it into PowerShell.'

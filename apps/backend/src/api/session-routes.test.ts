@@ -66,6 +66,7 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     auth,
     authMiddleware,
     centralDb,
+    clearApiTokenNotice: async () => {},
     failedLogins: none<FailedLogins>(),
     httpd: app,
     invitationAuth: none<InvitationAuth>(),

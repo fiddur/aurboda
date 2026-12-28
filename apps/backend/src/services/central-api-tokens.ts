@@ -95,6 +95,8 @@ export interface ApiTokensApi {
   /** The token stored under any of the hashes. */
   findApiTokenByHash: (hashes: readonly string[]) => Promise<FoundApiToken | null>
   recordApiTokenUse: (id: string, need: TokenNeed) => Promise<void>
+  /** Resolves undefined when the token is gone. */
+  findApiTokenExpiry: (id: string) => Promise<{ expires_at: Date | null } | undefined>
   /** Every user's, soonest first. A token without an expiry is never among them. */
   listExpiringApiTokens: (query: ExpiringApiTokensQuery) => Promise<ExpiringApiToken[]>
   /** Every user's; a token without an expiry always stays. Resolves to the number deleted. */
@@ -152,6 +154,15 @@ export const createApiTokensApi = (
       [hashes],
     )
     return result.rows[0] ?? null
+  },
+
+  findApiTokenExpiry: async (id) => {
+    const client = await getClient()
+    const result = await client.query<{ expires_at: Date | null }>(
+      'SELECT expires_at FROM api_tokens WHERE id = $1',
+      [id],
+    )
+    return result.rows[0]
   },
 
   listApiTokens: async (username) => {
