@@ -29,8 +29,9 @@ CREATE TABLE raw_records (
     record_type     VARCHAR(100) NOT NULL, -- 'HeartRateRecord', 'SleepSessionRecord', etc.
     external_id     VARCHAR(255),          -- Original ID from source (for deduplication)
     recorded_at     TIMESTAMPTZ NOT NULL,  -- When the measurement was taken
-    received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- When we received it
+    received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- When we last received it
     data            JSONB NOT NULL,        -- Full original payload
+    first_received_at TIMESTAMPTZ DEFAULT NOW(), -- When we first received it; NULL for a row from before the column
 
     CONSTRAINT unique_source_record UNIQUE (source, record_type, external_id)
 );
@@ -38,6 +39,8 @@ CREATE TABLE raw_records (
 CREATE INDEX idx_raw_records_source_time ON raw_records (source, recorded_at);
 CREATE INDEX idx_raw_records_type_time ON raw_records (record_type, recorded_at);
 CREATE INDEX idx_raw_records_data ON raw_records USING GIN (data);
+CREATE INDEX idx_raw_records_source_first_received ON raw_records (source, first_received_at)
+    WHERE first_received_at IS NOT NULL;
 ```
 
 **Use cases:**
