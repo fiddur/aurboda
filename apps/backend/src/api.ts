@@ -257,6 +257,7 @@ import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enri
 import { createAdminAudit } from './services/admin-audit.ts'
 import { createAdminUsers } from './services/admin-users.ts'
 import { readAndroidApp } from './services/android-app.ts'
+import { clearApiTokenNotice, createApiTokenExpiryScheduler } from './services/api-token-expiry.ts'
 import { createApiTokenAuth } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
@@ -1823,6 +1824,19 @@ const main = async () => {
     }
   }
 
+  if (boss) {
+    try {
+      await createApiTokenExpiryScheduler(boss, {
+        centralDb,
+        isDeletedUser,
+        now: () => new Date(),
+        raiseBestEffort: notifier.raiseBestEffort,
+      })
+    } catch (error) {
+      console.error('Failed to initialize API token expiry:', error)
+    }
+  }
+
   const webPush = createWebPush({ getVapidKeys: () => centralDb.getOrCreateVapidKeys(), webHost })
   if (boss && webPush.enabled) {
     try {
@@ -2149,6 +2163,7 @@ const main = async () => {
     auth,
     authMiddleware,
     centralDb,
+    clearApiTokenNotice: clearApiTokenNotice(notifier),
     failedLogins: rateLimits.failedLogins,
     invitationAuth,
     passwordOnly,

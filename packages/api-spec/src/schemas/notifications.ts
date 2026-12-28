@@ -39,6 +39,7 @@ export const notificationTypes = [
   'goal_streak',
   'plan_trial_ending',
   'email_unconfirmed',
+  'api_token_expiring',
   'release',
 ] as const
 
@@ -270,6 +271,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
       'Your email address is no longer confirmed, because an older account on this server has confirmed it too',
     group: 'app',
     label: 'Email address',
+  },
+  api_token_expiring: {
+    admin_only: false,
+    description: 'An API token you use is about to expire',
+    group: 'app',
+    label: 'API tokens',
   },
   release: {
     admin_only: false,
