@@ -8,8 +8,9 @@
  * home-timeline card — so the owner can favourite, boost or reply to a comment
  * without leaving their own post.
  *
- * The count rides along on the feed listing (one batched query per page); the
- * comments themselves load only when the reader expands the chip.
+ * The count rides along on the feed listing (one batched query per page); in the
+ * listing the comments themselves load only when the reader expands the chip. The
+ * post's own page starts expanded.
  */
 import type { FeedPost } from '@aurboda/api-spec'
 
@@ -30,8 +31,14 @@ const postRepliesKey = (postId: string) => ['feed', 'posts', postId, 'replies'] 
  * `.feed-post-footer`, which wraps so the list gets its own row. Absent entirely
  * for a post nobody has replied to.
  */
-export function PostReplySummary({ post }: { post: FeedPost }) {
-  const [expanded, setExpanded] = useState(false)
+export function PostReplySummary({
+  post,
+  initiallyExpanded = false,
+}: {
+  post: FeedPost
+  initiallyExpanded?: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
   const count = post.reply_count ?? 0
   if (count === 0) return null
   return (

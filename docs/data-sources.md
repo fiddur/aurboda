@@ -129,6 +129,11 @@ An hourly job (cron `7 * * * *`) checks every account that is not read-only:
   - Last.fm: a 401/403 with Last.fm's error code 17 (a private profile). Every other code, such as
     10 or 26 or the "Pro Required" Last.fm has answered since December 2026, is about the server's own
     API key, an admin matter, and shows Last.fm's message on the sync status instead.
+
+  The automatic sync holds back on a refused source, so that a wrong key is not sent every few minutes. Gravl,
+  Home Assistant, Last.fm and RescueTime are tried again every six hours, a calendar with a sign-in and
+  Nextcloud not at all. New credentials end the wait, and a manual sync always tries.
+
 - **`sync_stale`**: a connected source that has delivered data sent nothing for N days, once per quiet
   period; new data ends it. Not raised while the source's sync is being refused.
 

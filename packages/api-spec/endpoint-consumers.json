@@ -158,6 +158,7 @@
     "GET /admin/sign-in-settings",
     "GET /admin/users",
     "GET /admin/users/{username}",
+    "GET /android/aurboda.apk",
     "GET /archive-imports",
     "GET /archive-imports/sources",
     "GET /archive-imports/{id}",

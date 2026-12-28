@@ -1,9 +1,10 @@
 /**
  * Who favourited ⭐, boosted 🔄 or quoted ❝ one of the owner's own posts.
  *
- * The counts ride along on the feed listing (one batched query per page); the
- * names are fetched only when the reader expands a chip, since a post with many
- * reactions would otherwise pull a list nobody asked for.
+ * The counts ride along on the feed listing (one batched query per page); in the
+ * listing the names are fetched only when the reader expands a chip, since a post
+ * with many reactions would otherwise pull a list nobody asked for. The post's
+ * own page starts expanded.
  */
 import type { FeedPost, FeedPostReaction } from '@aurboda/api-spec'
 
@@ -22,8 +23,14 @@ const LABEL: Record<FeedPostReaction['kind'], string> = { announce: '🔄', like
  * fragment inside `.feed-post-footer`, which wraps so the list gets its own row.
  * Absent entirely for a post nobody has reacted to.
  */
-export function PostReactionSummary({ post }: { post: FeedPost }) {
-  const [expanded, setExpanded] = useState(false)
+export function PostReactionSummary({
+  post,
+  initiallyExpanded = false,
+}: {
+  post: FeedPost
+  initiallyExpanded?: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
   const likes = post.like_count ?? 0
   const boosts = post.boost_count ?? 0
   const quotes = post.quote_count ?? 0
