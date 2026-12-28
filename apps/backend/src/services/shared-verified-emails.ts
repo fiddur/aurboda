@@ -10,10 +10,8 @@ const PENDING_NOTICES = 'withdrawn_email_verifications'
  * listed for `notifyWithdrawnEmailVerifications`. An account without a signup date is older than any with one.
  */
 export const separateSharedVerifiedEmails = async (tx: Queryable): Promise<void> => {
-  const index = await tx.query<{ exists: boolean }>(
-    `SELECT to_regclass('user_accounts_verified_email') IS NOT NULL AS exists`,
-  )
-  if (index.rows[0].exists) return
+  const index = await tx.query(`SELECT 1 WHERE to_regclass('user_accounts_verified_email') IS NOT NULL`)
+  if (index.rows.length > 0) return
   // The version this one replaces may still be running, and must not verify an address before the index is there.
   await tx.query('LOCK TABLE user_accounts IN SHARE ROW EXCLUSIVE MODE')
   const withdrawn = await tx.query<{ address: string; username: string }>(
