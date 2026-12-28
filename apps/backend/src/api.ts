@@ -271,7 +271,7 @@ import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
 import { announceAutoshareWindow, evaluateAutoshareWindow } from './services/autoshare.ts'
 import { backfillMealFoodItemNames } from './services/backfill-meal-food-item-names.ts'
-import { createBearerUser } from './services/bearer-user.ts'
+import { createAdminSay, createBearerUser } from './services/bearer-user.ts'
 import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
@@ -490,8 +490,6 @@ declare global {
       user?: string
       /** The connected app whose scoped token the request carries. */
       app_client_id?: string
-      /** What the credential of the request is limited to; null for a session and for a token with full access. */
-      token_scopes?: readonly string[] | null
     }
   }
 }
@@ -2341,6 +2339,7 @@ const main = async () => {
 
   mountRestRouters({
     accountDeleter,
+    adminSay: createAdminSay(bearerAuth, centralDb.isAdmin),
     accountEmail,
     accountPassword,
     accountRecovery,

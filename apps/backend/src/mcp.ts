@@ -279,7 +279,11 @@ const registerOptionalAdminTools = (server: McpServer, user: string, centralDb: 
   if (deps.postUpdateResender) registerAdminFederationTools(server, user, centralDb, deps.postUpdateResender)
 }
 
-const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
+const createMcpServer = (
+  user: string,
+  deps: McpDeps = {},
+  recordUse?: McpCredential['recordUse'],
+): McpServer => {
   const server = new McpServer(
     {
       name: 'aurboda',
@@ -401,6 +405,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     deliver: deps.feedDeliver,
     discoverChallenges: deps.discoverChallenges,
     isAdmin: deps.centralDb?.isAdmin,
+    onAdminUse: () => recordUse?.(['admin']),
     threadFederation: deps.threadFederation,
     webHost: deps.webHost,
   })
@@ -509,7 +514,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     const refusal =
       deps.accountGate && tools.some(isMutatingMcpTool) ? await safeRefusal(deps.accountGate, user) : null
 
-    const server = createMcpServer(user, deps)
+    const server = createMcpServer(user, deps, recordUse)
     if (refusal) refuseMutatingTools(server, refusal)
     if (kind !== 'session') refuseSessionOnlyTools(server, sessionOnlyRefusals[kind])
     const transport = new StreamableHTTPServerTransport({

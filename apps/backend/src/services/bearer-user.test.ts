@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 
 import { createAuth } from '../auth.ts'
 import { type ApiTokenSeed, createTestApiTokenAuth } from '../test/fake-api-tokens-db.ts'
-import { createBearerUser, isApiTokenRequest, requestTokenNeed } from './bearer-user.ts'
+import { createAdminSay, createBearerUser, isApiTokenRequest, requestTokenNeed } from './bearer-user.ts'
 
 const request = (authorization?: string) =>
   ({ headers: authorization === undefined ? {} : { authorization } }) as Request
@@ -129,6 +129,31 @@ describe('createBearerUser', () => {
     const req = request('Bearer aur_pat_abc')
     expect(await bearerAuth.authorize(req, 'account')).toMatchObject({ outcome: 'refused', status: 401 })
     expect(await bearerAuth.holder(req)).toBe('bob')
+  })
+})
+
+describe('createAdminSay', () => {
+  const ask = async (kind: 'acts' | 'sees', user: string | undefined, seed: Partial<ApiTokenSeed> | null) => {
+    const { bearerAuth, calls } = setup(seed ? [{ ...BOB, username: user ?? 'root', ...seed }] : [])
+    const req = request(seed ? 'Bearer aur_pat_abc' : `Bearer session:${user}`)
+    req.user = user
+    const said = await createAdminSay(bearerAuth, async (name) => name === 'root')[kind](req)
+    return { recorded: calls.recorded.map(({ needs }) => needs), said }
+  }
+
+  test.each<[string, string | undefined, Partial<ApiTokenSeed> | null, boolean]>([
+    ['an admin who is signed in', 'root', null, true],
+    ['a token of an admin with full access', 'root', {}, true],
+    ['a token that may run the server', 'root', { scopes: ['write:social', 'admin'] }, true],
+    ['a token of an admin without that', 'root', { scopes: ['read', 'write:social'] }, false],
+    ['a token of an admin for the whole account', 'root', { scopes: ['account'] }, false],
+    ['an expired token of an admin', 'root', { expires_at: new Date(0) }, false],
+    ['anyone else', 'alice', null, false],
+    ['a token that says admin, of someone who is none', 'alice', { scopes: ['admin'] }, false],
+    ['a request nobody has let in', undefined, {}, false],
+  ])('%s', async (_name, user, seed, says) => {
+    expect(await ask('sees', user, seed)).toEqual({ recorded: [], said: says })
+    expect(await ask('acts', user, seed)).toEqual({ recorded: says && seed ? [['admin']] : [], said: says })
   })
 })
 

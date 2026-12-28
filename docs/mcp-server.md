@@ -535,9 +535,9 @@ that never expires is never deleted this way.
 `GET /api/auth/tokens` lists the tokens, those expired in the last 30 days too, each with what it has been used for
 (`used_scopes`) and since when that is known (`used_scopes_since`). The uses are a data source from the table above,
 `read` for reading your data, `write:<area>` for changing one area of it (`write:food`, `write:journal` and so on),
-`account` for what shows or changes a way into the account or spans several areas, `admin` for running the server, and
-`unlisted` for an attempt at what needs a signed-in session. At `/mcp` they are
-those of the tools the token called, and `read` for a request that called none.
+`account` for what shows or changes a way into the account or spans several areas, `admin` for running the server and
+for hiding a comment in someone else's challenge, and `unlisted` for an attempt at what needs a signed-in session. At
+`/mcp` they are those of the tools the token called, and `read` for a request that called none.
 
 When a token with full access has been used for one data source and nothing else for as long as that is known, and that
 is at least 35 days, Settings says so and offers to limit it to that source. 35 days is longer than any month, so that a

@@ -170,9 +170,8 @@ export const apiTokenScopeMessage = (scopes: readonly string[] | null, need: Tok
   if (source !== undefined) {
     return `This API token is only for ${tokenScopeInfo[source].name} and is refused here. ${REPLACE_HINT}`
   }
-  if (need === 'account' || need === 'unlisted') {
-    return 'This API token is limited, and this needs full access or a signed-in session.'
-  }
+  if (need === 'account') return 'This API token is limited, and this needs full access.'
+  if (need === 'unlisted') return 'This API token is limited, and this needs a signed-in session.'
   return `This API token is limited and may not do this. It needs "${tokenScopeInfo[need].label}" (${need}). ${CHANGE_HINT}`
 }
 

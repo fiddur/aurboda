@@ -97,7 +97,6 @@ export const createAuthMiddleware = (
         if (verdict.outcome === 'unknown' || isDeletedUser(verdict.user)) return next(unauthorized)
         const { user } = verdict
         req.user = user
-        req.token_scopes = verdict.scopes
 
         if (!migratedUsers.has(user)) {
           const migrationPromise = migrateSchemaIfNeeded(user)

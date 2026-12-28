@@ -12,7 +12,7 @@ import {
   toolNeeds,
 } from './operation-scopes.ts'
 import { SESSION_ONLY_OPERATIONS } from './session-only.ts'
-import { isTokenScope, type TokenNeed } from './token-scopes.ts'
+import { isTokenScope, type TokenNeed, type TokenScope } from './token-scopes.ts'
 
 const list = (entries: readonly string[]) => entries.map((e) => `  ${e}`).join('\n')
 
@@ -86,16 +86,13 @@ describe('read', () => {
         'POST /feed/articles/preview',
         'POST /feed/dashboards/preview',
         'POST /feed/exercises/preview',
-        'POST /food-items/by-barcode',
-        'POST /food-items/recipe-ingredients',
-        'POST /food-items/recipe-preview',
       ],
     )
   })
 })
 
 describe('a GET that read does not open', () => {
-  it('is one of these: it shows a way into the account, asks a source with your sign-in, or starts a connection', () => {
+  it('is one of these: it shows a way into the account, asks another server with your sign-in, or is a step in connecting one', () => {
     const others = bearerOperations
       .filter((operation) => operation.startsWith('GET ') && !operation.includes(' /admin/'))
       .filter((operation) => !placed.get(operation)?.includes('session only'))
@@ -112,6 +109,7 @@ describe('a GET that read does not open', () => {
       'GET /auth/tokens': 'account',
       'GET /auth/wahoo/connect': 'write:sources',
       'GET /auth/withings/connect': 'write:sources',
+      'GET /dropbox/folder': 'write:sources',
       'GET /home-assistant/entities': 'write:sources',
       'GET /nextcloud': 'write:sources',
       'GET /nextcloud/calendars': 'write:sources',
@@ -120,8 +118,68 @@ describe('a GET that read does not open', () => {
       'GET /notifications/push/subscriptions': 'account',
       'GET /oauth/clients/{client_id}': 'account',
       'GET /oauth/connections': 'account',
+      'GET /recipe-sites/search': 'write:food',
       'GET /user/audit-log': 'account',
       'GET /webauthn/credentials': 'account',
+    })
+  })
+})
+
+const USUAL_SCOPE_OF_TAG: Record<string, TokenScope> = {
+  Activities: 'write:activities',
+  'Archive imports': 'write:sources',
+  Auth: 'account',
+  Challenges: 'write:social',
+  'Check-ins': 'write:activities',
+  Feed: 'write:social',
+  'Food items': 'write:food',
+  'Health Bridge': 'write:sources',
+  Locations: 'write:locations',
+  Media: 'write:screen',
+  Metrics: 'write:body',
+  Notes: 'write:journal',
+  Notifications: 'write:settings',
+  People: 'write:journal',
+  Productivity: 'write:screen',
+  Reminders: 'write:activities',
+  Reports: 'write:body',
+  Routes: 'write:activities',
+  Segments: 'write:activities',
+  Settings: 'write:settings',
+  Summary: 'write:social',
+  Sync: 'write:sources',
+  Tests: 'write:activities',
+  Uploads: 'account',
+}
+
+describe('what neither read nor admin opens', () => {
+  it('has the usual scope of its tag, except these', () => {
+    const others = operationsOf(openApiDocument.paths)
+      .map(({ method, operation, path }) => ({
+        key: operationKey(method, path),
+        tag: operation.tags?.[0] ?? '',
+      }))
+      .map(({ key, tag }) => ({ key, need: needOf(key), usual: USUAL_SCOPE_OF_TAG[tag] }))
+      .filter(({ need, usual }) => !['admin', 'read', 'unlisted', usual].includes(need))
+      .map(({ key, need }) => [key, need] as const)
+    assert.deepEqual(Object.fromEntries(others), {
+      'DELETE /notifications/push/subscriptions/{id}': 'account',
+      'DELETE /recipe-sites/{id}': 'write:sources',
+      'DELETE /shared-exercises/{id}': 'write:social',
+      'GET /account/email': 'account',
+      'GET /notifications/push/subscriptions': 'account',
+      'GET /user/audit-log': 'account',
+      'PATCH /recipe-sites/{id}': 'write:sources',
+      'POST /account/email/verification': 'account',
+      'POST /activities/{id}/resync-detail': 'write:sources',
+      'POST /notifications/{id}/actions/{key}': 'account',
+      'POST /recipe-sites': 'write:sources',
+      'POST /recipe-sites/oauth/complete': 'write:sources',
+      'POST /recipe-sites/{id}/connect': 'write:sources',
+      'POST /recipe-sites/{id}/disconnect': 'write:sources',
+      'POST /shared-exercises': 'write:social',
+      'POST /sync/activitywatch': 'source:activitywatch',
+      'PUT /shared-exercises/{id}': 'write:social',
     })
   })
 })

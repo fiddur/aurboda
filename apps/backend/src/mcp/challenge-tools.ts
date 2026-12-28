@@ -75,6 +75,8 @@ export const registerChallengeTools = (
     discoverChallenges?: DiscoverChallenges
     deliver?: FeedDeliver
     isAdmin?: (user: string) => Promise<boolean>
+    /** Told when only the admin's say let a call through. */
+    onAdminUse?: () => void
     threadFederation?: ThreadFederation
     joined?: JoinedChallengeDeps
   },
@@ -82,12 +84,17 @@ export const registerChallengeTools = (
   const thread = deps.webHost
     ? createThreadDeps({ deliver: deps.deliver, webHost: deps.webHost, ...deps.threadFederation })
     : null
+  const adminActs = async () => {
+    const acts = (await deps.isAdmin?.(user)) ?? false
+    if (acts) deps.onAdminUse?.()
+    return acts
+  }
   const setHidden = async (challenge_url: string, entry_id: string, hidden: boolean) => {
     if (!thread) return errorResponse('Federation is not configured on this server')
     const result = await setChallengeThreadEntryHidden(
       thread,
       user,
-      (await deps.isAdmin?.(user)) ?? false,
+      adminActs,
       challenge_url,
       entry_id,
       hidden,

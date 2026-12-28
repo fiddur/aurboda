@@ -18,6 +18,14 @@ export interface BearerAuth {
   authorize: (req: Request, need: TokenNeed) => Promise<ApiTokenVerdict>
 }
 
+/** An admin's say on a route that is open to others too. A token limited to other things does not carry it. */
+export interface AdminSay {
+  /** For what an answer shows. */
+  sees: (req: Request) => Promise<boolean>
+  /** For what is refused without it. An API token is recorded as used for it, so ask only when it decides. */
+  acts: (req: Request) => Promise<boolean>
+}
+
 export interface BearerAuthDeps {
   auth: Pick<Auth, 'getUsernameFromToken'>
   apiTokens: Pick<ApiTokenAuth, 'check' | 'find' | 'use'>
@@ -37,8 +45,8 @@ export const isApiTokenRequest = (req: Request): boolean => {
 
 /**
  * What the route that matched asks for: its template, not the path of the request, which Express matches without
- * regard to case. Read where it is asked, never kept: `baseUrl` and `route` differ per mount. Outside a route, as
- * under `router.use`, it is `unlisted`.
+ * regard to case. Ask only in the handlers of a route, and never keep the answer: `baseUrl` and `route` differ per
+ * mount, and Express leaves `route` set when a route calls `next()`.
  */
 export const requestTokenNeed = (req: Request): TokenNeed => {
   const template = (req.route as { path?: unknown } | undefined)?.path
@@ -96,4 +104,15 @@ export const createBearerUser = ({ apiTokens, auth }: BearerAuthDeps): BearerAut
       return credential.kind === 'session' ? credential.user : credential.found.username
     },
   }
+}
+
+export const createAdminSay = (
+  bearerAuth: Pick<BearerAuth, 'authorize' | 'check'>,
+  isAdmin: (user: string) => Promise<boolean>,
+): AdminSay => {
+  const say =
+    (ask: BearerAuth['check']) =>
+    async (req: Request): Promise<boolean> =>
+      req.user !== undefined && (await isAdmin(req.user)) && (await ask(req, 'admin')).outcome === 'accepted'
+  return { acts: say(bearerAuth.authorize), sees: say(bearerAuth.check) }
 }

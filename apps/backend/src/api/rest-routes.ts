@@ -23,6 +23,7 @@ import type { CarriedAndroidApp } from '../services/android-app.ts'
 import type { ArticleMentionDeps } from '../services/article-mentions.ts'
 import type { ArticlePreviewer } from '../services/article-preview.ts'
 import type { SkipAutoshare } from '../services/autoshare-skip.ts'
+import type { AdminSay } from '../services/bearer-user.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { DiscoverChallenges } from '../services/challenge-discovery.ts'
 import type { ThreadFederation } from '../services/challenge-thread-remote.ts'
@@ -217,6 +218,7 @@ interface RestRoutesDeps {
   signupBudget: SignupBudget
   authMiddleware: AnyMiddleware
   adminMiddleware: AnyMiddleware
+  adminSay: AdminSay
   adminUsers: AdminUsers
   centralDb: CentralDb
   /** The Android app this server carries, read at startup, behind the public `GET /android/aurboda.apk`. */
@@ -333,6 +335,7 @@ export const mountRestRouters = ({
   signupBudget,
   authMiddleware,
   adminMiddleware,
+  adminSay,
   adminUsers,
   androidApp,
   centralDb,
@@ -509,9 +512,9 @@ export const mountRestRouters = ({
   httpd.use(
     '/challenges',
     createChallengesRouter(authMiddleware, webHost, apiBaseUrl, discoverChallenges, {
+      adminSay,
       deliver: feedDeliver,
       federation: threadFederation,
-      isAdmin: centralDb.isAdmin,
     }),
   )
   httpd.use(createChallengeDataRouter())

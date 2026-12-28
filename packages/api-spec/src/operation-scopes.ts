@@ -8,9 +8,15 @@ import { MCP_TWINS } from './mcp-twins.ts'
  * in none of them, and a limited token is refused there. Kept by hand, since the area a tag suggests is not
  * always what the person who ticked the box meant.
  *
- * A GET belongs under `read` and a change under its area, except what shows or changes a way into the account
- * (`account`), what is a step in connecting or syncing a source (`write:sources`; `GET /nextcloud` carries the
- * link of a sign-in that waits), and a POST that changes nothing of the account (`read`).
+ * A GET, and a POST that changes nothing, belongs under `read`, and a change under its area. Except:
+ * - What shows or changes a way into the account is `account`. A Health Bridge device is a source here: all it
+ *   can do with the account is to send data in.
+ * - What asks another server with the person's sign-in there goes with what it is a step of, since `read` promises
+ *   what is in Aurboda: connecting or syncing a source (`write:sources`), or adding a food (`write:food`, with
+ *   the look-up of a barcode). `GET /nextcloud` is `write:sources` for the link of a sign-in that waits.
+ *
+ * `used_scopes` keeps the scope an operation had when a token used it, so moving a released operation to another
+ * list makes those records wrong.
  */
 export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly string[]>>> = {
   read: [
@@ -78,7 +84,6 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'GET /data-sources/overview',
     'GET /deduction-rules',
     'POST /deduction-rules/preview',
-    'GET /dropbox/folder',
     'GET /due',
     'GET /events/stream',
     'GET /exercise-catalog',
@@ -102,10 +107,7 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'GET /feed/{postId}/reactions',
     'GET /feed/{postId}/replies',
     'GET /food-items',
-    'POST /food-items/by-barcode',
     'GET /food-items/recent-recipes',
-    'POST /food-items/recipe-ingredients',
-    'POST /food-items/recipe-preview',
     'GET /food-items/{id}',
     'GET /food-items/{id}/merge-preview',
     'GET /food-items/{id}/override',
@@ -172,7 +174,6 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'GET /productivity/{id}',
     'GET /raw-records',
     'GET /recipe-sites',
-    'GET /recipe-sites/search',
     'GET /recipe-sites/suggestions',
     'GET /reminders',
     'GET /reports',
@@ -304,7 +305,10 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
   ],
   'write:food': [
     'POST /food-items',
+    'POST /food-items/by-barcode',
     'POST /food-items/from-recipe',
+    'POST /food-items/recipe-ingredients',
+    'POST /food-items/recipe-preview',
     'PATCH /food-items/{id}',
     'DELETE /food-items/{id}',
     'PUT /food-items/{id}/default-portion',
@@ -330,6 +334,7 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'DELETE /meals/{id}',
     'PUT /nutrient-recommendations/{nutrient_name}',
     'DELETE /nutrient-recommendations/{nutrient_name}',
+    'GET /recipe-sites/search',
     'POST /sensitivity-flags',
     'PATCH /sensitivity-flags/{id}',
     'DELETE /sensitivity-flags/{id}',
@@ -455,6 +460,7 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'GET /auth/withings/connect',
     'POST /auth/withings/disconnect',
     'POST /auth/withings/subscribe',
+    'GET /dropbox/folder',
     'PUT /dropbox/folder',
     'DELETE /health-bridge/devices/{id}',
     'GET /home-assistant/entities',

@@ -280,7 +280,7 @@ describe('createAuthMiddleware with a limited or expired API token', () => {
     const authMiddleware = createAuthMiddleware(bearerAuth, httpError(401, 'Unauthorized'))
     const seenUsers: (string | undefined)[] = []
     const ok = (req: express.Request, res: express.Response) => {
-      res.json({ scopes: req.token_scopes, user: req.user })
+      res.json({ user: req.user })
     }
     httpd.get('/activities', authMiddleware, ok)
     httpd.post('/activities', authMiddleware, ok)
@@ -366,15 +366,6 @@ describe('createAuthMiddleware with a limited or expired API token', () => {
       'POST /activities',
       expect.objectContaining({ status: 403 }),
     )
-  })
-
-  test('tells the route what a token is limited to, and null when it is not', async () => {
-    seedToken({ scopes: ['read', 'write:tomorrow'] })
-    seedToken({ token: 'aur_pat_full' })
-    const { http } = buildScopedApp()
-    expect((await http.get('/activities').set(bearer)).body.scopes).toEqual(['read', 'write:tomorrow'])
-    const full = await http.get('/activities').set('Authorization', 'Bearer aur_pat_full')
-    expect(full.body.scopes).toBeNull()
   })
 
   test('the audit log and the gate look the token up once', async () => {

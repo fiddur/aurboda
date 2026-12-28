@@ -323,7 +323,10 @@ describe('apiTokenScopeMessage', () => {
         'This API token is limited and may not do this. It needs "Change meals and food items" (write:food). Change the token, or create another, in Settings under API tokens.',
       )
       expect(apiTokenScopeMessage(scopes, 'account')).toBe(
-        'This API token is limited, and this needs full access or a signed-in session.',
+        'This API token is limited, and this needs full access.',
+      )
+      expect(apiTokenScopeMessage(scopes, 'unlisted')).toBe(
+        'This API token is limited, and this needs a signed-in session.',
       )
     }
   })
