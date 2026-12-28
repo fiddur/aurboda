@@ -10,11 +10,13 @@ Calendar events are stored as **tags** with:
 - Start time and end time from the event
 - Source: `calendar`
 
-A **recurring event** becomes one event per occurrence, from the first one up to a year ahead (at most the latest 5,000 per event). An event whose rule cannot be expanded is skipped. Excluded dates are left out, and an occurrence that was moved, renamed or cancelled on its own is stored that way.
+A **recurring event** becomes one event per occurrence, from the first one up to a year ahead (at most the latest 5,000 per event). An event whose rule cannot be expanded, or that cannot be read at all, is skipped, and what is stored of it stays. Excluded dates are left out, and an occurrence that was moved, renamed or cancelled on its own is stored that way.
 
 Events that are **cancelled or removed** from the calendar are removed from Aurboda at the next sync, and come back if the calendar has them again. The removal is a soft delete. A published calendar that only covers a recent window keeps its older events in Aurboda: an event the calendar no longer mentions is only removed when it ends within or after the period the calendar still covers, which begins where the earliest of its non-recurring events ends. A calendar that has no non-recurring event at all removes just what it names: a cancelled or changed occurrence, never an event it no longer mentions. An event you deleted in Aurboda stays deleted. Calendar names must differ: settings refuse a repeated name, also that of a calendar chosen from a connected [Nextcloud](./nextcloud.md), and two calendars that already share one do not remove events until only one of them is left: **Remove** one on the settings page, and add it again under another name if you want both. [Through the API](#through-the-api), send the one to keep with its `ref`.
 
-A calendar may expand to at most 50,000 events, and may take at most about 5 seconds to expand. Past either limit its sync fails, and nothing is stored or removed.
+A calendar may expand to at most 50,000 events, and may take at most about 10 seconds to read. Past either limit its sync fails, and nothing is stored or removed. Calendars are read in a thread of their own, one at a time for the whole server, so a slow one does not hold up anything else.
+
+An address that answers with several calendars in one file gives the events of them all.
 
 This means calendar events appear on the timeline alongside other tags and can be used in trend analysis and correlations (e.g., "does my HRV drop on days with many meetings?").
 
@@ -88,7 +90,7 @@ Options:
 
 Calendar data is refreshed in the background, and before tag-related queries, when a calendar's last sync was more than 30 minutes ago (or its `sync_intervals.calendar`, see [Sync Behavior](./data-sources.md#sync-behavior)). Each calendar is judged on its own:
 
-- One that **failed** is tried again after the same interval, not at every check.
+- One that **failed** is tried again after the same interval, or after an hour when the interval is longer.
 - One whose **sign-in was refused** (`401` or `403` with a user name saved) is not tried again until its URL, user name or password changes, since servers slow down or block an address that keeps failing to sign in. A manual sync still tries it. A refused calendar without a sign-in is tried again like any other failure.
 
 ### Sync Process
@@ -125,4 +127,5 @@ Results show events processed (each occurrence of a recurring event counts) and 
 | `Failed to fetch ICS (ECONNREFUSED)` (or other)             | The host could not be reached from the Aurboda server.                                                                                                                                                                                                                                 |
 | `The URL did not return a calendar …`                       | The host answered with something else, such as a login page. Nothing is removed. Check that the URL is the ICS address, and that a private calendar has its user name and password.                                                                                                    |
 | `The calendar expands to more than 50,000 events`           | The calendar, with every occurrence of its recurring events, is too large. Nothing is stored or removed. Use a calendar with fewer or less frequent events.                                                                                                                            |
-| `The calendar takes too long to expand`                     | Its recurring events take more than about 5 seconds to work out. Nothing is stored or removed. Look for events with unusually dense repeat rules.                                                                                                                                      |
+| `The calendar takes too long to expand`                     | Its events take more than about 10 seconds to read. Nothing is stored or removed. Look for events with unusually dense repeat rules.                                                                                                                                                   |
+| `The calendar takes too long or too much memory to read`    | The same, met while reading a single event or a part of the calendar.                                                                                                                                                                                                                  |

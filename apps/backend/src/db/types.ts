@@ -546,13 +546,6 @@ export interface UserSettings {
  */
 export type SyncIntervals = Partial<Record<string, number>>
 
-export interface McpSessionRecord {
-  session_id: string
-  username: string
-  created_at: Date
-  last_activity: Date
-}
-
 export interface NotificationRecord {
   id: string
   type: string

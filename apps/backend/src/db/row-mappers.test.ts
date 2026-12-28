@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest'
 import {
   mapActivityRow,
   mapDetectedLocationRow,
-  mapMcpSessionRow,
   mapMealRow,
   mapNamedLocationRow,
   mapNoteRow,
@@ -322,26 +321,6 @@ describe('mapSyncStateRow', () => {
     const result = mapSyncStateRow(row)
     expect(result.status).toBe('rate_limited')
     expect(result.retry_after).toEqual(new Date('2024-01-15T11:00:00Z'))
-  })
-})
-
-describe('mapMcpSessionRow', () => {
-  test('maps a database row to McpSessionRecord', () => {
-    const row = {
-      created_at: '2024-01-15T10:00:00Z',
-      last_activity: '2024-01-15T12:00:00Z',
-      session_id: 'sess-1',
-      username: 'testuser',
-    }
-
-    const result = mapMcpSessionRow(row)
-
-    expect(result).toEqual({
-      created_at: new Date('2024-01-15T10:00:00Z'),
-      last_activity: new Date('2024-01-15T12:00:00Z'),
-      session_id: 'sess-1',
-      username: 'testuser',
-    })
   })
 })
 

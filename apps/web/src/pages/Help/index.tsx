@@ -5,7 +5,14 @@ import { AdminContact, useAdminContactLinks } from '../../components/AdminContac
 import { HelpTabs } from '../../components/HelpTabs'
 import '../../components/StaticPage.css'
 import { auth, ensureStatusLoaded, serverVersion, signupMode } from '../../state/auth'
-import { BUG_REPORT_LINK, DISCUSSION_LINKS, DOCS_LINKS, type HelpLink, versionLink } from './help-links'
+import {
+  BUG_REPORT_LINK,
+  DISCUSSION_LINKS,
+  DOCS_LINKS,
+  type HelpLink,
+  SECURITY_REPORT_LINK,
+  versionLink,
+} from './help-links'
 
 const ExternalLink = ({ link }: { link: HelpLink }) => (
   <a href={link.href} target="_blank" rel="noopener noreferrer">
@@ -145,6 +152,10 @@ export function Help() {
         <p>
           <strong>Bug reports are public.</strong> Never paste your password, an API token or other people's
           data into one.
+        </p>
+        <p>
+          If you found a security problem, <ExternalLink link={SECURITY_REPORT_LINK} /> instead: only the
+          people who maintain Aurboda can read that.
         </p>
       </section>
 

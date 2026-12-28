@@ -407,9 +407,9 @@ URL's credential.
 
 The MCP server is available at `/mcp` and uses the Streamable HTTP transport:
 
-- `POST /mcp` - Handle JSON-RPC requests
-- `GET /mcp` - SSE stream for server notifications
-- `DELETE /mcp` - End session
+- `POST /mcp` handles JSON-RPC requests.
+- `GET /mcp` and `DELETE /mcp` answer 405: the endpoint is stateless, so it keeps no sessions and opens
+  no server-initiated stream.
 
 Request bodies are limited to 4 MB; a larger body gets HTTP 413 with a JSON-RPC `-32600` error.
 
@@ -518,7 +518,7 @@ changed or reset or the user signs out everywhere; API tokens and MCP sign-ins d
 `/api/login` answers does not expire by age; one swapped with `POST /api/auth/session/renew`, as the web
 app does, lasts 30 days (see [account-recovery.md](account-recovery.md#how-long-a-session-lasts)). Prefer an API token for anything long-lived.
 
-All these authentication methods are supported simultaneously. Each MCP session is scoped to the authenticated user.
+All these authentication methods are supported simultaneously. Each request acts for the user its token belongs to.
 
 ### What needs a signed-in session
 
