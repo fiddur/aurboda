@@ -238,8 +238,9 @@ The companion Android app syncs data from Health Connect (40+ record types inclu
   <img src="apps/web/public/screenshots/widget.jpg" alt="Android home screen widget" width="250" />
 </p>
 
-Download the APK from the [latest release](https://github.com/fiddur/aurboda/releases/latest); the
-app then offers its own updates. More in the [Android app](docs/android-app.md) and
+Download the APK from your own server, at `/api/android/aurboda.apk` (linked on its welcome page), or from the
+[latest release](https://github.com/fiddur/aurboda/releases/latest). The app then updates itself from the server
+you sign in to. More in the [Android app](docs/android-app.md) and
 [Health Connect](docs/health-connect.md) docs.
 
 ---

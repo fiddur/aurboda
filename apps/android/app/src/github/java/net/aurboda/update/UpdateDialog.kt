@@ -1,19 +1,14 @@
 package net.aurboda.update
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
 @Composable
 fun UpdateAvailableDialog(
-    versionInfo: VersionInfo,
+    versionName: String,
     onUpdate: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -21,17 +16,7 @@ fun UpdateAvailableDialog(
         onDismissRequest = onDismiss,
         title = { Text("Update Available") },
         text = {
-            Column {
-                Text("A new version of Aurboda is available.")
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Version: ${versionInfo.versionName}")
-                versionInfo.releaseNotes?.let { notes ->
-                    if (notes.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(notes)
-                    }
-                }
-            }
+            Text("Your server has version $versionName of the app.")
         },
         confirmButton = {
             Button(onClick = onUpdate) {
@@ -48,7 +33,7 @@ fun UpdateAvailableDialog(
 
 @Composable
 fun UpdateReadyToInstallDialog(
-    versionInfo: VersionInfo,
+    versionName: String,
     onInstall: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -56,15 +41,7 @@ fun UpdateReadyToInstallDialog(
         onDismissRequest = onDismiss,
         title = { Text("Update Ready") },
         text = {
-            Column {
-                Text("Version ${versionInfo.versionName} has been downloaded and is ready to install.")
-                versionInfo.releaseNotes?.let { notes ->
-                    if (notes.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(notes)
-                    }
-                }
-            }
+            Text("Version $versionName has been downloaded and is ready to install.")
         },
         confirmButton = {
             Button(onClick = onInstall) {

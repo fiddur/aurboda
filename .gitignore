@@ -6,6 +6,10 @@ coverage/
 # Generated code from OpenAPI specs
 packages/api-spec/generated/
 
+# The Android app the server carries (services/android-app.ts)
+/apk/*
+!/apk/.gitkeep
+
 # Android/IntelliJ
 #
 build/
