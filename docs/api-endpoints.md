@@ -11,7 +11,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                                     | Operations |
 | ------------ | ------------------------------------------------------------------------------------------------ | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                                     | 44         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 38         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser                | 39         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
@@ -103,6 +103,7 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/account/email/verify`                 | Verify an email address                     |
 | POST   | `/api/account/recovery/complete`            | Complete account recovery                   |
 | POST   | `/api/account/recovery/request`             | Request an account recovery link            |
+| GET    | `/api/android/aurboda.apk`                  | Download the Android app                    |
 | GET    | `/api/auth/dropboxcb`                       | Dropbox redirect target                     |
 | GET    | `/api/auth/garmincb`                        | Garmin redirect target                      |
 | GET    | `/api/auth/gravlcb`                         | Gravl redirect target                       |
@@ -413,6 +414,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/admin/users/{username}`                               | `admin`  | Get a user's usage                                    |
 | PATCH  | `/api/admin/users/{username}/plan`                          | `admin`  | Change a user's plan                                  |
 | POST   | `/api/admin/users/{username}/sessions/revoke-all`           | `admin`  | Sign a user out everywhere                            |
+| GET    | `/api/android/aurboda.apk`                                  | `login`  | Download the Android app                              |
 | GET    | `/api/archive-imports`                                      | `user`   | List archive imports                                  |
 | POST   | `/api/archive-imports`                                      | `user`   | Start archive import                                  |
 | GET    | `/api/archive-imports/sources`                              | `user`   | List archive import sources                           |
@@ -1394,7 +1396,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/recipe-sites/oauth/callback|/api/recipe-sites/oauth/client\.json|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/android/aurboda\.apk|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/recipe-sites/oauth/callback|/api/recipe-sites/oauth/client\.json|/api/signup|/api/status|/api/v1/apps|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/oauth/revoke|/oauth/token|/register|/token)/?$
 ```
 
 ### `federation`

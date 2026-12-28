@@ -3,6 +3,7 @@
  * directly use the central DB, user DB connection, and the Auth instance.
  */
 import type {
+  AndroidApp,
   ApiTokenResponse,
   ApiTokensResponse,
   AuthTokenResponse,
@@ -64,6 +65,8 @@ import { sendTooManyRequests } from './rate-limit-middleware.ts'
 import { sessionOnly } from './session-only.ts'
 
 interface AuthRoutesDeps extends SignInAccountDeps {
+  /** The Android app this server carries (`services/android-app.ts`), told in `/status`. */
+  androidApp: AndroidApp | null
   httpd: Express
   auth: Auth
   authMiddleware: AnyMiddleware
@@ -117,6 +120,7 @@ export const accountSignupDeps = ({
 })
 
 export const registerAuthRoutes = ({
+  androidApp,
   httpd,
   auth,
   authMiddleware,
@@ -163,6 +167,7 @@ export const registerAuthRoutes = ({
       officialFeed.remote_authors.length > 0 ||
       (await Promise.all(officialFeed.users.map(userExists))).some(Boolean)
     res.json({
+      android_app: androidApp,
       billing_enabled: billing.enabled,
       contact_fediverse: contacts.contact_fediverse || null,
       contact_reddit: contacts.contact_reddit || null,

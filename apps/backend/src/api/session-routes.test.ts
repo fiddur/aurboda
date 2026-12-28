@@ -62,6 +62,7 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
   const app = express()
   app.use(express.json())
   registerAuthRoutes({
+    androidApp: null,
     auth,
     authMiddleware,
     centralDb,

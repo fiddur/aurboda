@@ -28,13 +28,6 @@ fun getLocalProperty(
 // VERSION_CODE is set by the CI release job.
 val versionCodeFromEnv = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
 
-// Update channel: where the app looks for a newer build (see .github/workflows/android.yml).
-// CI sets it per branch — main builds follow releases/latest (stable), develop builds follow
-// the `beta` pre-release. Local builds default to the beta channel.
-val versionJsonUrlFromEnv =
-  System.getenv("VERSION_JSON_URL")
-    ?: "https://github.com/fiddur/aurboda/releases/download/beta/version.json"
-
 android {
   namespace = "net.aurboda"
   compileSdk = 36
@@ -57,7 +50,6 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     buildConfigField("int", "VERSION_CODE_INT", "$versionCodeFromEnv")
-    buildConfigField("String", "VERSION_JSON_URL", "\"$versionJsonUrlFromEnv\"")
     val buildTimestamp =
       SimpleDateFormat("yyyyMMddHHmm", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -66,7 +58,8 @@ android {
   }
 
   // Distribution channel. Same applicationId everywhere; see docs/android-stores.md.
-  // github: the APK on GitHub releases, which updates itself (src/github).
+  // github: the APK every server carries, also on GitHub releases, which updates itself from the
+  // user's server (src/github).
   // play, fdroid: updated by their store, so they share the no-op updater in src/store.
   flavorDimensions += "channel"
   productFlavors {
