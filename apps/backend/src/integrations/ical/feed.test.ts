@@ -150,7 +150,13 @@ LOCATION:Room A`)
   })
 
   test('an empty calendar has no events, and anything but a calendar throws', () => {
-    expect(parse()).toEqual({ covered_from: undefined, events: [], raw_events: [], uids: new Map() })
+    expect(parse()).toEqual({
+      covered_from: undefined,
+      events: [],
+      raw_events: [],
+      uids: new Map(),
+      unreadable: new Set(),
+    })
     expect(() => parseCalendarFeed('<html>Sign in</html>', NOW)).toThrow(
       'The URL did not return a calendar (no VCALENDAR found)',
     )
@@ -473,15 +479,119 @@ RRULE:FREQ=DAILY;BYHOUR=${[...Array(24).keys()]};BYMINUTE=${[...Array(60).keys()
     const tooLong = 'The calendar takes too long to expand'
 
     test('is checked before each series', () => {
-      expect(parseAt([0, 5000, 5000], hourly('a'), hourly('b')).events).toHaveLength(10_000)
-      expect(() => parseAt([0, 5000, 5001], hourly('a'), hourly('b'))).toThrow(tooLong)
+      expect(parseAt([0, 0, 10_000, 10_000], hourly('a'), hourly('b')).events).toHaveLength(10_000)
+      expect(() => parseAt([0, 0, 10_000, 10_001], hourly('a'), hourly('b'))).toThrow(tooLong)
     })
 
     test('is checked before a rule is searched again', () => {
       const old = 'UID:old\nDTSTART:19000101T000000Z\nRRULE:FREQ=HOURLY;INTERVAL=12\nSUMMARY:Pill'
-      expect(parseAt([0, 5000, 5000], old).events.length).toBeGreaterThan(0)
-      expect(() => parseAt([0, 5000, 5001], old)).toThrow(tooLong)
+      expect(parseAt([0, 0, 10_000, 10_000], old).events.length).toBeGreaterThan(0)
+      expect(() => parseAt([0, 0, 10_000, 10_001], old)).toThrow(tooLong)
     })
+
+    test('is checked between the parts a large feed is read in', () => {
+      const oneOffs = Array.from({ length: 201 }, (_, i) => `UID:${i}\nDTSTART:20250116T100000Z\nSUMMARY:E`)
+      expect(parseAt([0, 10_000, 10_000], ...oneOffs).events).toHaveLength(201)
+      expect(() => parseAt([0, 10_000, 10_001], ...oneOffs)).toThrow(tooLong)
+    })
+  })
+})
+
+describe('parseCalendarFeed, events that cannot be read', () => {
+  const kept = 'UID:kept\nDTSTART:20250116T100000Z\nSUMMARY:Kept'
+
+  test.each([
+    ['a rule that never advances', 'DTSTART:20250101T100000Z\nRRULE:FREQ=DAILY;INTERVAL=0'],
+    ['a rule with an unknown weekday', 'DTSTART:20250101T100000Z\nRRULE:FREQ=WEEKLY;BYDAY=XX'],
+    ['two starts', 'DTSTART:20250101T100000Z\nDTSTART:20250102T100000Z'],
+  ])('one with %s is skipped, the rest of the calendar is read', (_name, lines) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const feed = parse(kept, `UID:odd\\, but known\n${lines}\nSUMMARY:Odd`, kept.replaceAll(/kept/gi, 'also'))
+    expect(ids(feed)).toEqual(['kept', 'also'])
+    expect(feed.unreadable).toEqual(new Set(['odd, but known']))
+    expect(feed.uids.has('odd, but known')).toBe(false)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'Skipped 1 calendar event(s) that cannot be read, the first of them odd, but known',
+    )
+    warn.mockRestore()
+  })
+
+  test('an alarm that does not end does not take its event along', () => {
+    expect(ids(parse(`${kept}\nBEGIN:VALARM\nTRIGGER:-PT15M`))).toEqual(['kept'])
+  })
+
+  test('the properties of an alarm are not those of its event', () => {
+    const feed = parse(`BEGIN:VALARM\nUID:alarm\nSUMMARY:Alarm\nEND:VALARM\n${kept}`)
+    expect(times(feed)).toEqual(['kept 2025-01-16T10:00:00.000Z 2025-01-16T10:00:00.000Z Kept'])
+  })
+})
+
+describe('parseCalendarFeed, names a feed can choose', () => {
+  const plain = 'UID:plain\nDTSTART:20250116T100000Z\nSUMMARY:Plain'
+
+  test.each(['__proto__', 'constructor', 'toString', '"__proto__"'])(
+    'an event with uid %s is an event',
+    (uid) => {
+      const feed = parse(`UID:${uid}\nDTSTART:20250115T100000Z\nSUMMARY:Named\nX-marked:yes`, plain)
+      expect(ids(feed)).toEqual([uid.replaceAll('"', ''), 'plain'])
+      expect(Object.keys(Object.prototype)).toEqual([])
+      expect(Object.keys(Object)).toEqual([])
+    },
+  )
+
+  test.each(['valueOf:x\nX-DTSTART:x', 'constructor:x', '__proto__:x', '__defineGetter__:x', 'X-uid:other'])(
+    'a property %j is ignored, also by later feeds',
+    (line) => {
+      expect(ids(parse(`${line}\n${plain}`))).toEqual(['plain'])
+      expect(ids(parse(plain))).toEqual(['plain'])
+    },
+  )
+
+  test('property names may be in lower case', () => {
+    expect(ids(parse(plain.replaceAll(/^\w+/gm, (name) => name.toLowerCase())))).toEqual(['plain'])
+  })
+})
+
+describe('parseCalendarFeed, several calendars in one feed', () => {
+  const zone = (tzid: string) => `BEGIN:VTIMEZONE\nTZID:${tzid}\nEND:VTIMEZONE`
+  const calendar = (...parts: string[]) => ['BEGIN:VCALENDAR', ...parts, 'END:VCALENDAR'].join('\n')
+  const at10 = (uid: string) => vevent(`UID:${uid}\nDTSTART:20250115T100000\nSUMMARY:At ten`)
+
+  test('reads them all, each in its own time zone', () => {
+    const feed = parseCalendarFeed(
+      [
+        calendar(zone('Europe/Stockholm'), at10('stockholm')),
+        calendar(at10('new-york'), zone('America/New_York')),
+        calendar(zone('Europe/Stockholm'), at10('also-stockholm')),
+      ].join('\n'),
+      NOW,
+    )
+    expect(
+      Object.fromEntries(feed.events.map(({ external_id, start }) => [external_id, start.toISOString()])),
+    ).toEqual({
+      'also-stockholm': '2025-01-15T09:00:00.000Z',
+      'new-york': '2025-01-15T15:00:00.000Z',
+      stockholm: '2025-01-15T09:00:00.000Z',
+    })
+  })
+
+  test('an override in another calendar than its series applies', () => {
+    const series = vevent('UID:s\nDTSTART:20250301T100000Z\nRRULE:FREQ=DAILY;COUNT=2\nSUMMARY:Walk')
+    const override = vevent('UID:s\nRECURRENCE-ID:20250302T100000Z\nDTSTART:20250302T120000Z\nSUMMARY:Later')
+    const feed = parseCalendarFeed(`${calendar(override)}\n${calendar(series)}`, NOW)
+    expect(feed.events.map(({ start, summary }) => `${start.toISOString()} ${summary}`)).toEqual([
+      '2025-03-01T10:00:00.000Z Walk',
+      '2025-03-02T12:00:00.000Z Later',
+    ])
+  })
+
+  test('tens of thousands of events without a time zone are read fast', () => {
+    const started = performance.now()
+    const feed = parse(
+      ...Array.from({ length: 20_000 }, (_, i) => `UID:${i}\nDTSTART:20250115T100000\nSUMMARY:E`),
+    )
+    expect(feed.events).toHaveLength(20_000)
+    expect(performance.now() - started).toBeLessThan(5000)
   })
 })
 
@@ -491,6 +601,7 @@ describe('removedExternalIds', () => {
     present: string[],
     uids: [string, Partial<FeedUid>][],
     covered_from?: Date,
+    unreadable: string[] = [],
   ): CalendarFeed => ({
     covered_from,
     events: present.map((external_id) => ({
@@ -503,6 +614,7 @@ describe('removedExternalIds', () => {
       uid: external_id,
     })),
     raw_events: [],
+    unreadable: new Set(unreadable),
     uids: new Map(uids.map(([uid, info]) => [uid, { complete_from: undefined, recurring: true, ...info }])),
   })
   const stored = (external_id: string, day = '2025-03-01', endDay?: string) => ({
@@ -618,5 +730,12 @@ describe('removedExternalIds', () => {
       start_time: start,
     }))
     expect(removedExternalIds(rows, feed)).toEqual([])
+  })
+
+  test('leaves the events alone that the feed has but that could not be read', () => {
+    const feed = feedOf(['other'], [['other', {}]], at('2025-01-01'), ['odd'])
+    const storedEvents = [stored('odd'), stored('odd/2025-03-02T10:00:00.000Z'), stored('gone')]
+    expect(removedExternalIds(storedEvents, feed)).toEqual(['gone'])
+    expect(removedExternalIds(storedEvents, feed, true)).toEqual(['gone'])
   })
 })

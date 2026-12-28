@@ -16,6 +16,11 @@ export const DISCUSSION_LINKS: HelpLink[] = [
 
 export const BUG_REPORT_LINK: HelpLink = { href: `${GITHUB}/issues/new`, label: 'Report a bug' }
 
+export const SECURITY_REPORT_LINK: HelpLink = {
+  href: `${GITHUB}/security/advisories/new`,
+  label: 'report it privately',
+}
+
 /** Links a server version to what it was built from: a release's notes, or a commit. */
 export const versionLink = (version: string): HelpLink | undefined => {
   if (/^\d+\.\d+\.\d+$/.test(version)) {

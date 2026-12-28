@@ -1044,7 +1044,12 @@ describe('createSyncProvider › syncCalendarsIfNeeded', () => {
   test('the user’s own interval decides how old is due and how long a failure waits', async () => {
     const states = [{ data_type: 'Link', last_sync_time: minutes(-90), status: 'idle' }]
     expect(await syncedNames([link], states, { calendar: 120 })).toEqual([])
-    expect(await syncedNames([link], states, { calendar: 60 })).toEqual(['Link'])
+    expect(await syncedNames([link], states, { calendar: 45 })).toEqual(['Link'])
+    expect(vi.mocked(syncAllCalendars).mock.lastCall?.[2]).toMatchObject({ retryMinutes: 45 })
+  })
+
+  test('a failure waits at most an hour, however long the interval', async () => {
+    expect(await syncedNames([link], [], { calendar: 1440 })).toEqual(['Link'])
     expect(vi.mocked(syncAllCalendars).mock.lastCall?.[2]).toMatchObject({ retryMinutes: 60 })
   })
 })
