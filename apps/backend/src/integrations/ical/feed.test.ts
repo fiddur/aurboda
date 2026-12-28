@@ -16,8 +16,8 @@ const times = (feed: CalendarFeed): string[] =>
       `${external_id} ${start.toISOString()} ${end?.toISOString()} ${summary}`,
   )
 const ids = (feed: CalendarFeed): string[] => feed.events.map(({ external_id }) => external_id)
-const eventIn = (feed: CalendarFeed, externalId: string) =>
-  feed.events.find(({ external_id }) => external_id === externalId)
+const rawIn = (feed: CalendarFeed, externalId: string) =>
+  feed.raw_events.find(({ external_id }) => external_id === externalId)
 
 const weekly = (uid: string, dates: ('03-10' | '03-24' | '03-31' | '04-07' | '04-14')[]): string[] =>
   dates.map((date) => {
@@ -37,12 +37,8 @@ describe('parseCalendarFeed, by provider', () => {
       ...weekly(uid, ['03-10', '03-24', '03-31', '04-07', '04-14']),
       '7h1single@google.com 2025-03-05T12:00:00.000Z 2025-03-05T13:00:00.000Z Lunch',
     ])
-    expect(eventIn(feed, `${uid}/2025-03-10T08:00:00.000Z`)).toMatchObject({
-      description: 'Plan the week, together',
-      location: undefined,
-      uid,
-    })
-    expect(eventIn(feed, `${uid}/2025-03-31T07:00:00.000Z`)).toMatchObject({ location: 'Big room' })
+    expect(rawIn(feed, uid)).toMatchObject({ description: 'Plan the week, together', location: undefined })
+    expect(rawIn(feed, `${uid}/2025-03-31T07:00:00.000Z`)).toMatchObject({ location: 'Big room' })
     expect(feed.covered_from).toEqual(new Date('2025-03-05T13:00:00Z'))
     expect([...feed.uids]).toEqual(
       expect.arrayContaining([
@@ -74,7 +70,7 @@ describe('parseCalendarFeed, by provider', () => {
       ]),
     )
     expect(feed.events).toHaveLength(5)
-    expect(eventIn(feed, `${uid}/2025-03-10T08:00:00.000Z`)).toMatchObject({
+    expect(rawIn(feed, uid)).toMatchObject({
       description: 'Plan the week\n',
       location: 'Room 1',
       summary: 'Planning',
@@ -110,15 +106,13 @@ LOCATION:Room A`)
 
     expect(feed.events).toEqual([
       {
-        description: 'Daily',
         end: new Date('2025-01-15T11:00:00Z'),
         external_id: 'one',
-        location: 'Room A',
         start: new Date('2025-01-15T10:00:00Z'),
         summary: 'Team Standup',
-        uid: 'one',
       },
     ])
+    expect(rawIn(feed, 'one')).toMatchObject({ description: 'Daily', location: 'Room A' })
   })
 
   test('all-day events are UTC midnights, a day long when they have no end', () => {
@@ -153,6 +147,7 @@ LOCATION:Room A`)
     expect(parse()).toEqual({
       covered_from: undefined,
       events: [],
+      is_complete: true,
       raw_events: [],
       uids: new Map(),
       unreadable: new Set(),
@@ -460,6 +455,13 @@ RRULE:FREQ=DAILY;BYHOUR=${[...Array(24).keys()]};BYMINUTE=${[...Array(60).keys()
     expect(() => parse(...series)).toThrow('The calendar expands to more than 50,000 events')
   })
 
+  test.each([
+    ['titles', `UID:t\nDTSTART:20250101T000000Z\nRRULE:FREQ=HOURLY\nSUMMARY:${'x'.repeat(6000)}`],
+    ['ids', hourly('u'.repeat(6000))],
+  ])('a series whose %s add up to too much text throws', (_name, series) => {
+    expect(() => parse(series)).toThrow('The titles and ids of the expanded calendar are too long')
+  })
+
   test('more than 50,000 RDATE values throw before they are expanded', () => {
     const rdates = Array(50_001).fill('20250117T100000Z').join(',')
     expect(() => parse(`UID:r\nDTSTART:20250101T000000Z\nRDATE:${rdates}\nSUMMARY:R`)).toThrow(
@@ -605,14 +607,12 @@ describe('removedExternalIds', () => {
   ): CalendarFeed => ({
     covered_from,
     events: present.map((external_id) => ({
-      description: undefined,
       end: undefined,
       external_id,
-      location: undefined,
       start: at('2025-03-01'),
       summary: 'x',
-      uid: external_id,
     })),
+    is_complete: true,
     raw_events: [],
     unreadable: new Set(unreadable),
     uids: new Map(uids.map(([uid, info]) => [uid, { complete_from: undefined, recurring: true, ...info }])),
@@ -730,6 +730,19 @@ describe('removedExternalIds', () => {
       start_time: start,
     }))
     expect(removedExternalIds(rows, feed)).toEqual([])
+  })
+
+  test('a feed that is cut short removes nothing, though its complete events are read', () => {
+    const whole = calendarOf(
+      'UID:first\nDTSTART:20250301T100000Z\nSUMMARY:First',
+      'UID:second\nDTSTART:20250302T100000Z\nSUMMARY:Second',
+    )
+    const cut = parseCalendarFeed(whole.slice(0, whole.indexOf('SUMMARY:Second')), NOW)
+    const rows = [stored('first'), stored('second', '2025-03-02'), stored('gone', '2025-03-03')]
+    expect(ids(cut)).toEqual(['first'])
+    expect(removedExternalIds(rows, cut)).toEqual([])
+    expect(removedExternalIds(rows, cut, true)).toEqual([])
+    expect(removedExternalIds(rows, parseCalendarFeed(whole, NOW), true)).toEqual(['gone'])
   })
 
   test('leaves the events alone that the feed has but that could not be read', () => {
