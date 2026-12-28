@@ -2,19 +2,22 @@ import type { ComponentChildren } from 'preact'
 
 import { isNotFound } from '../utils/is-not-found'
 
-/** What a public page shows when it has nothing to show: a 404 is said as one, any other failure is not. */
+/**
+ * What a public page shows when it has nothing to show. It says "not found" only once the server answered: a query
+ * that stopped loading without an answer is `isPending` with no error, which is how react-query waits while offline.
+ */
 export function PublicMissing({
   children,
-  error,
+  query,
   reason,
   what,
 }: {
   children?: ComponentChildren
-  error: unknown
+  query?: { error: unknown; isPending: boolean }
   reason: string
   what: string
 }) {
-  const failed = Boolean(error) && !isNotFound(error)
+  const failed = Boolean(query?.isPending || (query?.error && !isNotFound(query.error)))
   return (
     <>
       <h1>{failed ? `${what} could not be loaded` : `${what} not found`}</h1>

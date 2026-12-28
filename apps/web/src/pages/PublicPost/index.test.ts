@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { type ComponentChildren, h, render } from 'preact'
 import { act } from 'preact/test-utils'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 const session = vi.hoisted(() => ({ value: {} as { token?: string; user?: string } }))
 const mocks = vi.hoisted(() => ({
@@ -108,5 +108,16 @@ describe('PublicPost', () => {
     expect(await show()).toContain('Post could not be loaded')
     expect(root.textContent).not.toContain('not found')
     expect(mocks.fetchOwnFeedPost).toHaveBeenCalledTimes(2)
+  })
+
+  test('says that the post could not be loaded while offline, and shows it once back online', async () => {
+    onTestFinished(() => onlineManager.setOnline(true))
+    onlineManager.setOnline(false)
+    expect(await show()).toContain('Post could not be loaded')
+    expect(root.textContent).not.toContain('not found')
+
+    onlineManager.setOnline(true)
+    await settle()
+    expect(root.textContent).toContain('Ana')
   })
 })
