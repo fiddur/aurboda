@@ -115,6 +115,9 @@ const LocalArticleChallenge = ({
   if (!view) {
     return <ChallengeLinkCard url={url} caption={caption} note="This challenge could not be loaded." />
   }
+  if (!standings.data && !standings.isLoading) {
+    return <ChallengeLinkCard url={url} caption={caption} note="The standings could not be loaded." />
+  }
   return <RaceCard view={view} caption={caption} />
 }
 
