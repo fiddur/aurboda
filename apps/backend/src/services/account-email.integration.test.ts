@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { Client } from 'pg'
 import format from 'pg-format'
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
 
 import { createAuth } from '../auth.ts'
 import {
@@ -74,7 +74,7 @@ describe('user_accounts.email_verified_at', () => {
       email_verified_at: null,
     })
 
-    expect(await centralDb.markEmailVerified('alice', 'alice@example.com')).toBe(true)
+    expect(await centralDb.markEmailVerified('alice', 'alice@example.com')).toBe('verified')
     const verified = await centralDb.getUserAccount('alice')
     expect(verified?.email_verified_at).toBeInstanceOf(Date)
 
@@ -112,23 +112,84 @@ describe('user_accounts.email_verified_at', () => {
   test('markEmailVerified does nothing once the address changed', async () => {
     await centralDb.ensureUserAccount('alice', { createdAt: new Date(), preExisting: false })
     await centralDb.setUserEmail('alice', 'new@example.com', inAnHour())
-    expect(await centralDb.markEmailVerified('alice', 'old@example.com')).toBe(false)
+    expect(await centralDb.markEmailVerified('alice', 'old@example.com')).toBe('changed')
     expect((await centralDb.getUserAccount('alice'))?.email_verified_at).toBeNull()
   })
 
-  test('listAccountsByVerifiedEmail matches verified addresses without case, up to the limit', async () => {
-    for (const [name, email, verify] of [
-      ['alice', 'Alice@Example.com', true],
-      ['bob', 'alice@example.com', true],
-      ['carol', 'alice@example.com', false],
-      ['dave', 'alice@example.com', true],
+  test('one account can have an address verified, compared without case', async () => {
+    for (const [name, email] of [
+      ['alice', 'Alice@Example.com'],
+      ['bob', 'alice@example.com'],
     ] as const) {
       await centralDb.ensureUserAccount(name, { createdAt: new Date(), preExisting: false })
       await centralDb.setUserEmail(name, email, inAnHour())
-      if (verify) await centralDb.markEmailVerified(name, email)
     }
-    const found = await centralDb.listAccountsByVerifiedEmail('ALICE@example.com', 2)
-    expect(found.map((a) => a.username)).toEqual(['alice', 'bob'])
+    expect(await centralDb.getAccountByVerifiedEmail('alice@example.com')).toBeNull()
+    expect(await centralDb.markEmailVerified('alice', 'Alice@Example.com')).toBe('verified')
+    expect(await centralDb.markEmailVerified('bob', 'alice@example.com')).toBe('in_use')
+    expect((await centralDb.getUserAccount('bob'))?.email_verified_at).toBeNull()
+    expect((await centralDb.getAccountByVerifiedEmail('ALICE@example.com'))?.username).toBe('alice')
+
+    await centralDb.setUserEmail('alice', 'new@example.com', inAnHour())
+    expect(await centralDb.markEmailVerified('bob', 'alice@example.com')).toBe('verified')
+  })
+})
+
+describe('separating the accounts that share a verified address', () => {
+  const insert = async (
+    username: string,
+    email: string,
+    { createdAt, verified = true }: { createdAt: string | null; verified?: boolean },
+  ) =>
+    centralPool.query(
+      `INSERT INTO user_accounts (username, email, created_at, email_verified_at) VALUES ($1, $2, $3, $4)`,
+      [username, email, createdAt, verified ? '2026-12-20T00:00:00Z' : null],
+    )
+
+  const verifiedUsernames = async () =>
+    (
+      await centralPool.query<{ username: string }>(
+        'SELECT username FROM user_accounts WHERE email_verified_at IS NOT NULL ORDER BY username',
+      )
+    ).rows.map(({ username }) => username)
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    await centralPool.query('DROP INDEX IF EXISTS user_accounts_verified_email')
+    await centralPool.query(`DELETE FROM server_settings WHERE key = 'withdrawn_email_verifications'`)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  test('the oldest keeps it, the others keep the address unverified and are listed', async () => {
+    await insert('newer', 'shared@example.com', { createdAt: '2026-11-02T00:00:00Z' })
+    await insert('older', 'Shared@Example.com', { createdAt: '2026-11-01T00:00:00Z' })
+    await insert('newest', 'shared@example.com', { createdAt: '2026-12-01T00:00:00Z' })
+    await insert('claimed', 'shared@example.com', { createdAt: '2026-01-01T00:00:00Z', verified: false })
+    await insert('dated', 'family@example.com', { createdAt: '2026-01-01T00:00:00Z' })
+    await insert('undated', 'family@example.com', { createdAt: null })
+    await insert('alone', 'alone@example.com', { createdAt: '2026-11-05T00:00:00Z' })
+
+    await centralDb.initializeCentralDb()
+
+    expect(await verifiedUsernames()).toEqual(['alone', 'older', 'undated'])
+    expect((await centralDb.getUserAccount('newer'))?.email).toBe('shared@example.com')
+    expect(await centralDb.getServerSetting('withdrawn_email_verifications')).toEqual([
+      'dated',
+      'newer',
+      'newest',
+    ])
+  })
+
+  test('runs once, and lists nobody when no address is shared', async () => {
+    await insert('alice', 'alice@example.com', { createdAt: '2026-11-01T00:00:00Z' })
+    await insert('bob', 'bob@example.com', { createdAt: '2026-11-01T00:00:00Z' })
+    await centralDb.initializeCentralDb()
+    await centralDb.initializeCentralDb()
+    expect(await verifiedUsernames()).toEqual(['alice', 'bob'])
+    expect(await centralDb.getServerSetting('withdrawn_email_verifications')).toBeNull()
   })
 })
 

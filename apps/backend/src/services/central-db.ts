@@ -103,6 +103,7 @@ import {
   type UserUsageApi,
 } from './central-user-usage.ts'
 import { createWebPushKeysApi, type WebPushKeysApi } from './central-web-push.ts'
+import { separateSharedVerifiedEmails } from './shared-verified-emails.ts'
 
 export type SignupMode = 'open' | 'invite_only' | 'closed'
 
@@ -155,6 +156,8 @@ export interface ServerSettings {
   trial_days: number
   withings_client_id: string
   withings_client_secret: string
+  /** The accounts still to be told that their email is no longer verified; see shared-verified-emails.ts. */
+  withdrawn_email_verifications: string[]
 }
 
 export interface OuraUserMapping {
@@ -766,6 +769,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       ]) {
         await client.query(stmt)
       }
+      await deps.withTransaction(separateSharedVerifiedEmails)
       await client.query(CREATE_ACCOUNT_EMAIL_TOKENS_TABLE)
       for (const stmt of CREATE_ACCOUNT_EMAIL_TOKENS_INDEXES) await client.query(stmt)
       await client.query(CREATE_DELETED_USERNAMES_TABLE)

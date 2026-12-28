@@ -420,6 +420,7 @@ import { initSentry, Sentry } from './services/sentry.ts'
 import { createSessionRevocation } from './services/session-revocation.ts'
 import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
 import { getSettings } from './services/settings.ts'
+import { notifyWithdrawnEmailVerifications } from './services/shared-verified-emails.ts'
 import {
   closeHttpServer,
   createShutdownHandler,
@@ -1051,6 +1052,14 @@ const main = async () => {
       if (added > 0) console.info(`👤 Recorded ${added} pre-existing user account(s)`)
     } catch (error) {
       console.error('⚠️ User account backfill failed:', error)
+    }
+  })
+
+  postListenCallbacks.push(async () => {
+    try {
+      await notifyWithdrawnEmailVerifications({ centralDb, raise: notifier.raise })
+    } catch (error) {
+      console.error('⚠️ Telling accounts of withdrawn email verifications failed:', error)
     }
   })
 

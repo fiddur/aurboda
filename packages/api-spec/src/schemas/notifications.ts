@@ -38,6 +38,7 @@ export const notificationTypes = [
   'goal_out_of_range',
   'goal_streak',
   'plan_trial_ending',
+  'email_unconfirmed',
   'release',
 ] as const
 
@@ -262,6 +263,13 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Your free trial ends in 14, 3 or 1 days (also mailed to a confirmed email address)',
     group: 'app',
     label: 'Trial ending',
+  },
+  email_unconfirmed: {
+    admin_only: false,
+    description:
+      'Your email address is no longer confirmed, because an older account on this server has confirmed it too',
+    group: 'app',
+    label: 'Email address',
   },
   release: {
     admin_only: false,
