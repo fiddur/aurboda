@@ -15,7 +15,7 @@ import {
   updateActivity,
   updateStrengthPlan,
 } from '../../state/api'
-import { isNotFound } from '../../utils/is-not-found'
+import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { sessionUrl } from './constants'
 import { blocksFromPlan, planBody, planFormError } from './planModel'
 import { invalidateStrengthQueries } from './queries'
@@ -206,7 +206,7 @@ const ExistingPlan = ({ id }: { id: string }) => {
     gcTime: 0,
     queryFn: () => fetchStrengthPlan(id),
     queryKey: ['strength-plan', id],
-    retry: (count, error) => !isNotFound(error) && count < 1,
+    retry: retryUnlessNotFound,
     staleTime: 0,
   })
   if (query.isLoading) return <p class="loading">Loading…</p>

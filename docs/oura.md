@@ -264,7 +264,7 @@ Webhooks are a **system-level** feature, not per-user. Once the admin enables we
 
 ### Requirements
 
-- `API_BASE_URL` must use HTTPS (the toggle is hidden if HTTP)
+- `API_BASE_URL` must use HTTPS (the toggle is hidden if HTTP, and `PATCH /api/admin/settings` answers `400`)
 - Oura Client ID and Client Secret must be configured in Admin Settings
 - The webhook endpoint must be publicly accessible
 

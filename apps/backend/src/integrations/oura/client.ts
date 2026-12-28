@@ -199,7 +199,15 @@ export interface OuraClientOptions {
   auditWarn?: typeof auditWarn
 }
 
-export type OuraCredentialGetter = () => Promise<{ clientId: string; clientSecret: string }>
+/** Credentials about to be stored, read in place of the stored ones; null clears one. */
+export interface OuraCredentialChange {
+  oura_client_id?: string | null
+  oura_client_secret?: string | null
+}
+
+export type OuraCredentialGetter = (
+  change?: OuraCredentialChange,
+) => Promise<{ clientId: string; clientSecret: string }>
 
 export const ouraClient = (
   getCredentials: OuraCredentialGetter,

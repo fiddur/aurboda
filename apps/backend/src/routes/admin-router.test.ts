@@ -8,6 +8,7 @@ import type { AdminUsers } from '../services/admin-users.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { Mailer } from '../services/email.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
+import type { OuraWebhookManager } from '../services/oura-webhook-manager.ts'
 import type { PublicTagModeration } from '../services/public-tag-moderation.ts'
 import type { RelayActions } from '../services/relays.ts'
 
@@ -199,7 +200,10 @@ const postUpdates = {
   ),
 }
 
-const buildApp = (adminMiddleware: RequestHandler = pass) => {
+const buildApp = (
+  adminMiddleware: RequestHandler = pass,
+  ouraWebhookManager: OuraWebhookManager | null = null,
+) => {
   const app = express()
   app.use(express.json())
   app.use(
@@ -213,7 +217,7 @@ const buildApp = (adminMiddleware: RequestHandler = pass) => {
       'https://web.example.test',
       redirectUris,
       async (username) => username === 'fiddur' || username === 'alice',
-      null,
+      ouraWebhookManager,
       deleteAccount,
       accountPlans,
       relayActions,
@@ -500,6 +504,47 @@ describe('Withings credentials', () => {
     vi.mocked(centralDb.setServerSetting).mockClear()
     await supertest(buildApp()).patch('/admin/settings').send({ withings_client_secret: null })
     expect(centralDb.setServerSetting).toHaveBeenCalledWith('withings_client_secret', '')
+  })
+})
+
+describe('Oura webhook setting', () => {
+  const setup = (possible: boolean) => {
+    const manager = {
+      canEnable: vi.fn(async () => possible),
+      disable: vi.fn(async () => {}),
+      enable: vi.fn(async () => {}),
+    } as unknown as OuraWebhookManager
+    const stored = vi.fn(async () => {})
+    Object.assign(centralDb, { setOuraWebhookEnabled: stored })
+    vi.mocked(centralDb.setServerSetting).mockClear()
+    const patch = (body: object) => supertest(buildApp(pass, manager)).patch('/admin/settings').send(body)
+    return { manager, patch, stored }
+  }
+
+  test('PATCH refuses to turn it on where Oura could not call it, storing nothing', async () => {
+    const { manager, patch, stored } = setup(false)
+    const res = await patch({ oura_client_id: 'id', oura_webhook_enabled: true })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toContain('https')
+    expect(stored).not.toHaveBeenCalled()
+    expect(centralDb.setServerSetting).not.toHaveBeenCalled()
+    expect(manager.enable).not.toHaveBeenCalled()
+  })
+
+  test('PATCH turns it on, also with credentials that come in the same request', async () => {
+    const { manager, patch, stored } = setup(true)
+    const credentials = { oura_client_id: 'id', oura_client_secret: 'secret' }
+    expect((await patch({ ...credentials, oura_webhook_enabled: true })).status).toBe(200)
+    expect(manager.canEnable).toHaveBeenCalledWith(credentials)
+    expect(stored).toHaveBeenCalledWith(true)
+    expect(manager.enable).toHaveBeenCalledTimes(1)
+  })
+
+  test('PATCH turns it off wherever the server is', async () => {
+    const { manager, patch, stored } = setup(false)
+    expect((await patch({ oura_webhook_enabled: false })).status).toBe(200)
+    expect(stored).toHaveBeenCalledWith(false)
+    expect(manager.disable).toHaveBeenCalledTimes(1)
   })
 })
 

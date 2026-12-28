@@ -222,7 +222,10 @@ export const challengeStandingSchema = z
         "The member's place in joining order (0 for the first to join, withdrawn members included); it does not change as places change (only when the host removes an earlier member), so clients colour a member by it rather than by leaderboard position. Absent from hosts that predate it.",
     }),
     last_updated: z.string().nullable().meta({ description: lastUpdatedDescription }),
-    stale: z.boolean().meta({ description: 'True if the latest fetch failed (showing last-known data)' }),
+    stale: z.boolean().meta({
+      description:
+        'True if the latest fetch failed: a remote member shows last-known data, a member on the host itself shows none',
+    }),
     status: z.enum(['active', 'withdrawn']),
     total: z.number().meta({
       description: 'The score over the window: the cumulative total, or the best bucket for a max challenge',
