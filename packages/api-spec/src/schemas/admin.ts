@@ -14,8 +14,32 @@ export const signupModeSchema = z.enum(['open', 'invite_only', 'closed']).meta({
 
 export type SignupMode = z.infer<typeof signupModeSchema>
 
+export const androidAppSchema = z
+  .object({
+    sha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .meta({ description: 'SHA-256 of the APK, lowercase hex' }),
+    size_bytes: z.number().int().positive().meta({ description: 'Size of the APK in bytes' }),
+    version_code: z.number().int().positive().meta({ description: "The APK's Android version code" }),
+    version_name: z
+      .string()
+      .min(1)
+      .meta({ description: 'The version shown to people, `1.0.<version_code>`' }),
+  })
+  .meta({
+    description: 'The Android app a server carries, built from the same commit as the server',
+    id: 'AndroidApp',
+  })
+
+export type AndroidApp = z.infer<typeof androidAppSchema>
+
 export const serverStatusResponseSchema = baseResponseSchema
   .extend({
+    android_app: androidAppSchema.nullable().optional().meta({
+      description:
+        'The Android app this server carries, at `GET /android/aurboda.apk`; null when it carries none',
+    }),
     federation: z
       .boolean()
       .optional()

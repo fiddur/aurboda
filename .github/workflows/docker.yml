@@ -2,6 +2,8 @@ name: Build and Push Docker Image
 
 # develop → fiddur/aurboda:<sha> + :develop             (beta / development instances)
 # main    → fiddur/aurboda:<sha> + :latest + :v1.0.<n>  (releases, called from release.yml)
+# The image carries the Android app of its own commit (/api/android/aurboda.apk), so android.yml
+# builds and signs it first; it also publishes the app's GitHub release.
 on:
   push:
     branches:
@@ -9,13 +11,16 @@ on:
     paths:
       - 'apps/backend/**'
       - 'apps/web/**'
+      - 'apps/android/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - 'Dockerfile'
       - 'nginx.conf'
       - 'entrypoint.sh'
       - 'CHANGELOG.md'
+      - 'scripts/release-version.sh'
       - '.github/workflows/docker.yml'
+      - '.github/workflows/android.yml'
   workflow_call:
   workflow_dispatch:
 
@@ -29,8 +34,17 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  android:
     # Only the two release branches (prevents manual dispatch from feature branches)
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: read
+
+  build:
+    needs: android
     if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -42,8 +56,20 @@ jobs:
 
       - name: Release version
         id: version
-        if: github.ref == 'refs/heads/main'
         run: scripts/release-version.sh >> "$GITHUB_OUTPUT"
+
+      - name: Download the signed Android app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aurboda-release-apk
+          path: apk
+
+      - name: Check that the app is of this commit
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          test -s apk/aurboda.apk
+          jq -e --arg name "$VERSION_NAME" '.versionName == $name' apk/version.json
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -63,7 +89,7 @@ jobs:
             type=sha,prefix=
             type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=${{ steps.version.outputs.tag || 'unreleased' }},enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=${{ steps.version.outputs.tag }},enable=${{ github.ref == 'refs/heads/main' }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -73,8 +99,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Without an APP_VERSION, as on develop, the server reports its commit.
           build-args: |
             BUILD_SHA=${{ github.sha }}
-            APP_VERSION=${{ steps.version.outputs.name }}
+            APP_VERSION=${{ github.ref == 'refs/heads/main' && steps.version.outputs.name || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -4,50 +4,42 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-
-@Serializable
-data class VersionInfo(
-    @SerialName("versionCode") val versionCode: Int,
-    @SerialName("versionName") val versionName: String,
-    @SerialName("downloadUrl") val downloadUrl: String,
-    @SerialName("releaseNotes") val releaseNotes: String? = null
-)
+import kotlinx.coroutines.CancellationException
+import net.aurboda.api.models.AndroidApp
+import net.aurboda.api.models.ServerStatusResponse
+import net.aurboda.appJson
 
 sealed class UpdateCheckResult {
-    data class UpdateAvailable(val versionInfo: VersionInfo) : UpdateCheckResult()
+    data class UpdateAvailable(val app: AndroidApp) : UpdateCheckResult()
     data object NoUpdate : UpdateCheckResult()
     data class Error(val message: String) : UpdateCheckResult()
 }
 
-private val json = Json { ignoreUnknownKeys = true }
+/** The hash names the downloaded file, so it must be nothing but a hash. */
+private val SHA256_HEX = Regex("[0-9a-f]{64}")
 
-/** Only `https://`, except in a build whose version file is itself read over `http://` (a test channel). */
-private fun isDownloadUrlAllowed(downloadUrl: String, versionJsonUrl: String): Boolean =
-    downloadUrl.startsWith("https://", ignoreCase = true) ||
-        versionJsonUrl.startsWith("http://", ignoreCase = true)
+fun apkUrl(apiUrl: String): String = "$apiUrl/android/aurboda.apk"
 
+/** Whether the server at [apiUrl] carries a newer app than [currentVersionCode]. An older server does not say. */
 suspend fun checkForUpdate(
     httpClient: HttpClient,
-    versionJsonUrl: String,
+    apiUrl: String,
     currentVersionCode: Int
 ): UpdateCheckResult {
     return try {
-        val response = httpClient.get(versionJsonUrl)
+        val response = httpClient.get("$apiUrl/status")
         if (response.status != HttpStatusCode.OK) {
-            UpdateCheckResult.Error("HTTP ${response.status.value}: Failed to fetch version info")
+            UpdateCheckResult.Error("HTTP ${response.status.value}: Failed to ask the server for its app")
         } else {
-            val body = response.bodyAsText()
-            val versionInfo = json.decodeFromString<VersionInfo>(body)
+            val app = appJson.decodeFromString<ServerStatusResponse>(response.bodyAsText()).androidApp
             when {
-                versionInfo.versionCode <= currentVersionCode -> UpdateCheckResult.NoUpdate
-                !isDownloadUrlAllowed(versionInfo.downloadUrl, versionJsonUrl) ->
-                    UpdateCheckResult.Error("The download URL is not https://")
-                else -> UpdateCheckResult.UpdateAvailable(versionInfo)
+                app == null || app.versionCode <= currentVersionCode -> UpdateCheckResult.NoUpdate
+                !SHA256_HEX.matches(app.sha256) -> UpdateCheckResult.Error("The server's app has no valid hash")
+                else -> UpdateCheckResult.UpdateAvailable(app)
             }
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         UpdateCheckResult.Error(e.message ?: "Unknown error checking for updates")
     }

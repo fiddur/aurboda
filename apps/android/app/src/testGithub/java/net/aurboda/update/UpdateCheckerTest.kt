@@ -3,176 +3,111 @@ package net.aurboda.update
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
+import net.aurboda.api.models.AndroidApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+
+private const val API_URL = "https://aurboda.example/api"
 
 class UpdateCheckerTest {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val sha256 = "a".repeat(64)
 
-    private fun createMockClient(responseBody: String, statusCode: HttpStatusCode = HttpStatusCode.OK): HttpClient {
-        return HttpClient(MockEngine { _ ->
-            respond(
-                content = responseBody,
-                status = statusCode,
-                headers = headersOf(HttpHeaders.ContentType, "application/json")
-            )
-        }) {
-            install(ContentNegotiation) {
-                json(json)
-            }
+    private fun appJsonOf(versionCode: Int, hash: String = sha256) =
+        """{"version_code": $versionCode, "version_name": "1.0.$versionCode", "size_bytes": 31000000, "sha256": "$hash"}"""
+
+    /** A `/status` answer with [extra] members, as another server version may add some the app does not know. */
+    private fun status(extra: String = "") =
+        """{"success": true, "signup_allowed": false, "signup_mode": "closed", "something_new": 1$extra}"""
+
+    private fun statusCarrying(app: String) = status(""", "android_app": $app""")
+
+    private fun createMockClient(
+        responseBody: String,
+        statusCode: HttpStatusCode = HttpStatusCode.OK,
+        onRequest: (String) -> Unit = {},
+    ): HttpClient = HttpClient(MockEngine { request ->
+        onRequest(request.url.toString())
+        respond(
+            content = responseBody,
+            status = statusCode,
+            headers = headersOf(HttpHeaders.ContentType, "application/json")
+        )
+    })
+
+    private suspend fun check(responseBody: String, currentVersionCode: Int = 50) =
+        checkForUpdate(createMockClient(responseBody), API_URL, currentVersionCode)
+
+    @Test
+    fun `a newer app on the server is an update`() = runTest {
+        assertEquals(
+            UpdateCheckResult.UpdateAvailable(
+                AndroidApp(sha256 = sha256, sizeBytes = 31_000_000, versionCode = 100, versionName = "1.0.100")
+            ),
+            check(statusCarrying(appJsonOf(100))),
+        )
+    }
+
+    @Test
+    fun `the same or an older app on the server is no update`() = runTest {
+        assertEquals(UpdateCheckResult.NoUpdate, check(statusCarrying(appJsonOf(50))))
+        assertEquals(UpdateCheckResult.NoUpdate, check(statusCarrying(appJsonOf(49))))
+    }
+
+    @Test
+    fun `a server that carries no app has no update`() = runTest {
+        assertEquals(UpdateCheckResult.NoUpdate, check(statusCarrying("null")))
+    }
+
+    @Test
+    fun `an older server that does not tell of an app has no update`() = runTest {
+        assertEquals(UpdateCheckResult.NoUpdate, check(status()))
+    }
+
+    @Test
+    fun `an app without a real hash is refused`() = runTest {
+        assertTrue(check(statusCarrying(appJsonOf(100, hash = "../../evil"))) is UpdateCheckResult.Error)
+    }
+
+    @Test
+    fun `an HTTP error is an error that names the status`() = runTest {
+        val result = checkForUpdate(createMockClient("Not Found", HttpStatusCode.NotFound), API_URL, 50)
+
+        assertTrue((result as UpdateCheckResult.Error).message.contains("404"))
+    }
+
+    @Test
+    fun `an answer that is not JSON is an error`() = runTest {
+        assertTrue(check("not valid json") is UpdateCheckResult.Error)
+    }
+
+    @Test
+    fun `the given server is asked`() = runTest {
+        val asked = mutableListOf<String>()
+        checkForUpdate(createMockClient(status(), onRequest = { asked += it }), "http://10.0.2.2:8080/api", 50)
+
+        assertEquals(listOf("http://10.0.2.2:8080/api/status"), asked)
+    }
+
+    @Test
+    fun `a cancelled check is not reported as an error`() = runTest {
+        val client = HttpClient(MockEngine { throw CancellationException("the server changed") })
+        try {
+            checkForUpdate(client, API_URL, 50)
+            fail("the cancellation was swallowed")
+        } catch (_: CancellationException) {
         }
     }
 
     @Test
-    fun `checkForUpdate returns UpdateAvailable when server version is higher`() = runTest {
-        val responseJson = """
-            {
-                "versionCode": 100,
-                "versionName": "1.0.100",
-                "downloadUrl": "https://example.com/app.apk",
-                "releaseNotes": "Bug fixes"
-            }
-        """.trimIndent()
-
-        val client = createMockClient(responseJson)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
-
-        assertTrue(result is UpdateCheckResult.UpdateAvailable)
-        val updateResult = result as UpdateCheckResult.UpdateAvailable
-        assertEquals(100, updateResult.versionInfo.versionCode)
-        assertEquals("1.0.100", updateResult.versionInfo.versionName)
-        assertEquals("https://example.com/app.apk", updateResult.versionInfo.downloadUrl)
-        assertEquals("Bug fixes", updateResult.versionInfo.releaseNotes)
-    }
-
-    @Test
-    fun `checkForUpdate returns NoUpdate when versions match`() = runTest {
-        val responseJson = """
-            {
-                "versionCode": 50,
-                "versionName": "1.0.50",
-                "downloadUrl": "https://example.com/app.apk"
-            }
-        """.trimIndent()
-
-        val client = createMockClient(responseJson)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
-
-        assertTrue(result is UpdateCheckResult.NoUpdate)
-    }
-
-    @Test
-    fun `checkForUpdate returns NoUpdate when current version is higher`() = runTest {
-        val responseJson = """
-            {
-                "versionCode": 50,
-                "versionName": "1.0.50",
-                "downloadUrl": "https://example.com/app.apk"
-            }
-        """.trimIndent()
-
-        val client = createMockClient(responseJson)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 100)
-
-        assertTrue(result is UpdateCheckResult.NoUpdate)
-    }
-
-    @Test
-    fun `checkForUpdate returns Error on HTTP error`() = runTest {
-        val client = createMockClient("Not Found", HttpStatusCode.NotFound)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
-
-        assertTrue(result is UpdateCheckResult.Error)
-        val errorResult = result as UpdateCheckResult.Error
-        assertTrue(errorResult.message.contains("404"))
-    }
-
-    @Test
-    fun `checkForUpdate returns Error on invalid JSON`() = runTest {
-        val client = createMockClient("not valid json")
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
-
-        assertTrue(result is UpdateCheckResult.Error)
-    }
-
-    private val httpDownload =
-        """{"versionCode": 100, "versionName": "1.0.100", "downloadUrl": "http://example.com/app.apk"}"""
-
-    @Test
-    fun `checkForUpdate refuses an unencrypted download`() = runTest {
-        val client = createMockClient(httpDownload)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
-
-        assertTrue(result is UpdateCheckResult.Error)
-    }
-
-    @Test
-    fun `checkForUpdate takes an unencrypted download from an unencrypted channel`() = runTest {
-        val client = createMockClient(httpDownload)
-        val result = checkForUpdate(client, "http://127.0.0.1:9/version.json", currentVersionCode = 50)
-
-        assertTrue(result is UpdateCheckResult.UpdateAvailable)
-    }
-
-    @Test
-    fun `VersionInfo parses JSON correctly`() {
-        val jsonString = """
-            {
-                "versionCode": 42,
-                "versionName": "1.0.42",
-                "downloadUrl": "https://github.com/user/repo/releases/download/latest/app.apk",
-                "releaseNotes": "New features and improvements"
-            }
-        """.trimIndent()
-
-        val versionInfo = json.decodeFromString<VersionInfo>(jsonString)
-
-        assertEquals(42, versionInfo.versionCode)
-        assertEquals("1.0.42", versionInfo.versionName)
-        assertEquals("https://github.com/user/repo/releases/download/latest/app.apk", versionInfo.downloadUrl)
-        assertEquals("New features and improvements", versionInfo.releaseNotes)
-    }
-
-    @Test
-    fun `VersionInfo parses JSON without optional releaseNotes`() {
-        val jsonString = """
-            {
-                "versionCode": 10,
-                "versionName": "1.0.10",
-                "downloadUrl": "https://example.com/app.apk"
-            }
-        """.trimIndent()
-
-        val versionInfo = json.decodeFromString<VersionInfo>(jsonString)
-
-        assertEquals(10, versionInfo.versionCode)
-        assertEquals("1.0.10", versionInfo.versionName)
-        assertEquals("https://example.com/app.apk", versionInfo.downloadUrl)
-        assertEquals(null, versionInfo.releaseNotes)
-    }
-
-    @Test
-    fun `VersionInfo ignores unknown keys`() {
-        val jsonString = """
-            {
-                "versionCode": 5,
-                "versionName": "1.0.5",
-                "downloadUrl": "https://example.com/app.apk",
-                "unknownField": "should be ignored"
-            }
-        """.trimIndent()
-
-        val versionInfo = json.decodeFromString<VersionInfo>(jsonString)
-
-        assertEquals(5, versionInfo.versionCode)
+    fun `the app is downloaded from the same server`() {
+        assertEquals("https://aurboda.example/api/android/aurboda.apk", apkUrl(API_URL))
     }
 }

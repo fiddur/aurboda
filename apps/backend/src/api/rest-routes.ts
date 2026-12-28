@@ -19,6 +19,7 @@ import type { AccountPlans } from '../services/account-plan.ts'
 import type { AccountRecovery } from '../services/account-recovery.ts'
 import type { PostUpdateResender } from '../services/activitypub/post-update-resend.ts'
 import type { AdminUsers } from '../services/admin-users.ts'
+import type { CarriedAndroidApp } from '../services/android-app.ts'
 import type { ArticleMentionDeps } from '../services/article-mentions.ts'
 import type { ArticlePreviewer } from '../services/article-preview.ts'
 import type { SkipAutoshare } from '../services/autoshare-skip.ts'
@@ -86,6 +87,7 @@ import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createAdminSignInRouter } from '../routes/admin-sign-in-router.ts'
 import { createAgentsRouter } from '../routes/agents-router.ts'
+import { createAndroidAppRouter } from '../routes/android-app-router.ts'
 import { createArchiveImportsRouter } from '../routes/archive-imports-router.ts'
 import { createAuditLogRouter } from '../routes/audit-log-router.ts'
 import { createAutoshareRulesRouter } from '../routes/autoshare-rules-router.ts'
@@ -217,6 +219,8 @@ interface RestRoutesDeps {
   adminMiddleware: AnyMiddleware
   adminUsers: AdminUsers
   centralDb: CentralDb
+  /** The Android app this server carries, read at startup, behind the public `GET /android/aurboda.apk`. */
+  androidApp: CarriedAndroidApp | null
   /** The releases of `CHANGELOG.md`, read at startup, behind the public `GET /changelog`. */
   changelog: readonly ChangelogRelease[]
   invitationAuth: InvitationAuth
@@ -330,6 +334,7 @@ export const mountRestRouters = ({
   authMiddleware,
   adminMiddleware,
   adminUsers,
+  androidApp,
   centralDb,
   changelog,
   invitationAuth,
@@ -474,6 +479,7 @@ export const mountRestRouters = ({
   httpd.use('/exercise-timers', createExerciseTimersRouter(authMiddleware))
   httpd.use(createScorecardRouter(authMiddleware))
   httpd.use('/metric-catalog', createMetricCatalogRouter(authMiddleware))
+  httpd.use('/android', createAndroidAppRouter(androidApp))
   httpd.use('/changelog', createChangelogRouter(changelog))
   httpd.use('/profile', createProfileRouter(authMiddleware, webHost, onProfileChanged))
   // Mount the following, followers, resolve and images routers before `/feed` so `/feed/following/*`,
