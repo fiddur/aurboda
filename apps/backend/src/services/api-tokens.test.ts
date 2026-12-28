@@ -488,8 +488,10 @@ describe('createApiTokenAuth', () => {
       }
     })
 
-    test('without tools, records reading for full access and only the time for a token with scopes', async () => {
-      expect(await recorded({}, [])).toMatchObject({ last_used_at: NOW, used_scopes: ['read'] })
+    test('without tools, records reading for full access and only the time for a limited token', async () => {
+      for (const scopes of [null, ['account']]) {
+        expect(await recorded({ scopes }, [])).toMatchObject({ last_used_at: NOW, used_scopes: ['read'] })
+      }
       const old = { last_used_at: at(-HOUR), used_scopes: ['write:food'] }
       expect(await recorded({ ...old, scopes: ['read', 'write:food'] }, [])).toMatchObject({
         last_used_at: NOW,

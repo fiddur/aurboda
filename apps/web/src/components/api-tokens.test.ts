@@ -268,7 +268,7 @@ describe('limitOffer', () => {
       ['read', 'account'],
       true,
       ['account'],
-      /^It may run this server, and has not been used for that since /,
+      /^It may run this server. It has been used since .+, but not for that.$/,
       'Take that away',
     ],
   ])('offers what covers every recorded use: %s', (_name, used_scopes, isAdmin, scopes, text, button) => {
@@ -422,6 +422,13 @@ describe('accessConfirmMessage', () => {
       true,
       'Let "X" run this server? Anyone who has it can then do this: Read all your data · Run this server.',
     ],
+    [
+      'one part more than a list with a part twice',
+      ['read', 'read'],
+      ['read', 'write:food'],
+      false,
+      'Change what "X" may do? Anyone who has it can then do this: Read all your data · Change meals and food items.',
+    ],
   ])('%s: %j to %j (admin: %s)', (_name, from, to, isAdmin, message) => {
     expect(accessConfirmMessage('X', from, to as ApiToken['scopes'], isAdmin)).toBe(message)
   })
@@ -454,8 +461,8 @@ describe('the choices of the form', () => {
 
   test('start with reading for chosen parts, and never with running the server', () => {
     expect(chosenScopes(chooseUse('areas'), true)).toEqual(['read'])
-    expect(chosenScopes(chooseUse('full'), true)).toEqual(['account'])
-    expect(chosenScopes(chooseUse('full'), false)).toBeNull()
+    // For whoever is no admin as well: the page can be wrong about that, and they can become one.
+    for (const isAdmin of [true, false]) expect(chosenScopes(chooseUse('full'), isAdmin)).toEqual(['account'])
     expect(chosenScopes({ ...chooseUse('full'), admin: true }, true)).toBeNull()
     expect(chosenScopes({ ...chooseUse('areas'), admin: true }, true)).toEqual(['read', 'admin'])
     expect(chosenScopes({ ...chooseUse('areas'), admin: true }, false)).toEqual(['read'])
@@ -485,7 +492,7 @@ describe('newTokenBody', () => {
     expect(newTokenBody({ ...form, use: 'full' }, now, false)).toEqual({
       expires_at: null,
       name: 'Script',
-      scopes: null,
+      scopes: ['account'],
     })
     expect(
       newTokenBody({ ...form, source: 'source:activitywatch', use: 'source' }, now, false)?.scopes,
@@ -535,7 +542,12 @@ describe('tokenPatch', () => {
   })
 
   test('null clears', () => {
-    const patch = tokenPatch(limited, { ...tokenFormOf(limited), expiry: 'never', use: 'full' }, now, false)
+    const patch = tokenPatch(
+      limited,
+      { ...tokenFormOf(limited), admin: true, expiry: 'never', use: 'full' },
+      now,
+      true,
+    )
     expect(patch).toStrictEqual({ expires_at: null, scopes: null })
   })
 
@@ -544,9 +556,13 @@ describe('tokenPatch', () => {
       const token = apiToken({ scopes })
       expect(tokenPatch(token, tokenFormOf(token), now, false)).toBeNull()
     }
-    const admins = apiToken()
-    expect(tokenPatch(admins, tokenFormOf(admins), now, true)).toBeNull()
-    expect(tokenPatch(admins, { ...tokenFormOf(admins), admin: false }, now, true)).toEqual({
+    const full = apiToken()
+    for (const isAdmin of [true, false]) {
+      expect(tokenPatch(full, { ...tokenFormOf(full), ...chooseUse('full', full) }, now, isAdmin)).toBeNull()
+      const renamed = { ...tokenFormOf(full), name: 'Tablet' }
+      expect(tokenPatch(full, renamed, now, isAdmin)).toEqual({ name: 'Tablet' })
+    }
+    expect(tokenPatch(full, { ...tokenFormOf(full), admin: false }, now, true)).toEqual({
       scopes: ['account'],
     })
   })
@@ -560,6 +576,8 @@ describe('tokenPatch', () => {
     expect(tokenPatch(both, { ...tokenFormOf(both), name: 'Tablet' }, now, false)).toEqual({ name: 'Tablet' })
     const more = { ...tokenFormOf(both), areas: ['read', 'write:food'] as const }
     expect(tokenPatch(both, more, now, false)).toEqual({ scopes: ['read', 'write:food'] })
+    const justRead = { ...tokenFormOf(both), ...chooseUse('read', both) }
+    expect(tokenPatch(both, justRead, now, false)).toEqual({ scopes: ['read'] })
   })
 
   test('an unknown scope is not overwritten by a rename', () => {

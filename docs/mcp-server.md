@@ -528,14 +528,14 @@ not know, such as one from a newer version. That access stays until you choose a
 Over the API the access and the expiry are `scopes` and `expires_at`, in the body of `POST /api/auth/tokens` and of
 `PATCH /api/auth/tokens/{id}`. An expiry is from an hour to ten years ahead. A token without `scopes` has full access,
 one without `expires_at` never expires, and a token made before these existed has neither. **Full access** on the page
-gives no scopes (`null`), or `account` for an admin who leaves **Run this server** off.
+gives `account`, or no scopes (`null`) with **Run this server**.
 
 | Scope                  | What a token with it can do                                                                                                                                |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | none (`scopes: null`)  | Read and change all your data, `/mcp` included; run the server too if you are an admin                                                                     |
 | `account`              | The same, without running the server                                                                                                                       |
 | `read`                 | Read everything you see in Aurboda, also what others share with you and the links of unlisted dashboards                                                   |
-| `write:activities`     | Change activities, check-ins, routes and plans. A check-in can log a body metric                                                                           |
+| `write:activities`     | Change activities, check-ins, routes, plans, and the rules that add activities. A check-in can log a body metric                                           |
 | `write:body`           | Change body metrics and lab reports                                                                                                                        |
 | `write:food`           | Change meals and food items, and look up foods and recipes elsewhere                                                                                       |
 | `write:journal`        | Change the journal and people                                                                                                                              |
@@ -555,6 +555,8 @@ the name the scope has on the page.
 
 - What you have set up runs on whatever a token sends or changes, a named place and a location too: your rules can add
   and remove activities, and your auto-share rules can post them with your notes on them, publicly where a rule says so.
+- What a token has set up stays when it is revoked, such as a rule that adds activities (`write:activities`) or shares
+  them (`write:social`).
 - An activity that is deleted at its source (`write:sources`) takes your notes on it along.
 - A `write` scope does not include `read`, but an answer can show what is there: a change what was changed, a change of
   a setting all your settings, and `write:sources` what a connected source offers, such as calendars and contacts.
@@ -605,8 +607,9 @@ When a token with full access has been used for only a part of it for as long as
 days, Settings says for what and offers to limit it: **Limit to OwnTracks**, say, for one data source, or **Limit to
 that** for reading and the parts it changed. For an admin's token that needed the whole account but never ran the server,
 the button is **Take that away**. 35 days is longer than any month, so that a script that runs once a month has shown
-itself. There is no offer when the record does not say enough (`full` or `unlisted` is in it), or when no choice on the
-page covers just what the token did, such as a data source and something else.
+itself. The record starts over when the token is given more. There is no offer when the record does not say enough
+(`full` or `unlisted` is in it), or when no choice on the page covers just what the token did, such as a data source and
+something else.
 
 A session token works too:
 

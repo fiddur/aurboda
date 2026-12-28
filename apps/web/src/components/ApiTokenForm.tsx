@@ -106,6 +106,8 @@ function AccessField({ form, idPrefix, isAdmin, onChange, token }: DetailProps &
       {USES.map(({ help, label, use }) => {
         const chosen = form.use === use
         const id = `${idPrefix}-${use}`
+        // The boxes under chosen parts have a line for all of them, which describes that choice.
+        const hasHelp = help !== undefined || (chosen && use === 'areas')
         return (
           <div key={use}>
             <div class="api-token-choice">
@@ -113,20 +115,22 @@ function AccessField({ form, idPrefix, isAdmin, onChange, token }: DetailProps &
                 id={id}
                 type="radio"
                 name={`${idPrefix}-use`}
-                aria-describedby={chosen && use !== 'source' ? `${id}-help` : undefined}
+                aria-describedby={hasHelp ? `${id}-help` : undefined}
                 checked={chosen}
                 onChange={() => onChange(chooseUse(use, token))}
               />
               <label for={id}>{label}</label>
             </div>
-            {chosen && (
+            {(help || chosen) && (
               <div class="api-token-choice-detail">
                 {help && (
                   <p id={`${id}-help`} class="field-description">
                     {help}
                   </p>
                 )}
-                <UseDetail form={form} idPrefix={idPrefix} isAdmin={isAdmin} onChange={onChange} />
+                {chosen && (
+                  <UseDetail form={form} idPrefix={idPrefix} isAdmin={isAdmin} onChange={onChange} />
+                )}
               </div>
             )}
           </div>

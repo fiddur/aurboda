@@ -50,6 +50,11 @@
   padding-top: 0.5rem;
 }
 
+.api-tokens-create input,
+.api-tokens-edit input {
+  box-sizing: border-box;
+}
+
 .api-tokens-edit .form-field select {
   width: auto;
   max-width: 100%;

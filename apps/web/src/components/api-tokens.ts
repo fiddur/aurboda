@@ -47,7 +47,8 @@ type Scopes = ApiToken['scopes']
 
 /** What someone ticking the box could be surprised by, or null where the label says it all. */
 export const writeAreaHelp: Readonly<Record<WriteTokenScope, string | null>> = {
-  'write:activities': 'Also routes, plans, tests and reminders. A check-in can log a body metric.',
+  'write:activities':
+    'Also routes, plans, tests, reminders and the rules that add activities. A check-in can log a body metric.',
   'write:body': null,
   'write:food': 'Also looks up foods and recipes elsewhere.',
   'write:journal': 'Also your comments on activities, meals and more.',
@@ -55,7 +56,8 @@ export const writeAreaHelp: Readonly<Record<WriteTokenScope, string | null>> = {
   'write:screen': null,
   'write:settings':
     'Also goals, dashboards, notifications, your public name and picture, who may follow you, keys of data sources, and tag mappings, which change activities.',
-  'write:social': 'Sharing can make any of your data public, whatever else is ticked.',
+  'write:social':
+    'Sharing can make any of your data public, whatever else is ticked, also by rules that share new activities.',
   'write:sources': 'An import or a sync can add, change and delete data of every kind.',
 }
 
@@ -67,7 +69,7 @@ const canBeGiven = (scopes: readonly string[]): scopes is readonly TokenScope[] 
   isKnown(scopes) && (scopes.length === 1 || !scopes.some(isLoneTokenScope))
 
 const isSameAccess = (a: Scopes | undefined, b: Scopes | undefined): boolean =>
-  a && b ? a.length === b.length && a.every((scope) => b.includes(scope)) : a === b
+  a && b ? a.every((scope) => b.includes(scope)) && b.every((scope) => a.includes(scope)) : a === b
 
 const inOrder = (scopes: readonly string[]): TokenScope[] =>
   tokenScopes.filter((scope) => scopes.includes(scope))
@@ -180,7 +182,7 @@ export const limitOffer = (
     return {
       button: 'Take that away',
       scopes: offered,
-      text: `It may run this server, and has not been used for that since ${since}.`,
+      text: `It may run this server. It has been used since ${since}, but not for that.`,
     }
   }
   return {
@@ -224,7 +226,10 @@ export interface TokenForm {
   use: TokenUse | null
   source: SourceTokenScope | null
   areas: readonly AreaScope[]
-  /** Whether it may run the server too: beside chosen areas, or with full access. Only an admin is asked. */
+  /**
+   * Whether it may run the server too: beside chosen areas, or with full access. Only an admin is asked. A token from
+   * before that was asked has it whoever its owner is, who can become an admin.
+   */
   admin: boolean
   expiry: ExpiryChoice
   /** `yyyy-MM-dd`, or empty; only read when the expiry is a date. */
@@ -280,7 +285,7 @@ export const chosenScopes = (
       return scopes.length > 0 ? scopes : undefined
     }
     case 'full':
-      return isAdmin && !admin ? ['account'] : null
+      return admin ? null : ['account']
   }
 }
 
@@ -299,6 +304,9 @@ export const newTokenBody = (form: TokenForm, now: Date, isAdmin: boolean): Crea
 const isSameInstant = (a: string | null, b: string | null): boolean =>
   a === null || b === null ? a === b : Date.parse(a) === Date.parse(b)
 
+const isSameChoice = (a: AccessFields, b: AccessFields): boolean =>
+  a.use === b.use && a.source === b.source && a.admin === b.admin && isSameAccess([...a.areas], [...b.areas])
+
 /** Only what the form changes, or null when that is nothing or the form is not complete. */
 export const tokenPatch = (
   token: ApiToken,
@@ -307,15 +315,14 @@ export const tokenPatch = (
   isAdmin: boolean,
 ): UpdateApiTokenBody | null => {
   const name = apiTokenName(form.name)
-  // Against what the form showed for the token, so that nothing is sent for a choice nobody made.
-  const original = tokenFormOf(token)
-  const [scopes, shown] = [chosenScopes(form, isAdmin), chosenScopes(original, isAdmin)]
-  const isUnfinished = scopes === undefined && (shown !== undefined || form.use !== original.use)
-  if (name === null || isUnfinished || !hasExpiry(form, now)) return null
+  // Nothing is sent for a choice nobody made: the form cannot show every access as it is.
+  const isChosen = !isSameChoice(form, tokenFormOf(token))
+  const scopes = chosenScopes(form, isAdmin)
+  if (name === null || (isChosen && scopes === undefined) || !hasExpiry(form, now)) return null
   const expires_at = expiryFor(form.expiry, form.date, now)
   const patch: UpdateApiTokenBody = {
     ...(name !== token.name && { name }),
-    ...(scopes !== undefined && !isSameAccess(scopes, shown) && { scopes }),
+    ...(isChosen && !isSameAccess(scopes, token.scopes) && { scopes }),
     ...(expires_at !== undefined && !isSameInstant(expires_at, token.expires_at) && { expires_at }),
   }
   return Object.keys(patch).length > 0 ? patch : null

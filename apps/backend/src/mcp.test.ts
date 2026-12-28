@@ -486,7 +486,9 @@ describe('MCP Server', () => {
               }),
             )
           }
-          expect(calls.recorded.flatMap(({ needs }) => needs)).toEqual([])
+          // The whole account counts a request without an allowed call as reading, like one that lists the tools.
+          const recorded = new Set(calls.recorded.flatMap(({ needs }) => needs))
+          expect([...recorded]).toEqual(scopes.includes('account') ? ['read'] : [])
           expect(rows[0]!.last_used_at).not.toBeNull()
         },
       )

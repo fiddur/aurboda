@@ -81,6 +81,10 @@ export const tokenScopesAllow = (scopes: readonly string[] | null, need: TokenNe
   return scopes.includes(need) || (wider !== null && scopes.includes(wider))
 }
 
+/** Whether a change of scopes lets a token do something it could not do before. */
+export const tokenScopesWiden = (from: readonly string[] | null, to: readonly string[] | null): boolean =>
+  tokenScopes.some((need) => tokenScopesAllow(to, need) && !tokenScopesAllow(from, need))
+
 /** Whether a token gets in at `/mcp` at all. What it finds there is decided per tool. */
 export const tokenScopesOpenMcp = (scopes: readonly string[] | null): boolean =>
   scopes === null || scopes.some((scope) => isTokenScope(scope) && !isSourceTokenScope(scope))

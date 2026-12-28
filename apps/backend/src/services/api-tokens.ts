@@ -236,7 +236,7 @@ export type ApiTokenToolsVerdict =
   | Exclude<ApiTokenVerdict, { outcome: 'accepted' }>
   | (Extract<ApiTokenVerdict, { outcome: 'accepted' }> & {
       /**
-       * The needs of the tools called that the scopes open. Without any, a token with scopes is only recorded as used
+       * The needs of the tools called that the scopes open. Without any, a limited token is only recorded as used
        * now. One with full access counts as reading: when its record names one source alone it is offered to be limited
        * to it, which would shut it out of `/mcp`.
        */
@@ -330,7 +330,7 @@ export const createApiTokenAuth = ({ centralDb, isDeletedUser, now }: ApiTokenAu
       if (!found) return { outcome: 'unknown' }
       const verdict = judge(found, 'account', tokenScopesOpenMcp(found.scopes))
       if (verdict.outcome !== 'accepted') return verdict
-      const withoutTools: readonly TokenNeed[] = found.scopes === null ? ['read'] : []
+      const withoutTools: readonly TokenNeed[] = tokenScopesAllow(found.scopes, 'account') ? ['read'] : []
       return {
         ...verdict,
         recordUse: (needs) => record(found, needs.length > 0 ? [...new Set(needs)] : withoutTools),

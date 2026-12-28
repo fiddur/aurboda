@@ -172,7 +172,7 @@ describe('creating a token', () => {
     await click(find('#new-api-token-full'))
     await click(create())
     expect(mocks.createApiToken.mock.calls.map(([body]) => body)).toEqual([
-      { expires_at: null, name: 'Script', scopes: null },
+      { expires_at: null, name: 'Script', scopes: ['account'] },
     ])
   })
 
@@ -213,11 +213,13 @@ describe('creating a token', () => {
     }
     await click(find('#new-api-token-read'))
     expect(help('read')).toBe('It can read all your data, and change nothing.')
+    expect(help('full')).toBe('Read and change all your data.')
+    expect(help('areas')).toBeNull()
     await click(find('#new-api-token-areas'))
     expect(help('areas')).toMatch(/^Your own rules run on what it changes: /)
     expect(help('may-read')).toContain('all your settings with “Change settings”')
     expect(help('may-write-social')).toBe(
-      'Sharing can make any of your data public, whatever else is ticked.',
+      'Sharing can make any of your data public, whatever else is ticked, also by rules that share new activities.',
     )
     expect(help('may-write-locations')).toBeNull()
     expect(help('may-admin')).toContain('See every account')
@@ -264,14 +266,22 @@ describe('creating a token', () => {
     expect(root.querySelector('#new-api-token-may-admin') !== null).toBe(now)
   })
 
-  it('goes by the sign-in when the server does not say who is an admin', async () => {
-    act(() => render(null, root))
-    mocks.auth.value.is_admin = true
-    mocks.getSession.mockRejectedValue(new Error('offline'))
-    await mount()
-    await click(find('#new-api-token-full'))
-    expect(find<HTMLInputElement>('#new-api-token-may-admin').checked).toBe(false)
-  })
+  it.each([true, false])(
+    'asks an admin (%s) by the sign-in while the server does not say',
+    async (atSignIn) => {
+      act(() => render(null, root))
+      mocks.auth.value.is_admin = atSignIn
+      mocks.getSession.mockRejectedValue(new Error('offline'))
+      await mount()
+      await enter('#new-api-token-name', 'Script')
+      await click(find('#new-api-token-full'))
+      expect(root.querySelector('#new-api-token-may-admin') !== null).toBe(atSignIn)
+      await click(create())
+      expect(mocks.createApiToken.mock.calls.map(([body]) => body)).toEqual([
+        { expires_at: null, name: 'Script', scopes: ['account'] },
+      ])
+    },
+  )
 
   it('reads the list again after', async () => {
     const reads = listReads()
