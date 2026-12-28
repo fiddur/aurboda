@@ -52,7 +52,7 @@ const setup = ({
     now: () => NOW,
     setCalendarError: vi.fn(async () => {}),
     setCalendarSynced: vi.fn(async () => {}),
-    storeFeed: vi.fn(async () => ({ events_processed: 3, events_removed: 1 })),
+    storeFeed: vi.fn(async () => ({ events_processed: 3, events_removed: 1, is_complete: true })),
     upsertSyncState: vi.fn<NextcloudSyncDeps['upsertSyncState']>(async () => {}),
   } satisfies NextcloudSyncDeps
   return { deps, lastState: () => deps.upsertSyncState.mock.lastCall?.[1] }
@@ -106,6 +106,16 @@ describe('syncNextcloudCalendars', () => {
       last_sync_time: NOW,
       provider: 'nextcloud',
       status: 'idle',
+    })
+  })
+
+  test('a calendar whose answer was cut short is read again at the next pass', async () => {
+    const { deps } = setup({ calendars: [row('Home', { ctag: 'c1' })] })
+    deps.storeFeed.mockResolvedValue({ events_processed: 2, events_removed: 0, is_complete: false })
+    expect(await syncNextcloudCalendars('alice', deps)).toMatchObject({ calendars_synced: 1 })
+    expect(deps.setCalendarSynced).toHaveBeenCalledWith('alice', '/nc/Home/', {
+      ctag: undefined,
+      synced_at: NOW,
     })
   })
 

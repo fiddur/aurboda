@@ -92,7 +92,7 @@ yourself: it is named Aurboda, under **Settings → Security → Devices & sessi
   by default). **Sync now** starts a pass straight away.
 - **Only what changed.** A pass lists the calendars once and reads those whose change tag (`ctag`) is new. Every
   chosen calendar is read at least once a day all the same, since recurring events are stored up to a year ahead
-  and that year moves with the date. A calendar whose last read failed is read again at the next pass.
+  and that year moves with the date. A calendar whose last read failed or was cut short is read again at the next pass.
 - **Names.** Events are told apart by the name of their calendar, so no two calendars share one. A chosen
   calendar is called what it is called in Nextcloud, with `(Nextcloud)` added when another calendar in Aurboda
   has that name, and keeps that name when you rename it in Nextcloud. The settings refuse an ICS calendar with
