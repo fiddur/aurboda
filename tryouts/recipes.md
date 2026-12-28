@@ -1484,10 +1484,27 @@ dashboard view does not expose visibility, only the challenge one does.
 
 ## Android and widgets
 
-**None of this runs in the cloud environment as it stands**: there is no Android SDK, and the
-Robolectric and Kotlin recipes below need a JDK plus Gradle or the Kotlin compiler jars. They are
+**Except for the APK check right below, none of this runs in the cloud environment as it stands**: there
+is no Android SDK, and the Robolectric and Kotlin recipes below need a JDK plus Gradle or the Kotlin compiler jars. They are
 kept because they are the only way these surfaces have ever been verified, and because the
 environment could be given a JDK. Mark any Android claim "not run" unless you actually ran it.
+
+### The Android app the server carries (#2668)
+
+This one does run here: an image CI built carries the APK of its own commit. What `/api/status`
+tells must be what the download is, and a range request must answer 206:
+
+```sh
+curl -s "$BASE/api/status" | jq .android_app
+curl -sD - -o "$TRYOUT_DIR/run/aurboda.apk" "$BASE/api/android/aurboda.apk"
+sha256sum "$TRYOUT_DIR/run/aurboda.apk"; stat -c %s "$TRYOUT_DIR/run/aurboda.apk"
+curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 "$BASE/api/android/aurboda.apk"
+```
+
+`sha256` and `size_bytes` equal the last two lines, `version_name` is `1.0.<n>` with
+`<n>` = `git rev-list --count <merge sha>` in a full clone, and the headers say
+`application/vnd.android.package-archive`, `no-cache` and an `ETag`. An `android_app` of null on an
+image from CI is a finding; only a build from source has none.
 
 ### Robolectric against the live server
 

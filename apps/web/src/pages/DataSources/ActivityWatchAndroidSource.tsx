@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
+import { useEffect } from 'preact/hooks'
 
 import { fetchProductivity } from '../../state/api'
-import { auth } from '../../state/auth'
+import { androidApp, auth, ensureStatusLoaded } from '../../state/auth'
+import { apkUrl } from '../../utils/apkUrl'
 import { StaleAlertField } from './shared'
 import './style.css'
 
@@ -10,6 +12,10 @@ const DATA_TYPES = ['App usage (mobile)', 'Per-app screen time', 'Productivity c
 
 export function ActivityWatchAndroidSource() {
   const isLoggedIn = auth.value.token
+
+  useEffect(() => {
+    void ensureStatusLoaded()
+  }, [])
 
   const end = endOfDay(new Date())
   const start7days = startOfDay(subDays(new Date(), 7))
@@ -74,10 +80,7 @@ export function ActivityWatchAndroidSource() {
           >
             ActivityWatch for Android
           </a>
-          <a
-            href="https://github.com/fiddur/aurboda/releases/latest/download/aurboda.apk"
-            class="external-link"
-          >
+          <a href={apkUrl(androidApp.value)} download="aurboda.apk" class="external-link">
             Download Aurboda APK
           </a>
         </div>

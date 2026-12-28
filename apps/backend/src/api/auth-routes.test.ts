@@ -2,6 +2,8 @@
  * `/login` behaviour: what counts as a rejected credential, what counts as a
  * server fault, and what work the route is allowed to do on the way through.
  */
+import type { AndroidApp } from '@aurboda/api-spec'
+
 import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -49,6 +51,7 @@ const createFailedLogins = (now: () => number = Date.now) =>
   }).failedLogins
 
 const buildApp = ({
+  androidApp = null,
   blogUsername = null,
   limits,
   failedLogins = createFailedLogins(),
@@ -58,6 +61,7 @@ const buildApp = ({
   passwordOnly = async () => false,
   userExists = async (username) => users.includes(username),
 }: {
+  androidApp?: AndroidApp | null
   blogUsername?: string | null
   /** Mounts these limits ahead of the routes, as the server does. */
   limits?: RateLimits
@@ -73,6 +77,7 @@ const buildApp = ({
   httpd.use(express.json())
 
   registerAuthRoutes({
+    androidApp,
     auth: { createToken: vi.fn(() => 'signed-token') } as never,
     authMiddleware: ((_req: express.Request, _res: express.Response, next: express.NextFunction) =>
       next()) as never,
@@ -122,6 +127,19 @@ beforeEach(() => {
 })
 
 describe('GET /status', () => {
+  test('tells which Android app the server carries, null for none', async () => {
+    const androidApp = {
+      sha256: 'a'.repeat(64),
+      size_bytes: 31_000_000,
+      version_code: 2670,
+      version_name: '1.0.2670',
+    }
+    const carrying = await supertest(buildApp({ androidApp })).get('/status')
+    expect(carrying.body.android_app).toEqual(androidApp)
+    const without = await supertest(buildApp()).get('/status')
+    expect(without.body.android_app).toBeNull()
+  })
+
   test('says the official feed is on when it lists a user', async () => {
     const response = await supertest(
       buildApp({
@@ -758,6 +776,7 @@ describe('API tokens', () => {
     const httpd = express()
     httpd.use(express.json())
     registerAuthRoutes({
+      androidApp: null,
       auth: {} as never,
       authMiddleware: ((req: express.Request, _res: express.Response, next: express.NextFunction) => {
         req.user = req.get('x-user') ?? 'alice'
@@ -839,6 +858,7 @@ describe('GET /auth/session', () => {
   const buildSessionApp = (admins: string[]) => {
     const httpd = express()
     registerAuthRoutes({
+      androidApp: null,
       auth: {} as never,
       authMiddleware: ((req: express.Request, _res: express.Response, next: express.NextFunction) => {
         const user = req.get('x-user')
