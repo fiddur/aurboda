@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
 import { IcsFetchError } from './fetch.ts'
-import { syncAllCalendars, syncCalendar } from './sync.ts'
+import { storeCalendarFeed, type StoreFeedOptions, syncAllCalendars, syncCalendar } from './sync.ts'
 
 vi.mock('../../db/index.ts', () => ({
   getAllSyncStates: vi.fn().mockResolvedValue([]),
@@ -135,6 +135,22 @@ END:VCALENDAR`
     expect(inserted).toBeLessThan(removed)
   })
 
+  test('of a whole calendar, events from before the ones it still has are gone too', async () => {
+    const old = {
+      end_time: null,
+      external_id: 'old@example.com',
+      start_time: new Date('2020-01-17T10:00:00Z'),
+    }
+    const removedFrom = async (options: StoreFeedOptions): Promise<string[]> => {
+      vi.mocked(db.getLiveCalendarEvents).mockResolvedValueOnce([old])
+      await storeCalendarFeed(user, 'Work', sampleIcs, options)
+      return vi.mocked(db.softDeleteCalendarEventsRemovedFromFeed).mock.lastCall![1]
+    }
+
+    expect(await removedFrom({ isWholeCalendar: true })).toEqual(['old@example.com'])
+    expect(await removedFrom({})).toEqual([])
+  })
+
   test('a page that is not a calendar is an error, and removes nothing', async () => {
     const result = await syncCalendar(user, calendar, { fetchIcs: async () => '<html>Sign in</html>' })
 
@@ -211,6 +227,22 @@ END:VCALENDAR`
       fetchIcs: vi.fn().mockRejectedValue(new IcsFetchError('Failed to fetch ICS: 404 Not Found', 404)),
     })
     expect(vi.mocked(db.upsertSyncState).mock.lastCall?.[1].auth_failed_at).toBeUndefined()
+  })
+
+  test('a failure asks the automatic sync to wait, half an hour unless told how long', async () => {
+    const before = Date.now()
+    const waitAfter = async (retryMinutes?: number): Promise<number> => {
+      await syncCalendar(user, calendar, {
+        fetchIcs: vi.fn().mockRejectedValue(new Error('down')),
+        retryMinutes,
+      })
+      const state = vi.mocked(db.upsertSyncState).mock.lastCall?.[1]
+      expect(state).toMatchObject({ status: 'error' })
+      expect(state).not.toHaveProperty('last_sync_time')
+      return Math.floor((state!.retry_after!.getTime() - before) / 60_000)
+    }
+    expect(await waitAfter()).toBe(30)
+    expect(await waitAfter(120)).toBe(120)
   })
 
   test('fetches with the sign-in of the calendar, stored in fields or in the URL', async () => {
@@ -299,6 +331,24 @@ describe('syncAllCalendars', () => {
       ['Calendar', 'success', 0],
     ])
     expect(vi.mocked(db.softDeleteCalendarEventsRemovedFromFeed).mock.calls).toEqual([[user, ['gone']]])
+  })
+
+  test('syncs only the due calendars, and a name shared with one that is not due still removes nothing', async () => {
+    const fetchIcs = vi.fn().mockResolvedValue(sampleIcs)
+    const urls = ['a', 'b', 'c'].map((name) => `https://example.com/${name}.ics`)
+    const results = await syncAllCalendars(
+      user,
+      [
+        { name: 'Calendar', url: urls[0] },
+        { name: 'Calendar', url: urls[1] },
+        { name: 'Personal', url: urls[2] },
+      ],
+      { fetchIcs, isDue: ({ url }) => url === urls[0] },
+    )
+
+    expect(results.map(({ calendar }) => calendar)).toEqual(['Calendar'])
+    expect(fetchIcs).toHaveBeenCalledExactlyOnceWith(urls[0], undefined)
+    expect(db.softDeleteCalendarEventsRemovedFromFeed).not.toHaveBeenCalled()
   })
 
   test('returns empty array when no calendars configured', async () => {
