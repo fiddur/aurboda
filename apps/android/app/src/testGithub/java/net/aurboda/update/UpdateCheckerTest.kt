@@ -72,6 +72,13 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun `a newer server whose other members changed can still update the app`() = runTest {
+        val result = check("""{"signup_mode": "a_new_mode", "android_app": ${appJsonOf(100)}}""")
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+    }
+
+    @Test
     fun `an app without a real hash is refused`() = runTest {
         assertTrue(check(statusCarrying(appJsonOf(100, hash = "../../evil"))) is UpdateCheckResult.Error)
     }

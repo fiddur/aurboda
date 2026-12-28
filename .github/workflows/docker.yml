@@ -45,7 +45,11 @@ jobs:
 
   build:
     needs: android
-    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
+    # `!cancelled()` replaces the implied success(), which a skipped job inside android.yml fails:
+    # its publish is skipped on a manual run.
+    if: >-
+      !cancelled() && needs.android.result == 'success' &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
