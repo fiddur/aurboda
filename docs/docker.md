@@ -210,9 +210,9 @@ services:
 
 Aurboda keeps no passwords of its own. Each account is a PostgreSQL role, and signing in with a password
 means connecting as that role. So PostgreSQL has to ask for a password on the connections Aurboda makes.
-Where it does not (`trust`, `peer` or `cert` in `pg_hba.conf`), Aurboda refuses password sign-in: the login
-page says that password sign-in does not work on this server right now, and the server log names the reason,
-at startup too. OwnTracks phones that use the account's password are refused as well. Sessions already signed
+Where it lets them in without one (`trust`, or a `peer` or `cert` line that fits, in `pg_hba.conf`), Aurboda
+refuses password sign-in: the login page says that password sign-in does not work on this server right now, and
+the server log names the reason, at startup too. OwnTracks phones that use the account's password are refused as well. Sessions already signed
 in, passkeys, sign-in providers and API tokens (also in OwnTracks) keep working.
 
 The bundled `docker-compose.yml` needs no change. The `postgres` and `postgis` images ask for a password on
@@ -230,18 +230,39 @@ while PostgreSQL did not ask:
 docker compose exec postgres psql -U aurboda_service -d postgres -c '\password aurboda_service'
 ```
 
-Then let PostgreSQL ask on every TCP connection. The file is in the data volume, so neither a newer image
-nor a changed environment variable changes it:
+Then list the accounts whose password is stored in the old md5 form, as PostgreSQL 13 and older do:
 
 ```bash
-docker compose exec postgres sh -c 'sed -i -E "/^host[[:space:]]+all[[:space:]]+all[[:space:]]/s/trust$/scram-sha-256/" "$PGDATA/pg_hba.conf"'
+docker compose exec postgres psql -U aurboda_service -d postgres -c "SELECT rolname FROM pg_authid WHERE rolpassword LIKE 'md5%'"
+```
+
+If it lists any, write `md5` in place of the last `scram-sha-256` in the next command. `md5` accepts both forms,
+while `scram-sha-256` refuses the listed accounts, and Aurboda cannot connect at all when `aurboda_service` is
+one of them.
+
+Now let PostgreSQL ask on every TCP connection. The file is in the data volume, so neither a newer image nor a
+changed environment variable changes it:
+
+```bash
+docker compose exec postgres sh -c 'sed -i -E "/^host[[:space:]]+(all|replication)[[:space:]]+all[[:space:]]/s/(trust|md5|scram-sha-256)$/scram-sha-256/" "$PGDATA/pg_hba.conf"'
 docker compose exec postgres psql -U aurboda_service -d postgres -c 'SELECT pg_reload_conf()'
 ```
 
+If you chose the wrong one, run both commands again with the other. Last, look at the result:
+
+```bash
+docker compose exec postgres psql -U aurboda_service -d postgres -c 'SELECT type, database, user_name, address, auth_method, error FROM pg_hba_file_rules'
+```
+
+Every line whose type starts with `host` should now say `scram-sha-256` or `md5`. One that still says `trust`
+was added by hand: change it in the file, and reload again.
+
+Without Docker Compose, run the same `psql` commands as a superuser, and the `sed` on the file that
+`SHOW hba_file` names.
+
 Password sign-in works again at once, without restarting Aurboda. Each account's password is the one it
 last set; one that is forgotten is replaced by a [recovery link](account-recovery.md) or with
-`\password <username>` in `psql`. Accounts created on PostgreSQL 13 or older may have an md5 password: write
-`md5` instead of `scram-sha-256`, which accepts both kinds.
+`\password <username>` in `psql`.
 
 The `local` line stays as it is, so `psql` and `pg_dump` run inside the container, and the `pg_isready`
 health check, need no password. Tools that connect to `127.0.0.1` do (`PGPASSWORD` or `~/.pgpass`). If

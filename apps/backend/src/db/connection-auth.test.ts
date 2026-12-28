@@ -5,12 +5,14 @@
  * OwnTracks endpoint all depend on: a password is always actually checked, and
  * a database that cannot be reached is distinguishable from a wrong password.
  */
+import { PassThrough } from 'node:stream'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
   const instances: {
     config: Record<string, unknown>
     connect: ReturnType<typeof vi.fn>
+    connection: { once: ReturnType<typeof vi.fn>; stream: PassThrough }
     end: ReturnType<typeof vi.fn>
   }[] = []
   const pools: { config: Record<string, unknown> }[] = []
@@ -24,7 +26,9 @@ vi.mock('pg', () => ({
       if (mocks.server.asks) await (this.config.password as () => unknown)()
       await mocks.connectImpl.fn()
     })
+    connection = { once: vi.fn(), stream: new PassThrough() }
     end = vi.fn(async () => {})
+    on = vi.fn()
     query = vi.fn(async () => ({ rowCount: 0, rows: [] }))
 
     constructor(config: Record<string, unknown>) {
@@ -107,6 +111,24 @@ describe('loginToUserDb', () => {
       status: 503,
     })
     expect(mocks.instances[0]!.end).toHaveBeenCalled()
+  })
+
+  test('a message pg cannot read ends an encrypted connection too, instead of being thrown', async () => {
+    await loginToUserDb('alice', 'secret')
+    const { once, stream } = mocks.instances[0]!.connection
+    const [event, onEncrypted] = once.mock.calls[0]!
+    expect(event).toBe('sslconnect')
+    onEncrypted()
+
+    const unreadable = new Error('Unknown message')
+    const onError = vi.fn()
+    stream.on('error', onError)
+    stream.on('data', () => {
+      throw unreadable
+    })
+    stream.write('?')
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(unreadable))
+    expect(stream.destroyed).toBe(true)
   })
 
   test('verifies the password even when a client is already cached', async () => {

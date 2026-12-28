@@ -1,3 +1,5 @@
+import type { Duplex } from 'node:stream'
+
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
 import { Socket } from 'node:net'
 import { Client, type QueryResult, type QueryResultRow } from 'pg'
@@ -214,24 +216,60 @@ export const passwordNotAskedMessage = (user: string | undefined): string =>
   'sign-in is refused. Require scram-sha-256 in pg_hba.conf for the address Aurboda connects from: see ' +
   '"PostgreSQL must check passwords" in docs/docker.md.'
 
-/** `pg` calls `password` only when the server asks for it; `trust`, `peer` and `cert` never do. */
-const connectOnce = async (user: string, password: string) => {
-  let asked = false
+/**
+ * `pg` throws inside the stream's `data` handler on a server message it does not know, such as a request
+ * for Kerberos (`gss`). Nothing can catch it there, so it would stop the process.
+ */
+const failOnUnreadableMessage = (stream: Duplex): void => {
+  const emit = stream.emit.bind(stream)
+  stream.emit = (event: string | symbol, ...args: unknown[]): boolean => {
+    if (event !== 'data') return emit(event, ...args)
+    try {
+      return emit(event, ...args)
+    } catch (error) {
+      stream.destroy(error as Error)
+      return true
+    }
+  }
+}
+
+/**
+ * Connects as `user` and leaves again. `onPrompt` gives the password; `pg` calls it only when the server
+ * asks for one, which it never does under `trust`, `peer` and `cert`.
+ */
+const connectAndLeave = async (
+  user: string | undefined,
+  database: string,
+  onPrompt: (stream: Socket) => string,
+): Promise<void> => {
+  const stream = new Socket()
   const client = new Client({
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-    database: userDbName(user),
-    password: () => {
-      asked = true
-      return password
-    },
+    database,
+    password: () => onPrompt(stream),
+    stream: () => stream,
     user,
   })
+  failOnUnreadableMessage(stream)
+  client.connection.once('sslconnect', () => failOnUnreadableMessage(client.connection.stream))
+  // The server may end the connection between letting it in and `end()`; unheard, that is thrown.
+  client.on('error', () => {})
+  const deadline = setTimeout(() => stream.destroy(), 2 * CONNECT_TIMEOUT_MS)
 
   try {
     await client.connect()
   } finally {
     await client.end().catch(() => {})
+    clearTimeout(deadline)
   }
+}
+
+const connectOnce = async (user: string, password: string) => {
+  let asked = false
+  await connectAndLeave(user, userDbName(user), () => {
+    asked = true
+    return password
+  })
   if (!asked) {
     throw Object.assign(httpError(503, PASSWORD_NOT_CHECKED_ERROR), { cause: passwordNotAskedMessage(user) })
   }
@@ -243,25 +281,14 @@ const connectOnce = async (user: string, password: string) => {
  */
 export const asksForPassword = async (user: string | undefined, database: string): Promise<boolean> => {
   let asked = false
-  const stream = new Socket()
-  const client = new Client({
-    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-    database,
-    password: () => {
+  try {
+    await connectAndLeave(user, database, (stream) => {
       asked = true
       stream.destroy()
       return ''
-    },
-    stream: () => stream,
-    user,
-  })
-
-  try {
-    await client.connect()
+    })
   } catch (error) {
     if (!asked) throw error
-  } finally {
-    await client.end().catch(() => {})
   }
   return asked
 }
