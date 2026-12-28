@@ -13,7 +13,6 @@ export type {
   GeocodeStatus,
   LabResult,
   Location,
-  McpSessionRecord,
   FoodItemEntity,
   Meal,
   MealFoodItem,
@@ -1121,15 +1120,6 @@ export {
 } from './data-source-activity.ts'
 
 export {
-  deleteExpiredMcpSessions,
-  deleteMcpSession,
-  getMcpSession,
-  getMcpSessionsForUser,
-  saveMcpSession,
-  touchMcpSession,
-} from './mcp-sessions.ts'
-
-export {
   type ArchiveImportIndexItem,
   type ArchiveImportItemOutcome,
   type ArchiveImportItemRecord,
@@ -1180,7 +1170,6 @@ export {
 export {
   mapActivityRow,
   mapDetectedLocationRow,
-  mapMcpSessionRow,
   mapMealRow,
   mapNamedLocationRow,
   mapNoteRow,

@@ -357,6 +357,8 @@ This project embodies that spirit: gathering scattered health data into a unifie
 
 Questions, ideas and feedback go in [GitHub Discussions](https://github.com/fiddur/aurboda/discussions); bugs go in [Issues](https://github.com/fiddur/aurboda/issues); the app's **Help & support** page (`/help`) collects these pointers for users.
 
+Found a security problem? Please report it privately: see [SECURITY.md](SECURITY.md).
+
 ## Contact
 
 Questions or want access? Contact me on [reddit](https://www.reddit.com/user/fiddur/).
