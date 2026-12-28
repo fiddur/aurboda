@@ -88,7 +88,7 @@ function OwnerSharedDashboard({ username, slug }: { username: string; slug: stri
     return (
       <div class="public-dashboard">
         <PublicMissing
-          error={listQuery.error}
+          query={listQuery}
           what="Dashboard"
           reason="This shared dashboard does not exist or is no longer available."
         />
@@ -372,19 +372,19 @@ export function PublicResource() {
   // fetch doesn't strip the owner of their editable view.
   if (isOwner) return <OwnerSharedDashboard username={username} slug={slug} />
 
-  if (!data?.success || isNotFound(query.error)) return <NotFound error={query.error} />
+  if (!data?.success || isNotFound(query.error)) return <NotFound query={query} />
 
   // Non-owner dashboard. `'config' in data` narrows the union (no cast).
   if ('config' in data && data.config) {
     return <VisitorDashboard username={username} slug={slug} data={data} config={data.config} />
   }
-  return <NotFound error={null} />
+  return <NotFound />
 }
 
-function NotFound({ error }: { error: unknown }) {
+function NotFound({ query }: { query?: { error: unknown; isPending: boolean } }) {
   return (
     <div class="public-dashboard">
-      <PublicMissing error={error} what="Page" reason="This page does not exist or is no longer available." />
+      <PublicMissing query={query} what="Page" reason="This page does not exist or is no longer available." />
     </div>
   )
 }

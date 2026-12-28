@@ -48,11 +48,7 @@ export function PublicArticles() {
   if (!postsQuery.data || isNotFound(postsQuery.error)) {
     return (
       <div class="public-profile">
-        <PublicMissing
-          error={postsQuery.error}
-          what="Blog"
-          reason="No public profile exists for this user."
-        />
+        <PublicMissing query={postsQuery} what="Blog" reason="No public profile exists for this user." />
       </div>
     )
   }
