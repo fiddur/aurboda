@@ -11,7 +11,7 @@ import { urlencoded } from 'express'
 import type { GarminOAuthClient } from '../integrations/garmin/oauth-client.ts'
 import type { GarminLifecycleDeps, GarminLifecycleJob } from '../integrations/garmin/push-lifecycle.ts'
 import type { GarminPushJob, GarminPushProcessDeps } from '../integrations/garmin/push.ts'
-import type { ouraClient } from '../integrations/oura/client.ts'
+import type { ouraClient, OuraCredentialGetter } from '../integrations/oura/client.ts'
 import type { OuraDataType } from '../integrations/oura/sync.ts'
 import type { WahooWebhookImportDeps } from '../integrations/wahoo/sync.ts'
 import type { WithingsClient } from '../integrations/withings/client.ts'
@@ -150,7 +150,7 @@ interface OuraWebhookSetupDeps {
   apiBaseUrl: string
   centralDb: CentralDb
   oura: OuraClient
-  getOuraCredentials: () => Promise<{ clientId: string; clientSecret: string }>
+  getOuraCredentials: OuraCredentialGetter
   /** Events for a read-only account are acknowledged but not processed. */
   isReadOnly?: (user: string) => Promise<boolean>
 }

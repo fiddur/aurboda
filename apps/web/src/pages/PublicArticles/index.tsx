@@ -9,7 +9,9 @@ import { useRoute } from 'preact-iso'
  * unlisted articles, newest first, with an Atom feed for readers without a
  * fediverse account. Unauthenticated; rendered without app chrome.
  */
+import { PublicMissing } from '../../components/PublicMissing'
 import { articlesAtomUrl, avatarUrl, fetchPublicPosts } from '../../state/api'
+import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { FeedPostCard } from '../Feed/FeedPostCard'
 import { publicAuthor } from '../PublicProfile/public-author'
 import '../PublicProfile/style.css'
@@ -31,7 +33,7 @@ export function PublicArticles() {
     initialPageParam: undefined,
     queryFn: ({ pageParam }) => fetchPublicPosts(username, pageParam, 'article'),
     queryKey: ['publicArticles', username],
-    retry: false,
+    retry: retryUnlessNotFound,
     staleTime: 60 * 1000,
   })
 
@@ -43,16 +45,19 @@ export function PublicArticles() {
     )
   }
 
-  if (postsQuery.isError) {
+  if (!postsQuery.data || isNotFound(postsQuery.error)) {
     return (
       <div class="public-profile">
-        <h1>Blog not found</h1>
-        <p class="public-muted">No public profile exists for this user.</p>
+        <PublicMissing
+          error={postsQuery.error}
+          what="Blog"
+          reason="No public profile exists for this user."
+        />
       </div>
     )
   }
 
-  const posts = postsQuery.data?.pages.flatMap((page) => page.posts) ?? []
+  const posts = postsQuery.data.pages.flatMap((page) => page.posts)
   const author = publicAuthor(username)
 
   return (

@@ -7,9 +7,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 
+import { PublicMissing } from '../../components/PublicMissing'
 import { avatarUrl, fetchOwnFeedPost, fetchPublicPost } from '../../state/api'
 import { auth } from '../../state/auth'
-import { isNotFound } from '../../utils/is-not-found'
+import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { FeedPostCard } from '../Feed/FeedPostCard'
 import { PostReactionSummary } from '../Feed/PostReactions'
 import { PostReplySummary } from '../Feed/PostReplies'
@@ -27,7 +28,7 @@ export function PublicPost() {
   const query = useQuery({
     queryFn: () => (own ? fetchOwnFeedPost(postId) : fetchPublicPost(username, postId)),
     queryKey: ['publicPost', username, postId, own],
-    retry: false,
+    retry: retryUnlessNotFound,
     staleTime: 60 * 1000,
   })
 
@@ -43,11 +44,11 @@ export function PublicPost() {
   if (!post || isNotFound(query.error)) {
     return (
       <div class="public-profile">
-        <h1>Post not found</h1>
-        <p class="public-muted">This post doesn't exist or isn't public.</p>
-        <p>
-          <a href={profileUrl}>@{username}</a>
-        </p>
+        <PublicMissing error={query.error} what="Post" reason="This post doesn't exist or isn't public.">
+          <p>
+            <a href={profileUrl}>@{username}</a>
+          </p>
+        </PublicMissing>
       </div>
     )
   }

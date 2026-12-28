@@ -230,6 +230,8 @@
 }
 
 .map-container {
+  /* Leaflet stacks its panes and controls up to z-index 1000; kept in here, or they cover dialogs and menus. */
+  isolation: isolate;
   flex: 1;
   min-width: 300px;
   border: 1px solid var(--gray-200);

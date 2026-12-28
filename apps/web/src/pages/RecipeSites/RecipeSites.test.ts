@@ -239,6 +239,33 @@ describe('signing in to a collection', () => {
     expect(buttons()).toEqual(['Sign out', 'Rename', 'Remove', 'Add'])
   })
 
+  it('stops saying that it signed in once something else changed', async () => {
+    const signIn = async () => {
+      sites = [siteOf('moon.example', 0, { connection: SIGNED_IN })]
+      mocks.completeRecipeSiteSignInApi.mockResolvedValueOnce(sites[0])
+      await open('/recipe-sites?site_code=c&site_state=s')
+      expect(root.textContent).toContain('Signed in to moon.')
+    }
+    mocks.disconnectRecipeSiteApi.mockImplementation(async () => {
+      sites = [siteOf('moon.example', 0, { connection: SIGNED_OUT })]
+    })
+    await signIn()
+    await click('Sign out of moon')
+    expect(root.textContent).not.toContain('Signed in to moon.')
+
+    await signIn()
+    mocks.disconnectRecipeSiteApi.mockRejectedValueOnce(new Error('Not now'))
+    await click('Sign out of moon')
+    expect(root.textContent).toContain('Signed in to moon.')
+    await click('Remove moon')
+    expect(texts('[role=status]').join()).toContain('Removed moon and signed out.')
+    expect(root.textContent).not.toContain('Signed in to moon.')
+
+    await signIn()
+    await click('Add old.example')
+    expect(root.textContent).not.toContain('Signed in to moon.')
+  })
+
   it('says why it was not finished', async () => {
     mocks.completeRecipeSiteSignInApi.mockRejectedValueOnce(new Error('The sign-in expired. Start it again.'))
     await open('/recipe-sites?site_code=c&site_state=s')

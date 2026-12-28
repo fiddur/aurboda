@@ -9,7 +9,9 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 
 import { tagFilterFromQuery } from '../../components/hashtags'
+import { PublicMissing } from '../../components/PublicMissing'
 import { avatarUrl, blogPath, fetchPublicPosts, fetchPublicProfile } from '../../state/api'
+import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { profileHeading } from '../../utils/profile'
 import { FeedPostCard } from '../Feed/FeedPostCard'
 import { publicAuthor } from './public-author'
@@ -84,7 +86,7 @@ export function PublicProfile() {
   const query = useQuery({
     queryFn: () => fetchPublicProfile(username),
     queryKey: ['publicProfile', username],
-    retry: false,
+    retry: retryUnlessNotFound,
     staleTime: 60 * 1000,
   })
 
@@ -114,11 +116,10 @@ export function PublicProfile() {
     )
   }
 
-  if (query.isError || !query.data?.success) {
+  if (!query.data?.success || isNotFound(query.error)) {
     return (
       <div class="public-profile">
-        <h1>Profile not found</h1>
-        <p class="public-muted">No public profile exists for this user.</p>
+        <PublicMissing error={query.error} what="Profile" reason="No public profile exists for this user." />
       </div>
     )
   }
