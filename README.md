@@ -340,6 +340,9 @@ PGPASSWORD=your_password
 SESSION_SECRET=your_32_byte_secret
 ```
 
+PostgreSQL has to ask for passwords on that connection, also from localhost, or password sign-in is refused: see
+[PostgreSQL must check passwords](docs/docker.md#postgresql-must-check-passwords).
+
 The data export (Settings → Export all data) runs `pg_dump`, so it needs a PostgreSQL client on `PATH` at
 least as new as the database server (e.g. `postgresql-client-16`).
 
