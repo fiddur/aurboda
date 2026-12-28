@@ -9,6 +9,7 @@ import { useRoute } from 'preact-iso'
 
 import { avatarUrl, fetchOwnFeedPost, fetchPublicPost } from '../../state/api'
 import { auth } from '../../state/auth'
+import { isNotFound } from '../../utils/is-not-found'
 import { FeedPostCard } from '../Feed/FeedPostCard'
 import { PostReactionSummary } from '../Feed/PostReactions'
 import { PostReplySummary } from '../Feed/PostReplies'
@@ -39,7 +40,7 @@ export function PublicPost() {
   }
 
   const post = query.data?.success ? query.data.post : undefined
-  if (!post) {
+  if (!post || isNotFound(query.error)) {
     return (
       <div class="public-profile">
         <h1>Post not found</h1>

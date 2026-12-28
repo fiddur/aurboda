@@ -1,7 +1,6 @@
 import type { StrengthPlan } from '@aurboda/api-spec'
 
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
-import axios from 'axios'
 import { format } from 'date-fns'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -16,6 +15,7 @@ import {
   updateActivity,
   updateStrengthPlan,
 } from '../../state/api'
+import { isNotFound } from '../../utils/is-not-found'
 import { sessionUrl } from './constants'
 import { blocksFromPlan, planBody, planFormError } from './planModel'
 import { invalidateStrengthQueries } from './queries'
@@ -28,8 +28,6 @@ const invalidatePlans = (queryClient: QueryClient): Promise<unknown> =>
     queryClient.invalidateQueries({ queryKey: ['strength-plans'] }),
     queryClient.invalidateQueries({ queryKey: ['strength-plan'] }),
   ])
-
-const isNotFound = (error: unknown): boolean => axios.isAxiosError(error) && error.response?.status === 404
 
 const PlanSessions = ({ sessions }: { sessions: StrengthPlan['sessions'] }) =>
   sessions.length === 0 ? null : (
