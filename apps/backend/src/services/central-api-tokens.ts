@@ -1,6 +1,6 @@
 import type { TokenNeed } from '@aurboda/api-spec'
 
-import { LEGACY_FULL_USE } from '@aurboda/api-spec'
+import { LEGACY_FULL_USE, tokenScopesWiden } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 
@@ -222,7 +222,9 @@ export const createApiTokensApi = (
         scopes: patched(patch.scopes, before.scopes),
       }
       const updated = await tx.query<ApiTokenRow>(
-        `UPDATE api_tokens SET name = $2, scopes = $3, expires_at = $4, token_hash = $5
+        `UPDATE api_tokens SET name = $2, scopes = $3, expires_at = $4, token_hash = $5,
+           used_scopes = CASE WHEN $6 OR ($7 AND expires_at <= NOW()) THEN '{}' ELSE used_scopes END,
+           used_scopes_since = CASE WHEN $6 OR ($7 AND expires_at <= NOW()) THEN NOW() ELSE used_scopes_since END
          WHERE id = $1 RETURNING ${ROW_COLUMNS}`,
         [
           id,
@@ -230,6 +232,9 @@ export const createApiTokensApi = (
           limits.scopes,
           limits.expires_at,
           storedTokenHash(token_hash, limits),
+          // While it was not allowed to, what a token did not do says nothing of what it needs.
+          tokenScopesWiden(before.scopes, limits.scopes),
+          patch.expires_at !== undefined,
         ],
       )
       return { after: updated.rows[0]!, before }

@@ -232,7 +232,8 @@ describe('a full token passes everywhere, and a limited one only where its scope
     const response = await surface.send(http, 'aur_pat_x')
 
     expect(response.status).toBe(allowed ? 200 : 403)
-    const needs = surface.name === '/mcp' ? (scopes === null ? ['read'] : []) : [surface.opens]
+    const withoutTools = tokenScopesAllow(scopes, 'account') ? ['read'] : []
+    const needs = surface.name === '/mcp' ? withoutTools : [surface.opens]
     expect(calls.recorded.map((use) => use.needs)).toEqual(allowed ? [needs] : [])
     if (surface.name !== '/mcp') expect(reached).toEqual(allowed ? ['alice'] : [])
   })

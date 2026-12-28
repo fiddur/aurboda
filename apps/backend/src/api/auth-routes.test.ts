@@ -984,7 +984,11 @@ describe('API tokens', () => {
     const cleared = await http
       .patch(`/auth/tokens/${api_token.id}`)
       .send({ expires_at: null, name: 'Tablet', scopes: null })
-    expect(cleared.body.api_token).toEqual({ ...api_token, name: 'Tablet' })
+    expect(cleared.body.api_token).toEqual({
+      ...api_token,
+      name: 'Tablet',
+      used_scopes_since: rows[0]!.used_scopes_since!.toISOString(),
+    })
 
     expect(vi.mocked(auditLog.auditInfo).mock.calls).toEqual([
       [

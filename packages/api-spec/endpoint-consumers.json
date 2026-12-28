@@ -170,6 +170,7 @@
     "GET /auth/oidc/providers",
     "GET /auth/oidc/signup-info",
     "GET /auth/oura/connect",
+    "GET /auth/session",
     "GET /auth/strava/connect",
     "GET /auth/tokens",
     "GET /auth/wahoo/connect",

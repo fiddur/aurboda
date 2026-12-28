@@ -9,6 +9,7 @@ import {
   tokenScopes,
   tokenScopesAllow,
   tokenScopesOpenMcp,
+  tokenScopesWiden,
   type TokenNeed,
 } from './token-scopes.ts'
 
@@ -56,6 +57,26 @@ describe('tokenScopesOpenMcp', () => {
   it('refuses no scopes, and those this version does not know', () => {
     for (const scopes of [[], ['write:dreams'], ['full'], ['unlisted'], ['source:dreams', 'constructor']]) {
       assert.equal(tokenScopesOpenMcp(scopes), false, `${scopes}`)
+    }
+  })
+})
+
+describe('tokenScopesWiden', () => {
+  it('says whether the new scopes open anything the old did not', () => {
+    const cases: [string[] | null, string[] | null, boolean][] = [
+      [null, null, false],
+      [null, ['account'], false],
+      [['account'], null, true],
+      [['account'], ['read', 'write:food'], false],
+      [['read'], ['read', 'write:food'], true],
+      [['read', 'write:food'], ['write:food'], false],
+      [['read'], ['write:food'], true],
+      [['write:sources'], ['source:activitywatch'], false],
+      [['read'], ['read', 'write:dreams'], false],
+      [['write:dreams'], ['read'], true],
+    ]
+    for (const [from, to, widens] of cases) {
+      assert.equal(tokenScopesWiden(from, to), widens, `${from} to ${to}`)
     }
   })
 })

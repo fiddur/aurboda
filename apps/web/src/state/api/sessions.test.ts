@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { auth } from '../auth'
 import { changeMyPassword } from './account-email'
-import { renewSessionToken, signOutEverywhere } from './sessions'
+import { getSession, renewSessionToken, signOutEverywhere } from './sessions'
 
-vi.mock('axios', () => ({ default: { post: vi.fn() } }))
+vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 vi.mock('../../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../auth', () => ({ auth: { value: {} } }))
 
@@ -16,6 +16,15 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ data: { success: true, token: 'new' } })
   auth.value = { is_admin: true, token: 'old', token_renewed_at: 5, user: 'alice' }
+})
+
+describe('getSession', () => {
+  it('answers what the server says of the session held', async () => {
+    const session = { is_admin: false, success: true, username: 'alice' }
+    vi.mocked(axios.get).mockResolvedValue({ data: session })
+    expect(await getSession()).toEqual(session)
+    expect(axios.get).toHaveBeenCalledWith('http://api.test/auth/session', headers)
+  })
 })
 
 describe('signOutEverywhere', () => {

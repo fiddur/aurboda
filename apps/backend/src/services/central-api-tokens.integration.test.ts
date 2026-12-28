@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
 import { limitedTokenHash, plainTokenHash, tokenHashCandidates } from './api-token-hash.ts'
 import { MAX_API_TOKENS_PER_USER } from './api-tokens.ts'
-import { CREATE_API_TOKENS_TABLE, type NewApiToken } from './central-api-tokens.ts'
+import { type ApiTokenPatch, CREATE_API_TOKENS_TABLE, type NewApiToken } from './central-api-tokens.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -322,6 +322,43 @@ describe('updateApiToken', () => {
     const cleared = await centralDb.updateApiToken('alice', id, { expires_at: null })
     expect(cleared?.after).toMatchObject({ expires_at: null, name: 'Tablet', scopes: ['source:owntracks'] })
     expect(await find('phone')).toMatchObject({ expires_at: null, scopes: ['source:owntracks'] })
+  })
+
+  test('the record of uses starts over when the token may do more or had expired, and stays otherwise', async () => {
+    const past = new Date('2026-01-01T00:00:00Z')
+    const { id } = await createScoped('alice', 'Script', 'script')
+    const isKept = async (patch: ApiTokenPatch) => {
+      await centralPool.query(
+        `UPDATE api_tokens SET used_scopes = '{source:owntracks}', used_scopes_since = $2 WHERE id = $1`,
+        [id, past],
+      )
+      const result = await centralDb.updateApiToken('alice', id, patch)
+      const { used_scopes, used_scopes_since } = await usesOf(id)
+      expect(result?.after).toMatchObject({ used_scopes, used_scopes_since })
+      if (used_scopes!.length > 0) return used_scopes_since!.getTime() === past.getTime()
+      expect(used_scopes_since!.getTime()).toBeGreaterThan(past.getTime())
+      return false
+    }
+    expect(await isKept({ expires_at: null, name: 'Renamed' })).toBe(true)
+    expect(await isKept({ scopes: ['source:owntracks'] })).toBe(true)
+    expect(await isKept({ scopes: ['read'] })).toBe(false)
+    expect(await isKept({ scopes: ['read', 'write:food'] })).toBe(false)
+    expect(await isKept({ scopes: ['write:food'] })).toBe(true)
+    expect(await isKept({ scopes: ['write:body'] })).toBe(false)
+    expect(await isKept({ scopes: ['account'] })).toBe(false)
+    expect(await isKept({ scopes: null })).toBe(false)
+    expect(await isKept({ scopes: ['account'] })).toBe(true)
+    expect(await isKept({ scopes: ['read'] })).toBe(true)
+
+    const [running, later] = [new Date(Date.now() + 3_600_000), new Date(Date.now() + 7_200_000)]
+    expect(await isKept({ expires_at: running })).toBe(true)
+    expect(await isKept({ expires_at: later })).toBe(true)
+    const expire = () => centralPool.query('UPDATE api_tokens SET expires_at = $2 WHERE id = $1', [id, past])
+    await expire()
+    expect(await isKept({ name: 'Still expired' })).toBe(true)
+    expect(await isKept({ expires_at: later })).toBe(false)
+    await expire()
+    expect(await isKept({ expires_at: null })).toBe(false)
   })
 
   test('an undefined scope never widens a token', async () => {

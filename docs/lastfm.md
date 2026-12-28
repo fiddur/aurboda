@@ -43,8 +43,9 @@ Aurboda answers the two protocols scrobbler apps let you point at your own serve
 [Maloja](https://github.com/krateng/maloja), Koito and Libre.fm do. Both authenticate with a named
 [API token](mcp-server.md#authentication); revoking the token in **Settings → API tokens** stops the app.
 The button below makes a token that can only send scrobbles and read them back (`source:scrobbles`); it is refused
-everywhere else. A token with full access works too, and keeps working. You can limit one your app already uses under
-**Settings → API tokens**, without changing anything in the app.
+everywhere else. A token with full access works too, and keeps working. To limit one your app already uses, press
+**Edit** on it under **Settings → API tokens** and choose **One data source**, Scrobbler apps. The token itself stays the
+same, so there is nothing to change in the app.
 
 ### Setup
 
