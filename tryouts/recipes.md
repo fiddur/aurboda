@@ -1176,6 +1176,46 @@ Findings from that area, still worth knowing: `singletonKey` is ignored on a `st
 queue (#1082), a batch handler that throws fails **every** job in the batch (#1083), and the admin
 page shows a relative redirect URI (#1084).
 
+### What the scheduler leaves alone after a failure (#2670)
+
+The waits are in `sync_state` in the user's database: `retry_after` after an error, `auth_failed_at`
+after a refused sign-in. For Gravl, Last.fm, RescueTime and Home Assistant, seed `status = 'error'`,
+`auth_failed_at` eight hours back and `updated_at = now()`: the next run should leave no "Auto-syncing …"
+row in `audit_log`. Then set `updated_at` seven hours back: the next run tries all four. Without that
+second half, a scheduler that does nothing looks like a pass. Some pages start a sync too (the
+correlations on Analyze try RescueTime), so look at the time of the row.
+
+### Calendars and Nextcloud from a listener on the host (#2670)
+
+The app refuses private calendar addresses, so recreate its container with one more variable. An
+override file in `$TRYOUT_DIR/run` does it without touching the repository:
+
+```yaml
+services:
+  aurboda:
+    environment:
+      - CALENDAR_ALLOW_PRIVATE_ADDRESSES=true
+```
+
+`docker compose -p aurboda-tryout-cloud -f tryouts/docker-compose.yml -f "$TRYOUT_DIR/run/override.yml" up -d --wait aurboda`,
+with `AURBODA_TAG`, `TRYOUT_PORT`, `PGPASSWORD` and `SESSION_SECRET` exported, the last two read from
+`state.json`.
+
+A Node listener on `0.0.0.0:9200`, reached as `http://host.docker.internal:9200`, can be both servers.
+Keep a log of its requests: which calendar was fetched, and when, is the oracle for most of this.
+
+- **ICS links:** any path that answers `text/calendar`, with a status and a sign-in you can change while
+  it runs.
+- **Nextcloud:** `POST /index.php/login/v2` and `POST /login/v2/poll` for the login,
+  `GET /ocs/v2.php/cloud/user`, `PROPFIND` on `/remote.php/dav/calendars/<user>/` answering 207 with a
+  `getctag` per calendar, and `GET <calendar>?export` for the events. Then `POST /api/nextcloud/login`,
+  `POST /api/nextcloud/login/poll`, `PUT /api/nextcloud/calendars` with the `hrefs`, and
+  `POST /api/sync/nextcloud`.
+
+Traps: with an unchanged `getctag` only the `PROPFIND` is sent, so change the tag, or set the calendar's
+last read back more than a day, to get a full read. A calendar that comes back empty removes nothing, on
+purpose: leave one event in it to test a removal.
+
 ### Non-blocking analyze endpoints (#966)
 
 `getHrvActivitiesCorrelation` and `getActivityImpact` fire their provider syncs
@@ -1505,6 +1545,24 @@ curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 "$BASE/api/android/aurboda.apk"
 `<n>` = `git rev-list --count <merge sha>` in a full clone, and the headers say
 `application/vnd.android.package-archive`, `no-cache` and an `ETag`. An `android_app` of null on an
 image from CI is a finding; only a build from source has none.
+
+The app in a `develop` image can have a lower number than the stable app on GitHub, because `main` also
+counts its own merge commits. Compare with what the merge will give:
+`$(git rev-list --count origin/main origin/develop) + 1`.
+
+### Pages embedded in the Android app (#2674)
+
+`?embed=1` ignores the sign-in in `localStorage` and asks the app's bridge. In puppeteer, before the first
+`goto`:
+
+```js
+await page.evaluateOnNewDocument(
+  (auth) => {
+    window.AurbodaNative = { getAuth: () => auth }
+  },
+  JSON.stringify({ user, token, is_admin: true }),
+)
+```
 
 ### Robolectric against the live server
 
