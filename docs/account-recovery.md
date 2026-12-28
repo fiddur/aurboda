@@ -142,7 +142,9 @@ provider. It ends what a password change ends (below), keeps the browser that as
 records "Signed out everywhere; other sessions ended" in the audit log. On the Android app's own
 Settings page it keeps the app signed in: the page hands the new token to the app
 (see [android-app.md](android-app.md#the-embed-contract-web--native)). An app whose WebView cannot take
-one does not show the button there: use a browser.
+one does not show the button there: use a browser. The handed-over token is a renewable one, so an app
+from before it renewed its session (v1.0.5202 and older) has to be updated within 30 days or signs in
+again.
 
 Over the API it is `POST /auth/sessions/revoke-all`, which answers `{ success, token }` with a
 renewable token, or `409` for an account without an account record yet. It needs a signed-in session

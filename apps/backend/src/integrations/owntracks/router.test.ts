@@ -54,7 +54,7 @@ describe('parseBasicAuth', () => {
     expect(result).toEqual({ password: 'pass:with:colons', username: 'user' })
   })
 
-  test('rejects an empty password — pg would fall back to PGPASSWORD', () => {
+  test('rejects an empty password', () => {
     const encoded = Buffer.from('user:').toString('base64')
     expect(parseBasicAuth(`Basic ${encoded}`)).toBeUndefined()
   })
@@ -158,8 +158,6 @@ describe('OwnTracks Router', () => {
     })
 
     test('returns 401 for an empty password, without attempting a login', async () => {
-      // `pg` treats an empty password as unset and falls back to PGPASSWORD
-      // from the environment, so this must never reach loginToUserDb.
       const app = createTestApp()
       const response = await request(app)
         .post('/ownTracks')

@@ -38,7 +38,7 @@ import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
 import { isInvalidPasswordError, loginToUserDb, makeNewUserDb, query } from '../db/index.ts'
-import { httpError } from '../http-error.ts'
+import { httpError, isHttpError } from '../http-error.ts'
 import { readBillingSettings } from '../services/account-plan.ts'
 import { type AccountSignupDeps, createAccount } from '../services/account-signup.ts'
 import {
@@ -91,6 +91,13 @@ export const PASSWORD_SIGNUP_OFF_ERROR =
 
 export const PASSWORD_LOGIN_OFF_ERROR =
   'Password sign-in is turned off on this server. Sign in with your passkey or your sign-in provider.'
+
+/** A database failure is logged here and not told; an `httpError` was written for the client, and the central handler logs it. */
+const passwordCheckFault = (user: string, err: unknown): Error => {
+  if (isHttpError(err)) return err
+  console.error(`Login for ${user} failed to reach the database (not a bad password):`, err)
+  return httpError(503, 'Service unavailable')
+}
 
 /** The account creation `/signup` uses, for the other ways to sign up. */
 export const accountSignupDeps = ({
@@ -222,9 +229,6 @@ export const registerAuthRoutes = ({
   httpd.post<Record<string, never>, LoginResponse>('/login', async (req, res, next) => {
     const { username, password } = req.body ?? {}
     const user = typeof username === 'string' ? username.trim() : username
-    // An empty password must be rejected here, not passed down: `pg` treats
-    // '' as unset and falls back to the service role's PGPASSWORD from the
-    // environment, so the connection attempt would not be this user's at all.
     if (!user || typeof user !== 'string' || !password || typeof password !== 'string') {
       return next(unauthorized)
     }
@@ -248,8 +252,7 @@ export const registerAuthRoutes = ({
     } catch (err) {
       if (isInvalidPasswordError(err)) return next(unauthorized)
       attempt.inconclusive()
-      console.error(`Login for ${user} failed to reach the database (not a bad password):`, err)
-      return next(httpError(503, 'Service unavailable'))
+      return next(passwordCheckFault(user, err))
     }
 
     let addLoginMethod = false
