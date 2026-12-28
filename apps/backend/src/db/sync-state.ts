@@ -105,6 +105,13 @@ export const listSyncAuthFailures = async (
   }))
 }
 
+/** For providers with new credentials: forgets their refusals and the waits after an error, but keeps a rate-limit hold. */
 export const clearSyncAuthFailures = async (user: string, providers: string[]): Promise<void> => {
-  await query(user, `UPDATE sync_state SET auth_failed_at = NULL WHERE provider = ANY($1)`, [providers])
+  await query(
+    user,
+    `UPDATE sync_state
+        SET auth_failed_at = NULL, retry_after = CASE WHEN status = 'error' THEN NULL ELSE retry_after END
+      WHERE provider = ANY($1)`,
+    [providers],
+  )
 }

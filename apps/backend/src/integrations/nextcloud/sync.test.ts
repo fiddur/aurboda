@@ -93,7 +93,7 @@ describe('syncNextcloudCalendars', () => {
       'alice',
       'Home',
       'ics of https://example.org/nc/Home/?export',
-      { now: NOW },
+      { isWholeCalendar: true, now: NOW },
     )
     expect(deps.setCalendarSynced).toHaveBeenCalledWith('alice', '/nc/Home/', { ctag: 'c2', synced_at: NOW })
     expect(deps.upsertSyncState.mock.calls[0]?.[1]).toEqual({

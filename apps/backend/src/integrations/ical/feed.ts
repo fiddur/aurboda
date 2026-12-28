@@ -1,15 +1,13 @@
 import ical from 'node-ical'
 import { RRuleTemporal } from 'rrule-temporal'
 
+/** One per occurrence, so it carries no text but its title: a copy of the feed has that text once for each. */
 export interface CalendarEvent {
   /** The uid for a one-off event, `${uid}/${occurrence key}` for an occurrence of a series. */
   external_id: string
-  uid: string
   summary: string
   start: Date
   end: Date | undefined
-  description: string | undefined
-  location: string | undefined
 }
 
 /** One per VEVENT component of the feed that is not cancelled. */
@@ -33,6 +31,10 @@ export interface CalendarFeed {
   raw_events: CalendarRawEvent[]
   /** Every VEVENT uid in the feed, cancelled ones included. */
   uids: Map<string, FeedUid>
+  /** The uids of the events that cannot be read, about which the feed says nothing. */
+  unreadable: Set<string>
+  /** False when the text stops before the end of its last calendar: it then says nothing about what it lacks. */
+  is_complete: boolean
   /**
    * What the feed still covers: the earliest end among its one-off events (cancelled included), since a published
    * window keeps an event that still reaches into it. A feed of series alone says nothing about its window.
@@ -94,7 +96,11 @@ const MAX_ITERATIONS = 50_000
 const MAX_CANDIDATE_EVALUATIONS = 100_000
 const MAX_OCCURRENCES_PER_SERIES = 5_000
 const MAX_EVENTS_PER_FEED = 50_000
-const MAX_PARSE_MS = 5_000
+/** What the ids and titles of all events may add up to, a series' own counted once per occurrence. */
+const MAX_REPEATED_TEXT = 25_000_000
+const MAX_PARSE_MS = 10_000
+/** node-ical compares every event with all before it when times are floating, so a large feed is read in parts. */
+const EVENTS_PER_PART = 200
 
 const SEARCH_EXHAUSTED = /^Maximum iterations \(\d+\) exceeded/
 const OCCURRENCE_KEY = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}\.\d{3}Z)?$/
@@ -104,6 +110,15 @@ const assertEventCount = (count: number): void => {
     throw new Error(`The calendar expands to more than ${MAX_EVENTS_PER_FEED.toLocaleString('en-US')} events`)
   }
 }
+
+const assertTextLength = (length: number): void => {
+  if (length > MAX_REPEATED_TEXT) {
+    throw new Error('The titles and ids of the expanded calendar are too long')
+  }
+}
+
+const textLength = (events: { external_id: string; summary: string }[]): number =>
+  events.reduce((length, { external_id, summary }) => length + external_id.length + summary.length, 0)
 
 const plusDays = (date: Date, days: number): Date => new Date(date.getTime() + days * DAY_MS)
 
@@ -305,17 +320,7 @@ const parseOneOff = (component: Component): ParsedUid => {
   const summary = textOf(component.summary)
   const events =
     span && summary && !isCancelled(component)
-      ? [
-          {
-            description: textOf(component.description),
-            end: span.end,
-            external_id: uid,
-            location: textOf(component.location),
-            start: span.start,
-            summary,
-            uid,
-          },
-        ]
+      ? [{ end: span.end, external_id: uid, start: span.start, summary }]
       : []
   return {
     covered_from: span?.end ?? span?.start,
@@ -353,13 +358,10 @@ const parseSeries = (component: ical.VEvent, limits: ParseLimits): ParsedUid => 
     if (!title) return []
     return [
       {
-        description: textOf(source.description),
         end: own?.end ?? (length === undefined ? undefined : new Date(start.getTime() + length)),
         external_id: `${uid}/${occurrenceKey(original.start, original.all_day)}`,
-        location: textOf(source.location),
         start,
         summary: title,
-        uid,
       },
     ]
   }
@@ -413,51 +415,152 @@ const parseSeries = (component: ical.VEvent, limits: ParseLimits): ParsedUid => 
   }
 }
 
+interface CalendarBlock {
+  /** Its first time zone, which floating times are read in. */
+  tzid?: string
+}
+
+/** What a feed has of one uid, as lines of ICS. */
+interface EventGroup {
+  uid: string
+  /** The one it was first met in. */
+  calendar: CalendarBlock
+  masters: string[]
+  overrides: string[]
+}
+
+interface OpenEvent {
+  is_override: boolean
+  lines: string[]
+  uid: string | undefined
+}
+
 /**
- * Moves every RECURRENCE-ID override after the other events of its calendar. node-ical merges a master into an
- * override it met first, so the master would keep the override's STATUS, LOCATION and other fields it lacks itself.
+ * The only properties node-ical gets to see. It keeps every property under the name the feed gives it, so an unusual
+ * name can replace parts of node-ical itself and change how all later feeds are read.
  */
-const mastersFirst = (icsText: string): string => {
-  const out: string[] = []
-  let overrides: string[] = []
-  let vevent: { lines: string[]; is_override: boolean } | undefined
+const EVENT_PROPERTIES = new Set([
+  'DESCRIPTION',
+  'DTEND',
+  'DTSTART',
+  'DURATION',
+  'EXDATE',
+  'LOCATION',
+  'RDATE',
+  'RECURRENCE-ID',
+  'RRULE',
+  'SEQUENCE',
+  'STATUS',
+  'SUMMARY',
+])
 
-  const moveTo = (target: string[], lines: string[]): void => {
+/** A text value as node-ical reads it: stored events are found again by the uid it once gave. */
+const unescaped = (value: string): string =>
+  value
+    .replaceAll('\\,', ',')
+    .replaceAll('\\;', ';')
+    .replaceAll(/\\n/gi, '\n')
+    .replaceAll('\\\\', '\\')
+    .replace(/^"(.*)"$/, '$1')
+
+const readEventLine = (event: OpenEvent, line: string): void => {
+  const name = /^[A-Z-]+(?=[;:])/i.exec(line)?.[0].toUpperCase()
+  if (name === 'UID') event.uid ??= unescaped(line.slice(line.indexOf(':') + 1))
+  if (name === undefined || !EVENT_PROPERTIES.has(name)) return
+  event.is_override ||= name === 'RECURRENCE-ID'
+  event.lines.push(name + line.slice(name.length))
+}
+
+/**
+ * The events of every calendar in the text by uid, where node-ical returns only the last of several calendars and
+ * fails them all on one event it cannot read. An event's overrides are kept apart, to come after it: node-ical merges
+ * a master into an override it met first, so that the master would keep the override's STATUS, LOCATION and other
+ * fields it lacks itself. An event that is cut off is left out.
+ */
+const eventGroups = (icsText: string): { groups: EventGroup[]; is_complete: boolean } => {
+  const groups = new Map<string, EventGroup>()
+  /** The components the line is in, from the outermost. */
+  let open: string[] = []
+  let isComplete = false
+  let calendar: CalendarBlock = {}
+  let event: OpenEvent = { is_override: false, lines: [], uid: undefined }
+
+  const closeEvent = ({ is_override, lines, uid }: OpenEvent): void => {
+    if (!uid) return
+    const group = groups.getOrInsertComputed(uid, () => ({ calendar, masters: [], overrides: [], uid }))
+    const target = is_override ? group.overrides : group.masters
+    target.push('BEGIN:VEVENT')
     for (const line of lines) target.push(line)
-  }
-  const flushUnterminated = (): void => {
-    if (vevent) moveTo(out, vevent.lines)
-    vevent = undefined
-  }
-  const flushOverrides = (): void => {
-    moveTo(out, overrides)
-    overrides = []
+    target.push('END:VEVENT')
   }
 
-  const terminated = icsText.endsWith('\n') ? icsText : `${icsText}\n`
-  for (const line of terminated.match(/[^\n]*\n/g) ?? []) {
-    const boundary = /^(BEGIN|END):(VCALENDAR|VEVENT)\s*$/i.exec(line)?.[0].trim().toUpperCase()
-    if (boundary === 'BEGIN:VEVENT') {
-      flushUnterminated()
-      vevent = { is_override: false, lines: [line] }
-    } else if (boundary === 'END:VEVENT' && vevent) {
-      vevent.lines.push(line)
-      moveTo(vevent.is_override ? overrides : out, vevent.lines)
-      vevent = undefined
-    } else if (boundary?.endsWith('VCALENDAR')) {
-      flushUnterminated()
-      flushOverrides()
-      out.push(line)
-    } else if (vevent) {
-      vevent.lines.push(line)
-      vevent.is_override ||= /^RECURRENCE-ID[;:]/i.test(line)
-    } else {
-      out.push(line)
+  const begin = (component: string): void => {
+    if (component === 'VCALENDAR') {
+      open = []
+      isComplete = false
+      calendar = {}
+    } else if (component === 'VEVENT') {
+      open = []
+      event = { is_override: false, lines: [], uid: undefined }
     }
+    open.push(component)
   }
-  flushUnterminated()
-  flushOverrides()
-  return out.join('')
+
+  const end = (component: string): void => {
+    if (component === 'VCALENDAR') isComplete = true
+    if (!open.includes(component)) return
+    open = open.slice(0, open.lastIndexOf(component))
+    if (component === 'VEVENT') closeEvent(event)
+  }
+
+  for (const line of icsText.replaceAll(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
+    const [, boundary, component] = /^(BEGIN|END):([\w-]+)\s*$/i.exec(line) ?? []
+    if (boundary?.toUpperCase() === 'BEGIN') begin(component.toUpperCase())
+    else if (boundary) end(component.toUpperCase())
+    else if (open.at(-1) === 'VEVENT') readEventLine(event, line)
+    else if (open.at(-1) === 'VTIMEZONE') calendar.tzid ??= /^TZID(?:;[^:]*)?:(.+)$/i.exec(line)?.[1]
+  }
+  return { groups: [...groups.values()], is_complete: isComplete }
+}
+
+const underUid = (lines: string[], uid: string): string[] =>
+  lines.flatMap((line) => (line === 'BEGIN:VEVENT' ? [line, `UID:${uid}`] : [line]))
+
+/** The groups' events, read under a name of our own: node-ical's result is an object keyed by uid. */
+const parseGroups = (groups: EventGroup[]): ical.VEvent[] => {
+  const { tzid } = groups[0].calendar
+  const components = ical.sync.parseICS(
+    [
+      'BEGIN:VCALENDAR',
+      ...(tzid ? ['BEGIN:VTIMEZONE', `TZID:${tzid}`, 'END:VTIMEZONE'] : []),
+      ...groups.flatMap(({ masters, overrides }, i) => underUid([...masters, ...overrides], `event-${i}`)),
+      'END:VCALENDAR',
+    ].join('\n'),
+  )
+  return groups.flatMap(({ uid }, i) => {
+    const component = components[`event-${i}`]
+    return component?.type === 'VEVENT' ? [{ ...component, uid }] : []
+  })
+}
+
+/** The groups in parts of one time zone each. */
+const partsOf = (groups: EventGroup[]): EventGroup[][] =>
+  [...Map.groupBy(groups, ({ calendar }) => calendar.tzid).values()].flatMap((sameZone) =>
+    Array.from({ length: Math.ceil(sameZone.length / EVENTS_PER_PART) }, (_, i) =>
+      sameZone.slice(i * EVENTS_PER_PART, (i + 1) * EVENTS_PER_PART),
+    ),
+  )
+
+/** The events of a part, and the uids of those that node-ical fails on. */
+const readPart = (groups: EventGroup[]): { events: ical.VEvent[]; unreadable: string[] } => {
+  const events = attempt(() => parseGroups(groups))
+  if (events) return { events, unreadable: [] }
+  if (groups.length === 1) return { events: [], unreadable: [groups[0].uid] }
+  const each = groups.map((group) => readPart([group]))
+  return {
+    events: each.flatMap((one) => one.events),
+    unreadable: each.flatMap((one) => one.unreadable),
+  }
 }
 
 const earliest = (dates: (Date | undefined)[]): Date | undefined =>
@@ -481,21 +584,38 @@ export const parseCalendarFeed = (
 
   const parsed: ParsedUid[] = []
   let eventCount = 0
-  for (const component of Object.values(ical.sync.parseICS(mastersFirst(icsText)))) {
-    if (component?.type !== 'VEVENT' || !component.uid) continue
-    const parsedUid = isSeries(component)
-      ? parseSeries(component, { assertInTime, now })
-      : parseOneOff(component)
-    eventCount += parsedUid.events.length
-    assertEventCount(eventCount)
-    parsed.push(parsedUid)
+  let repeatedText = 0
+  const unreadable: string[] = []
+  const { groups, is_complete } = eventGroups(icsText)
+  for (const part of partsOf(groups)) {
+    assertInTime()
+    const read = readPart(part)
+    unreadable.push(...read.unreadable)
+    for (const component of read.events) {
+      const parsedUid = isSeries(component)
+        ? parseSeries(component, { assertInTime, now })
+        : parseOneOff(component)
+      eventCount += parsedUid.events.length
+      assertEventCount(eventCount)
+      repeatedText += textLength(parsedUid.events) + textLength(parsedUid.raw_events)
+      assertTextLength(repeatedText)
+      parsed.push(parsedUid)
+    }
+  }
+
+  if (unreadable.length > 0) {
+    console.warn(
+      `Skipped ${unreadable.length} calendar event(s) that cannot be read, the first of them ${unreadable[0]}`,
+    )
   }
 
   return {
     covered_from: earliest(parsed.map(({ covered_from }) => covered_from)),
     events: parsed.flatMap(({ events }) => events),
+    is_complete,
     raw_events: parsed.flatMap(({ raw_events }) => raw_events),
     uids: new Map(parsed.map(({ uid, feed_uid }) => [uid, feed_uid])),
+    unreadable: new Set(unreadable),
   }
 }
 
@@ -507,16 +627,26 @@ const splitOccurrenceId = (externalId: string): { uid: string; key: string } | u
 
 /**
  * The stored events the feed says are gone. A published feed may cover only a recent window, so an event whose uid
- * the feed does not mention is only gone when it reaches into what the feed still covers.
+ * the feed does not mention is only gone when it reaches into what the feed still covers. A whole calendar has no
+ * such window, but one without any event reads the same as a broken answer, so it removes nothing. Neither does a
+ * feed that was cut short.
  */
-export const removedExternalIds = (stored: StoredCalendarEvent[], feed: CalendarFeed): string[] => {
+export const removedExternalIds = (
+  stored: StoredCalendarEvent[],
+  feed: CalendarFeed,
+  isWholeCalendar = false,
+): string[] => {
+  if (!feed.is_complete) return []
   const present = new Set(feed.events.map(({ external_id }) => external_id))
+  const mentionsAll = isWholeCalendar && feed.uids.size > 0
   const isRemoved = ({ external_id, start_time, end_time }: StoredCalendarEvent): boolean => {
     if (present.has(external_id)) return false
     if (feed.uids.has(external_id)) return true
     const occurrence = splitOccurrenceId(external_id)
+    if (feed.unreadable.has(external_id) || (occurrence && feed.unreadable.has(occurrence.uid))) return false
     const series = occurrence && feed.uids.get(occurrence.uid)
     if (series) return !series.complete_from || new Date(occurrence.key) >= series.complete_from
+    if (mentionsAll) return true
     return feed.covered_from !== undefined && (end_time ?? start_time) >= feed.covered_from
   }
   return stored.filter(isRemoved).map(({ external_id }) => external_id)
