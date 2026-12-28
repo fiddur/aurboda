@@ -4,6 +4,7 @@ import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-te
 import { getIngredients, setIngredients } from './food-item-ingredients.ts'
 import {
   countBaseUnitInPortion,
+  countPortionIn,
   deleteFoodItemPortion,
   deletePortionsForFoodItem,
   getFoodItemPortionById,
@@ -126,6 +127,38 @@ describe('food_item_portions integration', () => {
     expect(await getMealFoodItems(user, mealId)).toMatchObject([
       { calories: 500, food_item_portion_id: gram.id, portion_count: 100, quantity: 100, unit: 'g' },
     ])
+  })
+
+  test('countPortionIn moves the rows of a portion to its new name, or to the base unit', async () => {
+    const user = getTestUser()
+    const food = await upsertFoodItem(user, { default_quantity: 1, default_unit: 'st', name: 'Bun' })
+    const parent = await upsertFoodItem(user, { name: 'Tray' })
+    const portionOf = (label_unit: string) =>
+      insertFoodItemPortion(user, { base_equivalent: 1, food_item_id: food.id, label_unit })
+    const bun = await portionOf('bun')
+    const tin = await portionOf('tin')
+    const by = ({ id, label_unit }: typeof bun, portion_count: number) => ({
+      food_item_portion_id: id,
+      portion_count,
+      quantity: portion_count,
+      unit: label_unit,
+    })
+    await setIngredients(user, parent.id, [
+      { ingredient_food_item_id: food.id, ...by(bun, 3) },
+      { ingredient_food_item_id: food.id, ...by(tin, 1) },
+    ])
+    const { id: mealId } = await upsertMeal(user, { name: 'Fika', time: new Date('2026-12-26T14:00:00Z') })
+    await setMealFoodItems(user, mealId, [{ calories: 500, food_item_id: food.id, ...by(bun, 2) }])
+
+    await countPortionIn(user, bun, { id: bun.id, label_unit: 'bun (50 g)' })
+    expect(await getIngredients(user, parent.id)).toMatchObject([
+      { food_item_portion_id: bun.id, portion_count: 3, quantity: 3, unit: 'bun (50 g)' },
+      by(tin, 1),
+    ])
+    await countPortionIn(user, bun, { label_unit: 'st' })
+    const inBase = { food_item_portion_id: undefined, portion_count: undefined, unit: 'st' }
+    expect(await getIngredients(user, parent.id)).toMatchObject([{ ...inBase, quantity: 3 }, by(tin, 1)])
+    expect(await getMealFoodItems(user, mealId)).toMatchObject([{ ...inBase, calories: 500, quantity: 2 }])
   })
 
   test('nameBaseUnitInAmounts names the unit of the rows without one', async () => {

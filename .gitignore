@@ -28,3 +28,5 @@ local.properties
 *.key
 *.mobileprovision
 
+# Worktrees of subagents: without this the formatter and `git add -A` reach into them
+.claude/worktrees/

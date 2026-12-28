@@ -144,19 +144,23 @@ true, which was left out; see [Plausibility limits](./health-connect.md#plausibi
 
 | Source                            | Connected when                                     | Last data                                                                                                                                                    |
 | --------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Oura, Garmin, Strava, Gravl       | Connected on its page                              | Newest raw record from it                                                                                                                                    |
+| Oura, Garmin, Strava, Gravl       | Connected on its page                              | Newest raw record from it ¹                                                                                                                                  |
 | Withings                          | Connected on its page                              | Newest Withings measurement                                                                                                                                  |
-| Last.fm                           | A username is set and the server has a Last.fm key | Newest scrobble                                                                                                                                              |
+| Last.fm                           | A username is set and the server has a Last.fm key | Newest scrobble ¹                                                                                                                                            |
 | RescueTime                        | A key is set                                       | Newest RescueTime screen time                                                                                                                                |
 | Home Assistant                    | URL, token and entity are set                      | Newest Home Assistant location                                                                                                                               |
 | Calendars                         | At least one calendar is added                     | The last fetch that returned events (`received_at`, since an event's own time can be in the future)                                                          |
 | Nextcloud                         | Connected on its page                              | None: its events arrive as `calendar` events, its contacts' dates go to people and its files arrive as `aurboda` activities, so it never raises `sync_stale` |
-| Health Bridge                     | At least one iPhone is paired                      | Newest Apple Health record or daily total                                                                                                                    |
-| Aurboda Android                   | It has delivered recently                          | Newest Health Connect record or daily total                                                                                                                  |
+| Health Bridge                     | At least one iPhone is paired                      | Newest Apple Health record ¹ or daily total                                                                                                                  |
+| Aurboda Android                   | It has delivered recently                          | Newest Health Connect record ¹ or daily total                                                                                                                |
 | OwnTracks                         | It has delivered recently                          | Newest OwnTracks location                                                                                                                                    |
 | Dropbox                           | Connected on its page                              | None: its files arrive as `aurboda` activities, so it never raises `sync_stale`                                                                              |
 | Wahoo                             | Connected on its page                              | None: its files arrive as `aurboda` activities, so it never raises `sync_stale`                                                                              |
 | ActivityWatch (Desktop / Android) | It has delivered recently                          | Newest desktop / mobile ActivityWatch screen time                                                                                                            |
+
+¹ By the record's own time or, when later, when it first arrived (`raw_records.first_received_at`). An activity
+that arrives a week late, or a backlog uploaded oldest first, therefore counts as new, while records that are only
+read again do not.
 
 N defaults to 3 days for pulled sources and 7 for pushed ones (Aurboda Android, Health Bridge,
 OwnTracks and both ActivityWatch sources). Set it on the source's page under Data Sources ("Tell me

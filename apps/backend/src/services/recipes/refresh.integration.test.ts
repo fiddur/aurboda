@@ -388,7 +388,7 @@ describe('a saved recipe and its page', () => {
       })
       const bun = (await listPortionsForFoodItem(user, id)).find((p) => p.label_unit === 'bullar')
       expect(food?.default_portion_id).toBe(bun?.id)
-      expect(await units()).toEqual({ bullar: 50, g: 1, plate: 150, recipe: 1000 })
+      expect(await units()).toEqual({ bullar: 50, plate: 150, recipe: 1000 })
 
       await updateFoodItem(user, id, { default_log_quantity: 2, default_portion_id: plate.id })
       await refresh()
@@ -430,6 +430,82 @@ describe('a saved recipe and its page', () => {
         expect(await caloriesNow()).toEqual(before)
       },
     )
+
+    test('a page that loses its servings and gets them back leaves no two units of one name', async () => {
+      const pages = {
+        fifty: recipe(),
+        forty: recipe({ per_portion: { calories: 160, fat: 8 }, portion_weight_g: 40, servings: 25 }),
+        none: recipe(per100g),
+      }
+      let page = pages.fifty
+      const { id, refresh, units, user } = await withPage(pages.none, {
+        readRecipe: async () => ({ kind: 'found', recipe: page }),
+      })
+      const { data: meal } = await addMeal(user, {
+        food_items: [{ food_item_id: id, name: 'Moon buns', quantity: 3, unit: 'bullar' }],
+        time: '2026-12-26T12:00:00Z',
+      })
+      await updateFoodItem(user, id, { default_log_quantity: 2 })
+      const refreshTo = async (next: RecipeRead) => {
+        page = next
+        await refresh()
+        await resnapshotMealsForFoodItem(user, id)
+        const [{ calories, quantity, unit }] = await getMealFoodItems(user, meal?.id ?? '')
+        return { logged: [quantity, unit, calories], units: await units() }
+      }
+
+      expect(await refreshTo(pages.none)).toEqual({
+        logged: [3, 'bullar', 600],
+        units: { bullar: 50, recipe: 1000 },
+      })
+      expect(await refreshTo(pages.fifty)).toEqual({
+        logged: [3, 'bullar', 600],
+        units: { g: 0.02, recipe: 20 },
+      })
+      expect(await getFoodItemById(user, id)).toMatchObject({
+        default_log_quantity: 2,
+        default_unit: 'bullar',
+      })
+      expect((await getFoodItemById(user, id))?.default_portion_id).toBeUndefined()
+
+      await refreshTo(pages.none)
+      expect(await refreshTo(pages.forty)).toEqual({
+        logged: [3, 'bullar (50 g)', 600],
+        units: { 'bullar (50 g)': 1.25, g: 0.025, recipe: 25 },
+      })
+      const renamed = (await listPortionsForFoodItem(user, id)).find((p) => p.base_equivalent === 1.25)
+      expect(await getFoodItemById(user, id)).toMatchObject({
+        default_log_quantity: 2,
+        default_portion_id: renamed?.id,
+      })
+    })
+
+    test('a portion that shares its name with the base unit is told apart when the base changes', async () => {
+      const small = recipe({ per_portion: { calories: 160 }, portion_weight_g: 40, servings: 25 })
+      const { id, refresh, units, user } = await withPage(recipe(per100g), { first: small })
+      const big = await insertFoodItemPortion(user, {
+        base_equivalent: 1.25,
+        food_item_id: id,
+        label_unit: 'bullar',
+        sort_order: 5,
+      })
+      const { data: meal } = await addMeal(user, {
+        food_items: [
+          { food_item_id: id, name: 'Moon buns', quantity: 2, unit: 'bullar' },
+          { food_item_id: id, food_item_portion_id: big.id, name: 'Moon buns', portion_count: 2 },
+        ],
+        time: '2026-12-26T12:00:00Z',
+      })
+      await refresh()
+      await resnapshotMealsForFoodItem(user, id)
+
+      expect(await units()).toEqual({ bullar: 40, 'bullar (50 g)': 50, recipe: 1000 })
+      const logged = await getMealFoodItems(user, meal?.id ?? '')
+      expect(logged.map(({ calories, quantity, unit }) => [quantity, unit, calories])).toEqual([
+        [2, 'bullar', 320],
+        [2, 'bullar (50 g)', 400],
+      ])
+    })
 
     test('what was counted in a unit of unknown size keeps its numbers', async () => {
       const typed = { calories: 90 }
