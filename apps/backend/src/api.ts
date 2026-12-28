@@ -271,7 +271,7 @@ import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
 import { announceAutoshareWindow, evaluateAutoshareWindow } from './services/autoshare.ts'
 import { backfillMealFoodItemNames } from './services/backfill-meal-food-item-names.ts'
-import { createBearerUser } from './services/bearer-user.ts'
+import { createAdminSay, createBearerUser } from './services/bearer-user.ts'
 import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
@@ -2077,7 +2077,7 @@ const main = async () => {
       resolveFediverse,
       reprocessGarminPushes: reprocessGarminPushesForUser,
       sessionRevocation,
-      authorizeApiToken: apiTokenAuth.authorize,
+      authorizeApiToken: apiTokenAuth.authorizeTools,
       retroEnrichTimeline,
       stravaQueue: stravaQueue ?? undefined,
       sync: syncProvider,
@@ -2339,6 +2339,7 @@ const main = async () => {
 
   mountRestRouters({
     accountDeleter,
+    adminSay: createAdminSay(bearerAuth, centralDb.isAdmin),
     accountEmail,
     accountPassword,
     accountRecovery,

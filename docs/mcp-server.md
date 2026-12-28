@@ -533,10 +533,15 @@ expired token stays in the list for 30 days, in which a new expiry makes it work
 that never expires is never deleted this way.
 
 `GET /api/auth/tokens` lists the tokens, those expired in the last 30 days too, each with what it has been used for
-(`used_scopes`) and since when that is known (`used_scopes_since`). When a token with full access has been used for
-one data source and nothing else for as long as that is known, and that is at least 35 days, Settings says so and
-offers to limit it to that source. 35 days is longer than any month, so that a script that runs once a month has shown
-itself.
+(`used_scopes`) and since when that is known (`used_scopes_since`). The uses are a data source from the table above,
+`read` for reading your data, `write:<area>` for changing one area of it (`write:food`, `write:journal` and so on),
+`account` for what shows or changes a way into the account or spans several areas, `admin` for running the server and
+for hiding a comment in someone else's challenge, and `unlisted` for an attempt at what needs a signed-in session. At
+`/mcp` they are those of the tools the token called, and `read` for a request that called none.
+
+When a token with full access has been used for one data source and nothing else for as long as that is known, and that
+is at least 35 days, Settings says so and offers to limit it to that source. 35 days is longer than any month, so that a
+script that runs once a month has shown itself.
 
 A session token works too:
 
@@ -552,10 +557,10 @@ All these authentication methods are supported simultaneously. Each request acts
 
 ### What needs a signed-in session
 
-Some operations change a way into the account, hand out or end a whole account, or change the server's
-settings or who can sign in to it. What a leaked API token or a misled assistant did with one would outlast
-revoking it, so they need a session token: REST answers `403` to an API token, and the MCP tool answers a
-tool error to an API token or a connected MCP client.
+Some operations change a way into the account, hand out or end a whole account, send its notifications to a
+browser, or change the server's settings or who can sign in to it. What a leaked API token or a misled
+assistant did with one would outlast revoking it, so they need a session token: REST answers `403` to an API
+token, and the MCP tool answers a tool error to an API token or a connected MCP client.
 
 | Operation                                                                                                 | MCP tool                                                            |
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -568,6 +573,7 @@ tool error to an API token or a connected MCP client.
 | Set the recovery email (`PUT /api/account/email`)                                                         | `set_my_email`                                                      |
 | Link a download of the whole database (`POST /api/export/dump-link`)                                      | `export_data_dump`                                                  |
 | Pair a Health Bridge iPhone (`POST /api/health-bridge/pairings`)                                          | `create_health_bridge_pairing`                                      |
+| Subscribe a browser to push notifications (`POST /api/notifications/push/subscriptions`)                  | --                                                                  |
 | Delete the account (`DELETE /api/account`)                                                                | `delete_my_account`                                                 |
 | Admin: delete a user or sign one out                                                                      | `delete_user`, `revoke_user_sessions`                               |
 | Admin: change the server settings (`PATCH /api/admin/settings`) or invite (`POST /api/admin/invitations`) | --                                                                  |

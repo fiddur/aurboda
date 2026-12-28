@@ -57,7 +57,7 @@ describe('API token expiry (integration)', () => {
     const created = await createApiToken(deps, user, { expires_at, name: 'Phone' })
     if (!created.ok) throw new Error(created.reason)
     const { id } = created.api_token
-    await centralDb.recordApiTokenUse(id, 'full')
+    await centralDb.recordApiTokenUse(id, ['read'])
 
     return {
       goTo: (daysFromExpiry: number) => {

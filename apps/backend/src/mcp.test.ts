@@ -327,7 +327,7 @@ describe('MCP Server', () => {
         createMcpRouter(auth, {
           isDeletedUser,
           webHost,
-          authorizeApiToken: apiTokens.apiTokenAuth.authorize,
+          authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
         }),
       )
       return app
@@ -354,11 +354,31 @@ describe('MCP Server', () => {
       expect(response.status).toBe(401)
     })
 
-    test('a full API token is recorded as used for full access', async () => {
+    const call = (name: string, id = 1) => ({
+      id,
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { arguments: {}, name },
+    })
+
+    test.each([
+      ['reading for a request that calls no tool', initialize, ['read']],
+      ['what the tool asks for', call('list_metric_catalog'), ['read']],
+      [
+        'each thing the tools of a batch ask for',
+        [call('add_meal'), call('add_meal', 2), call('list_metric_catalog', 3)],
+        ['write:food', 'read'],
+      ],
+      [
+        'reading for a tool without a twin, one it does not know, or one an API token is refused',
+        [call('describe_tools'), call('constructor', 2), call('set_my_email', 3)],
+        ['read'],
+      ],
+    ])('records %s', async (_name, body, needs) => {
       apiTokens.calls.recorded.length = 0
       apiTokens.rows[0]!.last_used_at = null
-      await mcpPost(apiTokenApp()).set('Authorization', 'Bearer aur_pat_alice').send(initialize)
-      expect(apiTokens.calls.recorded.map(({ need }) => need)).toEqual(['full'])
+      await mcpPost(apiTokenApp()).set('Authorization', 'Bearer aur_pat_alice').send(body)
+      expect(apiTokens.calls.recorded.map((use) => use.needs)).toEqual([needs])
     })
 
     test.each([undefined, 'https://aurboda.test'])(
@@ -370,7 +390,7 @@ describe('MCP Server', () => {
           .send('{')
 
         expect(response.status).toBe(403)
-        expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:owntracks']) })
+        expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:owntracks'], 'account') })
         expect(response.headers['www-authenticate']).toBe('Bearer error="insufficient_scope"')
       },
     )
@@ -422,7 +442,7 @@ describe('MCP Server', () => {
               getOAuthToken: async (stored: readonly string[]) =>
                 stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
             } as unknown as CentralDb,
-            authorizeApiToken: apiTokens.apiTokenAuth.authorize,
+            authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
           }),
         )
         return { app, saved }
@@ -500,7 +520,7 @@ describe('MCP Server', () => {
                 stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
             } as unknown as CentralDb,
             requestDumpLink,
-            authorizeApiToken: apiTokens.apiTokenAuth.authorize,
+            authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
           }),
         )
         const response = await mcpPost(app)

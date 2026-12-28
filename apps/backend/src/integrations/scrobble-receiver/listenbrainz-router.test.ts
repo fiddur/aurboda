@@ -16,7 +16,12 @@ import {
 
 const REFUSED = [
   ['an expired token', EXPIRED_TOKEN, 401, API_TOKEN_EXPIRED_MESSAGE],
-  ['a token for another source', OTHER_SOURCE_TOKEN, 403, apiTokenScopeMessage(['source:owntracks'])],
+  [
+    'a token for another source',
+    OTHER_SOURCE_TOKEN,
+    403,
+    apiTokenScopeMessage(['source:owntracks'], 'source:scrobbles'),
+  ],
 ] as const
 
 const appWith = (deps: ReturnType<typeof fakeReceiverDeps>['deps']) =>
@@ -129,7 +134,7 @@ describe('POST /listenbrainz/1/submit-listens', () => {
 
     expect(res.status).toBe(200)
     expect(stored).toHaveLength(1)
-    expect(tokenUses.map(({ need }) => need)).toEqual(['source:scrobbles'])
+    expect(tokenUses.map(({ needs }) => needs)).toEqual([['source:scrobbles']])
   })
 
   test('refuses two listens for single', async () => {

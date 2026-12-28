@@ -1,7 +1,7 @@
 import type { TokenNeed } from '@aurboda/api-spec'
 import type { Request } from 'express'
 
-import { requiredTokenScope } from '@aurboda/api-spec'
+import { operationNeed } from '@aurboda/api-spec'
 
 import type { Auth } from '../auth.ts'
 import type { FoundApiToken } from './central-api-tokens.ts'
@@ -16,6 +16,14 @@ export interface BearerAuth {
   check: (req: Request, need: TokenNeed) => Promise<ApiTokenVerdict>
   /** `check`, recording the use of an API token when it is accepted. */
   authorize: (req: Request, need: TokenNeed) => Promise<ApiTokenVerdict>
+}
+
+/** An admin's say on a route that is open to others too. A token limited to other things does not carry it. */
+export interface AdminSay {
+  /** For what an answer shows. */
+  sees: (req: Request) => Promise<boolean>
+  /** For what is refused without it. An API token is recorded as used for it, so ask only when it decides. */
+  acts: (req: Request) => Promise<boolean>
 }
 
 export interface BearerAuthDeps {
@@ -35,9 +43,15 @@ export const isApiTokenRequest = (req: Request): boolean => {
   return token !== null && isApiToken(token)
 }
 
-/** Read where it is asked, never kept for the request: `baseUrl` and `path` differ per mount. */
-export const requestTokenNeed = (req: Request): TokenNeed =>
-  requiredTokenScope(req.method, req.baseUrl + req.path)
+/**
+ * What the route that matched asks for: its template, not the path of the request, which Express matches without
+ * regard to case. Ask only in the handlers of a route, and never keep the answer: `baseUrl` and `route` differ per
+ * mount, and Express leaves `route` set when a route calls `next()`.
+ */
+export const requestTokenNeed = (req: Request): TokenNeed => {
+  const template = (req.route as { path?: unknown } | undefined)?.path
+  return typeof template === 'string' ? operationNeed(req.method, req.baseUrl + template) : 'unlisted'
+}
 
 /**
  * The scheme is not checked beyond refusing Basic: clients that send the token after any
@@ -77,7 +91,7 @@ export const createBearerUser = ({ apiTokens, auth }: BearerAuthDeps): BearerAut
       const credential = await credentialOf(req)
       if (!credential) return { outcome: 'unknown' }
       return credential.kind === 'session'
-        ? { outcome: 'accepted', user: credential.user }
+        ? { outcome: 'accepted', scopes: null, user: credential.user }
         : judge(credential.found, need)
     }
 
@@ -90,4 +104,15 @@ export const createBearerUser = ({ apiTokens, auth }: BearerAuthDeps): BearerAut
       return credential.kind === 'session' ? credential.user : credential.found.username
     },
   }
+}
+
+export const createAdminSay = (
+  bearerAuth: Pick<BearerAuth, 'authorize' | 'check'>,
+  isAdmin: (user: string) => Promise<boolean>,
+): AdminSay => {
+  const say =
+    (ask: BearerAuth['check']) =>
+    async (req: Request): Promise<boolean> =>
+      req.user !== undefined && (await isAdmin(req.user)) && (await ask(req, 'admin')).outcome === 'accepted'
+  return { acts: say(bearerAuth.authorize), sees: say(bearerAuth.check) }
 }

@@ -39,6 +39,7 @@ import {
   type JoinedChallengeResponse,
 } from '@aurboda/api-spec'
 
+import type { AdminSay } from '../services/bearer-user.ts'
 import type { DiscoverChallenges } from '../services/challenge-discovery.ts'
 import type { FeedDeliver } from './feed-router.ts'
 
@@ -93,15 +94,15 @@ export const createChallengesRouter = (
   apiBaseUrl: string,
   discoverChallenges: DiscoverChallenges,
   threadOpts: {
+    adminSay?: AdminSay
     deliver?: FeedDeliver
-    isAdmin?: (user: string) => Promise<boolean>
     federation?: ThreadFederation
     joined?: JoinedChallengeDeps
   } = {},
 ): TypedRouter => {
   const router = typedRouter()
   const thread = createThreadDeps({ deliver: threadOpts.deliver, webHost, ...threadOpts.federation })
-  const isAdmin = threadOpts.isAdmin ?? (async () => false)
+  const { adminSay = { acts: async () => false, sees: async () => false } } = threadOpts
   const joined = threadOpts.joined ?? createJoinedChallengeDeps()
 
   router.get<Record<string, never>, ChallengesResponse>('/', authMiddleware, async (req, res) => {
@@ -175,7 +176,7 @@ export const createChallengesRouter = (
         user,
         req.query.challenge_url,
         req.query.cursor,
-        await isAdmin(user),
+        await adminSay.sees(req),
       )
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
       const { ok: _ok, ...view } = result
@@ -204,7 +205,7 @@ export const createChallengesRouter = (
       const result = await setChallengeThreadEntryHidden(
         thread,
         user,
-        await isAdmin(user),
+        () => adminSay.acts(req),
         req.body.challenge_url,
         req.params.entryId,
         true,
@@ -223,7 +224,7 @@ export const createChallengesRouter = (
       const result = await setChallengeThreadEntryHidden(
         thread,
         user,
-        await isAdmin(user),
+        () => adminSay.acts(req),
         req.query.challenge_url,
         req.params.entryId,
         false,

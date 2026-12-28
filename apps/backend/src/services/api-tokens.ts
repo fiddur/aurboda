@@ -1,6 +1,13 @@
 import type { ApiToken, CreateApiTokenBody, TokenNeed, UpdateApiTokenBody } from '@aurboda/api-spec'
 
-import { isTokenScope, tokenScopeInfo, tokenScopesAllow, UUID_RE } from '@aurboda/api-spec'
+import {
+  isSourceTokenScope,
+  LEGACY_FULL_USE,
+  tokenScopeInfo,
+  tokenScopesAllow,
+  tokenScopesOpenMcp,
+  UUID_RE,
+} from '@aurboda/api-spec'
 import { randomBytes } from 'node:crypto'
 
 import type { ApiTokenRow, ApiTokensApi, FoundApiToken } from './central-api-tokens.ts'
@@ -152,16 +159,20 @@ export const updateApiToken = async (
 }
 
 const REPLACE_HINT = 'Create another token in Settings under API tokens.'
+const CHANGE_HINT = 'Change the token, or create another, in Settings under API tokens.'
 
 export const API_TOKEN_EXPIRED_MESSAGE =
   'This API token has expired. Give it a new expiry, or create a new token, in Settings under API tokens.'
 
-/** Why a token with these scopes is refused somewhere they do not open. */
-export const apiTokenScopeMessage = (scopes: readonly string[] | null): string => {
-  const known = scopes?.find(isTokenScope)
-  return known === undefined
-    ? `This API token does not have access to this. ${REPLACE_HINT}`
-    : `This API token is only for ${tokenScopeInfo[known].name} and is refused here. ${REPLACE_HINT}`
+/** Why a token with these scopes is refused where `need` is asked for. */
+export const apiTokenScopeMessage = (scopes: readonly string[] | null, need: TokenNeed): string => {
+  const source = scopes?.find(isSourceTokenScope)
+  if (source !== undefined) {
+    return `This API token is only for ${tokenScopeInfo[source].name} and is refused here. ${REPLACE_HINT}`
+  }
+  if (need === 'account') return 'This API token is limited, and this needs full access.'
+  if (need === 'unlisted') return 'This API token is limited, and this needs a signed-in session.'
+  return `This API token is limited and may not do this. It needs "${tokenScopeInfo[need].label}" (${need}). ${CHANGE_HINT}`
 }
 
 /** Without the owner, so that a caller cannot take a refused token for a signed-in user. */
@@ -173,7 +184,21 @@ export interface ApiTokenRefusal {
 }
 
 /** Never a bare username: a caller has to look at the outcome before it has a user to act as. */
-export type ApiTokenVerdict = { outcome: 'accepted'; user: string } | { outcome: 'unknown' } | ApiTokenRefusal
+export type ApiTokenVerdict =
+  | { outcome: 'accepted'; user: string; scopes: readonly string[] | null }
+  | { outcome: 'unknown' }
+  | ApiTokenRefusal
+
+/** Accepted at `/mcp`, where each tool asks for its own need. */
+export type ApiTokenToolsVerdict =
+  | Exclude<ApiTokenVerdict, { outcome: 'accepted' }>
+  | (Extract<ApiTokenVerdict, { outcome: 'accepted' }> & {
+      /**
+       * The needs of the tools called. Without any the request counts as reading: a token whose record names one
+       * source alone is offered to be limited to it, which would shut it out of `/mcp`.
+       */
+      recordUse: (needs: readonly TokenNeed[]) => void
+    })
 
 /** The RFC 6750 `error` of a refusal, for `WWW-Authenticate`. */
 export const bearerErrorOf: Readonly<Record<ApiTokenRefusal['reason'], string>> = {
@@ -190,6 +215,7 @@ export interface ApiTokenAuth {
   use: (found: FoundApiToken | null, need: TokenNeed) => ApiTokenVerdict
   /** With an `owner`, a token of anyone else's is unknown, and no use of it is recorded. */
   authorize: (token: string, need: TokenNeed, owner?: string) => Promise<ApiTokenVerdict>
+  authorizeTools: (token: string) => Promise<ApiTokenToolsVerdict>
 }
 
 export interface ApiTokenAuthDeps {
@@ -206,7 +232,7 @@ export const createApiTokenAuth = ({ centralDb, isDeletedUser, now }: ApiTokenAu
     return found && !isDeletedUser(found.username) ? found : null
   }
 
-  const check: ApiTokenAuth['check'] = (found, need) => {
+  const judge = (found: FoundApiToken | null, need: TokenNeed, opens: boolean): ApiTokenVerdict => {
     if (!found) return { outcome: 'unknown' }
     if (isExpired(found, now())) {
       return {
@@ -216,29 +242,38 @@ export const createApiTokenAuth = ({ centralDb, isDeletedUser, now }: ApiTokenAu
         status: 401,
       }
     }
-    if (!tokenScopesAllow(found.scopes, need)) {
+    if (!opens) {
       return {
-        message: apiTokenScopeMessage(found.scopes),
+        message: apiTokenScopeMessage(found.scopes, need),
         outcome: 'refused',
         reason: 'wrong_scope',
         status: 403,
       }
     }
-    return { outcome: 'accepted', user: found.username }
+    return { outcome: 'accepted', scopes: found.scopes, user: found.username }
   }
 
-  const isRecorded = ({ last_used_at, used_scopes }: FoundApiToken, need: TokenNeed): boolean =>
-    last_used_at !== null &&
-    now().getTime() - last_used_at.getTime() <= LAST_USED_RESOLUTION_MS &&
-    (used_scopes ?? []).includes(need)
+  const check: ApiTokenAuth['check'] = (found, need) =>
+    judge(found, need, found !== null && tokenScopesAllow(found.scopes, need))
+
+  const isRecorded = ({ last_used_at, used_scopes }: FoundApiToken, needs: readonly TokenNeed[]): boolean => {
+    if (last_used_at === null || now().getTime() - last_used_at.getTime() > LAST_USED_RESOLUTION_MS) {
+      return false
+    }
+    const used = used_scopes ?? []
+    return !used.includes(LEGACY_FULL_USE) && needs.every((need) => used.includes(need))
+  }
+
+  const record = (found: FoundApiToken, needs: readonly TokenNeed[]): void => {
+    if (isRecorded(found, needs)) return
+    centralDb.recordApiTokenUse(found.id, needs).catch((err: unknown) => {
+      console.error('Failed to record API token use:', err)
+    })
+  }
 
   const use: ApiTokenAuth['use'] = (found, need) => {
     const verdict = check(found, need)
-    if (found && verdict.outcome === 'accepted' && !isRecorded(found, need)) {
-      centralDb.recordApiTokenUse(found.id, need).catch((err: unknown) => {
-        console.error('Failed to record API token use:', err)
-      })
-    }
+    if (found && verdict.outcome === 'accepted') record(found, [need])
     return verdict
   }
 
@@ -246,6 +281,17 @@ export const createApiTokenAuth = ({ centralDb, isDeletedUser, now }: ApiTokenAu
     authorize: async (token, need, owner) => {
       const found = await find(token)
       return owner !== undefined && found?.username !== owner ? { outcome: 'unknown' } : use(found, need)
+    },
+    authorizeTools: async (token) => {
+      const found = await find(token)
+      if (!found) return { outcome: 'unknown' }
+      const verdict = judge(found, 'account', tokenScopesOpenMcp(found.scopes))
+      return verdict.outcome === 'accepted'
+        ? {
+            ...verdict,
+            recordUse: (needs) => record(found, needs.length > 0 ? [...new Set(needs)] : ['read']),
+          }
+        : verdict
     },
     check,
     find,

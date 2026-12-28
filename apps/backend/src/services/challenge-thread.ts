@@ -1185,11 +1185,11 @@ export const addChallengeComment = async (
   }
 }
 
-/** Hide or unhide an entry: the host of the challenge or an admin only. */
+/** Hide or unhide an entry: the host of the challenge or an admin only. `isAdmin` is asked for others than the host. */
 export const setChallengeThreadEntryHidden = async (
   deps: ChallengeThreadDeps,
   user: string,
-  isAdmin: boolean,
+  isAdmin: () => Promise<boolean>,
   challengeUrl: string,
   entryId: string,
   hidden: boolean,
@@ -1199,7 +1199,7 @@ export const setChallengeThreadEntryHidden = async (
   }
   const resolved = await resolveHostedChallenge(deps.webHost, challengeUrl, deps.loadChallenge)
   if (!resolved.ok) return resolved
-  if (resolved.host !== user && !isAdmin) {
+  if (resolved.host !== user && !(await isAdmin())) {
     return failure(403, 'Only the host of the challenge can hide comments')
   }
   const entry = await deps.setHidden(resolved.host, resolved.challenge.id, entryId, hidden)

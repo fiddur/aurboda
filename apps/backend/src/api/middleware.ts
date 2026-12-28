@@ -74,8 +74,8 @@ const refusalError = (res: Response, { message, reason, status }: ApiTokenRefusa
  * items (independent of the fingerprint, since a same-version restore
  * migrates nothing) and one-shot backfills gated via sync_state.
  *
- * An API token has to hold what `requestTokenNeed` says of the operation: full access, unless the operation is
- * listed there, so one limited to a data source is refused on every route that is not.
+ * A limited API token has to hold what `requestTokenNeed` says of the route that matched, so one is refused on a
+ * route that nobody chose a scope for.
  *
  * With an account gate, a write by a read-only account (its plan expired past the
  * grace period) is answered 402 unless `isAllowedWhenReadOnly` lets it through.

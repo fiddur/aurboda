@@ -1,4 +1,4 @@
-import type { TokenNeed } from '@aurboda/api-spec'
+import { LEGACY_FULL_USE, type TokenNeed } from '@aurboda/api-spec'
 
 import type { ApiTokenRow, ApiTokensApi } from '../services/central-api-tokens.ts'
 
@@ -14,7 +14,7 @@ export type ApiTokenSeed = Partial<StoredApiToken> & { token: string; username: 
 /** The `api_tokens` table of the central database in memory, by the clock `now`. */
 export const createFakeApiTokensDb = (now: () => Date = () => new Date()) => {
   const rows: StoredApiToken[] = []
-  const calls = { find: 0, recorded: [] as { id: string; need: TokenNeed }[] }
+  const calls = { find: 0, recorded: [] as { id: string; needs: readonly TokenNeed[] }[] }
 
   const insert = (row: Omit<StoredApiToken, 'created_at' | 'id'> & { created_at?: Date; id?: string }) => {
     const stored: StoredApiToken = {
@@ -53,13 +53,15 @@ export const createFakeApiTokensDb = (now: () => Date = () => new Date()) => {
       return { expires_at, id, last_used_at, scopes, used_scopes, username }
     },
     listApiTokens: async (username) => rows.filter((row) => row.username === username).map(withoutHash),
-    recordApiTokenUse: async (id, need) => {
-      calls.recorded.push({ id, need })
+    recordApiTokenUse: async (id, needs) => {
+      calls.recorded.push({ id, needs })
       const row = rows.find((candidate) => candidate.id === id)
       if (!row) return
+      const startsOver = (row.used_scopes ?? []).includes(LEGACY_FULL_USE)
+      if (startsOver) row.used_scopes_since = now()
       row.used_scopes_since ??= row.last_used_at === null ? row.created_at : now()
       row.last_used_at = now()
-      row.used_scopes = [...new Set([...(row.used_scopes ?? []), need])]
+      row.used_scopes = startsOver ? [...needs] : [...new Set([...(row.used_scopes ?? []), ...needs])]
     },
     updateApiToken: async (username, id, patch) => {
       const row = rows.find((candidate) => candidate.username === username && candidate.id === id)

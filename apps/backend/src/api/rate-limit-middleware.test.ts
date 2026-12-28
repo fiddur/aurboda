@@ -480,4 +480,36 @@ describe('bearerAccount', () => {
     for (let i = 0; i < RATE_LIMITS.uploads.capacity; i++) expect(await upload('aur_pat_full')).toBe(200)
     expect(await upload('aur_pat_full')).toBe(429)
   })
+
+  test.each([
+    ['/profile/avatar', 'write:settings'],
+    ['/challenges/c1/banner', 'write:social'],
+    ['/feed/images', 'write:social'],
+    ['/notes/n1/attachments', 'write:journal'],
+    ['/uploads', 'account'],
+    ['/icons', 'write:settings'],
+  ])(
+    "a token limited to what POST %s asks for draws on its owner's upload budget there",
+    async (path, scope) => {
+      const { accountOf } = setup([{ scopes: [scope], token: 'aur_pat_limited', username: 'alice' }])
+      const app = express()
+      mountRateLimits(
+        app,
+        createRateLimits({
+          accountOf,
+          clientIp: () => undefined,
+          now: () => 0,
+          uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
+        }),
+      )
+      app.post(path, (_req, res) => {
+        res.json({ success: true })
+      })
+      const upload = async () =>
+        (await supertest(app).post(path).set('Authorization', 'Bearer aur_pat_limited')).status
+
+      for (let i = 0; i < RATE_LIMITS.uploads.capacity; i++) expect(await upload()).toBe(200)
+      expect(await upload()).toBe(429)
+    },
+  )
 })

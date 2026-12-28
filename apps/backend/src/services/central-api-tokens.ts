@@ -1,5 +1,7 @@
 import type { TokenNeed } from '@aurboda/api-spec'
 
+import { LEGACY_FULL_USE } from '@aurboda/api-spec'
+
 import type { Queryable } from '../db/pool.ts'
 
 import { storedTokenHash } from './api-token-hash.ts'
@@ -94,7 +96,7 @@ export interface ApiTokensApi {
   ) => Promise<{ before: ApiTokenRow; after: ApiTokenRow } | undefined>
   /** The token stored under any of the hashes. */
   findApiTokenByHash: (hashes: readonly string[]) => Promise<FoundApiToken | null>
-  recordApiTokenUse: (id: string, need: TokenNeed) => Promise<void>
+  recordApiTokenUse: (id: string, needs: readonly TokenNeed[]) => Promise<void>
   /** Resolves undefined when the token is gone. */
   findApiTokenExpiry: (id: string) => Promise<{ expires_at: Date | null } | undefined>
   /** Every user's, soonest first. A token without an expiry is never among them. */
@@ -189,17 +191,21 @@ export const createApiTokensApi = (
 
   // One statement, which PostgreSQL re-evaluates on the locked row, so concurrent first uses neither
   // lose nor double an entry. `used_scopes_since` is the creation only where nothing went unrecorded.
-  recordApiTokenUse: async (id, need) => {
+  // `full` says that something was not told apart, so what is known starts over from now.
+  recordApiTokenUse: async (id, needs) => {
     const client = await getClient()
     await client.query(
       `UPDATE api_tokens SET
          last_used_at = NOW(),
-         used_scopes_since = COALESCE(used_scopes_since,
-           CASE WHEN last_used_at IS NULL THEN created_at ELSE NOW() END),
-         used_scopes = CASE WHEN $2 = ANY(COALESCE(used_scopes, '{}')) THEN used_scopes
-           ELSE array_append(used_scopes, $2) END
+         used_scopes_since = CASE
+           WHEN $3 = ANY(used_scopes) THEN NOW()
+           ELSE COALESCE(used_scopes_since, CASE WHEN last_used_at IS NULL THEN created_at ELSE NOW() END) END,
+         used_scopes = CASE
+           WHEN $3 = ANY(used_scopes) THEN $2::text[]
+           ELSE COALESCE(used_scopes, '{}') || ARRAY(
+             SELECT need FROM unnest($2::text[]) AS need WHERE need <> ALL(COALESCE(used_scopes, '{}'))) END
        WHERE id = $1`,
-      [id, need],
+      [id, needs, LEGACY_FULL_USE],
     )
   },
 

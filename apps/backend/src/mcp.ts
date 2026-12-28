@@ -5,8 +5,9 @@
  *
  * Tool registrations are split into focused modules under mcp/.
  */
-import type { ChangelogRelease, HomeAssistantSyncResult } from '@aurboda/api-spec'
+import type { ChangelogRelease, HomeAssistantSyncResult, TokenNeed } from '@aurboda/api-spec'
 
+import { toolNeeds } from '@aurboda/api-spec'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import {
@@ -78,6 +79,7 @@ import { registerAdminSessionTools } from './mcp/admin-session-tools.ts'
 import { registerAdminUserTools } from './mcp/admin-user-tools.ts'
 import {
   type McpCredentialKind,
+  isSessionOnlyTool,
   mcpCredentialKind,
   refuseSessionOnlyTools,
   sessionOnlyRefusals,
@@ -205,7 +207,7 @@ interface McpDeps {
   /** The releases of `CHANGELOG.md` (`get_changelog`). */
   changelog?: readonly ChangelogRelease[]
   centralDb?: CentralDb
-  authorizeApiToken?: ApiTokenAuth['authorize']
+  authorizeApiToken?: ApiTokenAuth['authorizeTools']
   deductionQueue?: DeductionQueue
   /** Open challenges from followed peers (`discover_challenges`). */
   discoverChallenges?: DiscoverChallenges
@@ -277,7 +279,11 @@ const registerOptionalAdminTools = (server: McpServer, user: string, centralDb: 
   if (deps.postUpdateResender) registerAdminFederationTools(server, user, centralDb, deps.postUpdateResender)
 }
 
-const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
+const createMcpServer = (
+  user: string,
+  deps: McpDeps = {},
+  recordUse?: McpCredential['recordUse'],
+): McpServer => {
   const server = new McpServer(
     {
       name: 'aurboda',
@@ -399,6 +405,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     deliver: deps.feedDeliver,
     discoverChallenges: deps.discoverChallenges,
     isAdmin: deps.centralDb?.isAdmin,
+    onAdminUse: () => recordUse?.(['admin']),
     threadFederation: deps.threadFederation,
     webHost: deps.webHost,
   })
@@ -415,6 +422,8 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
 interface McpCredential {
   kind: McpCredentialKind
   user: string
+  /** An API token's: what the tools it calls ask for. */
+  recordUse?: (needs: readonly TokenNeed[]) => void
 }
 
 type McpCredentialVerdict =
@@ -447,14 +456,14 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     const token = authHeader.slice('Bearer '.length)
     const kind = mcpCredentialKind(token)
 
-    const accepted = (user: string | null): McpCredentialVerdict =>
+    const accepted = (user: string | null, recordUse?: McpCredential['recordUse']): McpCredentialVerdict =>
       !user || deps.isDeletedUser?.(user)
         ? { outcome: 'unknown' }
-        : { credential: { kind, user }, outcome: 'accepted' }
+        : { credential: { kind, recordUse, user }, outcome: 'accepted' }
 
     if (kind !== 'api_token') return accepted(await accountToken(kind, token))
-    const verdict = (await deps.authorizeApiToken?.(token, 'full')) ?? { outcome: 'unknown' }
-    return verdict.outcome === 'accepted' ? accepted(verdict.user) : verdict
+    const verdict = (await deps.authorizeApiToken?.(token)) ?? { outcome: 'unknown' }
+    return verdict.outcome === 'accepted' ? accepted(verdict.user, verdict.recordUse) : verdict
   }
 
   const authChallenge = (refusal?: ApiTokenRefusal): string | undefined => {
@@ -488,7 +497,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
 
   // The credential comes first, so a caller without one cannot make the server parse a body.
   router.post('/', requireCredential, parseBody, async (req: Request, res: Response<unknown, McpLocals>) => {
-    const { kind, user } = res.locals.credential
+    const { kind, recordUse, user } = res.locals.credential
 
     if (mcpRequestBudgetError(req.body) !== null) {
       res
@@ -498,13 +507,14 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     }
 
     const tools = mcpToolCallNames(req.body)
+    recordUse?.(tools.flatMap((tool) => (isSessionOnlyTool(tool) ? [] : (toolNeeds(tool) ?? []))))
     for (const tool of tools) {
       recordUsage(user, isMutatingMcpTool(tool) ? 'write' : 'read', 'mcp')
     }
     const refusal =
       deps.accountGate && tools.some(isMutatingMcpTool) ? await safeRefusal(deps.accountGate, user) : null
 
-    const server = createMcpServer(user, deps)
+    const server = createMcpServer(user, deps, recordUse)
     if (refusal) refuseMutatingTools(server, refusal)
     if (kind !== 'session') refuseSessionOnlyTools(server, sessionOnlyRefusals[kind])
     const transport = new StreamableHTTPServerTransport({

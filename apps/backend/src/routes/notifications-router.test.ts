@@ -343,6 +343,20 @@ describe('browser push routes', () => {
     ])
   })
 
+  test('POST /push/subscriptions needs a signed-in session: an API token gets 403 and nothing is stored', async () => {
+    const { webPush, calls } = fakeWebPush()
+    const subscribe = (token: string) =>
+      supertest(pushApp(webPush))
+        .post('/notifications/push/subscriptions')
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+
+    expect((await subscribe('aur_pat_full')).status).toBe(403)
+    expect(calls).toEqual([])
+    expect((await subscribe('a-session-token')).status).toBe(200)
+    expect(calls).toHaveLength(1)
+  })
+
   test('POST /push/subscriptions refuses an invalid body, a bad endpoint and a disabled server', async () => {
     const invalid = await supertest(pushApp(fakeWebPush().webPush))
       .post('/notifications/push/subscriptions')
