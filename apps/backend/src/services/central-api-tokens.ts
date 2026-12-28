@@ -1,6 +1,10 @@
+import type { TokenNeed } from '@aurboda/api-spec'
+
 import type { Queryable } from '../db/pool.ts'
 
-/** Only the SHA-256 of a token is stored: the secret is shown to the user once, at creation. */
+import { scopedTokenHash } from './api-token-hash.ts'
+
+/** Only a hash of a token is stored: the secret is shown to the user once, at creation. */
 export const CREATE_API_TOKENS_TABLE = `
   CREATE TABLE IF NOT EXISTS api_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -15,35 +19,73 @@ export const CREATE_API_TOKENS_TABLE = `
 export const CREATE_API_TOKENS_INDEX =
   'CREATE INDEX IF NOT EXISTS idx_api_tokens_username ON api_tokens (username)'
 
-export interface ApiTokenRow {
+export const ALTER_API_TOKENS_COLUMNS = `
+  ALTER TABLE api_tokens
+    ADD COLUMN IF NOT EXISTS scopes TEXT[],
+    ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS used_scopes TEXT[],
+    ADD COLUMN IF NOT EXISTS used_scopes_since TIMESTAMPTZ
+`
+
+/** What a token may do and has done. `scopes` null, and nothing else, is full access. */
+interface ApiTokenAccess {
+  last_used_at: Date | null
+  scopes: string[] | null
+  expires_at: Date | null
+  used_scopes: string[] | null
+}
+
+export interface ApiTokenRow extends ApiTokenAccess {
   id: string
   username: string
   name: string
   created_at: Date
-  last_used_at: Date | null
+  used_scopes_since: Date | null
 }
 
-export interface ApiTokenOwner {
+export interface FoundApiToken extends ApiTokenAccess {
   id: string
   username: string
-  last_used_at: Date | null
+}
+
+export interface NewApiToken {
+  username: string
+  name: string
+  token_hash: string
+  scopes: readonly string[] | null
+  expires_at: Date | null
+}
+
+/** A field left out is unchanged. */
+export interface ApiTokenPatch {
+  name?: string
+  scopes?: readonly string[] | null
+  expires_at?: Date | null
 }
 
 export interface ApiTokensApi {
   /** Resolves undefined, storing nothing, when the user already has `limit` tokens. */
-  createApiTokenWithinLimit: (
-    token: { username: string; name: string; token_hash: string },
-    limit: number,
-  ) => Promise<ApiTokenRow | undefined>
+  createApiTokenWithinLimit: (token: NewApiToken, limit: number) => Promise<ApiTokenRow | undefined>
   /** Newest first. */
   listApiTokens: (username: string) => Promise<ApiTokenRow[]>
   /** Only the user's own token; resolves false when there is none with that id. */
   deleteApiToken: (username: string, id: string) => Promise<boolean>
-  findApiTokenByHash: (tokenHash: string) => Promise<ApiTokenOwner | null>
-  touchApiToken: (id: string) => Promise<void>
+  /** Only the user's own token; resolves undefined when there is none with that id. */
+  updateApiToken: (
+    username: string,
+    id: string,
+    patch: ApiTokenPatch,
+  ) => Promise<{ before: ApiTokenRow; after: ApiTokenRow } | undefined>
+  /** The token stored under any of the hashes. */
+  findApiTokenByHash: (hashes: readonly string[]) => Promise<FoundApiToken | null>
+  recordApiTokenUse: (id: string, need: TokenNeed) => Promise<void>
 }
 
-const ROW_COLUMNS = 'id, username, name, created_at, last_used_at'
+const ROW_COLUMNS =
+  'id, username, name, created_at, last_used_at, scopes, expires_at, used_scopes, used_scopes_since'
+
+/** An undefined that slipped through as `scopes` would be stored as NULL, which is full access. */
+const patched = <T>(value: T | undefined, current: T): T => (value === undefined ? current : value)
 
 export const createApiTokensApi = (
   getClient: () => Promise<Queryable>,
@@ -51,7 +93,7 @@ export const createApiTokensApi = (
 ): ApiTokensApi => ({
   // The lock serialises one user's creates: under READ COMMITTED a count alone would let
   // concurrent creates all see room for one more.
-  createApiTokenWithinLimit: ({ username, name, token_hash }, limit) =>
+  createApiTokenWithinLimit: ({ username, name, token_hash, scopes, expires_at }, limit) =>
     withTransaction(async (tx) => {
       await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`api_tokens:${username}`])
       const counted = await tx.query<{ count: number }>(
@@ -60,8 +102,9 @@ export const createApiTokensApi = (
       )
       if ((counted.rows[0]?.count ?? 0) >= limit) return undefined
       const result = await tx.query<ApiTokenRow>(
-        `INSERT INTO api_tokens (username, name, token_hash) VALUES ($1, $2, $3) RETURNING ${ROW_COLUMNS}`,
-        [username, name, token_hash],
+        `INSERT INTO api_tokens (username, name, token_hash, scopes, expires_at, used_scopes, used_scopes_since)
+         VALUES ($1, $2, $3, $4, $5, '{}', NOW()) RETURNING ${ROW_COLUMNS}`,
+        [username, name, token_hash, scopes, expires_at],
       )
       return result.rows[0]!
     }),
@@ -75,11 +118,12 @@ export const createApiTokensApi = (
     return (result.rowCount ?? 0) > 0
   },
 
-  findApiTokenByHash: async (tokenHash) => {
+  findApiTokenByHash: async (hashes) => {
     const client = await getClient()
-    const result = await client.query<ApiTokenOwner>(
-      'SELECT id, username, last_used_at FROM api_tokens WHERE token_hash = $1',
-      [tokenHash],
+    const result = await client.query<FoundApiToken>(
+      `SELECT id, username, last_used_at, scopes, expires_at, used_scopes
+       FROM api_tokens WHERE token_hash = ANY($1)`,
+      [hashes],
     )
     return result.rows[0] ?? null
   },
@@ -93,8 +137,42 @@ export const createApiTokensApi = (
     return result.rows
   },
 
-  touchApiToken: async (id) => {
+  // One statement, which PostgreSQL re-evaluates on the locked row, so concurrent first uses neither
+  // lose nor double an entry. `used_scopes_since` is the creation only where nothing went unrecorded.
+  recordApiTokenUse: async (id, need) => {
     const client = await getClient()
-    await client.query('UPDATE api_tokens SET last_used_at = NOW() WHERE id = $1', [id])
+    await client.query(
+      `UPDATE api_tokens SET
+         last_used_at = NOW(),
+         used_scopes_since = COALESCE(used_scopes_since,
+           CASE WHEN last_used_at IS NULL THEN created_at ELSE NOW() END),
+         used_scopes = CASE WHEN $2 = ANY(COALESCE(used_scopes, '{}')) THEN used_scopes
+           ELSE array_append(used_scopes, $2) END
+       WHERE id = $1`,
+      [id, need],
+    )
   },
+
+  updateApiToken: (username, id, patch) =>
+    withTransaction(async (tx) => {
+      const found = await tx.query<ApiTokenRow & { token_hash: string }>(
+        `SELECT ${ROW_COLUMNS}, token_hash FROM api_tokens WHERE username = $1 AND id = $2 FOR UPDATE`,
+        [username, id],
+      )
+      if (!found.rows[0]) return undefined
+      const { token_hash, ...before } = found.rows[0]
+      const scopes = patched(patch.scopes, before.scopes)
+      const updated = await tx.query<ApiTokenRow>(
+        `UPDATE api_tokens SET name = $2, scopes = $3, expires_at = $4, token_hash = $5
+         WHERE id = $1 RETURNING ${ROW_COLUMNS}`,
+        [
+          id,
+          patched(patch.name, before.name),
+          scopes,
+          patched(patch.expires_at, before.expires_at),
+          scopes === null ? token_hash : scopedTokenHash(token_hash),
+        ],
+      )
+      return { after: updated.rows[0]!, before }
+    }),
 })

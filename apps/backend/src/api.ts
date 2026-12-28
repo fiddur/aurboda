@@ -256,7 +256,7 @@ import { createTimelineBackfiller } from './services/activitypub/timeline-backfi
 import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enrich.ts'
 import { createAdminAudit } from './services/admin-audit.ts'
 import { createAdminUsers } from './services/admin-users.ts'
-import { resolveApiToken } from './services/api-tokens.ts'
+import { createApiTokenAuth } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { serverSideActivityFileImports } from './services/archive-imports/server-side.ts'
@@ -527,12 +527,8 @@ const main = async () => {
   await sessionsValidFrom.load()
   const stopSessionsValidFromRefresh = sessionsValidFrom.startRefreshing()
   const auth = createAuth(sessionSecret, { sessionsValidFrom: sessionsValidFrom.get })
-  // Account deletion removes the user's tokens only as a best-effort step, so a deleted user is also refused here.
-  const resolveUserApiToken = async (token: string) => {
-    const user = await resolveApiToken({ centralDb, now: () => new Date() }, token)
-    return user && !isDeletedUser(user) ? user : null
-  }
-  const bearerUser = createBearerUser({ auth, resolveApiToken: resolveUserApiToken })
+  const apiTokenAuth = createApiTokenAuth({ centralDb, isDeletedUser, now: () => new Date() })
+  const bearerAuth = createBearerUser({ apiTokens: apiTokenAuth, auth })
 
   const usageRecorder = createUsageRecorder({
     flush: (rows) => centralDb.upsertUsageRows(rows.filter((row) => !isDeletedUser(row.username))),
@@ -1071,7 +1067,7 @@ const main = async () => {
 
   const clientIp = createClientIp((message) => console.warn(message))
   const rateLimits = createRateLimits({
-    accountOf: bearerAccount(bearerUser),
+    accountOf: bearerAccount(bearerAuth),
     clientIp,
     now: Date.now,
     uploadLimiter: accountUploadLimiter,
@@ -2042,7 +2038,7 @@ const main = async () => {
       resolveFediverse,
       reprocessGarminPushes: reprocessGarminPushesForUser,
       sessionRevocation,
-      resolveApiToken: resolveUserApiToken,
+      authorizeApiToken: apiTokenAuth.authorize,
       retroEnrichTimeline,
       stravaQueue: stravaQueue ?? undefined,
       sync: syncProvider,
@@ -2110,7 +2106,7 @@ const main = async () => {
     listScrobbles: (user: string, page: ScrobblePageParams) => getScrobblePage(user, page),
     onActivitySynced: activityNotifier,
     readOnlyRefusal: (user: string) => safeRefusal(accountGate, user),
-    resolveApiToken: resolveUserApiToken,
+    authorizeApiToken: apiTokenAuth.authorize,
     scrobbleSpan: (user: string) => getScrobbleSpan(user),
     storeScrobbles: (user: string, scrobbles: Scrobble[]) =>
       storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),
@@ -2126,10 +2122,10 @@ const main = async () => {
   httpd.use('/webhooks/wahoo', json({ limit: '64kb' }))
   httpd.use(json({ limit: '10mb' }))
 
-  httpd.use(createAuditLogMiddleware(bearerUser, isDeletedUser))
+  httpd.use(createAuditLogMiddleware(bearerAuth, isDeletedUser))
   httpd.use(createUsageMiddleware(recordUsage))
 
-  const authMiddleware = createAuthMiddleware(bearerUser, unauthorized, isDeletedUser, accountGate)
+  const authMiddleware = createAuthMiddleware(bearerAuth, unauthorized, isDeletedUser, accountGate)
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
   const serviceRole = process.env.PGUSER
 
@@ -2267,7 +2263,7 @@ const main = async () => {
       insertLocation,
       insertPlace,
       loginToUserDb,
-      resolveApiToken: resolveUserApiToken,
+      authorizeApiToken: apiTokenAuth.authorize,
       serviceRole,
       userExists: (username) => userExists(userDb, username),
       readOnlyRefusal: (user) => safeRefusal(accountGate, user),

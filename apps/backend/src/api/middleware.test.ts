@@ -16,8 +16,10 @@ import type { Auth } from '../auth.ts'
 import type { AccountGate } from '../services/account-gate.ts'
 
 import { createAuth } from '../auth.ts'
-import { httpError } from '../http-error.ts'
+import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
+import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from '../services/api-tokens.ts'
 import { createBearerUser } from '../services/bearer-user.ts'
+import { type ApiTokenSeed, createTestApiTokenAuth } from '../test/fake-api-tokens-db.ts'
 
 vi.mock('../db/index.ts', () => ({ migrateSchemaIfNeeded: vi.fn(async () => {}) }))
 vi.mock('../services/audit-log.ts', () => ({
@@ -65,14 +67,14 @@ const auth: Auth = {
   },
 }
 
-/** Live API tokens, by secret; deleting one revokes it. */
-const apiTokens = new Map<string, string>()
-const bearerUser = createBearerUser({ auth, resolveApiToken: async (token) => apiTokens.get(token) ?? null })
+const apiTokens = createTestApiTokenAuth([])
+const revokeApiTokens = () => apiTokens.rows.splice(0)
+const bearerAuth = createBearerUser({ apiTokens: apiTokens.apiTokenAuth, auth })
 
 /** One app per test, so the middleware's per-instance map starts empty. */
 const buildApp = (isDeletedUser?: (user: string) => boolean) => {
   const httpd = express()
-  httpd.use(createAuthMiddleware(bearerUser, httpError(401, 'Unauthorized'), isDeletedUser))
+  httpd.use(createAuthMiddleware(bearerAuth, httpError(401, 'Unauthorized'), isDeletedUser))
   httpd.get('/who', (req, res) => {
     res.json({ user: req.user })
   })
@@ -87,7 +89,9 @@ const get = (httpd: express.Express, user: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
-  apiTokens.clear()
+  revokeApiTokens()
+  apiTokens.calls.find = 0
+  apiTokens.calls.recorded.length = 0
   vi.mocked(db.migrateSchemaIfNeeded).mockResolvedValue(undefined)
   vi.mocked(backfill.backfillScreentimeActivities).mockResolvedValue({ created: 0, skipped: true })
   vi.mocked(retype.retypeLegacyScreentime).mockResolvedValue({ deduplicated: 0, retyped: 0, skipped: true })
@@ -201,9 +205,15 @@ test('a token lookup that fails is a server fault, not a refused token', async (
   const httpd = express()
   httpd.use(
     createAuthMiddleware(
-      async () => {
-        throw new Error('connect ECONNREFUSED 10.0.0.5:5432')
-      },
+      createBearerUser({
+        apiTokens: {
+          ...apiTokens.apiTokenAuth,
+          find: async () => {
+            throw new Error('connect ECONNREFUSED 10.0.0.5:5432')
+          },
+        },
+        auth,
+      }),
       httpError(401, 'Unauthorized'),
     ),
   )
@@ -231,7 +241,7 @@ describe('createAuthMiddleware with an API token', () => {
     supertest(httpd).get('/who').set('Authorization', `Bearer ${token}`)
 
   test('an API token authenticates as its owner', async () => {
-    apiTokens.set('aur_pat_alice', 'alice')
+    apiTokens.seed({ token: 'aur_pat_alice', username: 'alice' })
     const response = await withToken(buildApp(), 'aur_pat_alice')
 
     expect(response.status).toBe(200)
@@ -240,18 +250,18 @@ describe('createAuthMiddleware with an API token', () => {
 
   test('an unknown or revoked API token is refused without touching the schema', async () => {
     const httpd = buildApp()
-    apiTokens.set('aur_pat_alice', 'alice')
+    apiTokens.seed({ token: 'aur_pat_alice', username: 'alice' })
     expect((await withToken(httpd, 'aur_pat_alice')).status).toBe(200)
     vi.mocked(db.migrateSchemaIfNeeded).mockClear()
 
-    apiTokens.delete('aur_pat_alice')
+    revokeApiTokens()
     expect((await withToken(httpd, 'aur_pat_alice')).status).toBe(401)
     expect((await withToken(httpd, 'aur_pat_unknown')).status).toBe(401)
     expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
   })
 
   test("a deleted user's API token is refused like their session token", async () => {
-    apiTokens.set('aur_pat_gone', 'gone')
+    apiTokens.seed({ token: 'aur_pat_gone', username: 'gone' })
     const response = await withToken(
       buildApp((user) => user === 'gone'),
       'aur_pat_gone',
@@ -259,6 +269,107 @@ describe('createAuthMiddleware with an API token', () => {
 
     expect(response.status).toBe(401)
     expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
+  })
+})
+
+describe('createAuthMiddleware with a limited or expired API token', () => {
+  const buildScopedApp = () => {
+    const httpd = express()
+    httpd.use(express.json())
+    httpd.use(createAuditLogMiddleware(bearerAuth))
+    const authMiddleware = createAuthMiddleware(bearerAuth, httpError(401, 'Unauthorized'))
+    const seenUsers: (string | undefined)[] = []
+    const ok = (req: express.Request, res: express.Response) => {
+      res.json({ user: req.user })
+    }
+    httpd.get('/activities', authMiddleware, ok)
+    httpd.post('/activities', authMiddleware, ok)
+    const syncRouter = express.Router()
+    syncRouter.post('/activitywatch', authMiddleware, ok)
+    syncRouter.get('/activitywatch/status', authMiddleware, ok)
+    httpd.use('/sync', syncRouter)
+    httpd.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      seenUsers.push(req.user)
+      const status = isHttpError(err) ? err.status : 500
+      res.status(status).json(errorResponseBody(err, status))
+    })
+    return { http: supertest(httpd), seenUsers }
+  }
+  const bearer = { Authorization: 'Bearer aur_pat_alice' }
+  const seedToken = (seed: Partial<ApiTokenSeed>) =>
+    apiTokens.seed({ token: 'aur_pat_alice', username: 'alice', ...seed })
+
+  test('a source token is refused on another route with 403, its message and WWW-Authenticate, without touching the schema or req.user', async () => {
+    seedToken({ scopes: ['source:owntracks'] })
+    const { http, seenUsers } = buildScopedApp()
+    const response = await http.get('/activities').set(bearer)
+
+    expect(response.status).toBe(403)
+    expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:owntracks']), success: false })
+    expect(response.headers['www-authenticate']).toBe('Bearer error="insufficient_scope"')
+    expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
+    expect(seenUsers).toEqual([undefined])
+    expect(apiTokens.calls.recorded).toEqual([])
+  })
+
+  test('an ActivityWatch token passes on POST /sync/activitywatch mounted under a router, with and without a trailing slash, and not on GET /sync/activitywatch/status', async () => {
+    seedToken({ scopes: ['source:activitywatch'] })
+    const { http } = buildScopedApp()
+
+    for (const path of ['/sync/activitywatch', '/sync/activitywatch/']) {
+      const response = await http.post(path).set(bearer).send({})
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ user: 'alice' })
+    }
+    expect((await http.get('/sync/activitywatch/status').set(bearer)).status).toBe(403)
+    expect((await http.post('/activities').set(bearer).send({})).status).toBe(403)
+  })
+
+  test('a spelling the router serves but the map does not know refuses a source token', async () => {
+    seedToken({ scopes: ['source:activitywatch'] })
+    const { http } = buildScopedApp()
+    expect((await http.post('/Sync/ActivityWatch').set(bearer).send({})).status).toBe(403)
+  })
+
+  test('an expired token is 401 and says so, on its own operation too', async () => {
+    seedToken({ expires_at: new Date(Date.now() - 1000), scopes: ['source:activitywatch'] })
+    const { http, seenUsers } = buildScopedApp()
+    for (const response of [
+      await http.get('/activities').set(bearer),
+      await http.post('/sync/activitywatch').set(bearer).send({}),
+    ]) {
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: API_TOKEN_EXPIRED_MESSAGE, success: false })
+      expect(response.headers['www-authenticate']).toBe('Bearer error="invalid_token"')
+    }
+    expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
+    expect(seenUsers).toEqual([undefined, undefined])
+  })
+
+  test('an unknown token stays a plain 401', async () => {
+    const response = await buildScopedApp().http.get('/activities').set(bearer)
+    expect(response.status).toBe(401)
+    expect(response.body).toEqual({ error: 'Unauthorized', success: false })
+    expect(response.headers['www-authenticate']).toBeUndefined()
+  })
+
+  test("a refused write is in the owner's audit log", async () => {
+    seedToken({ scopes: ['source:owntracks'] })
+    await buildScopedApp().http.post('/activities').set(bearer).send({ title: 'x' })
+
+    expect(auditLog.auditWarn).toHaveBeenCalledWith(
+      'alice',
+      'data',
+      'POST /activities',
+      expect.objectContaining({ status: 403 }),
+    )
+  })
+
+  test('the audit log and the gate look the token up once', async () => {
+    seedToken({})
+    expect((await buildScopedApp().http.post('/activities').set(bearer).send({})).status).toBe(200)
+    expect(apiTokens.calls.find).toBe(1)
+    expect(apiTokens.calls.recorded.map(({ need }) => need)).toEqual(['full'])
   })
 })
 
@@ -276,7 +387,7 @@ describe('createAuthMiddleware with an account gate', () => {
 
   const buildGatedApp = () => {
     const httpd = express()
-    const authMiddleware = createAuthMiddleware(bearerUser, httpError(401, 'Unauthorized'), undefined, gate)
+    const authMiddleware = createAuthMiddleware(bearerAuth, httpError(401, 'Unauthorized'), undefined, gate)
     const ok = (req: express.Request, res: express.Response) => {
       res.json({ ok: true, user: req.user })
     }
@@ -355,7 +466,7 @@ describe('createAuditLogMiddleware', () => {
   const buildAuditedApp = () => {
     const httpd = express()
     httpd.use(express.json())
-    httpd.use(createAuditLogMiddleware(bearerUser))
+    httpd.use(createAuditLogMiddleware(bearerAuth))
     const notes = express.Router()
     notes.put('/:id', (req, res) => {
       if (req.params.id === 'missing') {
@@ -393,7 +504,7 @@ describe('createAuditLogMiddleware', () => {
   })
 
   test('audits a write made with an API token as its owner', async () => {
-    apiTokens.set('aur_pat_bob', 'bob')
+    apiTokens.seed({ token: 'aur_pat_bob', username: 'bob' })
     await supertest(buildAuditedApp())
       .put('/notes/7f3c2a10-5b8e-4d6f-9a21-0c4e8b7d1f93')
       .set('Authorization', 'Bearer aur_pat_bob')
@@ -427,11 +538,8 @@ describe('createAuthMiddleware with sessions valid-from', () => {
   })
   const buildRealApp = () => {
     const httpd = express()
-    const realBearerUser = createBearerUser({
-      auth: realAuth,
-      resolveApiToken: async (token) => apiTokens.get(token) ?? null,
-    })
-    httpd.use(createAuthMiddleware(realBearerUser, httpError(401, 'Unauthorized')))
+    const realBearerAuth = createBearerUser({ apiTokens: apiTokens.apiTokenAuth, auth: realAuth })
+    httpd.use(createAuthMiddleware(realBearerAuth, httpError(401, 'Unauthorized')))
     httpd.get('/who', (req, res) => {
       res.json({ user: req.user })
     })
@@ -460,7 +568,7 @@ describe('createAuthMiddleware with sessions valid-from', () => {
   })
 
   test('accepts an API token whatever the valid-from', async () => {
-    apiTokens.set('aur_pat_alice', 'alice')
+    apiTokens.seed({ token: 'aur_pat_alice', username: 'alice' })
     const response = await withToken('aur_pat_alice')
     expect(response.status).toBe(200)
     expect(response.body.user).toBe('alice')

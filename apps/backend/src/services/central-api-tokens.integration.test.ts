@@ -5,7 +5,9 @@ import format from 'pg-format'
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
 
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
-import { hashApiToken, MAX_API_TOKENS_PER_USER } from './api-tokens.ts'
+import { plainTokenHash, scopedTokenHash, tokenHashCandidates } from './api-token-hash.ts'
+import { MAX_API_TOKENS_PER_USER } from './api-tokens.ts'
+import { CREATE_API_TOKENS_TABLE, type NewApiToken } from './central-api-tokens.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -53,19 +55,63 @@ beforeEach(async () => {
   await centralPool.query('TRUNCATE TABLE api_tokens')
 })
 
+const newToken = (username: string, name: string, secret: string): NewApiToken => ({
+  expires_at: null,
+  name,
+  scopes: null,
+  token_hash: plainTokenHash(secret),
+  username,
+})
+
 const create = async (
   username: string,
   name: string,
   secret = `${username}-${name}`,
   limit = MAX_API_TOKENS_PER_USER,
 ) => {
+  const row = await centralDb.createApiTokenWithinLimit(newToken(username, name, secret), limit)
+  if (!row) throw new Error(`no room for another token for ${username}`)
+  return row
+}
+
+const createScoped = async (
+  username: string,
+  name: string,
+  secret: string,
+  { expires_at = null }: { expires_at?: Date | null } = {},
+) => {
   const row = await centralDb.createApiTokenWithinLimit(
-    { name, token_hash: hashApiToken(secret), username },
-    limit,
+    {
+      expires_at,
+      name,
+      scopes: ['source:owntracks'],
+      token_hash: scopedTokenHash(plainTokenHash(secret)),
+      username,
+    },
+    MAX_API_TOKENS_PER_USER,
   )
   if (!row) throw new Error(`no room for another token for ${username}`)
   return row
 }
+
+const find = (secret: string) => centralDb.findApiTokenByHash(tokenHashCandidates(secret))
+
+/** As every version before scopes looks a token up. */
+const findAsBeforeScopes = async (secret: string) =>
+  (
+    await centralPool.query<{ id: string }>(
+      'SELECT id, username, last_used_at FROM api_tokens WHERE token_hash = $1',
+      [plainTokenHash(secret)],
+    )
+  ).rows[0]
+
+const usesOf = async (id: string) =>
+  (
+    await centralPool.query<{ used_scopes: string[] | null; used_scopes_since: Date | null }>(
+      'SELECT used_scopes, used_scopes_since, last_used_at, created_at FROM api_tokens WHERE id = $1',
+      [id],
+    )
+  ).rows[0]!
 
 const countOf = async (username: string) => (await centralDb.listApiTokens(username)).length
 
@@ -101,12 +147,7 @@ describe('central API tokens', () => {
   test('stores nothing past the limit, counting only the user’s own tokens', async () => {
     await create('alice', 'a', undefined, 2)
     await create('alice', 'b', undefined, 2)
-    expect(
-      await centralDb.createApiTokenWithinLimit(
-        { name: 'c', token_hash: hashApiToken('c'), username: 'alice' },
-        2,
-      ),
-    ).toBeUndefined()
+    expect(await centralDb.createApiTokenWithinLimit(newToken('alice', 'c', 'c'), 2)).toBeUndefined()
     expect(await countOf('alice')).toBe(2)
     await create('bob', 'a', undefined, 2)
     expect(await countOf('bob')).toBe(1)
@@ -124,10 +165,7 @@ describe('central API tokens', () => {
       await blocker.query('LOCK TABLE api_tokens IN SHARE MODE')
       const creating = Promise.all(
         Array.from({ length: 3 }, (_, i) =>
-          centralDb.createApiTokenWithinLimit(
-            { name: `race${i}`, token_hash: hashApiToken(`race${i}`), username: 'alice' },
-            limit,
-          ),
+          centralDb.createApiTokenWithinLimit(newToken('alice', `race${i}`, `race${i}`), limit),
         ),
       )
       await waitForLockWaiters(2)
@@ -156,18 +194,45 @@ describe('central API tokens', () => {
     expect(await centralDb.deleteApiToken('alice', token.id)).toBe(false)
   })
 
-  test('finds a token by its hash and touches it', async () => {
+  test('finds a token by either form of its hash', async () => {
     const token = await create('alice', 'OwnTracks', 'secret')
-    expect(await centralDb.findApiTokenByHash(hashApiToken('other'))).toBeNull()
-    expect(await centralDb.findApiTokenByHash(hashApiToken('secret'))).toEqual({
+    expect(await find('other')).toBeNull()
+    expect(await find('secret')).toEqual({
+      expires_at: null,
       id: token.id,
       last_used_at: null,
+      scopes: null,
+      used_scopes: [],
       username: 'alice',
     })
 
-    await centralDb.touchApiToken(token.id)
-    const touched = await centralDb.findApiTokenByHash(hashApiToken('secret'))
-    expect(touched?.last_used_at).toBeInstanceOf(Date)
+    const expires_at = new Date('2027-06-01T21:59:59.999Z')
+    const scoped = await createScoped('alice', 'Phone', 'phone', { expires_at })
+    expect(await find('phone')).toMatchObject({ expires_at, id: scoped.id, scopes: ['source:owntracks'] })
+  })
+
+  test('the lookup uses the index of the hash', async () => {
+    const client = await centralPool.connect()
+    try {
+      await client.query('SET enable_seqscan = off')
+      const plan = await client.query<{ 'QUERY PLAN': string }>(
+        'EXPLAIN SELECT id FROM api_tokens WHERE token_hash = ANY($1)',
+        [tokenHashCandidates('secret')],
+      )
+      expect(plan.rows.map((row) => row['QUERY PLAN']).join('\n')).toContain('api_tokens_token_hash_key')
+    } finally {
+      client.release(true)
+    }
+  })
+
+  test("revoking and deleting the account remove a scoped token's row", async () => {
+    const revoked = await createScoped('alice', 'Phone', 'phone')
+    expect(await centralDb.deleteApiToken('alice', revoked.id)).toBe(true)
+    expect(await find('phone')).toBeNull()
+
+    await createScoped('alice', 'Phone', 'phone')
+    expect((await centralDb.deleteAllCentralUserData('alice')).api_tokens).toBe(1)
+    expect(await find('phone')).toBeNull()
   })
 
   test("deleting the account's central data removes its tokens and no one else's", async () => {
@@ -177,5 +242,126 @@ describe('central API tokens', () => {
     expect((await centralDb.deleteAllCentralUserData('alice')).api_tokens).toBe(2)
     expect(await countOf('alice')).toBe(0)
     expect(await countOf('bob')).toBe(1)
+  })
+})
+
+describe('central API tokens during a deploy overlap', () => {
+  test('a table from before the columns gets them, and its token keeps full access', async () => {
+    await centralPool.query('DROP TABLE api_tokens')
+    await centralPool.query(CREATE_API_TOKENS_TABLE)
+    await centralPool.query('INSERT INTO api_tokens (username, name, token_hash) VALUES ($1, $2, $3)', [
+      'alice',
+      'From before',
+      plainTokenHash('old'),
+    ])
+
+    await centralDb.initializeCentralDb()
+
+    expect(await find('old')).toMatchObject({ expires_at: null, scopes: null, username: 'alice' })
+    expect(await centralDb.listApiTokens('alice')).toMatchObject([
+      { expires_at: null, scopes: null, used_scopes: null, used_scopes_since: null },
+    ])
+  })
+
+  test('the lookup of the version before scopes does not find a scoped token', async () => {
+    await create('alice', 'Full', 'full')
+    await createScoped('alice', 'Phone', 'phone')
+    expect(await findAsBeforeScopes('full')).toBeDefined()
+    expect(await findAsBeforeScopes('phone')).toBeUndefined()
+    expect(await find('phone')).not.toBeNull()
+  })
+
+  test('a narrowed token is no longer found by its plain hash', async () => {
+    const { id } = await create('alice', 'Phone', 'phone')
+    expect(await findAsBeforeScopes('phone')).toBeDefined()
+    await centralDb.updateApiToken('alice', id, { scopes: ['source:owntracks'] })
+    expect(await findAsBeforeScopes('phone')).toBeUndefined()
+  })
+
+  test('narrowing, widening and narrowing again keep the token working', async () => {
+    const { id } = await create('alice', 'Phone', 'phone')
+    for (const scopes of [['source:owntracks'], null, ['source:scrobbles'], null]) {
+      await centralDb.updateApiToken('alice', id, { scopes })
+      expect(await find('phone')).toMatchObject({ id, scopes })
+    }
+  })
+})
+
+describe('updateApiToken', () => {
+  test('changes the fields given, leaves the others, and hands out no hash', async () => {
+    const expires_at = new Date('2027-06-01T21:59:59.999Z')
+    const { id } = await createScoped('alice', 'Phone', 'phone', { expires_at })
+
+    const renamed = await centralDb.updateApiToken('alice', id, { name: 'Tablet' })
+    expect(renamed?.before).toMatchObject({ expires_at, name: 'Phone', scopes: ['source:owntracks'] })
+    expect(renamed?.after).toMatchObject({ expires_at, name: 'Tablet', scopes: ['source:owntracks'] })
+    expect(renamed?.before).not.toHaveProperty('token_hash')
+    expect(renamed?.after).not.toHaveProperty('token_hash')
+
+    const cleared = await centralDb.updateApiToken('alice', id, { expires_at: null })
+    expect(cleared?.after).toMatchObject({ expires_at: null, name: 'Tablet', scopes: ['source:owntracks'] })
+    expect(await find('phone')).toMatchObject({ expires_at: null, scopes: ['source:owntracks'] })
+  })
+
+  test('an undefined scope never widens a token', async () => {
+    const { id } = await createScoped('alice', 'Phone', 'phone')
+    const result = await centralDb.updateApiToken('alice', id, { name: 'Tablet', scopes: undefined })
+    expect(result?.after.scopes).toEqual(['source:owntracks'])
+  })
+
+  test("an update touches only the user's own token", async () => {
+    const mine = await create('alice', 'Phone', 'phone')
+    const other = await create('alice', 'Script', 'script')
+    expect(await centralDb.updateApiToken('bob', mine.id, { name: 'Bob’s' })).toBeUndefined()
+    await centralDb.updateApiToken('alice', mine.id, { name: 'Tablet', scopes: ['source:owntracks'] })
+
+    const rows = await centralDb.listApiTokens('alice')
+    expect(rows.find(({ id }) => id === mine.id)?.name).toBe('Tablet')
+    expect(rows.find(({ id }) => id === other.id)).toEqual(other)
+  })
+})
+
+describe('recordApiTokenUse', () => {
+  test('forty concurrent uses of two needs leave two entries', async () => {
+    const { id } = await create('alice', 'Script')
+    await Promise.all(
+      Array.from({ length: 40 }, (_, i) =>
+        centralDb.recordApiTokenUse(id, i % 2 === 0 ? 'full' : 'source:owntracks'),
+      ),
+    )
+    expect((await usesOf(id)).used_scopes?.sort()).toEqual(['full', 'source:owntracks'])
+  })
+
+  test('used_scopes_since is the creation for a new token and for an old one never used, and the first recorded use for one used before', async () => {
+    const past = new Date('2026-01-01T00:00:00Z')
+    const makeOld = (id: string, lastUsedAt: Date | null) =>
+      centralPool.query(
+        'UPDATE api_tokens SET created_at = $2, last_used_at = $3, used_scopes = NULL, used_scopes_since = NULL WHERE id = $1',
+        [id, past, lastUsedAt],
+      )
+    const fresh = await create('alice', 'new')
+    expect(fresh.used_scopes).toEqual([])
+    expect(fresh.used_scopes_since).toEqual(fresh.created_at)
+
+    const neverUsed = await create('alice', 'old, never used')
+    await makeOld(neverUsed.id, null)
+    const usedBefore = await create('alice', 'old, used')
+    await makeOld(usedBefore.id, new Date('2026-06-01T00:00:00Z'))
+    const before = (await centralPool.query<{ now: Date }>('SELECT NOW() AS now')).rows[0]!.now
+
+    for (const { id } of [fresh, neverUsed, usedBefore]) {
+      await centralDb.recordApiTokenUse(id, 'source:owntracks')
+      await centralDb.recordApiTokenUse(id, 'source:owntracks')
+      await centralDb.recordApiTokenUse(id, 'full')
+    }
+    expect(await usesOf(fresh.id)).toMatchObject({ used_scopes_since: fresh.created_at })
+    expect(await usesOf(neverUsed.id)).toMatchObject({
+      used_scopes: ['source:owntracks', 'full'],
+      used_scopes_since: past,
+    })
+    const recorded = await usesOf(usedBefore.id)
+    expect(recorded.used_scopes).toEqual(['source:owntracks', 'full'])
+    expect(recorded.used_scopes_since!.getTime()).toBeGreaterThanOrEqual(before.getTime())
+    expect(await find('alice-new')).toMatchObject({ last_used_at: expect.any(Date) })
   })
 })

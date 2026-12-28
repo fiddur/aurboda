@@ -1,77 +1,54 @@
-import { describe, expect, test } from 'vitest'
-
-import type { ApiTokenRow } from './central-api-tokens.ts'
+import {
+  type CreateApiTokenBody,
+  sourceTokenScopes,
+  type TokenNeed,
+  type UpdateApiTokenBody,
+} from '@aurboda/api-spec'
+import { describe, expect, test, vi } from 'vitest'
 
 import {
+  type ApiTokenSeed,
+  createFakeApiTokensDb,
+  createTestApiTokenAuth,
+} from '../test/fake-api-tokens-db.ts'
+import { plainTokenHash, scopedTokenHash } from './api-token-hash.ts'
+import {
+  API_TOKEN_EXPIRED_MESSAGE,
   API_TOKEN_PREFIX,
-  type ApiTokensDeps,
+  apiTokenScopeMessage,
   createApiToken,
-  hashApiToken,
   isApiToken,
   listApiTokens,
   MAX_API_TOKENS_PER_USER,
-  resolveApiToken,
   revokeApiToken,
+  updateApiToken,
 } from './api-tokens.ts'
 
 const NOW = new Date('2026-12-01T12:00:00Z')
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const at = (offset: number) => new Date(NOW.getTime() + offset)
 const ID_A = '0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'
+const TOKEN = `${API_TOKEN_PREFIX}secret`
 
-interface StoredRow extends ApiTokenRow {
-  token_hash: string
+const setup = (seeds: ApiTokenSeed[] = []) => {
+  const db = createFakeApiTokensDb(() => NOW)
+  for (const token of seeds) db.seed(token)
+  return { ...db, deps: { centralDb: db.centralDb, now: () => NOW } }
 }
 
-const fakeDeps = (initial: StoredRow[] = []) => {
-  const rows = [...initial]
-  const calls = { find: 0, touched: [] as string[] }
-  let nextId = 1
-  const deps: ApiTokensDeps = {
-    centralDb: {
-      createApiTokenWithinLimit: async ({ username, name, token_hash }, limit) => {
-        if (rows.filter((r) => r.username === username).length >= limit) return undefined
-        const row: StoredRow = {
-          created_at: NOW,
-          id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`,
-          last_used_at: null,
-          name,
-          token_hash,
-          username,
-        }
-        rows.push(row)
-        return row
-      },
-      deleteApiToken: async (username, id) => {
-        const index = rows.findIndex((r) => r.username === username && r.id === id)
-        if (index < 0) return false
-        rows.splice(index, 1)
-        return true
-      },
-      findApiTokenByHash: async (tokenHash) => {
-        calls.find += 1
-        const row = rows.find((r) => r.token_hash === tokenHash)
-        return row ? { id: row.id, last_used_at: row.last_used_at, username: row.username } : null
-      },
-      listApiTokens: async (username) => rows.filter((r) => r.username === username),
-      touchApiToken: async (id) => {
-        calls.touched.push(id)
-      },
-    },
-    now: () => NOW,
-  }
-  return { calls, deps, rows }
+type Deps = ReturnType<typeof setup>['deps']
+
+const created = async (deps: Deps, body: CreateApiTokenBody = { name: 'OwnTracks' }) => {
+  const result = await createApiToken(deps, 'alice', body)
+  if (!result.ok) throw new Error(`expected a token, got ${result.reason}`)
+  return result
 }
 
-const stored = (overrides: Partial<StoredRow> & { token: string }): StoredRow => {
-  const { token, ...rest } = overrides
-  return {
-    created_at: NOW,
-    id: ID_A,
-    last_used_at: null,
-    name: 'OwnTracks',
-    token_hash: hashApiToken(token),
-    username: 'alice',
-    ...rest,
-  }
+const updated = async (deps: Deps, id: string, body: UpdateApiTokenBody) => {
+  const result = await updateApiToken(deps, 'alice', id, body)
+  if (!result.ok) throw new Error(`expected a change, got ${result.reason}`)
+  return result
 }
 
 describe('isApiToken', () => {
@@ -83,55 +60,226 @@ describe('isApiToken', () => {
 })
 
 describe('createApiToken', () => {
-  test('answers a prefixed secret with 32 random bytes, and stores only its hash', async () => {
-    const { deps, rows } = fakeDeps()
-    const result = await createApiToken(deps, 'alice', 'OwnTracks')
-    if (!result.ok) throw new Error('expected a token')
-    expect(result.token.startsWith(API_TOKEN_PREFIX)).toBe(true)
-    expect(Buffer.from(result.token.slice(API_TOKEN_PREFIX.length), 'base64url')).toHaveLength(32)
+  test('answers a prefixed secret with 32 random bytes, and stores a full token under its plain hash', async () => {
+    const { deps, rows } = setup()
+    const { api_token, token } = await created(deps)
+    expect(token.startsWith(API_TOKEN_PREFIX)).toBe(true)
+    expect(Buffer.from(token.slice(API_TOKEN_PREFIX.length), 'base64url')).toHaveLength(32)
     expect(rows).toHaveLength(1)
-    expect(rows[0]!.token_hash).toBe(hashApiToken(result.token))
+    expect(rows[0]!.token_hash).toBe(plainTokenHash(token))
     expect(rows[0]!.token_hash).toMatch(/^[0-9a-f]{64}$/)
-    expect(JSON.stringify(rows)).not.toContain(result.token)
-    expect(result.api_token).toEqual({
+    expect(JSON.stringify(rows)).not.toContain(token)
+    expect(api_token).toEqual({
       created_at: NOW.toISOString(),
+      expired: false,
+      expires_at: null,
       id: rows[0]!.id,
       last_used_at: null,
       name: 'OwnTracks',
+      scopes: null,
+      used_scopes: [],
+      used_scopes_since: NOW.toISOString(),
     })
   })
 
+  test('stores a scoped token under the form a version before scopes never looks up', async () => {
+    const { deps, rows } = setup()
+    const { api_token, token } = await created(deps, { name: 'Phone', scopes: ['source:owntracks'] })
+    expect(rows[0]!.token_hash).toBe(scopedTokenHash(plainTokenHash(token)))
+    expect(api_token.scopes).toEqual(['source:owntracks'])
+  })
+
+  test('null scopes and a null expiry are the same as leaving them out', async () => {
+    const { deps, rows } = setup()
+    const { api_token, token } = await created(deps, { expires_at: null, name: 'Script', scopes: null })
+    expect(rows[0]).toMatchObject({ expires_at: null, scopes: null, token_hash: plainTokenHash(token) })
+    expect(api_token).toMatchObject({ expired: false, expires_at: null, scopes: null })
+  })
+
   test('two tokens differ', async () => {
-    const { deps } = fakeDeps()
-    const a = await createApiToken(deps, 'alice', 'a')
-    const b = await createApiToken(deps, 'alice', 'b')
-    if (!a.ok || !b.ok) throw new Error('expected tokens')
-    expect(a.token).not.toBe(b.token)
+    const { deps } = setup()
+    expect((await created(deps)).token).not.toBe((await created(deps)).token)
   })
 
   test('refuses at the cap, counting only the user’s own tokens', async () => {
-    const { deps, rows } = fakeDeps()
-    for (let i = 0; i < MAX_API_TOKENS_PER_USER; i++) await createApiToken(deps, 'alice', `t${i}`)
-    expect(await createApiToken(deps, 'alice', 'one more')).toEqual({ ok: false, reason: 'too_many' })
+    const { deps, rows } = setup()
+    for (let i = 0; i < MAX_API_TOKENS_PER_USER; i++) await created(deps, { name: `t${i}` })
+    expect(await createApiToken(deps, 'alice', { name: 'one more' })).toEqual({
+      ok: false,
+      reason: 'too_many',
+    })
     expect(rows).toHaveLength(MAX_API_TOKENS_PER_USER)
-    expect((await createApiToken(deps, 'bob', 'mine')).ok).toBe(true)
+    expect((await createApiToken(deps, 'bob', { name: 'mine' })).ok).toBe(true)
+  })
+})
+
+const TOO_SOON = 'The expiry has to be at least an hour from now.'
+const TOO_LATE = 'The expiry can be at most 10 years from now. Leave it out for a token that never expires.'
+
+describe.each(['create', 'update'] as const)('the bounds of the expiry on %s', (action) => {
+  const attempt = async (expires_at: string) => {
+    const { deps, rows, seed } = setup()
+    if (action === 'create') {
+      return { result: await createApiToken(deps, 'alice', { expires_at, name: 'x' }), rows }
+    }
+    const { id } = seed({ token: TOKEN, username: 'alice' })
+    return { result: await updateApiToken(deps, 'alice', id, { expires_at }), rows }
+  }
+
+  test.each([
+    ['in the past', at(-HOUR).toISOString(), TOO_SOON],
+    ['59 minutes ahead', at(59 * MINUTE).toISOString(), TOO_SOON],
+    ['a millisecond past 10 years', '2036-12-01T12:00:00.001Z', TOO_LATE],
+    ['a mistyped year', '3026-12-01T12:00:00Z', TOO_LATE],
+    ['no date at all', 'soon', TOO_SOON],
+  ])('refuses one %s, storing nothing', async (_name, expiresAt, message) => {
+    const { result, rows } = await attempt(expiresAt)
+    expect(result).toEqual({ message, ok: false, reason: 'bad_expiry' })
+    expect(rows.filter((row) => row.expires_at !== null)).toEqual([])
+  })
+
+  test.each([
+    ['an hour', at(HOUR).toISOString()],
+    ['10 years', '2036-12-01T12:00:00.000Z'],
+  ])('takes one %s ahead', async (_name, expiresAt) => {
+    const { result, rows } = await attempt(expiresAt)
+    expect(result).toMatchObject({ api_token: { expired: false, expires_at: expiresAt }, ok: true })
+    expect(rows[0]!.expires_at?.toISOString()).toBe(expiresAt)
   })
 })
 
 describe('listApiTokens', () => {
-  test('serializes dates to ISO strings', async () => {
+  test('serializes dates to ISO strings, and a row from before the columns as a full token', async () => {
     const used = new Date('2026-11-30T08:00:00Z')
-    const { deps } = fakeDeps([stored({ last_used_at: used, token: `${API_TOKEN_PREFIX}x` })])
+    const { deps } = setup([
+      { id: ID_A, last_used_at: used, name: 'OwnTracks', token: TOKEN, username: 'alice' },
+    ])
     expect(await listApiTokens(deps, 'alice')).toEqual([
-      { created_at: NOW.toISOString(), id: ID_A, last_used_at: used.toISOString(), name: 'OwnTracks' },
+      {
+        created_at: NOW.toISOString(),
+        expired: false,
+        expires_at: null,
+        id: ID_A,
+        last_used_at: used.toISOString(),
+        name: 'OwnTracks',
+        scopes: null,
+        used_scopes: [],
+        used_scopes_since: null,
+      },
     ])
     expect(await listApiTokens(deps, 'bob')).toEqual([])
+  })
+
+  test('keeps listing an expired token, saying so', async () => {
+    const { deps } = setup([
+      { expires_at: NOW, name: 'now', token: `${TOKEN}1`, username: 'alice' },
+      { expires_at: at(1), name: 'in a moment', token: `${TOKEN}2`, username: 'alice' },
+    ])
+    expect((await listApiTokens(deps, 'alice')).map(({ expired, name }) => [name, expired])).toEqual([
+      ['now', true],
+      ['in a moment', false],
+    ])
+  })
+})
+
+describe('the answers', () => {
+  test('neither list, create nor update contains a hash', async () => {
+    const { centralDb, deps, rows } = setup()
+    // A row that carries its hash after all, as a widened query would hand it over.
+    const leaky = {
+      ...deps,
+      centralDb: {
+        ...centralDb,
+        createApiTokenWithinLimit: async (
+          ...args: Parameters<typeof centralDb.createApiTokenWithinLimit>
+        ) => {
+          await centralDb.createApiTokenWithinLimit(...args)
+          return rows.at(-1)
+        },
+        listApiTokens: async () => rows,
+        updateApiToken: async (...args: Parameters<typeof centralDb.updateApiToken>) => {
+          const result = await centralDb.updateApiToken(...args)
+          return result && { after: rows[0]!, before: { ...rows[0]!, ...result.before } }
+        },
+      },
+    }
+    const { api_token, token } = await created(leaky, { name: 'Phone', scopes: ['source:owntracks'] })
+    const { changes, api_token: changed } = await updated(leaky, api_token.id, { name: 'Tablet' })
+    const answers = JSON.stringify([api_token, changed, changes, await listApiTokens(leaky, 'alice')])
+    expect(answers).toContain('Tablet')
+    for (const secret of ['token_hash', 'v2:', plainTokenHash(token), token]) {
+      expect(answers).not.toContain(secret)
+    }
+  })
+})
+
+describe('updateApiToken', () => {
+  const seeded = (row: Partial<ApiTokenSeed> = {}) =>
+    setup([{ id: ID_A, name: 'Phone', token: TOKEN, username: 'alice', ...row }])
+
+  test('a field left out is unchanged', async () => {
+    const { deps, rows } = seeded({ expires_at: at(24 * HOUR), scopes: ['source:owntracks'] })
+    const { api_token, changes } = await updated(deps, ID_A, { name: 'Tablet' })
+    expect(api_token).toMatchObject({
+      expires_at: at(24 * HOUR).toISOString(),
+      name: 'Tablet',
+      scopes: ['source:owntracks'],
+    })
+    expect(changes).toEqual({ name: { from: 'Phone', to: 'Tablet' } })
+    expect(rows[0]!.token_hash).toBe(scopedTokenHash(plainTokenHash(TOKEN)))
+  })
+
+  test('null clears the scope and the expiry', async () => {
+    const { deps } = seeded({ expires_at: at(24 * HOUR), scopes: ['source:owntracks'] })
+    const { api_token, changes } = await updated(deps, ID_A, { expires_at: null, scopes: null })
+    expect(api_token).toMatchObject({ expires_at: null, name: 'Phone', scopes: null })
+    expect(changes).toEqual({
+      expires_at: { from: at(24 * HOUR).toISOString(), to: null },
+      scopes: { from: ['source:owntracks'], to: null },
+    })
+  })
+
+  test('limits a full token', async () => {
+    const { deps } = seeded()
+    const { changes } = await updated(deps, ID_A, { scopes: ['source:scrobbles'] })
+    expect(changes).toEqual({ scopes: { from: null, to: ['source:scrobbles'] } })
+  })
+
+  test('renews an expired token', async () => {
+    const { deps } = seeded({ expires_at: at(-HOUR) })
+    const { api_token } = await updated(deps, ID_A, { expires_at: at(24 * HOUR).toISOString() })
+    expect(api_token.expired).toBe(false)
+  })
+
+  test('changes lists only what changed', async () => {
+    const { deps } = seeded({ expires_at: at(24 * HOUR), scopes: ['source:owntracks'] })
+    const { changes } = await updated(deps, ID_A, {
+      expires_at: '2026-12-02T12:00:00Z',
+      name: 'Phone',
+      scopes: ['source:owntracks'],
+    })
+    expect(changes).toEqual({})
+  })
+
+  test("another user's id and a non-UUID are not found", async () => {
+    const { deps, rows } = seeded()
+    for (const [user, id] of [
+      ['bob', ID_A],
+      ['alice', 'not-a-uuid'],
+      ['alice', '0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a11'],
+    ] as const) {
+      expect(await updateApiToken(deps, user, id, { name: 'Mine now' })).toEqual({
+        ok: false,
+        reason: 'not_found',
+      })
+    }
+    expect(rows[0]!.name).toBe('Phone')
   })
 })
 
 describe('revokeApiToken', () => {
   test("revokes only the user's own token", async () => {
-    const { deps, rows } = fakeDeps([stored({ token: `${API_TOKEN_PREFIX}x` })])
+    const { deps, rows } = setup([{ id: ID_A, token: TOKEN, username: 'alice' }])
     expect(await revokeApiToken(deps, 'bob', ID_A)).toBe(false)
     expect(rows).toHaveLength(1)
     expect(await revokeApiToken(deps, 'alice', ID_A)).toBe(true)
@@ -140,58 +288,167 @@ describe('revokeApiToken', () => {
   })
 
   test('a non-UUID id is not found', async () => {
-    const { deps } = fakeDeps()
+    const { deps } = setup()
     expect(await revokeApiToken(deps, 'alice', 'not-a-uuid')).toBe(false)
   })
 })
 
-describe('resolveApiToken', () => {
-  const token = `${API_TOKEN_PREFIX}secret`
+describe('apiTokenScopeMessage', () => {
+  test('names what the token is for, and nothing for a scope it does not know', () => {
+    expect(apiTokenScopeMessage(['source:scrobbles'])).toBe(
+      'This API token is only for scrobbler apps and is refused here. Create another token in Settings under API tokens.',
+    )
+    const generic =
+      'This API token does not have access to this. Create another token in Settings under API tokens.'
+    for (const scopes of [[], ['read'], ['constructor']]) expect(apiTokenScopeMessage(scopes)).toBe(generic)
+  })
+})
 
-  test('finds the user and touches a never-used token', async () => {
-    const { calls, deps } = fakeDeps([stored({ token })])
-    expect(await resolveApiToken(deps, token)).toBe('alice')
-    expect(calls.touched).toEqual([ID_A])
+describe('createApiTokenAuth', () => {
+  const NEEDS: TokenNeed[] = [...sourceTokenScopes, 'full']
+  const authFor = (seed: Partial<ApiTokenSeed> = {}, isDeletedUser?: (user: string) => boolean) =>
+    createTestApiTokenAuth([{ id: ID_A, token: TOKEN, username: 'alice', ...seed }], {
+      isDeletedUser,
+      now: () => NOW,
+    })
+  const accepted = { outcome: 'accepted', user: 'alice' }
+  const expired = {
+    message: API_TOKEN_EXPIRED_MESSAGE,
+    outcome: 'refused',
+    reason: 'expired',
+    status: 401,
+    user: 'alice',
+  }
+  const wrongScope = (scopes: string[]) => ({
+    message: apiTokenScopeMessage(scopes),
+    outcome: 'refused',
+    reason: 'wrong_scope',
+    status: 403,
+    user: 'alice',
   })
 
-  test('touches a token last used more than five minutes ago', async () => {
-    const { calls, deps } = fakeDeps([stored({ last_used_at: new Date(NOW.getTime() - 6 * 60_000), token })])
-    expect(await resolveApiToken(deps, token)).toBe('alice')
-    expect(calls.touched).toEqual([ID_A])
+  test.each(NEEDS)('a full token is accepted for %s, and an expired one is not', async (need) => {
+    expect(await authFor().apiTokenAuth.authorize(TOKEN, need)).toEqual(accepted)
+    expect(await authFor({ expires_at: at(HOUR) }).apiTokenAuth.authorize(TOKEN, need)).toEqual(accepted)
+    expect(await authFor({ expires_at: at(-HOUR) }).apiTokenAuth.authorize(TOKEN, need)).toEqual(expired)
   })
 
-  test('does not touch a token used within five minutes', async () => {
-    const { calls, deps } = fakeDeps([stored({ last_used_at: new Date(NOW.getTime() - 60_000), token })])
-    expect(await resolveApiToken(deps, token)).toBe('alice')
-    expect(calls.touched).toEqual([])
-  })
-
-  test('a failing touch does not fail the lookup', async () => {
-    const { deps } = fakeDeps([stored({ token })])
-    deps.centralDb.touchApiToken = async () => {
-      throw new Error('central database unavailable')
+  test.each(sourceTokenScopes)('a token for %s is accepted for that alone', async (scope) => {
+    for (const need of NEEDS) {
+      expect(await authFor({ scopes: [scope] }).apiTokenAuth.authorize(TOKEN, need)).toEqual(
+        need === scope ? accepted : wrongScope([scope]),
+      )
     }
-    const errors: unknown[] = []
-    const original = console.error
-    console.error = (...args: unknown[]) => errors.push(args)
-    try {
-      expect(await resolveApiToken(deps, token)).toBe('alice')
-      await new Promise((resolve) => setImmediate(resolve))
-    } finally {
-      console.error = original
-    }
-    expect(errors).toHaveLength(1)
   })
 
-  test('an unknown prefixed token is null', async () => {
-    const { calls, deps } = fakeDeps([stored({ token })])
-    expect(await resolveApiToken(deps, `${API_TOKEN_PREFIX}other`)).toBeNull()
+  test('an expired token of the wrong scope is expired', async () => {
+    const { apiTokenAuth } = authFor({ expires_at: at(-HOUR), scopes: ['source:scrobbles'] })
+    expect(await apiTokenAuth.authorize(TOKEN, 'full')).toEqual(expired)
+  })
+
+  test('an unknown stored scope and an empty list are refused everywhere', async () => {
+    for (const scopes of [[], ['read'], ['full']]) {
+      for (const need of NEEDS) {
+        expect(await authFor({ scopes }).apiTokenAuth.authorize(TOKEN, need)).toEqual(wrongScope(scopes))
+      }
+    }
+  })
+
+  test('the scopes decide, never the form of the hash', async () => {
+    const widened = authFor({ token_hash: scopedTokenHash(plainTokenHash(TOKEN)) })
+    expect(await widened.apiTokenAuth.authorize(TOKEN, 'full')).toEqual(accepted)
+    const limited = authFor({ scopes: ['source:owntracks'], token_hash: plainTokenHash(TOKEN) })
+    expect(await limited.apiTokenAuth.authorize(TOKEN, 'full')).toEqual(wrongScope(['source:owntracks']))
+  })
+
+  test('expires exactly at expires_at', async () => {
+    expect(await authFor({ expires_at: at(1) }).apiTokenAuth.authorize(TOKEN, 'full')).toEqual(accepted)
+    expect(await authFor({ expires_at: NOW }).apiTokenAuth.authorize(TOKEN, 'full')).toEqual(expired)
+  })
+
+  test('an unknown token, and one without the prefix, which costs no lookup, are unknown', async () => {
+    const { apiTokenAuth, calls } = authFor()
+    expect(await apiTokenAuth.authorize(`${API_TOKEN_PREFIX}other`, 'full')).toEqual({ outcome: 'unknown' })
+    expect(calls.find).toBe(1)
+    expect(await apiTokenAuth.authorize('secret', 'full')).toEqual({ outcome: 'unknown' })
+    expect(await apiTokenAuth.find('secret')).toBeNull()
     expect(calls.find).toBe(1)
   })
 
-  test('a token without the prefix is null without a lookup', async () => {
-    const { calls, deps } = fakeDeps([stored({ token })])
-    expect(await resolveApiToken(deps, 'secret')).toBeNull()
-    expect(calls.find).toBe(0)
+  test("a deleted user's token is unknown, whatever its state", async () => {
+    for (const seed of [{}, { expires_at: at(-HOUR) }, { scopes: ['source:owntracks'] }]) {
+      const { apiTokenAuth, calls } = authFor(seed, (user) => user === 'alice')
+      expect(await apiTokenAuth.find(TOKEN)).toBeNull()
+      expect(await apiTokenAuth.authorize(TOKEN, 'full')).toEqual({ outcome: 'unknown' })
+      expect(calls.recorded).toEqual([])
+    }
+  })
+
+  test("with an owner, anyone else's token is unknown whatever its state, and no use of it is recorded", async () => {
+    for (const seed of [{}, { expires_at: at(-HOUR) }, { scopes: ['source:scrobbles'] }]) {
+      const { apiTokenAuth, calls } = authFor(seed)
+      expect(await apiTokenAuth.authorize(TOKEN, 'source:owntracks', 'bob')).toEqual({ outcome: 'unknown' })
+      expect(calls.recorded).toEqual([])
+    }
+    expect(await authFor().apiTokenAuth.authorize(TOKEN, 'source:owntracks', 'alice')).toEqual(accepted)
+  })
+
+  test('records a new need once and not again within five minutes', async () => {
+    const { apiTokenAuth, calls, rows } = authFor()
+    await apiTokenAuth.authorize(TOKEN, 'source:owntracks')
+    await apiTokenAuth.authorize(TOKEN, 'source:owntracks')
+    expect(calls.recorded).toEqual([{ id: ID_A, need: 'source:owntracks' }])
+    expect(rows[0]).toMatchObject({ last_used_at: NOW, used_scopes: ['source:owntracks'] })
+  })
+
+  test.each([
+    ['exactly five minutes ago', 5 * MINUTE, 0],
+    ['more than five minutes ago', 5 * MINUTE + 1, 1],
+  ])('a use last recorded %s', async (_name, ago, writes) => {
+    const { apiTokenAuth, calls } = authFor({ last_used_at: at(-ago), used_scopes: ['full'] })
+    await apiTokenAuth.authorize(TOKEN, 'full')
+    expect(calls.recorded).toHaveLength(writes)
+  })
+
+  test('records a second need at once', async () => {
+    const { apiTokenAuth, calls, rows } = authFor()
+    await apiTokenAuth.authorize(TOKEN, 'full')
+    await apiTokenAuth.authorize(TOKEN, 'source:scrobbles')
+    expect(calls.recorded.map(({ need }) => need)).toEqual(['full', 'source:scrobbles'])
+    expect(rows[0]!.used_scopes).toEqual(['full', 'source:scrobbles'])
+  })
+
+  test('a refused use records nothing', async () => {
+    for (const seed of [{ scopes: ['source:owntracks'] }, { expires_at: at(-HOUR) }]) {
+      const { apiTokenAuth, calls, rows } = authFor(seed)
+      await apiTokenAuth.authorize(TOKEN, 'full')
+      expect(calls.recorded).toEqual([])
+      expect(rows[0]!.last_used_at).toBeNull()
+    }
+  })
+
+  test('check and find record nothing', async () => {
+    const { apiTokenAuth, calls } = authFor()
+    const found = await apiTokenAuth.find(TOKEN)
+    expect(found?.username).toBe('alice')
+    expect(apiTokenAuth.check(found, 'full')).toEqual(accepted)
+    expect(calls.recorded).toEqual([])
+    expect(apiTokenAuth.use(found, 'full')).toEqual(accepted)
+    expect(calls.recorded).toHaveLength(1)
+  })
+
+  test('a failing record does not fail the request', async () => {
+    const { apiTokenAuth, centralDb } = authFor()
+    centralDb.recordApiTokenUse = async () => {
+      throw new Error('central database unavailable')
+    }
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await apiTokenAuth.authorize(TOKEN, 'full')).toEqual(accepted)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(logged).toHaveBeenCalledTimes(1)
+    } finally {
+      logged.mockRestore()
+    }
   })
 })

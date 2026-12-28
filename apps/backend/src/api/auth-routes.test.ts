@@ -7,7 +7,9 @@ import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { httpError, isHttpError } from '../http-error.ts'
+import { plainTokenHash } from '../services/api-token-hash.ts'
 import { createSignupBudget, createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
+import { createFakeApiTokensDb } from '../test/fake-api-tokens-db.ts'
 import { createRateLimits, mountRateLimits, type RateLimits } from './rate-limit-middleware.ts'
 
 vi.mock('../db/index.ts', () => ({
@@ -730,31 +732,10 @@ describe('GET /status', () => {
 })
 
 describe('API tokens', () => {
-  const ID = '0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'
-  const created = new Date('2026-12-01T12:00:00Z')
-
   const buildTokenApp = (count = 0) => {
-    const rows = new Map<string, { username: string; name: string; token_hash: string }>()
-    const centralDb = {
-      createApiTokenWithinLimit: vi.fn(
-        async (row: { username: string; name: string; token_hash: string }, limit: number) => {
-          if (count >= limit) return undefined
-          rows.set(ID, row)
-          return { created_at: created, id: ID, last_used_at: null, name: row.name, username: row.username }
-        },
-      ),
-      deleteApiToken: vi.fn(async (username: string, id: string) => {
-        const row = rows.get(id)
-        if (!row || row.username !== username) return false
-        rows.delete(id)
-        return true
-      }),
-      listApiTokens: vi.fn(async (username: string) =>
-        [...rows.entries()]
-          .filter(([, row]) => row.username === username)
-          .map(([id, row]) => ({ created_at: created, id, last_used_at: null, name: row.name, username })),
-      ),
-    }
+    const { centralDb, rows, seed } = createFakeApiTokensDb()
+    for (let i = 0; i < count; i++) seed({ token: `aur_pat_${i}`, username: 'alice' })
+    const deleteApiToken = vi.fn(centralDb.deleteApiToken)
     const httpd = express()
     httpd.use(express.json())
     registerAuthRoutes({
@@ -763,7 +744,7 @@ describe('API tokens', () => {
         req.user = req.get('x-user') ?? 'alice'
         next()
       }) as never,
-      centralDb: centralDb as never,
+      centralDb: { ...centralDb, deleteApiToken } as never,
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,
@@ -775,8 +756,9 @@ describe('API tokens', () => {
       userDb: {} as never,
       userExists: async () => true,
     })
-    return { centralDb, http: supertest(httpd), rows }
+    return { deleteApiToken, http: supertest(httpd), rows }
   }
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
 
   test('creating answers the secret once and stores only its hash, auditing the name and id', async () => {
     const { http, rows } = buildTokenApp()
@@ -784,16 +766,25 @@ describe('API tokens', () => {
 
     expect(response.status).toBe(200)
     expect(response.body.token).toMatch(/^aur_pat_/)
+    const { created_at, id } = rows[0]!
     expect(response.body.api_token).toEqual({
-      created_at: created.toISOString(),
-      id: ID,
+      created_at: created_at.toISOString(),
+      expired: false,
+      expires_at: null,
+      id,
       last_used_at: null,
       name: 'OwnTracks',
+      scopes: null,
+      used_scopes: [],
+      used_scopes_since: rows[0]!.used_scopes_since!.toISOString(),
     })
-    expect(JSON.stringify([...rows.values()])).not.toContain(response.body.token)
+    expect(rows[0]!.token_hash).toBe(plainTokenHash(response.body.token))
+    expect(JSON.stringify(rows)).not.toContain(response.body.token)
     expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token created', {
-      id: ID,
+      expires_at: null,
+      id,
       name: 'OwnTracks',
+      scopes: null,
     })
     expect(JSON.stringify(vi.mocked(auditLog.auditInfo).mock.calls)).not.toContain(response.body.token)
 
@@ -801,9 +792,52 @@ describe('API tokens', () => {
     expect(listed.body).toEqual({ success: true, tokens: [response.body.api_token] })
   })
 
+  test('creates a token with a scope and an expiry, auditing both', async () => {
+    const { http, rows } = buildTokenApp()
+    const expires_at = inDays(30)
+    const response = await http
+      .post('/auth/tokens')
+      .send({ expires_at, name: 'Phone', scopes: ['source:owntracks'] })
+
+    expect(response.status).toBe(200)
+    expect(response.body.api_token).toMatchObject({
+      expired: false,
+      expires_at,
+      scopes: ['source:owntracks'],
+    })
+    expect(rows[0]).toMatchObject({ expires_at: new Date(expires_at), scopes: ['source:owntracks'] })
+    expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token created', {
+      expires_at,
+      id: rows[0]!.id,
+      name: 'Phone',
+      scopes: ['source:owntracks'],
+    })
+  })
+
   test('refuses an empty name', async () => {
     const { http } = buildTokenApp()
     expect((await http.post('/auth/tokens').send({ name: '   ' })).status).toBe(400)
+  })
+
+  test.each([
+    ['two scopes', { scopes: ['source:owntracks', 'source:scrobbles'] }],
+    ['an empty list of scopes', { scopes: [] }],
+    ['an unknown scope', { scopes: ['read'] }],
+    ['full as a scope', { scopes: ['full'] }],
+    ['scopes that are no list', { scopes: 'source:owntracks' }],
+    ['an expiry in the past', { expires_at: inDays(-1) }],
+    ['an expiry past ten years', { expires_at: inDays(3700) }],
+    ['an expiry without a time', { expires_at: '2027-06-01' }],
+  ])('refuses %s, on create and on change', async (_name, fields) => {
+    const { http, rows } = buildTokenApp()
+    const refused = await http.post('/auth/tokens').send({ name: 'Phone', ...fields })
+    expect(refused.status).toBe(400)
+    expect(refused.body).toMatchObject({ error: expect.any(String), success: false })
+    expect(rows).toEqual([])
+
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body.api_token
+    expect((await http.patch(`/auth/tokens/${id}`).send(fields)).status).toBe(400)
+    expect(rows[0]).toMatchObject({ expires_at: null, scopes: null })
   })
 
   test('refuses at the cap with a message that says what to do', async () => {
@@ -816,22 +850,113 @@ describe('API tokens', () => {
     })
   })
 
+  test('changes the name, scope and expiry, auditing what changed', async () => {
+    const { http, rows } = buildTokenApp()
+    const { api_token, token } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body
+    const plainHash = rows[0]!.token_hash
+    const expires_at = inDays(30)
+    vi.mocked(auditLog.auditInfo).mockClear()
+
+    const limited = await http
+      .patch(`/auth/tokens/${api_token.id}`)
+      .send({ expires_at, name: ' Tablet ', scopes: ['source:owntracks'] })
+    expect(limited.status).toBe(200)
+    expect(limited.body).toEqual({
+      api_token: { ...api_token, expires_at, name: 'Tablet', scopes: ['source:owntracks'] },
+      success: true,
+    })
+    const cleared = await http
+      .patch(`/auth/tokens/${api_token.id}`)
+      .send({ expires_at: null, name: 'Tablet', scopes: null })
+    expect(cleared.body.api_token).toEqual({ ...api_token, name: 'Tablet' })
+
+    expect(vi.mocked(auditLog.auditInfo).mock.calls).toEqual([
+      [
+        'alice',
+        'auth',
+        'API token changed',
+        {
+          changes: {
+            expires_at: { from: null, to: expires_at },
+            name: { from: 'Phone', to: 'Tablet' },
+            scopes: { from: null, to: ['source:owntracks'] },
+          },
+          id: api_token.id,
+          name: 'Tablet',
+        },
+      ],
+      [
+        'alice',
+        'auth',
+        'API token changed',
+        {
+          changes: {
+            expires_at: { from: expires_at, to: null },
+            scopes: { from: ['source:owntracks'], to: null },
+          },
+          id: api_token.id,
+          name: 'Tablet',
+        },
+      ],
+    ])
+    const said = JSON.stringify([limited.body, cleared.body, vi.mocked(auditLog.auditInfo).mock.calls])
+    for (const secret of [token, plainHash, 'v2:', 'hash']) expect(said).not.toContain(secret)
+  })
+
+  test('a change that changes nothing is answered and not audited', async () => {
+    const { http } = buildTokenApp()
+    const { api_token } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body
+    vi.mocked(auditLog.auditInfo).mockClear()
+
+    const response = await http.patch(`/auth/tokens/${api_token.id}`).send({ name: 'Phone', scopes: null })
+    expect(response.status).toBe(200)
+    expect(response.body.api_token).toEqual(api_token)
+    expect(auditLog.auditInfo).not.toHaveBeenCalled()
+  })
+
+  test('refuses a change without a field, and a name that is null or empty', async () => {
+    const { http } = buildTokenApp()
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body.api_token
+    const empty = await http.patch(`/auth/tokens/${id}`).send({})
+    expect(empty.status).toBe(400)
+    expect(empty.body.error).toContain('Give a name, scopes or expires_at to change')
+    expect((await http.patch(`/auth/tokens/${id}`).send({ expired: false })).status).toBe(400)
+    expect((await http.patch(`/auth/tokens/${id}`).send({ name: null })).status).toBe(400)
+    expect((await http.patch(`/auth/tokens/${id}`).send({ name: ' ' })).status).toBe(400)
+  })
+
+  test("changes only the user's own token, 404 otherwise and for a non-UUID id", async () => {
+    const { http, rows } = buildTokenApp()
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body.api_token
+    vi.mocked(auditLog.auditInfo).mockClear()
+
+    for (const response of [
+      await http.patch(`/auth/tokens/${id}`).set('X-User', 'bob').send({ name: 'Mine now' }),
+      await http.patch('/auth/tokens/not-a-uuid').send({ name: 'Mine now' }),
+    ]) {
+      expect(response.status).toBe(404)
+      expect(response.body).toEqual({ error: 'API token not found', success: false })
+    }
+    expect(rows[0]!.name).toBe('Phone')
+    expect(auditLog.auditInfo).not.toHaveBeenCalled()
+  })
+
   test("revokes only the user's own token, 404 otherwise and for a non-UUID id", async () => {
-    const { centralDb, http } = buildTokenApp()
-    await http.post('/auth/tokens').send({ name: 'OwnTracks' })
+    const { deleteApiToken, http } = buildTokenApp()
+    const { id } = (await http.post('/auth/tokens').send({ name: 'OwnTracks' })).body.api_token
 
-    expect((await http.delete(`/auth/tokens/${ID}`).set('X-User', 'bob')).status).toBe(404)
+    expect((await http.delete(`/auth/tokens/${id}`).set('X-User', 'bob')).status).toBe(404)
     expect((await http.delete('/auth/tokens/not-a-uuid')).status).toBe(404)
-    expect(centralDb.deleteApiToken).not.toHaveBeenCalledWith('alice', 'not-a-uuid')
+    expect(deleteApiToken).not.toHaveBeenCalledWith('alice', 'not-a-uuid')
 
-    const revoked = await http.delete(`/auth/tokens/${ID}`)
+    const revoked = await http.delete(`/auth/tokens/${id}`)
     expect(revoked.status).toBe(200)
     expect(revoked.body).toEqual({ success: true })
     expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token revoked', {
-      id: ID,
+      id,
       name: 'OwnTracks',
     })
-    expect((await http.delete(`/auth/tokens/${ID}`)).status).toBe(404)
+    expect((await http.delete(`/auth/tokens/${id}`)).status).toBe(404)
   })
 })
 
