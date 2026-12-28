@@ -58,6 +58,7 @@ const build = () => {
     auth: none<Auth>(),
     authMiddleware: signedIn,
     centralDb: none<CentralDb>(),
+    clearApiTokenNotice: async () => {},
     failedLogins: none<FailedLogins>(),
     httpd: app,
     invitationAuth: none<InvitationAuth>(),

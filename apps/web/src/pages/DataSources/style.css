@@ -545,6 +545,10 @@ a.garmin-data-type-label:hover {
   line-height: 1.4;
 }
 
+.data-sources-page .field-description code {
+  overflow-wrap: anywhere;
+}
+
 .data-sources-page .field-description a {
   color: var(--color-accent);
 }

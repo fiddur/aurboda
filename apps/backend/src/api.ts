@@ -1838,6 +1838,7 @@ const main = async () => {
     try {
       await createApiTokenExpiryScheduler(boss, {
         centralDb,
+        clearNotice: clearApiTokenNotice(notifier),
         isDeletedUser,
         now: () => new Date(),
         raiseBestEffort: notifier.raiseBestEffort,

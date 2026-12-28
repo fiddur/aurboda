@@ -329,10 +329,12 @@ not an admin's:
 - A token gets the notice when it expires within 3 days, was used in the last 30 days and was made to
   live longer than 3 days. A request that was refused does not count as use. A token used for the first
   time, or again, inside the 3 days gets the notice at the next run.
+- The notice says when the token stops working, as a date and time in UTC.
 - The dedupe key `api_token_expiring:<token id>:<expiry>` stores it once. Changing the expiry or
   revoking the token marks the notice read and releases its key, so an expiry moved away and back to
   the same time is told again. Changing an older token's expiry to within 3 days gives a notice within
-  the hour.
+  the hour. The job reads the token again after it stored the notice, and takes it back when the token was
+  changed or revoked in the meantime.
 - The same job deletes a token 30 days after it expired. Until then it is listed as expired, and a new
   expiry makes it work again. A token without an expiry never gets the notice and is never deleted by
   the job.

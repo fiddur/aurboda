@@ -1268,9 +1268,12 @@ baseline.
 - `GET /api/version` → `{build_sha, success}` — the merge-commit check. `GET /api/status` →
   `{signup_mode, signup_allowed, federation, product, version}`.
 - `GET /api/auth/token` (bearer) mints a fresh session token (deprecated).
-- `POST /api/auth/tokens` (bearer, body `{ "name": "…" }`) creates a named API token (`aur_pat_…`), answered once
-  in `token`; `GET /api/auth/tokens` lists them and `DELETE /api/auth/tokens/{id}` revokes one. An API token
-  works as a bearer token and as the Basic-auth password on `POST /api/ownTracks`.
+- `POST /api/auth/tokens` (session bearer, body `{ "name": "…" }`) creates a named API token (`aur_pat_…`), answered
+  once in `token`; `GET /api/auth/tokens` lists them, `PATCH /api/auth/tokens/{id}` changes one and
+  `DELETE /api/auth/tokens/{id}` revokes it. An API token works as a bearer token and as the Basic-auth password on
+  `POST /api/ownTracks`. `"scopes": ["source:owntracks"]` (or `source:scrobbles`, `source:activitywatch`) limits it to
+  that receiver, 403 elsewhere; `"expires_at"` is an ISO time from an hour to ten years ahead, 401 after it; in a
+  `PATCH`, `null` clears either.
 - Web: `/login` takes two steps. Step one has `#identifier` (**Username or email**) and
   **Continue** (`button[type=submit]`), which posts `POST /api/auth/login/next {identifier}`; for a
   username it answers `{step: "password", providers}`, and the page shows "Signing in as …" with

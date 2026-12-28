@@ -75,12 +75,16 @@ describe('API token expiry (integration)', () => {
           read: read_at !== null,
           title,
         })),
-      run: () =>
+      run: ({ beforeRaising }: { beforeRaising?: () => Promise<unknown> } = {}) =>
         runApiTokenExpiry({
           centralDb,
+          clearNotice: clearApiTokenNotice(notifier),
           isDeletedUser: () => false,
           now: () => clock.now,
-          raiseBestEffort: notifier.raiseBestEffort,
+          raiseBestEffort: async (...args) => {
+            await beforeRaising?.()
+            await notifier.raiseBestEffort(...args)
+          },
         }),
       tokens: () => listApiTokens(deps, user),
     }
@@ -105,6 +109,22 @@ describe('API token expiry (integration)', () => {
 
     await moveExpiry(expires_at)
     await run()
+    await run()
+    expect(await notices()).toEqual([
+      { read: false, title },
+      { read: true, title },
+    ])
+  })
+
+  test('a token renewed between the listing and the notice leaves no unread notice, and is told of its next expiry', async () => {
+    const { expires_at, goTo, moveExpiry, notices, run } = await setup(20)
+    const title = 'Your API token "Phone" expires in 2 days'
+
+    goTo(-2)
+    await run({ beforeRaising: () => moveExpiry(null) })
+    expect(await notices()).toEqual([{ read: true, title }])
+
+    await moveExpiry(expires_at)
     await run()
     expect(await notices()).toEqual([
       { read: false, title },

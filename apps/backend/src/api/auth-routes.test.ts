@@ -96,6 +96,7 @@ const buildApp = ({
       isUsernameDeleted,
       setUserEmail,
     } as never,
+    clearApiTokenNotice: async () => {},
     failedLogins,
     httpd,
     invitationAuth: {} as never,
@@ -764,7 +765,11 @@ describe('GET /status', () => {
 describe('API tokens', () => {
   const buildTokenApp = (
     count = 0,
-    clearApiTokenNotice?: (user: string, id: string, expiresAt: string | null) => Promise<void>,
+    clearApiTokenNotice: (
+      user: string,
+      id: string,
+      expiresAt: string | null,
+    ) => Promise<void> = async () => {},
   ) => {
     const { centralDb, rows, seed } = createFakeApiTokensDb()
     for (let i = 0; i < count; i++) seed({ token: `aur_pat_${i}`, username: 'alice' })
@@ -1069,6 +1074,7 @@ describe('GET /auth/session', () => {
         next()
       }) as never,
       centralDb: { isAdmin: vi.fn(async (username: string) => admins.includes(username)) } as never,
+      clearApiTokenNotice: async () => {},
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,

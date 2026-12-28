@@ -79,7 +79,7 @@ interface AuthRoutesDeps extends SignInAccountDeps {
   sessionRevocation: Pick<SessionRevocation, 'signOutEverywhere'>
   signupBudget: SignupBudget
   /** Takes back the notice that a token expires at `expiresAt`, once that no longer holds. */
-  clearApiTokenNotice?: (user: string, id: string, expiresAt: string | null) => Promise<void>
+  clearApiTokenNotice: (user: string, id: string, expiresAt: string | null) => Promise<void>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
 }
@@ -344,7 +344,7 @@ export const registerAuthRoutes = ({
   const apiTokenDeps = { centralDb, now: () => new Date() }
 
   const clearNotice = (user: string, id: string, expiresAt: string | null): void => {
-    clearApiTokenNotice?.(user, id, expiresAt).catch((err: unknown) => {
+    clearApiTokenNotice(user, id, expiresAt).catch((err: unknown) => {
       console.error(`Failed to clear the expiry notice of API token ${id}:`, err)
     })
   }

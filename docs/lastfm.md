@@ -42,9 +42,9 @@ scrobbles, which appear on the timeline and can be used in correlations.
 Aurboda answers the two protocols scrobbler apps let you point at your own server, the way
 [Maloja](https://github.com/krateng/maloja), Koito and Libre.fm do. Both authenticate with a named
 [API token](mcp-server.md#authentication); revoking the token in **Settings → API tokens** stops the app.
-A token limited to scrobbles (`source:scrobbles`) is enough: it sends scrobbles and reads them back, and is refused
-everywhere else. For now such a token is made over the API, with `POST /api/auth/tokens`; the one the button below
-makes has full access.
+The button below makes a token that can only send scrobbles and read them back (`source:scrobbles`); it is refused
+everywhere else. A token with full access works too, and keeps working. You can limit one your app already uses under
+**Settings → API tokens**, without changing anything in the app.
 
 ### Setup
 

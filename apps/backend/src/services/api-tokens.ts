@@ -154,7 +154,7 @@ export const updateApiToken = async (
 const REPLACE_HINT = 'Create another token in Settings under API tokens.'
 
 export const API_TOKEN_EXPIRED_MESSAGE =
-  'This API token has expired. Create a new token in Settings under API tokens.'
+  'This API token has expired. Give it a new expiry, or create a new token, in Settings under API tokens.'
 
 /** Why a token with these scopes is refused somewhere they do not open. */
 export const apiTokenScopeMessage = (scopes: readonly string[] | null): string => {
