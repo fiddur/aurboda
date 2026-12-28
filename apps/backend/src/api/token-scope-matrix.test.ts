@@ -239,6 +239,18 @@ describe('a full token passes everywhere, and a limited one only where its scope
   })
 })
 
+describe('the token of a connected MCP client opens nothing here, whatever it was given', () => {
+  // At /ownTracks it is tried as the password, which it is not.
+  test.each(SURFACES.filter(({ name }) => !['/mcp', '/ownTracks'].includes(name)))(
+    '$name',
+    async ({ expiredStatus, send }) => {
+      const { http } = buildApp([])
+      expect((await send(http, 'aur_at_x')).status).toBe(expiredStatus ?? 401)
+      expect(reached).toEqual([])
+    },
+  )
+})
+
 describe('an expired token passes nowhere', () => {
   test.each(CASES)('$title', async ({ scopes, surface }) => {
     const { calls, http } = buildApp([

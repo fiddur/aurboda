@@ -645,24 +645,33 @@ of a user's own database above). Two kinds of client share the tables: one with 
 secret; one without is an MCP client. Only the SHA-256 of a client secret and of a token is stored (tokens
 issued before that are stored raw until they expire).
 
-| Column                                            | Holds                                                                        |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `oauth_clients.client_secret_hash`                | SHA-256 hex of an app's secret; `NULL` for an MCP client                     |
-| `oauth_clients.scopes`                            | The scopes an app registered, space separated; `NULL` for MCP                |
-| `oauth_clients.website`                           | An app's website, or `NULL`                                                  |
-| `oauth_authorization_codes.code`                  | SHA-256 hex of an app's code; an MCP client's code as issued                 |
-| `oauth_authorization_codes.scope`                 | The scopes the user allowed; `NULL` for an MCP client                        |
-| `oauth_tokens.token`, `oauth_tokens.parent_token` | SHA-256 hex of the token, and of the access token a refresh token belongs to |
-| `oauth_tokens.scope`                              | The scopes the token opens; `NULL` for the whole account at `/mcp`           |
-| `oauth_tokens.expires_at`                         | When it stops working; `NULL` for until it is revoked                        |
+| Column                                            | Holds                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `oauth_clients.client_secret_hash`                | SHA-256 hex of an app's secret; `NULL` for an MCP client                                   |
+| `oauth_clients.scopes`                            | The scopes an app registered, space separated; `NULL` for MCP                              |
+| `oauth_clients.website`                           | An app's website, or `NULL`                                                                |
+| `oauth_authorization_codes.code`                  | SHA-256 hex of a code with a scope; one without, as issued                                 |
+| `oauth_authorization_codes.scope`                 | As `oauth_tokens.scope`, for the token it gives                                            |
+| `oauth_tokens.token`, `oauth_tokens.parent_token` | SHA-256 hex of the token, and of the access token a refresh token belongs to               |
+| `oauth_tokens.scope`                              | The scopes an app's token opens. For an MCP client `read`, or `NULL` for the whole account |
+| `oauth_tokens.expires_at`                         | When it stops working; `NULL` for until it is revoked                                      |
+
+The tokens of an MCP client that may only read are stored as `read:` and the hash, in `token` and `parent_token`. A
+version from before that choice looks a token up by the plain hash and refreshes what it finds to the whole account, so
+while a deploy has both running, or after a rollback, it must not find these. To that version they do not exist, and the
+client has to sign in again. Any other scope on an MCP client's token opens nothing.
+
+Connecting a client again with other access revokes the user's tokens with the earlier access, and voids such codes, in the
+transaction that stores the new tokens.
 
 Refreshing revokes the old pair and stores the new one in one transaction, so of two refreshes with one
 refresh token only the first succeeds, and one that races a disconnect leaves no live token.
 
-The daily prune job deletes codes and tokens past their `expires_at`, except the oldest token of each user
-and client: **Settings → Connected apps** reads "connected since" from it. It also deletes clients registered
-more than 7 days ago that have no token and no code. Since the oldest token stays, a client somebody signed
-in with stays too, however long ago that was, until every account that did is deleted. Tokens without an expiry are never deleted by it.
+The daily prune job deletes codes and tokens past their `expires_at`, except the oldest and the newest token of each
+user and client: **Settings → Connected apps** reads "connected since" from the oldest, and the consent page what an MCP
+client was given the last time from the newest. It also deletes clients registered more than 7 days ago that have no
+token and no code. Since the oldest token stays, a client somebody signed in with stays too, however long ago that was,
+until every account that did is deleted. Tokens without an expiry are never deleted by it.
 
 See [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors) and
 [Signing in with Aurboda](mastodon-api.md).

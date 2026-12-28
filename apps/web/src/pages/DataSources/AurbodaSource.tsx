@@ -172,8 +172,8 @@ export function AurbodaSource() {
         <h2>Connect an AI assistant</h2>
         <p class="section-description">
           Claude and other AI assistants that speak MCP can query and add to your data. In Claude, add a
-          custom connector with this URL; it asks you to sign in to Aurboda the first time. Then ask it
-          something like “did I sleep better on days I ran?”
+          custom connector with this URL. The first time, you sign in to Aurboda and choose whether it may
+          change your data or only read it. Then ask it something like “did I sleep better on days I ran?”
         </p>
         <input
           class="token-display mcp-url"

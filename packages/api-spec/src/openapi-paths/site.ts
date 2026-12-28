@@ -200,7 +200,7 @@ export const paths: ZodOpenApiPathsObject = {
     get: sseRefused('Open an MCP notification stream (not supported)'),
     post: {
       description:
-        'The MCP server over streamable HTTP: one JSON-RPC 2.0 message (or batch) per request, answered on an event stream. Stateless: no session, no server-initiated stream. Authenticate with an OAuth access token from `/token`, an API token from `POST /auth/tokens`, or an Aurboda token from `POST /login`. An API token with scopes is shown the tools they open and is refused the others. The tools and the protocol are described in docs/mcp-server.md.',
+        'The MCP server over streamable HTTP: one JSON-RPC 2.0 message (or batch) per request, answered on an event stream. Stateless: no session, no server-initiated stream. Authenticate with an OAuth access token from `/token`, an API token from `POST /auth/tokens`, or an Aurboda token from `POST /login`. An API token with scopes is shown the tools they open and is refused the others, and so is the OAuth token of a client connected with Read only, which may only read. The tools and the protocol are described in docs/mcp-server.md.',
       requestBody: { content: { 'application/json': { schema: jsonRpcMessageSchema } } },
       responses: {
         200: {
@@ -329,7 +329,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/token': {
     post: {
       description:
-        'The OAuth token endpoint: exchange an authorization code (with its PKCE verifier) or a refresh token for an access token, valid an hour, and a new refresh token, valid 30 days. The access token authenticates `/mcp`. A code of an app (registered through `POST /v1/apps`) takes its `client_secret` too and answers what `/oauth/token` does. Rate limited.',
+        'The OAuth token endpoint: exchange an authorization code (with its PKCE verifier) or a refresh token for an access token, valid an hour, and a new refresh token, valid 30 days. The access token authenticates `/mcp`, for what the user chose when they connected the client; a refresh keeps that, and the answer does not name it. A code of an app (registered through `POST /v1/apps`) takes its `client_secret` too and answers what `/oauth/token` does. Rate limited.',
       requestBody: { content: { 'application/x-www-form-urlencoded': { schema: oauthTokenBodySchema } } },
       responses: {
         200: {

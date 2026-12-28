@@ -335,8 +335,12 @@ describe('updateApiToken', () => {
       const result = await centralDb.updateApiToken('alice', id, patch)
       const { used_scopes, used_scopes_since } = await usesOf(id)
       expect(result?.after).toMatchObject({ used_scopes, used_scopes_since })
-      if (used_scopes!.length > 0) return used_scopes_since!.getTime() === past.getTime()
+      if (used_scopes_since!.getTime() === past.getTime()) {
+        expect(used_scopes).toEqual(['source:owntracks'])
+        return true
+      }
       expect(used_scopes_since!.getTime()).toBeGreaterThan(past.getTime())
+      expect(used_scopes).toEqual([])
       return false
     }
     expect(await isKept({ expires_at: null, name: 'Renamed' })).toBe(true)

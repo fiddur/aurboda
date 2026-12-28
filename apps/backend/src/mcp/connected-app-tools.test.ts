@@ -6,7 +6,7 @@ import { registerConnectedAppTools } from './connected-app-tools.ts'
 import { toolAnnotations } from './tool-annotations.ts'
 import { registeredTools } from './tool-catalogue.ts'
 
-const setup = async () => {
+const setup = async (scope: string | null = null) => {
   const { centralDb, tokens } = createFakeOAuthDb()
   await centralDb.createOAuthClient({
     client_id: 'aur_claude',
@@ -20,7 +20,7 @@ const setup = async () => {
     expires_at: null,
     parent_token: null,
     revoked: false,
-    scope: null,
+    scope,
     token: 'the-stored-token',
     token_type: 'access',
     username: 'alice',
@@ -56,6 +56,11 @@ describe('connected app tools', () => {
       success: true,
     })
     expect(text).not.toContain('the-stored-token')
+  })
+
+  test('list_connected_apps says that an MCP client may only read', async () => {
+    const { call } = await setup('read')
+    expect(JSON.parse((await call('list_connected_apps')).text).apps).toMatchObject([{ scopes: ['read'] }])
   })
 
   test('disconnect_app ends its tokens and audits it, or says there is none', async () => {

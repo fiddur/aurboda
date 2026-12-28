@@ -676,19 +676,19 @@ describe('central-db', () => {
       }
       mockClient.query.mockResolvedValue({ rows: [row] })
 
-      const result = await centralDb.consumeAuthorizationCode('test-code')
+      const result = await centralDb.consumeAuthorizationCode(['stored', 'test-code'], 'aur_test')
 
       expect(result).toEqual(row)
       expect(mockClient.query).toHaveBeenCalledWith(
         expect.stringContaining('UPDATE oauth_authorization_codes'),
-        ['test-code'],
+        [['stored', 'test-code'], 'aur_test'],
       )
     })
 
     test('returns null for already-used or expired code', async () => {
       mockClient.query.mockResolvedValue({ rows: [] })
 
-      const result = await centralDb.consumeAuthorizationCode('used-code')
+      const result = await centralDb.consumeAuthorizationCode(['used-code'], 'aur_test')
 
       expect(result).toBeNull()
     })

@@ -31,6 +31,7 @@ const signedIn: AnyMiddleware = (req, res, next) => {
 const build = () => {
   const saved: Omit<OAuthAuthorizationCode, 'created_at'>[] = []
   const centralDb = {
+    getLastOAuthScope: async () => undefined,
     getOAuthClient: async (id: string) => (id === client.client_id ? client : null),
     saveAuthorizationCode: async (code: Omit<OAuthAuthorizationCode, 'created_at'>) => {
       saved.push(code)
@@ -143,6 +144,36 @@ describe('POST /oauth/authorizations', () => {
     expect(saved).toEqual([])
   })
 
+  test.each([
+    [undefined, null, 'full'],
+    ['full', null, 'full'],
+    ['read', 'read', 'read'],
+  ])('with access %j stores the scope %j and answers %j', async (access, scope, answered) => {
+    const { http, saved } = build()
+    const res = await http
+      .post('/oauth/authorizations')
+      .set('Authorization', 'Bearer alice-token')
+      .send({ ...authorization, access })
+
+    expect(res.status).toBe(200)
+    expect(res.body.access).toBe(answered)
+    expect(saved).toEqual([expect.objectContaining({ scope })])
+  })
+
+  test.each(['', 'write', 'Read', null, ['read']])(
+    'is a 400 for access %j, saving nothing',
+    async (access) => {
+      const { http, saved } = build()
+      const res = await http
+        .post('/oauth/authorizations')
+        .set('Authorization', 'Bearer alice-token')
+        .send({ ...authorization, access })
+
+      expect(res.status).toBe(400)
+      expect(saved).toEqual([])
+    },
+  )
+
   test('is a 401 without a session', async () => {
     const { http, saved } = build()
     expect((await http.post('/oauth/authorizations').send(authorization)).status).toBe(401)
@@ -211,6 +242,11 @@ describe('an app on the consent page', () => {
     const refused = await allow('profile read:accounts')
     expect(refused.status).toBe(400)
     expect(refused.body).toEqual({ error: 'Invalid scope', success: false })
+    const limited = await http
+      .post('/oauth/authorizations')
+      .set(...alice)
+      .send({ ...authorization, access: 'read', client_id: 'aur_app', scope: 'profile' })
+    expect(limited.status).toBe(400)
     expect(codes.map((code) => code.scope)).toEqual(['profile'])
   })
 

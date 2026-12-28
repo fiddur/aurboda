@@ -9,6 +9,7 @@ import {
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import express from 'express'
+import { createHash } from 'node:crypto'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -23,18 +24,31 @@ import { SESSION_ONLY_MCP_CLIENT_MESSAGE, SESSION_ONLY_MESSAGE } from './api/ses
 import { createAuth } from './auth.ts'
 import * as db from './db/index.ts'
 import { createMcpRouter, trimToolCallArguments } from './mcp.ts'
+import {
+  isSessionOnlyTool,
+  READ_ONLY_CLIENT_INSTRUCTIONS,
+  readOnlyClientMessage,
+} from './mcp/api-token-gate.ts'
 import * as activityRecords from './services/activity-records.ts'
 import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from './services/api-tokens.ts'
 import * as dataPresence from './services/data-presence.ts'
 import * as dataSourcesOverview from './services/data-sources-overview.ts'
 import * as latestSleep from './services/latest-sleep.ts'
 import * as mutations from './services/mutations.ts'
+import {
+  authorizeClient,
+  exchangeAuthorizationCode,
+  refreshAccessToken,
+  registerClient,
+  type TokenResult,
+} from './services/oauth.ts'
 import { PeriodError } from './services/periods.ts'
 import * as queries from './services/queries/index.ts'
 import * as dashboardData from './services/shared-dashboard-data.ts'
 import { isMutatingMcpTool } from './services/usage-channel.ts'
 import { createUsageRecorder, installUsageRecorder, type UsageRow } from './services/usage-recorder.ts'
 import { createTestApiTokenAuth } from './test/fake-api-tokens-db.ts'
+import { createFakeOAuthDb } from './test/fake-oauth-db.ts'
 
 vi.mock('./services/queries/index', async () => ({
   getActivityNeighbors: vi.fn(),
@@ -543,6 +557,116 @@ describe('MCP Server', () => {
         await centralDb.updateApiToken('alice', rows[0]!.id, { scopes: null })
         expect(await listed()).toContain('add_meal')
       })
+
+      describe('of a connected MCP client', () => {
+        const connected = async (access: 'full' | 'read', deps: Deps = {}) => {
+          const { centralDb, tokens } = createFakeOAuthDb()
+          const redirect_uri = 'https://client.test/cb'
+          const code_verifier = 'a-verifier-that-is-long-enough-for-this'
+          const { client_id } = await registerClient(
+            { centralDb },
+            { client_name: 'Claude', redirect_uris: [redirect_uri] },
+          )
+          const allowed = await authorizeClient(
+            { centralDb },
+            {
+              access,
+              client_id,
+              code_challenge: createHash('sha256').update(code_verifier).digest('base64url'),
+              code_challenge_method: 'S256',
+              redirect_uri,
+              username: 'alice',
+            },
+          )
+          if (!allowed.ok) throw new Error(allowed.error)
+          const pair = (await exchangeAuthorizationCode(
+            { centralDb },
+            {
+              client_id,
+              code: new URL(allowed.redirect_url).searchParams.get('code')!,
+              code_verifier,
+              redirect_uri,
+            },
+          )) as TokenResult
+          const isAdmin = async () => true
+          const app = client(null, {
+            ...everyDep,
+            centralDb: { ...centralDb, isAdmin } as CentralDb,
+            ...deps,
+          })
+          return { ...app, client_id, oauth: { centralDb }, pair, tokens }
+        }
+        const errorsOf = (answers: Answer[]) =>
+          answers.map(({ result }) => [result.isError, result.content[0]!.text])
+
+        test('with full access is shown every tool', async () => {
+          const { listed, pair } = await connected('full')
+          expect(await listed(pair.access_token)).toEqual(await client(null, everyDep).listed())
+        })
+
+        test('with read only is shown what an API token with read is, after a refresh too', async () => {
+          const { client_id, listed, oauth, pair } = await connected('read')
+          const readable = await client(['read'], everyDep).listed()
+          expect(readable.length).toBeGreaterThan(100)
+          expect(await listed(pair.access_token)).toEqual(readable)
+          const next = await refreshAccessToken(oauth, { client_id, refresh_token: pair.refresh_token })
+          expect(await listed(next.access_token)).toEqual(readable)
+        })
+
+        test('with read only is refused every other tool by name, as a tool error that says why', async () => {
+          const { pair, send } = await connected('read')
+          const outside = (await client(null, everyDep).listed()).filter((tool) => !opens(['read'], tool))
+          expect(outside.length).toBeGreaterThan(200)
+          for (let at = 0; at < outside.length; at += 20) {
+            const tools = outside.slice(at, at + 20)
+            const answers = await send(
+              tools.map((name, id) => ({ ...call(name, id), params: { arguments: { id: 5, q: [] }, name } })),
+              pair.access_token,
+            )
+            expect(errorsOf(answers)).toEqual(
+              tools.map((tool) => [
+                true,
+                isSessionOnlyTool(tool)
+                  ? SESSION_ONLY_MCP_CLIENT_MESSAGE
+                  : readOnlyClientMessage(toolNeeds(tool)!.find((need) => need !== 'read')!),
+              ]),
+            )
+          }
+        })
+
+        test('is told at the start that it may only read, and only then', async () => {
+          const instructionsOf = async (access: 'full' | 'read') => {
+            const { pair, send } = await connected(access)
+            const [answer] = await send(initialize, pair.access_token)
+            return (answer as unknown as { result: { instructions: string } }).result.instructions
+          }
+          expect(await instructionsOf('read')).toBe(
+            `${await instructionsOf('full')} ${READ_ONLY_CLIENT_INSTRUCTIONS}`,
+          )
+        })
+
+        test.each(['', 'write:food', 'read write:food'])(
+          'with the scope %j, which this version does not know, is a 401 that says where to sign in',
+          async (scope) => {
+            const { pair, tokens } = await connected('read')
+            for (const token of tokens) token.scope = scope
+            const { centralDb } = createFakeOAuthDb()
+            const app = express()
+            app.use(
+              '/mcp',
+              createMcpRouter(auth, {
+                centralDb: { ...centralDb, getOAuthToken: async () => ({ ...tokens[0]!, for_app: false }) },
+                webHost: 'https://aurboda.test',
+              }),
+            )
+            const response = await mcpPost(app)
+              .set('Authorization', `Bearer ${pair.access_token}`)
+              .send(initialize)
+            expect(response.status).toBe(401)
+            expect(response.headers['www-authenticate']).toContain('resource_metadata=')
+          },
+        )
+      })
     })
 
     test.each([undefined, 'https://aurboda.test'])(
@@ -604,7 +728,9 @@ describe('MCP Server', () => {
             },
             centralDb: {
               getOAuthToken: async (stored: readonly string[]) =>
-                stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
+                stored.includes('aur_at_alice')
+                  ? { for_app: false, scope: null, token_type: 'access', username: 'alice' }
+                  : null,
             } as unknown as CentralDb,
             authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
           }),
@@ -681,7 +807,9 @@ describe('MCP Server', () => {
           createMcpRouter(auth, {
             centralDb: {
               getOAuthToken: async (stored: readonly string[]) =>
-                stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
+                stored.includes('aur_at_alice')
+                  ? { for_app: false, scope: null, token_type: 'access', username: 'alice' }
+                  : null,
             } as unknown as CentralDb,
             requestDumpLink,
             authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
