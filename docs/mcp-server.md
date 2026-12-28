@@ -439,11 +439,13 @@ is refused. Other metadata is ignored. A refused registration answers `400` with
 body over 16 kB `413`. Registering is [rate limited](admin.md#rate-limits), and a client nobody has signed in
 with is removed after 7 days.
 
-**Two kinds of client** share these endpoints and tables. The **MCP client** described here has no secret
-and no scope, and its token opens the whole account at `/mcp`. An **app** (`POST /api/v1/apps`, see
+**Two kinds of client** share these endpoints and tables. The **MCP client** described here has no secret, and its
+token opens the whole account at `/mcp`, or only reading it, as [chosen when it was
+connected](#full-access-or-read-only). An **app** (`POST /api/v1/apps`, see
 [Signing in with Aurboda](mastodon-api.md)) has a secret and named scopes, and its token lasts until it is
 revoked and opens only what those scopes name: `/mcp` answers it `401`, and so does the REST API. A `scope`
-parameter from an MCP client is ignored.
+parameter from an MCP client is ignored: the person who connects it decides, not the client. The answer of `/token`
+names no scope for it either.
 
 **OAuth endpoints:**
 
@@ -457,15 +459,17 @@ parameter from an MCP client is ignored.
 carrying `client_id`, `redirect_uri`, `state`, `code_challenge`, `code_challenge_method` and `scope`. That
 page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
 provider), or through sign-up for a visitor without an account, and back, then asks the user to
-**Allow** or **Cancel** the connection, naming the client and the host it will return to. It uses
-two bearer-authenticated endpoints:
+**Allow** or **Cancel** the connection, naming the client and the host it will return to. For an MCP client the user
+chooses there what it may do, **Full access** or **Read only**. The page uses two bearer-authenticated endpoints:
 
 - `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, and an
-  app's website and scopes, for the consent screen (`404` for an unknown client).
-- `POST /api/oauth/authorizations` — the OAuth params; issues the authorization code for the
-  signed-in user and answers `{ success, redirect_url }`, the client's `redirect_uri` carrying `code`
-  and `state`. `400` for an unknown client, a redirect URI the client did not register, a scope an
-  app did not register, or a method other than `S256`. Allowed for a read-only account.
+  app's website and scopes, for the consent screen (`404` for an unknown client). For an MCP client the user connected
+  before, `last_access` is what they chose then (`full` or `read`), and the page starts from it.
+- `POST /api/oauth/authorizations` — the OAuth params, and for an MCP client `access`: `full` (also when it is left out)
+  or `read`. Issues the authorization code for the signed-in user and answers `{ success, access, redirect_url }`:
+  what was given, and the client's `redirect_uri` carrying `code` and `state`. `400` for an unknown client, a redirect URI
+  the client did not register, a scope an app did not register, `access` for an app, or a method other than `S256`.
+  Allowed for a read-only account.
 
 **Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
 page refuses to show its buttons inside a frame, and nginx sends `frame-ancestors 'self'` and
@@ -479,11 +483,11 @@ not expire. A refresh token works once: refreshing ends it and its access token,
 it, or one after the client was disconnected, answers `400` with `invalid_grant`. A failure of the server's
 own answers `500` with `server_error`, so a client keeps its refresh token and tries again.
 
-**Token storage:** the central `oauth_tokens` table holds the SHA-256 of a token, never the token. Those
+**Token storage:** the central `oauth_tokens` table holds a SHA-256 of a token, never the token. Those
 issued before that was so are stored as they are, and keep working until they expire.
 
-**Disconnecting:** **Settings → Connected apps** lists the MCP clients and apps that hold a live token,
-and **Disconnect** ends every token one holds at once, with any code it has not exchanged yet. The same is `GET /api/oauth/connections` and
+**Disconnecting:** **Settings → Connected apps** lists the MCP clients and apps that hold a live token, with what each
+may do, and **Disconnect** ends every token one holds at once, with any code it has not exchanged yet. The same is `GET /api/oauth/connections` and
 `DELETE /api/oauth/connections/{client_id}`, and the `list_connected_apps` and `disconnect_app` tools.
 Disconnecting is allowed for a read-only account.
 
@@ -495,8 +499,21 @@ used; see [data storage](data-storage.md) for what it keeps.
 1. In Claude.ai, add a custom connector with the MCP URL: `https://aurboda.net/mcp`
 2. Claude.ai will auto-discover the OAuth endpoints (see Discovery above)
 3. On first use, you are sent to Aurboda: sign in the way you normally do (passkey, password or a
-   linked provider), then **Allow** the connection
+   linked provider), choose **Full access** or **Read only**, then **Allow** the connection
 4. Claude.ai handles token refresh automatically
+
+#### Full access or read only
+
+- **Full access** reads and changes your data. For an admin it also runs the server.
+- **Read only** has the tools an API token with `read` has ([below](#bearer-token-for-claude-desktop--api-clients)): they
+  read all your data and change nothing you entered, but some can start a sync that was due or fetch from another server. It
+  does not show how you sign in, your email address or your connected apps. The other tools are missing from the tool list
+  and from `describe_tools`; one that is called by name anyway answers a tool error that says why. The instructions the
+  server sends when a client connects say that it may only read.
+
+To change what a client may do, disconnect it in Settings and connect it again. Connecting it again without that works too:
+what you choose then replaces what it had, once the client has signed in. A client connected before there was a choice has
+full access.
 
 A connected MCP client cannot do what needs a signed-in session, the same limit an API token has
 ([below](#what-needs-a-signed-in-session)): the tools listed there answer it a tool error.
@@ -601,7 +618,8 @@ that never expires is never deleted this way.
 `account` for what shows or changes a way into the account or spans several areas, `admin` for running the server and
 for hiding a comment in someone else's challenge, and `unlisted` for an attempt at what needs a signed-in session. At
 `/mcp` they are those of the tools the token called, and for a token with full access `read` for a request that called
-none. A call that the token's scopes do not open is not recorded.
+none. A call that the token's scopes do not open is not recorded. Nor is that an admin's token was also shown the hidden
+comments of a challenge, which it no longer is without `admin`.
 
 When a token with full access has been used for only a part of it for as long as that is known, and that is at least 35
 days, Settings says for what and offers to limit it: **Limit to OwnTracks**, say, for one data source, or **Limit to
@@ -714,11 +732,12 @@ written or deleted either (see [Fitness scorecard](features/fitness-scorecard.md
 
 ## Connecting with Claude Desktop
 
-To connect Claude Desktop to your Aurboda MCP server:
+To connect Claude Desktop to your Aurboda MCP server with an [API
+token](#bearer-token-for-claude-desktop--api-clients):
 
-1. Start the Aurboda backend server
-2. Obtain an authentication token via the login endpoint
-3. Configure Claude Desktop with the MCP server URL and Bearer token
+1. In Aurboda, go to **Settings → API tokens** and create a token: **Read my data** if it should only read, **Full access**
+   if it may also change things
+2. Put the MCP server URL and the token in Claude Desktop's configuration
 
 Example Claude Desktop configuration (`claude_desktop_config.json`):
 
@@ -729,7 +748,7 @@ Example Claude Desktop configuration (`claude_desktop_config.json`):
       "type": "http",
       "url": "http://localhost:3000/mcp",
       "headers": {
-        "Authorization": "Bearer <your-token-here>"
+        "Authorization": "Bearer aur_pat_…"
       }
     }
   }

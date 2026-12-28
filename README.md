@@ -184,7 +184,7 @@ More in the [Places docs](docs/features/places.md).
 
 ## AI-Ready via MCP
 
-Connect Claude or other MCP-compatible AI assistants to your self-hosted instance. The AI gets full access to query your health data, find correlations, and generate personalized insights.
+Connect Claude or other MCP-compatible AI assistants to your self-hosted instance. The AI can query your health data, find correlations, and generate personalized insights. When you connect it, you choose whether it may change your data too, or only read it.
 
 <p align="center">
   <img src="apps/web/public/screenshots/ai-insights.jpg" alt="AI-generated health insights analyzing sleep-exercise correlation" width="400" />

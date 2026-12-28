@@ -6,7 +6,7 @@ fediverse account and comments as themselves. Aurboda answers the part of Mastod
 and nothing more: an app never gets at health data, activities or anything else in the account.
 
 An app is not an MCP client. An [MCP client](mcp-server.md#oauth-21-for-claudeai-custom-connectors) such as
-Claude gets the whole account; an app gets the scopes it asked for and the user allowed.
+Claude gets the whole account, or may only read it; an app gets the scopes it asked for and the user allowed.
 
 ## Register the app
 

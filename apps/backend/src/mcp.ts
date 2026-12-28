@@ -83,6 +83,8 @@ import {
   limitTools,
   mcpCredentialKind,
   missingToolNeed,
+  READ_ONLY_CLIENT_INSTRUCTIONS,
+  readOnlyClientMessage,
   refuseSessionOnlyTools,
   sessionOnlyRefusals,
 } from './mcp/api-token-gate.ts'
@@ -281,13 +283,19 @@ const registerOptionalAdminTools = (server: McpServer, user: string, centralDb: 
   if (deps.postUpdateResender) registerAdminFederationTools(server, user, centralDb, deps.postUpdateResender)
 }
 
-const createMcpServer = ({ recordUse, scopes, user }: McpCredential, deps: McpDeps): McpServer => {
+const instructionsFor = ({ kind, scopes }: McpCredential): string =>
+  kind === 'oauth' && scopes !== null
+    ? `${SERVER_INSTRUCTIONS} ${READ_ONLY_CLIENT_INSTRUCTIONS}`
+    : SERVER_INSTRUCTIONS
+
+const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer => {
+  const { recordUse, scopes, user } = credential
   const server = new McpServer(
     {
       name: 'aurboda',
       version: '1.0.0',
     },
-    { instructions: SERVER_INSTRUCTIONS },
+    { instructions: instructionsFor(credential) },
   )
 
   const engineDeps = deps.engineDeps ?? createDefaultEngineDeps()
@@ -438,13 +446,16 @@ interface McpLocals {
 export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
   const router = Router()
 
-  const accountToken = async (kind: McpCredentialKind, token: string): Promise<string | null> => {
+  const accountToken = async (
+    kind: McpCredentialKind,
+    token: string,
+  ): Promise<{ scopes: McpCredential['scopes']; username: string } | null> => {
     if (kind === 'oauth' && deps.centralDb) {
       return validateAccessToken({ centralDb: deps.centralDb }, token)
     }
     // Fall back to existing AES-256-GCM token
     try {
-      return auth.getUsernameFromToken(token)
+      return { scopes: null, username: auth.getUsernameFromToken(token) }
     } catch {
       return null
     }
@@ -457,14 +468,17 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     const kind = mcpCredentialKind(token)
 
     const accepted = (
-      user: string | null,
+      user: string,
       limits: Pick<McpCredential, 'recordUse' | 'scopes'>,
     ): McpCredentialVerdict =>
       !user || deps.isDeletedUser?.(user)
         ? { outcome: 'unknown' }
         : { credential: { ...limits, kind, user }, outcome: 'accepted' }
 
-    if (kind !== 'api_token') return accepted(await accountToken(kind, token), { scopes: null })
+    if (kind !== 'api_token') {
+      const owner = await accountToken(kind, token)
+      return owner ? accepted(owner.username, { scopes: owner.scopes }) : { outcome: 'unknown' }
+    }
     const verdict = (await deps.authorizeApiToken?.(token)) ?? { outcome: 'unknown' }
     if (verdict.outcome !== 'accepted') return verdict
     const { recordUse, scopes, user } = verdict
@@ -521,7 +535,9 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
 
     const server = createMcpServer(res.locals.credential, deps)
     if (refusal) refuseMutatingTools(server, refusal)
-    limitTools(server, scopes, (need) => apiTokenToolMessage(scopes, need))
+    limitTools(server, scopes, (need) =>
+      kind === 'oauth' ? readOnlyClientMessage(need) : apiTokenToolMessage(scopes, need),
+    )
     if (kind !== 'session') refuseSessionOnlyTools(server, sessionOnlyRefusals[kind])
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

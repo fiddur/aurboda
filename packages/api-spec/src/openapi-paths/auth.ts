@@ -441,7 +441,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/oauth/authorizations': {
     post: {
       description:
-        'The signed-in user allows an MCP client or an app, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. An app gets the scopes in `scope`, or all it registered when there is none; an MCP client gets the whole account whatever `scope` says. Allowed for a read-only account, since connecting a client stores none of its data.',
+        'The signed-in user allows an MCP client or an app, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. An app gets the scopes in `scope`, or all it registered when there is none; an MCP client gets what `access` says, whatever `scope` says: the whole account, or only reading it. Another choice for a client that is connected already replaces the first once the client exchanges its code. Allowed for a read-only account, since connecting a client stores none of its data.',
       requestBody: { content: { 'application/json': { schema: oauthAuthorizationBodySchema } } },
       responses: {
         200: {
@@ -449,7 +449,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Allowed: where to send the browser',
         },
         400: errorResponse(
-          'Invalid body, an unknown client, a redirect URI the client did not register, a scope the app did not register, or a PKCE method other than S256',
+          'Invalid body, an unknown client, a redirect URI the client did not register, a scope the app did not register, `access` for an app, or a PKCE method other than S256',
         ),
         401: errorResponse('Not authenticated'),
       },
@@ -499,7 +499,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/oauth/clients/{client_id}': {
     get: {
       description:
-        'A registered OAuth client, for the consent page to show: its name and redirect URIs, and for an app (registered through `POST /v1/apps`) its website and scopes. An MCP client (registered through `/register`) has no scopes.',
+        'A registered OAuth client, for the consent page to show: its name and redirect URIs, and for an app (registered through `POST /v1/apps`) its website and scopes. An MCP client (registered through `/register`) has no scopes; `last_access` is what the user gave it the last time.',
       requestParams: {
         path: z.object({
           client_id: z.string().meta({ description: 'Client ID from registration' }),

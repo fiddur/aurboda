@@ -1,10 +1,12 @@
 /**
  * Implements authorization code flow with PKCE (S256) for two kinds of client. An MCP client is
- * public, and its short-lived tokens open the whole account at `/mcp`. An app (registered with
+ * public, and its short-lived tokens open the whole account at `/mcp`, or only reading it. An app (registered with
  * scopes and a secret) gets one token that lasts until revoked and opens only what its scopes name.
  */
 import {
   type ConnectedApp,
+  MCP_CLIENT_READ_SCOPE,
+  type McpClientAccess,
   hasOAuthScope,
   isOAuthScope,
   isSafeRedirectUri,
@@ -15,7 +17,14 @@ import {
 } from '@aurboda/api-spec'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
-import type { CentralDb, OAuthAuthorizationCode, OAuthClient, OAuthToken } from './central-db.ts'
+import type {
+  CentralDb,
+  FoundOAuthToken,
+  OAuthAuthorizationCode,
+  OAuthClient,
+  OAuthConnection,
+  OAuthToken,
+} from './central-db.ts'
 
 export interface OAuthDeps {
   centralDb: CentralDb
@@ -64,13 +73,17 @@ export interface CreateAuthCodeParams {
   code_challenge_method: string
   /** Space separated; read for an app only. */
   scope?: string
+  /** What the user chose for an MCP client; full access when left out. */
+  access?: McpClientAccess
 }
 
 export interface AuthorizeClientParams extends CreateAuthCodeParams {
   state?: string
 }
 
-export type AuthorizeClientResult = { ok: true; redirect_url: string } | { ok: false; error: string }
+export type AuthorizeClientResult =
+  | { ok: true; access?: McpClientAccess; redirect_url: string }
+  | { ok: false; error: string }
 
 export interface OAuthClientInfo {
   client_id: string
@@ -78,6 +91,7 @@ export interface OAuthClientInfo {
   redirect_uris: string[]
   scopes?: OAuthScope[]
   website?: string
+  last_access?: McpClientAccess
 }
 
 export interface ExchangeCodeParams {
@@ -113,6 +127,14 @@ export interface ScopedTokenOwner {
   scopes: OAuthScope[]
 }
 
+type McpClientScopes = readonly (typeof MCP_CLIENT_READ_SCOPE)[] | null
+
+export interface McpTokenOwner {
+  username: string
+  /** Null for the whole account. */
+  scopes: McpClientScopes
+}
+
 /** A token request refused with the RFC 6749 code `oauth_error`. */
 export interface OAuthRefusal extends Error {
   oauth_error: 'invalid_client' | 'invalid_grant'
@@ -142,21 +164,38 @@ const sha256Hex = (value: string): string => createHash('sha256').update(value).
 export const storedToken = sha256Hex
 
 /**
- * An app's code is stored hashed. Besides keeping it out of the table, that keeps a version from
- * before apps (which looks a code up as given, asks for no secret and answers with a token for the
- * whole account) from exchanging it while a deploy has both running.
+ * What the table holds for a token of an MCP client that may only read. A version from before that choice can run on
+ * the same table, while a deploy overlaps or after a rollback, and answers any refresh token it finds with a pair for the
+ * whole account, so it must not find this one.
  */
-export const storedAppCode = sha256Hex
+export const storedReadToken = (token: string): string => `read:${sha256Hex(token)}`
+
+/**
+ * A code with a scope is stored hashed. Besides keeping it out of the table, that keeps an older version, which looks
+ * the code of an MCP client up as given and answers with a token for the whole account, from exchanging it while a
+ * deploy has both running.
+ */
+export const storedScopedCode = sha256Hex
 
 const isOAuthToken = (token: string): boolean =>
   token.startsWith(ACCESS_TOKEN_PREFIX) || token.startsWith(REFRESH_TOKEN_PREFIX)
 
 /**
- * The token itself is looked up beside its hash, since tokens issued before they were hashed are
+ * The token itself is looked up beside its hashes, since tokens issued before they were hashed are
  * stored raw. The prefix check keeps that from accepting a hash read out of the table as a token.
  */
-const findToken = async (deps: OAuthDeps, token: string): Promise<OAuthToken | null> =>
-  isOAuthToken(token) ? deps.centralDb.getOAuthToken([storedToken(token), token]) : null
+const findToken = async (deps: OAuthDeps, token: string): Promise<FoundOAuthToken | null> =>
+  isOAuthToken(token)
+    ? deps.centralDb.getOAuthToken([storedToken(token), storedReadToken(token), token])
+    : null
+
+/** What the stored scope of an MCP client opens: nothing when this version does not know it. */
+const mcpClientScopes = (scope: string | null): McpClientScopes => {
+  if (scope === null) return null
+  return scope === MCP_CLIENT_READ_SCOPE ? [MCP_CLIENT_READ_SCOPE] : []
+}
+
+const opensNothing = (scope: string | null): boolean => mcpClientScopes(scope)?.length === 0
 
 const generateClientId = (): string => 'aur_' + randomBytes(16).toString('base64url')
 
@@ -261,9 +300,11 @@ export const verifyApp = async (
   return !!client && isApp(client) && verifyClientSecret(client, client_secret)
 }
 
-/** The scope a code for this client carries: null for an MCP client, undefined when it may not be granted. */
-const grantedScope = (client: OAuthClient, requested: string | undefined): string | null | undefined => {
-  if (!isApp(client)) return null
+/** The scope a code for an app carries, undefined when it may not be granted. */
+const grantedAppScope = (
+  client: OAuthClient & { scopes: string },
+  requested: string | undefined,
+): string | undefined => {
   const registered = parseOAuthScopes(client.scopes)
   const wanted = requested === undefined ? registered : parseOAuthScopes(requested)
   return wanted.length > 0 && wanted.every((name) => registered.includes(name)) ? wanted.join(' ') : undefined
@@ -273,7 +314,7 @@ const grantedScope = (client: OAuthClient, requested: string | undefined): strin
 const checkAuthorization = async (
   deps: OAuthDeps,
   params: CreateAuthCodeParams,
-): Promise<{ scope: string | null } | { error: string }> => {
+): Promise<{ access?: McpClientAccess; scope: string | null } | { error: string }> => {
   const client = await deps.centralDb.getOAuthClient(params.client_id)
   if (!client) return { error: 'Unknown client_id' }
   if (!client.redirect_uris.includes(params.redirect_uri) || !isSafeRedirectUri(params.redirect_uri)) {
@@ -282,19 +323,25 @@ const checkAuthorization = async (
   if (params.code_challenge_method !== 'S256') {
     return { error: 'Only S256 code_challenge_method is supported' }
   }
-  const scope = grantedScope(client, params.scope)
+  if (!isApp(client)) {
+    return params.access === 'read'
+      ? { access: 'read', scope: MCP_CLIENT_READ_SCOPE }
+      : { access: 'full', scope: null }
+  }
+  if (params.access !== undefined) return { error: 'access is for an MCP client: an app has scopes' }
+  const scope = grantedAppScope(client, params.scope)
   return scope === undefined ? { error: 'Invalid scope' } : { scope }
 }
 
 const issueAuthorizationCode = async (
   deps: OAuthDeps,
-  params: Omit<CreateAuthCodeParams, 'scope'> & { scope: string | null },
+  params: Omit<CreateAuthCodeParams, 'access' | 'scope'> & { scope: string | null },
 ): Promise<string> => {
   const code = generateAuthCode()
   const expiresAt = new Date(Date.now() + AUTH_CODE_LIFETIME_SECONDS * 1000)
 
   await deps.centralDb.saveAuthorizationCode({
-    code: params.scope === null ? code : storedAppCode(code),
+    code: params.scope === null ? code : storedScopedCode(code),
     client_id: params.client_id,
     username: params.username,
     redirect_uri: params.redirect_uri,
@@ -317,25 +364,45 @@ export const authorizeClient = async (
   const redirectUrl = new URL(params.redirect_uri)
   redirectUrl.searchParams.set('code', code)
   if (state) redirectUrl.searchParams.set('state', state)
-  return { ok: true, redirect_url: redirectUrl.toString() }
+  return { access: checked.access, ok: true, redirect_url: redirectUrl.toString() }
 }
 
-export const getClientInfo = async (deps: OAuthDeps, client_id: string): Promise<OAuthClientInfo | null> => {
+/** What the user gave this MCP client the last time; a scope this version does not know was not full access. */
+const lastAccess = async (
+  deps: OAuthDeps,
+  username: string,
+  client_id: string,
+): Promise<Pick<OAuthClientInfo, 'last_access'>> => {
+  const scope = await deps.centralDb.getLastOAuthScope(username, client_id)
+  return scope === undefined ? {} : { last_access: scope === null ? 'full' : 'read' }
+}
+
+export const getClientInfo = async (
+  deps: OAuthDeps,
+  username: string,
+  client_id: string,
+): Promise<OAuthClientInfo | null> => {
   const client = await deps.centralDb.getOAuthClient(client_id)
   if (!client) return null
   return {
     client_id: client.client_id,
     client_name: client.client_name,
     redirect_uris: client.redirect_uris,
-    ...(isApp(client) ? { scopes: parseOAuthScopes(client.scopes).filter(isOAuthScope) } : {}),
+    ...(isApp(client)
+      ? { scopes: parseOAuthScopes(client.scopes).filter(isOAuthScope) }
+      : await lastAccess(deps, username, client_id)),
     ...(client.website ? { website: client.website } : {}),
   }
 }
 
 type CodeParams = Omit<ExchangeCodeParams, 'client_secret'>
 
-const consumeCode = async (deps: OAuthDeps, params: CodeParams): Promise<OAuthAuthorizationCode> => {
-  const authCode = await deps.centralDb.consumeAuthorizationCode(params.code)
+const consumeCode = async (
+  deps: OAuthDeps,
+  params: CodeParams,
+  stored: readonly string[],
+): Promise<OAuthAuthorizationCode> => {
+  const authCode = await deps.centralDb.consumeAuthorizationCode(stored, params.client_id)
   if (!authCode) throw refusal('invalid_grant', 'Invalid or expired authorization code')
   if (authCode.client_id !== params.client_id) throw refusal('invalid_grant', 'client_id mismatch')
   if (authCode.redirect_uri !== params.redirect_uri) throw refusal('invalid_grant', 'redirect_uri mismatch')
@@ -345,14 +412,18 @@ const consumeCode = async (deps: OAuthDeps, params: CodeParams): Promise<OAuthAu
   return authCode
 }
 
+type McpGrant = Pick<OAuthToken, 'client_id' | 'scope' | 'username'>
+
 const newTokenPair = ({
   client_id,
+  scope,
   username,
-}: Pick<OAuthToken, 'client_id' | 'username'>): { answer: TokenResult; rows: OAuthToken[] } => {
+}: McpGrant): { answer: TokenResult; rows: OAuthToken[] } => {
+  const stored = scope === null ? storedToken : storedReadToken
   const accessToken = generateToken(ACCESS_TOKEN_PREFIX)
   const refreshToken = generateToken(REFRESH_TOKEN_PREFIX)
   const now = Date.now()
-  const shared = { client_id, created_at: new Date(now), revoked: false, scope: null, username }
+  const shared = { client_id, created_at: new Date(now), revoked: false, scope, username }
 
   return {
     answer: {
@@ -364,29 +435,20 @@ const newTokenPair = ({
     rows: [
       {
         ...shared,
-        token: storedToken(accessToken),
+        token: stored(accessToken),
         token_type: 'access',
         expires_at: new Date(now + ACCESS_TOKEN_LIFETIME_SECONDS * 1000),
         parent_token: null,
       },
       {
         ...shared,
-        token: storedToken(refreshToken),
+        token: stored(refreshToken),
         token_type: 'refresh',
         expires_at: new Date(now + REFRESH_TOKEN_LIFETIME_SECONDS * 1000),
-        parent_token: storedToken(accessToken),
+        parent_token: stored(accessToken),
       },
     ],
   }
-}
-
-const issueTokenPair = async (
-  deps: OAuthDeps,
-  owner: Pick<OAuthToken, 'client_id' | 'username'>,
-): Promise<TokenResult> => {
-  const { answer, rows } = newTokenPair(owner)
-  for (const row of rows) await deps.centralDb.saveOAuthToken(row)
-  return answer
 }
 
 /** The secret is checked before the code is consumed, so a wrong one does not use up the user's code. */
@@ -397,10 +459,7 @@ export const exchangeAppCode = async (
   if (!(await verifyApp(deps, { client_id: params.client_id, client_secret }))) {
     throw refusal('invalid_client', 'Client authentication failed')
   }
-  const { client_id, scope, username } = await consumeCode(deps, {
-    ...params,
-    code: storedAppCode(params.code),
-  })
+  const { client_id, scope, username } = await consumeCode(deps, params, [storedScopedCode(params.code)])
   // A token without a scope opens the whole account, so an app must never be given one.
   if (!scope) throw refusal('invalid_grant', 'The authorization code has no scope')
 
@@ -428,9 +487,14 @@ export const exchangeAuthorizationCode = async (
   const client = await deps.centralDb.getOAuthClient(params.client_id)
   if (client && isApp(client)) return exchangeAppCode(deps, { ...params, client_secret: client_secret ?? '' })
 
-  const authCode = await consumeCode(deps, params)
-  if (authCode.scope) throw refusal('invalid_grant', 'client_id mismatch')
-  return issueTokenPair(deps, authCode)
+  const authCode = await consumeCode(deps, params, [storedScopedCode(params.code), params.code])
+  const isStoredRaw = authCode.code === params.code
+  if (isStoredRaw !== (authCode.scope === null) || opensNothing(authCode.scope)) {
+    throw refusal('invalid_grant', 'Invalid or expired authorization code')
+  }
+  const { answer, rows } = newTokenPair(authCode)
+  await deps.centralDb.grantOAuthAccess(authCode, rows)
+  return answer
 }
 
 export const refreshAccessToken = async (
@@ -438,7 +502,12 @@ export const refreshAccessToken = async (
   params: RefreshTokenParams,
 ): Promise<TokenResult> => {
   const oldRefresh = await findToken(deps, params.refresh_token)
-  if (!oldRefresh || oldRefresh.token_type !== 'refresh') {
+  if (
+    !oldRefresh ||
+    oldRefresh.token_type !== 'refresh' ||
+    oldRefresh.for_app ||
+    opensNothing(oldRefresh.scope)
+  ) {
     throw refusal('invalid_grant', 'Invalid or expired refresh token')
   }
 
@@ -453,15 +522,16 @@ export const refreshAccessToken = async (
   return answer
 }
 
-const findAccessToken = async (deps: OAuthDeps, token: string): Promise<OAuthToken | null> => {
+const findAccessToken = async (deps: OAuthDeps, token: string): Promise<FoundOAuthToken | null> => {
   const found = await findToken(deps, token)
   return found?.token_type === 'access' ? found : null
 }
 
-/** The user whose whole account the token opens, or null; an app's token never does. */
-export const validateAccessToken = async (deps: OAuthDeps, token: string): Promise<string | null> => {
+/** Whose token it is when it is an MCP client's and opens something, or null; an app's never does, whatever its scope. */
+export const validateAccessToken = async (deps: OAuthDeps, token: string): Promise<McpTokenOwner | null> => {
   const found = await findAccessToken(deps, token)
-  return found && found.scope == null ? found.username : null
+  if (!found || found.for_app || opensNothing(found.scope)) return null
+  return { scopes: mcpClientScopes(found.scope), username: found.username }
 }
 
 /** Whose token it is when it is an app's and holds one of the scopes `anyOf`, or null. */
@@ -471,7 +541,7 @@ export const validateScopedToken = async (
   anyOf: readonly OAuthScope[],
 ): Promise<ScopedTokenOwner | null> => {
   const found = await findAccessToken(deps, token)
-  if (!found || found.scope == null) return null
+  if (!found?.for_app || found.scope == null) return null
   const scopes = parseOAuthScopes(found.scope).filter(isOAuthScope)
   if (!anyOf.some((wanted) => hasOAuthScope(scopes, wanted))) return null
   return { client_id: found.client_id, scopes, username: found.username }
@@ -489,15 +559,18 @@ export const revokeAppToken = async (
   if (found?.client_id === credentials.client_id) await deps.centralDb.revokeOAuthToken([found.token])
 }
 
+const connectionScopes = ({ for_app, scopes }: OAuthConnection): ConnectedApp['scopes'] => {
+  if (scopes === null) return null
+  if (!for_app) return [...(mcpClientScopes(scopes) ?? [])]
+  return oauthScopes.filter((name) => hasOAuthScope(parseOAuthScopes(scopes), name))
+}
+
 export const listConnections = async (deps: OAuthDeps, username: string): Promise<ConnectedApp[]> =>
   (await deps.centralDb.listOAuthConnections(username)).map((row) => ({
     client_id: row.client_id,
     connected_at: row.connected_at.toISOString(),
     name: row.client_name,
-    scopes:
-      row.scopes === null
-        ? null
-        : oauthScopes.filter((name) => hasOAuthScope(parseOAuthScopes(row.scopes ?? ''), name)),
+    scopes: connectionScopes(row),
     website: row.website,
   }))
 

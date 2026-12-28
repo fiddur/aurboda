@@ -65,3 +65,14 @@ export const limitTools = (
     unlistTool(tool)
   }
 }
+
+const RECONNECT_HINT =
+  'disconnect this client in Aurboda, in Settings under Connected apps, then connect it again and choose Full access.'
+
+/** Why an MCP client that was connected with Read only is refused where `need` is asked for. */
+export const readOnlyClientMessage = (need: TokenNeed): string =>
+  need === 'admin'
+    ? 'This connection is read only and may not do this. Only an admin can, with a client connected with Full access.'
+    : `This connection is read only and may not do this. To let it do more, ${RECONNECT_HINT}`
+
+export const READ_ONLY_CLIENT_INSTRUCTIONS = `This connection is read only: the tools that change something are not listed. To let it do more, its owner has to ${RECONNECT_HINT}`

@@ -1283,8 +1283,8 @@ baseline.
   username, display name and password come on its second step.
 - OAuth: `POST /register {client_name, redirect_uris}`, then `GET /authorize?client_id&redirect_uri&state&code_challenge&code_challenge_method`
   answers 302 to the web app's `/oauth/authorize?…` (same params). The consent page's **Allow** is
-  `POST /api/oauth/authorizations` (bearer) with those params, answering
-  `{success: true, redirect_url}` with `redirect_url` = `redirect_uri?code=…&state=…`; an
+  `POST /api/oauth/authorizations` (bearer) with those params and `access` (`full` or `read`, the radios
+  **Full access** and **Read only**), answering `{success: true, access, redirect_url}` with `redirect_url` = `redirect_uri?code=…&state=…`; an
   unregistered `redirect_uri` or `code_challenge_method: plain` is a 400. `POST /authorize` is gone
   (404).
 

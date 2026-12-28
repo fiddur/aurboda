@@ -140,8 +140,11 @@ describe('OAuth clients, codes and tokens', () => {
       scope,
       username: 'alice',
     })
-    expect(await centralDb.consumeAuthorizationCode('the-code')).toMatchObject({ scope, used: true })
-    expect(await centralDb.consumeAuthorizationCode('the-code')).toBeNull()
+    expect(await centralDb.consumeAuthorizationCode(['the-code'], 'aur_app')).toMatchObject({
+      scope,
+      used: true,
+    })
+    expect(await centralDb.consumeAuthorizationCode(['the-code'], 'aur_app')).toBeNull()
   })
 
   test('a token is found by any of the stored forms while it is live', async () => {
@@ -201,6 +204,7 @@ describe('OAuth clients, codes and tokens', () => {
         client_id: 'aur_app',
         client_name: 'Comments',
         connected_at: new Date('2026-12-01T00:00:00Z'),
+        for_app: true,
         scopes: 'profile',
         website: 'https://comments.example',
       },
@@ -208,6 +212,7 @@ describe('OAuth clients, codes and tokens', () => {
         client_id: 'aur_mcp',
         client_name: 'Claude',
         connected_at: new Date('2026-11-01T00:00:00Z'),
+        for_app: false,
         scopes: null,
         website: null,
       },
@@ -230,9 +235,9 @@ describe('OAuth clients, codes and tokens', () => {
     await centralDb.saveAuthorizationCode({ ...code, client_id: 'aur_mcp', code: 'alice-mcp', scope: null })
 
     await centralDb.disconnectOAuthClient('alice', 'aur_app')
-    expect(await centralDb.consumeAuthorizationCode('alice-app')).toBeNull()
-    expect(await centralDb.consumeAuthorizationCode('bob-app')).not.toBeNull()
-    expect(await centralDb.consumeAuthorizationCode('alice-mcp')).not.toBeNull()
+    expect(await centralDb.consumeAuthorizationCode(['alice-app'], 'aur_app')).toBeNull()
+    expect(await centralDb.consumeAuthorizationCode(['bob-app'], 'aur_app')).not.toBeNull()
+    expect(await centralDb.consumeAuthorizationCode(['alice-mcp'], 'aur_mcp')).not.toBeNull()
   })
 
   test('disconnecting revokes the live tokens of that user and client alone', async () => {
@@ -252,7 +257,7 @@ describe('OAuth clients, codes and tokens', () => {
   const column = async (sql: string) =>
     (await pool.query<{ value: string }>(sql)).rows.map(({ value }) => value)
   const storedTokens = () => column('SELECT token AS value FROM oauth_tokens ORDER BY token')
-  const saveCode = (code: string, client_id: string, expires_at: Date) =>
+  const saveCode = (code: string, client_id: string, expires_at: Date, scope: string | null = null) =>
     centralDb.saveAuthorizationCode({
       client_id,
       code,
@@ -260,17 +265,117 @@ describe('OAuth clients, codes and tokens', () => {
       code_challenge_method: 'S256',
       expires_at,
       redirect_uri: 'https://client.test/cb',
-      scope: null,
+      scope,
       username: 'alice',
     })
 
+  test('a code is consumed by any of its stored forms, and only for its own client', async () => {
+    await saveCode('stored', 'aur_mcp', new Date(Date.now() + HOUR))
+    expect(await centralDb.consumeAuthorizationCode(['stored'], 'aur_app')).toBeNull()
+    expect(await centralDb.consumeAuthorizationCode(['another-form', 'stored'], 'aur_mcp')).toMatchObject({
+      code: 'stored',
+    })
+  })
+
+  test('a token says whether an app holds it', async () => {
+    await save({ scope: 'read', token: 'mcp' })
+    await save({ client_id: 'aur_app', scope: 'read', token: 'app' })
+    expect(await centralDb.getOAuthToken(['mcp'])).toMatchObject({ for_app: false, scope: 'read' })
+    expect(await centralDb.getOAuthToken(['app'])).toMatchObject({ for_app: true, scope: 'read' })
+  })
+
+  test('an MCP client is listed with the whole account while one of its live tokens opens that', async () => {
+    const scopes = async () => (await centralDb.listOAuthConnections('alice')).map((row) => row.scopes)
+    await save({ scope: 'read', token: 'read-access' })
+    await save({ scope: 'read', token: 'read-refresh', token_type: 'refresh' })
+    await save({ expires_at: past(), token: 'expired' })
+    await save({ revoked: true, token: 'revoked' })
+    expect(await scopes()).toEqual(['read'])
+    await save({ token: 'whole', token_type: 'refresh' })
+    expect(await scopes()).toEqual([null])
+  })
+
+  test('an app is listed by its scopes beside a token without one, which opens nothing', async () => {
+    await save({ client_id: 'aur_app', expires_at: null, scope: 'profile', token: 'app-1' })
+    await save({ client_id: 'aur_app', token: 'app-unscoped' })
+    expect((await centralDb.listOAuthConnections('alice'))[0]?.scopes).toBe('profile')
+  })
+
+  test('the last scope is that of the newest token of that user and client, live or not', async () => {
+    const last = () => centralDb.getLastOAuthScope('alice', 'aur_mcp')
+    expect(await last()).toBeUndefined()
+    await save({ expires_at: past(), revoked: true, scope: 'read', token: 'newer' })
+    await save({ token: 'older' })
+    await save({ client_id: 'aur_app', scope: 'profile', token: 'app-1' })
+    await save({ token: 'bob-1', username: 'bob' })
+    await pool.query(`UPDATE oauth_tokens SET created_at = '2026-12-01T00:00:00Z' WHERE token = 'newer'`)
+    await pool.query(`UPDATE oauth_tokens SET created_at = '2026-11-01T00:00:00Z' WHERE token = 'older'`)
+    expect(await last()).toBe('read')
+    await pool.query(`UPDATE oauth_tokens SET created_at = '2026-12-02T00:00:00Z' WHERE token = 'older'`)
+    expect(await last()).toBeNull()
+  })
+
+  describe('granting access', () => {
+    const grant = (scope: string | null, names: readonly string[]) =>
+      centralDb.grantOAuthAccess(
+        { client_id: 'aur_mcp', scope, username: 'alice' },
+        names.map((token) => ({
+          client_id: 'aur_mcp',
+          created_at: new Date(),
+          expires_at: new Date(Date.now() + HOUR),
+          parent_token: null,
+          revoked: false,
+          scope,
+          token,
+          token_type: 'access' as const,
+          username: 'alice',
+        })),
+      )
+    const live = () =>
+      column(
+        'SELECT token AS value FROM oauth_tokens WHERE NOT revoked AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY token',
+      )
+
+    test.each([
+      [null, 'read'],
+      ['read', null],
+      ['write:tomorrow', 'read'],
+    ])(
+      'ends what the user gave that client before with another scope: %j, then %j',
+      async (before, after) => {
+        await save({ scope: before, token: 'before' })
+        await save({ scope: after, token: 'same' })
+        await save({ scope: before, token: 'bob', username: 'bob' })
+        await save({ client_id: 'aur_app', scope: 'profile', token: 'app' })
+        await grant(after, ['new-1', 'new-2'])
+        expect(await live()).toEqual(['app', 'bob', 'new-1', 'new-2', 'same'])
+      },
+    )
+
+    test('voids the codes for another scope that the client has not exchanged', async () => {
+      const expires_at = new Date(Date.now() + HOUR)
+      await saveCode('whole', 'aur_mcp', expires_at)
+      await saveCode('read', 'aur_mcp', expires_at, 'read')
+      await grant('read', ['new'])
+      expect(await centralDb.consumeAuthorizationCode(['whole'], 'aur_mcp')).toBeNull()
+      expect(await centralDb.consumeAuthorizationCode(['read'], 'aur_mcp')).not.toBeNull()
+    })
+
+    test('ends nothing when the new tokens cannot be stored', async () => {
+      await save({ token: 'before' })
+      await expect(grant('read', ['new', 'before'])).rejects.toThrow()
+      expect(await live()).toEqual(['before'])
+    })
+  })
+
   describe('the cleanup', () => {
-    test('deletes expired tokens but the first of each user and client, which dates the connection', async () => {
+    test('deletes expired tokens but the first of each user and client, which dates the connection, and the last', async () => {
       await save({ expires_at: past(), token: 'first' })
       await save({ expires_at: past(), token: 'second' })
       await save({ token: 'third' })
       await save({ expires_at: past(), token: 'bob-a', username: 'bob' })
       await save({ expires_at: past(), token: 'bob-b', username: 'bob' })
+      await save({ expires_at: past(), token: 'bob-c', username: 'bob' })
       await pool.query(`UPDATE oauth_tokens SET created_at = '2026-10-01T00:00:00Z' WHERE token = 'first'`)
       await pool.query(`UPDATE oauth_tokens SET created_at = '2026-11-01T00:00:00Z' WHERE token = 'second'`)
       // A pair stored in one transaction shares its time.
@@ -278,10 +383,24 @@ describe('OAuth clients, codes and tokens', () => {
 
       await centralDb.cleanupExpiredOAuth()
 
-      expect(await storedTokens()).toEqual(['bob-a', 'first', 'third'])
+      expect(await storedTokens()).toEqual(['bob-a', 'bob-c', 'first', 'third'])
       expect(await centralDb.listOAuthConnections('alice')).toMatchObject([
         { client_id: 'aur_mcp', connected_at: new Date('2026-10-01T00:00:00Z') },
       ])
+    })
+
+    test('keeps what the user gave the client the last time', async () => {
+      for (const [day, scope] of [
+        ['01', null],
+        ['02', 'read'],
+        ['03', 'read'],
+      ] as const) {
+        await save({ expires_at: past(), scope, token: day })
+        await pool.query('UPDATE oauth_tokens SET created_at = $2 WHERE token = $1', [day, `2026-10-${day}`])
+      }
+      await centralDb.cleanupExpiredOAuth()
+      expect(await storedTokens()).toEqual(['01', '03'])
+      expect(await centralDb.getLastOAuthScope('alice', 'aur_mcp')).toBe('read')
     })
 
     test('leaves tokens without an expiry alone', async () => {
@@ -417,6 +536,31 @@ describe('OAuth clients, codes and tokens', () => {
         expect(await liveTokens()).toEqual([])
       } finally {
         // Destroyed rather than pooled: a failure before the COMMIT leaves its transaction open.
+        blocker.release(true)
+      }
+    })
+
+    test('other access given during a rotation ends the pair the rotation stores', async () => {
+      const old = await signIn()
+      const [access] = pair('read')
+
+      const blocker = await pool.connect()
+      try {
+        await blocker.query('BEGIN')
+        await blocker.query("SELECT 1 FROM oauth_clients WHERE client_id = 'aur_mcp' FOR UPDATE")
+        const rotating = centralDb.rotateOAuthRefreshToken(old, pair('new'))
+        await waitForLockWaiters(1)
+        const granting = centralDb.grantOAuthAccess(
+          { client_id: 'aur_mcp', scope: 'read', username: 'alice' },
+          [{ ...access!, scope: 'read' }],
+        )
+        await waitForLockWaiters(2)
+        await blocker.query('COMMIT')
+
+        expect(await rotating).toBe(true)
+        await granting
+        expect(await liveTokens()).toEqual(['access-read'])
+      } finally {
         blocker.release(true)
       }
     })

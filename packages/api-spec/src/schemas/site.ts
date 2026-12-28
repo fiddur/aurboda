@@ -6,7 +6,7 @@
 import { z } from 'zod'
 
 import { isSafeRedirectUri } from '../oauth-redirect.ts'
-import { oauthScopes } from '../oauth-scopes.ts'
+import { MCP_CLIENT_READ_SCOPE, mcpClientAccess, oauthScopes } from '../oauth-scopes.ts'
 import { baseResponseSchema, iso8601DateTimeSchema } from './common.ts'
 
 export const plainErrorSchema = z
@@ -96,17 +96,30 @@ export const oauthAuthorizeQuerySchema = z
 
 export type OAuthAuthorizeQuery = z.infer<typeof oauthAuthorizeQuerySchema>
 
-export const oauthAuthorizationBodySchema = oauthAuthorizeQuerySchema.meta({
-  description:
-    'The signed-in user allows an MCP client or an app: the OAuth parameters of its authorization request, carried over from `/authorize`',
-  id: 'OAuthAuthorizationBody',
-})
+const mcpClientAccessSchema = z.enum(mcpClientAccess).meta({ id: 'McpClientAccess' })
+
+export const oauthAuthorizationBodySchema = oauthAuthorizeQuerySchema
+  .extend({
+    access: mcpClientAccessSchema.optional().meta({
+      description:
+        'What an MCP client may do: `full` (read and change the data, the default) or `read` (read all of it, change nothing). Refused for an app, whose scopes say it.',
+    }),
+  })
+  .meta({
+    description:
+      'The signed-in user allows an MCP client or an app: the OAuth parameters of its authorization request, carried over from `/authorize`, and what the user chose',
+    id: 'OAuthAuthorizationBody',
+  })
 
 export type OAuthAuthorizationBody = z.infer<typeof oauthAuthorizationBodySchema>
 
 export const oauthClientInfoResponseSchema = baseResponseSchema
   .extend({
     client_id: z.string().optional().meta({ description: 'The client ID registration issued' }),
+    last_access: mcpClientAccessSchema.optional().meta({
+      description:
+        'What the signed-in user gave this MCP client the last time, connected or not; absent for one never connected and for an app',
+    }),
     client_name: z.string().optional().meta({
       description: 'The name the client registered itself with; chosen by the client, so show it as text',
     }),
@@ -131,6 +144,10 @@ export type OAuthClientInfoResponse = z.infer<typeof oauthClientInfoResponseSche
 
 export const oauthAuthorizationResponseSchema = baseResponseSchema
   .extend({
+    access: mcpClientAccessSchema.optional().meta({
+      description:
+        'What the MCP client was given; absent for an app. Send the browser on only when it is what the user chose: a server that does not know the choice leaves it out and gives full access.',
+    }),
     redirect_url: z.string().optional().meta({
       description:
         "On success: the client's `redirect_uri` carrying `code` and `state`, to send the browser to",
@@ -337,10 +354,13 @@ export const connectedAppSchema = z
     name: z.string().meta({
       description: 'The name the client registered itself with; chosen by the client, so show it as text',
     }),
-    scopes: z.array(z.enum(oauthScopes)).nullable().meta({
-      description:
-        'What the user allowed an app to do (the scopes of its live tokens), or null for an MCP client, which has the whole account',
-    }),
+    scopes: z
+      .array(z.enum([...oauthScopes, MCP_CLIENT_READ_SCOPE]))
+      .nullable()
+      .meta({
+        description:
+          'What the user allowed: the scopes of an app, `read` for an MCP client that may only read, or null for an MCP client that has the whole account',
+      }),
     website: z.string().nullable().meta({ description: "The app's website, when it gave one" }),
   })
   .meta({

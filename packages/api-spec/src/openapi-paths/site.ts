@@ -329,7 +329,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/token': {
     post: {
       description:
-        'The OAuth token endpoint: exchange an authorization code (with its PKCE verifier) or a refresh token for an access token, valid an hour, and a new refresh token, valid 30 days. The access token authenticates `/mcp`. A code of an app (registered through `POST /v1/apps`) takes its `client_secret` too and answers what `/oauth/token` does. Rate limited.',
+        'The OAuth token endpoint: exchange an authorization code (with its PKCE verifier) or a refresh token for an access token, valid an hour, and a new refresh token, valid 30 days. The access token authenticates `/mcp`, for what the user chose when they connected the client; a refresh keeps that, and the answer does not name it. A code of an app (registered through `POST /v1/apps`) takes its `client_secret` too and answers what `/oauth/token` does. Rate limited.',
       requestBody: { content: { 'application/x-www-form-urlencoded': { schema: oauthTokenBodySchema } } },
       responses: {
         200: {

@@ -205,7 +205,10 @@ export const apiTokenScopeMessage = (scopes: readonly string[] | null, need: Tok
     return `This API token is only for ${tokenScopeInfo[source].name} and is refused here. ${REPLACE_HINT}`
   }
   if (need === 'unlisted') return 'This API token is limited, and this needs a signed-in session.'
-  return `This API token is limited and may not do this. It needs "${tokenScopeInfo[need].label}" (${need}). ${CHANGE_HINT}`
+  const needed = `This API token is limited and may not do this. It needs "${tokenScopeInfo[need].label}" (${need})`
+  return need === 'admin'
+    ? `${needed}, which only an admin can give a token, in Settings under API tokens.`
+    : `${needed}. ${CHANGE_HINT}`
 }
 
 /**

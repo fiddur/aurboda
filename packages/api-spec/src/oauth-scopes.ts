@@ -1,9 +1,18 @@
 /**
- * What an app a user connects may ask for. An MCP client has no scope: it gets the whole account.
+ * What an app a user connects may ask for. An MCP client asks for nothing: whoever connects it chooses one of
+ * `mcpClientAccess`.
  */
 export const oauthScopes = ['profile', 'read:accounts', 'write:statuses'] as const
 
 export type OAuthScope = (typeof oauthScopes)[number]
+
+/** What an MCP client may be given: the whole account, or `read` as an API token has it. */
+export const mcpClientAccess = ['full', 'read'] as const
+
+export type McpClientAccess = (typeof mcpClientAccess)[number]
+
+/** The scope of an MCP client connected with `read`. Not one of `oauthScopes`: an app cannot have it. */
+export const MCP_CLIENT_READ_SCOPE = 'read'
 
 /** What each scope lets the app do, for the consent page and the connected apps list. */
 export const oauthScopeLabels: Readonly<Record<OAuthScope, string>> = {

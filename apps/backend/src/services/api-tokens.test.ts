@@ -333,6 +333,12 @@ describe('apiTokenScopeMessage', () => {
   })
 })
 
+test('a token that lacks admin is told what is true for someone who is no admin too', () => {
+  expect(apiTokenScopeMessage(['read'], 'admin')).toBe(
+    'This API token is limited and may not do this. It needs "Run this server" (admin), which only an admin can give a token, in Settings under API tokens.',
+  )
+})
+
 describe('apiTokenToolMessage', () => {
   test('says of a tool no scope opens that a token without scopes may call it', () => {
     expect(apiTokenToolMessage(['account'], 'unlisted')).toBe(
