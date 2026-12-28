@@ -10,6 +10,8 @@ const setup = (pending: string[] | null, accounts: Record<string, Partial<UserAc
   const raise = vi.fn(async (_user: string, _input: RaiseNotificationInput) => null)
   const log = { error: vi.fn() }
   const centralDb = {
+    getAccountByVerifiedEmail: async (email: string) =>
+      email === 'shared@example.com' ? ({ email, username: 'older' } as UserAccount) : null,
     getServerSetting: vi.fn(async () => pending) as never,
     getUserAccount: async (username: string) => (accounts[username] as UserAccount | undefined) ?? null,
     setServerSetting: setServerSetting as never,
@@ -23,11 +25,12 @@ const setup = (pending: string[] | null, accounts: Record<string, Partial<UserAc
 }
 
 describe('notifyWithdrawnEmailVerifications', () => {
-  test('tells each listed account that still has the address unverified, then clears the list', async () => {
-    const { raise, run, setServerSetting } = setup(['bob', 'carol', 'dave', 'gone'], {
+  test('tells each listed account that still has the shared address unverified, then clears the list', async () => {
+    const { raise, run, setServerSetting } = setup(['bob', 'carol', 'dave', 'erin', 'gone'], {
       bob: { email: 'shared@example.com', email_verified_at: null },
       carol: { email: 'own@example.com', email_verified_at: new Date() },
       dave: { email: null, email_verified_at: null },
+      erin: { email: 'new@example.com', email_verified_at: null },
     })
     await run()
     expect(raise).toHaveBeenCalledOnce()
