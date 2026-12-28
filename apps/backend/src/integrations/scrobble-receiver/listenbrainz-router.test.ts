@@ -1,9 +1,23 @@
 import express from 'express'
 import request from 'supertest'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
+import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from '../../services/api-tokens.ts'
 import { createListenBrainzRouter } from './listenbrainz-router.ts'
-import { fakeReceiverDeps, NOW, READ_ONLY, TOKEN } from './test-fixtures.ts'
+import {
+  EXPIRED_TOKEN,
+  fakeReceiverDeps,
+  NOW,
+  OTHER_SOURCE_TOKEN,
+  READ_ONLY,
+  SCROBBLER_TOKEN,
+  TOKEN,
+} from './test-fixtures.ts'
+
+const REFUSED = [
+  ['an expired token', EXPIRED_TOKEN, 401, API_TOKEN_EXPIRED_MESSAGE],
+  ['a token for another source', OTHER_SOURCE_TOKEN, 403, apiTokenScopeMessage(['source:owntracks'])],
+] as const
 
 const appWith = (deps: ReturnType<typeof fakeReceiverDeps>['deps']) =>
   express().use('/listenbrainz', createListenBrainzRouter(deps))
@@ -99,6 +113,25 @@ describe('POST /listenbrainz/1/submit-listens', () => {
     expect(stored).toEqual([])
   })
 
+  test.each(REFUSED)('refuses %s, saying so', async (_name, token, code, error) => {
+    const { deps, stored, tokenUses } = fakeReceiverDeps()
+    const res = await submit(appWith(deps), { listen_type: 'single', payload: [listen()] }, `Token ${token}`)
+
+    expect(res.status).toBe(code)
+    expect(res.body).toEqual({ code, error })
+    expect(stored).toEqual([])
+    expect(tokenUses).toEqual([])
+  })
+
+  test.each([TOKEN, SCROBBLER_TOKEN])('takes %s, recorded as used for scrobbles', async (token) => {
+    const { deps, stored, tokenUses } = fakeReceiverDeps()
+    const res = await submit(appWith(deps), { listen_type: 'single', payload: [listen()] }, `Token ${token}`)
+
+    expect(res.status).toBe(200)
+    expect(stored).toHaveLength(1)
+    expect(tokenUses.map(({ need }) => need)).toEqual(['source:scrobbles'])
+  })
+
   test('refuses two listens for single', async () => {
     const { deps, stored } = fakeReceiverDeps()
     const res = await submit(appWith(deps), { listen_type: 'single', payload: [listen(), listen()] })
@@ -175,6 +208,43 @@ describe('GET /listenbrainz/1/validate-token', () => {
     expect(res.body).toMatchObject({ user_name: 'alice', valid: true })
   })
 
+  test('a token made for scrobbles is valid', async () => {
+    const res = await request(appWith(fakeReceiverDeps().deps))
+      .get('/listenbrainz/1/validate-token')
+      .set('Authorization', `Token ${SCROBBLER_TOKEN}`)
+    expect(res.body).toEqual({ code: 200, message: 'Token valid.', user_name: 'alice', valid: true })
+  })
+
+  test.each(REFUSED)(
+    '%s is answered 200, not valid, with the reason',
+    async (_name, token, _code, message) => {
+      for (const res of [
+        await request(appWith(fakeReceiverDeps().deps))
+          .get('/listenbrainz/1/validate-token')
+          .set('Authorization', `Token ${token}`),
+        await request(appWith(fakeReceiverDeps().deps))
+          .get('/listenbrainz/1/validate-token')
+          .query({ token }),
+      ]) {
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual({ code: 200, message, valid: false })
+      }
+    },
+  )
+
+  test('a failing lookup is answered as an invalid token', async () => {
+    const { deps } = fakeReceiverDeps({
+      authorizeApiToken: async () => {
+        throw new Error('connection refused')
+      },
+    })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await request(appWith(deps)).get('/listenbrainz/1/validate-token').query({ token: TOKEN })
+    logged.mockRestore()
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ code: 200, message: 'Token invalid.', valid: false })
+  })
+
   test('an invalid or missing token is answered 200, not valid', async () => {
     const { deps } = fakeReceiverDeps()
     const invalid = await request(appWith(deps))
@@ -207,6 +277,19 @@ describe('GET /listenbrainz/1/user/:user_name/…', () => {
     const res = await read(appWith(fakeReceiverDeps().deps), path, 'Token aur_pat_unknown')
     expect(res.status).toBe(401)
     expect(res.body).toEqual({ code: 401, error: 'Invalid authorization token.' })
+  })
+
+  test.each(PATHS)('%s refuses an expired token and one for another source', async (path) => {
+    for (const [, token, code, error] of REFUSED) {
+      const res = await read(appWith(fakeReceiverDeps().deps), path, `Token ${token}`)
+      expect(res.status).toBe(code)
+      expect(res.body).toEqual({ code, error })
+    }
+  })
+
+  test.each(PATHS)('%s answers a token made for scrobbles', async (path) => {
+    const res = await read(appWith(fakeReceiverDeps().deps), path, `Token ${SCROBBLER_TOKEN}`)
+    expect(res.status).toBe(200)
   })
 
   test.each(['bob/listens', 'Alice/playing-now', 'bob/listen-count'])(

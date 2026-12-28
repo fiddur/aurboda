@@ -77,7 +77,7 @@ export type ListenBrainzError = z.infer<typeof listenBrainzErrorSchema>
 export const listenBrainzValidateTokenResponseSchema = z
   .object({
     code: z.literal(200),
-    message: z.string().meta({ description: '"Token valid." or "Token invalid."' }),
+    message: z.string().meta({ description: '"Token valid.", "Token invalid." or why the token is refused' }),
     user_name: z.string().optional().meta({ description: "The token owner's Aurboda username, when valid" }),
     valid: z.boolean(),
   })

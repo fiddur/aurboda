@@ -240,6 +240,11 @@ stops working at once.
 
 > Keep this token secure — it reads and writes all the data in your Aurboda account.
 
+A token limited to ActivityWatch (`source:activitywatch`) is enough for the agent: it can send app usage and is
+refused everywhere else, reading data included. For now such a token is made over the API, with
+`POST /api/auth/tokens`, and `PATCH /api/auth/tokens/{id}` limits the one the agent already has without
+changing the token itself (see [API tokens](mcp-server.md#bearer-token-for-claude-desktop--api-clients)).
+
 #### 3. Set up the push agent
 
 The push agent is a shell script that reads from ActivityWatch's local API and sends events to Aurboda.
