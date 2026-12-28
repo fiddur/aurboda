@@ -17,7 +17,6 @@ import type {
   DetectedLocation,
   EntityType,
   GeocodeStatus,
-  McpSessionRecord,
   Meal,
   MealFoodItem,
   Micros,
@@ -164,13 +163,6 @@ export const mapSyncStateRow = (row: QueryResultRow): SyncState => ({
   status: parseSyncStatus(row.status),
   sync_start_date: row.sync_start_date ? new Date(row.sync_start_date) : undefined,
   updated_at: row.updated_at ? new Date(row.updated_at) : undefined,
-})
-
-export const mapMcpSessionRow = (row: QueryResultRow): McpSessionRecord => ({
-  created_at: new Date(row.created_at),
-  last_activity: new Date(row.last_activity),
-  session_id: row.session_id,
-  username: row.username,
 })
 
 export const mapNoteRow = (row: QueryResultRow): Note => ({
