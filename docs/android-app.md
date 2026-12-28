@@ -1083,7 +1083,9 @@ That server carries no app, so no update prompt covers the screens; `UpdateTest`
 (`login`) and the password (`login-password`), opens Home, Add, Feed, Sync and More, opens
 **Notifications** as an embedded page, rotates to landscape (`rotated`; the activity must be the same
 one, still on Notifications) and back, follows the page's own link to **Settings**, recreates the
-activity (`recreated`; the page must still be Settings), checking each time that More is selected, and
+activity (`recreated`; the page must still be Settings), checking each time that More is selected. It checks
+that the app renewed its session after the login, presses **Sign out everywhere** on that page
+(`signed-out-everywhere-else`; the app must hold a new token that works, and the old one must not), and
 then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to
