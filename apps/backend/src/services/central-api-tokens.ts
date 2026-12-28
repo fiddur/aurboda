@@ -2,7 +2,7 @@ import type { TokenNeed } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 
-import { scopedTokenHash } from './api-token-hash.ts'
+import { storedTokenHash } from './api-token-hash.ts'
 
 /** Only a hash of a token is stored: the secret is shown to the user once, at creation. */
 export const CREATE_API_TOKENS_TABLE = `
@@ -161,16 +161,19 @@ export const createApiTokensApi = (
       )
       if (!found.rows[0]) return undefined
       const { token_hash, ...before } = found.rows[0]
-      const scopes = patched(patch.scopes, before.scopes)
+      const limits = {
+        expires_at: patched(patch.expires_at, before.expires_at),
+        scopes: patched(patch.scopes, before.scopes),
+      }
       const updated = await tx.query<ApiTokenRow>(
         `UPDATE api_tokens SET name = $2, scopes = $3, expires_at = $4, token_hash = $5
          WHERE id = $1 RETURNING ${ROW_COLUMNS}`,
         [
           id,
           patched(patch.name, before.name),
-          scopes,
-          patched(patch.expires_at, before.expires_at),
-          scopes === null ? token_hash : scopedTokenHash(token_hash),
+          limits.scopes,
+          limits.expires_at,
+          storedTokenHash(token_hash, limits),
         ],
       )
       return { after: updated.rows[0]!, before }

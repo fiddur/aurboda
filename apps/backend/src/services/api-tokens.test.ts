@@ -11,7 +11,7 @@ import {
   createFakeApiTokensDb,
   createTestApiTokenAuth,
 } from '../test/fake-api-tokens-db.ts'
-import { plainTokenHash, scopedTokenHash } from './api-token-hash.ts'
+import { limitedTokenHash, plainTokenHash } from './api-token-hash.ts'
 import {
   API_TOKEN_EXPIRED_MESSAGE,
   API_TOKEN_PREFIX,
@@ -85,8 +85,18 @@ describe('createApiToken', () => {
   test('stores a scoped token under the form a version before scopes never looks up', async () => {
     const { deps, rows } = setup()
     const { api_token, token } = await created(deps, { name: 'Phone', scopes: ['source:owntracks'] })
-    expect(rows[0]!.token_hash).toBe(scopedTokenHash(plainTokenHash(token)))
+    expect(rows[0]!.token_hash).toBe(limitedTokenHash(plainTokenHash(token)))
     expect(api_token.scopes).toEqual(['source:owntracks'])
+  })
+
+  test('and a full token with an expiry too, which that version would not see pass', async () => {
+    const { deps, rows } = setup()
+    const { api_token, token } = await created(deps, {
+      expires_at: at(24 * HOUR).toISOString(),
+      name: 'Script',
+    })
+    expect(rows[0]!.token_hash).toBe(limitedTokenHash(plainTokenHash(token)))
+    expect(api_token.scopes).toBeNull()
   })
 
   test('null scopes and a null expiry are the same as leaving them out', async () => {
@@ -226,7 +236,7 @@ describe('updateApiToken', () => {
       scopes: ['source:owntracks'],
     })
     expect(changes).toEqual({ name: { from: 'Phone', to: 'Tablet' } })
-    expect(rows[0]!.token_hash).toBe(scopedTokenHash(plainTokenHash(TOKEN)))
+    expect(rows[0]!.token_hash).toBe(limitedTokenHash(plainTokenHash(TOKEN)))
   })
 
   test('null clears the scope and the expiry', async () => {
@@ -243,6 +253,16 @@ describe('updateApiToken', () => {
     const { deps } = seeded()
     const { changes } = await updated(deps, ID_A, { scopes: ['source:scrobbles'] })
     expect(changes).toEqual({ scopes: { from: null, to: ['source:scrobbles'] } })
+  })
+
+  test('renaming keeps the plain hash; an expiry moves the token to the other form, for good', async () => {
+    const { deps, rows } = seeded()
+    await updated(deps, ID_A, { name: 'Tablet' })
+    expect(rows[0]!.token_hash).toBe(plainTokenHash(TOKEN))
+    await updated(deps, ID_A, { expires_at: at(24 * HOUR).toISOString() })
+    expect(rows[0]!.token_hash).toBe(limitedTokenHash(plainTokenHash(TOKEN)))
+    await updated(deps, ID_A, { expires_at: null })
+    expect(rows[0]!.token_hash).toBe(limitedTokenHash(plainTokenHash(TOKEN)))
   })
 
   test('renews an expired token', async () => {
@@ -317,14 +337,12 @@ describe('createApiTokenAuth', () => {
     outcome: 'refused',
     reason: 'expired',
     status: 401,
-    user: 'alice',
   }
   const wrongScope = (scopes: string[]) => ({
     message: apiTokenScopeMessage(scopes),
     outcome: 'refused',
     reason: 'wrong_scope',
     status: 403,
-    user: 'alice',
   })
 
   test.each(NEEDS)('a full token is accepted for %s, and an expired one is not', async (need) => {
@@ -355,7 +373,7 @@ describe('createApiTokenAuth', () => {
   })
 
   test('the scopes decide, never the form of the hash', async () => {
-    const widened = authFor({ token_hash: scopedTokenHash(plainTokenHash(TOKEN)) })
+    const widened = authFor({ token_hash: limitedTokenHash(plainTokenHash(TOKEN)) })
     expect(await widened.apiTokenAuth.authorize(TOKEN, 'full')).toEqual(accepted)
     const limited = authFor({ scopes: ['source:owntracks'], token_hash: plainTokenHash(TOKEN) })
     expect(await limited.apiTokenAuth.authorize(TOKEN, 'full')).toEqual(wrongScope(['source:owntracks']))

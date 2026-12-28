@@ -859,6 +859,19 @@ describe('API tokens', () => {
     expect(rows[0]).toMatchObject({ expires_at: null, scopes: null })
   })
 
+  test('a misspelt field is refused by name, not dropped', async () => {
+    const { http, rows } = buildTokenApp()
+    const misspelt = { name: 'Phone', scope: ['source:owntracks'] }
+    const refused = await http.post('/auth/tokens').send(misspelt)
+    expect(refused.status).toBe(400)
+    expect(refused.body.error).toContain('scope')
+    expect(rows).toEqual([])
+
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Script' })).body.api_token
+    expect((await http.patch(`/auth/tokens/${id}`).send(misspelt)).status).toBe(400)
+    expect(rows[0]!.name).toBe('Script')
+  })
+
   test('refuses at the cap with a message that says what to do', async () => {
     const { http } = buildTokenApp(50)
     const response = await http.post('/auth/tokens').send({ name: 'one more' })

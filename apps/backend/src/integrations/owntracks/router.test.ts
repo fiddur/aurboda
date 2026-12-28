@@ -12,11 +12,11 @@ import {
 import { createTestApiTokenAuth } from '../../test/fake-api-tokens-db.ts'
 import { createOwnTracksRouter, type OwnTracksDeps, parseBasicAuth } from './router.ts'
 
-const createFailedLogins = () =>
+const createFailedLogins = (now = () => 0) =>
   createRateLimits({
     accountOf: () => undefined,
     clientIp: () => '203.0.113.7',
-    now: () => 0,
+    now,
     uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
   }).failedLogins
 
@@ -437,21 +437,36 @@ describe('OwnTracks Router', () => {
       expect((await post(app, 'bob', 'right')).status).toBe(200)
     })
 
-    test('a token does not get past an exhausted budget', async () => {
+    test('a token is answered as ever while the password has to wait', async () => {
       const app = createTestApp()
       wrongPassword()
       await fail(app, free + 1)
-      for (const token of ['aur_pat_alice', 'aur_pat_expired', 'aur_pat_revoked']) {
-        expect((await post(app, 'alice', token)).status).toBe(429)
-      }
+      expect((await post(app, 'alice', 'right')).status).toBe(429)
+      expect((await post(app, 'alice', 'aur_pat_alice')).status).toBe(200)
+      expect((await post(app, 'alice', 'aur_pat_expired')).status).toBe(401)
+      expect((await post(app, 'alice', 'aur_pat_revoked')).status).toBe(401)
+    })
+
+    test("a phone that goes on sending a token does not draw out the wait for its owner's password", async () => {
+      let now = 0
+      const failedLogins = createFailedLogins(() => now)
+      const app = createTestApp(failedLogins)
+      wrongPassword()
+      await fail(app, free + 1)
+      vi.mocked(mockDeps.loginToUserDb).mockResolvedValue()
+
+      now = 900
+      for (const token of ['aur_pat_alice', 'aur_pat_revoked']) await post(app, 'alice', token)
+      expect((await post(app, 'alice', 'right')).status).toBe(429)
+      now = 1000
+      expect((await post(app, 'alice', 'right')).status).toBe(200)
     })
 
     test('counts against the budget POST /login draws on, whatever the case of the name', async () => {
       const failedLogins = createFailedLogins()
       for (let i = 0; i <= free; i++) failedLogins.begin({} as express.Request, 'alice')
 
-      const response = await post(createTestApp(failedLogins), 'Alice', 'aur_pat_alice')
-      expect(response.status).toBe(429)
+      expect((await post(createTestApp(failedLogins), 'Alice', 'right')).status).toBe(429)
     })
 
     test('the right password clears the failures', async () => {

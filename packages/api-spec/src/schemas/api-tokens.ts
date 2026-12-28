@@ -55,8 +55,9 @@ const tokenScopesFieldSchema = z.array(apiTokenScopeSchema).length(1).nullable()
 
 const tokenExpiryFieldSchema = iso8601DateTimeSchema.nullable().optional()
 
+/** Strict: a misspelt `scopes` or `expires_at` would otherwise be dropped, and make a full token that never expires. */
 export const createApiTokenBodySchema = z
-  .object({
+  .strictObject({
     expires_at: tokenExpiryFieldSchema.meta({
       description:
         'When the token stops working, at least an hour and at most 10 years from now. Left out or null: never',
@@ -71,7 +72,7 @@ export const createApiTokenBodySchema = z
 export type CreateApiTokenBody = z.infer<typeof createApiTokenBodySchema>
 
 export const updateApiTokenBodySchema = z
-  .object({
+  .strictObject({
     expires_at: tokenExpiryFieldSchema.meta({
       description:
         'When the token stops working, at least an hour and at most 10 years from now; null for never. Left out: unchanged',

@@ -614,12 +614,12 @@ ALTER TABLE api_tokens
     ADD COLUMN IF NOT EXISTS used_scopes_since TIMESTAMPTZ;  -- from when used_scopes is complete
 ```
 
-`token_hash` has two forms. A token with full access is stored as the plain SHA-256 hex. A token with scopes is stored
-as `v2:` followed by a base64url SHA-256 computed from that hex. During a deploy a version from before scopes may still run
-against the same database: it looks for the plain form and gives whatever it finds full access, so a token with scopes
-must not be there for it to find. The second form is computed from the first, so an existing token can be limited
-without its secret; one that has had scopes keeps the second form when it gets full access back. A request looks for
-both.
+`token_hash` has two forms. A token with full access and no expiry is stored as the plain SHA-256 hex. One with scopes
+or an expiry is stored as `v2:` followed by a base64url SHA-256 computed from that hex. A version from before scopes and
+expiries can run against the same database, during a deploy or after a rollback: it looks for the plain form and gives
+whatever it finds full access for good, so a token with either must not be there for it to find. It answers such a token
+`401`. The second form is computed from the first, so an existing token can be limited without its secret; one that has
+had scopes or an expiry keeps the second form when it loses them. A request looks for both.
 
 #### `oauth_clients`, `oauth_authorization_codes` and `oauth_tokens` (central database) - Connected Apps
 

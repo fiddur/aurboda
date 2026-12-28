@@ -1,5 +1,5 @@
 import type { AccountReadOnlyResponse, BaseResponse, OwnTracksResponse } from '@aurboda/api-spec'
-import type { Response } from 'express'
+import type { Request, Response } from 'express'
 
 import type { FailedLogins } from '../../api/rate-limit-middleware.ts'
 import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
@@ -97,32 +97,49 @@ const checkToken = async (
   token: string,
 ): Promise<CredentialsVerdict> => {
   const verdict = await deps.authorizeApiToken(token, 'source:owntracks', user)
-  if (verdict.outcome === 'unknown' || verdict.user !== user) return 'invalid'
-  return verdict.outcome === 'accepted' ? 'accepted' : verdict
+  if (verdict.outcome === 'refused') return verdict
+  return verdict.outcome === 'accepted' && verdict.user === user ? 'accepted' : 'invalid'
 }
 
-type Attempt = Extract<ReturnType<FailedLogins['begin']>, { allowed: true }>
+interface Throttled {
+  outcome: 'throttled'
+  retry_after_seconds: number
+}
+
+const checkPasswordWithinLimit = async (
+  deps: OwnTracksDeps,
+  req: Request,
+  user: string,
+  password: string,
+): Promise<CredentialsVerdict | Throttled> => {
+  const attempt = deps.failedLogins.begin(req, user)
+  if (!attempt.allowed) return { outcome: 'throttled', retry_after_seconds: attempt.retry_after_seconds }
+  try {
+    const verdict = await checkPassword(deps, user, password)
+    if (verdict === 'accepted') attempt.succeeded()
+    return verdict
+  } catch (error) {
+    attempt.inconclusive()
+    throw error
+  }
+}
 
 /**
- * Checks the credentials and settles the attempt. A token says nothing about the password: it clears no failed
- * guesses at it, and is none itself, since its 256 random bits cannot be guessed and a phone goes on sending one
- * that no longer works.
+ * A token stays out of the limit on failed sign-ins: its 256 random bits cannot be guessed, while a phone sending
+ * one every few minutes, working or not, would draw out the wait for its owner's password.
  */
 const checkCredentials = async (
   deps: OwnTracksDeps,
-  attempt: Attempt,
+  req: Request,
   user: string,
   password: string,
-): Promise<CredentialsVerdict | 'failed'> => {
-  const withToken = isApiToken(password)
+): Promise<CredentialsVerdict | Throttled | 'failed'> => {
   try {
-    const verdict = await (withToken ? checkToken : checkPassword)(deps, user, password)
-    if (withToken) attempt.inconclusive()
-    else if (verdict === 'accepted') attempt.succeeded()
-    return verdict
+    return isApiToken(password)
+      ? await checkToken(deps, user, password)
+      : await checkPasswordWithinLimit(deps, req, user, password)
   } catch (error) {
     console.error('OwnTracks error:', error)
-    attempt.inconclusive()
     return 'failed'
   }
 }
@@ -132,7 +149,14 @@ const REFUSALS = {
   invalid: { message: 'Invalid credentials', status: 401 },
 }
 
-const sendRefusal = (res: Response<BaseResponse>, verdict: 'failed' | 'invalid' | ApiTokenRefusal): void => {
+const sendRefusal = (
+  res: Response<BaseResponse>,
+  verdict: 'failed' | 'invalid' | ApiTokenRefusal | Throttled,
+): void => {
+  if (typeof verdict === 'object' && verdict.outcome === 'throttled') {
+    const wait = verdict.retry_after_seconds
+    return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
+  }
   const { message, status } = typeof verdict === 'string' ? REFUSALS[verdict] : verdict
   if (status === 401) res.set('WWW-Authenticate', 'Basic realm="OwnTracks"')
   res.status(status).json({ error: message, success: false })
@@ -155,13 +179,7 @@ export function createOwnTracksRouter(deps: OwnTracksDeps): TypedRouter {
 
       // Usernames are lowercase, and a phone keyboard capitalises the first letter of a field.
       const user = credentials.username.toLowerCase()
-      const attempt = deps.failedLogins.begin(req, user)
-      if (!attempt.allowed) {
-        const wait = attempt.retry_after_seconds
-        return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
-      }
-
-      const verdict = await checkCredentials(deps, attempt, user, credentials.password)
+      const verdict = await checkCredentials(deps, req, user, credentials.password)
       if (verdict !== 'accepted') return sendRefusal(res, verdict)
 
       try {

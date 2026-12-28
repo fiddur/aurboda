@@ -23,7 +23,7 @@ describe('the places that resolve a credential', () => {
 
   test('are the only ones that read the Authorization header of a request', () => {
     const reads =
-      /\bheaders\??\.authorization\b|\bheaders\??\.?\[\s*['"`]authorization['"`]\s*\]|\.(?:get|header)\(\s*['"`]authorization['"`]\s*\)|\bauthorization\b[^}\n]*\}\s*=\s*\w+\.headers\b|\brawHeaders\b/i
+      /\bheaders\??\.authorization\b|\bheaders\??\.?\[\s*['"`]authorization['"`]\s*\]|\.(?:get|header)\(\s*['"`]authorization['"`]\s*\)|\bauthorization\b[^{}]*\}\s*=\s*\w+\.headers\b|\bheaders\s*:\s*\{[^{}]*\bauthorization\s*[,}]|\brawHeaders\b/i
     expect(filesWith(reads), HOW_TO_ADD).toEqual([
       'api/auth-routes.ts',
       'api/middleware.ts',
@@ -59,6 +59,18 @@ describe('the places that resolve a credential', () => {
       'mcp.ts',
       'services/api-tokens.ts',
       'services/central-api-tokens.ts',
+    ])
+  })
+
+  test('are the only ones that can be handed a resolver of API tokens', () => {
+    expect(filesWith(/\b(?:ApiTokenAuth|BearerAuth)\b/), HOW_TO_ADD).toEqual([
+      'api/middleware.ts',
+      'api/rate-limit-middleware.ts',
+      'integrations/owntracks/router.ts',
+      'integrations/scrobble-receiver/receive.ts',
+      'mcp.ts',
+      'services/api-tokens.ts',
+      'services/bearer-user.ts',
     ])
   })
 

@@ -5,7 +5,7 @@ import format from 'pg-format'
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
 
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
-import { plainTokenHash, scopedTokenHash, tokenHashCandidates } from './api-token-hash.ts'
+import { limitedTokenHash, plainTokenHash, tokenHashCandidates } from './api-token-hash.ts'
 import { MAX_API_TOKENS_PER_USER } from './api-tokens.ts'
 import { CREATE_API_TOKENS_TABLE, type NewApiToken } from './central-api-tokens.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
@@ -85,7 +85,7 @@ const createScoped = async (
       expires_at,
       name,
       scopes: ['source:owntracks'],
-      token_hash: scopedTokenHash(plainTokenHash(secret)),
+      token_hash: limitedTokenHash(plainTokenHash(secret)),
       username,
     },
     MAX_API_TOKENS_PER_USER,
@@ -276,6 +276,17 @@ describe('central API tokens during a deploy overlap', () => {
     expect(await findAsBeforeScopes('phone')).toBeDefined()
     await centralDb.updateApiToken('alice', id, { scopes: ['source:owntracks'] })
     expect(await findAsBeforeScopes('phone')).toBeUndefined()
+  })
+
+  test('nor is one that was given an expiry, also when it is taken away again', async () => {
+    const { id } = await create('alice', 'Script', 'script')
+    await centralDb.updateApiToken('alice', id, { name: 'Renamed' })
+    expect(await findAsBeforeScopes('script')).toBeDefined()
+    for (const expires_at of [new Date('2027-06-01T00:00:00Z'), null]) {
+      await centralDb.updateApiToken('alice', id, { expires_at })
+      expect(await findAsBeforeScopes('script')).toBeUndefined()
+      expect(await find('script')).toMatchObject({ expires_at, id, scopes: null })
+    }
   })
 
   test('narrowing, widening and narrowing again keep the token working', async () => {

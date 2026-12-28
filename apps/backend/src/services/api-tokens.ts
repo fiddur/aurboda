@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 
 import type { ApiTokenRow, ApiTokensApi, FoundApiToken } from './central-api-tokens.ts'
 
-import { plainTokenHash, scopedTokenHash, tokenHashCandidates } from './api-token-hash.ts'
+import { plainTokenHash, storedTokenHash, tokenHashCandidates } from './api-token-hash.ts'
 
 export const API_TOKEN_PREFIX = 'aur_pat_'
 export const MAX_API_TOKENS_PER_USER = 50
@@ -96,13 +96,12 @@ export const createApiToken = async (
   const refused = badExpiry(expiresAt, now)
   if (refused) return refused
   const token = generateApiToken()
-  const plainHash = plainTokenHash(token)
   const row = await deps.centralDb.createApiTokenWithinLimit(
     {
       expires_at: expiresAt,
       name,
       scopes,
-      token_hash: scopes === null ? plainHash : scopedTokenHash(plainHash),
+      token_hash: storedTokenHash(plainTokenHash(token), { expires_at: expiresAt, scopes }),
       username,
     },
     MAX_API_TOKENS_PER_USER,
@@ -166,9 +165,9 @@ export const apiTokenScopeMessage = (scopes: readonly string[] | null): string =
     : `This API token is only for ${tokenScopeInfo[known].name} and is refused here. ${REPLACE_HINT}`
 }
 
+/** Without the owner, so that a caller cannot take a refused token for a signed-in user. */
 export interface ApiTokenRefusal {
   outcome: 'refused'
-  user: string
   reason: 'expired' | 'wrong_scope'
   status: 401 | 403
   message: string
@@ -210,14 +209,12 @@ export const createApiTokenAuth = ({ centralDb, isDeletedUser, now }: ApiTokenAu
 
   const check: ApiTokenAuth['check'] = (found, need) => {
     if (!found) return { outcome: 'unknown' }
-    const user = found.username
     if (isExpired(found, now())) {
       return {
         message: API_TOKEN_EXPIRED_MESSAGE,
         outcome: 'refused',
         reason: 'expired',
         status: 401,
-        user,
       }
     }
     if (!tokenScopesAllow(found.scopes, need)) {
@@ -226,10 +223,9 @@ export const createApiTokenAuth = ({ centralDb, isDeletedUser, now }: ApiTokenAu
         outcome: 'refused',
         reason: 'wrong_scope',
         status: 403,
-        user,
       }
     }
-    return { outcome: 'accepted', user }
+    return { outcome: 'accepted', user: found.username }
   }
 
   const isRecorded = ({ last_used_at, used_scopes }: FoundApiToken, need: TokenNeed): boolean =>

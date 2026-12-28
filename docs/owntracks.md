@@ -36,9 +36,9 @@ hold a key to all your data. For now such a token is made over the API, with `PO
 Wrong passwords here count against the same limit as the web sign-in page's (see
 [Rate limits](admin.md#rate-limits)): after 5 for a username each further attempt waits a moment,
 up to a minute, and is answered `429` with a `Retry-After` header. The right password clears the count.
-An API token is never counted, whether it is wrong, revoked, expired or for something else, so a phone that
-keeps sending an old one does not lock the account's password out. While the username waits, a token is
-answered `429` like a password.
+An API token has no part in that limit. It is never counted, whether it is wrong, revoked, expired or for
+something else, and it is answered as usual while the username waits, so someone guessing at your password does
+not stop your locations, and a phone that keeps sending an old token does not keep you from signing in.
 
 A token with full access reads and writes the account's data, but it cannot create or revoke tokens, add or remove a passkey
 or a linked sign-in provider, connect an MCP client, set the account's email address, export the whole
@@ -114,7 +114,7 @@ This empty JSON array response is expected by OwnTracks and indicates success.
 | ------ | ------------------------------------------------------------------------------------ |
 | 401    | Missing or invalid credentials, or an API token that has expired (the error says so) |
 | 403    | An API token that is limited to something other than OwnTracks                       |
-| 429    | Too many failed sign-ins                                                             |
+| 429    | Too many failed sign-ins with a password                                             |
 | 500    | Server error                                                                         |
 
 ## Security

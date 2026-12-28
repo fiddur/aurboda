@@ -2,7 +2,7 @@ import type { TokenNeed } from '@aurboda/api-spec'
 
 import type { ApiTokenRow, ApiTokensApi } from '../services/central-api-tokens.ts'
 
-import { plainTokenHash, scopedTokenHash } from '../services/api-token-hash.ts'
+import { plainTokenHash, storedTokenHash } from '../services/api-token-hash.ts'
 import { type ApiTokenAuthDeps, createApiTokenAuth } from '../services/api-tokens.ts'
 
 export interface StoredApiToken extends ApiTokenRow {
@@ -65,25 +65,23 @@ export const createFakeApiTokensDb = (now: () => Date = () => new Date()) => {
       if (patch.name !== undefined) row.name = patch.name
       if (patch.expires_at !== undefined) row.expires_at = patch.expires_at
       if (patch.scopes !== undefined) row.scopes = patch.scopes && [...patch.scopes]
-      if (row.scopes !== null) row.token_hash = scopedTokenHash(row.token_hash)
+      row.token_hash = storedTokenHash(row.token_hash, row)
       return { after: withoutHash(row), before }
     },
   }
 
   /** Stores a token as the server would, unless the seed says otherwise: full access, never expiring, never used. */
-  const seed = ({ token, ...row }: ApiTokenSeed): StoredApiToken => {
-    const plain = plainTokenHash(token)
-    return insert({
-      expires_at: null,
+  const seed = ({ expires_at = null, scopes = null, token, ...row }: ApiTokenSeed): StoredApiToken =>
+    insert({
+      expires_at,
       last_used_at: null,
       name: 'A token',
-      scopes: null,
-      token_hash: row.scopes ? scopedTokenHash(plain) : plain,
+      scopes,
+      token_hash: storedTokenHash(plainTokenHash(token), { expires_at, scopes }),
       used_scopes: null,
       used_scopes_since: null,
       ...row,
     })
-  }
 
   return { calls, centralDb, rows, seed }
 }
