@@ -192,6 +192,10 @@
   flex-wrap: wrap;
 }
 
+.feed-post-footer:empty {
+  display: none;
+}
+
 /* Article posts: title + prose/chart blocks rendered inline in the card. */
 .article-content {
   margin-top: 0.5rem;
@@ -405,6 +409,13 @@
 .feed-post-action--boost.active {
   background: var(--emerald-100);
   border-color: var(--emerald-200);
+}
+
+.feed-error {
+  padding: 1rem;
+  border-radius: 8px;
+  background: var(--red-100);
+  color: var(--red-800);
 }
 
 .feed-post-action-error {

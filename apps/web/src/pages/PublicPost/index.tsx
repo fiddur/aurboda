@@ -39,7 +39,7 @@ export function PublicPost() {
   }
 
   const post = query.data?.success ? query.data.post : undefined
-  if (query.isError || !post) {
+  if (!post) {
     return (
       <div class="public-profile">
         <h1>Post not found</h1>
