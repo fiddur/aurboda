@@ -175,4 +175,18 @@ class PendingEntrySendTest {
     assertEquals(SENT_BEFORE_EDIT_NOTICE, skippedEditNotice(entry.withCreatedActivityId("a1")))
     assertEquals(SENT_BEFORE_EDIT_NOTICE, skippedEditNotice(null))
   }
+
+  @Test
+  fun `a notice goes away once the queue changes, that of a sent entry only for a new one`() {
+    val first = metricEntry("first")
+    val second = metricEntry("second")
+
+    assertNull(noticeAfterQueueChange(BEING_SENT_NOTICE, listOf(first), listOf(first)))
+    assertEquals(
+      SENT_BEFORE_EDIT_NOTICE,
+      noticeAfterQueueChange(SENT_BEFORE_EDIT_NOTICE, listOf(first, second), listOf(second)),
+    )
+    assertNull(noticeAfterQueueChange(SENT_BEFORE_EDIT_NOTICE, emptyList(), listOf(second)))
+    assertNull(noticeAfterQueueChange(null, listOf(first), emptyList()))
+  }
 }

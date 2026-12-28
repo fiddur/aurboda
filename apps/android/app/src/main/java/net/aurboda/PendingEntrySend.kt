@@ -99,3 +99,9 @@ fun skippedRetryNotice(entry: PendingEntry?): String? = entry?.let { BEING_SENT_
 /** What the pending list says of an edit that was not applied, with the [entry] as it is queued now. */
 fun skippedEditNotice(entry: PendingEntry?): String =
   if (entry == null || entry.hasCreatedActivity()) SENT_BEFORE_EDIT_NOTICE else BEING_SENT_NOTICE
+
+/** The [notice] still true once the queue went from [before] to [now]: a new entry must not look like the one it is about. */
+fun noticeAfterQueueChange(notice: String?, before: List<PendingEntry>, now: List<PendingEntry>): String? {
+  val known = before.map { it.id }.toSet()
+  return notice.takeIf { it == SENT_BEFORE_EDIT_NOTICE && now.all { entry -> entry.id in known } }
+}

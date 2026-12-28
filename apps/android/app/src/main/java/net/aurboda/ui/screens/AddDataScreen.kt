@@ -62,7 +62,6 @@ import net.aurboda.ActivityDataInput
 import net.aurboda.ActivityTypeDefinition
 import net.aurboda.ACTIVITY_PEOPLE_MAX
 import net.aurboda.AddWhen
-import net.aurboda.BEING_SENT_NOTICE
 import net.aurboda.CatalogActivityType
 import net.aurboda.CatalogMetric
 import net.aurboda.CustomMetricDefinition
@@ -108,6 +107,7 @@ import net.aurboda.isPermanentRefusal
 import net.aurboda.markPendingEntryFailed
 import net.aurboda.metricUnitOptions
 import net.aurboda.metricUnitToSend
+import net.aurboda.noticeAfterQueueChange
 import net.aurboda.observePendingEntries
 import net.aurboda.pendingEntryCount
 import net.aurboda.pendingEntrySenders
@@ -809,8 +809,9 @@ private fun PendingEntriesSection(
     DisposableEffect(context) {
         entries = getPendingEntries(context)
         val stop = observePendingEntries(context) {
-            entries = getPendingEntries(context)
-            if (notice == BEING_SENT_NOTICE) notice = null
+            val queued = getPendingEntries(context)
+            notice = noticeAfterQueueChange(notice, entries, queued)
+            entries = queued
         }
         onDispose { stop() }
     }

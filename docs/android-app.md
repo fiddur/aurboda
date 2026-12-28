@@ -54,7 +54,8 @@ An entry's own id goes with the activity (`AddActivityBody.id`), so sending it a
 cannot add it twice, and while one sender (the form, **Retry**, the background sync or the treadmill
 log) is sending an entry, the others leave it alone. A **Retry** or an edited time that was left out
 for that says "Being sent, try again in a moment" at the top of the pending list; an entry that was
-sent while its time was being edited says "Already sent, with its old time".
+sent while its time was being edited says "Already sent, with its old time", until another entry is
+queued.
 **Edit time** gives the entry a new id, since the edited entry is a new activity to the server: after a
 lost answer that can leave the first one there too, where it shows and can be deleted.
 
