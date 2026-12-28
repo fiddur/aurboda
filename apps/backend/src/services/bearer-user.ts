@@ -1,16 +1,29 @@
+import type { TokenNeed } from '@aurboda/api-spec'
 import type { Request } from 'express'
 
+import { requiredTokenScope } from '@aurboda/api-spec'
+
 import type { Auth } from '../auth.ts'
+import type { FoundApiToken } from './central-api-tokens.ts'
 
-import { isApiToken } from './api-tokens.ts'
+import { type ApiTokenAuth, type ApiTokenVerdict, isApiToken } from './api-tokens.ts'
 
-/** The user a request's bearer token names, or null. No deleted-user or other account checks. */
-export type BearerUser = (req: Request) => Promise<string | null>
-
-export interface BearerUserDeps {
-  auth: Pick<Auth, 'getUsernameFromToken'>
-  resolveApiToken: (token: string) => Promise<string | null>
+/** What a request's bearer token opens. No deleted-user check of a session, and no other account checks. */
+export interface BearerAuth {
+  /** Whose token it is, whatever it may do. Never a permission: use `authorize` to let a request in. */
+  holder: (req: Request) => Promise<string | null>
+  /** The verdict, recording no use of the token. */
+  check: (req: Request, need: TokenNeed) => Promise<ApiTokenVerdict>
+  /** `check`, recording the use of an API token when it is accepted. */
+  authorize: (req: Request, need: TokenNeed) => Promise<ApiTokenVerdict>
 }
+
+export interface BearerAuthDeps {
+  auth: Pick<Auth, 'getUsernameFromToken'>
+  apiTokens: Pick<ApiTokenAuth, 'check' | 'find' | 'use'>
+}
+
+type Credential = { kind: 'session'; user: string } | { kind: 'api_token'; found: FoundApiToken } | null
 
 const BEARER_PREFIX_LENGTH = 'bearer '.length
 
@@ -22,31 +35,59 @@ export const isApiTokenRequest = (req: Request): boolean => {
   return token !== null && isApiToken(token)
 }
 
+/** Read where it is asked, never kept for the request: `baseUrl` and `path` differ per mount. */
+export const requestTokenNeed = (req: Request): TokenNeed =>
+  requiredTokenScope(req.method, req.baseUrl + req.path)
+
 /**
  * The scheme is not checked beyond refusing Basic: clients that send the token after any
- * seven characters have always been accepted. The answer is kept per request, since the
+ * seven characters have always been accepted. The credential is kept per request, since the
  * audit log, the upload limiter and the auth middleware all ask, and an API token costs a
- * central-DB query; nothing is cached across requests, so a revoked token stops at once.
+ * central-DB query; nothing is cached across requests, so a revoked token stops at once. It is
+ * what was looked up that is kept, never a verdict, which is only good for the need it was asked for.
  */
-export const createBearerUser = ({ auth, resolveApiToken }: BearerUserDeps): BearerUser => {
-  const answers = new WeakMap<Request, Promise<string | null>>()
+export const createBearerUser = ({ apiTokens, auth }: BearerAuthDeps): BearerAuth => {
+  const credentials = new WeakMap<Request, Promise<Credential>>()
 
-  const resolve = async (header: unknown): Promise<string | null> => {
+  const resolve = async (header: unknown): Promise<Credential> => {
     const token = bearerToken(header)
     if (token === null) return null
-    if (isApiToken(token)) return resolveApiToken(token)
+    if (isApiToken(token)) {
+      const found = await apiTokens.find(token)
+      return found && { found, kind: 'api_token' }
+    }
     try {
-      return auth.getUsernameFromToken(token)
+      return { kind: 'session', user: auth.getUsernameFromToken(token) }
     } catch {
       return null
     }
   }
 
-  return (req) => {
-    const known = answers.get(req)
+  const credentialOf = (req: Request): Promise<Credential> => {
+    const known = credentials.get(req)
     if (known) return known
-    const answer = resolve(req.headers.authorization)
-    answers.set(req, answer)
-    return answer
+    const credential = resolve(req.headers.authorization)
+    credentials.set(req, credential)
+    return credential
+  }
+
+  const verdictWith =
+    (judge: ApiTokenAuth['check']) =>
+    async (req: Request, need: TokenNeed): Promise<ApiTokenVerdict> => {
+      const credential = await credentialOf(req)
+      if (!credential) return { outcome: 'unknown' }
+      return credential.kind === 'session'
+        ? { outcome: 'accepted', user: credential.user }
+        : judge(credential.found, need)
+    }
+
+  return {
+    authorize: verdictWith(apiTokens.use),
+    check: verdictWith(apiTokens.check),
+    holder: async (req) => {
+      const credential = await credentialOf(req)
+      if (!credential) return null
+      return credential.kind === 'session' ? credential.user : credential.found.username
+    },
   }
 }

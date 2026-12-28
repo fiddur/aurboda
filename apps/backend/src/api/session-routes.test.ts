@@ -16,9 +16,10 @@ import type { FailedLogins } from './rate-limit-middleware.ts'
 import { createAuth, SESSION_MAX_AGE_MS } from '../auth.ts'
 import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
-import { createBearerUser } from '../services/bearer-user.ts'
+import { createBearerUser, requestTokenNeed } from '../services/bearer-user.ts'
 import { createSessionRevocation } from '../services/session-revocation.ts'
 import { createSessionsValidFrom } from '../services/sessions-valid-from.ts'
+import { createTestApiTokenAuth } from '../test/fake-api-tokens-db.ts'
 import { registerAuthRoutes } from './auth-routes.ts'
 import { createAdminMiddleware } from './middleware.ts'
 import { SESSION_ONLY_MESSAGE } from './session-only.ts'
@@ -35,14 +36,12 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     sessionsValidFrom: sessionsValidFrom.get,
   })
   const unauthorized = httpError(401, 'Unauthorized')
-  const bearerUser = createBearerUser({
-    auth,
-    resolveApiToken: async (token) => (token === 'aur_pat_root' ? 'root' : null),
-  })
+  const { apiTokenAuth } = createTestApiTokenAuth([{ token: 'aur_pat_root', username: 'root' }])
+  const bearerAuth = createBearerUser({ apiTokens: apiTokenAuth, auth })
   const authMiddleware: AnyMiddleware = async (req, _res, next) => {
-    const user = await bearerUser(req)
-    if (!user) return next(unauthorized)
-    req.user = user
+    const verdict = await bearerAuth.authorize(req, requestTokenNeed(req))
+    if (verdict.outcome !== 'accepted') return next(unauthorized)
+    req.user = verdict.user
     hooks.afterAuthentication()
     next()
   }

@@ -17,6 +17,7 @@ import { createAuth } from './auth.ts'
 import * as db from './db/index.ts'
 import { createMcpRouter, trimToolCallArguments } from './mcp.ts'
 import * as activityRecords from './services/activity-records.ts'
+import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from './services/api-tokens.ts'
 import * as dataPresence from './services/data-presence.ts'
 import * as dataSourcesOverview from './services/data-sources-overview.ts'
 import * as latestSleep from './services/latest-sleep.ts'
@@ -25,6 +26,7 @@ import { PeriodError } from './services/periods.ts'
 import * as queries from './services/queries/index.ts'
 import * as dashboardData from './services/shared-dashboard-data.ts'
 import { createUsageRecorder, installUsageRecorder, type UsageRow } from './services/usage-recorder.ts'
+import { createTestApiTokenAuth } from './test/fake-api-tokens-db.ts'
 
 vi.mock('./services/queries/index', async () => ({
   getActivityNeighbors: vi.fn(),
@@ -313,13 +315,19 @@ describe('MCP Server', () => {
         protocolVersion: '2024-11-05',
       },
     }
-    const apiTokenApp = (isDeletedUser?: (user: string) => boolean) => {
+    const apiTokens = createTestApiTokenAuth([
+      { token: 'aur_pat_alice', username: 'alice' },
+      { scopes: ['source:owntracks'], token: 'aur_pat_phone', username: 'alice' },
+      { expires_at: new Date(0), token: 'aur_pat_expired', username: 'alice' },
+    ])
+    const apiTokenApp = (isDeletedUser?: (user: string) => boolean, webHost?: string) => {
       const app = express()
       app.use(
         '/mcp',
         createMcpRouter(auth, {
           isDeletedUser,
-          resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+          webHost,
+          authorizeApiToken: apiTokens.apiTokenAuth.authorize,
         }),
       )
       return app
@@ -341,6 +349,50 @@ describe('MCP Server', () => {
 
     test("a deleted user's API token is refused", async () => {
       const response = await mcpPost(apiTokenApp((user) => user === 'alice'))
+        .set('Authorization', 'Bearer aur_pat_alice')
+        .send(initialize)
+      expect(response.status).toBe(401)
+    })
+
+    test('a full API token is recorded as used for full access', async () => {
+      apiTokens.calls.recorded.length = 0
+      apiTokens.rows[0]!.last_used_at = null
+      await mcpPost(apiTokenApp()).set('Authorization', 'Bearer aur_pat_alice').send(initialize)
+      expect(apiTokens.calls.recorded.map(({ need }) => need)).toEqual(['full'])
+    })
+
+    test.each([undefined, 'https://aurboda.test'])(
+      'a token limited to a source is refused with 403, without the body being parsed (host: %s)',
+      async (webHost) => {
+        const response = await mcpPost(apiTokenApp(undefined, webHost))
+          .set('Authorization', 'Bearer aur_pat_phone')
+          .set('Content-Type', 'application/json')
+          .send('{')
+
+        expect(response.status).toBe(403)
+        expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:owntracks']) })
+        expect(response.headers['www-authenticate']).toBe('Bearer error="insufficient_scope"')
+      },
+    )
+
+    test('an expired token is refused with 401, saying so and where to sign in', async () => {
+      const expired = (webHost?: string) =>
+        mcpPost(apiTokenApp(undefined, webHost))
+          .set('Authorization', 'Bearer aur_pat_expired')
+          .set('Content-Type', 'application/json')
+          .send('{')
+
+      const response = await expired('https://aurboda.test')
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: API_TOKEN_EXPIRED_MESSAGE })
+      expect(response.headers['www-authenticate']).toBe(
+        'Bearer error="invalid_token", resource_metadata="https://aurboda.test/.well-known/oauth-protected-resource/mcp"',
+      )
+      expect((await expired()).headers['www-authenticate']).toBe('Bearer error="invalid_token"')
+    })
+
+    test('without a resolver an API token is refused', async () => {
+      const response = await mcpPost(createTestApp())
         .set('Authorization', 'Bearer aur_pat_alice')
         .send(initialize)
       expect(response.status).toBe(401)
@@ -370,7 +422,7 @@ describe('MCP Server', () => {
               getOAuthToken: async (stored: readonly string[]) =>
                 stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
             } as unknown as CentralDb,
-            resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+            authorizeApiToken: apiTokens.apiTokenAuth.authorize,
           }),
         )
         return { app, saved }
@@ -448,7 +500,7 @@ describe('MCP Server', () => {
                 stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
             } as unknown as CentralDb,
             requestDumpLink,
-            resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+            authorizeApiToken: apiTokens.apiTokenAuth.authorize,
           }),
         )
         const response = await mcpPost(app)

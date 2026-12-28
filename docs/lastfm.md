@@ -42,6 +42,9 @@ scrobbles, which appear on the timeline and can be used in correlations.
 Aurboda answers the two protocols scrobbler apps let you point at your own server, the way
 [Maloja](https://github.com/krateng/maloja), Koito and Libre.fm do. Both authenticate with a named
 [API token](mcp-server.md#authentication); revoking the token in **Settings → API tokens** stops the app.
+A token limited to scrobbles (`source:scrobbles`) is enough: it sends scrobbles and reads them back, and is refused
+everywhere else. For now such a token is made over the API, with `POST /api/auth/tokens`; the one the button below
+makes has full access.
 
 ### Setup
 
@@ -106,6 +109,11 @@ The Last.fm 2.0 endpoint answers three methods:
 `api_key` and `api_sig` are accepted and not checked: each app signs its requests with its own Last.fm secret,
 which no other server can know (GNU FM does the same). A bad `sk` is error 9, an unknown method error 3. A
 ListenBrainz error is `{ code, error }`.
+
+An API token that has expired, or that is limited to something other than scrobbles, is refused with a message that
+says which: ListenBrainz answers `401` for an expired one and `403` for the other, the Last.fm endpoint `403` with
+error 4 (`auth.getMobileSession`) or 9 (`sk`) for both. `validate-token` answers `200` with `valid: false` and the
+same text as `message`.
 
 After storing, the plays go through the same [deduction rules](features/deduction-rules.md) and tag rules as
 pulled ones. An account whose plan has expired past the grace period stores nothing: ListenBrainz gets a `402`,

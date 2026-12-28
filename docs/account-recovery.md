@@ -125,7 +125,7 @@ A browser signed in to the web app stays signed in for **30 days from its last r
 app renews its session once a day while it is used, so only a browser left alone for 30 days has to
 sign in again. The **Android app** works the same way: it renews its session once a day, when it is
 opened and in the background while the phone is on and has a network, so only a phone that has been
-off or offline for 30 days signs in again. **API tokens** do not expire by age.
+off or offline for 30 days signs in again. An **API token** expires only if you gave it an expiry.
 
 How: a session token is either _fixed_ or _renewable_, a mark authenticated by its encryption like
 its issue time. Every sign-in answers a fixed token, which has no maximum age, so a client that

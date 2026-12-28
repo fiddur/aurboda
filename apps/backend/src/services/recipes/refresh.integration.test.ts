@@ -480,6 +480,33 @@ describe('a saved recipe and its page', () => {
       })
     })
 
+    test('a portion that shares its name with the base unit is told apart when the base changes', async () => {
+      const small = recipe({ per_portion: { calories: 160 }, portion_weight_g: 40, servings: 25 })
+      const { id, refresh, units, user } = await withPage(recipe(per100g), { first: small })
+      const big = await insertFoodItemPortion(user, {
+        base_equivalent: 1.25,
+        food_item_id: id,
+        label_unit: 'bullar',
+        sort_order: 5,
+      })
+      const { data: meal } = await addMeal(user, {
+        food_items: [
+          { food_item_id: id, name: 'Moon buns', quantity: 2, unit: 'bullar' },
+          { food_item_id: id, food_item_portion_id: big.id, name: 'Moon buns', portion_count: 2 },
+        ],
+        time: '2026-12-26T12:00:00Z',
+      })
+      await refresh()
+      await resnapshotMealsForFoodItem(user, id)
+
+      expect(await units()).toEqual({ bullar: 40, 'bullar (50 g)': 50, recipe: 1000 })
+      const logged = await getMealFoodItems(user, meal?.id ?? '')
+      expect(logged.map(({ calories, quantity, unit }) => [quantity, unit, calories])).toEqual([
+        [2, 'bullar', 320],
+        [2, 'bullar (50 g)', 400],
+      ])
+    })
+
     test('what was counted in a unit of unknown size keeps its numbers', async () => {
       const typed = { calories: 90 }
       const { id, refresh, service, user } = await withPage(recipe(per100g), {
