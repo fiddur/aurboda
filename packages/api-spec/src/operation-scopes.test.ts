@@ -92,6 +92,12 @@ describe('read', () => {
 })
 
 describe('a GET that read does not open', () => {
+  it('is every one that starts connecting a source', () => {
+    const connecting = bearerOperations.filter((operation) => /^GET .*\/connect$/.test(operation))
+    assert.ok(connecting.length > 5)
+    for (const operation of connecting) assert.equal(needOf(operation), 'write:sources', operation)
+  })
+
   it('is one of these: it shows a way into the account, asks another server with your sign-in, or is a step in connecting one', () => {
     const others = bearerOperations
       .filter((operation) => operation.startsWith('GET ') && !operation.includes(' /admin/'))
@@ -122,6 +128,33 @@ describe('a GET that read does not open', () => {
       'GET /user/audit-log': 'account',
       'GET /webauthn/credentials': 'account',
     })
+  })
+})
+
+describe('the description of an operation', () => {
+  const descriptionOf = (operation: string) => {
+    const [method = '', path = ''] = operation.split(' ')
+    const item = openApiDocument.paths?.[path] as Record<string, { description?: string }> | undefined
+    return item?.[method.toLowerCase()]?.description ?? ''
+  }
+
+  it('ends with the scopes that open it', () => {
+    for (const [operation, note] of [
+      ['GET /meals', 'An API token with scopes needs `read` or `account`.'],
+      ['POST /meals', 'An API token with scopes needs `write:food` or `account`.'],
+      ['GET /admin/users', 'An API token with scopes needs `admin`.'],
+      ['POST /sync/activitywatch', 'needs `source:activitywatch` or `write:sources` or `account`.'],
+    ] as const) {
+      assert.ok(descriptionOf(operation).endsWith(note), `${operation}: ${descriptionOf(operation)}`)
+    }
+  })
+
+  it('says for every bearer operation what a token needs there', () => {
+    const silent = bearerOperations.filter(
+      (operation) =>
+        !/An API token with scopes needs `|Needs a signed-in session/.test(descriptionOf(operation)),
+    )
+    assert.deepEqual(silent, OWN_GATE_OPERATIONS)
   })
 })
 

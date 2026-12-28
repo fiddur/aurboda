@@ -1200,7 +1200,10 @@ export const setChallengeThreadEntryHidden = async (
   const resolved = await resolveHostedChallenge(deps.webHost, challengeUrl, deps.loadChallenge)
   if (!resolved.ok) return resolved
   if (resolved.host !== user && !(await isAdmin())) {
-    return failure(403, 'Only the host of the challenge can hide comments')
+    return failure(
+      403,
+      'Only the host of the challenge or an admin can hide comments. A limited API token of an admin needs `admin` for it.',
+    )
   }
   const entry = await deps.setHidden(resolved.host, resolved.challenge.id, entryId, hidden)
   if (entry == null) return failure(404, 'Thread entry not found')

@@ -510,23 +510,70 @@ revoked there at any time. It cannot do [what needs a signed-in session](#what-n
 
 A token can instead be limited to **One data source**, and can be given an expiry: **In 7 days**, **In 30 days**,
 **In 90 days** or **On a date**, which is the end of that day where you are. Without one it never expires. **Edit**
-changes the name, the access and the expiry later; the token itself stays the same.
+changes the name, the access and the expiry later; the token itself stays the same. Over the API it can also be limited
+to reading and to changing chosen areas.
 
 Over the API these are `scopes` and `expires_at`, in the body of `POST /api/auth/tokens` and of
 `PATCH /api/auth/tokens/{id}`. An expiry is from an hour to ten years ahead. A token without `scopes` has full access,
 one without `expires_at` never expires, and a token made before these existed has neither.
 
-| Scope                  | What a token with it can do                                                        |
-| ---------------------- | ---------------------------------------------------------------------------------- |
-| none (`scopes: null`)  | Read and change all your data, `/mcp` included                                     |
-| `source:owntracks`     | Send your location to [`POST /ownTracks`](owntracks.md)                            |
-| `source:scrobbles`     | Send scrobbles and read them back, as a [scrobbler app](lastfm.md#endpoints)       |
-| `source:activitywatch` | Send app usage from [ActivityWatch](activitywatch.md) (`POST /sync/activitywatch`) |
+| Scope                  | What a token with it can do                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none (`scopes: null`)  | Read and change all your data, `/mcp` included; run the server too if you are an admin                                                                     |
+| `account`              | The same, without running the server                                                                                                                       |
+| `read`                 | Read everything you see in Aurboda, also what others share with you and the links of unlisted dashboards                                                   |
+| `write:activities`     | Change activities, check-ins, routes and plans. A check-in can log a body metric                                                                           |
+| `write:body`           | Change body metrics and lab reports                                                                                                                        |
+| `write:food`           | Change meals and food items, and look up foods and recipes elsewhere                                                                                       |
+| `write:journal`        | Change the journal and people                                                                                                                              |
+| `write:locations`      | Change named places                                                                                                                                        |
+| `write:screen`         | Change screen time and media                                                                                                                               |
+| `write:social`         | Post, follow and share as you. Sharing can make any of your data public, whatever else the token may do                                                    |
+| `write:sources`        | Connect, sync and import data sources, which adds, changes and deletes data of every kind                                                                  |
+| `write:settings`       | Change settings: also goals, dashboards, your public name and picture, who may follow you, keys of data sources, and tag mappings, which change activities |
+| `admin`                | Run the server. Only an admin can give it, and it works only while its owner is an admin                                                                   |
+| `source:owntracks`     | Send your location to [`POST /ownTracks`](owntracks.md)                                                                                                    |
+| `source:scrobbles`     | Send scrobbles and read them back, as a [scrobbler app](lastfm.md#endpoints)                                                                               |
+| `source:activitywatch` | Send app usage from [ActivityWatch](activitywatch.md) (`POST /sync/activitywatch`)                                                                         |
 
-A token with a scope is refused everywhere else, `/mcp` included, with `403`, an error that says what the token is
-for, and `WWW-Authenticate: Bearer error="insufficient_scope"`. An expired token is refused everywhere with `401`, an
-error that says so, and `error="invalid_token"`. An unknown or revoked token is a plain `401`. OwnTracks and the
-scrobbler endpoints answer the same refusals in their own protocols; see their pages.
+`account` and the scope of a data source are given alone; the others can be combined.
+[Scopes of API tokens](api-endpoints.md#scopes-of-api-tokens) lists every endpoint and MCP tool a scope opens.
+
+- What you have set up runs on whatever a token sends or changes, a named place and a location too: your rules can add
+  and remove activities, and your auto-share rules can post them with your notes on them, publicly where a rule says so.
+- An activity that is deleted at its source (`write:sources`) takes your notes on it along.
+- A `write` scope does not include `read`, but an answer can show what is there: a change what was changed, a change of
+  a setting all your settings, and `write:sources` what a connected source offers, such as calendars and contacts.
+- `read` does not show how you sign in, your tokens or your connected apps, and nothing shows a stored key. It does
+  show your [notifications](features/notifications.md), so also that a token is about to expire and, for an admin,
+  those an admin gets; `write:settings` turns these on and off.
+- `read` changes nothing you entered, but reading some pages can start a sync that was due.
+- A token cannot give itself or another token a scope: only you can, signed in.
+
+For a script that logs your weight and reads it back, create a token with your session token (see below):
+
+```sh
+curl -X POST https://aurboda.example.com/api/auth/tokens \
+  -H "Authorization: Bearer $SESSION_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Scale script", "scopes": ["read", "write:body"]}'
+```
+
+`token` in the answer is the secret, which the script sends:
+
+```sh
+curl -X POST https://aurboda.example.com/api/metrics \
+  -H "Authorization: Bearer $AURBODA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"metric": "weight", "value": 72.5, "unit": "kg"}'
+```
+
+What the scopes of a token do not open is refused with `403`, an error that says what it needs or what the token is
+for, and `WWW-Authenticate: Bearer error="insufficient_scope"`. At `/mcp` a token for a data source is refused in the
+same way. Any other scope gets in, and finds only the tools it opens: the others are missing from the tool list and
+from `describe_tools`, and one that is called by name anyway answers a tool error that says what it needs.
+
+An expired token is refused everywhere with `401`, an error that says so, and `error="invalid_token"`. An unknown or
+revoked token is a plain `401`. OwnTracks and the scrobbler endpoints answer the same refusals in their own protocols;
+see their pages.
 
 You get a [notification](features/notifications.md#api-token-expiry) 3 days before a token you use expires. An
 expired token stays in the list for 30 days, in which a new expiry makes it work again, and is then deleted. A token
@@ -537,7 +584,8 @@ that never expires is never deleted this way.
 `read` for reading your data, `write:<area>` for changing one area of it (`write:food`, `write:journal` and so on),
 `account` for what shows or changes a way into the account or spans several areas, `admin` for running the server and
 for hiding a comment in someone else's challenge, and `unlisted` for an attempt at what needs a signed-in session. At
-`/mcp` they are those of the tools the token called, and `read` for a request that called none.
+`/mcp` they are those of the tools the token called, and for a token with full access `read` for a request that called
+none. A call that the token's scopes do not open is not recorded.
 
 When a token with full access has been used for one data source and nothing else for as long as that is known, and that
 is at least 35 days, Settings says so and offers to limit it to that source. 35 days is longer than any month, so that a

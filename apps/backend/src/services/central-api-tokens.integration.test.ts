@@ -545,6 +545,16 @@ describe('recordApiTokenUse', () => {
     expect(await find('alice-new')).toMatchObject({ last_used_at: expect.any(Date) })
   })
 
+  test('a use without a need moves the time of use and nothing else', async () => {
+    const { created_at, id } = await create('alice', 'Lists tools')
+    await centralDb.recordApiTokenUse(id, ['read'])
+    await centralPool.query("UPDATE api_tokens SET last_used_at = '2026-01-01T00:00:00Z' WHERE id = $1", [id])
+    await centralDb.recordApiTokenUse(id, [])
+    expect(await usesOf(id)).toMatchObject({ used_scopes: ['read'], used_scopes_since: created_at })
+    const { last_used_at } = (await centralDb.listApiTokens('alice'))[0]!
+    expect(last_used_at!.getTime()).toBeGreaterThanOrEqual(created_at.getTime())
+  })
+
   test('what was recorded as full access starts over with the next use', async () => {
     const past = new Date('2026-01-01T00:00:00Z')
     const { id } = await create('alice', 'old record')

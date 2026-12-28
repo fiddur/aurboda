@@ -52,7 +52,7 @@ describe('API token expiry (integration)', () => {
     const user = getTestUser()
     const start = Date.now()
     const clock = { now: new Date(start) }
-    const deps = { centralDb, now: () => clock.now }
+    const deps = { centralDb, isAdmin: async () => false, now: () => clock.now }
     const expires_at = new Date(start + lifetimeDays * DAY_MS).toISOString()
     const created = await createApiToken(deps, user, { expires_at, name: 'Phone' })
     if (!created.ok) throw new Error(created.reason)

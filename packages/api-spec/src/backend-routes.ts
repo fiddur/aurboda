@@ -31,6 +31,8 @@ export interface DiscoveryOptions {
 
 export interface Discovery {
   routes: DiscoveredRoute[]
+  /** The full prefix of every router, `/` where it has none. */
+  mounts: string[]
   problems: string[]
 }
 
@@ -574,9 +576,11 @@ export const discoverBackendRoutes = (backendSrcDir: string, options: DiscoveryO
 
   const reached = new Set<string>()
   const routes = new Map<string, DiscoveredRoute>()
+  const mounts = new Set<string>()
   const visit = (key: string, prefix: string, stack: ReadonlySet<string>) => {
     if (stack.has(key)) return
     reached.add(key)
+    mounts.add(normalizePath(prefix))
     for (const { pattern, ...reg } of registrations.get(key) ?? []) {
       const route = {
         ...reg,
@@ -608,5 +612,5 @@ export const discoverBackendRoutes = (backendSrcDir: string, options: DiscoveryO
   const sorted = [...routes.values()].sort((a, b) =>
     a.path === b.path ? a.method.localeCompare(b.method) : a.path.localeCompare(b.path),
   )
-  return { problems, routes: sorted }
+  return { mounts: [...mounts].sort(), problems, routes: sorted }
 }

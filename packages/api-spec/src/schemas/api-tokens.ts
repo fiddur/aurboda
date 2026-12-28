@@ -1,11 +1,11 @@
 import { z } from 'zod'
 
-import { sourceTokenScopes } from '../token-scopes.ts'
+import { isLoneTokenScope, tokenScopes } from '../token-scopes.ts'
 import { baseResponseSchema, iso8601DateTimeSchema } from './common.ts'
 
-export const apiTokenScopeSchema = z.enum(sourceTokenScopes).meta({
+export const apiTokenScopeSchema = z.enum(tokenScopes).meta({
   description:
-    'What a named API token is limited to: `source:owntracks` opens `POST /ownTracks` only, `source:scrobbles` the ListenBrainz (`/listenbrainz/1`) and Last.fm (`/audioscrobbler/2.0`) endpoints only, and `source:activitywatch` `POST /sync/activitywatch` only',
+    'What a named API token may do: `read` reads all your data, `write:<area>` changes that area and does not open `read`, though its answers can show what is there (`write:settings` all your settings, `write:sources` what a connected source offers), `account` does both for the whole account but does not run the server, and `admin` runs the server. `source:owntracks` opens `POST /ownTracks` only, `source:scrobbles` the ListenBrainz (`/listenbrainz/1`) and Last.fm (`/audioscrobbler/2.0`) endpoints only, and `source:activitywatch` `POST /sync/activitywatch` only. Each operation says which scopes open it',
   id: 'ApiTokenScope',
 })
 
@@ -25,7 +25,7 @@ export const apiTokenSchema = z
     name: z.string().meta({ description: 'The name the user gave the token' }),
     scopes: z.array(z.string()).nullable().meta({
       description:
-        'What the token may do, such as `source:owntracks`; null for full access. Take a scope you do not know as limited, not as full',
+        'What the token may do, such as `read` and `write:food`; null for full access. Take a scope you do not know as limited, not as full',
     }),
     used_scopes: z.array(z.string()).meta({
       description:
@@ -38,7 +38,7 @@ export const apiTokenSchema = z
   })
   .meta({
     description:
-      'A named API token: a credential usable as a Bearer token or as the password in HTTP Basic auth (OwnTracks). It reads and writes the account’s data, or only sends data to one receiver when `scopes` says so, until it is revoked or its expiry passes. The secret itself is never listed.',
+      'A named API token: a credential usable as a Bearer token or as the password in HTTP Basic auth (OwnTracks). It reads and writes the account’s data, or only what `scopes` says, until it is revoked or its expiry passes. The secret itself is never listed.',
     id: 'ApiToken',
   })
 
@@ -51,7 +51,17 @@ const tokenNameSchema = z
   .max(100)
   .meta({ description: 'A name that says what uses the token, e.g. "OwnTracks on my phone"' })
 
-const tokenScopesFieldSchema = z.array(apiTokenScopeSchema).length(1).nullable().optional()
+const tokenScopesFieldSchema = z
+  .array(apiTokenScopeSchema)
+  .min(1)
+  .max(tokenScopes.length)
+  .refine((scopes) => scopes.length === 1 || !scopes.some(isLoneTokenScope), {
+    message: 'Give `account` and the scope of a data source alone',
+  })
+  .nullable()
+  .optional()
+
+const SCOPES_RULE = '`account` and the scope of a data source are given alone, and `admin` only by an admin.'
 
 const tokenExpiryFieldSchema = iso8601DateTimeSchema.nullable().optional()
 
@@ -64,7 +74,7 @@ export const createApiTokenBodySchema = z
     }),
     name: tokenNameSchema,
     scopes: tokenScopesFieldSchema.meta({
-      description: 'The one scope the token is limited to. Left out or null: full access',
+      description: `What the token is limited to. ${SCOPES_RULE} Left out or null: full access`,
     }),
   })
   .meta({ description: 'Create a named API token', id: 'CreateApiTokenBody' })
@@ -79,7 +89,7 @@ export const updateApiTokenBodySchema = z
     }),
     name: tokenNameSchema.optional(),
     scopes: tokenScopesFieldSchema.meta({
-      description: 'The one scope the token is limited to; null for full access. Left out: unchanged',
+      description: `What the token is limited to, in place of what it had; null for full access. ${SCOPES_RULE} Left out: unchanged`,
     }),
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined), {

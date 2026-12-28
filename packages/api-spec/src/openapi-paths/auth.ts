@@ -358,7 +358,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        'Create a named API token. It reads and writes the account’s data, but cannot change how the account is signed in to, export the whole database, delete the account or change the server’s settings (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it. `scopes` limits it to one data source: it then opens that receiver only, and everything else refuses it with 403. After `expires_at` it is refused everywhere, with 401 (403 on the Last.fm endpoint); it stays listed for 30 days, in which it can be given a new expiry, and is then deleted.',
+        'Create a named API token. It reads and writes the account’s data, but cannot change how the account is signed in to, export the whole database, delete the account or change the server’s settings (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it. `scopes` limits it: to `read`, to changing chosen areas (`write:<area>`), to the whole account without running the server (`account`), to running the server (`admin`, which only an admin can give) or to one data source, and everything else refuses it with 403. `account` and the scope of a data source are given alone; the others can be combined. After `expires_at` it is refused everywhere, with 401 (403 on the Last.fm endpoint); it stays listed for 30 days, in which it can be given a new expiry, and is then deleted.',
       requestBody: { content: { 'application/json': { schema: createApiTokenBodySchema } } },
       responses: {
         200: {
@@ -366,7 +366,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The created token, with its secret',
         },
         400: errorResponse(
-          'Invalid name, scopes or expiry, or the user already has the maximum number of tokens',
+          'Invalid name, scopes or expiry, `admin` asked for by someone who is no admin, or the user already has the maximum number of tokens',
         ),
         401: errorResponse('Not authenticated'),
       },
@@ -394,7 +394,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     patch: {
       description:
-        "Change the name, the scope or the expiry of one of the signed-in user's API tokens. The secret stays the same, and the change applies to the next request made with it. A field left out is unchanged; `scopes: null` gives full access and `expires_at: null` removes the expiry. A new expiry makes an expired token work again, until it is deleted 30 days after it expired.",
+        "Change the name, the scopes or the expiry of one of the signed-in user's API tokens. The secret stays the same, and the change applies to the next request made with it. A field left out is unchanged; `scopes` replaces what the token had, by the same rules as `POST /auth/tokens`; `scopes: null` gives full access and `expires_at: null` removes the expiry. A new expiry makes an expired token work again, until it is deleted 30 days after it expired.",
       requestBody: { content: { 'application/json': { schema: updateApiTokenBodySchema } } },
       requestParams: { path: z.object({ id: z.string().meta({ description: 'The token id' }) }) },
       responses: {
@@ -402,7 +402,9 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: apiTokenResponseSchema } },
           description: 'The token as it is now',
         },
-        400: errorResponse('Nothing to change, or an invalid name, scope or expiry'),
+        400: errorResponse(
+          'Nothing to change, an invalid name, scopes or expiry, or `admin` asked for by someone who is no admin',
+        ),
         401: errorResponse('Not authenticated'),
         404: errorResponse('No such token for this user'),
       },

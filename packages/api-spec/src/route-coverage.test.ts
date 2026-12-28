@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { discoverBackendRoutes } from './backend-routes.ts'
+import { isBearerOperation, operationsOf } from './endpoint-audience.ts'
 import { openApiDocument } from './openapi-document.ts'
 import {
   BACKEND_SRC,
@@ -94,6 +95,19 @@ describe('backend routes against the OpenAPI spec', () => {
       [],
       `Entries under "spec_only" in ${GAPS} that no longer belong there:\n${list(reasons)}\n` +
         'Remove these lines from the file.',
+    )
+  })
+
+  it('mounts what takes a token in lower case and without a parameter', () => {
+    const bearer = operationsOf(openApiDocument.paths).filter(({ operation }) => isBearerOperation(operation))
+    const carriesBearer = (mount: string) =>
+      bearer.some(({ path }) => path === mount || path.startsWith(mount === '/' ? mount : `${mount}/`))
+    const mounts = discovery.mounts.filter(carriesBearer)
+    assert.ok(mounts.length > 50)
+    assert.deepEqual(
+      mounts.filter((mount) => /[A-Z:]/.test(mount)),
+      [],
+      'The backend looks up what a token needs by the mount as the caller typed it, in lower case (requestTokenNeed).',
     )
   })
 

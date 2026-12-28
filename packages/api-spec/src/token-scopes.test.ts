@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  isLoneTokenScope,
   isSourceTokenScope,
   isTokenScope,
   tokenScopeInfo,
   tokenScopes,
   tokenScopesAllow,
+  tokenScopesOpenMcp,
   type TokenNeed,
 } from './token-scopes.ts'
 
@@ -27,6 +29,33 @@ describe('isTokenScope and isSourceTokenScope', () => {
       assert.equal(is('owntracks'), false)
       assert.equal(is('full'), false)
       assert.equal(is('constructor'), false)
+    }
+  })
+})
+
+describe('isLoneTokenScope', () => {
+  it('is the whole account and each source', () => {
+    assert.deepEqual(tokenScopes.filter(isLoneTokenScope), [
+      'source:owntracks',
+      'source:scrobbles',
+      'source:activitywatch',
+      'account',
+    ])
+  })
+})
+
+describe('tokenScopesOpenMcp', () => {
+  it('lets in full access and every scope but a source', () => {
+    assert.equal(tokenScopesOpenMcp(null), true)
+    for (const scope of tokenScopes) {
+      assert.equal(tokenScopesOpenMcp([scope]), !scope.startsWith('source:'), scope)
+    }
+    assert.equal(tokenScopesOpenMcp(['write:dreams', 'read']), true)
+  })
+
+  it('refuses no scopes, and those this version does not know', () => {
+    for (const scopes of [[], ['write:dreams'], ['full'], ['unlisted'], ['source:dreams', 'constructor']]) {
+      assert.equal(tokenScopesOpenMcp(scopes), false, `${scopes}`)
     }
   })
 })

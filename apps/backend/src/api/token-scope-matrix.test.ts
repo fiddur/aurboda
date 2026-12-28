@@ -1,4 +1,4 @@
-import { type TokenNeed, tokenScopes, tokenScopesAllow } from '@aurboda/api-spec'
+import { type TokenNeed, tokenScopes, tokenScopesAllow, tokenScopesOpenMcp } from '@aurboda/api-spec'
 import express, { json, Router } from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -136,7 +136,8 @@ const SURFACES: Surface[] = [
       ['get', '/oauth/connections', 'account'],
       ['get', '/not-in-the-document', 'unlisted'],
       ['get', '/every/activities', 'unlisted'],
-      ['get', '/ACTIVITIES/recent', 'unlisted'],
+      ['get', '/ACTIVITIES/recent', 'read'],
+      ['post', '/MEALS', 'write:food'],
     ] as const
   ).map(
     ([method, path, opens]): Surface => ({
@@ -212,7 +213,7 @@ const TOKENS = [
 
 const CASES = TOKENS.flatMap(({ scopes, title }) =>
   SURFACES.map((surface) => ({
-    allowed: tokenScopesAllow(scopes, surface.opens),
+    allowed: surface.name === '/mcp' ? tokenScopesOpenMcp(scopes) : tokenScopesAllow(scopes, surface.opens),
     scopes,
     surface,
     title: `${title} at ${surface.name}`,
@@ -231,9 +232,8 @@ describe('a full token passes everywhere, and a limited one only where its scope
     const response = await surface.send(http, 'aur_pat_x')
 
     expect(response.status).toBe(allowed ? 200 : 403)
-    expect(calls.recorded.map(({ needs }) => needs)).toEqual(
-      allowed ? [[surface.name === '/mcp' ? 'read' : surface.opens]] : [],
-    )
+    const needs = surface.name === '/mcp' ? (scopes === null ? ['read'] : []) : [surface.opens]
+    expect(calls.recorded.map((use) => use.needs)).toEqual(allowed ? [needs] : [])
     if (surface.name !== '/mcp') expect(reached).toEqual(allowed ? ['alice'] : [])
   })
 })

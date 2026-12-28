@@ -328,10 +328,15 @@ describe('createAuthMiddleware with a limited or expired API token', () => {
     expect((await http.post('/activities').set(bearer).send({})).status).toBe(403)
   })
 
-  test('a spelling the router serves but the map does not know refuses a source token', async () => {
+  test('another spelling of a path is the same operation, for what is let through and what is refused', async () => {
     seedToken({ scopes: ['source:activitywatch'] })
     const { http } = buildScopedApp()
-    expect((await http.post('/Sync/ActivityWatch').set(bearer).send({})).status).toBe(403)
+    expect((await http.post('/Sync/ActivityWatch').set(bearer).send({})).status).toBe(200)
+    expect(apiTokens.calls.recorded.map(({ needs }) => needs)).toEqual([['source:activitywatch']])
+    const refused = await http.get('/SYNC/activitywatch/Status').set(bearer)
+    expect(refused.status).toBe(403)
+    expect(refused.body.error).toBe(apiTokenScopeMessage(['source:activitywatch'], 'read'))
+    expect((await http.post('/Activities').set(bearer).send({})).status).toBe(403)
   })
 
   test('an expired token is 401 and says so, on its own operation too', async () => {

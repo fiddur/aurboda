@@ -62,12 +62,21 @@ describe("an admin's say over the comments of any challenge", () => {
     ['a token of an admin limited to other things', 'root', ['read', 'write:social'], false],
     ['anyone else', 'alice', null, false],
   ])('%s', async (_name, user, scopes, says) => {
-    const { http, recorded } = build(user, scopes)
-    await http.get('/challenges/thread').query({ challenge_url: URL_ }).expect(404)
-    expect(recorded()).toEqual([])
-    await http.post('/challenges/thread/entries/e1/hidden').send({ challenge_url: URL_ }).expect(404)
-    expect(recorded()).toEqual(says ? ['admin'] : [])
-    await http.delete('/challenges/thread/entries/e1/hidden').query({ challenge_url: URL_ }).expect(404)
+    const shown = build(user, scopes)
+    await shown.http.get('/challenges/thread').query({ challenge_url: URL_ }).expect(404)
+    expect(shown.recorded()).toEqual([])
+
+    const hidden = build(user, scopes)
+    await hidden.http.post('/challenges/thread/entries/e1/hidden').send({ challenge_url: URL_ }).expect(404)
+    expect(hidden.recorded()).toEqual(says ? ['admin'] : [])
+
+    const unhidden = build(user, scopes)
+    await unhidden.http
+      .delete('/challenges/thread/entries/e1/hidden')
+      .query({ challenge_url: URL_ })
+      .expect(404)
+    expect(unhidden.recorded()).toEqual(says ? ['admin'] : [])
+
     expect(said).toEqual([says, says, says])
   })
 })

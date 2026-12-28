@@ -16,6 +16,7 @@ import {
   API_TOKEN_EXPIRED_MESSAGE,
   API_TOKEN_PREFIX,
   apiTokenScopeMessage,
+  apiTokenToolMessage,
   createApiToken,
   isApiToken,
   listApiTokens,
@@ -34,7 +35,7 @@ const TOKEN = `${API_TOKEN_PREFIX}secret`
 const setup = (seeds: ApiTokenSeed[] = []) => {
   const db = createFakeApiTokensDb(() => NOW)
   for (const token of seeds) db.seed(token)
-  return { ...db, deps: { centralDb: db.centralDb, now: () => NOW } }
+  return { ...db, deps: { centralDb: db.centralDb, isAdmin: async () => false, now: () => NOW } }
 }
 
 type Deps = ReturnType<typeof setup>['deps']
@@ -323,12 +324,21 @@ describe('apiTokenScopeMessage', () => {
         'This API token is limited and may not do this. It needs "Change meals and food items" (write:food). Change the token, or create another, in Settings under API tokens.',
       )
       expect(apiTokenScopeMessage(scopes, 'account')).toBe(
-        'This API token is limited, and this needs full access.',
+        'This API token is limited and may not do this. It needs "Read and change all your data" (account). Change the token, or create another, in Settings under API tokens.',
       )
       expect(apiTokenScopeMessage(scopes, 'unlisted')).toBe(
         'This API token is limited, and this needs a signed-in session.',
       )
     }
+  })
+})
+
+describe('apiTokenToolMessage', () => {
+  test('says of a tool no scope opens that a token without scopes may call it', () => {
+    expect(apiTokenToolMessage(['account'], 'unlisted')).toBe(
+      'This API token is limited, and no scope opens this tool: it needs a token without scopes.',
+    )
+    expect(apiTokenToolMessage(['read'], 'write:food')).toBe(apiTokenScopeMessage(['read'], 'write:food'))
   })
 })
 
@@ -457,6 +467,44 @@ describe('createApiTokenAuth', () => {
       expect(calls.recorded).toEqual([])
       expect(rows[0]!.last_used_at).toBeNull()
     }
+  })
+
+  describe('authorizeTools', () => {
+    const recorded = async (seed: Partial<ApiTokenSeed>, needs: TokenNeed[]) => {
+      const { apiTokenAuth, rows } = authFor(seed)
+      const verdict = await apiTokenAuth.authorizeTools(TOKEN)
+      if (verdict.outcome === 'accepted') verdict.recordUse(needs)
+      const { last_used_at, used_scopes } = rows[0]!
+      return { last_used_at, outcome: verdict.outcome, used_scopes }
+    }
+
+    test('records what the tools ask for, each once', async () => {
+      for (const scopes of [null, ['read', 'write:food']]) {
+        expect(await recorded({ scopes }, ['write:food', 'read', 'write:food'])).toEqual({
+          last_used_at: NOW,
+          outcome: 'accepted',
+          used_scopes: ['write:food', 'read'],
+        })
+      }
+    })
+
+    test('without tools, records reading for full access and only the time for a token with scopes', async () => {
+      expect(await recorded({}, [])).toMatchObject({ last_used_at: NOW, used_scopes: ['read'] })
+      const old = { last_used_at: at(-HOUR), used_scopes: ['write:food'] }
+      expect(await recorded({ ...old, scopes: ['read', 'write:food'] }, [])).toMatchObject({
+        last_used_at: NOW,
+        used_scopes: ['write:food'],
+      })
+    })
+
+    test('accepts nothing but full access, and a scope it knows that is not a source', async () => {
+      for (const scopes of [null, ['read'], ['admin'], ['account'], ['write:dreams', 'read']]) {
+        expect((await recorded({ scopes }, [])).outcome).toBe('accepted')
+      }
+      for (const scopes of [[], ['source:owntracks'], ['write:dreams'], ['full'], ['unlisted']]) {
+        expect(await recorded({ scopes }, [])).toMatchObject({ last_used_at: null, outcome: 'refused' })
+      }
+    })
   })
 
   test('check and find record nothing', async () => {

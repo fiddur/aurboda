@@ -11,6 +11,7 @@ import {
   errorResponseSchema,
   unknownPeopleErrorResponse,
 } from './openapi-paths/responses.ts'
+import { OPERATIONS_BY_SCOPE } from './operation-scopes.ts'
 import { isAllowedWhenReadOnly } from './read-only.ts'
 import {
   changePasswordBodySchema,
@@ -498,6 +499,7 @@ import {
   webauthnUpdateCredentialBodySchema,
 } from './schemas/webauthn.ts'
 import { SESSION_ONLY_OPERATIONS } from './session-only.ts'
+import { type TokenScope, tokenScopes, tokenScopesAllow } from './token-scopes.ts'
 
 const activityTypeNamePathSchema = z.object({
   name: z.string().meta({ description: 'Activity type name, e.g. strength_training' }),
@@ -553,7 +555,7 @@ export const openApiDocument = createDocument({
       bearerAuth: {
         bearerFormat: 'JWT',
         description:
-          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`). An API token limited to one data source is refused with 403 on every operation but its own, and an expired one with 401.',
+          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`). An API token with scopes is refused with 403 where none of them reaches: each operation says which it needs. An expired one is refused with 401.',
         scheme: 'bearer',
         type: 'http',
       },
@@ -762,7 +764,7 @@ export const openApiDocument = createDocument({
       '/challenges/thread/entries/{entryId}/hidden': {
         delete: {
           description:
-            "Show a hidden thread entry again. The host of the challenge or an admin only, on the host's own server.",
+            "Show a hidden thread entry again. The host of the challenge or an admin only, on the host's own server. When that admin is not the host, an API token with scopes needs `write:social` and `admin` together.",
           requestParams: {
             path: z.object({ entryId: z.string().meta({ description: 'Thread entry ID' }) }),
             query: challengeThreadHideQuerySchema,
@@ -787,7 +789,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            "Hide a thread entry (and, for a top-level entry, its replies) from everyone but the host. The host of the challenge or an admin only, on the host's own server.",
+            "Hide a thread entry (and, for a top-level entry, its replies) from everyone but the host. The host of the challenge or an admin only, on the host's own server. When that admin is not the host, an API token with scopes needs `write:social` and `admin` together.",
           requestBody: { content: { 'application/json': { schema: challengeThreadHideBodySchema } } },
           requestParams: { path: z.object({ entryId: z.string().meta({ description: 'Thread entry ID' }) }) },
           responses: {
@@ -7623,15 +7625,31 @@ for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
   }
 }
 
-const SESSION_ONLY_NOTE = 'Needs a signed-in session: a request with an API token is refused with 403.'
-for (const key of SESSION_ONLY_OPERATIONS) {
+const operationOf = (key: string): GeneratedOperation => {
   const [method, path] = key.split(' ')
   const item = openApiDocument.paths?.[path] as Record<string, GeneratedOperation | undefined> | undefined
   const operation = item?.[method.toLowerCase()]
-  if (!operation) throw new Error(`Session-only operation ${key} is not in the document`)
+  if (!operation) throw new Error(`Operation ${key} is not in the document`)
+  return operation
+}
+
+const SESSION_ONLY_NOTE = 'Needs a signed-in session: a request with an API token is refused with 403.'
+for (const key of SESSION_ONLY_OPERATIONS) {
+  const operation = operationOf(key)
   operation.description = `${operation.description} ${SESSION_ONLY_NOTE}`
   // An operation that documents a 403 of its own keeps it; the note above still names this one.
   operation.responses = { 403: { $ref: '#/components/responses/SessionOnly' }, ...operation.responses }
+}
+
+const scopeNote = (need: TokenScope): string => {
+  const scopes = tokenScopes.filter((scope) => tokenScopesAllow([scope], need))
+  return `An API token with scopes needs ${scopes.map((scope) => `\`${scope}\``).join(' or ')}.`
+}
+for (const [scope, operations] of Object.entries(OPERATIONS_BY_SCOPE)) {
+  for (const key of operations) {
+    const operation = operationOf(key)
+    operation.description = [operation.description, scopeNote(scope as TokenScope)].filter(Boolean).join(' ')
+  }
 }
 
 openApiDocument.paths = applyMcpTwins(applyConsumers(openApiDocument)).paths

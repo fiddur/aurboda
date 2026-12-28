@@ -45,12 +45,15 @@ export const isApiTokenRequest = (req: Request): boolean => {
 
 /**
  * What the route that matched asks for: its template, not the path of the request, which Express matches without
- * regard to case. Ask only in the handlers of a route, and never keep the answer: `baseUrl` and `route` differ per
- * mount, and Express leaves `route` set when a route calls `next()`.
+ * regard to case. `baseUrl` is the mount as the caller typed it; `route-coverage.test.ts` holds that a mount is in
+ * lower case and has no parameter. Ask only in the handlers of a route, and never keep the answer: `baseUrl` and
+ * `route` differ per mount, and Express leaves `route` set when a route calls `next()`.
  */
 export const requestTokenNeed = (req: Request): TokenNeed => {
   const template = (req.route as { path?: unknown } | undefined)?.path
-  return typeof template === 'string' ? operationNeed(req.method, req.baseUrl + template) : 'unlisted'
+  return typeof template === 'string'
+    ? operationNeed(req.method, req.baseUrl.toLowerCase() + template)
+    : 'unlisted'
 }
 
 /**
