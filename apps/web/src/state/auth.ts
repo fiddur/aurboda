@@ -1,4 +1,4 @@
-import type { LoginResponse, ServerStatusResponse, SignupProfile } from '@aurboda/api-spec'
+import type { AndroidApp, LoginResponse, ServerStatusResponse, SignupProfile } from '@aurboda/api-spec'
 import type {
   AuthenticationResponseJSON,
   PublicKeyCredentialRequestOptionsJSON,
@@ -71,6 +71,8 @@ export const contactFediverse = signal<string | null>(null)
 export const contactReddit = signal<string | null>(null)
 /** What the server reports as its version: `1.0.<n>` for a release, else a commit sha or `dev`. */
 export const serverVersion = signal<string | null>(null)
+/** The Android app this server carries, or null when it carries none (or has not said yet). */
+export const androidApp = signal<AndroidApp | null>(null)
 /** Whether the server sends email: the login page offers account recovery only then. */
 export const emailEnabled = signal(false)
 /** Whether sign-in may go through a provider found from the email the user types (`POST /auth/oidc/discover`). */
@@ -90,6 +92,7 @@ export const fetchStatus = async () => {
     try {
       const response = await axios.get<ServerStatusResponse>(`${API_URL}/status`)
       const {
+        android_app,
         billing_enabled,
         contact_fediverse,
         contact_reddit,
@@ -115,6 +118,7 @@ export const fetchStatus = async () => {
       passwordSignIn.value = password_sign_in !== false
       serverBilling.value = { billing_enabled, price_text, trial_days }
       serverVersion.value = version || null
+      androidApp.value = android_app ?? null
       statusFailed.value = false
     } catch (error) {
       logAuthFailure('Status fetch failed', error)

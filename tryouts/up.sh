@@ -166,9 +166,12 @@ if [ "${WAIT_IMAGE}" = yes ]; then
   fi
   if [ "${FOUND}" != yes ]; then
     echo "❌ ${IMAGE}:${AURBODA_TAG} never appeared." >&2
-    echo "   .github/workflows/docker.yml only builds when apps/backend, apps/web, packages," >&2
-    echo "   pnpm-lock.yaml, Dockerfile, nginx.conf or entrypoint.sh changed — a merge that" >&2
-    echo "   touched none of them produces no image at all. Otherwise CI failed." >&2
+    echo "   .github/workflows/docker.yml only builds when one of its paths changed: apps, packages," >&2
+    echo "   pnpm-lock.yaml, Dockerfile, nginx.conf, entrypoint.sh, CHANGELOG.md, release-version.sh," >&2
+    echo "   docker.yml or android.yml — a merge that touched none of them produces no image at all." >&2
+    echo "   Nor does a merge that waited for a running build when a newer merge came in: its docker.yml" >&2
+    echo "   run says cancelled, and the newer merge's image has it." >&2
+    echo "   Otherwise CI failed; the image waits for the Android build, so look there first." >&2
     exit 1
   fi
 fi

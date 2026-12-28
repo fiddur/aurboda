@@ -256,6 +256,7 @@ import { createTimelineBackfiller } from './services/activitypub/timeline-backfi
 import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enrich.ts'
 import { createAdminAudit } from './services/admin-audit.ts'
 import { createAdminUsers } from './services/admin-users.ts'
+import { readAndroidApp } from './services/android-app.ts'
 import { resolveApiToken } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
@@ -1063,6 +1064,7 @@ const main = async () => {
     }
   })
 
+  const androidApp = await readAndroidApp()
   const changelog = readChangelogFile()
   postListenCallbacks.push(async () => {
     const outcome = await announceChangelog({
@@ -2146,6 +2148,7 @@ const main = async () => {
   const serviceRole = process.env.PGUSER
 
   registerAuthRoutes({
+    androidApp: androidApp?.app ?? null,
     httpd,
     auth,
     authMiddleware,
@@ -2338,6 +2341,7 @@ const main = async () => {
     infoPagesIndexable: infoPagesRule.indexable,
     auth,
     authMiddleware,
+    androidApp,
     centralDb,
     changelog,
     deductionQueue,
