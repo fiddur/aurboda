@@ -39,8 +39,9 @@ A type's page (`/activity-type/<name>`) has two tabs:
 - **Settings & fields** (`?tab=settings`): the display name, icon, color, category, parent type and
   timeline switch, the [timers](#timers), the
   [data schema](#data-schema-and-categorical-fields), and renaming or merging the type. **Edit** on
-  the Activity Types page opens it. Leaving it by a link with unsaved settings or schema changes
-  asks first. The parent type can be any type but the type itself and those below it.
+  the Activity Types page opens it. Leaving it by a link, renaming and merging ask first when
+  settings, schema changes or an open timer are unsaved. The parent type can be any type but the
+  type itself and those below it; merging a type into one below it puts that one in its place.
 
 The built-in kinds of exercise start with the parent Exercise, and Nap and Rest with Sleep. A parent you
 clear stays cleared.

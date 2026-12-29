@@ -104,9 +104,13 @@ const validateParentTypeUpdate = async (
  * a cycle. Walks candidateParent's ancestor chain via recursive CTE; if
  * typeName appears in that chain, the edge would close a loop.
  */
-async function wouldCreateCycle(user: string, typeName: string, candidateParent: string): Promise<boolean> {
+async function wouldCreateCycle(
+  db: string | Queryable,
+  typeName: string,
+  candidateParent: string,
+): Promise<boolean> {
   const result = await query<{ name: string }>(
-    user,
+    db,
     `WITH RECURSIVE ancestors AS (
        SELECT name, parent_type FROM activity_type_definitions WHERE name = $1
        UNION
@@ -556,6 +560,14 @@ const mergeInTransaction = async (
     activitiesResult.rows.map((r) => r.id as string),
   )
 
+  // A target below the source takes the source's place first: it would end up as its own ancestor.
+  if (await wouldCreateCycle(tx, sourceName, targetName)) {
+    await query(
+      tx,
+      `UPDATE activity_type_definitions SET parent_type = NULLIF($1, name), updated_at = NOW() WHERE name = $2`,
+      [sourceDef.parent_type ?? null, targetName],
+    )
+  }
   await query(
     tx,
     `UPDATE activity_type_definitions SET parent_type = $1, updated_at = NOW() WHERE parent_type = $2`,

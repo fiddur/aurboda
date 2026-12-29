@@ -434,6 +434,42 @@ describe('Hierarchical activity types', () => {
       const leaf = await getActivityTypeDefinition(user, 'leaf_x')
       expect(leaf?.parent_type).toBe('parent_b')
     })
+
+    const insertChain = async (user: string, names: string[]) => {
+      for (const [i, name] of names.entries()) {
+        await insertActivityTypeDefinition(user, {
+          name,
+          display_name: name,
+          display_category: 'other',
+          parent_type: names[i - 1],
+        })
+      }
+    }
+    const parentOf = async (user: string, name: string) =>
+      (await getActivityTypeDefinition(user, name))?.parent_type ?? null
+
+    test('a target right below the source takes its place', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['near_top', 'near_source', 'near_target'])
+      await mergeActivityTypeDefinition(user, 'near_source', 'near_target')
+      expect(await parentOf(user, 'near_target')).toBe('near_top')
+    })
+
+    test('a target further down takes the place of the source, with the types between below it', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['far_source', 'far_between', 'far_target'])
+      await mergeActivityTypeDefinition(user, 'far_source', 'far_target')
+      expect(await parentOf(user, 'far_target')).toBeNull()
+      expect(await parentOf(user, 'far_between')).toBe('far_target')
+    })
+
+    test('a target elsewhere in the hierarchy keeps its parent', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['apart_top', 'apart_source'])
+      await insertChain(user, ['apart_other_top', 'apart_target'])
+      await mergeActivityTypeDefinition(user, 'apart_source', 'apart_target')
+      expect(await parentOf(user, 'apart_target')).toBe('apart_other_top')
+    })
   })
 
   describe('mergeActivityTypeDefinition with soft-deleted activities (#1193)', () => {
