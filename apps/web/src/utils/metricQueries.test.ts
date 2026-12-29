@@ -1,8 +1,13 @@
-// @vitest-environment jsdom
 import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { invalidateMeasurements } from './metricQueries'
+
+vi.mock('../state/api', () => ({
+  fetchCustomMetrics: vi.fn(),
+  fetchMetricCatalog: vi.fn(),
+  fetchMetricList: vi.fn(),
+}))
 
 describe('invalidateMeasurements', () => {
   it('has the lists, the goals and the dashboard cards read again, and nothing else', async () => {
