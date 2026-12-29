@@ -45,9 +45,9 @@ const buildApp = (onNamedLocationsChanged?: (user: string) => void) => {
   return app
 }
 
-test('GET / tells the query whether the account is read-only', async () => {
+test('GET / passes on last_known_hours and whether the account is read-only', async () => {
   vi.mocked(queries.queryLocations).mockResolvedValue([])
-  const query = { end: '2026-10-08T00:00:00Z', start: '2026-10-07T00:00:00Z' }
+  const query = { end: '2026-10-08T00:00:00Z', last_known_hours: 6, start: '2026-10-07T00:00:00Z' }
   const res = await supertest(buildApp()).get('/locations').query(query)
 
   expect(res.status).toBe(200)
@@ -55,7 +55,7 @@ test('GET / tells the query whether the account is read-only', async () => {
     'tester',
     new Date(query.start),
     new Date(query.end),
-    { lastKnownHours: undefined },
+    { lastKnownHours: 6 },
     isReadOnly,
   )
 })

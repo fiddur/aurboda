@@ -64,6 +64,11 @@ describe('queryLocations', () => {
     expect(visitActivities.materializeFromVisits).not.toHaveBeenCalled()
   })
 
+  test('does not wait to learn whether the account is read-only', async () => {
+    const places = await queryLocations('u', start, end, {}, () => new Promise<boolean>(() => {}))
+    expect(places.map((p) => p.name)).toEqual(['Home'])
+  })
+
   test('never materializes when the last known place is asked for, extended visits included', async () => {
     const places = await queryLocations('u', start, end, { lastKnownHours: 6 }, writable)
 

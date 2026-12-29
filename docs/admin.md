@@ -109,7 +109,7 @@ new accounts still apply.
 
 The server sends a little account mail: the link that verifies a user's email address, password
 reset and passkey recovery links, notices about the safety of the account (after a recovery, a changed
-password or address, and when a session [waits](account-recovery.md#logged-in-but-unable-to-confirm)
+or removed password or address, and when a session [waits](account-recovery.md#logged-in-but-unable-to-confirm)
 instead of confirming), and reminders before a trial ends (see
 [account-recovery.md](account-recovery.md) and [plans and billing](#plans-and-billing)). It is **off by default**: until the admin sets an SMTP
 host and a From address under Admin Settings → **Email (SMTP)**, nothing is sent, addresses stay
