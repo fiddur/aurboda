@@ -66,8 +66,9 @@ link to the measurements around it.
   its page links to them.
 - **Steps, distance and floors** are counted per day, and a value of your own is read as a whole day's
   total. So only your own can be edited, not a synced one, which may be a single minute. A synced one can
-  be deleted, and then no longer counts, in goals and the daily summary either. A day with several totals
-  counts the largest, so to correct a synced total downwards, delete it and add your own.
+  be deleted, and then no longer counts, in goals and the daily summary either. Of a day's several totals,
+  goals and the daily summary count the largest and charts count them all, so to correct a synced total,
+  delete it and add your own.
 - **Active and total calories** are [calculated from your heart rate](calories.md), but can be given by hand
   as well. When they are calculated again, that replaces a value you edited, and one you deleted is back.
 - A metric read from one chosen provider only ([calories](calories.md#calories-from-a-provider)) cannot
