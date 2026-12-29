@@ -5,6 +5,13 @@ import { z } from 'zod'
 import { timeWeightedAveragesNote } from '../schemas/common.ts'
 import { goalStreaksResponseSchema, widgetGoalsProgressResponseSchema } from '../schemas/goals.ts'
 import {
+  measurementsQuerySchema,
+  measurementsResponseSchema,
+  updateMeasurementBodySchema,
+  updateMeasurementResponseSchema,
+} from '../schemas/measurements.ts'
+import { metricListResponseSchema } from '../schemas/metric-list.ts'
+import {
   addCustomMetricBodySchema,
   bulkMetricsBodySchema,
   bulkMetricsResponseSchema,
@@ -14,6 +21,7 @@ import {
   deleteMetricQuerySchema,
   deleteMetricResponseSchema,
   latestMetricResponseSchema,
+  measurementKeyQuerySchema,
   mergeCustomMetricBodySchema,
   mergeCustomMetricResponseSchema,
   metricsBucketedTzNote,
@@ -62,6 +70,21 @@ export const paths: ZodOpenApiPathsObject = {
       security: [{ bearerAuth: [] }],
       summary: 'Get goal streaks',
       tags: ['Goals'],
+    },
+  },
+  '/metrics': {
+    get: {
+      description:
+        "List every metric with its latest measurement: the built-in ones, the user's custom metrics, and names that hold measurements without a definition. Each has its display name, unit, group and origin. A metric worked out from another one when it is read (`derived_from`) has no measurements of its own. The built-in metrics that are added on first use are in `GET /metric-catalog`.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: metricListResponseSchema } },
+          description: 'Successful response',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List metrics',
+      tags: ['Metrics'],
     },
   },
   '/metrics/bucketed': {
@@ -235,6 +258,26 @@ export const paths: ZodOpenApiPathsObject = {
       summary: 'Delete metric measurement',
       tags: ['Metrics'],
     },
+    patch: {
+      description:
+        "Edit one measurement, addressed by its time and source: its value, its time or both. The edited value is stored as the user's own (source `aurboda`), whatever the source was, and takes the measurement's place together with its notes. Refused for a metric Aurboda calculates or works out from another one, and for a value that belongs to a lab report, a check-in or a test, which is changed there.",
+      requestBody: { content: { 'application/json': { schema: updateMeasurementBodySchema } } },
+      requestParams: { path: metricPathSchema, query: measurementKeyQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: updateMeasurementResponseSchema } },
+          description: 'The measurement as it is now, with its new id',
+        },
+        400: errorResponse(
+          'Invalid query or body, a value outside the range of the custom metric, or a measurement that cannot be edited',
+        ),
+        404: errorResponse('Measurement not found'),
+        409: errorResponse('There is already a value of the user at the new time; nothing was changed'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Update metric measurement',
+      tags: ['Metrics'],
+    },
   },
   '/metrics/{metric}/data': {
     delete: {
@@ -250,6 +293,25 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Delete manual metric data',
+      tags: ['Metrics'],
+    },
+  },
+  '/metrics/{metric}/measurements': {
+    get: {
+      description:
+        "A page of a metric's measurements from every source it is read from, newest first, each with the id its notes are attached to. `until` starts the list at a time, `source` limits it to one source, and `next_cursor` of a page is the `cursor` of the next one.",
+      requestParams: { path: metricPathSchema, query: measurementsQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: measurementsResponseSchema } },
+          description: 'Successful response',
+        },
+        400: errorResponse(
+          'Invalid query or cursor, or a metric that is worked out from another one and so has no measurements',
+        ),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: "List a metric's measurements",
       tags: ['Metrics'],
     },
   },

@@ -5,6 +5,12 @@ import type {
   LatestSleepResponse,
   PeriodSummaryQuery,
   PeriodSummaryResponse,
+  MeasurementKeyQuery,
+  MeasurementsPage,
+  MeasurementsQuery,
+  MeasurementsResponse,
+  MetricList,
+  MetricListResponse,
   QueryMetricsBucketedQuery,
   QueryMetricsBucketedResponse,
   QueryMetricsQuery,
@@ -12,6 +18,8 @@ import type {
   SleepDebt,
   SleepDebtQuery,
   SleepDebtResponse,
+  UpdateMeasurementBody,
+  UpdateMeasurementResponse,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -231,6 +239,40 @@ export const addMetric = async (body: AddMetricBody): Promise<AddMetricResponse>
   const response = await axios.post<AddMetricResponse>(`${API_URL}/metrics`, body, {
     headers: { Authorization: `Bearer ${token}` },
   })
+  return response.data
+}
+
+export const fetchMetricList = async (): Promise<MetricList> => {
+  const { token } = auth.value
+  const response = await axios.get<MetricListResponse>(`${API_URL}/metrics`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data.data ?? { groups: [], metrics: [] }
+}
+
+export const fetchMeasurements = async (
+  metric: string,
+  params: MeasurementsQuery,
+): Promise<MeasurementsPage> => {
+  const { token } = auth.value
+  const response = await axios.get<MeasurementsResponse>(
+    `${API_URL}/metrics/${encodeURIComponent(metric)}/measurements`,
+    { headers: { Authorization: `Bearer ${token}` }, params },
+  )
+  return response.data.data ?? { measurements: [], metric, next_cursor: null, sources: [], unit: '' }
+}
+
+export const updateMeasurement = async (
+  metric: string,
+  key: MeasurementKeyQuery,
+  body: UpdateMeasurementBody,
+): Promise<UpdateMeasurementResponse> => {
+  const { token } = auth.value
+  const response = await axios.patch<UpdateMeasurementResponse>(
+    `${API_URL}/metrics/${encodeURIComponent(metric)}`,
+    body,
+    { headers: { Authorization: `Bearer ${token}` }, params: key },
+  )
   return response.data
 }
 

@@ -1,0 +1,41 @@
+@use '../../styles/mixins';
+
+.mt-info {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.mt-mark {
+  padding: 0.1rem 0.4rem;
+  font-size: 0.75rem;
+  color: var(--color-text-muted-2);
+  background: var(--color-surface-strong);
+  border-radius: 99px;
+}
+
+.mt-description {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--color-text-muted-2);
+}
+
+.mt-latest {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.mt-latest-note {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  color: var(--color-text-muted-2);
+}
+
+@include mixins.phone {
+  .mt-latest {
+    justify-content: flex-start;
+  }
+}

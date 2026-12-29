@@ -420,6 +420,12 @@ export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBe
   fitness_score: 'higher',
 }
 
+export const CUSTOM_METRIC_NAME_RE = /^[a-z][a-z0-9_]*$/
+export const CUSTOM_METRIC_NAME_MAX_LENGTH = 50
+export const CUSTOM_METRIC_NAME_RULE =
+  'Must be lowercase letters, numbers, and underscores, starting with a letter'
+export const CUSTOM_METRIC_UNIT_MAX_LENGTH = 20
+
 export const customMetricDefinitionSchema = z
   .object({
     better: metricBetterSchema.optional().meta({
@@ -440,16 +446,13 @@ export const customMetricDefinitionSchema = z
     name: z
       .string()
       .min(1)
-      .max(50)
-      .regex(
-        /^[a-z][a-z0-9_]*$/,
-        'Must be lowercase letters, numbers, and underscores, starting with a letter',
-      )
+      .max(CUSTOM_METRIC_NAME_MAX_LENGTH)
+      .regex(CUSTOM_METRIC_NAME_RE, CUSTOM_METRIC_NAME_RULE)
       .meta({ description: 'Metric name (e.g., "mood", "caffeine_mg")', example: 'mood' }),
     unit: z
       .string()
       .min(1)
-      .max(20)
+      .max(CUSTOM_METRIC_UNIT_MAX_LENGTH)
       .meta({ description: 'Unit of measurement (e.g., "score", "mg")', example: 'score' }),
   })
   .meta({ id: 'CustomMetricDefinition' })
@@ -497,6 +500,8 @@ export const getMetricBetter = (metric: string, customMetrics: CustomMetricDefin
  */
 export const metricLabels: Record<string, string> = {
   activity_score: 'Activity Score',
+  blood_pressure_diastolic: 'Blood Pressure (Diastolic)',
+  blood_pressure_systolic: 'Blood Pressure (Systolic)',
   body_fat: 'Body Fat',
   calories_active: 'Active Calories',
   calories_basal: 'Basal Calories',
@@ -512,15 +517,21 @@ export const metricLabels: Record<string, string> = {
   hr_zone_5_sec: 'Zone 5',
   hrv_7day: 'HRV (7-day)',
   hrv_30day: 'HRV (30-day)',
+  hrv_activity: 'HRV (Activity)',
+  hrv_awake: 'HRV (Awake)',
   hrv_rmssd: 'HRV (RMSSD)',
   hrv_sdnn: 'HRV (SDNN)',
+  hrv_sleep: 'HRV (Sleep)',
   readiness_score: 'Readiness Score',
   recovery_high_sec: 'High Recovery Time',
   resilience_score: 'Resilience Score',
   resting_heart_rate: 'Resting HR',
   rhr_7day: 'Resting HR (7-day)',
   rhr_30day: 'Resting HR (30-day)',
+  sleep_deep_score: 'Deep Sleep Score',
+  sleep_rem_score: 'REM Sleep Score',
   sleep_score: 'Sleep Score',
+  sleep_total_score: 'Total Sleep Score',
   spo2: 'SpO2',
   steps: 'Steps',
   vo2_max: 'VO2 Max',

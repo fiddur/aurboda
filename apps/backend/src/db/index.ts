@@ -138,6 +138,17 @@ export {
 } from './time-series.ts'
 
 export {
+  getMeasurementsPage,
+  getMetricEnds,
+  getMetricSources,
+  getStoredMetricNames,
+  lockMeasurement,
+  type MeasurementCursor,
+  type MeasurementRow,
+  type MetricEnds,
+} from './measurements.ts'
+
+export {
   deleteHealthBridgeStreamSamples,
   deleteHealthBridgeStreamSamplesAt,
   getHealthBridgeStreamSamples,

@@ -429,8 +429,8 @@ export function Settings() {
       <section class="settings-section">
         <p class="section-description">
           Data source settings (Oura, RescueTime, Last.fm, ActivityWatch, Calendars) and related configuration
-          (screen time categories, tag mappings, custom metrics, goals) have moved to{' '}
-          <a href="/data-sources">Data Sources</a>.
+          (screen time categories, tag mappings, goals) have moved to <a href="/data-sources">Data Sources</a>
+          , and custom metrics to <a href="/metric-types">Metric types</a>.
         </p>
       </section>
 
