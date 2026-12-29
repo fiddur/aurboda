@@ -20,7 +20,10 @@ const errors = () => [...root.querySelectorAll('.save-status-indicator.error')].
 beforeEach(async () => {
   axios.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const answer = { config, headers: {}, statusText: '' }
-    if (config.method === 'get') return { ...answer, data: {}, status: 200 }
+    if (config.method === 'get') {
+      const data = config.url?.endsWith('/admin/oidc-providers') ? { providers: [], redirect_uri: '' } : {}
+      return { ...answer, data, status: 200 }
+    }
     throw new AxiosError('Request failed with status code 403', 'ERR_BAD_REQUEST', config, null, {
       ...answer,
       data: { error: REFUSAL },
