@@ -48,7 +48,7 @@ Every tool carries MCP tool annotations, which clients such as Gemini and Claude
 
 ### Shaping a tool
 
-For contributors. MCP has the same capabilities as the REST API, but not the same shape:
+For contributors. MCP should have the same capabilities as the REST API, but not the same shape:
 
 - **A tool covers a task, not an endpoint.** An assistant reads the whole tool list before it does anything, so each tool costs every conversation and makes the right one harder to find. A REST client only reads about the endpoint it calls.
 - **Extend before adding.** See whether an existing tool can take it, with a parameter or with one more value of a parameter: a new data source is a value, not a tool. `MCP_TWINS` in `packages/api-spec/src/mcp-twins.ts` maps a tool to all the REST operations it covers.

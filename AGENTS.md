@@ -12,10 +12,10 @@ See README.md for general setup. Specific docs in docs/ directory.
 
 ## API and MCP Parity
 
-The REST API and the MCP tools have the same capabilities. The shape of the interface is fitted
-to each protocol:
+The REST API and the MCP tools should have the same capabilities. The shape of the interface is
+fitted to each protocol:
 
-- Whatever can be done over REST can be done over MCP, and the other way around. The exceptions
+- Whatever can be done over REST should work over MCP, and the other way around. The exceptions
   are protocol plumbing (`describe_tools`, whose REST equivalent is the OpenAPI document) and
   part of what needs a signed-in session: some of those operations have no tool, and the tools
   of the others answer only a session token (`docs/mcp-server.md`, "What needs a signed-in
