@@ -52,11 +52,11 @@ test('starts that take long to tell the account leave the central database free,
     await released
     return notifier.raise(username, notice)
   })
-  let now = Date.now()
+  const now = new Date()
   const { start } = createConfirmationWait({
     audit: async () => {},
     limiter: { giveBack: () => {}, take: () => ({ allowed: true }) },
-    now: () => new Date(now++),
+    now: () => now,
     raise,
     sendAccountEmail: async () => 'not_configured',
     store: centralDb,

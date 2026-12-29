@@ -112,7 +112,7 @@ describe('messages', () => {
     const { html, subject, text } = confirmWaitEmail({ from: '2027-01-01 at 10:53', username: '<alice>' })
     expect(subject).toBe('Someone wants to skip a safety step on your Aurboda account')
     expect(text.split('\n\n')).toEqual([
-      'A device that is logged in to the Aurboda account <alice> asked to make important changes without a password, passkey or sign-in provider. It can do so from 2027-01-01 at 10:53 (UTC).',
+      'A device that is logged in to the Aurboda account <alice> asked to make important changes without a password, passkey or sign-in provider. It can do so from 2027-01-01 at 10:53 (UTC), unless someone signs in to the account before then.',
       'If this was you, there is nothing to do.',
       'If not, log in to Aurboda now and choose Sign out everywhere under Settings. That stops it.',
     ])

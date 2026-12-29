@@ -370,13 +370,10 @@ export const notificationsQuerySchema = z
         description:
           'Only these notifications (comma-separated IDs, at most 100), read or not unless `unread_only` is set: a device re-reads the ones it is showing to update or withdraw them. An ID missing from the answer was deleted.',
       }),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .default(20)
-      .meta({ description: 'Max notifications to return (1–100, default 20)' }),
+    limit: z.coerce.number().int().min(1).max(100).default(20).meta({
+      description:
+        'Notifications per page (1–100, default 20). The first page can hold more: every `confirm_wait` of the last three days',
+    }),
     push_only: queryBooleanSchema.optional().meta({
       description:
         'List the notifications meant for push delivery (whatever their in-app switch) instead of the in-app ones',

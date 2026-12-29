@@ -34,8 +34,7 @@ export interface ConfirmationWaitDeps {
 }
 
 const waitNotice = (from: Date): RaiseNotificationInput => ({
-  body: `A device that is logged in to your account asked to make important changes without your password, passkey or sign-in provider. It can from ${isoMinute(from.toISOString())} (UTC). If this was you, just wait. If not, choose Sign out everywhere in Settings.`,
-  dedupe_key: `confirm_wait:${from.toISOString()}`,
+  body: `A device that is logged in to your account asked to make important changes without your password, passkey or sign-in provider. It can do so from ${isoMinute(from.toISOString())} (UTC), unless someone signs in to the account before then. If this was you, just wait. If not, choose Sign out everywhere in Settings.`,
   link: '/settings#sessions',
   title: 'Someone wants to skip "Confirm it\'s you"',
   type: 'confirm_wait',

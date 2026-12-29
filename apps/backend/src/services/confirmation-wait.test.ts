@@ -51,8 +51,7 @@ describe('starting a wait', () => {
       username: 'alice',
     })
     expect(raise).toHaveBeenCalledExactlyOnceWith('alice', {
-      body: 'A device that is logged in to your account asked to make important changes without your password, passkey or sign-in provider. It can from 2027-01-01 at 10:53 (UTC). If this was you, just wait. If not, choose Sign out everywhere in Settings.',
-      dedupe_key: 'confirm_wait:2027-01-01T10:53:20.000Z',
+      body: 'A device that is logged in to your account asked to make important changes without your password, passkey or sign-in provider. It can do so from 2027-01-01 at 10:53 (UTC), unless someone signs in to the account before then. If this was you, just wait. If not, choose Sign out everywhere in Settings.',
       link: '/settings#sessions',
       title: 'Someone wants to skip "Confirm it\'s you"',
       type: 'confirm_wait',
@@ -127,8 +126,7 @@ describe('starting a wait', () => {
     await start('alice', 'token-b')
     expect(waitOf('token-a')?.confirmed_from).toEqual(new Date(T0 + 3 * DAY))
     expect(waitOf('token-b')?.confirmed_from).toEqual(new Date(T0 + 3 * DAY + MINUTE))
-    const keys = raise.mock.calls.map(([, { dedupe_key }]) => dedupe_key)
-    expect(new Set(keys).size).toBe(2)
+    expect(raise).toHaveBeenCalledTimes(2)
   })
 
   test('the account is told before the wait is stored', async () => {
