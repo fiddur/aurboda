@@ -7,14 +7,14 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
-  const signedIn = async () => ({ is_admin: false, token: 'new', username: 'alice' })
+  const signedIn = async () => ({ is_admin: false, token: 'new', username: 'bob' })
   return {
     auth: { value: {} },
     completeAccountRecovery: vi.fn(signedIn),
     emailEnabled: { value: true },
     ensureStatusLoaded: async () => {},
     exchangeOidcCode: vi.fn(signedIn),
-    fetchOidcSignupInfo: async () => ({ suggested_username: 'alice' }),
+    fetchOidcSignupInfo: async () => ({ suggested_username: 'bob' }),
     oidcSignup: vi.fn(signedIn),
     passwordSignIn: { value: false },
     statusFailed: { value: false },
@@ -58,6 +58,6 @@ it.each<[string, string, ComponentType]>([
     await wait()
     root.querySelector<HTMLButtonElement>('button.primary')?.click()
     await wait()
-    expect(mocks.auth.value).toEqual({ is_admin: false, token: 'new', user: 'alice' })
+    expect(mocks.auth.value).toEqual({ is_admin: false, token: 'new', user: 'bob' })
   },
 )

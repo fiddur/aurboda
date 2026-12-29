@@ -130,20 +130,20 @@ describe('a new session', () => {
   })
 
   it.each([
-    ['a password', () => state.login('alice', PASSWORD)],
-    ['a passkey', () => state.loginWithPasskey()],
-    ['a passkey from the autofill', () => state.loginWithPasskeyAutofill()],
-    ['a sign-up', () => state.signup('alice', PASSWORD)],
-    ['a sign-up with a passkey', () => state.signupWithPasskey('alice')],
-  ])('of %s takes the place of the one before, with nothing left of that', async (_label, signIn) => {
+    ['a password', () => state.login('bob', PASSWORD), { addLoginMethod: false, success: true }],
+    ['a passkey', () => state.loginWithPasskey(), { success: true }],
+    ['a passkey from the autofill', () => state.loginWithPasskeyAutofill(), { status: 'signed_in' }],
+    ['a sign-up', () => state.signup('bob', PASSWORD), { success: true }],
+    ['a sign-up with a passkey', () => state.signupWithPasskey('bob'), { success: true }],
+  ])('of %s takes the place of the one before, with nothing left of that', async (_label, signIn, answer) => {
     startAuthentication.mockResolvedValue({ id: 'credential' })
     vi.mocked(axios.post).mockImplementation(async (url: string) => ({
       data: url.endsWith('/options')
         ? { options_json: '{}' }
-        : { is_admin: true, token: 'new', username: 'alice', verified: true },
+        : { is_admin: true, token: 'new', username: 'bob', verified: true },
     }))
-    await signIn()
-    expect(state.auth.value).toEqual({ is_admin: true, token: 'new', user: 'alice' })
+    expect(await signIn()).toEqual(answer)
+    expect(state.auth.value).toEqual({ is_admin: true, token: 'new', user: 'bob' })
   })
 
   it('tells the login page when to offer another way to sign in', async () => {
