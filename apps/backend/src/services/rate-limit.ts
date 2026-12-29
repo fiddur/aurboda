@@ -211,6 +211,8 @@ export const RATE_LIMITS = {
   recovery_mails: { capacity: 3, refill_per_second: 3 / HOUR_S },
   /** Per account: email verification links, REST and MCP together. */
   verification_mails: { capacity: 3, refill_per_second: 3 / HOUR_S },
+  /** Per account: waits started by sessions that cannot confirm, each told in a notification, a push and a mail. */
+  confirmation_waits: { capacity: 3, refill_per_second: 3 / HOUR_S },
   /** Per client IP: the unauthenticated public pages, images and payloads under `/public`, `/u` and `/oembed`. */
   public_reads: { capacity: 300, refill_per_second: 3 },
   /** Per client IP: what a connected app does with its tokens. A comment server publishes for all its people from one. */

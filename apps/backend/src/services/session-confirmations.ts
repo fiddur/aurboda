@@ -10,18 +10,21 @@ import { enabledLinkedProviders } from './linked-providers.ts'
 
 const CONFIRMATION_MS = CONFIRMATION_MINUTES * 60_000
 
-const hashSessionToken = (token: string): string => createHash('sha256').update(token).digest('hex')
+export const hashSessionToken = (token: string): string => createHash('sha256').update(token).digest('hex')
 
 export interface SessionConfirmations {
   /**
-   * A new session token for someone who just proved who they are, confirmed from now. A failure to record that is
-   * logged and never fails the sign-in: its session is then not confirmed.
+   * A new session token for someone who just proved who they are, confirmed from now. It ends the waits of the
+   * account, since whoever can sign in can confirm. A failure of either is logged and never fails the sign-in: its
+   * session is then not confirmed, or a wait goes on.
    */
   signIn: (username: string, options?: TokenOptions) => Promise<string>
   /** Gives a token that replaces another what is left of that one's confirmation, with the same end. Never rejects. */
   carryOver: (from: string, to: string) => Promise<void>
   /** Until when this token of `username` is confirmed, or null when it is not now. */
   confirmedUntil: (username: string, token: string) => Promise<Date | null>
+  /** When the wait of this token of `username` ends and it counts as confirmed, or null when none runs. */
+  waitUntil: (username: string, token: string) => Promise<Date | null>
 }
 
 export interface SessionConfirmationsDeps {
@@ -55,6 +58,11 @@ export const createSessionConfirmations = ({
   signIn: async (username, options) => {
     const token = auth.createToken(username, options)
     try {
+      await store.endConfirmationWaits(username)
+    } catch (error) {
+      log.error(`⚠️ Ending the waits of ${username} at a sign-in failed:`, error)
+    }
+    try {
       const at = now()
       await store.saveSessionConfirmation(
         {
@@ -69,6 +77,11 @@ export const createSessionConfirmations = ({
       log.error(`⚠️ Recording the sign-in of ${username} or dropping ended records failed:`, error)
     }
     return token
+  },
+
+  waitUntil: async (username, token) => {
+    const row = await store.getSessionConfirmation(hashSessionToken(token))
+    return row?.username === username && now() < row.confirmed_from ? row.confirmed_from : null
   },
 })
 

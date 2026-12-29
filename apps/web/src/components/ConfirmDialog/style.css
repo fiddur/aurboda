@@ -19,7 +19,8 @@
 }
 
 .confirm-dialog[open],
-.confirm-dialog form {
+.confirm-dialog form,
+.confirm-dialog-other > div {
   display: grid;
   gap: 0.75rem;
 }
@@ -83,6 +84,19 @@
 /* There from the start, so that screen readers say what comes into it; empty it takes no row of the grid. */
 .confirm-dialog-waiting:empty {
   position: absolute;
+}
+
+.confirm-dialog-other summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding-block: 0.625rem;
+  line-height: 1.5rem;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.confirm-dialog-other > div {
+  padding-top: 0.25rem;
 }
 
 .confirm-dialog-here a {

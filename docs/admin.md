@@ -73,6 +73,7 @@ app does; there is no admin setting for them.
 | `POST /account/email/verify`, `/account/recovery/request`, `/account/recovery/complete` (the emailed links)                                                                                                                                        | client IP    | shared with `POST /login` above      |
 | Email verification links (`POST /account/email/verification`, a changed address, `send_email_verification`)                                                                                                                                        | account      | 3 an hour, then `429`                |
 | Password reset and recovery links                                                                                                                                                                                                                  | account      | 3 an hour, the rest dropped silently |
+| Waits of a session that cannot confirm (`POST /auth/confirmation/wait`, [account-recovery.md](account-recovery.md#logged-in-but-unable-to-confirm)); asking about one that runs does not count                                                     | account      | 3 an hour, then `429`                |
 | Admin test mails (`POST /admin/email/test`)                                                                                                                                                                                                        | admin        | 10 an hour                           |
 | Health Bridge pairing redeems (`POST /health-bridge/v1/pairing/redeem`, [health-bridge.md](health-bridge.md)); refused as `{ "error": "pairing_rate_limited" }`, the app's own shape                                                               | client IP    | 5 at once, then 5 a minute           |
 
@@ -370,8 +371,9 @@ their account. No new data is stored until the plan is renewed:
   (the `AccountReadOnlyResponse` schema in the OpenAPI document).
   Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email` and its verification, changing the password,
   passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), API tokens (`/auth/tokens`), renewing
-  the session and signing out everywhere, connecting an MCP client and disconnecting an app or a Health Bridge device, marking
-  notifications read, the notification switches (`PUT /notifications/types/:type`), browser push
+  the session, signing out everywhere and the wait of a session that cannot confirm (`/auth/confirmation/wait`),
+  connecting an MCP client and disconnecting an app or a Health Bridge device, marking notifications read,
+  the notification switches (`PUT /notifications/types/:type`), browser push
   (`POST /notifications/push/subscriptions`, `DELETE /notifications/push/subscriptions/:id`,
   `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and what
   is a `POST` but stores nothing of the account's: correlations, previews and looking up a barcode.
