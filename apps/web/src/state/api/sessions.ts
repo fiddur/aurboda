@@ -5,6 +5,7 @@ import axios from 'axios'
 import { API_URL } from '../../config'
 import { isEmbedded } from '../../embed'
 import { auth, type AuthState, storedAuth } from '../auth'
+import { leaveEndedSession } from '../leave-session'
 
 export const getSession = async (): Promise<SessionInfoResponse> => {
   const response = await axios.get<SessionInfoResponse>(`${API_URL}/auth/session`, {
@@ -24,14 +25,15 @@ export const renewSessionToken = async (token: string): Promise<string> => {
 }
 
 /**
- * Takes over the session that ended the one `user` asked with. Not when the account changed meanwhile, here
- * or in another tab: that would undo it.
+ * Takes over the session that ended the one `user` asked with. Not when the account changed since, here or in
+ * another tab: that would undo it.
  */
 export const replaceSession = (
   user: string | undefined,
   session: Pick<AuthState, 'token' | 'token_renewed_at'> & Partial<Pick<AuthState, 'confirmed_for'>>,
 ): void => {
-  if (auth.value.user !== user || (!isEmbedded() && storedAuth().user !== user)) return
+  if (auth.value.user !== user) return
+  if (!isEmbedded() && storedAuth().user !== user) return leaveEndedSession()
   auth.value = { ...auth.value, ...session }
 }
 

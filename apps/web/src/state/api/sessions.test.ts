@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { isEmbedded } from '../../embed'
 import { auth, storedAuth } from '../auth'
+import { leaveEndedSession } from '../leave-session'
 import { changeMyPassword, removeMyPassword } from './account-email'
 import { getSession, renewSessionToken, signOutEverywhere } from './sessions'
 
@@ -10,6 +11,7 @@ vi.mock('axios', () => ({ default: { delete: vi.fn(), get: vi.fn(), post: vi.fn(
 vi.mock('../../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../../embed', () => ({ isEmbedded: vi.fn(() => false) }))
 vi.mock('../auth', () => ({ auth: { value: {} }, storedAuth: vi.fn() }))
+vi.mock('../leave-session', () => ({ leaveEndedSession: vi.fn() }))
 
 const headers = { headers: { Authorization: 'Bearer old' } }
 
@@ -20,6 +22,7 @@ beforeEach(() => {
       .mockResolvedValue({ data: { success: true, token: 'new' } })
   }
   auth.value = { is_admin: true, token: 'old', token_renewed_at: 5, user: 'alice' }
+  vi.mocked(leaveEndedSession).mockClear()
   vi.mocked(isEmbedded).mockReturnValue(false)
   vi.mocked(storedAuth).mockImplementation(() => auth.value)
 })
@@ -95,17 +98,19 @@ describe.each([
       await done
       expect(auth.value).toBe(now)
     }
+    expect(leaveEndedSession).not.toHaveBeenCalled()
   })
 
   it.each([
     ['another account signed in', bob],
     ['the account signed out', {}],
-  ])('is not stored when in another tab %s meanwhile', async (_case, saved) => {
+  ])('is not stored when in another tab %s, and this one leaves its ended session', async (_case, saved) => {
     const before = auth.value
     const done = act()
     vi.mocked(storedAuth).mockReturnValue(saved)
     await done
     expect(auth.value).toBe(before)
+    expect(leaveEndedSession).toHaveBeenCalledOnce()
   })
 
   it('is taken over in the app, whose page stores nothing in the browser', async () => {
@@ -113,5 +118,6 @@ describe.each([
     vi.mocked(storedAuth).mockReturnValue({})
     await act()
     expect(auth.value).toMatchObject({ token: 'new', user: 'alice' })
+    expect(leaveEndedSession).not.toHaveBeenCalled()
   })
 })

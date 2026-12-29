@@ -48,7 +48,6 @@ describe('the places that resolve a credential', () => {
       filesWith(/\b(?:getUsernameFromToken|readToken|sessionUser|validateAccessToken|validateScopedToken)\b/),
       HOW_TO_ADD,
     ).toEqual([
-      'api.ts',
       'api/auth-routes.ts',
       'api/scoped-auth.ts',
       'auth.ts',

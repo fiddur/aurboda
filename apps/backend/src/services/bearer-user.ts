@@ -27,7 +27,7 @@ export interface AdminSay {
 }
 
 export interface BearerAuthDeps {
-  auth: Pick<Auth, 'getUsernameFromToken'>
+  auth: SessionAuth
   apiTokens: Pick<ApiTokenAuth, 'check' | 'find' | 'use'>
 }
 
@@ -42,14 +42,20 @@ export const bearerToken = (header: unknown): string | null =>
 export const askingToken = (req: Pick<Request, 'headers'>): string =>
   bearerToken(req.headers.authorization) ?? ''
 
+/** What reads a session token. */
+export type SessionAuth = Pick<Auth, 'getUsernameFromToken'>
+
 /** Whose valid session token this is, or null. */
-export const sessionUser = (auth: Pick<Auth, 'getUsernameFromToken'>, token: string): string | null => {
+export const sessionUser = (auth: SessionAuth, token: string): string | null => {
   try {
     return auth.getUsernameFromToken(token)
   } catch {
     return null
   }
 }
+
+/** Whether the session of this token has not been ended. */
+export const isSignedIn = (auth: SessionAuth, token: string): boolean => sessionUser(auth, token) !== null
 
 export const isApiTokenRequest = (req: Request): boolean => {
   const token = bearerToken(req.headers.authorization)

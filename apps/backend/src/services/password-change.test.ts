@@ -36,15 +36,22 @@ const setup = ({
       NOW,
     )
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
+  const ended = new Set<string>()
+  const auth = {
+    getUsernameFromToken: (token: string) => {
+      if (ended.has(token)) throw new Error('Session ended')
+      return 'alice'
+    },
+  }
   const deps = {
     audit: vi.fn(async (_username: string, _message: string) => {}),
+    auth,
     checkPassword: vi.fn(async (_username: string, given: string) => given === password),
     createSessionToken: vi.fn((username: string, issuedAt: Date) =>
       confirmations.signIn(username, { issuedAt }),
     ),
     getPasswordLogin: vi.fn(async (_username: string) => passwordLogin),
     hasAccountRow: vi.fn(async (_username: string) => accountRow),
-    isSignedIn: vi.fn((_token: string) => true),
     log: { error: vi.fn() },
     mailer: {
       sendAccountEmail: vi.fn(async (username: string, message: MailMessage, kind?: string) => {
@@ -86,6 +93,7 @@ const setup = ({
     clock,
     confirmations,
     deps,
+    ended,
     remove: createPasswordRemoval(removalDeps),
     removalDeps,
     sent,
@@ -120,8 +128,8 @@ describe.each(['change', 'remove'] as const)(
   'a password %s whose asking session is ended meanwhile',
   (action) => {
     test('changes nothing when that came before the password was saved', async () => {
-      const { [action]: run, beginAttempt, removalDeps, sent } = setup()
-      removalDeps.isSignedIn.mockImplementation((token) => token !== 'asking')
+      const { [action]: run, beginAttempt, ended, removalDeps, sent } = setup()
+      ended.add('asking')
       expect(await run('alice', body, beginAttempt, 'asking')).toEqual({
         error: 'signed_out',
         ok: false,
@@ -135,8 +143,8 @@ describe.each(['change', 'remove'] as const)(
     })
 
     test('gets no new session when that came while it was saved, and still ends the others and notifies', async () => {
-      const { [action]: run, beginAttempt, deps, removalDeps, sent } = setup()
-      const signedOut = () => void deps.isSignedIn.mockReturnValue(false)
+      const { [action]: run, beginAttempt, deps, ended, removalDeps, sent } = setup()
+      const signedOut = () => void ended.add('asking')
       if (action === 'change') deps.setPassword.mockImplementation(async () => signedOut())
       else {
         removalDeps.setPasswordLogin.mockImplementation(async () => {

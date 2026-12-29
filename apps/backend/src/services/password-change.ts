@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto'
 import type { Mailer } from './email.ts'
 
 import { sessionAfter, type TokenOptions } from '../auth.ts'
+import { isSignedIn, type SessionAuth } from './bearer-user.ts'
 import { recoveryNoticeEmail } from './email-templates.ts'
 import { endSessions, type SessionEnderDeps } from './session-revocation.ts'
 
@@ -46,8 +47,7 @@ export interface PasswordChangeDeps extends SessionEnderDeps {
   /** Resolves to whether the password is the account's; rejects when it could not be checked. */
   checkPassword: (username: string, password: string) => Promise<boolean>
   setPassword: (username: string, password: string) => Promise<void>
-  /** Whether the session of this token has not been ended. */
-  isSignedIn: (token: string) => boolean
+  auth: SessionAuth
   createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   audit: (username: string, message: string) => Promise<void>
   mailer: Pick<Mailer, 'sendAccountEmail'>
@@ -92,7 +92,7 @@ export const createPasswordChange =
     hasAccountRow,
     checkPassword,
     setPassword,
-    isSignedIn,
+    auth,
     createSessionToken,
     audit,
     mailer,
@@ -107,10 +107,10 @@ export const createPasswordChange =
     if (checked) return checked
 
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
-    if (!isSignedIn(askingToken)) return { error: 'signed_out', ok: false, saved: false }
+    if (!isSignedIn(auth, askingToken)) return { error: 'signed_out', ok: false, saved: false }
     await setPassword(username, new_password)
     // No await between this and `endSessions`, as in `signOutEverywhere`.
-    const goesOn = isSignedIn(askingToken)
+    const goesOn = isSignedIn(auth, askingToken)
     const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Password changed in Settings; other sessions signed out')
     void mailer
@@ -164,7 +164,7 @@ export const createPasswordRemoval =
     setPassword,
     setPasswordLogin,
     passwordSignIn,
-    isSignedIn,
+    auth,
     createSessionToken,
     createToken,
     carryOver,
@@ -183,11 +183,11 @@ export const createPasswordRemoval =
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     if (!(await hasOtherWayIn(username))) return { error: 'only_way_in', ok: false }
     const passwordConfirms = await passwordSignIn()
-    if (!isSignedIn(askingToken)) return { error: 'signed_out', ok: false, saved: false }
+    if (!isSignedIn(auth, askingToken)) return { error: 'signed_out', ok: false, saved: false }
     await setPassword(username, newPassword())
     await setPasswordLogin(username, false)
     // No await between this and `endSessions`, as in `signOutEverywhere`.
-    const goesOn = isSignedIn(askingToken)
+    const goesOn = isSignedIn(auth, askingToken)
     const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Password removed; other sessions signed out')
     void mailer

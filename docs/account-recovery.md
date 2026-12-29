@@ -188,11 +188,14 @@ and has no MCP tool. An admin can do the same for a user
 
 Setting a new password, by a reset link or in Settings, removing it, or **Sign out everywhere** ends every **other session token** of the
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
-page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
+page that set it stays signed in: the answer carries a new session token. When another tab of the browser
+has signed out or in to another account since, the page follows the browser instead: it goes to the login
+page, or loads again as that account. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
 **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
 
-A browser whose session was ended goes to the login page with "You were signed out", and the
+A browser whose session was ended goes to the login page with "You were signed out", which says to try the
+new password first if you were just setting one, and the
 Android app to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
 Changing the password from the Android app's own Settings page keeps the app signed in: the page
 hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).

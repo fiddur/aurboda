@@ -53,7 +53,7 @@ import {
 } from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
 import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
-import { askingToken, sessionUser } from '../services/bearer-user.ts'
+import { askingToken, isSignedIn, sessionUser } from '../services/bearer-user.ts'
 import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
@@ -373,7 +373,7 @@ export const registerAuthRoutes = ({
       const asking = askingToken(req)
       const result = await sessionRevocation.signOutEverywhere(
         req.user!,
-        () => sessionUser(auth, asking) !== null,
+        () => isSignedIn(auth, asking),
         asking,
       )
       if (!result.ok) {

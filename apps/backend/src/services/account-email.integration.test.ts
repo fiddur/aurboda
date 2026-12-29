@@ -13,7 +13,6 @@ import {
 } from '../db/index.ts'
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
 import { createAccountRecovery, hashEmailLinkToken } from './account-recovery.ts'
-import { sessionUser } from './bearer-user.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
 import { createPasswordChange, createPasswordRemoval } from './password-change.ts'
 import { createTokenBucketLimiter } from './rate-limit.ts'
@@ -421,7 +420,7 @@ describe('user_accounts.sessions_valid_from', () => {
       createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
-      isSignedIn: (token) => sessionUser(auth, token) !== null,
+      auth,
       mailer: { sendAccountEmail: async () => 'sent' },
       passwordSignIn: async () => true,
       sessionsEnded: cache.set,
@@ -455,7 +454,7 @@ describe('user_accounts.sessions_valid_from', () => {
       createSessionToken,
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async () => true,
-      isSignedIn: (token) => sessionUser(auth, token) !== null,
+      auth,
       mailer: { sendAccountEmail: async () => 'sent' },
       passwordSignIn: async () => true,
       setPassword: async () => void (await endSessions(ending, 'alice')),
@@ -510,7 +509,7 @@ describe('user_accounts.sessions_valid_from', () => {
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       hasOtherWayIn: async () => true,
-      isSignedIn: (token) => sessionUser(auth, token) !== null,
+      auth,
       mailer: { sendAccountEmail: async () => 'sent' },
       newPassword: () => 'random',
       passwordSignIn: async () => true,
@@ -539,7 +538,7 @@ describe('user_accounts.sessions_valid_from', () => {
       createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
-      isSignedIn: (token) => sessionUser(auth, token) !== null,
+      auth,
       mailer: { sendAccountEmail: async () => 'sent' },
       passwordSignIn: async () => true,
       sessionsEnded: cache.set,
