@@ -66,18 +66,8 @@ export const registerSegmentTools = (
   )
 
   server.tool(
-    'match_segment',
-    'Time every tracked activity of the segment type on it again, replacing its efforts; returns the counts. New tracks are timed automatically.',
-    { id: segmentId },
-    async ({ id }) => {
-      const result = await ops.match(user, id)
-      return result ? jsonResponse({ data: result, success: true }) : errorResponse('Segment not found')
-    },
-  )
-
-  server.tool(
     'list_suggested_segments',
-    'Suggested segments: stretches at least three activities of one type pass in the same direction (within 20 m, at least 400 m long), counted only across different routes so a shared hill shows up rather than every route. Each has its line, length, activity count and the named location near its start. Add one with promote_suggested_segment or dismiss it; scan_suggested_segments looks through activities not yet looked at.',
+    'Suggested segments: stretches at least three activities of one type pass in the same direction (within 20 m, at least 400 m long), counted only across different routes so a shared hill shows up rather than every route. Each has its line, length, activity count and the named location near its start. Add one with promote_suggested_segment or dismiss it; run_track_task (task scan_suggested_segments) looks through activities not yet looked at.',
     { tz: tzSchema },
     async ({ tz }) => tzJsonResponse({ data: await suggestedOps.list(user), success: true }, tz),
   )
@@ -103,12 +93,5 @@ export const registerSegmentTools = (
       (await suggestedOps.dismiss(user, id))
         ? jsonResponse({ success: true })
         : errorResponse(SUGGESTION_NOT_FOUND),
-  )
-
-  server.tool(
-    'scan_suggested_segments',
-    'Look through tracked activities not yet looked at for stretches passed often (new tracks are looked at automatically). Runs for up to about 20 seconds; call again while remaining > 0. Returns scanned, suggested (new suggestions) and remaining.',
-    {},
-    async () => jsonResponse({ data: await suggestedOps.scan(user), success: true }),
   )
 }

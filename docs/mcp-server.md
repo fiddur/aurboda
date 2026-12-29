@@ -44,7 +44,7 @@ The list has only what the connection can use, since an assistant reads all of i
 
 ### Tool annotations
 
-Every tool carries MCP tool annotations, which clients such as Gemini and Claude use to group tools and decide what to confirm. Reading tools (`get_`, `list_`, `query_`, `search_`, `preview_` and the like) are `readOnlyHint`, and also say `destructiveHint: false` and `idempotentHint: true`: the spec ignores those beside `readOnlyHint`, but Gemini otherwise applies the default `destructiveHint: true` and lists every tool as Write/Delete. Of the writing tools, those that lose data -- deletes, removes, merges, clears, resets, revokes -- are `destructiveHint`, while additions and edits are not; repeat-safe writes (updates, sets, deletes, restores) are `idempotentHint`. `openWorldHint` marks the tools that reach beyond this server: the `sync_` tools and other calls to an external API, federation (sharing, following, likes and boosts, replies, joined challenges hosted elsewhere, relays), push and email. The annotations are decided from the tool's name in `apps/backend/src/mcp/tool-annotations.ts`, with the same read/write split the read-only account gate uses, except `export_data_dump`: it changes no data, so an expired plan still allows it, but the link it answers is a credential, so it is not `readOnlyHint`. A new tool whose verb matches no rule fails `tool-annotations.test.ts`.
+Every tool carries MCP tool annotations, which clients such as Gemini and Claude use to group tools and decide what to confirm. Reading tools (`get_`, `list_`, `query_`, `search_`, `preview_` and the like) are `readOnlyHint`, and also say `destructiveHint: false` and `idempotentHint: true`: the spec ignores those beside `readOnlyHint`, but Gemini otherwise applies the default `destructiveHint: true` and lists every tool as Write/Delete. Of the writing tools, those that lose data -- deletes, removes, merges, clears, resets, revokes -- are `destructiveHint`, while additions and edits are not, also when a `set_` tool sets a value back to its default; repeat-safe writes (updates, sets, deletes, restores) are `idempotentHint`. `openWorldHint` marks the tools that reach beyond this server: the `sync_` tools and other calls to an external API, federation (sharing, following, likes and boosts, replies, joined challenges hosted elsewhere, relays), push and email. The annotations are decided from the tool's name in `apps/backend/src/mcp/tool-annotations.ts`, with the same read/write split the read-only account gate uses, except `export_data_dump`: it changes no data, so an expired plan still allows it, but the link it answers is a credential, so it is not `readOnlyHint`. A new tool whose verb matches no rule fails `tool-annotations.test.ts`.
 
 ### Shaping a tool
 
@@ -53,10 +53,11 @@ For contributors. MCP should have the same capabilities as the REST API, but not
 - **A tool covers a task, not an endpoint.** An assistant reads the whole tool list before it does anything, so each tool costs every conversation and makes the right one harder to find. A REST client only reads about the endpoint it calls.
 - **Extend before adding.** See whether an existing tool can take it, with a parameter or with one more value of a parameter: a new data source is a value, not a tool. `MCP_TWINS` in `packages/api-spec/src/mcp-twins.ts` maps a tool to all the REST operations it covers.
 - **A tool only reads or only changes, and stays within one token scope.** Its [annotations](#tool-annotations), whether an account whose plan has expired may call it, and what the scopes of an API token open are all decided per tool. One that did both would be refused to someone who only wants to read, or be confirmed every time.
+- **A tool that loses data stays apart from one that only edits.** `remove_challenge_banner` deletes a picture for good, so it is not a part of `update_challenge`: every edit would then ask to be confirmed as a deletion. Setting one value back to its default is an edit, since another set undoes it, as with `timer: null` in `set_exercise_timer` and `reset: true` in `set_nutrient_recommendation`. `clear_food_item_ingredients` is its own tool because it empties the nutrient values of the food too, which no set brings back.
 - **Few top-level parameters.** The list shows all of them. Put a large group in one object, as `nutrients` in `add_food_item`: the list shows its name, and `describe_tools` what is in it.
 - **Keep an old call working.** An assistant can have the tool list from before a change, and arguments a tool does not know are dropped without an error. `currentToolCall` in `apps/backend/src/mcp/tool-calls.ts` rewrites an old call into the current one.
-- **The same word for the same thing.** In a tool that covers several operations, `view` picks the shape of the answer, `kind` which sort of thing is listed, `id` narrows a list to one item, and `provider` names a data source.
-- **A parameter that does not apply is an error.** One that the chosen `provider`, `view` or `kind` does not take is a tool error that names it, never ignored; `untakenParameters` in `apps/backend/src/mcp/helpers.ts` finds them.
+- **The same word for the same thing.** In a tool that covers several operations, `view` picks the shape of the answer, `kind` which sort of thing is listed, `id` narrows a list to one item, `provider` names a data source, `task` or `action` picks what is done, and `reset: true` goes back to the default.
+- **A parameter that does not apply is an error.** One that the chosen `provider`, `view`, `kind`, `task` or `action` does not take is a tool error that names it, never ignored. So is one that it needs and that is missing, and none or two of several where exactly one is asked for: a call that changes something must not guess. `untakenParameters`, `parameterError` and `exactlyOneError` in `apps/backend/src/mcp/helpers.ts` find them.
 - **A tool that goes gets an entry in `RETIRED_TOOLS`.** See [Old tool names](#old-tool-names).
 - **`tz` needs nothing of its own.** Give the tool `tz: tzSchema`, and [it is optional](#input-conventions) by itself.
 
@@ -66,85 +67,112 @@ For contributors. MCP should have the same capabilities as the REST API, but not
 
 Some tools were merged into others. Their names are no longer listed, but a call by an old name still answers, as a call to the tool that took over with the arguments translated, and `describe_tools` with an old name describes that tool. What a connection may do, what is counted as use and what an expired plan allows go by the new tool.
 
-| Old name                        | Call instead                                                            |
-| ------------------------------- | ----------------------------------------------------------------------- |
-| `discover_challenges`           | `list_challenges` with `kind: "open"`                                   |
-| `get_activity_detail`           | `get_activity`                                                          |
-| `get_activity_item_history`     | `get_activity` with `view: "item_history"`                              |
-| `get_activity_neighbors`        | `get_activity` with `view: "neighbors"`                                 |
-| `get_activity_track`            | `get_activity` with `view: "track"`                                     |
-| `get_archive_import`            | `list_archive_imports` with `id`                                        |
-| `get_article_draft`             | `list_article_drafts` with `id`                                         |
-| `get_challenge_members`         | `get_challenge` with `id` and `view: "members"`                         |
-| `get_challenge_standings`       | `get_challenge` with `id` and `view: "standings"`                       |
-| `get_check_in_form`             | `list_check_in_forms` with `id`                                         |
-| `get_dropbox_folder`            | `get_source_connection` with `provider: "dropbox"`                      |
-| `get_feed_post_replies`         | `get_post_replies`                                                      |
-| `get_goal_history`              | `get_goals` with `id` and `view: "history"`                             |
-| `get_goal_progress`             | `get_goals`                                                             |
-| `get_goal_streaks`              | `get_goals` with `view: "streaks"`                                      |
-| `get_impact_metrics`            | `list_correlation_selectors` with `kind: "impact_metrics"`              |
-| `get_import_job`                | `list_import_jobs` with `id`                                            |
-| `get_joined_challenge`          | `get_challenge` with `participation_id`                                 |
-| `get_latest_metric`             | `list_metrics` with `metric`                                            |
-| `get_location_summary`          | `get_places_summary` with `location_name`                               |
-| `get_media_play`                | `query_media_plays` with `id`                                           |
-| `get_muscle_group_history`      | `get_muscle_groups` with `muscle_group`                                 |
-| `get_muscle_recovery_history`   | `get_muscle_recovery` with `view: "history"`                            |
-| `get_nextcloud_connection`      | `get_source_connection` with `provider: "nextcloud"`                    |
-| `get_note_link_suggestions`     | `list_note_link_suggestions` with `id`                                  |
-| `get_notes`                     | `search_notes` with `entity_type` and `entity_id`                       |
-| `get_outbound_sync_history`     | `get_outbound_sync` with `view: "history"`                              |
-| `get_shared_dashboard`          | `list_shared_dashboards` with `id`                                      |
-| `get_shared_exercise`           | `list_shared_exercises` with `id`                                       |
-| `get_stored_detected_locations` | `get_detected_locations` with `view: "stored"`                          |
-| `get_strength_plan`             | `list_strength_plans` with `id`                                         |
-| `get_strength_score_history`    | `get_strength_score` with `view: "history"`                             |
-| `get_timeline_replies`          | `get_post_replies`                                                      |
-| `get_unique_tags`               | `list_activity_types` with `names_only: true`                           |
-| `list_archive_import_items`     | `list_archive_imports` with `id` and `items: true`                      |
-| `list_custom_metrics`           | `list_metrics` with `custom_only: true`                                 |
-| `list_deleted_notes`            | `search_notes` with `deleted: true`                                     |
-| `list_feed`                     | `list_posts` with `feed: "mine"`                                        |
-| `list_followed_tags`            | `list_follows` with `kind: "tags"`                                      |
-| `list_followers`                | `list_follows` with `kind: "followers"`                                 |
-| `list_following`                | `list_follows` with `kind: "following"`                                 |
-| `list_joined_challenges`        | `list_challenges` with `kind: "joined"`                                 |
-| `list_muscle_groups`            | `get_muscle_groups`                                                     |
-| `list_nextcloud_calendars`      | `list_nextcloud` with `kind: "calendars"`                               |
-| `list_nextcloud_contacts`       | `list_nextcloud` with `kind: "contacts"`                                |
-| `list_nextcloud_folders`        | `list_nextcloud` with `kind: "folders"`                                 |
-| `list_person_posts`             | `list_posts` with `feed: "person"`, its `id` as `person_id`             |
-| `list_public_tag_posts`         | `list_posts` with `feed: "public_tag"`                                  |
-| `list_running_activities`       | `get_recent_activities` with `window: "running"`                        |
-| `list_timeline`                 | `list_posts` with `feed: "timeline"`                                    |
-| `preview_challenge`             | `get_challenge` with `challenge_url`                                    |
-| `query_frequent_food_items`     | `query_frequent_foods` with `kind: "food_items"`                        |
-| `query_frequent_meals`          | `query_frequent_foods` with `kind: "meals"`                             |
-| `query_metrics_bucketed`        | `query_metrics` with `bucket`                                           |
-| `query_notes`                   | `search_notes` with `from` and `to` as instants                         |
-| `query_overnight_stays`         | `get_places_summary` with `location_name` and `view: "overnight_stays"` |
-| `query_productivity`            | `query_screen_time`                                                     |
-| `query_productivity_bucketed`   | `query_screen_time` with `view: "buckets"`                              |
-| `query_tags`                    | `query_activities` with `tags_only: true`                               |
-| `query_top_apps`                | `query_screen_time` with `view: "top_apps"`                             |
-| `query_top_media`               | `get_media_summary` with `view: "top"`                                  |
-| `query_uncategorized_apps`      | `query_screen_time` with `view: "uncategorized_apps"`                   |
-| `set_dropbox_folder`            | `set_import_folder` with `provider: "dropbox"`                          |
-| `set_nextcloud_files_folder`    | `set_import_folder` with `provider: "nextcloud"`                        |
-| `sync_calendars`                | `sync_source` with `provider: "calendar"`                               |
-| `sync_dropbox`                  | `sync_source` with `provider: "dropbox"`                                |
-| `sync_garmin`                   | `sync_source` with `provider: "garmin"`                                 |
-| `sync_gravl`                    | `sync_source` with `provider: "gravl"`                                  |
-| `sync_home_assistant`           | `sync_source` with `provider: "home_assistant"`                         |
-| `sync_lastfm`                   | `sync_source` with `provider: "lastfm"`                                 |
-| `sync_nextcloud`                | `sync_source` with `provider: "nextcloud"`                              |
-| `sync_oura`                     | `sync_source` with `provider: "oura"`                                   |
-| `sync_rescuetime`               | `sync_source` with `provider: "rescuetime"`                             |
-| `sync_strava`                   | `sync_source` with `provider: "strava"`                                 |
-| `sync_wahoo`                    | `sync_source` with `provider: "wahoo"`                                  |
-| `sync_weather`                  | `sync_source` with `provider: "weather"`                                |
-| `sync_withings`                 | `sync_source` with `provider: "withings"`                               |
+| Old name                          | Call instead                                                            |
+| --------------------------------- | ----------------------------------------------------------------------- |
+| `ack_outbound_sync`               | `update_outbound_sync` with `action: "ack"`                             |
+| `backfill_activity_tracks`        | `run_track_task` with `task: "backfill_tracks"`                         |
+| `boost_timeline_post`             | `set_post_reaction` with `reaction: "boost"` and `on: true`             |
+| `clear_exercise_timer`            | `set_exercise_timer` with `timer: null`                                 |
+| `clear_nutrient_recommendation`   | `set_nutrient_recommendation` with `reset: true`                        |
+| `clear_shared_food_item_override` | `set_shared_food_item_override` with `reset: true`                      |
+| `discover_challenges`             | `list_challenges` with `kind: "open"`                                   |
+| `follow_actor`                    | `follow_account` with `handle`                                          |
+| `follow_tag`                      | `follow_account` with `tag`                                             |
+| `get_activity_detail`             | `get_activity`                                                          |
+| `get_activity_item_history`       | `get_activity` with `view: "item_history"`                              |
+| `get_activity_neighbors`          | `get_activity` with `view: "neighbors"`                                 |
+| `get_activity_track`              | `get_activity` with `view: "track"`                                     |
+| `get_archive_import`              | `list_archive_imports` with `id`                                        |
+| `get_article_draft`               | `list_article_drafts` with `id`                                         |
+| `get_challenge_members`           | `get_challenge` with `id` and `view: "members"`                         |
+| `get_challenge_standings`         | `get_challenge` with `id` and `view: "standings"`                       |
+| `get_check_in_form`               | `list_check_in_forms` with `id`                                         |
+| `get_dropbox_folder`              | `get_source_connection` with `provider: "dropbox"`                      |
+| `get_feed_post_replies`           | `get_post_replies`                                                      |
+| `get_goal_history`                | `get_goals` with `id` and `view: "history"`                             |
+| `get_goal_progress`               | `get_goals`                                                             |
+| `get_goal_streaks`                | `get_goals` with `view: "streaks"`                                      |
+| `get_impact_metrics`              | `list_correlation_selectors` with `kind: "impact_metrics"`              |
+| `get_import_job`                  | `list_import_jobs` with `id`                                            |
+| `get_joined_challenge`            | `get_challenge` with `participation_id`                                 |
+| `get_latest_metric`               | `list_metrics` with `metric`                                            |
+| `get_location_summary`            | `get_places_summary` with `location_name`                               |
+| `get_media_play`                  | `query_media_plays` with `id`                                           |
+| `get_muscle_group_history`        | `get_muscle_groups` with `muscle_group`                                 |
+| `get_muscle_recovery_history`     | `get_muscle_recovery` with `view: "history"`                            |
+| `get_nextcloud_connection`        | `get_source_connection` with `provider: "nextcloud"`                    |
+| `get_note_link_suggestions`       | `list_note_link_suggestions` with `id`                                  |
+| `get_notes`                       | `search_notes` with `entity_type` and `entity_id`                       |
+| `get_outbound_sync_history`       | `get_outbound_sync` with `view: "history"`                              |
+| `get_shared_dashboard`            | `list_shared_dashboards` with `id`                                      |
+| `get_shared_exercise`             | `list_shared_exercises` with `id`                                       |
+| `get_stored_detected_locations`   | `get_detected_locations` with `view: "stored"`                          |
+| `get_strength_plan`               | `list_strength_plans` with `id`                                         |
+| `get_strength_score_history`      | `get_strength_score` with `view: "history"`                             |
+| `get_timeline_replies`            | `get_post_replies`                                                      |
+| `get_unique_tags`                 | `list_activity_types` with `names_only: true`                           |
+| `hide_challenge_comment`          | `set_challenge_comment_hidden` with `hidden: true`                      |
+| `hide_public_tag_post`            | `set_public_tag_post_hidden` with `hidden: true`                        |
+| `like_timeline_post`              | `set_post_reaction` with `reaction: "like"` and `on: true`              |
+| `list_archive_import_items`       | `list_archive_imports` with `id` and `items: true`                      |
+| `list_custom_metrics`             | `list_metrics` with `custom_only: true`                                 |
+| `list_deleted_notes`              | `search_notes` with `deleted: true`                                     |
+| `list_feed`                       | `list_posts` with `feed: "mine"`                                        |
+| `list_followed_tags`              | `list_follows` with `kind: "tags"`                                      |
+| `list_followers`                  | `list_follows` with `kind: "followers"`                                 |
+| `list_following`                  | `list_follows` with `kind: "following"`                                 |
+| `list_joined_challenges`          | `list_challenges` with `kind: "joined"`                                 |
+| `list_muscle_groups`              | `get_muscle_groups`                                                     |
+| `list_nextcloud_calendars`        | `list_nextcloud` with `kind: "calendars"`                               |
+| `list_nextcloud_contacts`         | `list_nextcloud` with `kind: "contacts"`                                |
+| `list_nextcloud_folders`          | `list_nextcloud` with `kind: "folders"`                                 |
+| `list_person_posts`               | `list_posts` with `feed: "person"`, its `id` as `person_id`             |
+| `list_public_tag_posts`           | `list_posts` with `feed: "public_tag"`                                  |
+| `list_running_activities`         | `get_recent_activities` with `window: "running"`                        |
+| `list_timeline`                   | `list_posts` with `feed: "timeline"`                                    |
+| `mark_all_notifications_read`     | `mark_notifications_read` with `all: true`                              |
+| `mark_notification_read`          | `mark_notifications_read` with `id`                                     |
+| `match_routes`                    | `run_track_task` with `task: "match_routes"`                            |
+| `match_segment`                   | `run_track_task` with `task: "match_segment"`, its `id` as `segment_id` |
+| `preview_challenge`               | `get_challenge` with `challenge_url`                                    |
+| `query_frequent_food_items`       | `query_frequent_foods` with `kind: "food_items"`                        |
+| `query_frequent_meals`            | `query_frequent_foods` with `kind: "meals"`                             |
+| `query_metrics_bucketed`          | `query_metrics` with `bucket`                                           |
+| `query_notes`                     | `search_notes` with `from` and `to` as instants                         |
+| `query_overnight_stays`           | `get_places_summary` with `location_name` and `view: "overnight_stays"` |
+| `query_productivity`              | `query_screen_time`                                                     |
+| `query_productivity_bucketed`     | `query_screen_time` with `view: "buckets"`                              |
+| `query_tags`                      | `query_activities` with `tags_only: true`                               |
+| `query_top_apps`                  | `query_screen_time` with `view: "top_apps"`                             |
+| `query_top_media`                 | `get_media_summary` with `view: "top"`                                  |
+| `query_uncategorized_apps`        | `query_screen_time` with `view: "uncategorized_apps"`                   |
+| `reprocess_garmin_pushes`         | `run_source_task` with `task: "reprocess_garmin_pushes"`                |
+| `requeue_outbound_sync`           | `update_outbound_sync` with `action: "requeue"`                         |
+| `scan_suggested_segments`         | `run_track_task` with `task: "scan_suggested_segments"`                 |
+| `set_dropbox_folder`              | `set_import_folder` with `provider: "dropbox"`                          |
+| `set_followed_tag_notify`         | `set_follow_notify` with `tag`                                          |
+| `set_following_notify`            | `set_follow_notify` with `id`                                           |
+| `set_nextcloud_files_folder`      | `set_import_folder` with `provider: "nextcloud"`                        |
+| `subscribe_withings_push`         | `run_source_task` with `task: "subscribe_withings_push"`                |
+| `sync_calendars`                  | `sync_source` with `provider: "calendar"`                               |
+| `sync_dropbox`                    | `sync_source` with `provider: "dropbox"`                                |
+| `sync_garmin`                     | `sync_source` with `provider: "garmin"`                                 |
+| `sync_gravl`                      | `sync_source` with `provider: "gravl"`                                  |
+| `sync_home_assistant`             | `sync_source` with `provider: "home_assistant"`                         |
+| `sync_lastfm`                     | `sync_source` with `provider: "lastfm"`                                 |
+| `sync_nextcloud`                  | `sync_source` with `provider: "nextcloud"`                              |
+| `sync_oura`                       | `sync_source` with `provider: "oura"`                                   |
+| `sync_rescuetime`                 | `sync_source` with `provider: "rescuetime"`                             |
+| `sync_strava`                     | `sync_source` with `provider: "strava"`                                 |
+| `sync_wahoo`                      | `sync_source` with `provider: "wahoo"`                                  |
+| `sync_weather`                    | `sync_source` with `provider: "weather"`                                |
+| `sync_withings`                   | `sync_source` with `provider: "withings"`                               |
+| `unboost_timeline_post`           | `set_post_reaction` with `reaction: "boost"` and `on: false`            |
+| `unfollow_actor`                  | `unfollow_account` with `id`                                            |
+| `unfollow_tag`                    | `unfollow_account` with `tag`                                           |
+| `unhide_challenge_comment`        | `set_challenge_comment_hidden` with `hidden: false`                     |
+| `unhide_public_tag_post`          | `set_public_tag_post_hidden` with `hidden: false`                       |
+| `unlike_timeline_post`            | `set_post_reaction` with `reaction: "like"` and `on: false`             |
 
 For contributors: the names are in `RETIRED_TOOLS` in `apps/backend/src/mcp/retired-tools.ts`, each with the tool that took over and how the old arguments become the new ones. An entry keeps only the arguments the old tool had, since that one ignored any other and the new one may refuse it, and an argument the old tool could not do without stays required. Each call by an old name is [counted](admin.md#usage-counters), so an admin sees in `retired_tools_30d` of `list_users` (`GET /admin/users`) which are still in use, and which can go. A test fails when a page here outside this section, or a tool description, names an old tool.
 
@@ -234,8 +262,7 @@ See [Strength plans](features/strength-plans.md).
 | `get_training_instructions` | The user's private training instructions (`text`, `updated_at`): goals, split, equipment, injuries; read before planning                                                                                                                              |
 | `set_training_instructions` | Replace the training instructions with `text` (at most 10000 characters; empty clears them)                                                                                                                                                           |
 | `list_exercise_timers`      | The exercises' own hold timers (`exercise`, `timer`); an exercise without one uses the `strength_hold_timer` setting                                                                                                                                  |
-| `set_exercise_timer`        | Set the hold timer that Time it plays for an `exercise` (matched ignoring case): `timer` is a timer with sounds, its length unused                                                                                                                    |
-| `clear_exercise_timer`      | Remove an exercise's hold timer, so it uses the default again; answers `cleared`                                                                                                                                                                      |
+| `set_exercise_timer`        | Set the hold timer that Time it plays for an `exercise` (matched ignoring case): `timer` is a timer with sounds, its length unused; `timer: null` removes it, so the exercise uses the default again, and answers `cleared`                           |
 
 ### Fitness scorecard tools
 
@@ -253,10 +280,10 @@ See [Fitness scorecard](features/fitness-scorecard.md).
 
 See [Routes and segments](features/routes-and-segments.md).
 
-| Tool                       | What it does                                                                                                                                                               |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_activity`             | With `view: "track"`: an activity's full-resolution GPS track: `lat`, `lon`, `alt` and `t` (seconds since the activity start) per point, with `length_m` and `point_count` |
-| `backfill_activity_tracks` | Build missing tracks from stored raw records (Garmin details at full resolution, Strava polylines shape-only), time the user's segments on them, and return the counts     |
+| Tool             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_activity`   | With `view: "track"`: an activity's full-resolution GPS track: `lat`, `lon`, `alt` and `t` (seconds since the activity start) per point, with `length_m` and `point_count`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `run_track_task` | Run one of the tasks over the tracks again. `task: "backfill_tracks"`: build missing tracks from stored raw records (Garmin details at full resolution, Strava polylines shape-only), time the user's segments on them, and return the counts. `task: "match_routes"`: match every tracked activity without a route (attach to a covering route, or pair two unrouted tracks into a new one); returns the counts. `task: "match_segment"`: time every tracked activity of the type of the segment `segment_id` on it again; returns the counts. `task: "scan_suggested_segments"`: look through tracked activities not yet looked at (about 20 s per call); returns `scanned`, `suggested`, `remaining` |
 
 ### Route tools
 
@@ -266,21 +293,23 @@ takes a `route_id` to list a route's activities. `query_activities` and
 `query_activity_sessions` also take a `category` that keeps the runs carrying that run
 category (`low_hr`, `intervals`, `long`, `tempo`, `hard`, or any rule's `output_category`);
 see [run features and categories](features/routes-and-segments.md#phase-3-run-features-and-categories).
+`run_track_task` ([Activity track tools](#activity-track-tools)) matches activities to routes again.
 
-| Tool           | What it does                                                                                                                              |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_routes`  | Every route with its type, length, run count and latest run; filter by `activity_type` (with subtypes), order by `sort`                   |
-| `get_route`    | One route with its line and its runs, newest first: elapsed seconds, average heart rate and pace (s/km) per run                           |
-| `update_route` | Rename a route                                                                                                                            |
-| `delete_route` | Delete a route; its runs are kept, stay attached to it and are not matched again                                                          |
-| `merge_routes` | Move every run of `source_route_id` onto the route `id` and delete the source                                                             |
-| `match_routes` | Match every tracked activity without a route (attach to a covering route, or pair two unrouted tracks into a new one); returns the counts |
+| Tool           | What it does                                                                                                            |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `list_routes`  | Every route with its type, length, run count and latest run; filter by `activity_type` (with subtypes), order by `sort` |
+| `get_route`    | One route with its line and its runs, newest first: elapsed seconds, average heart rate and pace (s/km) per run         |
+| `update_route` | Rename a route                                                                                                          |
+| `delete_route` | Delete a route; its runs are kept, stay attached to it and are not matched again                                        |
+| `merge_routes` | Move every run of `source_route_id` onto the route `id` and delete the source                                           |
 
 ### Segment tools
 
 A segment is a directional stretch timed on every pass, cut from an activity's track or a
 route. See [Routes and segments](features/routes-and-segments.md#phase-4-segments).
-`get_activity` carries the activity's `segment_efforts`.
+`get_activity` carries the activity's `segment_efforts`. `run_track_task`
+([Activity track tools](#activity-track-tools)) times history on a segment again and looks for
+suggested segments.
 
 | Tool                        | What it does                                                                                                                                                     |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -289,11 +318,9 @@ route. See [Routes and segments](features/routes-and-segments.md#phase-4-segment
 | `create_segment`            | Cut a segment from an activity (`activity_id`, `start_offset_s`, `end_offset_s`) or a route (`route_id`, `start_km`, `end_km`) and time history on it            |
 | `update_segment`            | Rename a segment                                                                                                                                                 |
 | `delete_segment`            | Delete a segment and its efforts                                                                                                                                 |
-| `match_segment`             | Time every tracked activity of the segment's type on it again; returns the counts                                                                                |
 | `list_suggested_segments`   | Pending suggestions: stretches at least three activities of one type pass the same way on different routes, with line, length, activity count and a nearby place |
 | `promote_suggested_segment` | Add a suggestion as a segment, optionally trimmed (`start_km`, `end_km`) and named, and time history on it                                                       |
 | `dismiss_suggested_segment` | Dismiss a suggestion; the stretch is not suggested again                                                                                                         |
-| `scan_suggested_segments`   | Look through tracked activities not yet looked at (about 20 s per call); returns `scanned`, `suggested`, `remaining`                                             |
 
 ### Exercise catalogue tools
 
@@ -388,8 +415,7 @@ The bell's notifications and per-type switches. See [Notifications](features/not
 | Tool                          | What it does                                                                                                                          |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `list_notifications`          | Newest first with `unread_count` and `next_cursor`; `unread_only`, `after`, `push_only` and `ids` filter, like `GET /notifications`   |
-| `mark_notification_read`      | Mark one notification read by `id`                                                                                                    |
-| `mark_all_notifications_read` | Mark every unread notification read                                                                                                   |
+| `mark_notifications_read`     | Mark one notification read by `id`, or every unread one with `all: true`                                                              |
 | `list_notification_types`     | The types this user can receive with their in-app and push switches                                                                   |
 | `set_notification_preference` | Turn a `type` on or off in-app and/or as a push                                                                                       |
 | `run_notification_action`     | Run one of a notification's `actions` by `id` and `key` (the keys come from `list_notifications`), e.g. `skip` on `autoshare_pending` |

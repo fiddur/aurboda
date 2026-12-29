@@ -505,9 +505,9 @@ row is marked with the tag, so followed tags are listed apart from followed peop
 (`GET /feed/following` and `list_follows` with `kind: "following"` return people only) through
 `GET/POST /feed/followed-tags`, `PATCH /feed/followed-tags/:tag` and
 `DELETE /feed/followed-tags/:tag` (a tag is addressed by its name, unique per user), and over MCP
-`list_follows` (`kind: "tags"`), `follow_tag`, `set_followed_tag_notify` and `unfollow_tag`.
+`list_follows` (`kind: "tags"`), and `follow_account`, `set_follow_notify` and `unfollow_account` with `tag`.
 Each followed tag has the same **`notify_on_post`** bell as a followed person (default on), set
-with `PATCH /feed/followed-tags/:tag` (`{ notify_on_post }`), the MCP `set_followed_tag_notify` or
+with `PATCH /feed/followed-tags/:tag` (`{ notify_on_post }`), the MCP `set_follow_notify` with `tag`, or
 the bell in the Followed tags block. With it on, a new post arriving through the tag raises a
 `feed_post` notification ("Carol posted in #running", naming the post's author, linking to the
 timeline filtered to the tag), once per post however many followed tags it carries (the key is the
@@ -804,7 +804,7 @@ snapshot on their timeline entries, the "🔄 X boosted" line on cards they boos
 reactions on the owner's own posts. Presentation only — the cached inbox URIs never move.
 
 Each follow carries a **`notify_on_post`** flag (default `true`), toggled per-actor with the
-bell in the web Following panel (or the `set_following_notify` MCP tool / `PATCH
+bell in the web Following panel (or the MCP tool `set_follow_notify` with `id` / `PATCH
 /feed/following/:id`). It controls whether that actor's new home-timeline posts raise a
 notification; muting is preserved across a re-follow. Followed tags carry the same flag, set by the
 tag (see [Hashtags](#hashtags)). The server raises these into the central
@@ -1854,7 +1854,7 @@ Admin-only, the [tag page moderation](../admin.md#tag-page-moderation):
 `DELETE /admin/public-tag-posts/:id` hides a tag page post, `GET /admin/public-tag-hidden` and
 `DELETE /admin/public-tag-hidden/:id` list and unhide, `GET`/`POST /admin/public-tag-blocks`
 (`{ kind: "actor" | "domain", value }`) and `DELETE /admin/public-tag-blocks/:id` manage the blocks
-(MCP `hide_public_tag_post`, `list_hidden_public_tag_posts`, `unhide_public_tag_post`,
+(MCP `set_public_tag_post_hidden`, `list_hidden_public_tag_posts`,
 `list_public_tag_blocks`, `add_public_tag_block`, `remove_public_tag_block`).
 
 Public / federation (unauthenticated):
@@ -1909,10 +1909,9 @@ email is never part of the actor or any public response.
 
 The owner-facing capability is also available over MCP as `list_posts` (`feed`: `mine`, `timeline`, `public_tag` or `person`), `get_feed_post`, `share_activity`,
 `preview_activity_share`, `share_challenge`, `share_exercise`, `preview_exercise_share`, `share_dashboard_period`, `preview_dashboard_period_share`, `create_text_post`, `create_article`, `update_article`, `preview_article`, the [article draft](#article-drafts) tools, `export_article_markdown`, `update_feed_post`,
-`delete_feed_post`, `list_follows` (`kind`: `following`, `followers` or `tags`), `follow_actor`, `unfollow_actor`,
-`resolve_fediverse_url`, `follow_tag`, `set_followed_tag_notify`, `unfollow_tag`,
-`approve_follower`, `reject_follower`, `like_timeline_post`,
-`unlike_timeline_post`, `boost_timeline_post`, `unboost_timeline_post`,
+`delete_feed_post`, `list_follows` (`kind`: `following`, `followers` or `tags`), `follow_account`, `unfollow_account` and `set_follow_notify` (an account or a hashtag),
+`resolve_fediverse_url`, `approve_follower`, `reject_follower`,
+`set_post_reaction` (`reaction`: `like` or `boost`; `on`: `true` or `false`),
 `get_post_replies` (of your own post or of a timeline entry), `reply_to_timeline_post`, and
 `list_feed_post_reactions` — all backed by the same services as
 the REST routes (`get_feed_post` ↔ `GET /feed/:postId`; `create_article` / `update_article` ↔ `POST /feed/articles` / `PATCH

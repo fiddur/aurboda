@@ -1,10 +1,13 @@
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+
 import {
-  outboundSyncAckItemSchema,
   outboundSyncToolSchema,
-  reprocessGarminPushesBodySchema,
   resettableSyncProviders,
+  runSourceTaskToolSchema,
+  type SourceTask,
   syncProviderSchema,
   tzSchema,
+  updateOutboundSyncToolSchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
@@ -22,7 +25,14 @@ import { listHomeAssistantEntities } from '../services/home-assistant.ts'
 import { getSettings } from '../services/settings.ts'
 import { resetProviderSyncState } from '../services/sync-reset.ts'
 import { getSyncStatus } from '../services/sync-status.ts'
-import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
+import {
+  errorResponse,
+  jsonResponse,
+  type McpServer,
+  parameterError,
+  tzJsonResponse,
+  untakenParameters,
+} from './helpers.ts'
 import { registerSyncSourceTool, type SyncSourceDeps } from './sync-source-tool.ts'
 import { toolErrorMessage } from './tool-errors.ts'
 import { formatInTz } from './tz-utils.ts'
@@ -65,31 +75,39 @@ export const registerSyncTools = (server: McpServer, user: string, deps: SyncToo
     },
   )
 
-  server.tool(
-    'reprocess_garmin_pushes',
-    'Process the stored Connect with Garmin pushes again, the same way a fresh push is processed: every record Garmin pushed since the given time (default 7 days ago, at most 90 days back) is queued and read as it is stored now. Use it after processing failed or changed. Answers how many records were queued.',
-    { ...reprocessGarminPushesBodySchema.shape },
-    async ({ since }) => {
+  const sourceTasks: Record<SourceTask, (since?: string) => Promise<CallToolResult>> = {
+    reprocess_garmin_pushes: async (since) => {
       if (!reprocessGarminPushes) return errorResponse('Garmin push processing is not available.')
       try {
         const queued = await reprocessGarminPushes(user, since ? new Date(since) : undefined)
         return jsonResponse({ queued, success: true })
       } catch (error) {
-        return jsonResponse({ error: toolErrorMessage('reprocess_garmin_pushes', error), success: false })
+        const message = toolErrorMessage('run_source_task reprocess_garmin_pushes', error)
+        return jsonResponse({ error: message, success: false })
       }
     },
-  )
-
-  server.tool(
-    'subscribe_withings_push',
-    'Ask Withings again to notify this server of new measurements (weight and body composition, temperature, blood pressure and heart rate, profile changes), the same as POST /auth/withings/subscribe. Withings checks the notify URL first, so this fails while it cannot reach the server; the answer carries the push status and the reason of a refusal.',
-    {},
-    async () => {
+    subscribe_withings_push: async () => {
       if (!withings) return errorResponse('Withings integration is not available on this server.')
       if (!(await withings.isConnected(user))) {
         return errorResponse('Withings is not connected. Connect it on its data source page first.')
       }
       return jsonResponse({ push: await withings.subscribePush(user), success: true })
+    },
+  }
+
+  server.tool(
+    'run_source_task',
+    `Run a repair task of a data source: process stored Garmin pushes again, or ask Withings again for its notifications.
+- reprocess_garmin_pushes: process the stored Connect with Garmin pushes again, the same way a fresh push is processed. Every record Garmin pushed since \`since\` (default 7 days ago, at most 90 days back) is queued and read as it is stored now. Use it after processing failed or changed. Answers how many records were queued.
+- subscribe_withings_push: ask Withings again to notify this server of new measurements (weight and body composition, temperature, blood pressure and heart rate, profile changes), the same as POST /auth/withings/subscribe. Withings checks the notify URL first, so this fails while it cannot reach the server; the answer carries the push status and the reason of a refusal.`,
+    { ...runSourceTaskToolSchema.shape },
+    async ({ since, task }) => {
+      const untaken = untakenParameters(
+        `task "${task}"`,
+        { since },
+        task === 'reprocess_garmin_pushes' ? ['since'] : [],
+      )
+      return untaken ? errorResponse(untaken) : sourceTasks[task](since)
     },
   )
 
@@ -176,40 +194,31 @@ export const registerSyncTools = (server: McpServer, user: string, deps: SyncToo
   )
 
   server.tool(
-    'ack_outbound_sync',
-    'Acknowledge that outbound sync entries were successfully written to Health Connect. Pass the entry ID and optionally the Health Connect record ID assigned after writing.',
-    {
-      entries: z
-        .array(z.object({ ...outboundSyncAckItemSchema.shape }))
-        .min(1)
-        .describe('Entries to acknowledge'),
-    },
-    async ({ entries }) => {
+    'update_outbound_sync',
+    `Acknowledge entries of the Health Connect queue as written, or queue one again. The entries are those of get_outbound_sync.
+- action ack: the \`entries\` were successfully written to Health Connect. Each has the entry ID and optionally the Health Connect record ID assigned after writing. Answers how many were \`acknowledged\`.
+- action requeue: try the failed or synced entry \`id\` again. Answers \`requeued\`.`,
+    { ...updateOutboundSyncToolSchema.shape },
+    async ({ action, entries, id }) => {
+      const problem = parameterError(
+        `action "${action}"`,
+        { entries, id },
+        { needs: [action === 'ack' ? 'entries' : 'id'] },
+      )
+      if (problem) return errorResponse(problem)
       try {
+        if (action === 'requeue') {
+          return jsonResponse({ requeued: await requeueOutboundSync(user, id!), success: true })
+        }
         let acknowledged = 0
-        for (const entry of entries) {
+        for (const entry of entries!) {
           const ok = await ackOutboundSync(user, entry.id, entry.hc_record_id)
           if (ok) acknowledged++
         }
         return jsonResponse({ acknowledged, success: true })
       } catch (error) {
-        return jsonResponse({ error: toolErrorMessage('ack_outbound_sync', error), success: false })
-      }
-    },
-  )
-
-  server.tool(
-    'requeue_outbound_sync',
-    'Re-queue a failed or synced outbound sync entry for retry to Health Connect.',
-    {
-      id: z.string().uuid().describe('The outbound sync queue entry ID to re-queue'),
-    },
-    async ({ id }) => {
-      try {
-        const requeued = await requeueOutboundSync(user, id)
-        return jsonResponse({ requeued, success: true })
-      } catch (error) {
-        return jsonResponse({ error: toolErrorMessage('requeue_outbound_sync', error), success: false })
+        const message = toolErrorMessage(`update_outbound_sync ${action}`, error)
+        return jsonResponse({ error: message, success: false })
       }
     },
   )

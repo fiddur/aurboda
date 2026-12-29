@@ -78,8 +78,22 @@ describe('toolAnnotations', () => {
   })
 
   test('matching routes writes', () => {
-    expect(toolAnnotations('match_routes')).toMatchObject({ readOnlyHint: false })
+    expect(toolAnnotations('run_track_task')).toMatchObject({ openWorldHint: false, readOnlyHint: false })
   })
+
+  test('setting a value back is an edit, not a deletion', () => {
+    expect(toolAnnotations('set_exercise_timer')).toMatchObject({
+      destructiveHint: false,
+      idempotentHint: true,
+    })
+  })
+
+  test.each(['follow_account', 'unfollow_account', 'set_post_reaction', 'run_source_task'])(
+    '%s reaches outside the server',
+    (name) => {
+      expect(toolAnnotations(name)).toMatchObject({ openWorldHint: true, readOnlyHint: false })
+    },
+  )
 
   test("matching a recipe's ingredients only reads, at the recipe's site", () => {
     expect(toolAnnotations('match_recipe_ingredients')).toEqual(toolAnnotations('preview_recipe'))

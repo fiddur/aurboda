@@ -105,7 +105,7 @@ a notification names. Each sync a notification starts is recorded in the user's 
 
 Subscriptions are checked once a day and made again when one is missing. Their state is kept as the sync state
 of provider `withings_push` and shown on the Withings page and in `GET /sync/withings/status`.
-`POST /auth/withings/subscribe` (MCP `subscribe_withings_push`) subscribes again on demand.
+`POST /auth/withings/subscribe` (MCP `run_source_task` with `task: "subscribe_withings_push"`) subscribes again on demand.
 
 When two Aurboda users connect the same Withings account, notifications reach the one who connected last, whose
 daily check also cancels the other's subscriptions. The other account keeps syncing on the schedule. From its next

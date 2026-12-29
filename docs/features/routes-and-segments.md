@@ -74,7 +74,7 @@ Stored raw records are enough to build tracks for history without new API calls:
 
 The backfill is incremental (activities with a usable raw record and no track) and runs
 per user in the `track-backfill` queue at startup, and on demand through
-`POST /tracks/backfill` / the `backfill_activity_tracks` MCP tool.
+`POST /tracks/backfill` / the MCP tool `run_track_task` with `task: "backfill_tracks"`.
 
 ### Reads
 
@@ -164,7 +164,7 @@ already in `activity_routes` is skipped.
 **Where it runs**: the `track-analyse` queue, ten minutes after a track is written; and the
 `track-backfill` job, which after building missing tracks runs the same matching over every
 tracked activity without a route that has not been tried yet, oldest first.
-`POST /routes/match` / `match_routes` runs that pass on demand. A try marks the activity's
+`POST /routes/match` / `run_track_task` (`task: "match_routes"`) runs that pass on demand. A try marks the activity's
 tracks (`activity_tracks.route_matched_at`), so the pass after each deploy skips history that
 already failed to pair; a tried run still pairs with a later run of the same course, and the
 mark is cleared when the track is rewritten or the activity retyped.
@@ -201,7 +201,7 @@ pace at heart rate: the low-HR ceiling is already in the category.
   `POST /routes/match`; `GET /activities?route_id=` filters to a route's activities, and
   `GET /activities/:id` carries `route: { id, name, activity_count }`.
 - MCP: `list_routes` (same `activity_type` and `sort`), `get_route`, `update_route`, `delete_route`, `merge_routes`,
-  `match_routes`; `query_activities` takes `route_id`.
+  `run_track_task` (`task: "match_routes"`); `query_activities` takes `route_id`.
 - Web: `/routes` (name, type, length, run count, last run; a type filter and a sort order,
   kept in the URL as `?type=&sort=`) and `/routes/:id` (editable
   name, the line on a map, pace and heart-rate trend charts, the runs with links to their
@@ -343,11 +343,11 @@ activity's (or the segment's) efforts are replaced in one transaction.
 **Where it runs**: the `track-analyse` job, after routes and features, against every segment
 for the written track (an activity that no longer covers a segment loses its efforts there);
 the `track-backfill` job, after its route matching, and `POST /tracks/backfill` /
-`backfill_activity_tracks`, for every track they wrote (both skip it when the user has no
+`run_track_task` (`task: "backfill_tracks"`), for every track they wrote (both skip it when the user has no
 segments); at creation
-against every track; `POST /segments/:id/match` / `match_segment` repeats that on
-demand; and a retype drops the activity's efforts and times its tracks again under the new
-type, next to the route re-match.
+against every track; `POST /segments/:id/match` / `run_track_task`
+(`task: "match_segment"`, `segment_id`) repeats that on demand; and a retype drops the
+activity's efforts and times its tracks again under the new type, next to the route re-match.
 
 ### Timing
 
@@ -393,7 +393,7 @@ start_offset_s, elapsed_s, avg_hr, pace_s_per_km, approximate, matched_at)`; see
   carry `segment_efforts: [{ segment_id, segment_name, start_offset_s, elapsed_s, avg_hr,
 pace_s_per_km, approximate, is_best, rank }]` in time order, absent when there are none.
 - MCP: `list_segments`, `get_segment`, `create_segment`, `update_segment`, `delete_segment`,
-  `match_segment`; `get_activity` carries `segment_efforts`.
+  `run_track_task` (`task: "match_segment"`); `get_activity` carries `segment_efforts`.
 - Web: the activity page lists the activity's efforts under its route: the segment's name
   (a link to its page), time, pace, average heart rate, a "best" mark and "approximate" in
   muted text. `/segments` lists the segments (type filter; sort by latest effort, most
@@ -483,7 +483,7 @@ it is ever needed.
   together; the new segment, 400 with the reason, 404 when not pending) and
   `POST /segments/suggested/:id/dismiss`.
 - MCP: `list_suggested_segments`, `promote_suggested_segment`, `dismiss_suggested_segment`,
-  `scan_suggested_segments`.
+  `run_track_task` (`task: "scan_suggested_segments"`).
 - Web: `/segments` shows a "Suggested" section above the list when there are pending
   suggestions, one card each with a small map, "1.2 km · Running · passed on 5 activities ·
   near <place>", "Add as segment" (a panel with a name, "From km" and "To km", the chosen part

@@ -246,8 +246,8 @@ or within the first second after the start sound (on `/strength/hold` too, which
   for an exercise done as timed sets) has a **Hold timer** section with the same editor.
 - An exercise's own timer is stored per user, matched by name ignoring case and surrounding spaces,
   and follows the name when exercise names are merged. It is read and written through
-  `GET/PUT/DELETE /exercise-timers` and the `list_exercise_timers`, `set_exercise_timer` and
-  `clear_exercise_timer` MCP tools (see [Activity timers](activity-timers.md#api)).
+  `GET/PUT/DELETE /exercise-timers` and the `list_exercise_timers` and `set_exercise_timer`
+  MCP tools (see [Activity timers](activity-timers.md#api)).
 - **A hold logs no activity of its own**: only the set does. In the Android app the sounds play
   natively, with the screen off.
 

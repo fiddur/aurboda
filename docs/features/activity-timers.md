@@ -197,7 +197,7 @@ Two home-screen widgets start and stop timers from the phone; see
 | `PATCH /activity-types/{name}` | `update_activity_type`                           | `timers` replaces the type's timers with sounds; `GET /activity-types` answers each type with them                   |
 | `GET /exercise-timers`         | `list_exercise_timers`                           | The exercises' own hold timers                                                                                       |
 | `PUT /exercise-timers`         | `set_exercise_timer`                             | Set an exercise's hold timer; `exercise` and `timer` (a timer without an `id` gets one)                              |
-| `DELETE /exercise-timers`      | `clear_exercise_timer`                           | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
+| `DELETE /exercise-timers`      | `set_exercise_timer` with `timer: null`          | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
 
 `POST /activities/start` answers like `POST /activities`, and `POST /activities/{id}/stop` like
 `PATCH /activities/{id}`. A refusal for the activity's state is a 409 with `error_code`

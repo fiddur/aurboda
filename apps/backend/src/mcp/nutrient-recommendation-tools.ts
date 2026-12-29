@@ -1,13 +1,4 @@
-import {
-  NUTRIENT_FIELD_NAMES,
-  nutrientPeriodSummaryQuerySchema,
-  upsertNutrientRecommendationBodySchema,
-} from '@aurboda/api-spec'
-import { z } from 'zod'
-
-const nutrientNameMcpSchema = z
-  .enum(NUTRIENT_FIELD_NAMES as unknown as readonly [string, ...string[]])
-  .describe('Nutrient field name (must match NUTRIENT_FIELDS.name, e.g. "protein", "vitamin_c")')
+import { nutrientPeriodSummaryQuerySchema, setNutrientRecommendationToolSchema } from '@aurboda/api-spec'
 
 import {
   clearUserNutrientRecommendation,
@@ -15,7 +6,7 @@ import {
   setUserNutrientRecommendation,
 } from '../services/nutrient-recommendations.ts'
 import { getMealPeriodSummary } from '../services/queries/meal-period-summary.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerNutrientRecommendationTools = (server: McpServer, user: string) => {
@@ -31,15 +22,18 @@ export const registerNutrientRecommendationTools = (server: McpServer, user: str
 
   server.tool(
     'set_nutrient_recommendation',
-    [
-      'Upsert a per-user override of a nutrient recommendation range.',
-      'Pass `null` for either bound to suppress the central default for that bound; pass both as null to suppress the recommendation entirely (the nutrient will still be measured but no range is shown).',
-    ].join(' '),
-    {
-      nutrient_name: nutrientNameMcpSchema,
-      ...upsertNutrientRecommendationBodySchema.shape,
-    },
-    async ({ nutrient_name, recommended_low, recommended_high }) => {
+    `Set your own recommended range for a nutrient, or go back to the central default with \`reset: true\`.
+- A bound given as \`null\` suppresses the central default for that bound; both as null suppress the recommendation entirely (the nutrient is still measured but no range is shown).
+- reset: removes your own range. The central default applies again, or no recommendation if there is none. Answers \`cleared\`, false when you had no range of your own.`,
+    { ...setNutrientRecommendationToolSchema.shape },
+    async ({ nutrient_name, reset, ...bounds }) => {
+      if (reset) {
+        const untaken = untakenParameters('reset', bounds, [])
+        if (untaken) return errorResponse(untaken)
+        const { cleared, effective } = await clearUserNutrientRecommendation(user, nutrient_name)
+        return jsonResponse({ cleared, data: effective, success: true })
+      }
+      const { recommended_high, recommended_low } = bounds
       try {
         const effective = await setUserNutrientRecommendation(user, nutrient_name, {
           ...(recommended_low !== undefined ? { recommended_low } : {}),
@@ -51,18 +45,6 @@ export const registerNutrientRecommendationTools = (server: McpServer, user: str
           toolErrorMessage('set_nutrient_recommendation', err, 'Failed to upsert nutrient recommendation'),
         )
       }
-    },
-  )
-
-  server.tool(
-    'clear_nutrient_recommendation',
-    'Remove the per-user override for a nutrient, reverting to the central default (or no recommendation if no central row exists).',
-    {
-      nutrient_name: nutrientNameMcpSchema,
-    },
-    async ({ nutrient_name }) => {
-      const { cleared, effective } = await clearUserNutrientRecommendation(user, nutrient_name)
-      return jsonResponse({ cleared, data: effective, success: true })
     },
   )
 

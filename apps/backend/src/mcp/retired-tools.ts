@@ -37,7 +37,19 @@ const syncWindow = keep('full_resync', 'start_date')
  * to the tool that took over. Listed for people in `docs/mcp-server.md`, "Old tool names".
  */
 export const RETIRED_TOOLS: Readonly<Record<string, RetiredTool>> = {
+  ack_outbound_sync: mergedInto('update_outbound_sync', { action: 'ack' }, keep('entries')),
+  backfill_activity_tracks: mergedInto('run_track_task', { task: 'backfill_tracks' }),
+  boost_timeline_post: mergedInto('set_post_reaction', { on: true, reaction: 'boost' }, keep('id')),
+  clear_exercise_timer: mergedInto('set_exercise_timer', { timer: null }, keep('exercise')),
+  clear_nutrient_recommendation: mergedInto(
+    'set_nutrient_recommendation',
+    { reset: true },
+    keep('nutrient_name'),
+  ),
+  clear_shared_food_item_override: mergedInto('set_shared_food_item_override', { reset: true }, keep('id')),
   discover_challenges: mergedInto('list_challenges', { kind: 'open' }),
+  follow_actor: mergedInto('follow_account', {}, keep('handle')),
+  follow_tag: mergedInto('follow_account', {}, keep('tag')),
   get_activity_detail: mergedInto('get_activity', {}, keep('id', 'include_gps', 'metrics', 'tz')),
   get_activity_item_history: mergedInto('get_activity', { view: 'item_history' }, keep('field', 'id', 'tz')),
   get_activity_neighbors: mergedInto('get_activity', { view: 'neighbors' }, keep('id', 'same_field', 'tz')),
@@ -91,6 +103,13 @@ export const RETIRED_TOOLS: Readonly<Record<string, RetiredTool>> = {
   ),
   get_timeline_replies: mergedInto('get_post_replies', {}, keep('id')),
   get_unique_tags: mergedInto('list_activity_types', { names_only: true }),
+  hide_challenge_comment: mergedInto(
+    'set_challenge_comment_hidden',
+    { hidden: true },
+    keep('challenge_url', 'entry_id'),
+  ),
+  hide_public_tag_post: mergedInto('set_public_tag_post_hidden', { hidden: true }, keep('id')),
+  like_timeline_post: mergedInto('set_post_reaction', { on: true, reaction: 'like' }, keep('id')),
   list_archive_import_items: mergedInto(
     'list_archive_imports',
     { items: true },
@@ -114,6 +133,10 @@ export const RETIRED_TOOLS: Readonly<Record<string, RetiredTool>> = {
   list_public_tag_posts: mergedInto('list_posts', { feed: 'public_tag' }, keep('cursor', 'tag')),
   list_running_activities: mergedInto('get_recent_activities', { window: 'running' }, keep('tz')),
   list_timeline: mergedInto('list_posts', { feed: 'timeline' }, keep('cursor', 'limit', 'tag')),
+  mark_all_notifications_read: mergedInto('mark_notifications_read', { all: true }),
+  mark_notification_read: mergedInto('mark_notifications_read', {}, keep('id')),
+  match_routes: mergedInto('run_track_task', { task: 'match_routes' }),
+  match_segment: mergedInto('run_track_task', { task: 'match_segment' }, ({ id }) => ({ segment_id: id })),
   preview_challenge: mergedInto('get_challenge', {}, keep('challenge_url')),
   query_frequent_food_items: mergedInto(
     'query_frequent_foods',
@@ -154,8 +177,14 @@ export const RETIRED_TOOLS: Readonly<Record<string, RetiredTool>> = {
     { view: 'uncategorized_apps' },
     keep('end', 'limit', 'start', 'titles', 'tz'),
   ),
+  reprocess_garmin_pushes: mergedInto('run_source_task', { task: 'reprocess_garmin_pushes' }, keep('since')),
+  requeue_outbound_sync: mergedInto('update_outbound_sync', { action: 'requeue' }, keep('id')),
+  scan_suggested_segments: mergedInto('run_track_task', { task: 'scan_suggested_segments' }),
   set_dropbox_folder: mergedInto('set_import_folder', { provider: 'dropbox' }, keep('folder_path')),
+  set_followed_tag_notify: mergedInto('set_follow_notify', {}, keep('notify_on_post', 'tag')),
+  set_following_notify: mergedInto('set_follow_notify', {}, keep('id', 'notify_on_post')),
   set_nextcloud_files_folder: mergedInto('set_import_folder', { provider: 'nextcloud' }, keep('folder_path')),
+  subscribe_withings_push: mergedInto('run_source_task', { task: 'subscribe_withings_push' }),
   sync_calendars: mergedInto('sync_source', { provider: 'calendar' }, keep('full_resync')),
   sync_dropbox: mergedInto('sync_source', { provider: 'dropbox' }),
   sync_garmin: mergedInto('sync_source', { provider: 'garmin' }, syncWindow),
@@ -169,6 +198,16 @@ export const RETIRED_TOOLS: Readonly<Record<string, RetiredTool>> = {
   sync_wahoo: mergedInto('sync_source', { provider: 'wahoo' }),
   sync_weather: mergedInto('sync_source', { provider: 'weather' }, syncWindow),
   sync_withings: mergedInto('sync_source', { provider: 'withings' }, syncWindow),
+  unboost_timeline_post: mergedInto('set_post_reaction', { on: false, reaction: 'boost' }, keep('id')),
+  unfollow_actor: mergedInto('unfollow_account', {}, keep('id')),
+  unfollow_tag: mergedInto('unfollow_account', {}, keep('tag')),
+  unhide_challenge_comment: mergedInto(
+    'set_challenge_comment_hidden',
+    { hidden: false },
+    keep('challenge_url', 'entry_id'),
+  ),
+  unhide_public_tag_post: mergedInto('set_public_tag_post_hidden', { hidden: false }, keep('id')),
+  unlike_timeline_post: mergedInto('set_post_reaction', { on: false, reaction: 'like' }, keep('id')),
 }
 
 export const retiredTool = (name: unknown): RetiredTool | undefined =>

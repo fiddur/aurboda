@@ -466,7 +466,7 @@ Oracles:
   a second followed tag, add none.
 - With `PATCH /api/feed/followed-tags/running {"notify_on_post":false}` a new post via that tag
   gets a timeline entry but no notification. Unknown tag → 404 `Not following that tag`; a
-  non-boolean → zod 400. MCP twin: `set_followed_tag_notify`.
+  non-boolean → zod 400. MCP twin: `set_follow_notify` with `tag`.
 - The same Announce with `object` = an own post (`${ORIGIN}/users/<user>/feed/<id>`) is a tag
   account boosting your post. A `feed_post_reaction` row is stored, but `boost_count` on
   `GET /api/feed`, `GET /api/feed/<id>/reactions` and MCP `list_feed_post_reactions` (arg `id`,

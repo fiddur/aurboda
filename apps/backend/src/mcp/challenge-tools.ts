@@ -5,13 +5,13 @@ import {
   challengeCommentBodySchema,
   challengePostFollowBodySchema,
   type ChallengeListKind,
-  challengeThreadHideBodySchema,
   challengeThreadQuerySchema,
   type ChallengeView,
   createChallengeBodySchema,
   getChallengeToolSchema,
   joinChallengeBodySchema,
   listChallengesToolSchema,
+  setChallengeCommentHiddenToolSchema,
   updateChallengeBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
@@ -50,7 +50,7 @@ import {
 } from '../services/joined-challenge.ts'
 import { buildProfileUrl, buildShareUrl } from '../services/share-urls.ts'
 import { isPublicToVisibility, visibilityToIsPublic } from '../services/visibility.ts'
-import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
+import { errorResponse, exactlyOneError, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 import { toolErrorMessage } from './tool-errors.ts'
 
 const serialize = (record: ChallengeRecord, webHost: string | undefined, user: string) => ({
@@ -94,18 +94,6 @@ export const registerChallengeTools = (
     const acts = (await deps.isAdmin?.(user)) ?? false
     if (acts) deps.onAdminUse?.()
     return acts
-  }
-  const setHidden = async (challenge_url: string, entry_id: string, hidden: boolean) => {
-    if (!thread) return errorResponse(NO_FEDERATION)
-    const result = await setChallengeThreadEntryHidden(
-      thread,
-      user,
-      adminActs,
-      challenge_url,
-      entry_id,
-      hidden,
-    )
-    return result.ok ? jsonResponse(result.entry) : errorResponse(result.error)
   }
 
   const challengesOf: Record<ChallengeListKind, () => Promise<CallToolResult>> = {
@@ -169,14 +157,11 @@ export const registerChallengeTools = (
 - challenge_url: name, host, window and what it counts, as join_challenge would join it. Works for challenges on this or another Aurboda instance.`,
     { ...getChallengeToolSchema.shape },
     async ({ challenge_url, id, participation_id, refresh, view }) => {
-      const chosen = Object.entries({ challenge_url, id, participation_id }).filter(
-        ([, value]) => value !== undefined,
-      )
-      if (chosen.length !== 1) {
-        return errorResponse('Give exactly one of id, participation_id and challenge_url.')
-      }
+      const notOne = exactlyOneError({ id, participation_id, challenge_url })
+      if (notOne) return errorResponse(notOne)
       if (id === undefined) {
-        const untaken = untakenParameters(chosen[0]![0], { refresh, view }, [])
+        const chosen = participation_id === undefined ? 'challenge_url' : 'participation_id'
+        const untaken = untakenParameters(chosen, { refresh, view }, [])
         if (untaken) return errorResponse(untaken)
         return participation_id === undefined
           ? challengeAt(challenge_url!)
@@ -369,16 +354,20 @@ export const registerChallengeTools = (
   )
 
   server.tool(
-    'hide_challenge_comment',
-    "Hide an entry of a challenge's thread from everyone but the host (a hidden top-level entry hides its replies too). The host of the challenge or an admin only, on the host's own server.",
-    { entry_id: z.string().uuid().describe('Thread entry ID'), ...challengeThreadHideBodySchema.shape },
-    async ({ challenge_url, entry_id }) => setHidden(challenge_url, entry_id, true),
-  )
-
-  server.tool(
-    'unhide_challenge_comment',
-    "Show a hidden entry of a challenge's thread again. The host of the challenge or an admin only, on the host's own server.",
-    { entry_id: z.string().uuid().describe('Thread entry ID'), ...challengeThreadHideBodySchema.shape },
-    async ({ challenge_url, entry_id }) => setHidden(challenge_url, entry_id, false),
+    'set_challenge_comment_hidden',
+    "Hide an entry of a challenge's thread, or show a hidden one again (`hidden` true or false). A hidden entry is seen by the host and admins only, and a hidden top-level entry hides its replies too. The host of the challenge or an admin only, on the host's own server.",
+    { ...setChallengeCommentHiddenToolSchema.shape },
+    async ({ challenge_url, entry_id, hidden }) => {
+      if (!thread) return errorResponse(NO_FEDERATION)
+      const result = await setChallengeThreadEntryHidden(
+        thread,
+        user,
+        adminActs,
+        challenge_url,
+        entry_id,
+        hidden,
+      )
+      return result.ok ? jsonResponse(result.entry) : errorResponse(result.error)
+    },
   )
 }

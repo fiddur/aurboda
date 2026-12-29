@@ -111,6 +111,24 @@ export const outboundSyncAckBodySchema = z
 
 export type OutboundSyncAckBody = z.infer<typeof outboundSyncAckBodySchema>
 
+export const outboundSyncActions = ['ack', 'requeue'] as const
+
+export const updateOutboundSyncToolSchema = z
+  .object({
+    action: z.enum(outboundSyncActions).meta({
+      description:
+        'ack: the entries were written to Health Connect; requeue: try a failed or synced entry again',
+    }),
+    entries: outboundSyncAckBodySchema.shape.entries
+      .optional()
+      .meta({ description: 'For ack: the entries to acknowledge' }),
+    id: z.string().uuid().optional().meta({ description: 'For requeue: the ID of the queue entry' }),
+  })
+  .meta({
+    description: 'Input for updating the outbound sync queue over MCP',
+    id: 'UpdateOutboundSyncToolInput',
+  })
+
 export const outboundSyncAckResponseSchema = baseResponseSchema
   .extend({
     acknowledged: z.number().int().optional().meta({

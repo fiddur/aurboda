@@ -44,7 +44,7 @@ const setup = (user: string, options: FeedToolsOptions = {}) => {
     listPosts: tool('list_posts'),
     listFeedPostReactions: tool('list_feed_post_reactions'),
     publishArticleDraft: tool('publish_article_draft'),
-    setFollowedTagNotify: tool('set_followed_tag_notify'),
+    setFollowNotify: tool('set_follow_notify'),
     updateFeedPost: tool('update_feed_post'),
   }
 }
@@ -189,7 +189,7 @@ describe('get_feed_post', () => {
   })
 })
 
-describe('set_followed_tag_notify', () => {
+describe('set_follow_notify', () => {
   beforeAll(async () => {
     await startTestDb()
   }, CONTAINER_TIMEOUT)
@@ -209,13 +209,13 @@ describe('set_followed_tag_notify', () => {
       inbox_uri: 'https://tags.pub/user/running/inbox',
       tag: 'running',
     })
-    const { setFollowedTagNotify } = setup(user)
+    const { setFollowNotify } = setup(user)
 
-    const result = await setFollowedTagNotify({ notify_on_post: false, tag: '#Running' })
+    const result = await setFollowNotify({ notify_on_post: false, tag: '#Running' })
 
     expect(JSON.parse(result.content[0].text)).toMatchObject({ notify_on_post: false, tag: 'running' })
     expect((await getFeedFollowingByTag(user, 'running'))?.notify_on_post).toBe(false)
-    expect((await setFollowedTagNotify({ notify_on_post: true, tag: 'cycling' })).content[0].text).toBe(
+    expect((await setFollowNotify({ notify_on_post: true, tag: 'cycling' })).content[0].text).toBe(
       'Not following that tag',
     )
   })
