@@ -57,9 +57,12 @@ activity:
   (Started and Ended, with the length and 15 min / 30 min / 1 h buttons) or **A moment** (one time,
   for something with no length). Its one button follows the choice: **Start timer** for Starting
   now, which starts the type now with the form's title, notes, people and fields, else **Add
-  activity**. Starting now is the default, and Earlier when the page is opened from the timeline
-  with a time. Without a type chosen the button asks for one. The running strip is shown at the
-  top of the Add page too, so a timer just started can be stopped there.
+  activity**. Picking a type chooses the When last used for that type on this device, or Starting now
+  the first time; a choice made by hand stays when a type is picked, until the activity is saved.
+  Times nobody has set are those of the moment a type or a When is chosen or the page is shown again.
+  Logging out forgets the choices. Opened from the timeline with a time, the form starts at Earlier
+  and stays there. Without a type chosen the button asks for one. The running strip is shown at the top of the Add page
+  too, so a timer just started can be stopped there.
 - **Activity page.** A running activity's page shows "Running since HH:MM", the ticking time,
   **Stop** and **Discard** (a live strength session keeps its **Continue** banner instead).
 - **Timeline.** A running activity is drawn up to now, growing each minute, and its tooltip ends in

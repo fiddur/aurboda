@@ -7,18 +7,72 @@ import { useState } from 'preact/hooks'
 import { DueTodayCard } from '../../components/DueTodayCard'
 import { EditableDashboard } from '../../components/EditableDashboard'
 import { GetStartedGuide } from '../../components/GetStartedGuide'
+import { LogActivityLink } from '../../components/LogActivityLink'
 import { PeriodDashboardBar } from '../../components/PeriodSwitcher'
 import { RunningActivities } from '../../components/RunningActivities'
 import { ShareDashboardPeriodDialog } from '../../components/ShareDashboardPeriodDialog'
 import { useDashboardDraft } from '../../components/useDashboardDraft'
 import { usePeriodDashboard } from '../../components/usePeriodDashboard'
 import { useScrollRestore } from '../../components/useScrollRestore'
+import { offersLogging } from '../../components/widgets/recentActivities'
 import { fetchDashboard, fetchDashboardData, resetDashboard, saveDashboard } from '../../state/api'
 import { auth } from '../../state/auth'
 import { readCachedDashboard, writeCachedDashboard } from '../../state/dashboardCache'
 import './style.css'
 
 const browserStorage = () => window.localStorage
+
+function DashboardHeader({
+  isEditing,
+  onDone,
+  onEdit,
+  onReset,
+  showLogLink,
+}: {
+  isEditing: boolean
+  onDone: () => void
+  onEdit: () => void
+  onReset: () => void
+  showLogLink: boolean
+}) {
+  return (
+    <div class="dashboard-header">
+      <h1>Dashboard</h1>
+      <div class="dashboard-actions">
+        {isEditing ? (
+          <>
+            <button class="btn-secondary" onClick={onReset}>
+              Reset to Default
+            </button>
+            <button class="btn-primary" onClick={onDone}>
+              Done Editing
+            </button>
+          </>
+        ) : (
+          <>
+            <a class="dashboard-all-link" href="/dashboards">
+              All dashboards
+            </a>
+            {showLogLink && <LogActivityLink />}
+            <button class="btn-edit" onClick={onEdit} title="Edit Dashboard">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
+                <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
+              </svg>
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export function Dashboard() {
   const queryClient = useQueryClient()
@@ -76,40 +130,13 @@ export function Dashboard() {
 
   return (
     <div class="dashboard">
-      <div class="dashboard-header">
-        <h1>Dashboard</h1>
-        <div class="dashboard-actions">
-          {isEditing ? (
-            <>
-              <button class="btn-secondary" onClick={handleReset}>
-                Reset to Default
-              </button>
-              <button class="btn-primary" onClick={() => setIsEditing(false)}>
-                Done Editing
-              </button>
-            </>
-          ) : (
-            <>
-              <a class="dashboard-all-link" href="/dashboards">
-                All dashboards
-              </a>
-              <button class="btn-edit" onClick={() => setIsEditing(true)} title="Edit Dashboard">
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
-                  <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
-                </svg>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      <DashboardHeader
+        isEditing={isEditing}
+        showLogLink={!isLoading && !offersLogging(dashboard)}
+        onDone={() => setIsEditing(false)}
+        onEdit={() => setIsEditing(true)}
+        onReset={handleReset}
+      />
 
       {!isEditing && (
         <>
