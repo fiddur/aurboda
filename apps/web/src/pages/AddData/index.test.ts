@@ -21,8 +21,8 @@ vi.mock('../../components/TimerPlayer/runner', () => ({ timerRunner: { start: mo
 vi.mock('../../components/TimerPlayer/TimerPlayer', () => ({ ActiveTimerPlayer: () => null }))
 vi.mock('../../components/WithPicker', () => ({ WithPicker: () => null }))
 
+import { readWhenModes, rememberWhenMode } from '../../state/whenMemory'
 import { AddData } from './index'
-import { readWhenModes, rememberWhenMode } from './whenMemory'
 
 const gong = { id: 't1', name: 'Gong' }
 const type = (name: string, display_name: string, fields = {}) => ({
@@ -78,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   render(null, root)
   root.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.resetAllMocks()
 })
@@ -114,6 +115,22 @@ describe('the When choice on the Add page', () => {
     await open('/add?time=2026-12-01T10:00:00Z')
     await pick('Coffee')
     expect(chosen()).toBe('earlier')
+  })
+
+  it('brings the time of now when a type is picked, and keeps one that was set', async () => {
+    rememberWhenMode('coffee', 'moment')
+    vi.useFakeTimers({ now: new Date(2026, 11, 1, 8, 0), toFake: ['Date'] })
+    const time = () => root.querySelector<HTMLInputElement>('input[type="datetime-local"]')!
+    await open()
+    vi.setSystemTime(new Date(2026, 11, 1, 11, 0))
+    await pick('Coffee')
+    expect(time().value).toBe('2026-12-01T11:00')
+
+    time().value = '2026-12-01T09:30'
+    act(() => void time().dispatchEvent(new Event('input', { bubbles: true })))
+    await click(radio('moment'))
+    await pick('Coffee')
+    expect(time().value).toBe('2026-12-01T09:30')
   })
 
   it('is not remembered from a form that was left or not accepted', async () => {

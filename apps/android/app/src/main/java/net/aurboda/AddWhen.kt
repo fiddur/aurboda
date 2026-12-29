@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonPrimitive
 
 enum class AddWhen { Now, Earlier, Moment }
 
-/** The mode for a picked type: the one chosen by hand, else the one last used for it, else Starting now. */
 fun whenModeFor(
     type: String,
     stored: Map<String, AddWhen>,

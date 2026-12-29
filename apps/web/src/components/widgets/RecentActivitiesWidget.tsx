@@ -130,7 +130,6 @@ export function RecentActivitiesWidget({
   note,
 }: {
   config: RecentActivitiesCardConfig
-  /** The board is being arranged: the card offers no logging then. */
   isEditing?: boolean
   note?: string
 }) {

@@ -29,10 +29,11 @@ format) is converted with the cached activity types when it is sent.
 As on the web form, a **When** choice under the activity type decides the rest of the form and the
 one button's label. Picking a type chooses the When last used for that type on this device
 (`AddWhenStore`; the web form keeps its own), or Starting now the first time; a choice made by hand
-stays when a type is picked, until a save. A choice counts as used once its entry is queued.
-**Starting now** shows no time fields and its button says **Start timer**: it queues an activity
-that starts at the moment of the tap, has no end and carries `in_progress: true` in its data, the
-same activity `POST /activities/start` would make (see [activity
+stays when a type is picked, until a save. A choice counts as used once its entry is queued. Times
+nobody has set are those of the moment a type or a When is chosen, and logging out forgets the
+choices. **Starting now** shows no time fields and its button says **Start timer**: it queues an
+activity that starts at the moment of the tap, has no end and carries `in_progress: true` in its
+data, the same activity `POST /activities/start` would make (see [activity
 timers](features/activity-timers.md)), so a timer starts offline too and is stopped on Home or from
 a timer widget. **Earlier** asks for **Started** (an hour ago) and **Ended** (now) and shows the
 length under them, or "The end is before the start", which then also stops a submit. **A moment**

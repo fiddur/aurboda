@@ -18,4 +18,8 @@ object AddWhenStore {
             .putString(MODES_KEY, encodeWhenModes(load(context) + (type to mode)))
             .apply()
     }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+    }
 }

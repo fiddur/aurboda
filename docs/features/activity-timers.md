@@ -59,6 +59,8 @@ activity:
   now, which starts the type now with the form's title, notes, people and fields, else **Add
   activity**. Picking a type chooses the When last used for that type on this device, or Starting now
   the first time; a choice made by hand stays when a type is picked, until the activity is saved.
+  Times nobody has set are those of the moment a type or a When is chosen. Logging out forgets the
+  choices.
   Opened from the timeline with a time, the form starts at Earlier and stays there.
   Without a type chosen the button asks for one. The running strip is shown at the top of the Add page
   too, so a timer just started can be stopped there.

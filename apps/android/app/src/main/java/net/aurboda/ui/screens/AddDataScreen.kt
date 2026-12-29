@@ -1061,6 +1061,16 @@ private fun AddActivityTab(
     var startTimeMillis by remember { mutableLongStateOf(nowEpochMillis() - ADD_EARLIER_DEFAULT_MILLIS) }
     var endTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
     var momentMillis by remember { mutableLongStateOf(nowEpochMillis()) }
+    var timesSet by remember { mutableStateOf(false) }
+    // Times nobody has set follow the clock, however long the form has been open.
+    val refreshTimes: () -> Unit = {
+        if (!timesSet) {
+            val now = nowEpochMillis()
+            startTimeMillis = now - ADD_EARLIER_DEFAULT_MILLIS
+            endTimeMillis = now
+            momentMillis = now
+        }
+    }
     var notes by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
     var showComment by remember { mutableStateOf(false) }
@@ -1140,6 +1150,7 @@ private fun AddActivityTab(
             onTypeSelected = { newType ->
                 selectedType = newType
                 whenMode = whenModeFor(newType, AddWhenStore.load(context), whenPickedByHand, whenMode)
+                refreshTimes()
                 structuredData = emptyMap()
             },
         )
@@ -1149,6 +1160,7 @@ private fun AddActivityTab(
             onSelected = {
                 whenMode = it
                 whenPickedByHand = true
+                refreshTimes()
             },
         )
 
@@ -1158,12 +1170,18 @@ private fun AddActivityTab(
                 DateTimePickerField(
                     label = "Started",
                     epochMillis = startTimeMillis,
-                    onChanged = { startTimeMillis = it },
+                    onChanged = {
+                        startTimeMillis = it
+                        timesSet = true
+                    },
                 )
                 DateTimePickerField(
                     label = "Ended",
                     epochMillis = endTimeMillis,
-                    onChanged = { endTimeMillis = it },
+                    onChanged = {
+                        endTimeMillis = it
+                        timesSet = true
+                    },
                 )
                 val length = addLengthLabel(startTimeMillis, endTimeMillis)
                 if (length != null) {
@@ -1180,7 +1198,10 @@ private fun AddActivityTab(
                 DateTimePickerField(
                     label = "Time",
                     epochMillis = momentMillis,
-                    onChanged = { momentMillis = it },
+                    onChanged = {
+                        momentMillis = it
+                        timesSet = true
+                    },
                 )
                 AddHelperText("Something with no length, like a coffee or a pill.")
             }
@@ -1348,10 +1369,8 @@ private fun AddActivityTab(
                             selectedType = ""
                             whenPickedByHand = false
                             title = ""
-                            val resetAt = nowEpochMillis()
-                            startTimeMillis = resetAt - ADD_EARLIER_DEFAULT_MILLIS
-                            endTimeMillis = resetAt
-                            momentMillis = resetAt
+                            timesSet = false
+                            refreshTimes()
                             notes = ""
                             comment = ""
                             showComment = false

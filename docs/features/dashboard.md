@@ -282,7 +282,7 @@ detail page. With nothing to list it says so ("Nothing logged today", "No activi
 30 days"). On your own rolling dashboard a card for today has a **+ Log** link to **Add** in its header,
 with or without activities; visitors, period dashboards and edit mode have none. When Home shows no
 such card (none added, its section stored as collapsed, or a period dashboard), **+ Log** is in the
-page's header next to the pencil.
+page's header next to the pencil. Folding a section by its title is not stored and does not move it.
 
 **Configuration:** `window`, `today` (every activity that overlaps today in your timezone, default:
 one that started before midnight and ended after it, or is still running, is listed too) or `latest` (the most

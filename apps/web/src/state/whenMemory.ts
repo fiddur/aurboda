@@ -1,4 +1,4 @@
-import type { WhenMode } from './when'
+import type { WhenMode } from '../pages/AddData/when'
 
 const STORAGE_KEY = 'aurboda.add.whenModes'
 const WHEN_MODES: readonly unknown[] = ['now', 'earlier', 'moment'] satisfies WhenMode[]
@@ -24,6 +24,15 @@ export const rememberWhenMode = (type: string, mode: WhenMode): void => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(modes)))
   } catch {
     // Without storage the form starts at Starting now, as it does for a new type.
+  }
+}
+
+/** Forgets the choices: the next to log in on this browser may be someone else. */
+export const clearWhenModes = (): void => {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Unreadable storage holds nothing to clear.
   }
 }
 

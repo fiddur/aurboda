@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { readWhenModes, rememberWhenMode, whenModeFor } from './whenMemory'
+import { clearWhenModes, readWhenModes, rememberWhenMode, whenModeFor } from './whenMemory'
 
 const KEY = 'aurboda.add.whenModes'
 
@@ -10,6 +10,7 @@ beforeEach(() => {
   stored.clear()
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => stored.get(key) ?? null,
+    removeItem: (key: string) => void stored.delete(key),
     setItem: (key: string, value: string) => void stored.set(key, value),
   })
 })
@@ -39,12 +40,20 @@ describe('the remembered When choices', () => {
     expect([...readWhenModes()]).toEqual([['coffee', 'moment']])
   })
 
+  it('are forgotten when cleared', () => {
+    rememberWhenMode('coffee', 'moment')
+    clearWhenModes()
+    expect(readWhenModes().size).toBe(0)
+    expect(stored.size).toBe(0)
+  })
+
   it('are empty when the browser gives no storage', () => {
     const refuse = () => {
       throw new Error('Storage is off')
     }
-    vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse })
+    vi.stubGlobal('localStorage', { getItem: refuse, removeItem: refuse, setItem: refuse })
     expect(() => rememberWhenMode('coffee', 'moment')).not.toThrow()
+    expect(clearWhenModes).not.toThrow()
     expect(readWhenModes().size).toBe(0)
   })
 })

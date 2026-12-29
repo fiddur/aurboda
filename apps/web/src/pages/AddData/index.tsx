@@ -36,6 +36,7 @@ import {
   type ActivityType,
   type ActivityTypeDefinition,
 } from '../../state/api'
+import { readWhenModes, rememberWhenMode, whenModeFor } from '../../state/whenMemory'
 import { toDisplayName } from '../../utils/displayName'
 import { buildActivityData, newTypeToCreate } from './activityData'
 import { catalogUnitOptions, chosenCatalogUnit, metricLabel, plainMetricUnit } from './metricUnit'
@@ -53,7 +54,6 @@ import {
   type WhenMode,
   type WhenTimes,
 } from './when'
-import { readWhenModes, rememberWhenMode, whenModeFor } from './whenMemory'
 import './style.css'
 
 type Tab = 'activity' | 'metric'
@@ -437,6 +437,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const [when, setWhen] = useState<WhenMode>(() => initialWhen(prefill))
   const [whenChosen, setWhenChosen] = useState(() => initialWhen(prefill) !== 'now')
   const [times, setTimes] = useState<WhenTimes>(() => initialTimes(prefill, new Date()))
+  const [timesSet, setTimesSet] = useState(() => initialWhen(prefill) !== 'now')
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [comment, setComment] = useState('')
@@ -469,10 +470,21 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const timers = timerChoices(selectedTypeDef, when)
   const timer = chosenTimer(timers, timerId)
 
+  /** Times nobody has set follow the clock, however long the form has been open. */
+  const refreshTimes = () => {
+    if (!timesSet) setTimes(initialTimes(undefined, new Date()))
+  }
+
+  const changeTimes = (changed: WhenTimes) => {
+    setTimes(changed)
+    setTimesSet(true)
+  }
+
   const pickType = (type: string) => {
     setActivityType(type)
     setTypeMissing(false)
     if (!whenChosen) setWhen(whenModeFor(type, readWhenModes()))
+    refreshTimes()
     setStructuredData({})
     setListData({})
     setTimerId(undefined)
@@ -481,6 +493,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const chooseWhen = (mode: WhenMode) => {
     setWhen(mode)
     setWhenChosen(true)
+    refreshTimes()
   }
 
   const resetForm = () => {
@@ -494,6 +507,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
     setStructuredData({})
     setListData({})
     setTimes(initialTimes(undefined, new Date()))
+    setTimesSet(false)
   }
 
   const startWithTimer = (chosen: Timer) => {
@@ -595,7 +609,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
       />
 
       <WhenControl mode={when} onChange={chooseWhen} />
-      <WhenFields mode={when} times={times} onChange={setTimes} />
+      <WhenFields mode={when} times={times} onChange={changeTimes} />
       <TimerChips choices={timers} selected={timer?.id} onPick={setTimerId} />
 
       <div class="form-field">
