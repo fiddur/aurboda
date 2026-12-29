@@ -16,7 +16,7 @@ would notice gets no line.
 - **Password sign-in needs a PostgreSQL that asks for passwords.** If yours shares a machine or pod with Aurboda, check it before you upgrade. [Read more](docs/docker.md#postgresql-must-check-passwords)
 - **An email address belongs to one account.** Where several accounts had confirmed the same one, the oldest keeps it and the others get a notification to set another. [Read more](docs/account-recovery.md#verifying-the-address)
 - **The Android app renews its sign-in by itself.** Update it, since an older app can be signed out after 30 days, and Settings in the app now has Sign out everywhere too. [Read more](docs/android-app.md#the-apps-session)
-- **Smaller fixes.** Edited and deleted measurements stay that way, challenge standings load when a member has left Aurboda, maps no longer cover dialogs, and the sign-in provider form shows the redirect URI.
+- **Smaller fixes.** Synced measurements you edit or delete stay that way, challenge standings load when a member has left Aurboda, maps no longer cover dialogs, and the sign-in provider form shows the redirect URI.
 
 ## 2026-12-28.2
 
