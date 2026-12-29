@@ -1118,6 +1118,7 @@ const main = async () => {
   const confirmationWays = createConfirmationWays({
     countPasskeys,
     emailConfigured: mailer.isConfigured,
+    isValidUsername,
     passwordSignIn,
     store: centralDb,
   })
@@ -1172,7 +1173,9 @@ const main = async () => {
     change: createPasswordChange({ ...passwordDeps, passwordSignIn }),
     remove: createPasswordRemoval({
       ...passwordDeps,
+      createUnconfirmedToken: (user, issuedAt) => auth.createToken(user, { issuedAt }),
       hasOtherWayIn: passwordOnly.hasOtherWayIn,
+      passwordSignIn,
       setPasswordLogin: centralDb.setPasswordLogin,
     }),
   }

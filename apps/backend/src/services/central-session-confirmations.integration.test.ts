@@ -85,6 +85,17 @@ describe('session_confirmations', () => {
     expect(await hashes()).toEqual(['new', 'running'])
   })
 
+  test('saving does not wait for an ended row someone else has locked', async () => {
+    await centralDb.saveSessionConfirmation(row('locked', 0, 'bob'), at(0))
+    await centralDb.saveSessionConfirmation(row('ended', 0), at(0))
+    await withTransaction(centralPool, async (other) => {
+      await other.query("DELETE FROM session_confirmations WHERE token_hash = 'locked'")
+      await centralDb.saveSessionConfirmation(row('new', 30), at(30))
+      expect(await hashes()).toEqual(['locked', 'new'])
+    })
+    expect(await hashes()).toEqual(['new'])
+  })
+
   test('copies a running row with the same times, and leaves the first', async () => {
     await centralDb.saveSessionConfirmation(row('a'), at(0))
     await centralDb.copySessionConfirmation('a', 'b', at(29))

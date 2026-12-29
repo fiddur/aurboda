@@ -150,10 +150,12 @@ describe('createConfirmationWays', () => {
     disabled = [] as string[],
     account = null as Partial<UserAccount> | null,
     emailConfigured = true,
+    nameAllowed = true,
   } = {}) =>
     createConfirmationWays({
       countPasskeys: async () => passkeys,
       emailConfigured: async () => emailConfigured,
+      isValidUsername: () => nameAllowed,
       now: () => NOW,
       passwordSignIn: async () => passwordsOn,
       store: {
@@ -229,6 +231,7 @@ describe('createConfirmationWays', () => {
       ['an address that is not verified', { account: { ...verified, email_verified_at: null } }, false],
       ['no address', { account: { ...verified, email: null } }, false],
       ['a server that sends no email', { account: verified, emailConfigured: false }, false],
+      ['a name recovery refuses', { account: verified, nameAllowed: false }, false],
     ])('%s', async (_name, options, recovery_email) => {
       expect(await ways(options)).toEqual({ ...nothing, recovery_email })
     })

@@ -122,10 +122,12 @@ export type PasswordRemover = (
   beginAttempt: () => PasswordAttempt,
 ) => Promise<PasswordRemovalResult>
 
-export interface PasswordRemovalDeps extends Omit<PasswordChangeDeps, 'passwordSignIn'> {
+export interface PasswordRemovalDeps extends PasswordChangeDeps {
   /** Whether the account has a passkey or an enabled linked provider. */
   hasOtherWayIn: (username: string) => Promise<boolean>
   setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
+  /** A session that does not count as confirmed, for when a password is not taken as proof of who it is. */
+  createUnconfirmedToken: (username: string, issuedAt: Date) => string
   newPassword?: () => string
 }
 
@@ -141,7 +143,9 @@ export const createPasswordRemoval =
     hasOtherWayIn,
     setPassword,
     setPasswordLogin,
+    passwordSignIn,
     createSessionToken,
+    createUnconfirmedToken,
     audit,
     mailer,
     newPassword = () => randomBytes(32).toString('base64url'),
@@ -156,6 +160,7 @@ export const createPasswordRemoval =
 
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     if (!(await hasOtherWayIn(username))) return { error: 'only_way_in', ok: false }
+    const createToken = (await passwordSignIn()) ? createSessionToken : createUnconfirmedToken
     await setPassword(username, newPassword())
     await setPasswordLogin(username, false)
     const validFrom = await endSessions(enderDeps, username)
@@ -167,5 +172,5 @@ export const createPasswordRemoval =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password removal notice mail failed'))
-    return { ok: true, token: await createSessionToken(username, sessionAfter(validFrom)) }
+    return { ok: true, token: await createToken(username, sessionAfter(validFrom)) }
   }

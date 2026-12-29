@@ -63,6 +63,12 @@ export const createSessionConfirmationsApi = (
        ON CONFLICT (token_hash) DO NOTHING`,
       [token_hash, username, confirmed_from, confirmed_until],
     )
-    await client.query('DELETE FROM session_confirmations WHERE confirmed_until <= $1', [now])
+    // Skipping locked rows: a sign-in must not wait for whoever else is deleting one.
+    await client.query(
+      `DELETE FROM session_confirmations WHERE token_hash IN (
+         SELECT token_hash FROM session_confirmations WHERE confirmed_until <= $1 FOR UPDATE SKIP LOCKED
+       )`,
+      [now],
+    )
   },
 })

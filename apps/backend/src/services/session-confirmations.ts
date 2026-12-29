@@ -66,7 +66,7 @@ export const createSessionConfirmations = ({
         at,
       )
     } catch (error) {
-      log.error(`⚠️ Recording a sign-in of ${username} as confirmed failed:`, error)
+      log.error(`⚠️ Recording the sign-in of ${username} or dropping ended records failed:`, error)
     }
     return token
   },
@@ -83,12 +83,21 @@ export interface ConfirmationWaysDeps {
   /** The admin's switch; off, a password signs in only an account with no other way in. */
   passwordSignIn: () => Promise<boolean>
   emailConfigured: () => Promise<boolean>
+  /** Recovery refuses an account whose name today's rule does not allow. */
+  isValidUsername: (username: string) => boolean
   now?: () => Date
 }
 
 /** The ways an account has to confirm: those that would sign it in now, and whether it can be sent a recovery link. */
 export const createConfirmationWays =
-  ({ store, countPasskeys, passwordSignIn, emailConfigured, now = () => new Date() }: ConfirmationWaysDeps) =>
+  ({
+    store,
+    countPasskeys,
+    passwordSignIn,
+    emailConfigured,
+    isValidUsername,
+    now = () => new Date(),
+  }: ConfirmationWaysDeps) =>
   async (username: string): Promise<ConfirmationWays> => {
     const [passwordLogin, passwordsOn, passkeys, linked, account, canSendMail] = await Promise.all([
       store.getPasswordLogin(username),
@@ -108,6 +117,6 @@ export const createConfirmationWays =
         id: provider.id,
         login_hint: email,
       })),
-      recovery_email: canSendMail && isRecoverable(account, now()),
+      recovery_email: canSendMail && isValidUsername(username) && isRecoverable(account, now()),
     }
   }

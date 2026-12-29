@@ -52,6 +52,9 @@ const setup = ({
   const beginAttempt = vi.fn((): PasswordAttempt => attempt)
   const removalDeps = {
     ...deps,
+    createUnconfirmedToken: vi.fn(
+      (username: string, issuedAt: Date) => `unconfirmed-for-${username}@${issuedAt.getTime()}`,
+    ),
     hasOtherWayIn: vi.fn(async (_username: string) => otherWayIn),
     newPassword: () => 'random password',
     setPasswordLogin: vi.fn(async (_username: string, _enabled: boolean) => {
@@ -201,9 +204,13 @@ describe('createPasswordRemoval', () => {
     expect(sent[0].message.subject).toBe('Your Aurboda password was removed')
   })
 
-  test('works with password sign-in off', async () => {
-    const { beginAttempt, remove } = setup({ passwordsOn: false })
-    expect((await remove('alice', removal, beginAttempt)).ok).toBe(true)
+  test('works with password sign-in off, but does not confirm the session', async () => {
+    const { beginAttempt, confirmations, remove } = setup({ passwordsOn: false })
+    const result = await remove('alice', removal, beginAttempt)
+    expect(result).toEqual({ ok: true, token: `unconfirmed-for-alice@${NOW.getTime() + 1}` })
+    expect(
+      await confirmations.confirmedUntil('alice', `unconfirmed-for-alice@${NOW.getTime() + 1}`),
+    ).toBeNull()
   })
 
   test('a wrong password is a failed attempt and changes nothing', async () => {
