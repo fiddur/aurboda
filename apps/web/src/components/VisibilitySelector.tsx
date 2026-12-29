@@ -49,6 +49,7 @@ interface Props<T extends string> {
   legend?: string
   /** Inline, labels-only layout for dense list rows (drops the per-option hints). */
   compact?: boolean
+  disabled?: boolean
 }
 
 export function VisibilitySelector<T extends string>({
@@ -58,9 +59,10 @@ export function VisibilitySelector<T extends string>({
   name,
   legend = 'Visibility',
   compact = false,
+  disabled = false,
 }: Props<T>) {
   return (
-    <fieldset class={compact ? 'visibility-selector compact' : 'visibility-selector'}>
+    <fieldset class={compact ? 'visibility-selector compact' : 'visibility-selector'} disabled={disabled}>
       <legend>{legend}</legend>
       {options.map((opt) => (
         <label key={opt.value} class="visibility-option">

@@ -20,10 +20,13 @@ import type {
 import { periodLabel } from '@aurboda/api-spec'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { AttributionLink } from '../../components/AttributionLink'
+import { DashboardShareControl } from '../../components/DashboardShareControl'
+import { DashboardStarterStrip } from '../../components/DashboardStarterStrip'
 import { EditableDashboard } from '../../components/EditableDashboard'
+import { clearEditParam, readEditParam } from '../../components/editParam'
 import { readPeriodParam, writePeriodParam } from '../../components/periodParam'
 import { PeriodDashboardBar, PeriodSwitcher } from '../../components/PeriodSwitcher'
 import { PublicMissing } from '../../components/PublicMissing'
@@ -40,6 +43,7 @@ import {
   updateSharedDashboard,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { patchCachedSharedDashboard } from '../../state/sharedDashboardsCache'
 import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
 import { PublicChallenge } from '../Challenges/PublicChallenge'
@@ -52,7 +56,8 @@ const gridClass = (type: SectionType): string =>
 
 function OwnerSharedDashboard({ username, slug }: { username: string; slug: string }) {
   const queryClient = useQueryClient()
-  const [isEditing, setIsEditing] = useState(false)
+  const [isEditing, setIsEditing] = useState(readEditParam)
+  useEffect(clearEditParam, [])
 
   const listQuery = useQuery({
     queryFn: listSharedDashboards,
@@ -70,10 +75,10 @@ function OwnerSharedDashboard({ username, slug }: { username: string; slug: stri
       alert('Failed to save the dashboard. Please try again.')
     },
     onSaved: async (_id, updated) => {
-      await queryClient.cancelQueries({ queryKey: ['sharedDashboards'] })
-      queryClient.setQueryData(['sharedDashboards'], (old: SharedDashboard[] | undefined) =>
-        old?.map((d) => (d.id === updated.id ? updated : d)),
-      )
+      await patchCachedSharedDashboard(queryClient, updated.id, {
+        config: updated.config,
+        updated_at: updated.updated_at,
+      })
       void queryClient.invalidateQueries({ queryKey: ['dashboardData', updated.id] })
     },
   })
@@ -99,11 +104,12 @@ function OwnerSharedDashboard({ username, slug }: { username: string; slug: stri
   }
 
   return (
-    <div class="dashboard public-dashboard">
+    <div class="dashboard public-dashboard owner-dashboard">
       <div class="dashboard-header">
         <h1>{share.name}</h1>
         <div class="dashboard-actions">
           <AttributionLink username={username} />
+          <DashboardShareControl share={share} username={username} />
           {isEditing ? (
             <button class="btn-primary" onClick={() => setIsEditing(false)}>
               Done Editing
@@ -152,6 +158,7 @@ function OwnerSharedDashboardBody({
 }) {
   const period = usePeriodDashboard(share.id, config, (key) => fetchSharedDashboardData(share.id, key))
   const [sharingPeriod, setSharingPeriod] = useState<string | null>(null)
+  const [startsBlank, setStartsBlank] = useState(false)
   useScrollRestore(share.id, period?.period)
   return (
     <>
@@ -163,6 +170,14 @@ function OwnerSharedDashboardBody({
           period={sharingPeriod}
           publishedUrl={share.visibility === 'private' ? undefined : share.share_url}
           onClose={() => setSharingPeriod(null)}
+        />
+      )}
+      {isEditing && !startsBlank && config.sections.length === 0 && (
+        <DashboardStarterStrip
+          onBlank={() => setStartsBlank(true)}
+          onStart={(starter) =>
+            onChange(config.description ? { ...starter, description: config.description } : starter)
+          }
         />
       )}
       <EditableDashboard
@@ -373,7 +388,7 @@ export function PublicResource() {
   // Owner of this profile → their live, editable dashboard, independent of the
   // (unauthenticated) public fetch — so a transient failure of that
   // fetch doesn't strip the owner of their editable view.
-  if (isOwner) return <OwnerSharedDashboard username={username} slug={slug} />
+  if (isOwner) return <OwnerSharedDashboard key={slug} username={username} slug={slug} />
 
   if (!data?.success || isNotFound(query.error)) return <NotFound query={query} />
 

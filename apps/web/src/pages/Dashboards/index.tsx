@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { editHref } from '../../components/editParam'
 import { itemPageHref } from '../../components/sessions/sessionView'
 import { useCopyLink } from '../../components/ShareControls'
 import {
@@ -34,6 +35,7 @@ import {
   updateSharedExercise,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { addCachedSharedDashboard } from '../../state/sharedDashboardsCache'
 import { toDisplayName } from '../../utils/displayName'
 import { hasPeriodLock } from './periodLock'
 import { PeriodLockEditor } from './PeriodLockEditor'
@@ -236,8 +238,10 @@ export function Dashboards() {
       }),
     onError: () => alert('Failed to create the dashboard. Please try again.'),
     onSuccess: (created) => {
+      addCachedSharedDashboard(queryClient, created)
       void queryClient.invalidateQueries({ queryKey: ['sharedDashboards'] })
-      route(dashboardPath(created.slug))
+      const path = dashboardPath(created.slug)
+      route(created.config.sections.length === 0 ? editHref(path) : path)
     },
   })
 

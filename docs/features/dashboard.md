@@ -618,7 +618,8 @@ Besides the home dashboard you can have any number of others, each with its own
 config. **Dashboards** (`/dashboards`, in the sidebar's Sharing section, and the
 **All dashboards** link next to the home dashboard's title) lists the home dashboard
 first and then every other one, with its visibility, a View link and, unless it is
-private, Copy link. Each one opens and is edited at `/u/<you>/<slug>`.
+private, Copy link. Each one opens and is edited at `/u/<you>/<slug>`, where the header also shows
+who can see it and changes that (see [Sharing](./sharing.md#using-it-in-the-web-app)).
 
 A new dashboard starts from a preset (the name is prefilled from it until you type
 your own) and is **private**:
@@ -635,6 +636,12 @@ your own) and is **private**:
   home and away, distinct places, the most visited). The preset has no per-sport
   card, since sport types are your own: add an activity card per type (running,
   cycling, a gym visit type) from the editor.
+
+One made without sections opens ready to edit: the page is opened with `?edit=1`, which it takes out
+of the address at once, so a reload or a copied address does not start editing. The others open to
+look at. While your dashboard has no sections and is being edited, a strip above it offers the same
+three starting points: **Blank** puts the strip away for that visit, the other two fill the
+dashboard (a description already written stays) and editing goes on.
 
 The presets are defined once in `@aurboda/api-spec` (`dashboardPresetConfigs`; `home`
 is resolved from your settings on the server), and `POST /shared-dashboards` and the
