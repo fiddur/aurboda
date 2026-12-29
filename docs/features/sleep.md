@@ -76,6 +76,7 @@ A sleep recorded with **Sleep as Android** is the exception. When it has sleep p
 outranks an overlapping sleep from Health Connect, Withings, Google Fit, Google Health or Apple Health, and keeps
 its own times, title and stages. Sleep as Android also saves sleeps without phases. Such a sleep gives way
 to one of those sources when that one does have them and covers more than half of it, and still leads otherwise.
+Once you edit a Sleep as Android sleep, your edit leads over those sources, with or without phases.
 
 The sleep that gives way is kept as a source record of the night. When it covers two recordings, both stay and it
 goes with the one it overlaps most. Garmin and Oura measure the night themselves, so with those the rule above

@@ -512,11 +512,11 @@ const rederiveHealthConnectHistory = async (user: string): Promise<void> => {
 
 const splitSleepAsAndroidSleeps = async (user: string): Promise<void> => {
   try {
-    const { overwritten, sessions, skipped } = await splitSleepAsAndroidSleepsOnce(user)
+    const { failed, overwritten, sessions, skipped } = await splitSleepAsAndroidSleepsOnce(user)
     if (skipped || sessions === 0) return
     console.info(
       `😴 Sleep as Android history for ${user}: ${sessions} session(s) under their own source, ` +
-        `${overwritten} of them restored from a copy`,
+        `${overwritten} of them restored from a copy, ${failed} record(s) skipped`,
     )
   } catch (error) {
     console.error(`⚠️ Sleep as Android history failed for ${user}:`, error)

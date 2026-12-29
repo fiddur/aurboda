@@ -271,9 +271,9 @@ The Garmin sleep date comes from the client record id plus the session's zone of
 
 The provider's own sync then upserts onto the **same row** (`ON CONFLICT (source, external_id)`) and enriches it: Gravl adds the sets, Garmin adds distance/calories/HR and the per-second detail. Rows written before this existed (no `external_id`) are claimed rather than duplicated: a `garmin` row with the same `garmin_activity_id`, a `health_connect` row with the same client record, or one at the same type and start time.
 
-The provider is the authority on such a row's type and title ([#1831](https://github.com/fiddur/aurboda/issues/1831)). Health Connect knows fewer activity types (anything else arrives as the generic `exercise`) and carries no title, so its copy only fills in: it may turn a stored `exercise` into a more specific type and give an untitled row a title, but never replaces a specific type or a non-empty title, whether the copy arrives before or after the provider's own sync. The provider's sync still overwrites both. Plain `health_connect` rows keep taking the latest record's type and title.
+The provider is the authority on such a row's type and title ([#1831](https://github.com/fiddur/aurboda/issues/1831)). Health Connect knows fewer activity types (anything else arrives as the generic `exercise`) and carries no title, so its copy only fills in: it may turn a stored `exercise` into a more specific type and give an untitled row a title, but never replaces a specific type or a non-empty title, whether the copy arrives before or after the provider's own sync. The provider's sync still overwrites both. Plain `health_connect` rows and [Sleep as Android](#sleep-as-android) sessions keep taking the latest record's type and title.
 
-Each recognised session also enqueues a **source enrichment** job so the provider is asked for that session right away instead of at the next poll (one minute delay, retried with backoff; Garmin jobs collapse to one sync per kind per user). A Garmin activity job also retries while Garmin has not served the activity's detail yet (the row has no `data.detail_synced`), and a detail that lands later refreshes any existing share of the activity (see [Garmin](./garmin.md#auto-sync)). Health Connect deletions only remove `health_connect` rows, and a deleted session takes its notes with it (the synced note and any comments and replies on it); a re-sourced row belongs to its provider and stays — though the provider itself can still drop it: Gravl removes its copy of a session its API reports as `External`, a round-trip of another app's session (see [Gravl](./gravl.md#what-is-deliberately-not-imported)). Nothing is merged or deleted retroactively — pairs that existed before are still hidden by the query-time cross-source merge.
+Each recognised session also enqueues a **source enrichment** job so the provider is asked for that session right away instead of at the next poll (one minute delay, retried with backoff; Garmin jobs collapse to one sync per kind per user). A Garmin activity job also retries while Garmin has not served the activity's detail yet (the row has no `data.detail_synced`), and a detail that lands later refreshes any existing share of the activity (see [Garmin](./garmin.md#auto-sync)). Health Connect deletions only remove `health_connect` rows and [Sleep as Android](#sleep-as-android) sessions, and a deleted session takes its notes with it (the synced note and any comments and replies on it); a re-sourced row belongs to its provider and stays — though the provider itself can still drop it: Gravl removes its copy of a session its API reports as `External`, a round-trip of another app's session (see [Gravl](./gravl.md#what-is-deliberately-not-imported)). Nothing is merged or deleted retroactively — pairs that existed before are still hidden by the query-time cross-source merge.
 
 #### Sleep as Android
 
@@ -287,12 +287,13 @@ app wrote last. The session is therefore told by its writing app and its start, 
   for any Health Connect sleep.
 - Deleting the last Health Connect record of a session takes the `sleep_as_android` row and its notes with it,
   since nothing else fills that row. The copy stays, and shows again.
-- Where sleeps overlap, a session with sleep phases outranks the ones passed on from elsewhere, see
-  [Overlapping sleeps](features/sleep.md#overlapping-sleeps).
+- Where sleeps overlap, a session with sleep phases, or one you edited, outranks the ones passed on from
+  elsewhere, see [Overlapping sleeps](features/sleep.md#overlapping-sleeps).
 - Sessions stored before this are moved to the new source once at startup (the `sleep_as_android_source_v1`
   migration). The row keeps its id, so its notes, comments and people stay with it. Where a copy had taken the
-  row over, the session and the copy are stored again from the raw records, each on its own row. A night you
-  deleted stays deleted.
+  row over, it gets the session's title, end and data back from the raw records in the same statement, and the
+  copy a row of its own. A night you deleted stays deleted, with the content it had. A record that cannot be
+  stored is logged and passed over.
 
 Only sleep sessions are stored this way. Heart rate that Sleep as Android writes stays `health_connect`.
 

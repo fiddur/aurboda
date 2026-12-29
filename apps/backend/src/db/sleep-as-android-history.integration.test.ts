@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { insertActivity } from './activities/index.ts'
+import { getSleepSessions, insertActivity, insertOverride, restoreActivity } from './activities/index.ts'
 import { query } from './connection.ts'
 import { deleteHealthConnectRecords, processHealthConnectBatch } from './health-connect.ts'
 import { insertRawRecords } from './raw-records.ts'
@@ -83,6 +83,35 @@ const notesOf = async (user: string, id: string) =>
     (row) => row.content,
   )
 
+/** The night at `id` as a user leaves it who moves its start an hour and forty minutes later. */
+const editNight = async (user: string, id: string): Promise<string> => {
+  const edited = await insertOverride(user, [id], {
+    activity_type: 'sleep',
+    end_time: new Date('2026-12-11T04:30:00.000Z'),
+    start_time: new Date('2026-12-10T22:40:00.000Z'),
+    title: 'Edited',
+  })
+  return edited!.id!
+}
+
+const expectOnlyEdited = async (user: string, edited: string): Promise<void> => {
+  const rows = await sleeps(user)
+  expect(rows).toHaveLength(3)
+  expect(rows.filter((row) => row.superseded_by === null).map((row) => row.id)).toEqual([edited])
+  const nights = await getSleepSessions(
+    user,
+    new Date('2026-12-10T12:00:00Z'),
+    new Date('2026-12-11T12:00:00Z'),
+  )
+  expect(nights).toHaveLength(1)
+  expect(nights[0]).toMatchObject({
+    end_time: new Date('2026-12-11T04:30:00.000Z'),
+    id: edited,
+    start_time: new Date('2026-12-10T22:40:00.000Z'),
+    title: 'Edited',
+  })
+}
+
 describe('Sleep as Android sleeps', () => {
   beforeAll(async () => {
     await startTestDb()
@@ -125,11 +154,47 @@ describe('Sleep as Android sleeps', () => {
       expect(await notesOf(user, session.id)).toEqual(['#home'])
     })
 
+    test('and a copy in one batch keep the notes of their own record', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own, { ...copy, notes: 'from the copy' }])
+      const [session, other] = await sleeps(user)
+      expect(await notesOf(user, session.id)).toEqual(['#home'])
+      expect(await notesOf(user, other.id)).toEqual(['from the copy'])
+    })
+
+    test('without notes does not get those of a copy in the same batch', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        { ...own, notes: undefined },
+        { ...copy, notes: 'from the copy' },
+      ])
+      const [session, other] = await sleeps(user)
+      expect(await notesOf(user, session.id)).toEqual([])
+      expect(await notesOf(user, other.id)).toEqual(['from the copy'])
+    })
+
+    test('takes over a title changed in Sleep as Android', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [{ ...own, title: 'Nap' }])
+      expect((await sleeps(user)).map((row) => row.title)).toEqual(['Nap'])
+    })
+
+    test('that the user edited stays on top of a copy that arrives later and starts earlier', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+      const [session] = await sleeps(user)
+      const edited = await editNight(user, session.id)
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [copy])
+      await expectOnlyEdited(user, edited)
+    })
+
     test('is on top of a Withings night that arrives later', async () => {
       const user = getTestUser()
       await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
       await insertActivity(user, {
         activity_type: 'sleep',
+        data: { deep_sleep_seconds: 5400, light_sleep_seconds: 14_400, rem_sleep_seconds: 5400 },
         end_time: new Date('2026-12-11T06:00:00Z'),
         external_id: 'withings-sleep-1',
         source: 'withings',
@@ -191,6 +256,32 @@ describe('Sleep as Android sleeps', () => {
       expect(rows[0]).toMatchObject({ origin: GOOGLE, superseded_by: null })
     })
 
+    test('leaves one of two copies live that started before midnight UTC', async () => {
+      const user = getTestUser()
+      const session = sleepRecord(SLEEP_AS_ANDROID, 'late', { startTime: '2026-12-11T00:10:00.000Z' })
+      const copies = ['2026-12-10T23:20:00.000Z', '2026-12-10T23:40:00.000Z'].map((startTime, i) =>
+        sleepRecord(GOOGLE, `early-${i}`, { startTime }),
+      )
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [session, ...copies])
+      await deleteHealthConnectRecords(user, ['late'])
+      const [first, second, ...rest] = await sleeps(user)
+      expect(rest).toEqual([])
+      expect(first).toMatchObject({ origin: GOOGLE, superseded_by: null })
+      expect(second).toMatchObject({ origin: GOOGLE, superseded_by: first.id })
+    })
+
+    test('goes with its record before the one-off has moved it, but not a copy that took its row', async () => {
+      const user = getTestUser()
+      const later = { startTime: '2026-12-12T21:00:00.000Z', endTime: '2026-12-13T05:00:00.000Z' }
+      const overwritten = sleepRecord(SLEEP_AS_ANDROID, 'overwritten', later)
+      const taker = sleepRecord(GOOGLE, 'taker', later)
+      await storeRaw(user, [own, overwritten, taker])
+      await oldRow(user, own)
+      const kept = await oldRow(user, taker)
+      await deleteHealthConnectRecords(user, ['own', 'overwritten'])
+      expect((await sleeps(user)).map((row) => row.id)).toEqual([kept])
+    })
+
     test('stays when an earlier record of the same start is deleted, and goes with the last one', async () => {
       const user = getTestUser()
       const edited = sleepRecord(SLEEP_AS_ANDROID, 'edited', { endTime: '2026-12-11T04:00:00.000Z' })
@@ -229,11 +320,12 @@ describe('Sleep as Android sleeps', () => {
         title: 'Sleep',
       })
       await storeRaw(user, [own, copy])
-      const id = await oldRow(user, copy, { _marker: 'kept' })
+      const id = await oldRow(user, copy, { _marker: 'kept', from_a_rule: 'kept too' })
       await addNote(user, id, 'health_connect', '#home')
       await addNote(user, id, null, 'slept well')
 
       expect(await splitSleepAsAndroidSleepsOnce(user)).toEqual({
+        failed: 0,
         overwritten: 1,
         sessions: 1,
         skipped: false,
@@ -250,7 +342,7 @@ describe('Sleep as Android sleeps', () => {
         superseded_by: null,
         title: 'Sleep as Android',
       })
-      expect(session.data._marker).toBe('kept')
+      expect(session.data).toMatchObject({ _marker: 'kept', from_a_rule: 'kept too', stages: own.stages })
       expect(session.data).not.toHaveProperty('googleOnly')
       expect(await notesOf(user, id)).toEqual(['#home', 'slept well'])
       expect(other).toMatchObject({
@@ -260,6 +352,73 @@ describe('Sleep as Android sleeps', () => {
         superseded_by: id,
         title: 'Sleep',
       })
+    })
+
+    test('keeps a night the user edited on top of the copy that gets a row of its own', async () => {
+      const user = getTestUser()
+      const own = sleepRecord(SLEEP_AS_ANDROID, 'own')
+      const copy = sleepRecord(GOOGLE, 'copy')
+      await storeRaw(user, [own, copy])
+      const edited = await editNight(user, await oldRow(user, copy))
+
+      await splitSleepAsAndroidSleepsOnce(user)
+      await expectOnlyEdited(user, edited)
+    })
+
+    test('leaves the content of a deleted night, for when it is restored', async () => {
+      const user = getTestUser()
+      const own = sleepRecord(SLEEP_AS_ANDROID, 'own')
+      const copy = sleepRecord(GOOGLE, 'copy')
+      await storeRaw(user, [own, copy])
+      const id = await oldRow(user, copy)
+      await query(user, `UPDATE activities SET deleted_at = NOW() WHERE id = $1`, [id])
+
+      await splitSleepAsAndroidSleepsOnce(user)
+      await restoreActivity(user, id)
+
+      const night = (await sleeps(user)).find((row) => row.id === id)
+      expect(night).toMatchObject({ deleted: false, source: 'sleep_as_android', title: 'Sleep' })
+      expect(night?.data.stages).toEqual(copy.stages)
+    })
+
+    test('passes over records that cannot be stored, with every other night moved', async () => {
+      const user = getTestUser()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const own = sleepRecord(SLEEP_AS_ANDROID, 'own')
+      const brokenCopy = sleepRecord(GOOGLE, 'copy', { endTime: 'broken' })
+      const brokenOwn = sleepRecord(SLEEP_AS_ANDROID, 'broken', {
+        endTime: 'broken',
+        startTime: '2026-12-09T21:00:00.000Z',
+      })
+      const next = sleepRecord(SLEEP_AS_ANDROID, 'next', {
+        endTime: '2026-12-13T05:00:00.000Z',
+        startTime: '2026-12-12T21:00:00.000Z',
+      })
+      await storeRaw(user, [brokenOwn, brokenCopy, own, next])
+      const untouched = await oldRow(user, { ...brokenOwn, endTime: '2026-12-10T05:00:00.000Z' })
+      const id = await oldRow(user, sleepRecord(GOOGLE, 'copy'))
+
+      expect(await splitSleepAsAndroidSleepsOnce(user)).toEqual({
+        failed: 2,
+        overwritten: 1,
+        sessions: 3,
+        skipped: false,
+      })
+      expect(warn).toHaveBeenCalledTimes(2)
+      warn.mockRestore()
+
+      const rows = await sleeps(user)
+      expect(rows).toHaveLength(3)
+      expect(rows.find((row) => row.id === untouched)).toMatchObject({
+        source: 'health_connect',
+        title: 'Sleep as Android',
+      })
+      expect(rows.find((row) => row.id === id)).toMatchObject({
+        origin: SLEEP_AS_ANDROID,
+        source: 'sleep_as_android',
+        title: 'Sleep as Android',
+      })
+      expect(await splitSleepAsAndroidSleepsOnce(user)).toMatchObject({ skipped: true })
     })
 
     test('brings a hidden session on top without writing it again', async () => {
@@ -355,6 +514,7 @@ describe('Sleep as Android sleeps', () => {
         const otherId = await oldRow(user, other)
 
         expect(await splitSleepAsAndroidSleepsOnce(user)).toEqual({
+          failed: 0,
           overwritten: 0,
           sessions: 201,
           skipped: false,

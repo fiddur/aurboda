@@ -1047,6 +1047,14 @@ made them activities, and retypes stored breathing sessions from `meditation` to
 row already holds the session). It records `health_connect_events_v1` the same
 way, only after a complete run.
 
+`splitSleepAsAndroidSleepsOnce` follows for each user: it moves stored Sleep as Android
+sessions from `health_connect` to the source `sleep_as_android` and gives a copy that
+another app wrote back at the same start a row of its own (see
+[Sleep as Android](health-connect.md#sleep-as-android)). Each row is moved and refilled in
+one statement. It records `sleep_as_android_source_v1` after a complete run, in which a
+record that cannot be stored is logged and passed over; a database error stops the run,
+and the next start tries again.
+
 Supersession is materialized per window around a write (12 hours back, 24 ahead).
 A window also reads, as context, the rows that started up to 31 days before it and
 reach into it, so a long row such as a period keeps superseding the rows of its
