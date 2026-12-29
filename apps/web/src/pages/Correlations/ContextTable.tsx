@@ -138,7 +138,9 @@ export function ContextTable({
             {rows.map((row) => (
               <tr key={row.key} class={row.selected ? 'selected' : ''} onClick={row.onSelect}>
                 <td class="name-cell" title={row.title}>
-                  <span class="name">{row.name}</span>
+                  <button type="button" class="name" aria-pressed={row.selected}>
+                    {row.name}
+                  </button>
                   {row.extra && <span class="extra">{row.extra}</span>}
                 </td>
                 {metrics.map((m) => (

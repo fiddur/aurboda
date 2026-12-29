@@ -473,7 +473,7 @@ Oracles:
   not `post_id`) all leave it out, and it raises no notification. Use a
   `https://mastodon.example/users/alice` Announce as the control: it counts and raises
   `Alice boosted your post`.
-- Web: on `/feed`, tab **People & sharing**, each Followed-tags `.following-row` has a
+- Web: on `/feed`, tab **Following & sharing**, each Followed-tags `.following-row` has a
   `.following-notify` button (🔔 `aria-pressed="true"` / 🔕 `"false"`).
 
 The probe imports nothing newer than the release of 2026-11-16, so it also seeds the old image of
