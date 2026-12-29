@@ -11,10 +11,6 @@
   font-style: italic;
 }
 
-.goals-page .no-goals a {
-  color: var(--color-accent);
-}
-
 .goals-list {
   display: flex;
   flex-direction: column;

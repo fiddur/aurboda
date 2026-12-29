@@ -144,7 +144,11 @@ For a `sum` measure goal it reads the same way: the oldest day's volume or sets.
 
 ## Configuring Goals
 
-Goals are configured under **Data Sources > Aurboda (Web/API)** in the web UI.
+**+ New goal** at the top of the Goals page opens a panel right under the header. Choose **Metric** or
+**Activity measure** (offered when an activity type has list items to measure), fill in the fields and press
+**Create goal**; **Cancel** or Escape closes the panel without saving. If the save fails, the panel stays open
+with the error. The goals you have are changed, reordered and deleted under **Edit goals** at the bottom of the
+page, where a change saves itself once it is valid.
 
 For each goal you can set:
 
@@ -159,9 +163,9 @@ A **measure goal** instead sets the activity type, an optional exercise filter (
 
 A **trend goal** targets a trend's current value: an EMA of an activity type or metric, or the decaying best of a measure (`measure`, with `filter_field` and `filter_value` for one exercise; half-life 120 days by default), such as "Squat e1RM trend at least 100 kg".
 
-A goal can be created from a chart's ⋮ menu (**Set a goal**, in the Chart Explorer, on an exercise's page and on a muscle group's page): the Goals page opens with the new goal prefilled from the chart — a trend goal for a trend, a measure goal for a measure's bars — and only the min or max is left to type. A muscle group's chart, or a Chart Explorer bar chart filtered to one muscle group, prefills a measure goal on that group and measure with the window `7d`. The prefill comes in the URL (`/goals?new=trend&source_type=…&pattern=…&half_life_days=…&measure=…` or `/goals?new=measure&activity_type=…&measure=…`), which the page drops once read so a reload does not add it again.
+A goal can be created from a chart's ⋮ menu (**Set a goal**, in the Chart Explorer, on an exercise's page and on a muscle group's page): the Goals page opens with the New goal panel open and prefilled from the chart — a trend goal for a trend, a measure goal for a measure's bars — and only the min or max is left to type. A muscle group's chart, or a Chart Explorer bar chart filtered to one muscle group, prefills a measure goal on that group and measure with the window `7d`. The prefill comes in the URL (`/goals?new=trend&source_type=…&pattern=…&half_life_days=…&measure=…` or `/goals?new=measure&activity_type=…&measure=…`), which the page drops once read so a reload does not add it again.
 
-Goals can be **drag-reordered** -- the order determines how they appear on the Goals page and in the Android widget. Changes save automatically.
+Goals can be **drag-reordered** -- the order determines how they appear on the Goals page and in the Android widget. Changes save automatically. Each save changes only that goal (or the order) in the list as the server has it, so a goal added on another device meanwhile is kept.
 
 ### Window Types
 

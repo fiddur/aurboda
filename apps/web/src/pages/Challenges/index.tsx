@@ -26,6 +26,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { ActivityTypePicker } from '../../components/ActivityTypePicker'
+import { CreatePanel } from '../../components/CreatePanel'
 import { MetricPicker } from '../../components/MetricPicker'
 import { ShareChallengeDialog } from '../../components/ShareChallengeDialog'
 import { SHARE_VISIBILITY_OPTIONS, VisibilitySelector } from '../../components/VisibilitySelector'
@@ -135,7 +136,13 @@ function MeasureFields({
   )
 }
 
-function CreateChallengeForm({ onCreated }: { onCreated: () => void }) {
+function CreateChallengeForm({
+  onCancel,
+  onCreated,
+}: {
+  onCancel: () => void
+  onCreated: (challenge: Challenge) => void
+}) {
   const initialRange = defaultWeekRange()
   const [name, setName] = useState('')
   const [form, setForm] = useState<SpecForm>(emptySpecForm)
@@ -160,10 +167,10 @@ function CreateChallengeForm({ onCreated }: { onCreated: () => void }) {
   const createMutation = useMutation({
     mutationFn: (body: CreateChallengeBody) => createChallenge(body),
     onError: () => alert('Failed to create the challenge. Please try again.'),
-    onSuccess: () => {
+    onSuccess: (challenge) => {
       setName('')
       setForm((f) => ({ ...f, ...specPatch(f, { kind: 'pattern', pattern: '' }), unit: '' }))
-      onCreated()
+      onCreated(challenge)
     },
   })
 
@@ -307,9 +314,14 @@ function CreateChallengeForm({ onCreated }: { onCreated: () => void }) {
         </span>
       </label>
 
-      <button type="submit" class="btn-primary" disabled={!canSubmit}>
-        Create challenge
-      </button>
+      <div class="create-panel-actions">
+        <button type="submit" class="btn-primary" disabled={!canSubmit}>
+          Create challenge
+        </button>
+        <button type="button" class="btn-secondary" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
     </form>
   )
 }
@@ -612,6 +624,19 @@ function ChallengeRows({ items, now }: { items: ChallengeItem[]; now: Date }) {
 export function Challenges() {
   const queryClient = useQueryClient()
   const [joinUrl, setJoinUrl] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [createdName, setCreatedName] = useState<string>()
+
+  const changeOpen = (open: boolean) => {
+    if (open) setCreatedName(undefined)
+    setCreating(open)
+  }
+
+  const handleCreated = ({ name }: Challenge) => {
+    setCreating(false)
+    setCreatedName(name)
+    void queryClient.invalidateQueries({ queryKey: ['challenges'] })
+  }
 
   const hostedQuery = useQuery({ queryFn: listChallenges, queryKey: ['challenges'], staleTime: 60_000 })
   const joinedQuery = useQuery({
@@ -638,7 +663,16 @@ export function Challenges() {
 
   return (
     <div class="page challenges-page">
-      <h1>Challenges</h1>
+      <CreatePanel
+        title="Challenges"
+        action="New challenge"
+        open={creating}
+        onOpenChange={changeOpen}
+        status={createdName && `Created ${createdName}`}
+      >
+        <CreateChallengeForm onCancel={() => changeOpen(false)} onCreated={handleCreated} />
+      </CreatePanel>
+
       <p class="challenges-intro">
         Compete with others on a metric or activity type over a date range — including people on other Aurboda
         instances. Public challenges are listed on your profile; unlisted ones are reachable only by their
@@ -671,9 +705,17 @@ export function Challenges() {
           <ChallengeRows items={groups.ongoing} now={now} />
         ) : (
           <p class="challenges-empty">
-            {loading
-              ? 'Loading…'
-              : 'No ongoing challenges — join one by link above or create your own below.'}
+            {loading ? (
+              'Loading…'
+            ) : (
+              <>
+                No ongoing challenges. Join one by link above or{' '}
+                <button type="button" class="challenges-start" onClick={() => changeOpen(true)}>
+                  start a new one
+                </button>
+                .
+              </>
+            )}
           </p>
         )}
       </section>
@@ -699,8 +741,6 @@ export function Challenges() {
           <ChallengeRows items={groups.ended} now={now} />
         </details>
       )}
-
-      <CreateChallengeForm onCreated={() => queryClient.invalidateQueries({ queryKey: ['challenges'] })} />
     </div>
   )
 }

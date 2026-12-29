@@ -1,0 +1,47 @@
+.create-panel {
+  margin-bottom: 1.5rem;
+}
+
+.create-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.create-panel .create-panel-header h1 {
+  margin: 0 auto 0 0;
+}
+
+.create-panel-header .btn-primary {
+  flex-shrink: 0;
+}
+
+.create-panel-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+/* Kept in the page for screen readers, but without taking a row or a gap. */
+.create-panel-status:empty {
+  position: absolute;
+}
+
+.create-panel-body {
+  margin-top: 1rem;
+}
+
+.create-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 639px) {
+  .create-panel-status {
+    order: 1;
+    flex-basis: 100%;
+  }
+}

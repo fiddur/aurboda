@@ -17,11 +17,33 @@ const STATUS: Record<ArchiveImportRun['status'], string> = {
   open: 'not finished',
 }
 
+const countParts = (run: Pick<ArchiveImportRun, 'counts'>): string[] =>
+  PARTS.flatMap(([key, label]) => (run.counts[key] > 0 ? [`${run.counts[key]} ${label}`] : []))
+
 /** E.g. "12 imported, 3 already in Aurboda", with the status when the run did not complete. */
 export const runSummary = (run: Pick<ArchiveImportRun, 'counts' | 'status'>): string => {
-  const parts = PARTS.flatMap(([key, label]) => (run.counts[key] > 0 ? [`${run.counts[key]} ${label}`] : []))
+  const parts = countParts(run)
   const counts = parts.length > 0 ? parts.join(', ') : 'nothing listed'
   return STATUS[run.status] ? `${counts} (${STATUS[run.status]})` : counts
+}
+
+const RUNNING_WITHIN_MS = 10 * 60 * 1000
+
+/** Whether files are still coming in. An import whose page was closed also stays `open`, but nothing touches it. */
+export const isRunning = (run: Pick<ArchiveImportRun, 'status' | 'updated_at'>, now: Date): boolean =>
+  run.status === 'open' && now.getTime() - new Date(run.updated_at).getTime() < RUNNING_WITHIN_MS
+
+const nothingGotThrough = ({ counts }: Pick<ArchiveImportRun, 'counts'>): boolean =>
+  counts.failed > 0 && counts.imported + counts.updated + counts.duplicate === 0
+
+/** How a source's latest import went, or how far it is, for its card. */
+export const lastImportText = (
+  run: Pick<ArchiveImportRun, 'counts' | 'created_at' | 'status' | 'updated_at'>,
+  now: Date,
+): string => {
+  if (isRunning(run, now)) return ['Import running', countParts(run).join(', ')].filter(Boolean).join(': ')
+  const label = nothingGotThrough(run) ? 'Failed' : 'Last import'
+  return `${label} ${new Date(run.created_at).toLocaleDateString()}: ${runSummary(run)}`
 }
 
 /** What to do about a finished run in which something failed: the next run of the same archive retries it. */

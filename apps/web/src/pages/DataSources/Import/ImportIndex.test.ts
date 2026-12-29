@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import type { ArchiveImportRun } from '@aurboda/api-spec'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { h, render } from 'preact'
+import { LocationProvider } from 'preact-iso'
+import { act } from 'preact/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  auth: { value: { token: 'token' } },
+  fetchArchiveImports: vi.fn(),
+  fetchDataSourcesOverview: vi.fn(),
+}))
+vi.mock('../../../state/api', () => mocks)
+vi.mock('../../../state/auth', () => mocks)
+vi.mock('../shared', () => ({ LoginRequired: () => null, SyncIntervalField: () => null }))
+
+import { DataSources } from '../index'
+import { ImportIndex } from './ImportIndex'
+
+const run = (fields: Partial<ArchiveImportRun>): ArchiveImportRun => ({
+  counts: { duplicate: 0, failed: 0, imported: 12, indexed: 0, skipped: 0, updated: 0 },
+  created_at: new Date().toISOString(),
+  id: 'r1',
+  source: 'strava',
+  status: 'completed',
+  updated_at: new Date().toISOString(),
+  warnings: [],
+  ...fields,
+})
+
+const root = document.createElement('div')
+const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+const open = async (page: () => preact.JSX.Element, address: string) => {
+  history.replaceState(null, '', address)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  act(() => render(h(QueryClientProvider, { client }, h(LocationProvider, null, h(page, null))), root))
+  for (let round = 0; round < 4; round++) await pass(5)
+}
+const tabs = () =>
+  [...root.querySelectorAll('.tabs a')].map((a) => [
+    a.textContent,
+    a.getAttribute('href'),
+    a.getAttribute('aria-current'),
+  ])
+const card = (source: string) => root.querySelector(`a[href="/data-sources/import/${source}"]`)!
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  document.body.append(root)
+  mocks.fetchArchiveImports.mockResolvedValue([run({})])
+  mocks.fetchDataSourcesOverview.mockResolvedValue({ groups: [], kinds: [], sources: [] })
+})
+afterEach(() => {
+  render(null, root)
+  root.remove()
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
+
+describe('the Data sources tabs', () => {
+  it('lead to live sync and to the imports, which are not on the first tab', async () => {
+    await open(DataSources, '/data-sources')
+    expect(root.querySelector('h1')!.textContent).toBe('Data sources')
+    expect(tabs()).toEqual([
+      ['Live sync', '/data-sources', 'page'],
+      ['Import history', '/data-sources/import', null],
+    ])
+    expect(card('strava')).toBeNull()
+  })
+
+  it('keep the page embedded', async () => {
+    await open(ImportIndex, '/data-sources/import?embed=1')
+    expect(root.querySelector('h1')!.textContent).toBe('Data sources')
+    expect(tabs()).toEqual([
+      ['Live sync', '/data-sources?embed=1', null],
+      ['Import history', '/data-sources/import?embed=1', 'page'],
+    ])
+  })
+})
+
+describe('ImportIndex', () => {
+  it('shows a running import as running, and follows it until it is done', async () => {
+    mocks.fetchArchiveImports.mockResolvedValue([run({ status: 'open' })])
+    await open(ImportIndex, '/data-sources/import')
+    expect(card('strava').textContent).toContain('Import running: 12 imported')
+
+    mocks.fetchArchiveImports.mockResolvedValue([run({})])
+    await pass(5000)
+    expect(card('strava').textContent).toContain('Last import')
+    expect(mocks.fetchArchiveImports).toHaveBeenCalledTimes(2)
+
+    await pass(60_000)
+    expect(mocks.fetchArchiveImports).toHaveBeenCalledTimes(2)
+  })
+
+  it('says which sources have no import yet', async () => {
+    await open(ImportIndex, '/data-sources/import')
+    expect(card('garmin').textContent).toContain('Not imported yet')
+  })
+})

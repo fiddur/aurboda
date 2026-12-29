@@ -2,14 +2,18 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
+import { CreatePanel } from '../../components/CreatePanel'
 import { type GoalHistoryRange, goalsUrl, parseRange } from '../../components/goal-history-range'
+import { withGoal } from '../../components/goalEditing'
 import { goalLabel } from '../../components/goalFormat'
 import { GoalHistoryPanel } from '../../components/GoalHistoryPanel'
 import { goalFromQuery } from '../../components/goalPrefill'
 import { GoalsSettings } from '../../components/GoalsSettings'
 import { GoalStreakBar } from '../../components/GoalStreakBar'
+import { NewGoalForm } from '../../components/NewGoalForm'
 import { useGoalStreaks } from '../../components/useGoalStreaks'
-import { fetchGoalsProgress, fetchUserSettings, type Goal } from '../../state/api'
+import { useSaveGoals } from '../../components/useSaveGoals'
+import { fetchGoalsProgress, fetchUserSettings, type Goal, requestErrorMessage } from '../../state/api'
 import { auth } from '../../state/auth'
 import { newId } from '../../utils/uuid'
 import './style.css'
@@ -18,67 +22,23 @@ type WindowedGoal = Exclude<Goal, { goal_type: 'trend' }>
 
 const isWindowed = (goal: Goal): goal is WindowedGoal => goal.goal_type !== 'trend'
 
-// eslint-disable-next-line complexity -- loading, empty and listing states
-export function Goals() {
-  const isLoggedIn = auth.value.token
+function GoalCards({ goals }: { goals: Goal[] }) {
   const { query, route } = useLocation()
   const openGoalId = query.history
   const range = parseRange(query.range)
   const embed = query.embed === '1'
-  const [initialGoal] = useState(() => goalFromQuery(query, query.new ? newId() : ''))
-
-  useEffect(() => {
-    if (query.new) route(goalsUrl({ embed, range }), true)
-  }, [])
 
   const changeRange = (r: GoalHistoryRange) => route(goalsUrl({ embed, history: openGoalId, range: r }), true)
 
-  const { data: userSettings, isLoading: settingsLoading } = useQuery({
-    enabled: !!isLoggedIn,
-    queryFn: fetchUserSettings,
-    queryKey: ['userSettings'],
-  })
-
-  const { data: goalsProgress, isLoading: progressLoading } = useQuery({
-    enabled: !!isLoggedIn && !!userSettings?.goals?.length,
+  const { data: goalsProgress, isLoading } = useQuery({
     queryFn: fetchGoalsProgress,
     queryKey: ['goalsProgress'],
     refetchInterval: 60000, // Refresh every minute
   })
 
-  const { data: goalStreaks } = useGoalStreaks({
-    enabled: !!isLoggedIn && !!userSettings?.goals?.length,
-    refetchInterval: 5 * 60_000,
-  })
+  const { data: goalStreaks } = useGoalStreaks({ refetchInterval: 5 * 60_000 })
 
-  if (!isLoggedIn) {
-    return (
-      <div class="page page--full goals-page">
-        <h1>Goals</h1>
-        <p>Please log in to view your goals.</p>
-      </div>
-    )
-  }
-
-  if (settingsLoading || progressLoading) {
-    return (
-      <div class="page page--full goals-page">
-        <h1>Goals</h1>
-        <p class="loading">Loading...</p>
-      </div>
-    )
-  }
-
-  const goals = userSettings?.goals ?? []
-
-  if (goals.length === 0) {
-    return (
-      <div class="page page--full goals-page">
-        <h1>Goals</h1>
-        <GoalsSettings goals={goals} initialGoal={initialGoal} />
-      </div>
-    )
-  }
+  if (isLoading) return <p class="loading">Loading...</p>
 
   const progressMap = new Map(goalsProgress?.map((p) => [p.id, p]) ?? [])
   const completedDays = new Map(goalStreaks?.map((s) => [s.id, s.completed_days]) ?? [])
@@ -88,9 +48,7 @@ export function Goals() {
   const allSameWindow = firstWindow !== undefined && windowedGoals.every((g) => g.window === firstWindow)
 
   return (
-    <div class="page page--full goals-page">
-      <h1>Goals</h1>
-
+    <>
       <div class="goals-list">
         {goals.map((goal) => {
           const progress = progressMap.get(goal.id)
@@ -134,8 +92,94 @@ export function Goals() {
           <>Rolling windows from today.</>
         ) : null}
       </p>
+    </>
+  )
+}
 
-      <GoalsSettings goals={goals} initialGoal={initialGoal} />
+function GoalsPage() {
+  const { query, route } = useLocation()
+  const [prefilled, setPrefilled] = useState(() => goalFromQuery(query, query.new ? newId() : ''))
+  const [creating, setCreating] = useState(prefilled !== undefined)
+  const create = useSaveGoals()
+
+  useEffect(() => {
+    if (query.new) route(goalsUrl({ embed: query.embed === '1', range: parseRange(query.range) }), true)
+  }, [])
+
+  const { data: userSettings, error } = useQuery({
+    queryFn: fetchUserSettings,
+    queryKey: ['userSettings'],
+  })
+
+  const changeOpen = (open: boolean) => {
+    if (open) create.reset()
+    else setPrefilled(undefined)
+    setCreating(open)
+  }
+
+  const createGoal = (goal: Goal) =>
+    create.mutate((goals) => withGoal(goals, goal), { onSuccess: () => changeOpen(false) })
+
+  const saveError = create.isError ? requestErrorMessage(create.error, 'Failed to save the goal') : undefined
+
+  if (!userSettings) {
+    return (
+      <>
+        <h1>Goals</h1>
+        {error ? (
+          <p class="error">{requestErrorMessage(error, 'Could not load your goals')}</p>
+        ) : (
+          <p class="loading">Loading...</p>
+        )}
+      </>
+    )
+  }
+
+  const goals = userSettings.goals ?? []
+
+  return (
+    <>
+      <CreatePanel
+        title="Goals"
+        action="New goal"
+        open={creating}
+        onOpenChange={changeOpen}
+        status={creating ? undefined : create.isSuccess ? 'Goal created' : saveError}
+      >
+        {creating && (
+          <NewGoalForm
+            initialGoal={prefilled}
+            isSaving={create.isPending}
+            saveError={saveError}
+            onCreate={createGoal}
+            onCancel={() => changeOpen(false)}
+          />
+        )}
+      </CreatePanel>
+
+      {goals.length > 0 ? (
+        <>
+          <GoalCards goals={goals} />
+          <GoalsSettings goals={goals} />
+        </>
+      ) : (
+        <p class="no-goals">No goals yet. Set a target for a metric or an activity measure.</p>
+      )}
+    </>
+  )
+}
+
+export function Goals() {
+  return (
+    <div class="page page--full goals-page">
+      {auth.value.token ? (
+        <GoalsPage />
+      ) : (
+        <>
+          <h1>Goals</h1>
+          <p>Please log in to view your goals.</p>
+        </>
+      )}
     </div>
   )
 }

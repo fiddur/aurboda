@@ -909,6 +909,9 @@ shared_inbox_uri, handle, display_name, avatar_url, accepted, created_at, notify
 
 ### `/challenges` page DOM
 
+- The create form is under the header in `.create-panel-body`, always in the DOM and `hidden` until
+  `.create-panel-header button` (`aria-expanded`) opens it. `/goals` has the same panel, whose form is
+  only in the DOM while it is open.
 - Hosted row `li.challenge-row` (walking up from `.btn-danger` overshoots into the group);
   discovery rows live under `.challenge-group-discover` > `li.challenge-row` with badge "Open to
   join", meta `<host label> · <pattern> · <aggregation>`, actions `a.btn-secondary` View and
@@ -1499,7 +1502,7 @@ dashboard view does not expose visibility, only the challenge one does.
 
 `<VisibilitySelector>` renders `fieldset.visibility-selector` with `.visibility-option` rows (radio
 
-- `strong` + `.visibility-hint`) in three places: the `/challenges` "New challenge" form (full, 2
+- `strong` + `.visibility-hint`) in three places: the `/challenges` "New challenge" form (opened with **+ New challenge** at the top; full, 2
   options, radio-group `challenge-visibility`), `/dashboards` per-row (compact, no hints, 3 options
   Only me / Anyone with the link / On my profile, `dashboard-visibility-<id>`), and the
   activity-detail Share dialog (full 3-option feed variant, `feed-visibility`).

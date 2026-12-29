@@ -679,7 +679,8 @@ the backend directly need no extra config.
 
 ## Using it in the web app
 
-- **Manage** at `/challenges` ("Challenges" under the sidebar **Sharing** section): create a challenge (name,
+- **Manage** at `/challenges` ("Challenges" under the sidebar **Sharing** section): create a challenge with
+  **+ New challenge** at the top, which opens the form under the header (name,
   metric or activity type, sum/count — or for a type with list items a measure, an
   exercise and sum/max — unit, date range with This-week/This-month quick-sets,
   public/unlisted), copy its link, delete it, and **Set / Replace / Remove

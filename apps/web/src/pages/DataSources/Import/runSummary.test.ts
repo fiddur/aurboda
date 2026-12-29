@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { retryNote, runSummary } from './runSummary'
+import { isRunning, lastImportText, retryNote, runSummary } from './runSummary'
 
 const counts = { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 }
 
@@ -22,6 +22,41 @@ describe('runSummary', () => {
       '4 not imported yet (stopped before it finished)',
     )
     expect(runSummary({ counts, status: 'open' })).toBe('nothing listed (not finished)')
+  })
+})
+
+describe('lastImportText', () => {
+  const now = new Date('2026-12-01T12:00:00Z')
+  const run = {
+    counts: { ...counts, imported: 12 },
+    created_at: '2026-12-01T11:00:00Z',
+    status: 'completed' as const,
+    updated_at: '2026-12-01T11:58:00Z',
+  }
+  const date = new Date(run.created_at).toLocaleDateString()
+
+  test('says when the last import was and how it went', () => {
+    expect(lastImportText(run, now)).toBe(`Last import ${date}: 12 imported`)
+  })
+
+  test('says that an import is running, and how far it is', () => {
+    expect(lastImportText({ ...run, status: 'open' }, now)).toBe('Import running: 12 imported')
+    expect(lastImportText({ ...run, counts, status: 'open' }, now)).toBe('Import running')
+  })
+
+  test('an open import that nothing came in for lately is not running', () => {
+    const left = { ...run, status: 'open' as const, updated_at: '2026-12-01T11:30:00Z' }
+    expect(isRunning(left, now)).toBe(false)
+    expect(lastImportText(left, now)).toBe(`Last import ${date}: 12 imported (not finished)`)
+  })
+
+  test('says Failed when nothing got through', () => {
+    expect(lastImportText({ ...run, counts: { ...counts, failed: 3, skipped: 1 } }, now)).toBe(
+      `Failed ${date}: 1 skipped, 3 failed`,
+    )
+    expect(lastImportText({ ...run, counts: { ...counts, failed: 3, imported: 1 } }, now)).toBe(
+      `Last import ${date}: 1 imported, 3 failed`,
+    )
   })
 })
 

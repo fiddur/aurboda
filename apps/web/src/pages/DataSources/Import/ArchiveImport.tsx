@@ -464,7 +464,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
         <h1>{title}</h1>
       </div>
       <p class="manage-link">
-        <a href="/data-sources/import">← Import</a>
+        <a href="/data-sources/import">← Import history</a>
       </p>
 
       <div class="data-source-detail">
