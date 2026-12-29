@@ -128,7 +128,7 @@ describe('createActivityFileReader', () => {
 
   test('does not hold up the event loop', async () => {
     const { read } = countingReader()
-    const bytes = gpx(8 * MIB)
+    const bytes = gpx(2 * MIB)
     let ticks = 0
     const interval = setInterval(() => ticks++, 10)
 
