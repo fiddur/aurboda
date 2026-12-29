@@ -396,6 +396,7 @@ export function Correlations() {
       breakdownMetric={breakdownMetric.value}
       onBreakdownMetricChange={(metric) => (breakdownMetric.value = metric)}
       longWindow={isLongWindow(windowMinutes.value)}
+      inSheet={inSheet}
     >
       {inSheet && <SameTimeToggle />}
     </ImpactDetail>

@@ -24,14 +24,14 @@ import { TrendChartWidget } from './TrendChartWidget'
 
 interface WidgetRendererProps {
   widget: DashboardWidget
+  /** The board is being arranged: a metric's card is not a link then. */
   isEditing?: boolean
-  onRemove?: () => void
   /** Board this widget belongs to ('home' or a shared-dashboard id) — enables update-in-place from the chart page. */
   boardId?: string
   sectionId?: string
 }
 
-export function WidgetRenderer({ widget, isEditing, onRemove, boardId, sectionId }: WidgetRendererProps) {
+export function WidgetRenderer({ widget, isEditing = false, boardId, sectionId }: WidgetRendererProps) {
   const origin =
     boardId && sectionId ? { board_id: boardId, section_id: sectionId, widget_id: widget.id } : undefined
 
@@ -42,9 +42,9 @@ export function WidgetRenderer({ widget, isEditing, onRemove, boardId, sectionId
   const renderWidget = () => {
     switch (widget.type) {
       case 'metric_card':
-        return <MetricCardWidget config={widget.config} />
+        return <MetricCardWidget config={widget.config} linked={!isEditing} />
       case 'sparkline_card':
-        return <SparklineCardWidget config={widget.config} />
+        return <SparklineCardWidget config={widget.config} linked={!isEditing} />
       case 'trend_chart':
         return <TrendChartWidget config={widget.config} origin={origin} />
       case 'bar_chart':
@@ -98,28 +98,6 @@ export function WidgetRenderer({ widget, isEditing, onRemove, boardId, sectionId
       default:
         return <div class="widget-unknown">Unknown widget type</div>
     }
-  }
-
-  if (isEditing) {
-    return (
-      <div class="widget-wrapper editing" data-widget-id={widget.id}>
-        <div class="widget-controls">
-          <button class="widget-remove" onClick={onRemove} title="Remove widget">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-        {renderWidget()}
-      </div>
-    )
   }
 
   return renderWidget()

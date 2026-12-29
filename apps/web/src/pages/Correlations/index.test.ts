@@ -203,7 +203,9 @@ describe('the impact detail in a narrow window', () => {
 
   it('has the advice for a long window and the comparison it points to in the sheet', async () => {
     await open('/correlations?window=720&item=yoga&item_type=activity_type')
-    expect(dialog()?.querySelector('.window-note')?.textContent).toContain('Compare with days without it')
+    const note = dialog()?.querySelector('.window-note')?.textContent
+    expect(note).toContain('a few hours after an evening session is mostly sleep')
+    expect(note).toContain('Compare with days without it')
     const compare = () => dialog()!.querySelector<HTMLInputElement>('.metric-toggle input')!
     expect(compare().checked).toBe(false)
 
@@ -261,7 +263,10 @@ describe('the impact detail in a wide window', () => {
 
   it('leaves the comparison with days without it to the page header', async () => {
     await open('/correlations?window=720&item=yoga&item_type=activity_type')
-    expect(section()?.querySelector('.window-note')).not.toBeNull()
+    expect(section()?.querySelector('.window-note')?.textContent).toBe(
+      'Part of the change is your daily rhythm. Use Filter sessions → Sleep in the window to leave out sessions with sleep in the window, or tick Compare with days without it.',
+    )
+    expect(root.textContent.match(/mostly sleep/g)).toHaveLength(1)
     expect(section()?.querySelector('.metric-toggle')).toBeNull()
   })
 

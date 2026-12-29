@@ -73,16 +73,12 @@
   margin: 0;
 }
 
-.metric-meta-chart-link {
-  font-size: 0.85rem;
-  color: var(--color-accent);
-  text-decoration: none;
-  margin-left: auto;
-  margin-right: 0.75rem;
+.metric-meta-trend-header {
+  gap: 0.75rem;
 }
 
-.metric-meta-chart-link:hover {
-  text-decoration: underline;
+.metric-meta-trend-header h2 {
+  margin-right: auto;
 }
 
 .metric-meta-section-header select {
@@ -159,6 +155,14 @@
 .metric-meta-edit-actions {
   display: flex;
   gap: 0.75rem;
+}
+
+.metric-meta-trend-loading {
+  display: grid;
+  place-content: center;
+  box-sizing: border-box;
+  height: 16.4rem;
+  margin: 0;
 }
 
 .metric-meta-trend-value {
@@ -409,6 +413,15 @@ ul.metric-meta-links li {
   background: var(--color-surface-sunken);
 }
 
+.metric-meta-page a.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  line-height: normal;
+  text-decoration: none;
+}
+
 .metric-meta-page .btn-danger {
   padding: 0.5rem 1rem;
   font-size: 0.85rem;
@@ -536,6 +549,20 @@ ul.metric-meta-links li {
 }
 
 @media (max-width: 639px) {
+  .metric-meta-trend-header {
+    flex-wrap: wrap;
+  }
+
+  .metric-meta-trend-header h2 {
+    flex-basis: 100%;
+  }
+
+  .metric-meta-trend-header .btn-secondary,
+  .metric-meta-trend-header select {
+    flex: 1;
+    min-height: 44px;
+  }
+
   .metric-meta-measurement-source {
     order: 1;
     flex-basis: 100%;

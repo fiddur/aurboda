@@ -37,6 +37,16 @@ what the metric is called.
 A custom metric is edited, merged into another one and deleted on its own page. Deleting it deletes the
 definition; its measurements stay.
 
+## A metric's page
+
+`/metric/<name>` starts with the **Trend**: the current value and a chart of the period you choose. The
+chart and **Explore in Chart** both open the metric in the [Chart Explorer](trends.md#chart-explorer)
+with that period. Then come the definition (or the unit of a built-in metric), merging, how to measure
+it, and its measurements.
+
+The metric rows on the Data page, the entries of a report, the chart of a check-in and the dashboard's
+[metric and sparkline cards](dashboard.md#metric-card) lead here.
+
 ## Finding one measurement
 
 The metric's page (`/metric/<name>`) has a **Measurements** section with all of them, newest first, 50

@@ -132,7 +132,7 @@ Every tag's overview page (`/tag/:tagKey`) shows a trend section with a mini cha
 
 ### Metric Meta Pages
 
-Every metric's overview page (`/metric/:metricName`) shows, for a [catalogue](metric-catalog.md#how-to-measure) metric that has them, how to measure it with links to more, and a trend section with a mini chart of that metric's smoothed value. Uses a 15-day half-life and daily display by default, with an adjustable lookback period. Below it are [all the metric's measurements](metric-types.md#finding-one-measurement).
+Every metric's overview page (`/metric/:metricName`) starts with a trend section with a mini chart of that metric's smoothed value. Uses a 15-day half-life and daily display by default, with an adjustable lookback period. Below it are, for a [catalogue](metric-catalog.md#how-to-measure) metric that has them, how to measure it with links to more, and [all the metric's measurements](metric-types.md#finding-one-measurement).
 
 ### Screentime Category Detail
 
