@@ -24,7 +24,11 @@ const settle = async () => {
 }
 
 const open = async (settings: { hidden_pages: string[]; pinned_pages: string[] }) => {
-  mocks.fetchUserSettings.mockReset().mockResolvedValue(settings)
+  let stored = settings
+  mocks.fetchUserSettings.mockReset().mockImplementation(async () => stored)
+  mocks.updateUserSettings
+    .mockReset()
+    .mockImplementation(async (patch: Partial<typeof stored>) => (stored = { ...stored, ...patch }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(() => render(h(QueryClientProvider, { client }, h(MenuSettings, {})), root))
   await settle()
@@ -37,7 +41,6 @@ const count = () => root.querySelector('.menu-pinned-count')?.textContent
 
 beforeEach(() => {
   mocks.auth.value.is_admin = false
-  mocks.updateUserSettings.mockReset().mockResolvedValue({})
   root = document.createElement('div')
   document.body.append(root)
 })

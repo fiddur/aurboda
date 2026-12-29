@@ -144,7 +144,21 @@ describe('the pinned block of the sidebar', () => {
     answer({ hidden_pages: [], pinned_pages: ['/strength'] })
     await settle()
     expect(pinnedHrefs()).toEqual(['/strength', '/meals'])
-    expect(client.getQueryState(['userSettings'])?.isInvalidated).toBe(true)
+    expect(mocks.fetchUserSettings).toHaveBeenCalledTimes(3)
+  })
+
+  it('reads the pins again only after the last of two saves, when the first one failed', async () => {
+    await open('/')
+    let fail = (_error: Error) => {}
+    mocks.updateUserSettings.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+    await click(button('Pin Meals to the top of the menu'))
+    await click(button('Pin Feed to the top of the menu'))
+    expect(pinnedHrefs()).toEqual(['/meals', '/feed'])
+    fail(new Error('offline'))
+    await settle()
+    expect(stored.pinned_pages).toEqual(['/meals', '/feed'])
+    expect(pinnedHrefs()).toEqual(['/meals', '/feed'])
+    expect(mocks.fetchUserSettings).toHaveBeenCalledTimes(2)
   })
 
   it('takes no seventh page', async () => {
