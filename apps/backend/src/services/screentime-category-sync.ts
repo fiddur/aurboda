@@ -221,8 +221,9 @@ export const isTypeSolelyOwnedByCategory = async (
  * shared hierarchy on behalf of one consumer would silently change collapse
  * behaviour for unrelated activities.
  *
- * Skipped too when it would close a loop: the category tree has none, but a
- * parent set by hand on a type's page can run the other way.
+ * Where the new parent would close a loop, the type gets none: the category
+ * tree has no loops, but a parent set by hand on a type's page can run the
+ * other way, and the parent from before the move is no longer right.
  */
 export const recomputeCategoryParentType = async (
   user: string,
@@ -240,18 +241,19 @@ export const recomputeCategoryParentType = async (
   }
   const parent = findParentCategory(category, allCategories)
   const newParentSlug = parent?.activity_type_name ?? null
-  if (newParentSlug && (await wouldCreateCycle(user, category.activity_type_name, newParentSlug))) {
-    auditInfo(user, 'data', 'Skipped parent_type update that would close a loop', {
+  const closesLoop =
+    newParentSlug !== null && (await wouldCreateCycle(user, category.activity_type_name, newParentSlug))
+  if (closesLoop) {
+    auditInfo(user, 'data', 'Cleared parent_type, as the new one would close a loop', {
       category_id: category.id,
       parent_type: newParentSlug,
       slug: category.activity_type_name,
     })
-    return
   }
   await query(
     user,
     `UPDATE activity_type_definitions SET parent_type = $1, updated_at = NOW() WHERE name = $2`,
-    [newParentSlug, category.activity_type_name],
+    [closesLoop ? null : newParentSlug, category.activity_type_name],
   )
 }
 

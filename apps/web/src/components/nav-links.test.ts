@@ -654,7 +654,7 @@ describe('visibleLinks', () => {
 })
 
 describe('menuSwitches', () => {
-  const groups = menuSwitches()
+  const groups = menuSwitches(false)
   const paths = groups.flatMap((g) => g.switches.map((s) => s.path))
 
   test('groups the switches as the menus show them', () => {
@@ -686,6 +686,14 @@ describe('menuSwitches', () => {
 
   test('offers no switch for the never-hidden pages', () => {
     for (const path of MENU_ALWAYS_SHOWN) expect(paths).not.toContain(path)
+    expect(groups.every((g) => g.switches.every((s) => s.hideable))).toBe(true)
+  })
+
+  test('gives an admin a row for Admin, to pin but not to hide', () => {
+    const added = menuSwitches(true)
+      .flatMap((g) => g.switches)
+      .filter((s) => !paths.includes(s.path))
+    expect(added).toMatchObject([{ hideable: false, path: '/admin', pinnable: true }])
   })
 
   test('offers Check-ins and People under Log, and Strength under Training', () => {

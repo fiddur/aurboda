@@ -234,6 +234,20 @@ describe('screentime category → activity type sync', () => {
     expect((await getActivityTypeDefinition(user, 'quiet'))!.parent_type).toBe('loud')
   })
 
+  test('moving a category where that would close a loop takes its type out of the old parent', async () => {
+    const user = getTestUser()
+    await createCategory(user, { name: ['Hobby'], rule_type: 'none' })
+    const quiet = await createCategory(user, { name: ['Quiet'], rule_type: 'none' })
+    const reading = await createCategory(user, { name: ['Hobby', 'Reading'], rule_type: 'none' })
+    expect((await getActivityTypeDefinition(user, 'reading'))!.parent_type).toBe('hobby')
+    await updateActivityTypeDefinition(user, 'quiet', { parent_type: 'reading' })
+
+    await moveCategoryToParent(user, reading.id, quiet.id)
+
+    expect((await getActivityTypeDefinition(user, 'reading'))!.parent_type).toBeUndefined()
+    expect((await getActivityTypeDefinition(user, 'quiet'))!.parent_type).toBe('reading')
+  })
+
   test('concurrent ensureCategoryHasType calls do not error', async () => {
     const user = getTestUser()
     // Insert raw (no slug yet).

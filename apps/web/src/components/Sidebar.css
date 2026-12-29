@@ -189,6 +189,12 @@
   border-bottom: 1px solid var(--white-a15);
 }
 
+.sidebar-pin-error {
+  margin: 0.25rem 1rem;
+  color: var(--color-chrome-danger);
+  font-size: 0.85rem;
+}
+
 .sidebar-row {
   position: relative;
 }

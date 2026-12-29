@@ -568,10 +568,12 @@ export const updateSettingsInputSchema = z
       description:
         'Get-started steps the user marked as done by hand, for steps Aurboda cannot detect by itself (set to null to clear)',
     }),
-    pinned_pages: pinnedPagesSchema.nullable().optional().meta({
-      description:
-        'Menu paths to pin to the top of the menus, in order, at most 6, e.g. ["/meals", "/strength"]; the whole list is replaced (set to null or [] to unpin all)',
-    }),
+    pinned_pages: pinnedPagesSchema
+      .nullable()
+      .optional()
+      .meta({
+        description: `Menu paths to pin to the top of the menus, in order, at most ${MAX_PINNED_PAGES}, e.g. ["/meals", "/strength"]; the whole list is replaced (set to null or [] to unpin all)`,
+      }),
     report_import_mapping: reportImportMappingSchema.nullable().optional().meta({
       description:
         'The column mapping the lab report import remembers from the last import (set to null to forget it)',
