@@ -193,3 +193,52 @@ describe('the section of a pinned page', () => {
     expect(sectionButton('Log')?.getAttribute('aria-expanded')).toBe('true')
   })
 })
+
+describe('a section left with one page', () => {
+  const flat = () => root.querySelector<HTMLAnchorElement>('.sidebar-nav > .sidebar-row a')
+
+  beforeEach(() => {
+    stored.hidden_pages = ['/feed', '/challenges']
+  })
+
+  it("is that page's link in its place, with a star", async () => {
+    await open('/dashboards')
+    expect(sectionButton('Sharing')).toBeUndefined()
+    expect(flat()?.getAttribute('href')).toBe('/dashboards')
+    expect(flat()?.textContent).toBe('🖼️Dashboards')
+    expect(flat()?.className).toBe('sidebar-link active')
+    expect(flat()?.parentElement?.nextElementSibling).toBe(sectionButton('Setup'))
+    await click(button('Pin Dashboards to the top of the menu'))
+    expect(pinnedHrefs()).toEqual(['/dashboards'])
+    expect(root.querySelectorAll('a[href="/dashboards"]')).toHaveLength(1)
+  })
+
+  it('is an icon link without a panel in the collapsed rail', async () => {
+    stash['sidebar-collapsed'] = '1'
+    await open('/')
+    const link = root.querySelector<HTMLAnchorElement>('.sidebar-nav > a[href="/dashboards"]')
+    expect(link?.title).toBe('Dashboards')
+    expect(sectionButton('Sharing')).toBeUndefined()
+    await click(sectionButton('Setup'))
+    expect(root.querySelector('.sidebar-flyout-title')?.textContent).toBe('Setup')
+  })
+})
+
+describe('the customize link', () => {
+  const link = () => root.querySelector<HTMLAnchorElement>('a[href="/settings#menu"]')
+
+  it('stands last in the menu, never marked, and says how many pages are hidden', async () => {
+    await open('/settings')
+    expect(link()?.textContent).toBe('🎛️Customize menu')
+    expect(link()?.className).toBe('sidebar-link quiet')
+    expect(link()?.nextElementSibling).toBeNull()
+    expect(link()?.closest('.sidebar-nav')).not.toBeNull()
+  })
+
+  it('counts the hidden pages, the app-only one included, and has the text as title in the rail', async () => {
+    stash['sidebar-collapsed'] = '1'
+    stored.hidden_pages = ['/meals', '/audit-log', '/no-such-page']
+    await open('/')
+    expect(link()?.title).toBe('Customize menu (2 hidden)')
+  })
+})

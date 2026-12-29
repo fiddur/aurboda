@@ -7,6 +7,7 @@ import { shouldShowNav } from '../shell'
 import {
   APP_ONLY_LINKS,
   countPinnedPages,
+  CUSTOMIZE_MENU_LINK,
   DATA_SOURCE_LINKS,
   HELP_LINK,
   isLinkActive,
@@ -14,6 +15,7 @@ import {
   marksSection,
   MENU_ALWAYS_SHOWN,
   MENU_PAGE_LINKS,
+  menuEntries,
   menuPath,
   menuSwitches,
   NAV_SECTIONS,
@@ -84,6 +86,7 @@ describe('the icons of the menu', () => {
       HELP_LINK,
       SETTINGS_LINK,
       NOTIFICATIONS_LINK,
+      CUSTOMIZE_MENU_LINK,
       ...APP_ONLY_LINKS,
     ].map((entry) => entry.icon)
     expect(icons.every(Boolean)).toBe(true)
@@ -111,6 +114,45 @@ describe('pinnedLinks', () => {
   test('shows an admin page to admins only', () => {
     expect(hrefs(['/admin', '/meals'])).toEqual(['/meals'])
     expect(hrefs(['/admin', '/meals'], [], true)).toEqual(['/admin', '/meals'])
+  })
+})
+
+describe('menuEntries', () => {
+  const entries = (hidden: string[], pinned: string[] = [], isAdmin = false) =>
+    menuEntries(visibleSections(hidden, isAdmin), pinnedLinks(pinned, hidden, isAdmin)).map((e) =>
+      e.kind === 'section' ? e.section.id : e.link.href,
+    )
+  const all = NAV_SECTIONS.map((s) => s.id)
+
+  test('are the sections while each has more than one page', () => {
+    expect(entries([])).toEqual(all)
+    expect(entries(['/feed'])).toEqual(all)
+  })
+
+  test('have the link of the only page left in place of its section, with its icon', () => {
+    const hidden = ['/feed', '/challenges']
+    expect(entries(hidden)).toEqual(['log', 'training', 'explore', '/dashboards', 'setup'])
+    expect(menuEntries(visibleSections(hidden, false), [])[3]).toMatchObject({
+      kind: 'link',
+      link: { icon: '🖼️', label: 'Dashboards' },
+    })
+  })
+
+  test('leave out the only page left when it shows pinned, and a section with none', () => {
+    expect(entries(['/feed', '/challenges'], ['/dashboards'])).toEqual([
+      'log',
+      'training',
+      'explore',
+      'setup',
+    ])
+    expect(entries([], ['/dashboards'])).toEqual(all)
+    expect(menuEntries([{ ...NAV_SECTIONS[0], links: [] }], [])).toEqual([])
+  })
+
+  test('have the admin page alone for an admin who hid the rest of its section', () => {
+    const setup = sectionLinks('setup').map((l) => l.href)
+    expect(entries(setup, [], true).at(-1)).toBe('/admin')
+    expect(entries(setup).at(-1)).toBe('sharing')
   })
 })
 

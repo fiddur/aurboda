@@ -5,11 +5,11 @@ import { useMemo, useState } from 'preact/hooks'
 
 import { muscleGroupHref, muscleGroupsSectionId } from '../../components/sessions/sessionView'
 import { fetchMuscleGroups } from '../../state/api'
+import { useScrollToHash } from '../../utils/useScrollToHash'
 import { lastTrainedLabel } from '../MuscleGroup/muscleGroupView'
 import { MuscleGroupSetsChart, MuscleGroupSetsControls, useMuscleGroupSets } from './muscleGroupSets'
 import { muscleGroupSummary, type MuscleGroupSummaryRow } from './muscleGroupSummary'
 import { unmappedSectionId } from './UnmappedItemValuesSection'
-import { useScrollToHash } from './useScrollToHash'
 import '../../components/sessions/sessions.css'
 
 const sets = (value: number): string => String(Math.round(value * 10) / 10)

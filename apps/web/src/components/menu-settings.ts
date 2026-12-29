@@ -1,4 +1,10 @@
-import { countPinnedPages, isPageHidden, type MenuSwitch, menuSwitches } from './nav-links'
+import {
+  countPinnedPages,
+  CUSTOMIZE_MENU_LINK,
+  isPageHidden,
+  type MenuSwitch,
+  menuSwitches,
+} from './nav-links'
 
 export interface MenuSettingsGroup {
   id: string
@@ -20,4 +26,9 @@ export const menuSettingsView = (hidden: readonly string[], pinned: readonly str
   }))
   const hiddenCount = groups.flatMap((g) => g.switches).filter((s) => !s.shown).length
   return { groups, hiddenCount, pinnedCount: countPinnedPages(pinned) }
+}
+
+export const customizeMenuLabel = (hidden: readonly string[]): string => {
+  const { hiddenCount } = menuSettingsView(hidden, [])
+  return hiddenCount > 0 ? `${CUSTOMIZE_MENU_LINK.label} (${hiddenCount} hidden)` : CUSTOMIZE_MENU_LINK.label
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { menuSettingsView } from './menu-settings'
+import { customizeMenuLabel, menuSettingsView } from './menu-settings'
 
 const switchFor = (view: ReturnType<typeof menuSettingsView>, path: string) =>
   view.groups.flatMap((g) => g.switches).find((s) => s.path === path)
@@ -53,5 +53,15 @@ describe('menuSettingsView', () => {
     const view = menuSettingsView([], [])
     const without = view.groups.flatMap((g) => g.switches).filter((s) => !s.pinnable)
     expect(without.map((s) => s.path)).toEqual(['/add', '/audit-log'])
+  })
+})
+
+describe('customizeMenuLabel', () => {
+  test('says how many pages the menu section shows as hidden', () => {
+    expect(customizeMenuLabel([])).toBe('Customize menu')
+    // The same list and number as in the Android app's MoreScreenTest.
+    const hidden = ['/add', '/meals', '/audit-log', '/admin', '/settings', '/no-such-page', '/meals']
+    expect(customizeMenuLabel(hidden)).toBe('Customize menu (3 hidden)')
+    expect(menuSettingsView(hidden, []).hiddenCount).toBe(3)
   })
 })

@@ -153,6 +153,50 @@ class MoreScreenTest {
         assertFalse(menu.sections.any { it.id == "sharing" })
     }
 
+    private fun entries(hidden: List<String>, isAdmin: Boolean = false, pinned: List<String> = emptyList()) =
+        moreEntries(visibleMoreMenu(moreMenu, hidden, isAdmin, pinned)).map { entry ->
+            when (entry) {
+                is MoreEntry.Section -> entry.section.id
+                is MoreEntry.Page -> entry.item.path()
+            }
+        }
+
+    @Test
+    fun `every section is listed as a section when nothing is hidden`() {
+        assertEquals(navSections.map { it.id }, entries(emptyList()))
+    }
+
+    @Test
+    fun `a section left with one page is that page's row, with its icon`() {
+        val hidden = listOf("/feed", "/challenges")
+        assertEquals(listOf("log", "training", "explore", "/dashboards", "setup"), entries(hidden))
+        val page = moreEntries(visibleMoreMenu(moreMenu, hidden)).filterIsInstance<MoreEntry.Page>().single()
+        assertEquals("Dashboards", page.item.label)
+        assertFalse(page.item.icon.isNullOrEmpty())
+    }
+
+    @Test
+    fun `a section left with one page is not listed when that page shows pinned`() {
+        val hidden = listOf("/feed", "/challenges")
+        assertEquals(listOf("log", "training", "explore", "setup"), entries(hidden, pinned = listOf("/dashboards")))
+        assertEquals(navSections.map { it.id }, entries(emptyList(), pinned = listOf("/dashboards")))
+    }
+
+    @Test
+    fun `a section left with only the admin page is a row for admins and nothing for others`() {
+        val hidden = navSections.single { it.id == "setup" }.links.map { it.href }
+        assertEquals("/admin", entries(hidden, isAdmin = true).last())
+        assertEquals("sharing", entries(hidden).last())
+    }
+
+    @Test
+    fun `the customize entry counts the hidden pages as the web's Settings does`() {
+        assertEquals("Customize menu", customizeMenuLabel(emptyList()))
+        // The same list and number as in the web's menu-settings.test.ts.
+        val hidden = listOf("/add", "/meals", "/audit-log", "/admin", "/settings", "/no-such-page", "/meals")
+        assertEquals("Customize menu (3 hidden)", customizeMenuLabel(hidden))
+    }
+
     @Test
     fun `protected pages, native screens and unknown paths are never hidden`() {
         val menu = visibleMoreMenu(moreMenu, menuAlwaysShown + listOf("/no-such-page"), isAdmin = true)

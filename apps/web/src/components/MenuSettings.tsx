@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks'
 
 import { requestErrorMessage } from '../state/api'
+import { useScrollToHash } from '../utils/useScrollToHash'
 import { menuSettingsView } from './menu-settings'
 import { MAX_PINNED_PAGES, toggleHiddenPage, togglePinnedPage } from './nav-links'
 import { PinButton } from './PinButton'
@@ -8,9 +9,12 @@ import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
 import { type MenuSettingsPatch, useMenuSettings, useSaveMenuSettings } from './useMenuSettings'
 
+const SECTION_ID = 'menu'
+
 export function MenuSettings() {
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const { hidden, loaded, pinned } = useMenuSettings()
+  const { hidden, loaded, loading, pinned } = useMenuSettings()
+  useScrollToHash(SECTION_ID, !loading)
   const save = useSaveMenuSettings({
     onError: (err) => setStatus({ error: requestErrorMessage(err, 'Could not save'), status: 'error' }),
     onSaved: () => setStatus({ status: 'saved', time: new Date() }),
@@ -27,7 +31,7 @@ export function MenuSettings() {
 
   return (
     <SettingsSection
-      id="menu"
+      id={SECTION_ID}
       title="Menu"
       description="Choose which pages show in the menu, and pin the ones you use most to the top of it with the star. A hidden page keeps its data and still opens from links and its address; Home, Settings, Help and Notifications always show."
       headerExtra={<SaveStatusIndicator state={status} />}

@@ -1,9 +1,10 @@
 import type { NotificationTypeSetting, SetNotificationPreferenceBody } from '@aurboda/api-spec'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 
 import { fetchNotificationTypes, requestErrorMessage, setNotificationPreference } from '../state/api'
+import { useScrollToHash } from '../utils/useScrollToHash'
 import { GoalStreakTimes } from './GoalStreakTimes'
 import { groupNotificationSettings } from './notifications'
 import { PushSettings } from './PushSettings'
@@ -21,14 +22,9 @@ const GROUP_HELP: Record<string, string> = {
 export function NotificationSettings() {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const scrolled = useRef(false)
   const { data: types, isLoading, error } = useQuery({ queryFn: fetchNotificationTypes, queryKey: TYPES_KEY })
 
-  useEffect(() => {
-    if (scrolled.current || types === undefined || window.location.hash !== `#${SECTION_ID}`) return
-    scrolled.current = true
-    document.getElementById(SECTION_ID)?.scrollIntoView({ block: 'start' })
-  }, [types])
+  useScrollToHash(SECTION_ID, types !== undefined)
 
   const save = useMutation({
     mutationFn: ({ type, patch }: { type: string; patch: SetNotificationPreferenceBody }) =>

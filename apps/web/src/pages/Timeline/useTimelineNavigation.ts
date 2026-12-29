@@ -8,7 +8,7 @@ import {
   mergeGapForZoom,
   splitsAbuttingForZoom,
 } from './collapseTier'
-import { fetchWindowFromRange, nextFetchRange } from './fetchRange'
+import { fetchRangeFor, fetchWindowFromRange, nextFetchRange } from './fetchRange'
 import {
   isReachable,
   presetRange,
@@ -17,7 +17,13 @@ import {
   stepRange,
   type ViewRange,
 } from './rangePreset'
-import { getDefaultViewEnd, getDefaultViewStart, parseViewHash } from './viewHash'
+import {
+  getDefaultViewEnd,
+  getDefaultViewStart,
+  isTodayEntry,
+  parseViewHash,
+  type ViewHash,
+} from './viewHash'
 
 const fromDate = signal(formatISO(subDays(new Date(), 1), { representation: 'date' }))
 const toDate = signal(formatISO(new Date(), { representation: 'date' }))
@@ -26,20 +32,31 @@ const viewEnd = signal<Date | null>(null)
 /** Bumped whenever the view is set by a button rather than by zooming, so the chart moves to it. */
 const navigationSeq = signal(0)
 
-// Initialise signals from hash on page load
-const _initialHash = parseViewHash()
-if (_initialHash.from) {
-  viewStart.value = _initialHash.from
-  viewEnd.value = _initialHash.to
-  const fetchFrom = _initialHash.from
-  const fetchTo = _initialHash.to ?? _initialHash.from
-  fromDate.value = formatISO(subDays(fetchFrom, 1), { representation: 'date' })
-  const todayStr = formatISO(new Date(), { representation: 'date' })
-  const expandedTo = formatISO(addDays(fetchTo, 1), { representation: 'date' })
-  toDate.value = expandedTo > todayStr ? todayStr : expandedTo
+const showToday = () => {
+  viewStart.value = null
+  viewEnd.value = null
+  fromDate.value = formatISO(subDays(new Date(), 1), { representation: 'date' })
+  toDate.value = formatISO(new Date(), { representation: 'date' })
 }
 
-export { _initialHash }
+let firstHash: ViewHash | undefined
+
+/**
+ * Sets the range the address asks for, before the first draw, and returns what else its hash says.
+ * Without a range in it the last view stays, unless this is a step back to an entry that showed today.
+ */
+export const openViewFromHash = (): ViewHash => {
+  const hash = parseViewHash()
+  firstHash ??= hash
+  if (hash.from) {
+    viewStart.value = hash.from
+    viewEnd.value = hash.to
+    const fetchRange = fetchRangeFor(hash.from, hash.to ?? hash.from, new Date())
+    fromDate.value = fetchRange.from
+    toDate.value = fetchRange.to
+  } else if (isTodayEntry()) showToday()
+  return window.location.hash || isTodayEntry() ? hash : firstHash
+}
 
 const currentView = (): ViewRange => ({
   end: viewEnd.value ?? getDefaultViewEnd(),
@@ -197,10 +214,7 @@ export const useTimelineNavigation = (options: TimelineNavigationOptions = {}): 
       setViewRange(presetRange(preset, new Date()))
       return
     }
-    viewStart.value = null
-    viewEnd.value = null
-    fromDate.value = formatISO(subDays(new Date(), 1), { representation: 'date' })
-    toDate.value = formatISO(new Date(), { representation: 'date' })
+    showToday()
     navigationSeq.value += 1
   }, [setViewRange])
 

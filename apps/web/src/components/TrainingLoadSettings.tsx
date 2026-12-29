@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 
 import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { parseTimeConstant, type TimeConstantKey, withTimeConstant } from '../utils/trainingLoad'
+import { useScrollToHash } from '../utils/useScrollToHash'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
 
@@ -33,13 +34,8 @@ export function TrainingLoadSettings() {
   })
   const [drafts, setDrafts] = useState<Partial<Record<TimeConstantKey, string>>>({})
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const scrolled = useRef(false)
 
-  useEffect(() => {
-    if (scrolled.current || settings === undefined || window.location.hash !== `#${SECTION_ID}`) return
-    scrolled.current = true
-    document.getElementById(SECTION_ID)?.scrollIntoView({ block: 'start' })
-  }, [settings])
+  useScrollToHash(SECTION_ID, settings !== undefined)
 
   const stored = (key: TimeConstantKey) => settings?.training_load?.[key]?.toString() ?? ''
 

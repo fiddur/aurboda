@@ -13,8 +13,8 @@ import {
   ITEM_VALUE_IDENTITY_INVALIDATED_KEYS,
   setItemValueIdentityApi,
 } from '../../state/api'
+import { useScrollToHash } from '../../utils/useScrollToHash'
 import { loadedUnmapped, nextUnmappedOffset, UNMAPPED_PAGE_SIZE, unmappedSummary } from './unmappedItemValues'
-import { useScrollToHash } from './useScrollToHash'
 
 const UnmappedRow = ({ name, path, item }: { name: string; path: string; item: UnmappedItemValue }) => {
   const queryClient = useQueryClient()

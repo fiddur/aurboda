@@ -16,6 +16,7 @@ import { isPublicPage } from '../shell'
 
 export {
   APP_ONLY_LINKS,
+  CUSTOMIZE_MENU_LINK,
   HELP_LINK,
   MAX_PINNED_PAGES,
   MENU_ALWAYS_SHOWN,
@@ -62,6 +63,17 @@ export const pinnedLinks = (
   const links = visibleSections(hidden, isAdmin).flatMap((s) => s.links)
   return keepPinnableMenuPaths(pinned).flatMap((path) => links.find((l) => l.href === path) ?? [])
 }
+
+export type MenuEntry = { kind: 'section'; section: NavSection } | { kind: 'link'; link: NavLink }
+
+/** The sections as the menus list them: one with a single page is that page's link, or nothing when the page shows pinned. */
+export const menuEntries = (sections: readonly NavSection[], pinned: readonly NavLink[]): MenuEntry[] =>
+  sections.flatMap((section): MenuEntry[] => {
+    if (section.links.length > 1) return [{ kind: 'section', section }]
+    return section.links
+      .filter((link) => !pinned.some((p) => p.href === link.href))
+      .map((link) => ({ kind: 'link', link }))
+  })
 
 export const holdsPage = (links: readonly NavLink[], url: string): boolean =>
   links.some((l) => isLinkActive(l.href, url))

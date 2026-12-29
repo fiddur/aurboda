@@ -216,9 +216,19 @@
 }
 
 @media (hover: hover) {
-  .sidebar-sub-links .sidebar-row:not(:hover, :focus-within) .pin-button {
+  .sidebar-sub-links .sidebar-row:not(:hover, :focus-within) .pin-button,
+  .sidebar-nav > .sidebar-row:not(:hover, :focus-within) .pin-button {
     opacity: 0;
   }
+}
+
+.sidebar-link.quiet:not(:hover) {
+  color: color-mix(in srgb, var(--color-chrome-text) 80%, var(--color-chrome));
+}
+
+.sidebar-link.quiet,
+.sidebar-link.quiet .sidebar-icon {
+  font-size: 0.8rem;
 }
 
 .sidebar-user {
