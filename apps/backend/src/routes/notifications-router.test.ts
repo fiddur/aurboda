@@ -18,6 +18,7 @@ import { createNotificationsRouter } from './notifications-router.ts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const ID2 = '22222222-2222-4222-8222-222222222222'
+const ID3 = '33333333-3333-4333-8333-333333333333'
 
 const auth: RequestHandler = (req, _res, next) => {
   req.user = 'tester'
@@ -120,6 +121,7 @@ describe('GET /notifications', () => {
     const { store, listCalls } = fakeStore({
       list: async (_user, options) => {
         listCalls.push(options)
+        if (options.comes_first) return [row(ID3, '2026-10-31 10:00:00+00')]
         return [row(ID, '2026-11-01 10:00:00.5+00'), row(ID2, '2026-11-01 09:00:00+00')]
       },
     })
@@ -129,10 +131,14 @@ describe('GET /notifications', () => {
     expect(res.status).toBe(200)
     expect(res.body.unread_count).toBe(3)
     expect(res.body.notifications).toEqual([
+      expect.objectContaining({ id: ID3 }),
       expect.objectContaining({ created_at: '2026-11-01T10:00:00.000Z', id: ID, read_at: null }),
     ])
     expect(res.body.next_cursor).toBe(encodeKeysetCursor('2026-11-01 10:00:00.5+00', ID))
-    expect(listCalls[0]).toMatchObject({ limit: 2 })
+    expect(listCalls).toMatchObject([
+      { comes_first: true, limit: null },
+      { comes_first: false, limit: 2 },
+    ])
   })
 
   test('passes the filters and decodes the cursor', async () => {
@@ -148,13 +154,16 @@ describe('GET /notifications', () => {
 
     expect(res.status).toBe(200)
     expect(res.body.next_cursor).toBeNull()
-    expect(listCalls[0]).toEqual({
-      after: new Date('2026-10-01T00:00:00Z'),
-      before: { created_at: '2026-11-01 10:00:00+00', id: ID },
-      limit: 21,
-      push_only: true,
-      unread_only: true,
-    })
+    expect(listCalls).toEqual([
+      {
+        after: new Date('2026-10-01T00:00:00Z'),
+        before: { created_at: '2026-11-01 10:00:00+00', id: ID },
+        comes_first: false,
+        limit: 21,
+        push_only: true,
+        unread_only: true,
+      },
+    ])
   })
 
   test('passes ids split on commas', async () => {
@@ -166,7 +175,7 @@ describe('GET /notifications', () => {
       .query({ ids: `${ID},${other}`, push_only: 'true' })
 
     expect(res.status).toBe(200)
-    expect(listCalls[0]).toMatchObject({ ids: [ID, other], push_only: true })
+    expect(listCalls).toMatchObject([{ comes_first: undefined, ids: [ID, other], push_only: true }])
   })
 
   test('rejects ids that are not UUIDs', async () => {
@@ -231,6 +240,18 @@ describe('PUT /notifications/types/:type', () => {
       (await supertest(app(store, false)).put('/notifications/types/admin_signup').send({ push: false }))
         .status,
     ).toBe(404)
+    expect(upserts).toEqual([])
+  })
+
+  test('404s for a type that is always on, for an admin too, and lists it for nobody', async () => {
+    const { store, upserts } = fakeStore()
+    for (const isAdmin of [true, false]) {
+      const agent = supertest(app(store, isAdmin))
+      const res = await agent.put('/notifications/types/confirm_wait').send({ in_app: false, push: false })
+      expect(res.status).toBe(404)
+      const types = (await agent.get('/notifications/types')).body.types as { type: string }[]
+      expect(types.map(({ type }) => type)).not.toContain('confirm_wait')
+    }
     expect(upserts).toEqual([])
   })
 

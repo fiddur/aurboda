@@ -6,10 +6,15 @@ import type { UserAccount } from './central-user-accounts.ts'
 
 import { createAuth } from '../auth.ts'
 import { createMemoryConfirmationStore } from '../test/confirmations.ts'
-import { createConfirmationWays, createSessionConfirmations } from './session-confirmations.ts'
+import {
+  createConfirmationWays,
+  createSessionConfirmations,
+  hashSessionToken,
+} from './session-confirmations.ts'
 
 const T0 = Date.UTC(2026, 11, 28, 12)
 const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
 const END = new Date(T0 + 30 * MINUTE)
 
 const setup = (failing: Partial<SessionConfirmationsApi> = {}) => {
@@ -23,7 +28,19 @@ const setup = (failing: Partial<SessionConfirmationsApi> = {}) => {
     now: () => new Date(clock.now),
     store: { ...store, ...failing },
   })
-  return { auth, clock, confirmations, log, rows, store }
+  /** The token of a session of `username` that began to wait now. */
+  const waiting = async (username = 'alice') => {
+    const token = auth.createToken(username, { renewable: true })
+    const row = {
+      confirmed_from: new Date(clock.now + 3 * DAY),
+      confirmed_until: new Date(clock.now + 6 * DAY),
+      token_hash: hashSessionToken(token),
+      username,
+    }
+    await store.startConfirmationWait(row, new Date(clock.now))
+    return token
+  }
+  return { auth, clock, confirmations, log, rows, store, waiting }
 }
 
 const tableMissing = async (): Promise<never> => {
@@ -86,6 +103,89 @@ describe('signIn', () => {
     expect(await confirmations.confirmedUntil('alice', token)).toBeNull()
     expect(log.error).toHaveBeenCalledTimes(1)
     expect(log.error.mock.calls.flat().map(String).join(' ')).not.toContain(token)
+  })
+})
+
+describe('signIn and the waits of the account', () => {
+  test('ends them all, also one that is over, and leaves the confirmations of other sessions', async () => {
+    const { clock, confirmations, waiting } = setup()
+    const over = await waiting()
+    clock.now = T0 + 4 * DAY
+    const running = await waiting()
+    clock.now += MINUTE
+    const bobs = await waiting('bob')
+    const other = await confirmations.signIn('carol')
+    expect(await confirmations.confirmedUntil('alice', over)).not.toBeNull()
+    expect(await confirmations.waitUntil('alice', running)).not.toBeNull()
+
+    const first = await confirmations.signIn('alice')
+    const second = await confirmations.signIn('alice')
+    expect(await confirmations.confirmedUntil('alice', over)).toBeNull()
+    expect(await confirmations.waitUntil('alice', running)).toBeNull()
+    expect(await confirmations.waitUntil('bob', bobs)).not.toBeNull()
+    for (const token of [first, second]) {
+      expect(await confirmations.confirmedUntil('alice', token)).not.toBeNull()
+    }
+    expect(await confirmations.confirmedUntil('carol', other)).not.toBeNull()
+  })
+
+  test('ends them also when the sign-in could not be recorded', async () => {
+    const { confirmations, log, waiting } = setup({ saveSessionConfirmation: tableMissing })
+    const token = await waiting()
+    await confirmations.signIn('alice')
+    expect(await confirmations.waitUntil('alice', token)).toBeNull()
+    expect(log.error).toHaveBeenCalledTimes(1)
+  })
+
+  test('confirms the new session also when they could not be ended, which is logged without the token', async () => {
+    const { confirmations, log } = setup({ endConfirmationWaits: tableMissing })
+    const token = await confirmations.signIn('alice')
+    expect(await confirmations.confirmedUntil('alice', token)).toEqual(END)
+    expect(log.error).toHaveBeenCalledTimes(1)
+    expect(log.error.mock.calls.flat().map(String).join(' ')).not.toContain(token)
+  })
+})
+
+describe('a wait', () => {
+  test('counts for nothing until just before three days, and then as confirmed until just before six', async () => {
+    const { clock, confirmations, waiting } = setup()
+    const token = await waiting()
+    const [from, until] = [new Date(T0 + 3 * DAY), new Date(T0 + 6 * DAY)]
+    const both = () =>
+      Promise.all([confirmations.waitUntil('alice', token), confirmations.confirmedUntil('alice', token)])
+
+    expect(await both()).toEqual([from, null])
+    clock.now = from.getTime() - 1
+    expect(await both()).toEqual([from, null])
+    clock.now = from.getTime()
+    expect(await both()).toEqual([null, until])
+    clock.now = until.getTime() - 1
+    expect(await both()).toEqual([null, until])
+    clock.now = until.getTime()
+    expect(await both()).toEqual([null, null])
+  })
+
+  test('is only of its own token and account', async () => {
+    const { auth, confirmations, waiting } = setup()
+    const token = await waiting()
+    expect(await confirmations.waitUntil('bob', token)).toBeNull()
+    expect(await confirmations.waitUntil('alice', auth.createToken('alice'))).toBeNull()
+  })
+
+  test('goes over to a renewed session with the same times, and stays with the old one', async () => {
+    const { auth, clock, confirmations, waiting } = setup()
+    const old = await waiting()
+    clock.now += DAY
+    const renewed = auth.createToken('alice', { renewable: true })
+    await confirmations.carryOver(old, renewed)
+    for (const token of [old, renewed]) {
+      expect(await confirmations.waitUntil('alice', token)).toEqual(new Date(T0 + 3 * DAY))
+    }
+  })
+
+  test('is not what a sign-in gives', async () => {
+    const { confirmations } = setup()
+    expect(await confirmations.waitUntil('alice', await confirmations.signIn('alice'))).toBeNull()
   })
 })
 

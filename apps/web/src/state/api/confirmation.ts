@@ -16,3 +16,13 @@ export const fetchConfirmation = async (token = auth.value.token): Promise<Confi
   })
   return response.data
 }
+
+/** Starts the wait of the session of `token`, or answers the one that runs. */
+export const startConfirmationWait = async (token: string | undefined): Promise<ConfirmationResponse> => {
+  const response = await axios.post<ConfirmationResponse>(
+    `${API_URL}/auth/confirmation/wait`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  return response.data
+}

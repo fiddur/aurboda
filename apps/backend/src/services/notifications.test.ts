@@ -610,6 +610,16 @@ describe('listNotificationTypeSettings', () => {
     ])
   })
 
+  test('leaves out a type that is always on, for an admin too', () => {
+    for (const isAdmin of [true, false]) {
+      const types = listNotificationTypeSettings(isAdmin, [
+        { in_app: false, push: false, type: 'confirm_wait' },
+      ]).map((setting) => setting.type)
+      expect(types).not.toContain('confirm_wait')
+      expect(types).toContain('api_token_expiring')
+    }
+  })
+
   test('names each type’s group', () => {
     const settings = listNotificationTypeSettings(true, [])
     expect(settings.find((setting) => setting.type === 'admin_signup')).toMatchObject({
@@ -711,9 +721,11 @@ describe('setNotificationTypePreference', () => {
     expect(setting).toMatchObject({ in_app: false, push: false, type: 'release' })
   })
 
-  test('an unknown type stores nothing', async () => {
+  test.each(['nope', 'confirm_wait'])('%s, which has no switches, stores nothing', async (type) => {
     const { store, upserts } = storeWith({ in_app: true, push: true })
-    expect(await setNotificationTypePreference(store, 'ola', 'nope', false, { push: false })).toBeNull()
+    for (const isAdmin of [true, false]) {
+      expect(await setNotificationTypePreference(store, 'ola', type, isAdmin, { push: false })).toBeNull()
+    }
     expect(upserts).toEqual([])
   })
 })
@@ -723,6 +735,11 @@ describe('canConfigureNotificationType', () => {
     expect(canConfigureNotificationType('nope', true)).toBe(false)
     expect(canConfigureNotificationType('admin_signup', false)).toBe(false)
     expect(canConfigureNotificationType('admin_signup', true)).toBe(true)
+  })
+
+  test('is false for a type that is always on', () => {
+    expect(canConfigureNotificationType('confirm_wait', true)).toBe(false)
+    expect(canConfigureNotificationType('confirm_wait', false)).toBe(false)
   })
 })
 
