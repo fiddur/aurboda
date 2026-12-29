@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 531        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 534        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -641,6 +641,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/media/plays/top`                                      | `user`   | Top artists, albums or tracks                         |
 | GET    | `/api/media/summary`                                        | `user`   | Media summary                                         |
 | GET    | `/api/metric-catalog`                                       | `user`   | List built-in metric catalogue                        |
+| GET    | `/api/metrics`                                              | `user`   | List metrics                                          |
 | POST   | `/api/metrics`                                              | `user`   | Add manual metric                                     |
 | GET    | `/api/metrics/bucketed`                                     | `user`   | Query bucketed metrics                                |
 | GET    | `/api/metrics/custom`                                       | `user`   | List custom metrics                                   |
@@ -650,6 +651,8 @@ Which endpoints each client calls, found in its source.
 | PATCH  | `/api/metrics/custom/{name}`                                | `user`   | Update custom metric                                  |
 | DELETE | `/api/metrics/{metric}`                                     | `user`   | Delete metric measurement                             |
 | GET    | `/api/metrics/{metric}`                                     | `user`   | Query time series metrics                             |
+| PATCH  | `/api/metrics/{metric}`                                     | `user`   | Update metric measurement                             |
+| GET    | `/api/metrics/{metric}/measurements`                        | `user`   | List a metric's measurements                          |
 | DELETE | `/api/nextcloud`                                            | `user`   | Disconnect Nextcloud                                  |
 | GET    | `/api/nextcloud`                                            | `user`   | Get the Nextcloud connection                          |
 | GET    | `/api/nextcloud/calendars`                                  | `user`   | List the Nextcloud calendars                          |
@@ -1162,8 +1165,10 @@ bearer token, so a proxy sees only that path.
 | `list_important_dates`              | GET    | `/api/people/dates`                                         | List important dates                                  |
 | `list_item_value_aliases`           | GET    | `/api/activity-types/{name}/item-values/aliases`            | List item value aliases                               |
 | `list_joined_challenges`            | GET    | `/api/challenges/participations/mine`                       | List my challenge participations                      |
+| `list_measurements`                 | GET    | `/api/metrics/{metric}/measurements`                        | List a metric's measurements                          |
 | `list_media_artist_kinds`           | GET    | `/api/media/artist-kinds`                                   | List artist kinds                                     |
 | `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue                        |
+| `list_metrics`                      | GET    | `/api/metrics`                                              | List metrics                                          |
 | `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                                    |
 | `list_nextcloud_calendars`          | GET    | `/api/nextcloud/calendars`                                  | List the Nextcloud calendars                          |
 | `list_nextcloud_contacts`           | GET    | `/api/nextcloud/contacts`                                   | List the Nextcloud contacts                           |
@@ -1368,6 +1373,7 @@ bearer token, so a proxy sees only that path.
 | `update_food_item`                  | PATCH  | `/api/food-items/{id}`                                      | Update food item                                      |
 | `update_food_item_portion`          | PATCH  | `/api/food-items/{id}/portions/{portionId}`                 | Update food item portion                              |
 | `update_meal`                       | PATCH  | `/api/meals/{id}`                                           | Update meal                                           |
+| `update_metric`                     | PATCH  | `/api/metrics/{metric}`                                     | Update metric measurement                             |
 | `update_named_location`             | PATCH  | `/api/locations/named/{id}`                                 | Update named location                                 |
 | `update_note`                       | PATCH  | `/api/notes/{id}`                                           | Update a comment                                      |
 | `update_note_template`              | PATCH  | `/api/note-templates/{id}`                                  | Update an entry template                              |
@@ -1525,10 +1531,12 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/media/plays/top`                                      | `query_top_media`                        | Top artists, albums or tracks              |
 | GET    | `/api/media/summary`                                        | `get_media_summary`                      | Media summary                              |
 | GET    | `/api/metric-catalog`                                       | `list_metric_catalog`                    | List built-in metric catalogue             |
+| GET    | `/api/metrics`                                              | `list_metrics`                           | List metrics                               |
 | GET    | `/api/metrics/bucketed`                                     | `query_metrics_bucketed`                 | Query bucketed metrics                     |
 | GET    | `/api/metrics/custom`                                       | `list_custom_metrics`                    | List custom metrics                        |
 | GET    | `/api/metrics/latest/{metric}`                              | `get_latest_metric`                      | Get latest metric value                    |
 | GET    | `/api/metrics/{metric}`                                     | `query_metrics`                          | Query time series metrics                  |
+| GET    | `/api/metrics/{metric}/measurements`                        | `list_measurements`                      | List a metric's measurements               |
 | GET    | `/api/nextcloud/files/folder`                               | `get_nextcloud_files_folder`             | Get the Nextcloud folder of activity files |
 | GET    | `/api/note-templates`                                       | `list_note_templates`                    | List entry templates                       |
 | GET    | `/api/notes`                                                | `get_notes`, `query_notes`               | List comments                              |
@@ -1684,6 +1692,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | PATCH  | `/api/metrics/custom/{name}`        | `update_custom_metric` | Update custom metric      |
 | POST   | `/api/metrics/recalculate-calories` | `recalculate_calories` | Recalculate calories      |
 | DELETE | `/api/metrics/{metric}`             | `delete_metric`        | Delete metric measurement |
+| PATCH  | `/api/metrics/{metric}`             | `update_metric`        | Update metric measurement |
 | DELETE | `/api/metrics/{metric}/data`        | `delete_metric_data`   | Delete manual metric data |
 | POST   | `/api/reports`                      | `add_report`           | Add report                |
 | POST   | `/api/reports/import`               | `import_reports`       | Import reports            |

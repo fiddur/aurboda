@@ -33,6 +33,8 @@ export const isLinkActive = (href: string, url: string): boolean => {
   const path = menuPath(url)
     .replace(/^\/shared-dashboards(?=\/|$)/, '/dashboards')
     .replace(/^\/(changelog|blog)(?=\/|$)/, '/help')
+    .replace(/^\/(detail\/)?metric(?=\/|$)/, '/metric-types')
+    .replace(/^\/activity-type(?=\/|$)/, '/activity-types')
   return path === href || (href !== '/' && path.startsWith(`${href}/`))
 }
 
@@ -197,6 +199,9 @@ const OTHER_PAGE_TITLES = [
   { href: '/strength/hold', label: 'Hold timer' },
   { href: '/strength/session', label: 'Strength session' },
   { href: '/strength/plan', label: 'Strength plan' },
+  { href: '/metric', label: 'Metric types' },
+  { href: '/detail/metric', label: 'Metric types' },
+  { href: '/activity-type', label: 'Activity types' },
   HELP_LINK,
   { href: '/login', label: 'Login' },
   { href: '/signup', label: 'Sign up' },

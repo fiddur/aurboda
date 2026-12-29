@@ -296,8 +296,9 @@ from the same batch.
   deleting a sample whose point the `export.zip` import stored deletes that point. A sample of steps, distance or
   floors spread over its minutes, or one never stored, is left as it is.
 
-Deleting a Health Bridge point in Aurboda (one point at a time, `DELETE /metrics/:metric` or the
-`delete_metric` tool, source `apple_health`) also deletes its rows in `health_bridge_stream_samples`.
+Deleting or [editing](./features/metric-types.md#changing-or-deleting-it) a Health Bridge point in Aurboda (one
+point at a time, `DELETE` or `PATCH /metrics/:metric`, or the `delete_metric` and `update_metric` tools, source
+`apple_health`) also deletes its rows in `health_bridge_stream_samples`.
 
 A workout or night that was skipped because the export import had already stored it (see
 [With the Apple Health export](#with-the-apple-health-export)) cannot be deleted through the app later: the

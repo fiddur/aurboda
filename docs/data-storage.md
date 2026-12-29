@@ -70,6 +70,10 @@ CREATE TABLE time_series (
 CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 ```
 
+A deleted point keeps its row with `deleted_at` set, and a later write of the same time, metric and source leaves
+it deleted, so a sync does not bring back what the user deleted or [edited](features/metric-types.md#changing-or-deleting-it).
+Only a value the user gives by hand (`add_metric`, or an edit) at such a time makes the row live again.
+
 The sources `health_connect_aggregate` and `apple_health_aggregate` hold one deduplicated total per day of a
 cumulative metric (steps, distance, floors), at the local midnight of the day: Health Connect's from the Android
 app, Apple Health's from [Health Bridge](health-bridge.md#daily-totals). A day with such a total is counted from

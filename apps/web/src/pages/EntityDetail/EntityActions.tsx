@@ -2,14 +2,16 @@ import type { ComponentChildren } from 'preact'
 
 import { useMutation } from '@tanstack/react-query'
 
+import { ConfirmButton } from '../../components/ConfirmButton'
 import {
+  apiErrorMessage,
   deleteMetricPoint,
   restoreActivity,
   restoreProductivity,
   softDeleteActivity,
   softDeleteProductivity,
 } from '../../state/api'
-import { parseMetricEntityId } from './MetricDetail'
+import { parseMetricEntityId } from './metricEntity'
 
 export type EntityType = 'activity' | 'productivity' | 'metric' | 'report' | 'media'
 
@@ -18,6 +20,8 @@ export interface EntityActionsProps {
   entityId: string
   isDeleted: boolean
   onMutationSuccess: () => void
+  /** The question to ask before deleting, for what cannot be restored. */
+  confirmDelete?: string
   canEdit: boolean
   isMerged: boolean
   isEditing: boolean
@@ -55,11 +59,52 @@ const PencilIcon = () => (
   </svg>
 )
 
+const DeleteEntity = ({
+  entityType,
+  entityId,
+  confirmDelete,
+  onDeleted,
+}: Pick<EntityActionsProps, 'confirmDelete' | 'entityId' | 'entityType'> & { onDeleted: () => void }) => {
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteEntity(entityType, entityId),
+    onSuccess: onDeleted,
+  })
+
+  return (
+    <>
+      {confirmDelete ? (
+        <ConfirmButton
+          label="Delete"
+          confirmMessage={confirmDelete}
+          onConfirm={() => deleteMutation.mutate()}
+          isPending={deleteMutation.isPending}
+          pendingLabel="Deleting..."
+        />
+      ) : (
+        <button
+          class="btn-danger"
+          onClick={() => deleteMutation.mutate()}
+          disabled={deleteMutation.isPending}
+          type="button"
+        >
+          {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+        </button>
+      )}
+      {deleteMutation.isError && (
+        <p class="error" role="alert">
+          {apiErrorMessage(deleteMutation.error, 'Failed to delete')}
+        </p>
+      )}
+    </>
+  )
+}
+
 export const EntityActions = ({
   entityType,
   entityId,
   isDeleted,
   onMutationSuccess,
+  confirmDelete,
   canEdit,
   isMerged,
   isEditing,
@@ -71,11 +116,6 @@ export const EntityActions = ({
   onStartMerging,
   extraActions,
 }: EntityActionsProps) => {
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteEntity(entityType, entityId),
-    onSuccess: onMutationSuccess,
-  })
-
   const restoreMutation = useMutation({
     mutationFn: () => restoreEntity(entityType, entityId),
     onSuccess: onMutationSuccess,
@@ -136,14 +176,12 @@ export const EntityActions = ({
         </button>
       )}
       {!isEditing && (
-        <button
-          class="btn-danger"
-          onClick={() => deleteMutation.mutate()}
-          disabled={deleteMutation.isPending}
-          type="button"
-        >
-          {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-        </button>
+        <DeleteEntity
+          entityType={entityType}
+          entityId={entityId}
+          confirmDelete={confirmDelete}
+          onDeleted={onMutationSuccess}
+        />
       )}
     </div>
   )

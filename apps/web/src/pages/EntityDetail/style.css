@@ -603,10 +603,17 @@ details.list-field-detail:not([open]) > summary h3 {
 
 .entity-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 1.5rem;
   padding-top: 1rem;
   border-top: 1px solid var(--gray-200);
+}
+
+.metric-entity-note {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: var(--color-text-muted-2);
 }
 
 .entity-actions .btn-danger {

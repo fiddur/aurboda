@@ -157,6 +157,10 @@
   background: var(--gray-100);
 }
 
+.at-group-header:disabled {
+  cursor: default;
+}
+
 .at-group-chevron {
   font-size: 0.65rem;
   transition: transform 0.15s;
@@ -183,6 +187,13 @@
   border-top: 1px solid var(--neutral-l88);
 }
 
+.at-group-note {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted-2);
+}
+
 .at-row {
   display: flex;
   align-items: center;
@@ -204,13 +215,6 @@
   flex: 1;
 }
 
-.at-color-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
 .at-display-name {
   font-weight: 600;
   font-size: 0.9rem;
@@ -225,22 +229,6 @@
   display: flex;
   gap: 0.5rem;
   flex-shrink: 0;
-}
-
-.at-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  cursor: pointer;
-  font-size: 0.8rem;
-  color: var(--color-text-muted-2);
-}
-
-.at-toggle input {
-  accent-color: var(--color-accent);
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
 }
 
 .at-empty {

@@ -1,22 +1,26 @@
 import {
   CHART_ALL_TIME_FALLBACK_DAYS,
   CHART_ALL_TIME_LOOKBACK_DAYS,
-  metricUnits as builtinMetricUnits,
   getMetricAggregation,
+  getMetricUnit,
   isComputedMetric,
+  isValidMetric,
   type MetricAggregation,
   type MetricBetter,
+  metricDerivedFrom,
+  type MetricOrigin,
+  metricTitle,
   validMetrics,
 } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { ConfirmButton } from '../../components/ConfirmButton'
 import { MiniTrendChart } from '../../components/MiniTrendChart'
 import {
-  deleteMetricPoint,
-  fetchCustomMetrics,
-  fetchMetricCatalog,
+  apiErrorMessage,
+  deleteCustomMetric,
   fetchMetricTimeSeriesWithSource,
   fetchTrend,
   mergeCustomMetricApi,
@@ -27,6 +31,7 @@ import {
 } from '../../state/api'
 import { TREND_COLORS } from '../../theme'
 import { buildChartUrl } from '../../utils/chart-url'
+import { measurementText } from '../../utils/measurement'
 import {
   METRIC_BETTER_OPTIONS,
   METRIC_KIND_OPTIONS,
@@ -34,10 +39,17 @@ import {
   metricBetterOf,
   metricKindLabel,
 } from '../../utils/metric-kind'
+import {
+  customMetricsQuery,
+  invalidateMeasurements,
+  invalidateMetricDefinitions,
+  metricCatalogQuery,
+  metricListQuery,
+} from '../../utils/metricQueries'
 import { formatSourceLabel } from '../../utils/sourceLabel'
-import { formatDateTime } from '../EntityDetail/format-utils'
 import { FfmiSourcesSection } from './FfmiSources'
 import { metricHowTo } from './howTo'
+import { DerivedMeasurementsSection, MeasurementsSection } from './Measurements'
 import './style.css'
 
 const LOOKBACK_OPTIONS = [
@@ -49,28 +61,17 @@ const LOOKBACK_OPTIONS = [
   { label: 'All time', value: CHART_ALL_TIME_LOOKBACK_DAYS },
 ]
 
-const formatMetricLabel = (metric: string): string =>
-  metric.replaceAll('_', ' ').replaceAll(/\b\w/g, (c) => c.toUpperCase())
-
-const formatValue = (value: number): string => {
-  if (Number.isInteger(value)) return String(value)
-  return value.toFixed(2)
-}
-
 function SourceFilteredChart({ metric, unit, lookback }: { metric: string; unit: string; lookback: number }) {
   const [selectedSource, setSelectedSource] = useState<string | null>(null)
 
   const end = new Date()
   const start = new Date(end.getTime() - (lookback || CHART_ALL_TIME_FALLBACK_DAYS) * 86400000)
 
-  const { data, isLoading } = useQuery({
+  const { data = [] } = useQuery({
     queryFn: () => fetchMetricTimeSeriesWithSource(metric, start, end),
     queryKey: ['metric-with-source', metric, lookback],
     staleTime: 5 * 60 * 1000,
   })
-
-  if (isLoading) return <p class="loading">Loading...</p>
-  if (!data || data.length === 0) return <p class="metric-meta-empty">No data available</p>
 
   const sources = [...new Set(data.map((d) => d.source))].sort()
 
@@ -114,75 +115,10 @@ function SourceFilteredChart({ metric, unit, lookback }: { metric: string; unit:
       {chartData.length >= 2 && <MiniTrendChart data={chartData} color={TREND_COLORS.metric} />}
       {chartData.length < 2 && chartData.length > 0 && (
         <p class="metric-meta-empty">
-          {formatValue(chartData[0].value)} {unit} ({chartData[0].date})
+          {measurementText(chartData[0].value, unit)} ({chartData[0].date})
         </p>
       )}
     </section>
-  )
-}
-
-function RecentValues({ metric, unit }: { metric: string; unit: string }) {
-  const queryClient = useQueryClient()
-  const end = new Date()
-  const start = new Date(end.getTime() - 30 * 86400000)
-
-  const { data, isLoading } = useQuery({
-    queryFn: () => fetchMetricTimeSeriesWithSource(metric, start, end),
-    queryKey: ['metric-recent', metric],
-    staleTime: 5 * 60 * 1000,
-  })
-
-  const deleteMutation = useMutation({
-    mutationFn: ({ time, source }: { time: string; source: string }) =>
-      deleteMetricPoint(metric, time, source),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['metric-recent', metric] })
-      queryClient.invalidateQueries({ queryKey: ['trend'] })
-      queryClient.invalidateQueries({ queryKey: ['metric-with-source', metric] })
-    },
-  })
-
-  if (isLoading) return <p class="loading">Loading...</p>
-  if (!data || data.length === 0) return <p class="metric-meta-empty">No data in the last 30 days</p>
-
-  // Show up to 10 most recent
-  const recent = data.slice(-10).reverse()
-
-  return (
-    <div class="metric-meta-recent-list">
-      {recent.map((point) => {
-        const entityId = `${point.time.toISOString()}|${metric}|${point.source}`
-        return (
-          <div key={point.time.toISOString() + point.source} class="metric-meta-recent-item">
-            <a href={`/detail/metric/${encodeURIComponent(entityId)}`} class="metric-meta-recent-link">
-              <span class="metric-meta-recent-time">{formatDateTime(point.time)}</span>
-              <span class="metric-meta-recent-value">
-                {formatValue(point.value)}
-                {unit ? ` ${unit}` : ''}
-              </span>
-            </a>
-            <button
-              type="button"
-              class="metric-meta-delete-btn"
-              title="Delete this measurement"
-              disabled={deleteMutation.isPending}
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                deleteMutation.mutate({ source: point.source, time: point.time.toISOString() })
-              }}
-            >
-              ×
-            </button>
-          </div>
-        )
-      })}
-      {data.length > 10 && (
-        <p class="metric-meta-more">
-          +{data.length - 10} more in last 30 days ({data.length} total)
-        </p>
-      )}
-    </div>
   )
 }
 
@@ -348,6 +284,8 @@ function MergeMetricSection({
   customMetrics: CustomMetricDefinition[]
 }) {
   const queryClient = useQueryClient()
+  const { data: catalog } = useQuery(metricCatalogQuery)
+  const catalogEntries = catalog?.entries
   const { route } = useLocation()
   const [showMerge, setShowMerge] = useState(false)
   const [target, setTarget] = useState('')
@@ -356,10 +294,8 @@ function MergeMetricSection({
   const mergeMutation = useMutation({
     mutationFn: () => mergeCustomMetricApi(metricName, target),
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['custom-metrics'] })
-      queryClient.invalidateQueries({ queryKey: ['customMetrics'] })
-      queryClient.invalidateQueries({ queryKey: ['trend'] })
-      queryClient.invalidateQueries({ queryKey: ['metric-recent'] })
+      void invalidateMetricDefinitions(queryClient)
+      void invalidateMeasurements(queryClient)
       route(`/metric/${encodeURIComponent(target)}`)
       alert(
         `Merged ${result.rows_reassigned ?? 0} data points into "${target}"` +
@@ -371,10 +307,13 @@ function MergeMetricSection({
   const options = [
     ...validMetrics
       .filter((m) => m !== metricName && !isComputedMetric(m))
-      .map((m) => ({ label: formatMetricLabel(m), value: m })),
+      .map((m) => ({ label: metricTitle(m), value: m })),
     ...customMetrics
       .filter((m) => m.name !== metricName)
-      .map((m) => ({ label: `${formatMetricLabel(m.name)} (custom)`, value: m.name })),
+      .map((m) => ({
+        label: `${metricTitle(m.name, catalogEntries, customMetrics)} (custom)`,
+        value: m.name,
+      })),
   ].sort((a, b) => a.label.localeCompare(b.label))
 
   if (!showMerge) {
@@ -440,37 +379,69 @@ function MergeMetricSection({
   )
 }
 
+function DeleteCustomMetric({ metricName }: { metricName: string }) {
+  const queryClient = useQueryClient()
+  const { route } = useLocation()
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteCustomMetric(metricName),
+    onSuccess: () => {
+      route('/metric-types')
+      void invalidateMetricDefinitions(queryClient)
+    },
+  })
+
+  return (
+    <div class="metric-meta-delete-definition">
+      <ConfirmButton
+        label="Delete definition"
+        confirmMessage="Delete the definition? The measurements stay."
+        confirmLabel="Delete"
+        buttonClass="btn-secondary"
+        onConfirm={() => deleteMutation.mutate()}
+        isPending={deleteMutation.isPending}
+        pendingLabel="Deleting..."
+      />
+      {deleteMutation.isError && (
+        <p class="error" role="alert">
+          {apiErrorMessage(deleteMutation.error, 'Failed to delete the definition')}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function MetricTypeInfo({
   metricName,
   customMetric,
   customMetrics,
+  origin,
   unit,
 }: {
   metricName: string
   customMetric: CustomMetricDefinition | undefined
   customMetrics: CustomMetricDefinition[] | undefined
+  origin: MetricOrigin | undefined
   unit: string
 }) {
   const queryClient = useQueryClient()
-
-  const handleCustomUpdated = () => {
-    queryClient.invalidateQueries({ queryKey: ['custom-metrics'] })
-    queryClient.invalidateQueries({ queryKey: ['customMetrics'] })
-  }
 
   if (customMetric) {
     return (
       <>
         <section class="metric-meta-section">
           <h2>Definition</h2>
-          <CustomMetricEditor metric={customMetric} onUpdated={handleCustomUpdated} />
+          <CustomMetricEditor
+            metric={customMetric}
+            onUpdated={() => void invalidateMetricDefinitions(queryClient)}
+          />
+          <DeleteCustomMetric metricName={metricName} />
         </section>
         {customMetrics && <MergeMetricSection metricName={metricName} customMetrics={customMetrics} />}
       </>
     )
   }
 
-  if (metricName in (builtinMetricUnits as Record<string, string>)) {
+  if (isValidMetric(metricName)) {
     return (
       <section class="metric-meta-section">
         <h2>Info</h2>
@@ -486,15 +457,25 @@ function MetricTypeInfo({
     )
   }
 
+  if (origin === 'no_definition') {
+    return (
+      <section class="metric-meta-section">
+        <h2>Definition</h2>
+        <p class="metric-meta-note">
+          This metric has measurements but no definition.{' '}
+          <a href={`/metric-types?${new URLSearchParams({ define: metricName }).toString()}`}>
+            Define it again
+          </a>
+        </p>
+      </section>
+    )
+  }
+
   return null
 }
 
 function HowToMeasure({ metricName }: { metricName: string }) {
-  const { data: metricCatalog } = useQuery({
-    queryFn: fetchMetricCatalog,
-    queryKey: ['metricCatalog'],
-    staleTime: 30 * 60 * 1000,
-  })
+  const { data: metricCatalog } = useQuery(metricCatalogQuery)
   const howTo = metricHowTo(metricCatalog?.entries ?? [], metricName)
   if (!howTo) return null
 
@@ -522,111 +503,175 @@ function HowToMeasure({ metricName }: { metricName: string }) {
 export function MetricMeta() {
   const { params } = useRoute()
   const metricName = params.metricName as string
+  return <MetricPage key={metricName} metricName={metricName} />
+}
 
-  const [lookback, setLookback] = useState(90)
+const trendAggregationOf = (metric: string, customMetrics: CustomMetricDefinition[] = []): 'sum' | 'mean' =>
+  getMetricAggregation(metric, customMetrics) === 'sum' ? 'sum' : 'mean'
 
-  const { data: customMetrics } = useQuery({
-    queryFn: fetchCustomMetrics,
-    queryKey: ['custom-metrics'],
-    staleTime: 30 * 60 * 1000,
-  })
-
-  const customMetric = customMetrics?.find((m) => m.name === metricName)
-  const isBuiltIn = !customMetric && metricName in (builtinMetricUnits as Record<string, string>)
-  const unit = customMetric?.unit ?? (builtinMetricUnits as Record<string, string>)[metricName] ?? ''
-  const label = formatMetricLabel(metricName)
-  const trendAggregation = getMetricAggregation(metricName, customMetrics ?? []) === 'sum' ? 'sum' : 'mean'
-
-  const trendParams: FetchTrendParams = {
-    aggregation: trendAggregation,
+const useMetricTrend = (
+  metric: string,
+  customMetrics: CustomMetricDefinition[] | undefined,
+  lookback: number,
+) => {
+  const params: FetchTrendParams = {
+    aggregation: trendAggregationOf(metric, customMetrics),
     display_period: 'daily',
     half_life_days: 15,
     lookback_days: lookback,
-    pattern: metricName,
+    pattern: metric,
     source_type: 'metric',
   }
-
-  const trendQuery = useQuery({
-    queryFn: () => fetchTrend(trendParams),
-    queryKey: ['trend', trendParams],
+  return useQuery({
+    queryFn: () => fetchTrend(params),
+    queryKey: ['trend', params],
     staleTime: 5 * 60 * 1000,
   })
+}
+
+function TrendSection({
+  metricName,
+  unit,
+  trendQuery,
+  lookback,
+  onLookbackChange,
+  aggregation,
+}: {
+  metricName: string
+  unit: string
+  trendQuery: ReturnType<typeof useMetricTrend>
+  lookback: number
+  onLookbackChange: (days: number) => void
+  aggregation: 'sum' | 'mean'
+}) {
+  const trend = trendQuery.data
+
+  return (
+    <section class="metric-meta-section">
+      <div class="metric-meta-section-header">
+        <h2>Trend</h2>
+        <a
+          href={buildChartUrl({
+            aggregation,
+            chart_type: 'bar',
+            lookback_days: lookback,
+            pattern: metricName,
+            source_type: 'metric',
+          })}
+          class="metric-meta-chart-link"
+        >
+          Explore in Chart
+        </a>
+        <select
+          value={lookback}
+          onChange={(e) => onLookbackChange(Number((e.target as HTMLSelectElement).value))}
+        >
+          {LOOKBACK_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {trendQuery.isLoading && <p class="loading">Loading trend...</p>}
+      {trendQuery.error && <p class="error">Failed to load trend data</p>}
+      {trend?.history.length === 0 && <p class="metric-meta-empty">No measurements in this period</p>}
+      {trend && trend.history.length > 0 && (
+        <>
+          <div class="metric-meta-trend-value">
+            <span class="metric-meta-trend-number">{trend.current_value.toFixed(2)}</span>
+            <span class="metric-meta-trend-unit">{trend.display_unit || unit}</span>
+          </div>
+          <a
+            href={`/chart?source_type=metric&pattern=${encodeURIComponent(metricName)}&lookback_days=${lookback}&aggregation=${aggregation}`}
+            style={{ display: 'block' }}
+          >
+            <MiniTrendChart data={trend.history} color={TREND_COLORS.metric} />
+          </a>
+        </>
+      )}
+    </section>
+  )
+}
+
+function MetricHeader({
+  metricName,
+  unit,
+  isCustom,
+}: {
+  metricName: string
+  unit: string
+  isCustom: boolean
+}) {
+  const { data: catalog } = useQuery(metricCatalogQuery)
+  const { data: customMetrics } = useQuery(customMetricsQuery)
+
+  return (
+    <div class="metric-meta-header">
+      <h1>{metricTitle(metricName, catalog?.entries, customMetrics)}</h1>
+      <div class="metric-meta-subtitle">
+        <code>{metricName}</code>
+        {unit && <span class="metric-meta-unit-badge">{unit}</span>}
+        {!isCustom && isValidMetric(metricName) && <span class="metric-meta-type-badge">Built-in</span>}
+        {isCustom && <span class="metric-meta-type-badge custom">Custom</span>}
+      </div>
+    </div>
+  )
+}
+
+function MetricPage({ metricName }: { metricName: string }) {
+  const [lookback, setLookback] = useState(90)
+
+  const customMetricsResult = useQuery(customMetricsQuery)
+  const catalogResult = useQuery(metricCatalogQuery)
+  const { data: metricList } = useQuery(metricListQuery)
+
+  const customMetrics = customMetricsResult.data
+  const customMetric = customMetrics?.find((m) => m.name === metricName)
+  const listEntry = metricList?.metrics.find((m) => m.name === metricName)
+  const unit = getMetricUnit(metricName, customMetrics) ?? listEntry?.unit ?? ''
+  const derivedFrom = metricDerivedFrom(metricName)
+  const trendQuery = useMetricTrend(metricName, customMetrics, lookback)
+  const aboveSettled = [trendQuery, customMetricsResult, catalogResult].every((query) => !query.isPending)
 
   return (
     <div class="page page--full metric-meta-page">
-      <div class="metric-meta-header">
-        <h1>{label}</h1>
-        <div class="metric-meta-subtitle">
-          <code>{metricName}</code>
-          {unit && <span class="metric-meta-unit-badge">{unit}</span>}
-          {isBuiltIn && <span class="metric-meta-type-badge">Built-in</span>}
-          {customMetric && <span class="metric-meta-type-badge custom">Custom</span>}
-        </div>
-      </div>
+      <MetricHeader metricName={metricName} unit={unit} isCustom={customMetric !== undefined} />
 
       <MetricTypeInfo
         metricName={metricName}
         customMetric={customMetric}
         customMetrics={customMetrics}
+        origin={listEntry?.origin}
         unit={unit}
       />
 
       <HowToMeasure metricName={metricName} />
 
-      <section class="metric-meta-section">
-        <div class="metric-meta-section-header">
-          <h2>Trend</h2>
-          <a
-            href={buildChartUrl({
-              aggregation: trendAggregation,
-              chart_type: 'bar',
-              lookback_days: lookback,
-              pattern: metricName,
-              source_type: 'metric',
-            })}
-            class="metric-meta-chart-link"
-          >
-            Explore in Chart
-          </a>
-          <select
-            value={lookback}
-            onChange={(e) => setLookback(Number((e.target as HTMLSelectElement).value))}
-          >
-            {LOOKBACK_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
+      <TrendSection
+        metricName={metricName}
+        unit={unit}
+        trendQuery={trendQuery}
+        lookback={lookback}
+        onLookbackChange={setLookback}
+        aggregation={trendAggregationOf(metricName, customMetrics)}
+      />
 
-        {trendQuery.isLoading && <p class="loading">Loading trend...</p>}
-        {trendQuery.error && <p class="error">Failed to load trend data</p>}
-        {trendQuery.data && (
-          <>
-            <div class="metric-meta-trend-value">
-              <span class="metric-meta-trend-number">{trendQuery.data.current_value.toFixed(2)}</span>
-              <span class="metric-meta-trend-unit">{trendQuery.data.display_unit || unit}</span>
-            </div>
-            <a
-              href={`/chart?source_type=metric&pattern=${encodeURIComponent(metricName)}&lookback_days=${lookback}&aggregation=${trendAggregation}`}
-              style={{ display: 'block' }}
-            >
-              <MiniTrendChart data={trendQuery.data.history} color={TREND_COLORS.metric} />
-            </a>
-          </>
-        )}
-      </section>
+      {derivedFrom ? (
+        <DerivedMeasurementsSection
+          metric={metricName}
+          derivedFrom={derivedFrom}
+          aboveSettled={aboveSettled}
+        />
+      ) : (
+        <MeasurementsSection metric={metricName} unit={unit} aboveSettled={aboveSettled} />
+      )}
 
       <FfmiSourcesSection metric={metricName} formatSourceLabel={formatSourceLabel} />
 
       {/* Source-filtered chart (only shown when multiple sources exist) */}
       <SourceFilteredChart metric={metricName} unit={unit} lookback={lookback} />
-
-      <section class="metric-meta-section">
-        <h2>Recent Values</h2>
-        <RecentValues metric={metricName} unit={unit} />
-      </section>
 
       <section class="metric-meta-section">
         <h2>Related</h2>
@@ -640,8 +685,8 @@ export function MetricMeta() {
           <a href="/correlations" class="metric-meta-link">
             Correlations
           </a>
-          <a href="/data-sources/aurboda" class="metric-meta-link">
-            Custom Metrics Settings
+          <a href="/metric-types" class="metric-meta-link">
+            Metric types
           </a>
         </div>
       </section>

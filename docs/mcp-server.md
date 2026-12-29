@@ -214,6 +214,17 @@ See [Activity type catalogue](features/activity-type-catalog.md). A catalogue ty
 
 `add_activity` and `update_activity` refuse a type name the user does not have and the catalogue does not know; when the name is a variant, the error names the built-in type and the `data` to log instead.
 
+### Metric and measurement tools
+
+See [Metric types](features/metric-types.md). `query_metrics` answers a time range; these find and change single measurements.
+
+| Tool                | What it does                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `list_metrics`      | Every metric, built-in, custom and stored without a definition, with its display name, unit, group, `origin` and latest measurement              |
+| `list_measurements` | One metric's measurements newest first, a page at a time: `until`, `source`, `limit`, and `cursor` for the next page                             |
+| `update_metric`     | Change one measurement (`metric`, `time`, `source`): `new_value`, `new_time` or both. The edited value becomes the user's own (source `aurboda`) |
+| `delete_metric`     | Delete one measurement                                                                                                                           |
+
 ### Metric catalogue tools
 
 See [Metric catalogue](features/metric-catalog.md). A catalogue metric is added to the user's custom metrics the first time `add_metric`, `add_metrics_bulk` or a report entry uses its name, display name or an alias.

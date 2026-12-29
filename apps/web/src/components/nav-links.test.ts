@@ -44,6 +44,7 @@ describe('NAV_TOP_LINKS and NAV_SECTIONS', () => {
     expect(setup.map((l) => l.href)).toEqual([
       '/data-sources',
       '/activity-types',
+      '/metric-types',
       '/screentime-categories',
       '/deduction-rules',
       '/reminders',
@@ -99,6 +100,19 @@ describe('isLinkActive', () => {
     expect(isLinkActive('/help', '/blogroll')).toBe(false)
   })
 
+  test('counts a metric and its measurements as Metric types', () => {
+    expect(isLinkActive('/metric-types', '/metric/weight?date=2026-05-03')).toBe(true)
+    expect(isLinkActive('/metric-types', '/detail/metric/2026-05-03T14%3A30%3A00.000Z%7Cweight')).toBe(true)
+    expect(isLinkActive('/metric-types', '/metrics')).toBe(false)
+    expect(isLinkActive('/metric-types', '/detail/activity/abc')).toBe(false)
+  })
+
+  test('counts an activity type and its sub-pages as Activity types', () => {
+    expect(isLinkActive('/activity-types', '/activity-type/sauna')).toBe(true)
+    expect(isLinkActive('/activity-types', '/activity-type/strength/muscle/exercises/chest')).toBe(true)
+    expect(isLinkActive('/activity-types', '/metric-types')).toBe(false)
+  })
+
   test('counts the shared dashboards as Dashboards', () => {
     expect(isLinkActive('/dashboards', '/shared-dashboards')).toBe(true)
     expect(isLinkActive('/dashboards', '/shared-dashboards/abc')).toBe(true)
@@ -114,6 +128,7 @@ describe('sectionForUrl', () => {
     expect(sectionForUrl('/shared-dashboards')).toBe('sharing')
     expect(sectionForUrl('/data-sources/oura')).toBe('setup')
     expect(sectionForUrl('/admin/users/maja')).toBe('setup')
+    expect(sectionForUrl('/metric/weight')).toBe('setup')
   })
 
   test('is undefined for the top links and pages outside the sections', () => {
@@ -237,6 +252,9 @@ describe('pageTitleForPath', () => {
     expect(pageTitleForPath('/people/abc')).toBe('People')
     expect(pageTitleForPath('/data-sources/unknown')).toBe('Data sources')
     expect(pageTitleForPath('/admin/users/maja')).toBe('Admin')
+    expect(pageTitleForPath('/metric/weight?date=2026-05-03')).toBe('Metric types')
+    expect(pageTitleForPath('/detail/metric/2026-05-03T14%3A30%3A00.000Z%7Cweight')).toBe('Metric types')
+    expect(pageTitleForPath('/activity-type/sauna/item/kind/dry')).toBe('Activity types')
     expect(pageTitleForPath('/strength/live')).toBe('Strength session')
     expect(pageTitleForPath('/strength/log')).toBe('Strength session')
     expect(pageTitleForPath('/strength/session/abc')).toBe('Strength session')
@@ -327,6 +345,7 @@ describe('menuSwitches', () => {
     expect(groups[5]?.switches.map((s) => s.path)).toEqual([
       '/data-sources',
       '/activity-types',
+      '/metric-types',
       '/screentime-categories',
       '/deduction-rules',
       '/reminders',
