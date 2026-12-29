@@ -1,12 +1,18 @@
 import type { ComponentChildren, Ref, RefObject } from 'preact'
 
-import { OIDC_CONFIRM_PATH } from '@aurboda/api-spec'
+import { type ConfirmationProvider, OIDC_CONFIRM_PATH } from '@aurboda/api-spec'
 import { signal } from '@preact/signals'
 import axios from 'axios'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { isEmbedded } from '../../embed'
+import {
+  canConfirmNatively,
+  confirmNatively,
+  isEmbedded,
+  type NativeConfirmRequest,
+  readNativeAuth,
+} from '../../embed'
 import { fetchConfirmation } from '../../state/api/confirmation'
 import {
   auth,
@@ -20,6 +26,7 @@ import { createSessionWatch } from '../../state/confirm'
 import { rememberLoginNext } from '../../utils/oidc'
 import { newId } from '../../utils/uuid'
 import {
+  appErrorText,
   type ConfirmView,
   confirmView,
   NO_ANSWER,
@@ -39,7 +46,12 @@ interface Prompt {
   answer: (session: NewSession | null) => void
 }
 
-type Way = 'password' | 'passkey'
+/** What the page itself waits for, one at a time. */
+type Checked = 'password' | 'passkey'
+type Way = Checked | 'provider'
+
+/** How signing in went: a new session of the account, or the text that says why not, when there is something to say. */
+type Attempt = { session: NewSession } | { failed: string | null }
 
 /** A quick answer comes before this, and then nothing flashes by. */
 const LOADING_AFTER_MS = 300
@@ -104,23 +116,23 @@ function ProviderWays({
   /** The provider that was opened last. */
   waitingFor: string | null
   unanswered: boolean
-  onPress: (providerId: string) => void
+  onPress: (provider: ConfirmationProvider) => void
 }) {
   if (providers.length === 0) return null
   return (
     <>
-      {providers.map(({ display_name, id }, index) => (
+      {providers.map((provider, index) => (
         <a
-          key={id}
+          key={provider.id}
           ref={index === 0 ? first : undefined}
           class={password || passkey ? 'btn-secondary' : 'btn-primary'}
-          href={confirmPage(id, { prompt: promptId })}
+          href={confirmPage(provider.id, { prompt: promptId })}
           target="_blank"
           rel="opener"
-          onClick={() => onPress(id)}
+          onClick={() => onPress(provider)}
           onKeyDown={keepHeldEnterOut}
         >
-          Continue with {display_name}
+          Continue with {provider.display_name}
           <span class="confirm-dialog-hidden"> (opens in a new tab)</span>
         </a>
       ))}
@@ -142,6 +154,47 @@ function ProviderWays({
   )
 }
 
+/**
+ * In the app, which opens the provider in a browser and answers when the person comes back from there. It
+ * does not hear of a tab that was closed, so each can be pressed again.
+ */
+function AppProviderWays({
+  view: { passkey, password, providers },
+  first,
+  waiting,
+  error,
+  onPress,
+}: {
+  view: ConfirmView
+  first: Ref<HTMLButtonElement>
+  waiting: boolean
+  error: string | undefined
+  onPress: (provider: ConfirmationProvider) => void
+}) {
+  if (providers.length === 0) return null
+  return (
+    <>
+      {providers.map((provider, index) => (
+        <button
+          key={provider.id}
+          ref={index === 0 ? first : undefined}
+          type="button"
+          class={password || passkey ? 'btn-secondary' : 'btn-primary'}
+          onClick={() => onPress(provider)}
+          onKeyDown={keepHeldEnterOut}
+        >
+          Continue with {provider.display_name}
+          <span class="confirm-dialog-hidden"> (opens in the browser)</span>
+        </button>
+      ))}
+      <p class="confirm-dialog-waiting" role="status">
+        {waiting && 'Finish in the browser. This page goes on by itself.'}
+      </p>
+      {error && <ErrorText way="provider">{error}</ErrorText>}
+    </>
+  )
+}
+
 function PasswordWay({
   user,
   field,
@@ -152,7 +205,7 @@ function PasswordWay({
   user: string
   field: RefObject<HTMLInputElement>
   error: string | undefined
-  checking: Way | null
+  checking: Checked | null
   onSubmit: (password: string) => void
 }) {
   const submit = (e: Event) => {
@@ -232,7 +285,7 @@ const useStoredSession = ({
   isClosed: () => boolean
   found: (session: NewSession) => void
 }) => {
-  const [otherAccount, setOtherAccount] = useState(false)
+  const [otherAccount, setOtherAccount] = useState(() => embedded && readNativeAuth()?.user !== user)
   const [offered, setOffered] = useState(false)
   const [unanswered, setUnanswered] = useState(false)
   const [watch] = useState(() =>
@@ -271,16 +324,45 @@ const useStoredSession = ({
   return { goOn: watch.goOn, offered, otherAccount, setUnanswered, unanswered }
 }
 
+/** Signing in through the app around the page, of which it answers only what this prompt asked for last. */
+const useApp = (user: string) => {
+  const last = useRef(0)
+  /** Null when this prompt has asked the app for something else since. */
+  return async (request: NativeConfirmRequest): Promise<Attempt | null> => {
+    const mine = ++last.current
+    const reply = await confirmNatively(request)
+    if (mine !== last.current) return null
+    return 'token' in reply
+      ? { session: { is_admin: auth.value.is_admin, token: reply.token, user: reply.username } }
+      : { failed: appErrorText(reply.error, user) }
+  }
+}
+
+const whereAmI = () => {
+  const embedded = isEmbedded()
+  return {
+    appSignsIn: embedded && canConfirmNatively(),
+    embedded,
+    passkeys: 'PublicKeyCredential' in window,
+  }
+}
+
+const orText =
+  (errorText: (failure: SignInFailure) => string) =>
+  (result: { session: NewSession } | SignInFailure): Attempt =>
+    'session' in result ? result : { failed: errorText(result) }
+
 function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const password = useRef<HTMLInputElement>(null)
   const passkey = useRef<HTMLButtonElement>(null)
   const provider = useRef<HTMLAnchorElement>(null)
+  const appProvider = useRef<HTMLButtonElement>(null)
   const closed = useRef(new AbortController())
-  const [place] = useState(() => ({ embedded: isEmbedded(), passkeys: 'PublicKeyCredential' in window }))
+  const [place] = useState(whereAmI)
   /** Undefined until the server has answered. */
   const [ways, setWays] = useState<Ways | null>()
-  const [checking, setChecking] = useState<Way | null>(null)
+  const [checking, setChecking] = useState<Checked | null>(null)
   const [error, setError] = useState<{ way: Way; text: string } | null>(null)
   const [waitingFor, setWaitingFor] = useState<string | null>(null)
   const signedInAs = auth.value.user
@@ -297,13 +379,15 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
     answer(session)
   }
 
+  const isClosed = () => closed.current.signal.aborted
   const { goOn, offered, otherAccount, setUnanswered, unanswered } = useStoredSession({
     embedded: place.embedded,
     found: close,
     id,
-    isClosed: () => closed.current.signal.aborted,
+    isClosed,
     user,
   })
+  const askApp = useApp(user)
   /** What was started here comes first; should it fail, the offer still stands. */
   const offering = offered && !checking
   const view = ways === undefined ? null : confirmView(ways, { ...place, otherAccount, refusal })
@@ -315,9 +399,11 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
     const mine = auth.value
     fetchConfirmation(mine.token).then(
       (answered) => {
-        // Another tab confirmed, and this one took its session over, while the request was refused.
-        if (answered.confirmed_until && mine.token) close({ ...mine, token: mine.token, user })
-        else setWays(answered)
+        // Another tab confirmed, and this one took its session over, while the request was refused. In the
+        // app a session that comes by itself answers no prompt.
+        if (answered.confirmed_until && mine.token && !place.embedded) {
+          close({ ...mine, token: mine.token, user })
+        } else setWays(answered)
       },
       () => setWays(null),
     )
@@ -339,7 +425,13 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
   }, [])
 
   const focusFirstWay = () =>
-    (password.current ?? passkey.current ?? provider.current ?? dialog.current)?.focus()
+    (
+      password.current ??
+      passkey.current ??
+      provider.current ??
+      appProvider.current ??
+      dialog.current
+    )?.focus()
 
   useEffect(() => {
     if (!offering) focusFirstWay()
@@ -356,24 +448,40 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
     password.current?.select()
   }, [error])
 
-  const check = async (
-    way: Way,
-    request: () => Promise<{ session: NewSession } | SignInFailure>,
-    errorText: (failure: SignInFailure) => string,
-  ) => {
+  const take = (way: Way, attempt: Attempt) => {
+    if ('session' in attempt && attempt.session.user === user) {
+      close(attempt.session)
+      return
+    }
+    const text = 'session' in attempt ? otherAccountText(attempt.session.user, user) : attempt.failed
+    setError(text ? { text, way } : null)
+  }
+
+  const check = async (way: Checked, request: () => Promise<Attempt | null>) => {
     if (checking) return
     setError(null)
     setChecking(way)
-    const result = await request()
-    if ('session' in result && result.session.user === user) {
-      close(result.session)
-      return
-    }
-    setChecking(null)
-    setError({
-      text: 'session' in result ? otherAccountText(result.session.user, user) : errorText(result),
-      way,
-    })
+    const attempt = await request()
+    if (attempt) take(way, attempt)
+    if (!isClosed()) setChecking(null)
+  }
+
+  const checkPasskey = () => {
+    if (!place.appSignsIn) return requestPasskeySession(closed.current.signal).then(orText(passkeyErrorText))
+    // The app now waits for the passkey, no longer for a provider.
+    setWaitingFor(null)
+    return askApp({ method: 'passkey' })
+  }
+
+  const openProvider = async ({ id: provider_id, login_hint }: ConfirmationProvider) => {
+    setWaitingFor(provider_id)
+    setError(null)
+    setUnanswered(false)
+    if (!place.appSignsIn) return
+    const attempt = await askApp({ method: 'provider', provider_id, ...(login_hint && { login_hint }) })
+    if (!attempt) return
+    setWaitingFor(null)
+    take('provider', attempt)
   }
 
   const errorOf = (way: Way) => (error?.way === way ? error.text : undefined)
@@ -411,7 +519,9 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
               error={errorOf('password')}
               checking={checking}
               onSubmit={(typed) =>
-                void check('password', () => requestPasswordSession(user, typed), passwordErrorText)
+                void check('password', () =>
+                  requestPasswordSession(user, typed).then(orText(passwordErrorText)),
+                )
               }
             />
           )}
@@ -421,28 +531,31 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
               type="button"
               class={view.password ? 'btn-secondary' : 'btn-primary'}
               aria-disabled={checking === 'password'}
-              onClick={() =>
-                void check('passkey', () => requestPasskeySession(closed.current.signal), passkeyErrorText)
-              }
+              onClick={() => void check('passkey', checkPasskey)}
             >
               Use a passkey
             </button>
           )}
           {errorOf('passkey') && <ErrorText way="passkey">{errorOf('passkey')}</ErrorText>}
-          {view && (
-            <ProviderWays
-              prompt={id}
-              view={view}
-              first={provider}
-              waitingFor={waitingFor}
-              unanswered={unanswered}
-              onPress={(providerId) => {
-                setWaitingFor(providerId)
-                setError(null)
-                setUnanswered(false)
-              }}
-            />
-          )}
+          {view &&
+            (place.appSignsIn ? (
+              <AppProviderWays
+                view={view}
+                first={appProvider}
+                waiting={waitingFor !== null}
+                error={errorOf('provider')}
+                onPress={(pressed) => void openProvider(pressed)}
+              />
+            ) : (
+              <ProviderWays
+                prompt={id}
+                view={view}
+                first={provider}
+                waitingFor={waitingFor}
+                unanswered={unanswered}
+                onPress={(pressed) => void openProvider(pressed)}
+              />
+            ))}
         </>
       )}
       <button type="button" class="btn-secondary" onClick={() => close(null)}>

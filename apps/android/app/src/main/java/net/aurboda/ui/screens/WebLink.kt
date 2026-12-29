@@ -71,6 +71,7 @@ private val UNRESTORABLE_PATHS = setOf(
     "/signup",
     "/signup/oidc",
     "/settings/oidc-link",
+    "/confirm/oidc",
     "/oauth/authorize",
     "/recover",
     "/recover-request",
