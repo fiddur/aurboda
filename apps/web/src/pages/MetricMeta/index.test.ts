@@ -114,10 +114,30 @@ describe('MetricMeta', () => {
     ])
   })
 
-  it('goes to the measurements of a linked day once everything above them is there', async () => {
+  it('shows the trend of a metric that is worked out when it is read', async () => {
+    mocks.fetchTrend.mockResolvedValue({
+      current_value: 1260,
+      display_unit: 'sec per day',
+      history: [
+        { date: '2026-05-01', value: 1200 },
+        { date: '2026-05-02', value: 1260 },
+      ],
+    })
+    await open('/metric/hr_zone_2_sec')
+    expect(root.querySelector('.metric-meta-trend-number')?.textContent).toBe('1260.00')
+    expect(root.textContent).not.toContain('No measurements in this period')
+  })
+
+  it('goes to the measurements of a defined metric without waiting for the metric list', async () => {
+    mocks.fetchMetricList.mockReturnValue(new Promise(() => {}))
+    await open('/metric/grip%2Fleft?date=2026-05-02')
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for the list with a metric that has no definition, whose section comes from it', async () => {
     let answer: (value: MetricList) => void = () => {}
     mocks.fetchMetricList.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    await open('/metric/grip%2Fleft?date=2026-05-02')
+    await open('/metric/grip_right?date=2026-05-02')
     expect(scrollIntoView).not.toHaveBeenCalled()
 
     answer(list)

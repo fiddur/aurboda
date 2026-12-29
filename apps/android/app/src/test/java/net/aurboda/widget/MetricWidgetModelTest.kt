@@ -283,6 +283,8 @@ class MetricWidgetModelTest {
     fun `the tap opens the metric's page`() {
         assertEquals("/metric/resting_heart_rate", metricPagePath("resting_heart_rate"))
         assertEquals("/metric/my%20metric", metricPagePath("my metric"))
+        assertEquals("/metric/hrv_rmssd", metricPagePath("hrv_7day"))
+        assertEquals("/metric/hr_zone_2_sec", metricPagePath("zone2_weekly"))
     }
 
     @Test

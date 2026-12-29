@@ -2,9 +2,8 @@ import {
   CHART_ALL_TIME_FALLBACK_DAYS,
   CHART_ALL_TIME_LOOKBACK_DAYS,
   type ChartDataSourceType,
-  isHrZoneMetric,
   type JournalChartFilters,
-  type MetricType,
+  metricDerivedFrom,
 } from '@aurboda/api-spec'
 
 import {
@@ -57,10 +56,10 @@ const defaultDeps: ChartFirstDayDeps = {
   sourceFilterFor: (...args) => sourceFilterFor(...args),
 }
 
-/** The metric a chart's samples come from: the heart-rate zones are computed from heart rate. */
+/** The metric a chart's samples come from: zones are worked out from heart rate, HRV by context from hrv_rmssd. */
 const sampledMetricOf = (pattern: string): string => {
   const metric = pattern === 'zone2_weekly' ? 'hr_zone_2_sec' : pattern
-  return isHrZoneMetric(metric as MetricType) ? 'heart_rate' : metric
+  return metricDerivedFrom(metric) ?? metric
 }
 
 const activityFirstDay = async (

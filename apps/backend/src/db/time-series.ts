@@ -16,6 +16,7 @@ import {
   metricUnits,
 } from '../schema.ts'
 import { dayKey } from '../services/day-keys.ts'
+import { buildBucketExpr } from './bucket-expr.ts'
 import { query, withUserTransaction } from './connection.ts'
 import { querySplitByCumulative } from './cumulative-query.ts'
 import { energySourcesFor } from './energy-sources.ts'
@@ -1112,6 +1113,25 @@ export const getDensestSourceBucketedAvgForWindows = async (
   )
 
   return bucketSeries(windows, result.rows)
+}
+
+/** The start of each time's chart bucket, index-aligned with `times`. */
+export const getTimeBucketStarts = async (
+  user: string,
+  times: Date[],
+  bucketSize: string,
+  tz = 'UTC',
+): Promise<Date[]> => {
+  if (times.length === 0) return []
+  const bucket = buildBucketExpr(bucketSize, 't.time', 1, tz)
+  const result = await query<{ bucket_start: Date }>(
+    user,
+    `SELECT ${bucket.expr} AS bucket_start
+       FROM unnest($${bucket.params.length + 1}::timestamptz[]) WITH ORDINALITY AS t(time, i)
+      ORDER BY t.i`,
+    [...bucket.params, times],
+  )
+  return result.rows.map((row) => row.bucket_start)
 }
 
 export type HrZoneBucket = 'none' | '1m' | '5m' | '15m' | '1h' | '1d' | '1w' | '1M'

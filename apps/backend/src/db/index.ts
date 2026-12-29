@@ -113,6 +113,7 @@ export {
   getLatestMetricValuesMulti,
   getLatestTimeSeriesValue,
   getMetricTimeRange,
+  getTimeBucketStarts,
   getTimeSeries,
   getTimeSeriesBucketed,
   getTimeSeriesBucketedAvgForWindows,

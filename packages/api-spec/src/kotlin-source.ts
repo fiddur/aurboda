@@ -17,3 +17,5 @@ const collection =
 export const listOf = collection('listOf')
 
 export const setOf = collection('setOf')
+
+export const mapOf = collection('mapOf')

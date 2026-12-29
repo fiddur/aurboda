@@ -86,7 +86,7 @@ export const trendMeasureShape = {
 }
 
 const TREND_INCLUDE_FLAGGED =
-  'Metric trends: keep the samples inside activities flagged exclude_from_baseline, which are left out by default (a day left without samples is then skipped, not counted as zero)'
+  'Metric trends: keep the samples inside activities flagged exclude_from_baseline, which are left out by default (a day left without samples is then skipped, not counted as zero). Trends of the heart-rate zones always keep them'
 
 export const getTrendQuerySchema = z
   .object({

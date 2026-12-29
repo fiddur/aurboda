@@ -628,9 +628,13 @@ function MetricPage({ metricName }: { metricName: string }) {
   const unit = getMetricUnit(metricName, customMetrics) ?? listEntry?.unit ?? ''
   const derivedFrom = metricDerivedFrom(metricName)
   const trendQuery = useMetricTrend(metricName, customMetrics, lookback)
-  const aboveSettled = [trendQuery, customMetricsResult, catalogResult, metricListResult].every(
-    (query) => !query.isPending,
-  )
+  const definitionFromList = !customMetric && !isValidMetric(metricName)
+  const aboveSettled = [
+    trendQuery,
+    customMetricsResult,
+    catalogResult,
+    ...(definitionFromList ? [metricListResult] : []),
+  ].every((query) => !query.isPending)
 
   return (
     <div class="page page--full metric-meta-page">

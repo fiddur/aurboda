@@ -10,6 +10,7 @@ import {
   type JournalChartFilters,
   muscleGroupBreakdownPath,
   muscleGroupFilter,
+  type MetricType,
   type MuscleGroupFilter,
 } from '@aurboda/api-spec'
 
@@ -20,6 +21,7 @@ import {
   getBucketStarts,
   getHrZoneSecs,
   getPeopleForActivityGroups,
+  getTimeBucketStarts,
   query,
   queryActivityGroups,
   queryUserPattern,
@@ -27,6 +29,7 @@ import {
 } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
 import { combineMeasures, parseFieldPath } from './activity-measures.ts'
+import { getContextualHrv, getHrvContextForMetric, type HrvContext } from './hrv-context.ts'
 import { getJournalChartData } from './journal-chart.ts'
 import { type ExerciseEntryResolver, muscleGroupName, round2 } from './muscle-group-measures.ts'
 import { loadMuscleGroupResolvers } from './muscle-group-resolvers.ts'
@@ -355,6 +358,33 @@ const aggregateValues = (values: number[], aggregation: ChartDataAggregation): n
   return aggregation === 'mean' ? sum / values.length : sum
 }
 
+/** Contextual HRV is the `hrv_rmssd` samples taken in that context, which only the sessions around them tell. */
+const queryContextualHrvBuckets = async (
+  user: string,
+  context: HrvContext,
+  start: string,
+  end: string,
+  bucketSize: ChartDataInput['bucket_size'],
+  tz: string,
+  aggregation: ChartDataAggregation,
+): Promise<ChartDataBucket[]> => {
+  const samples = await getContextualHrv(user, context, new Date(start), new Date(end))
+  const bucketStarts = await getTimeBucketStarts(
+    user,
+    samples.map(([time]) => time),
+    bucketSize,
+    tz,
+  )
+  const byBucket = Map.groupBy(samples, (_, i) => bucketStarts[i].getTime())
+  return [...byBucket].map(([time, inBucket]) => ({
+    bucket_start: new Date(time).toISOString(),
+    value: aggregateValues(
+      inBucket.map(([, value]) => value),
+      aggregation,
+    ),
+  }))
+}
+
 interface SeriesValue {
   /** Series identity: item values compare normalised. */
   key: string
@@ -597,9 +627,9 @@ const queryMeasureChart = async (
 }
 
 /**
- * Route a metric-source query: HR-zone metrics are computed from heart-rate data,
- * `zone2_weekly` is a dashboard alias for zone-2 seconds, everything else is a
- * stored time-series metric.
+ * Route a metric-source query: HR-zone metrics are computed from heart-rate data and
+ * contextual HRV from `hrv_rmssd`, `zone2_weekly` is a dashboard alias for zone-2 seconds,
+ * everything else is a stored time-series metric.
  */
 const queryMetricSource = async (
   user: string,
@@ -613,6 +643,8 @@ const queryMetricSource = async (
   const metric = pattern === 'zone2_weekly' ? 'hr_zone_2_sec' : pattern
   if (!metric) return []
   if (/^hr_zone_[0-5]_sec$/.test(metric)) return queryHrZoneBuckets(user, metric, start, end, bucketSize, tz)
+  const context = getHrvContextForMetric(metric as MetricType)
+  if (context) return queryContextualHrvBuckets(user, context, start, end, bucketSize, tz, aggregation)
   return queryMetricBuckets(user, metric, start, end, bucketSize, tz, aggregation)
 }
 

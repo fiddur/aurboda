@@ -3,6 +3,7 @@ package net.aurboda.widget
 import net.aurboda.CustomMetricDefinition
 import net.aurboda.api.metrics.builtinDashboardMetrics
 import net.aurboda.api.metrics.sumMetrics
+import net.aurboda.api.metrics.underlyingDashboardMetrics
 import net.aurboda.api.models.MetricAggregation
 import net.aurboda.api.models.MetricBucket
 import net.aurboda.api.models.MetricDataPoint
@@ -48,8 +49,8 @@ const val DEFAULT_SPARKLINE_LOOKBACK_DAYS = 30
 fun metricWidgetLookbackDays(config: SparklineCardConfig): Int =
     (config.lookbackDays ?: DEFAULT_SPARKLINE_LOOKBACK_DAYS).coerceAtLeast(1)
 
-/** The More-tab page a tap opens: the metric's own page. */
-fun metricPagePath(metric: String): String = "/metric/${urlEncode(metric)}"
+/** The More-tab page a tap opens: the metric's own page, as the web card's `dashboardMetricHref`. */
+fun metricPagePath(metric: String): String = "/metric/${urlEncode(underlyingDashboardMetrics[metric] ?: metric)}"
 
 /** The fetched window, as the web card's: from the start of the day [lookbackDays] ago to the end of today. */
 data class MetricWindow(val start: Instant, val end: Instant)
