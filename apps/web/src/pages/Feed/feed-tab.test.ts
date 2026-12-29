@@ -12,7 +12,7 @@ describe('feedTabFromQuery', () => {
     expect(feedTabFromQuery({ tab: 'mine' })).toBe('mine')
   })
 
-  it('reads the people and sharing settings from ?tab=manage', () => {
+  it('reads the following and sharing settings from ?tab=manage', () => {
     expect(feedTabFromQuery({ tab: 'manage' })).toBe('manage')
   })
 })

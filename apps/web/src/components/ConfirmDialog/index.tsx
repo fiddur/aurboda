@@ -1,4 +1,4 @@
-import type { ComponentChildren, Ref, RefObject } from 'preact'
+import type { Ref, RefObject } from 'preact'
 
 import { type ConfirmationProvider, OIDC_CONFIRM_PATH } from '@aurboda/api-spec'
 import { signal } from '@preact/signals'
@@ -35,7 +35,9 @@ import {
   passwordErrorText,
   type Ways,
 } from './confirm-view'
+import { ErrorText } from './ErrorText'
 import { type FocusTarget, giveFocusBack } from './focus-back'
+import { OtherWays } from './OtherWays'
 import './style.css'
 
 interface Prompt {
@@ -68,12 +70,6 @@ export const askToConfirm = (user: string, refusal: string): Promise<NewSession 
     }
     prompt.value = { answer, id, refusal, user }
   })
-
-const ErrorText = ({ way, children }: { way: string; children: ComponentChildren }) => (
-  <p class="confirm-dialog-error" role="alert" id={`confirm-dialog-${way}-error`}>
-    {children}
-  </p>
-)
 
 function Loading() {
   const [slow, setSlow] = useState(false)
@@ -537,25 +533,29 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
             </button>
           )}
           {errorOf('passkey') && <ErrorText way="passkey">{errorOf('passkey')}</ErrorText>}
-          {view &&
-            (place.appSignsIn ? (
-              <AppProviderWays
-                view={view}
-                first={appProvider}
-                waiting={waitingFor !== null}
-                error={errorOf('provider')}
-                onPress={(pressed) => void openProvider(pressed)}
-              />
-            ) : (
-              <ProviderWays
-                prompt={id}
-                view={view}
-                first={provider}
-                waitingFor={waitingFor}
-                unanswered={unanswered}
-                onPress={(pressed) => void openProvider(pressed)}
-              />
-            ))}
+          {view && (
+            <>
+              {place.appSignsIn ? (
+                <AppProviderWays
+                  view={view}
+                  first={appProvider}
+                  waiting={waitingFor !== null}
+                  error={errorOf('provider')}
+                  onPress={(pressed) => void openProvider(pressed)}
+                />
+              ) : (
+                <ProviderWays
+                  prompt={id}
+                  view={view}
+                  first={provider}
+                  waitingFor={waitingFor}
+                  unanswered={unanswered}
+                  onPress={(pressed) => void openProvider(pressed)}
+                />
+              )}
+              <OtherWays user={user} embedded={place.embedded} view={view} />
+            </>
+          )}
         </>
       )}
       <button type="button" class="btn-secondary" onClick={() => close(null)}>

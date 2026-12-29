@@ -145,7 +145,7 @@ function OwnPosts({ author }: { author: PostAuthor }) {
 const TABS: { id: FeedTab; label: string }[] = [
   { id: 'following', label: 'Following' },
   { id: 'mine', label: 'Your posts' },
-  { id: 'manage', label: 'People & sharing' },
+  { id: 'manage', label: 'Following & sharing' },
 ]
 
 const FeedTabPanel = ({ author, tab }: { author: PostAuthor; tab: FeedTab }) => {

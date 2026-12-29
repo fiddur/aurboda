@@ -58,11 +58,13 @@ Values are sourced from either the HRV/HR baseline endpoint (for 7-day and 30-da
 
 On a [period dashboard](#period-dashboards) the card shows the period's value and, unless the card has its own subtitle, `Previous: <value>` for the previous period (`previous_value` in the widget data); the trend arrow is the change against it.
 
+On your own board the whole card is a link to the [metric's page](metric-types.md#a-metrics-page); a 7-day, 30-day or weekly card opens the metric it is worked out from. It is not a link while you edit the board, for a visitor of a shared dashboard, or in a feed post, since the metric's page is private to you.
+
 **Configuration:** Metric name, title, optional unit, optional subtitle, optional inverse trend.
 
 ### Sparkline Card
 
-Like a metric card, but with a small area chart underneath showing the metric's recent history. The sparkline renders a smooth curve with a filled area and a dot on the latest data point. Useful for seeing at a glance whether a metric is trending up or down.
+Like a metric card, but with a small area chart underneath showing the metric's recent history. The sparkline renders a smooth curve with a filled area and a dot on the latest data point. Useful for seeing at a glance whether a metric is trending up or down. It opens the metric's page as a [metric card](#metric-card) does.
 
 **Configuration:** Metric name, optional title (auto-derived from metric name), lookback period (7-365 days, default 30), chart color (default blue).
 

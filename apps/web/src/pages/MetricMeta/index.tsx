@@ -545,21 +545,19 @@ function TrendSection({
   aggregation: 'sum' | 'mean'
 }) {
   const trend = trendQuery.data
+  const chartHref = buildChartUrl({
+    aggregation,
+    chart_type: 'bar',
+    lookback_days: lookback,
+    pattern: metricName,
+    source_type: 'metric',
+  })
 
   return (
     <section class="metric-meta-section">
-      <div class="metric-meta-section-header">
+      <div class="metric-meta-section-header metric-meta-trend-header">
         <h2>Trend</h2>
-        <a
-          href={buildChartUrl({
-            aggregation,
-            chart_type: 'bar',
-            lookback_days: lookback,
-            pattern: metricName,
-            source_type: 'metric',
-          })}
-          class="metric-meta-chart-link"
-        >
+        <a href={chartHref} class="btn-secondary">
           Explore in Chart
         </a>
         <select
@@ -574,7 +572,7 @@ function TrendSection({
         </select>
       </div>
 
-      {trendQuery.isLoading && <p class="loading">Loading trend...</p>}
+      {trendQuery.isLoading && <p class="loading metric-meta-trend-loading">Loading trend...</p>}
       {trendQuery.error && <p class="error">Failed to load trend data</p>}
       {trend?.history.length === 0 && <p class="metric-meta-empty">No measurements in this period</p>}
       {trend && trend.history.length > 0 && (
@@ -583,10 +581,7 @@ function TrendSection({
             <span class="metric-meta-trend-number">{trend.current_value.toFixed(2)}</span>
             <span class="metric-meta-trend-unit">{trend.display_unit || unit}</span>
           </div>
-          <a
-            href={`/chart?source_type=metric&pattern=${encodeURIComponent(metricName)}&lookback_days=${lookback}&aggregation=${aggregation}`}
-            style={{ display: 'block' }}
-          >
+          <a href={chartHref} style={{ display: 'block' }}>
             <MiniTrendChart data={trend.history} color={TREND_COLORS.metric} />
           </a>
         </>
@@ -625,19 +620,34 @@ function MetricPage({ metricName }: { metricName: string }) {
 
   const customMetricsResult = useQuery(customMetricsQuery)
   const catalogResult = useQuery(metricCatalogQuery)
-  const { data: metricList } = useQuery(metricListQuery)
+  const metricListResult = useQuery(metricListQuery)
 
   const customMetrics = customMetricsResult.data
   const customMetric = customMetrics?.find((m) => m.name === metricName)
-  const listEntry = metricList?.metrics.find((m) => m.name === metricName)
+  const listEntry = metricListResult.data?.metrics.find((m) => m.name === metricName)
   const unit = getMetricUnit(metricName, customMetrics) ?? listEntry?.unit ?? ''
   const derivedFrom = metricDerivedFrom(metricName)
   const trendQuery = useMetricTrend(metricName, customMetrics, lookback)
-  const aboveSettled = [trendQuery, customMetricsResult, catalogResult].every((query) => !query.isPending)
+  const definitionFromList = !customMetric && !isValidMetric(metricName)
+  const aboveSettled = [
+    trendQuery,
+    customMetricsResult,
+    catalogResult,
+    ...(definitionFromList ? [metricListResult] : []),
+  ].every((query) => !query.isPending)
 
   return (
     <div class="page page--full metric-meta-page">
       <MetricHeader metricName={metricName} unit={unit} isCustom={customMetric !== undefined} />
+
+      <TrendSection
+        metricName={metricName}
+        unit={unit}
+        trendQuery={trendQuery}
+        lookback={lookback}
+        onLookbackChange={setLookback}
+        aggregation={trendAggregationOf(metricName, customMetrics)}
+      />
 
       <MetricTypeInfo
         metricName={metricName}
@@ -648,15 +658,6 @@ function MetricPage({ metricName }: { metricName: string }) {
       />
 
       <HowToMeasure metricName={metricName} />
-
-      <TrendSection
-        metricName={metricName}
-        unit={unit}
-        trendQuery={trendQuery}
-        lookback={lookback}
-        onLookbackChange={setLookback}
-        aggregation={trendAggregationOf(metricName, customMetrics)}
-      />
 
       {derivedFrom ? (
         <DerivedMeasurementsSection

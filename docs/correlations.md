@@ -640,8 +640,8 @@ from every source.
 
 Raw views keep the windows. `GET /metrics/bucketed` and `query_metrics_bucketed` take the opt-in
 `exclude_flagged` instead, and the daily summary shows the flagged activity and everything during it as
-usual: it describes the day rather than analysing it. Activity-type, screentime and measure trends,
-event probability, goals, and the shared dashboards, articles and feed posts that compute an analysis
+usual: it describes the day rather than analysing it. Activity-type, screentime, measure and
+heart-rate zone trends, event probability, goals, and the shared dashboards, articles and feed posts that compute an analysis
 on the server keep the windows too.
 
 ## Statistics notes

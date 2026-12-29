@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 533        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 534        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -424,6 +424,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/archive-imports/{id}/files`                           | `user`   | Import archive file                                   |
 | GET    | `/api/archive-imports/{id}/items`                           | `user`   | List archive import items                             |
 | GET    | `/api/auth/confirmation`                                    | `user`   | See whether my session is confirmed                   |
+| POST   | `/api/auth/confirmation/wait`                               | `user`   | Start the wait for a session that cannot confirm      |
 | POST   | `/api/auth/dropbox/complete`                                | `user`   | Finish connecting Dropbox                             |
 | GET    | `/api/auth/dropbox/connect`                                 | `user`   | Start connecting Dropbox                              |
 | POST   | `/api/auth/dropbox/disconnect`                              | `user`   | Disconnect Dropbox                                    |

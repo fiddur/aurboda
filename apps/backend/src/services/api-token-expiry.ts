@@ -24,7 +24,7 @@ const daysFrom = (now: Date, days: number): Date => new Date(now.getTime() + day
 export const apiTokenExpiringKey = (id: string, expiresAt: string): string =>
   `api_token_expiring:${id}:${expiresAt}`
 
-const isoMinute = (iso: string): string => `${iso.slice(0, 10)} at ${iso.slice(11, 16)}`
+export const isoMinute = (iso: string): string => `${iso.slice(0, 10)} at ${iso.slice(11, 16)}`
 
 export const apiTokenExpiringNotice = (
   { expires_at, id, name }: Omit<ExpiringApiToken, 'username'>,

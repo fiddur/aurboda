@@ -760,4 +760,31 @@ describe('computeEma', () => {
 
     expect(history.map((p) => p.date)).toEqual(days.slice(30))
   })
+
+  test('skipped missing days leave the average of the days with a value, from the first of them', () => {
+    const daily = new Map([
+      [days[20], 60],
+      [days[30], 70],
+    ])
+    const history = computeEma(daily, days, 10, 1, { missing: 'skip' })
+    const at = (day: string) => history.find((p) => p.date === day)?.value
+
+    expect(history.map((p) => p.date)).toEqual(days.slice(20))
+    expect(at(days[29])).toBeCloseTo(60, 10)
+    expect(at(days[30])).toBeCloseTo((70 + 60 * 0.5) / 1.5, 4)
+    expect(history.at(-1)!.value).toBeCloseTo(at(days[30])!, 10)
+  })
+
+  test('a day without a value in reach has no point when missing days are skipped', () => {
+    expect(computeEma(new Map(), days, 15, 1, { missing: 'skip' })).toEqual([])
+  })
+
+  test('a skipped day without a value is no zero in a zero-filled series, and one with a value counts', () => {
+    const daily = constantFrom(0, 5)
+    daily.delete(days[10])
+    const skipping = computeEma(daily, days, 15, 1, { skippedDays: new Set([days[10], days[11]]) })
+    expect(skipping).toHaveLength(40)
+    for (const point of skipping) expect(point.value).toBeCloseTo(5, 10)
+    expect(computeEma(daily, days, 15, 1)[10].value).toBeLessThan(5)
+  })
 })

@@ -17,19 +17,24 @@ const mocks = await vi.hoisted(async () => {
     fetchConfirmation: vi.fn(),
     isEmbedded: vi.fn(() => false),
     readNativeAuth: () => auth.value,
+    requestAccountRecovery: vi.fn(),
     requestPasskeySession: vi.fn(),
     requestPasswordSession: vi.fn(),
+    startConfirmationWait: vi.fn(),
     storedAuth: vi.fn(() => auth.value),
   }
 })
 vi.mock('../../embed', () => mocks)
 vi.mock('../../state/auth', () => mocks)
+vi.mock('../../state/api/account-email', () => mocks)
 vi.mock('../../state/api/confirmation', () => mocks)
 
 import { APP_CANNOT_ASK, BROWSER_WITHOUT_PASSKEYS } from './confirm-view'
 import { askToConfirm, ConfirmDialog } from './index'
 
 const REFUSAL = 'Log out, log in again.'
+const WAIT = 'Start the wait'
+const LINK = 'Email me a link'
 const alice = { is_admin: false, token: 'new', user: 'alice' }
 const root = document.createElement('div')
 
@@ -120,7 +125,7 @@ it('is not there, and asks the server nothing, until it is needed', async () => 
 })
 
 describe('until the ways to confirm are known', () => {
-  const LOADING = () => root.querySelector('[role=status]')?.textContent
+  const LOADING = () => root.querySelector('.confirm-dialog-loading')?.textContent
 
   it('has the focus itself, so Enter cancels nothing, and says it is loading when that takes a while', async () => {
     let answer: (ways: object) => void = () => {}
@@ -478,7 +483,7 @@ describe('when this browser was confirmed for something else', () => {
     mocks.storedAuth.mockReturnValue(saved)
     await press('Go on')
     expect(answered).not.toHaveBeenCalled()
-    expect(buttons()).toEqual(['Confirm', 'Use a passkey', 'Cancel'])
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', WAIT, 'Cancel'])
     expect(link('Google')).toBeDefined()
     expect(document.activeElement).toBe(field())
   })
@@ -517,7 +522,7 @@ describe('when this browser was confirmed for something else', () => {
     } as AxiosResponse)
     mocks.fetchConfirmation.mockRejectedValue(ended)
     await press('Go on')
-    expect(buttons()).toEqual(['Confirm', 'Use a passkey', 'Cancel'])
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', WAIT, 'Cancel'])
     expect(alertText()).toBeUndefined()
     mocks.fetchConfirmation.mockClear()
     await storeElsewhere(alice, new FocusEvent('focus'))
@@ -551,7 +556,7 @@ describe('when this browser was confirmed for something else', () => {
     type('wrong')
     await press('Confirm')
     await storeElsewhere(alice)
-    expect(buttons()).toEqual(['Checking…', 'Use a passkey', 'Cancel'])
+    expect(buttons()).toEqual(['Checking…', 'Use a passkey', WAIT, 'Cancel'])
     reply({ error: 'unauthorized', status: 401 })
     await settle()
     expect(buttons()).toEqual(['Go on', 'Cancel'])
@@ -559,7 +564,7 @@ describe('when this browser was confirmed for something else', () => {
     expect(answered).not.toHaveBeenCalled()
     mocks.storedAuth.mockReturnValue({ token: 'renewed', user: 'alice' })
     await press('Go on')
-    expect(buttons()).toEqual(['Confirm', 'Use a passkey', 'Cancel'])
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', WAIT, 'Cancel'])
     expect(alertText()).toBeUndefined()
   })
 
@@ -570,7 +575,7 @@ describe('when this browser was confirmed for something else', () => {
     await storeElsewhere(alice)
     expect(mocks.fetchConfirmation).not.toHaveBeenCalled()
     expect(answered).not.toHaveBeenCalled()
-    expect(buttons()).toEqual(['Confirm', 'Cancel'])
+    expect(buttons()).toEqual(['Confirm', WAIT, 'Cancel'])
     mocks.isEmbedded.mockReturnValue(false)
   })
 })
@@ -727,6 +732,7 @@ it('offers both ways when the server does not say which there are', async () => 
   expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
     'Confirm',
     'Use a passkey',
+    WAIT,
     'Cancel',
   ])
 })
@@ -738,11 +744,224 @@ it.each([
   here()
   await ask({ passkey: true, password: false, providers: [] })
   expect(alertText()).toBe(text)
-  expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel'])
+  expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual([WAIT, 'Cancel'])
 })
 
 it('shows the server’s text when there is no way', async () => {
   await ask({ passkey: false, password: false, providers: [] })
   expect(alertText()).toBe(REFUSAL)
-  expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel'])
+  expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual([WAIT, 'Cancel'])
+})
+
+describe('for someone who has none of these ways', () => {
+  const WAYS = { passkey: true, password: true, providers: [], recovery_email: true, wait_until: null }
+  const FROM = '2027-01-01T10:53:20.000Z'
+  const LOCAL = new Date(FROM).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const STARTED = `You can do this step from ${LOCAL}, for three days. Until then, stay logged in here.`
+  const SENT = 'The link is on its way. It works once, within 30 minutes. You can ask for three an hour.'
+
+  const details = () => root.querySelector('details')
+  const buttons = () => [...root.querySelectorAll('button')].map((b) => b.textContent)
+  const texts = () => [...root.querySelectorAll('details p')].map((p) => p.textContent).filter(Boolean)
+  const statusWith = (text: string) =>
+    [...root.querySelectorAll<HTMLElement>('details [role=status]')].find((p) => p.textContent === text)
+  const errorOf = (way: string) => root.querySelector(`#confirm-dialog-${way}-error`)?.textContent
+  const refusal = (status: number, error: string) =>
+    new AxiosError(`Status ${status}`, 'ERR_BAD_REQUEST', undefined, null, {
+      data: { error, success: false },
+      status,
+    } as AxiosResponse)
+  const pending = (request: typeof mocks.startConfirmationWait) => {
+    let answer: (result: object) => void = () => {}
+    request.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    return async (result: object) => {
+      answer(result)
+      await settle()
+    }
+  }
+
+  it('offers a link and the wait, folded away, after the ways', async () => {
+    await ask(WAYS)
+    expect(details()?.open).toBe(false)
+    expect(root.querySelector('summary')?.textContent).toBe("Can't do any of these?")
+    expect(texts()).toEqual([
+      'We email you a link that lets you sign in. Do this step again in the browser where the link opens, within 30 minutes of signing in.',
+      'You can also wait three days. After that, this browser can go on without confirming. We send you a message about it, in case it was not you.',
+    ])
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', LINK, WAIT, 'Cancel'])
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('offers no link when it cannot work, or when nobody knows', async () => {
+    await ask({ ...WAYS, recovery_email: false })
+    expect(buttons()).not.toContain(LINK)
+    await press('Cancel')
+    mocks.fetchConfirmation.mockRejectedValueOnce(new Error('404'))
+    act(() => void askToConfirm('alice', REFUSAL))
+    await settle()
+    expect(buttons()).toContain(WAIT)
+    expect(buttons()).not.toContain(LINK)
+  })
+
+  it('is not there before the ways are known', async () => {
+    mocks.fetchConfirmation.mockReturnValueOnce(new Promise(() => {}))
+    act(() => void askToConfirm('alice', REFUSAL))
+    await settle()
+    expect(details()).toBeNull()
+  })
+
+  it('is open at once when there is no other way, without taking the focus', async () => {
+    await ask({ ...WAYS, passkey: false, password: false })
+    expect(details()?.open).toBe(true)
+    expect(document.activeElement).toBe(dialog())
+  })
+
+  it('is open at once when a wait runs, and says until when', async () => {
+    await ask({ ...WAYS, wait_until: FROM })
+    expect(details()?.open).toBe(true)
+    expect(texts().at(-1)).toBe(STARTED)
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', LINK, 'Cancel'])
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('starts the wait of the session this browser has stored, not of the older one of this tab', async () => {
+    const answered = await ask(WAYS)
+    await storeElsewhere({ token: 'renewed', user: 'alice' })
+    mocks.startConfirmationWait.mockResolvedValue({ ...WAYS, wait_until: FROM })
+    await press(WAIT)
+    expect(mocks.startConfirmationWait).toHaveBeenCalledExactlyOnceWith('renewed')
+    expect(statusWith(STARTED)).toBeDefined()
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', LINK, 'Cancel'])
+    expect(answered).not.toHaveBeenCalled()
+  })
+
+  it('starts no wait for another account that this browser has stored by then', async () => {
+    await ask(WAYS)
+    mocks.storedAuth.mockReturnValue({ token: 'bobs', user: 'bob' })
+    mocks.startConfirmationWait.mockRejectedValue(refusal(401, 'Unauthorized'))
+    await press(WAIT)
+    expect(mocks.startConfirmationWait).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+
+  it('asks for the link with the account of the page', async () => {
+    await ask(WAYS)
+    mocks.requestAccountRecovery.mockResolvedValue({ success: true })
+    await press(LINK)
+    expect(mocks.requestAccountRecovery).toHaveBeenCalledExactlyOnceWith('alice')
+    expect(statusWith(SENT)).toBeDefined()
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', WAIT, 'Cancel'])
+    expect(mocks.startConfirmationWait).not.toHaveBeenCalled()
+  })
+
+  it('offers only the link while the browser holds another account', async () => {
+    await ask(WAYS)
+    await storeElsewhere({ token: 'bobs', user: 'bob' })
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', LINK, 'Cancel'])
+    await press('Cancel')
+    await ask({ ...WAYS, wait_until: FROM })
+    expect(details()?.textContent).not.toContain(LOCAL)
+  })
+
+  it('says that a session can go on now when it was confirmed in the meantime', async () => {
+    await ask(WAYS)
+    mocks.startConfirmationWait.mockResolvedValue({ ...WAYS, confirmed_until: FROM })
+    await press(WAIT)
+    expect(statusWith('You can do this step now. Cancel, and start it again.')).toBeDefined()
+  })
+
+  it.each([
+    ['no answer', new AxiosError('Network Error', 'ERR_NETWORK'), 'The server did not answer. Try again.'],
+    [
+      'too many starts',
+      refusal(429, 'This was started too often in the last hour. Try again later.'),
+      'This was started too often in the last hour. Try again later.',
+    ],
+    ['an ended session', refusal(401, 'Unauthorized'), 'You are no longer logged in here. Log in again.'],
+  ])(
+    'says under the button, and shows, what went wrong with %s, and can be pressed again',
+    async (_label, error, text) => {
+      await ask(WAYS)
+      mocks.startConfirmationWait.mockRejectedValueOnce(error)
+      const scrolledTo: string[] = []
+      HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
+        scrolledTo.push(this.id)
+      }
+      act(() => button(WAIT).focus())
+      await press(WAIT)
+      expect(errorOf('wait')).toBe(text)
+      expect(scrolledTo).toEqual(['confirm-dialog-wait-error'])
+      expect(errorOf('email')).toBeUndefined()
+      expect(document.activeElement).toBe(button(WAIT))
+
+      const answer = pending(mocks.startConfirmationWait)
+      await press(WAIT)
+      expect(errorOf('wait')).toBeUndefined()
+      await answer({ ...WAYS, wait_until: FROM })
+      expect(statusWith(STARTED)).toBeDefined()
+    },
+  )
+
+  it.each([
+    [WAIT, 'Starting…', mocks.startConfirmationWait, STARTED],
+    [LINK, 'Sending…', mocks.requestAccountRecovery, SENT],
+  ])(
+    '"%s" sends one request, keeps the focus, and hands it to what came of it',
+    async (name, busy, request, text) => {
+      await ask(WAYS)
+      const answer = pending(request)
+      act(() => button(name).focus())
+      await press(name)
+      expect(button(busy).getAttribute('aria-disabled')).toBe('true')
+      expect(document.activeElement).toBe(button(busy))
+      await press(busy)
+      expect(request).toHaveBeenCalledTimes(1)
+      await answer({ ...WAYS, wait_until: FROM })
+      expect(document.activeElement).toBe(statusWith(text))
+    },
+  )
+
+  it('leaves the focus in the password field, with what was typed there', async () => {
+    await ask(WAYS)
+    const answer = pending(mocks.startConfirmationWait)
+    await press(WAIT)
+    act(() => field().focus())
+    type('sec')
+    await answer({ ...WAYS, wait_until: FROM })
+    expect(statusWith(STARTED)).toBeDefined()
+    expect(document.activeElement).toBe(field())
+    expect(field().value).toBe('sec')
+  })
+
+  it('has its places for what came of it from the start, empty', async () => {
+    await ask(WAYS)
+    const places = [...root.querySelectorAll<HTMLElement>('details [role=status]')]
+    expect(places.map(({ tabIndex, textContent }) => [tabIndex, textContent])).toEqual([
+      [-1, ''],
+      [-1, ''],
+    ])
+  })
+
+  it('has nothing in the password form, so that Enter there confirms', async () => {
+    await ask(WAYS)
+    expect(details()?.closest('form')).toBeNull()
+    expect(field().form?.querySelectorAll('button')).toHaveLength(1)
+    expect([button(LINK), button(WAIT)].map((b) => b.type)).toEqual(['button', 'button'])
+    mocks.requestPasswordSession.mockResolvedValue({ session: alice })
+    type('secret')
+    act(() => field().form?.requestSubmit())
+    await settle()
+    expect(mocks.requestPasswordSession).toHaveBeenCalledTimes(1)
+    expect(mocks.requestAccountRecovery).not.toHaveBeenCalled()
+    expect(mocks.startConfirmationWait).not.toHaveBeenCalled()
+  })
+
+  it('still offers to go on after a sign-in in another tab', async () => {
+    const answered = await ask(WAYS, new Set(['new']))
+    mocks.requestAccountRecovery.mockResolvedValue({ success: true })
+    await press(LINK)
+    await storeElsewhere(alice)
+    expect(buttons()).toEqual(['Go on', 'Cancel'])
+    expect(details()).toBeNull()
+    expect(answered).not.toHaveBeenCalled()
+  })
 })

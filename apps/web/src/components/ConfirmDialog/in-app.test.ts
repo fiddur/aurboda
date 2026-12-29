@@ -26,19 +26,33 @@ import { CONFIRM_CANCELLED_MESSAGE, createConfirmRetry, markSessionUser } from '
 import { askToConfirm, ConfirmDialog } from './index'
 
 const google = { display_name: 'Google', id: 'google', login_hint: 'alice@example.org' }
-const WAYS = { passkey: true, password: true, providers: [google] }
+const WAYS = { passkey: true, password: true, providers: [google], recovery_email: false }
 const WAITING = 'Finish in the browser. This page goes on by itself.'
 const GOOGLE = 'Continue with Google (opens in the browser)'
+const WAIT = 'Start the wait'
+const LINK = 'Email me a link'
+const WAIT_UNTIL = '2027-01-01T10:53:20.000Z'
 
 /** What the account has to sign in with, and the tokens the server takes as confirmed. */
 let ways: Partial<typeof WAYS> = WAYS
 const confirmed = new Set<string>()
 const deleted: string[] = []
+/** The tokens a wait was started for, and the accounts a link was asked for. */
+const waits: string[] = []
+const linksFor: string[] = []
 
 const serverAnswer = (config: InternalAxiosRequestConfig): { data: unknown; status: number } => {
   const token = String(config.headers.get('Authorization')).replace('Bearer ', '')
   if (config.url?.endsWith('/auth/confirmation')) {
     return { data: { ...ways, confirmed_until: confirmed.has(token) ? '2027-01-01' : null }, status: 200 }
+  }
+  if (config.url?.endsWith('/auth/confirmation/wait')) {
+    waits.push(token)
+    return { data: { ...ways, confirmed_until: null, wait_until: WAIT_UNTIL }, status: 200 }
+  }
+  if (config.url?.endsWith('/account/recovery/request')) {
+    linksFor.push(JSON.parse(String(config.data)).identifier)
+    return { data: { success: true }, status: 200 }
   }
   if (config.url?.endsWith('/login')) {
     if (JSON.parse(String(config.data)).password !== 'secret') return { data: {}, status: 401 }
@@ -148,12 +162,14 @@ afterEach(async () => {
   app.listeners.clear()
   confirmed.clear()
   deleted.length = 0
+  waits.length = 0
+  linksFor.length = 0
   vi.restoreAllMocks()
 })
 
 it('offers every way, with buttons, since a link would leave the page', async () => {
   await pressDelete()
-  expect(buttons()).toEqual(['Confirm', 'Use a passkey', GOOGLE, 'Cancel'])
+  expect(buttons()).toEqual(['Confirm', 'Use a passkey', GOOGLE, WAIT, 'Cancel'])
   expect(root.querySelector('a')).toBeNull()
   expect(status()).toBe('')
   expect(app.asked).toEqual([])
@@ -162,7 +178,7 @@ it('offers every way, with buttons, since a link would leave the page', async ()
 it('offers only the password in an app that cannot sign in for a page', async () => {
   delete window.AurbodaConfirm
   await pressDelete()
-  expect(buttons()).toEqual(['Confirm', 'Cancel'])
+  expect(buttons()).toEqual(['Confirm', WAIT, 'Cancel'])
 })
 
 describe('while the app holds another account than the page', () => {
@@ -359,7 +375,7 @@ describe('a session that comes to the page in another way', () => {
     await settle()
     expect(outcome).not.toHaveBeenCalled()
     expect(deleted).toEqual([])
-    expect(buttons()).toEqual(['Confirm', 'Use a passkey', GOOGLE, 'Cancel'])
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', GOOGLE, WAIT, 'Cancel'])
 
     await press('Cancel')
     expect(outcome).toHaveBeenCalledExactlyOnceWith(CONFIRM_CANCELLED_MESSAGE)
@@ -389,4 +405,39 @@ it('hears nothing any more once it was cancelled, also in the next prompt', asyn
   expect(deleted).toEqual([])
   expect(next).not.toHaveBeenCalled()
   expect(dialog()?.open).toBe(true)
+})
+
+describe('for someone who has none of these ways', () => {
+  const otherWays = () => root.querySelector('details')
+
+  it('starts the wait of the session the app holds, not of the older one of the page', async () => {
+    const outcome = await pressDelete()
+    app.held = { ...app.held, token: 'renewed' }
+    expect(otherWays()?.textContent).toContain('After that, this app can go on without confirming.')
+    await press(WAIT)
+    expect(waits).toEqual(['renewed'])
+    const from = new Date(WAIT_UNTIL).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    expect(otherWays()?.textContent).toContain(`You can do this step from ${from}, for three days.`)
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', GOOGLE, 'Cancel'])
+    expect(app.asked).toEqual([])
+    expect(outcome).not.toHaveBeenCalled()
+  })
+
+  it('is open at once in an app that cannot ask for the only way', async () => {
+    delete window.AurbodaConfirm
+    ways = { passkey: true, password: false, providers: [] }
+    await pressDelete()
+    expect(otherWays()?.open).toBe(true)
+    expect(buttons()).toEqual([WAIT, 'Cancel'])
+  })
+
+  it('offers only the link while the app holds another account, for the account of the page', async () => {
+    app.held = { is_admin: false, token: 'bobs', user: 'bob' }
+    ways = { ...WAYS, recovery_email: true }
+    await pressDelete()
+    expect(buttons()).toEqual(['Confirm', LINK, 'Cancel'])
+    await press(LINK)
+    expect(linksFor).toEqual(['alice'])
+    expect(waits).toEqual([])
+  })
 })

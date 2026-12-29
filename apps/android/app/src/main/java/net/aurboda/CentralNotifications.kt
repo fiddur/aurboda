@@ -71,6 +71,16 @@ fun decideCentralNotifications(notifications: List<ServerNotification>, highWate
     return CentralDecision(toNotify = toNotify, newHighWater = listOfNotNull(highWater, maxSeen).maxOrNull())
 }
 
+/** Someone asked to go on without confirming who they are. The account has three days to stop it. */
+private const val CONFIRM_WAIT = "confirm_wait"
+
+/**
+ * Of the new ones, oldest first, those one poll shows: the newest [max], and every [CONFIRM_WAIT] before them, since the
+ * mark moves past what is left out.
+ */
+fun notificationsOfOnePoll(toNotify: List<ServerNotification>, max: Int): List<ServerNotification> =
+    toNotify.dropLast(max).filter { it.type == CONFIRM_WAIT } + toNotify.takeLast(max)
+
 /** What the shade shows of a server notification, read back from its extras. */
 data class ShownNotification(
     val serverId: String,

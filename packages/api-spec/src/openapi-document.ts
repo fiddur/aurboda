@@ -4396,7 +4396,7 @@ export const openApiDocument = createDocument({
       '/notifications': {
         get: {
           description:
-            'The newest notifications first, keyset-paginated. By default the in-app ones (the bell); `push_only` lists those meant for push delivery instead, which a device poller reads with `unread_only` and `after` (its high-water mark). `unread_count` always counts every unread in-app notification.',
+            'The newest notifications first, keyset-paginated. By default the in-app ones (the bell); `push_only` lists those meant for push delivery instead, which a device poller reads with `unread_only` and `after` (its high-water mark). The first page starts with every `confirm_wait` of the last three days that the filters allow, on top of `limit`. `unread_count` always counts every unread in-app notification.',
           requestParams: { query: notificationsQuerySchema },
           responses: {
             200: {
@@ -4504,7 +4504,8 @@ export const openApiDocument = createDocument({
       },
       '/notifications/read-all': {
         post: {
-          description: 'Mark every unread notification read.',
+          description:
+            'Mark every unread notification read. A `confirm_wait` notification stays unread for its first three days.',
           responses: {
             200: {
               content: { 'application/json': { schema: markAllNotificationsReadResponseSchema } },
@@ -4519,7 +4520,7 @@ export const openApiDocument = createDocument({
       '/notifications/types': {
         get: {
           description:
-            "Every notification type this user can receive, with the user's in-app and push switches (both default on). Admin-only types are listed for admins only.",
+            "Every notification type this user can receive, with the user's in-app and push switches (both default on). Admin-only types are listed for admins only, and a type that is always on (`confirm_wait`) for nobody.",
           responses: {
             200: {
               content: { 'application/json': { schema: notificationTypesResponseSchema } },
@@ -4589,7 +4590,8 @@ export const openApiDocument = createDocument({
       },
       '/notifications/{id}/read': {
         post: {
-          description: 'Mark one notification read. Marking an already read one keeps its first `read_at`.',
+          description:
+            'Mark one notification read. Marking an already read one keeps its first `read_at`, and a `confirm_wait` one stays unread for its first three days.',
           requestParams: {
             path: z.object({ id: z.string().uuid().meta({ description: 'Notification ID' }) }),
           },

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import { kotlinString } from './kotlin-source.ts'
 import { metricLabelKotlin, metricsKotlin } from './metrics-kotlin.ts'
 import { getMetricDisplayName, sumMetrics } from './schemas/common.ts'
-import { builtinDashboardMetrics } from './schemas/dashboard.ts'
+import { builtinDashboardMetrics, underlyingDashboardMetrics } from './schemas/dashboard.ts'
 
 describe('metricsKotlin', () => {
   const source = metricsKotlin()
@@ -23,12 +23,26 @@ describe('metricsKotlin', () => {
   })
 
   it('lists every summed metric', () => {
-    const block = source.slice(source.indexOf('val sumMetrics'))
+    const block = source.slice(
+      source.indexOf('val sumMetrics'),
+      source.indexOf('val underlyingDashboardMetrics'),
+    )
     const lines = block.split('\n').filter((line) => /^\s+"/.test(line))
     assert.deepEqual(
       lines.map((line) => line.trim()),
       sumMetrics.map((metric) => `"${metric}",`),
     )
+  })
+
+  it('maps every dashboard view of a metric to that metric', () => {
+    assert.ok(
+      source.includes(
+        'val underlyingDashboardMetrics: Map<String, String> = mapOf(\n    "hrv_7day" to "hrv_rmssd",\n',
+      ),
+    )
+    for (const [metric, underlying] of Object.entries(underlyingDashboardMetrics)) {
+      assert.ok(source.includes(`    "${metric}" to "${underlying}",\n`))
+    }
   })
 })
 

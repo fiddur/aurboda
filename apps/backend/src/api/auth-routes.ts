@@ -32,6 +32,7 @@ import {
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
+import type { ConfirmationWait } from '../services/confirmation-wait.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { ConfirmationWays, SessionConfirmations } from '../services/session-confirmations.ts'
@@ -74,6 +75,7 @@ interface AuthRoutesDeps extends SignInAccountDeps {
   authMiddleware: AnyMiddleware
   centralDb: CentralDb
   confirmations: SessionConfirmations
+  confirmationWait: ConfirmationWait
   confirmationWays: (username: string) => Promise<ConfirmationWays>
   failedLogins: FailedLogins
   invitationAuth: InvitationAuth
@@ -95,6 +97,8 @@ export const PASSWORD_SIGNUP_OFF_ERROR =
 
 export const PASSWORD_LOGIN_OFF_ERROR =
   'Password sign-in is turned off on this server. Sign in with your passkey or your sign-in provider.'
+
+export const TOO_MANY_WAITS_ERROR = 'This was started too often in the last hour. Try again later.'
 
 /** A database failure is logged here and not told; an `httpError` was written for the client, and the central handler logs it. */
 const passwordCheckFault = (user: string, err: unknown): Error => {
@@ -140,6 +144,7 @@ export const registerAuthRoutes = ({
   centralDb,
   clearApiTokenNotice,
   confirmations,
+  confirmationWait,
   confirmationWays,
   failedLogins,
   invitationAuth,
@@ -308,17 +313,39 @@ export const registerAuthRoutes = ({
     res.json({ is_admin: await centralDb.isAdmin(username), success: true, username })
   })
 
+  const readConfirmation = async (username: string, token: string): Promise<ConfirmationResponse> => {
+    const [confirmedUntil, waitUntil, ways] = await Promise.all([
+      confirmations.confirmedUntil(username, token),
+      confirmations.waitUntil(username, token),
+      confirmationWays(username),
+    ])
+    return {
+      ...ways,
+      confirmed_until: confirmedUntil?.toISOString() ?? null,
+      success: true,
+      wait_until: waitUntil?.toISOString() ?? null,
+    }
+  }
+
   httpd.get<Record<string, never>, ConfirmationResponse>(
     '/auth/confirmation',
     authMiddleware,
     sessionOnly,
     async (req, res) => {
+      res.json(await readConfirmation(req.user!, askingToken(req)))
+    },
+  )
+
+  httpd.post<Record<string, never>, ConfirmationResponse>(
+    '/auth/confirmation/wait',
+    authMiddleware,
+    sessionOnly,
+    async (req, res) => {
       const username = req.user!
-      const [confirmedUntil, ways] = await Promise.all([
-        confirmations.confirmedUntil(username, askingToken(req)),
-        confirmationWays(username),
-      ])
-      res.json({ ...ways, confirmed_until: confirmedUntil?.toISOString() ?? null, success: true })
+      const token = askingToken(req)
+      const started = await confirmationWait.start(username, token)
+      if (!started.ok) return sendTooManyRequests(res, started.retry_after_seconds, TOO_MANY_WAITS_ERROR)
+      res.json(await readConfirmation(username, token))
     },
   )
 

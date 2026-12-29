@@ -1,4 +1,4 @@
-import type { NotificationAction } from '@aurboda/api-spec'
+import { CONFIRMATION_WAIT_DAYS, type NotificationAction } from '@aurboda/api-spec'
 
 import type { NotificationPageRow, NotificationPreferenceRecord, NotificationRecord } from './types.ts'
 
@@ -148,14 +148,23 @@ export interface NotificationCursor {
   id: string
 }
 
+/**
+ * A `confirm_wait` in its three days. It must reach every device first: it stays unread, since one that was read is not
+ * pushed any more, and it is listed before newer ones.
+ */
+const COMES_FIRST = `(type = 'confirm_wait' AND created_at > NOW() - INTERVAL '${CONFIRMATION_WAIT_DAYS} days')`
+
 export interface ListNotificationsOptions {
-  limit: number
+  /** Null for all of them. */
+  limit: number | null
   before?: NotificationCursor
   unread_only?: boolean
   /** Rows meant for push (`push = true`) instead of the in-app ones. */
   push_only?: boolean
   after?: Date
   ids?: string[]
+  /** Only those listed before newer ones, or only the others. */
+  comes_first?: boolean
 }
 
 /**
@@ -175,6 +184,7 @@ export const listNotifications = async (
        AND ($4::timestamptz IS NULL OR date_trunc('milliseconds', created_at) > $4::timestamptz)
        AND ($5::timestamptz IS NULL OR (created_at, id) < ($5::timestamptz, $6::uuid))
        AND ($7::uuid[] IS NULL OR id = ANY($7::uuid[]))
+       AND ($8::boolean IS NULL OR ${COMES_FIRST} = $8::boolean)
      ORDER BY created_at DESC, id DESC
      LIMIT $1`,
     [
@@ -185,6 +195,7 @@ export const listNotifications = async (
       options.before?.created_at ?? null,
       options.before?.id ?? null,
       options.ids ?? null,
+      options.comes_first ?? null,
     ],
   )
   return result.rows
@@ -202,7 +213,7 @@ export const countUnreadNotifications = async (user: string): Promise<number> =>
 export const markNotificationRead = async (user: string, id: string): Promise<NotificationRecord | null> => {
   const result = await query<NotificationRecord>(
     user,
-    `UPDATE notifications SET read_at = COALESCE(read_at, NOW())
+    `UPDATE notifications SET read_at = CASE WHEN ${COMES_FIRST} THEN read_at ELSE COALESCE(read_at, NOW()) END
      WHERE id = $1
      RETURNING ${NOTIFICATION_COLUMNS}`,
     [id],
@@ -211,7 +222,10 @@ export const markNotificationRead = async (user: string, id: string): Promise<No
 }
 
 export const markAllNotificationsRead = async (user: string): Promise<number> => {
-  const result = await query(user, 'UPDATE notifications SET read_at = NOW() WHERE read_at IS NULL')
+  const result = await query(
+    user,
+    `UPDATE notifications SET read_at = NOW() WHERE read_at IS NULL AND NOT ${COMES_FIRST}`,
+  )
   return result.rowCount ?? 0
 }
 

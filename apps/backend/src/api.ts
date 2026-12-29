@@ -295,6 +295,7 @@ import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
 import { refreshComputedMetrics } from './services/computed-metrics-refresh.ts'
+import { createConfirmationWait } from './services/confirmation-wait.ts'
 import { linkContact, syncLinkedPerson } from './services/contact-sync.ts'
 import { createDeadServerSweepQueue } from './services/dead-server-sweep.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
@@ -1132,6 +1133,13 @@ const main = async () => {
     }
   })
   const confirmations = createSessionConfirmations({ auth, store: centralDb })
+  const confirmationWait = createConfirmationWait({
+    audit: (user, message, details) => auditWarn(user, 'auth', message, details),
+    limiter: createTokenBucketLimiter(RATE_LIMITS.confirmation_waits, Date.now),
+    raise: notifier.raise,
+    sendAccountEmail: mailer.sendAccountEmail,
+    store: centralDb,
+  })
   const confirmationWays = createConfirmationWays({
     countPasskeys,
     emailConfigured: mailer.isConfigured,
@@ -2207,6 +2215,7 @@ const main = async () => {
     centralDb,
     clearApiTokenNotice: clearApiTokenNotice(notifier),
     confirmations,
+    confirmationWait,
     confirmationWays,
     failedLogins: rateLimits.failedLogins,
     invitationAuth,

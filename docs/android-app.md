@@ -181,7 +181,8 @@ WorkManager job, every 15 minutes, that reads `GET /notifications?push_only=true
 after a stored high-water mark. The pure, unit-tested `decideCentralNotifications`
 (`CentralNotifications.kt`) picks the notifications created after the mark; the first run only
 records it, so turning delivery on doesn't dump the backlog (the old post poller's mark seeds
-it after an upgrade, so nothing that arrived since its last run is lost). After a background
+it after an upgrade, so nothing that arrived since its last run is lost). One poll shows the newest
+8 of them, and with those every `confirm_wait` (`notificationsOfOnePoll`). After a background
 sync succeeds, `SyncWorker` asks for one extra poll a minute later (`NotificationWorker.checkSoon`):
 an auto-share announces itself shortly after the activity lands and shares after the rule's
 wait, 10 minutes by default, which is shorter than the poll interval. The periodic poll and
@@ -853,8 +854,9 @@ These `AppWidgetProvider`s live in `widget/`:
   [Sparkline Card](features/dashboard.md#sparkline-card). When the widget is
   placed the launcher opens `MetricWidgetConfigActivity`, a searchable list of
   the built-in metrics then the user's custom ones (`GET /metrics/custom`, the
-  cached list when offline). The built-in list with its labels and the list of
-  summed metrics are generated from `@aurboda/api-spec` by `pnpm generate`
+  cached list when offline). The built-in list with its labels, the list of
+  summed metrics and the metric behind each 7-day, 30-day or weekly view are
+  generated from `@aurboda/api-spec` by `pnpm generate`
   (`net.aurboda.api.metrics`, in `generated/kotlin/…/metrics/DashboardMetrics.kt`),
   as the menu is. The pick is stored per widget id as the card's own
   `SparklineCardConfig` (`MetricWidgetPrefs.kt`). `MetricWidgetWorker` reads,
@@ -872,8 +874,9 @@ These `AppWidgetProvider`s live in `widget/`:
   (`bucket=1d` in the device zone, after the trusted-source dedup), so the value
   shown is today's total, not the last synced interval. The pure logic is in
   `MetricWidgetModel.kt`. A widget
-  without a stored metric shows "Tap to pick a metric". Tapping it opens
-  `/metric/<metric>` in the More tab.
+  without a stored metric shows "Tap to pick a metric". Tapping it opens the
+  metric's page, `/metric/<metric>`, in the More tab, as a tap on the web card does:
+  a view such as `hrv_7day` opens the metric behind it, `/metric/hrv_rmssd`.
 - **Last night** (`LastSleepWidgetProvider`, min 3×2, resizable down to 2×1): the
   most recent sleep from `GET /latest-sleep` — score, time asleep (else in bed),
   bedtime – wake-up, the stage strip (`SleepStagesStrip.kt`, the web stage
