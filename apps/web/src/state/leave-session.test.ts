@@ -51,7 +51,7 @@ afterEach(() => {
 })
 
 describe('leaveEndedSession', () => {
-  it.each(['/settings', '/recover'])(
+  it.each(['/settings', '/blog'])(
     'loads %s again with the other session the browser holds, without what the tab kept',
     (pathname) => {
       location.pathname = pathname
@@ -85,17 +85,41 @@ describe('leaveEndedSession', () => {
     expect(location.reload).not.toHaveBeenCalled()
   })
 
-  it('signs out and loads a page again that needs no session', () => {
-    location.pathname = '/recover'
+  it.each(['/blog', '/u/carol/week'])('signs out and loads %s again, which needs no session', (pathname) => {
+    location.pathname = pathname
     leaveEndedSession()
     expect(logout).toHaveBeenCalledOnce()
     expect(location.reload).toHaveBeenCalledOnce()
     expect(location.assign).not.toHaveBeenCalled()
   })
 
+  it("goes to the login page from the account's own dashboard, which others may not see", () => {
+    vi.mocked(logout).mockImplementationOnce(() => {
+      auth.value = {}
+    })
+    location.pathname = '/u/alice/week'
+    leaveEndedSession()
+    expect(location.assign).toHaveBeenCalledWith(
+      '/login?signed_out=1&next=%2Fu%2Falice%2Fweek%3Ftab%3Da%26b%3Dc',
+    )
+    expect(location.reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the ended session', alice],
+    ['another one', { token: 'bobs', user: 'bob' }],
+  ])('leaves the page of an emailed link alone when the browser holds %s', (_case, saved) => {
+    vi.mocked(storedAuth).mockReturnValue(saved)
+    location.pathname = '/verify-email'
+    leaveEndedSession()
+    expect(logout).not.toHaveBeenCalled()
+    expect(location.reload).not.toHaveBeenCalled()
+    expect(location.assign).not.toHaveBeenCalled()
+  })
+
   it('only signs out a page in the app, which would get the same session again', () => {
     vi.mocked(isEmbedded).mockReturnValue(true)
-    location.pathname = '/oauth/authorize'
+    location.pathname = '/blog'
     leaveEndedSession()
     expect(logout).toHaveBeenCalledOnce()
     expect(location.reload).not.toHaveBeenCalled()

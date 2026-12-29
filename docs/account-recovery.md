@@ -195,8 +195,8 @@ sign-ins** and **Health Bridge devices** keep working; revoke any you do not rec
 **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
 
 A browser whose session was ended goes to the login page with "You were signed out", which says to try the
-new password first if you were just setting one. A page that visitors can see, such as a recovery link or a
-shared page, stays open instead, signed out. The
+new password first if you were just setting one. A page that visitors can see, such as someone else's shared
+dashboard, stays open instead, signed out. The page of an emailed link stays as it is until you go on from it. The
 Android app goes to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
 Changing the password from the Android app's own Settings page keeps the app signed in: the page
 hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).

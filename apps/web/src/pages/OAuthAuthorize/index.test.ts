@@ -100,13 +100,14 @@ describe('a session that has ended', () => {
     ['the client is asked for', false],
     ['the connection is allowed', true],
   ])('is left as the one the request was sent with, when %s', async (_case, allowing) => {
-    if (!allowing) mocks.fetchOAuthClient.mockRejectedValueOnce(refused)
+    const refuse = async () => {
+      mocks.auth.value = { ...mocks.auth.value, token: 'newer' }
+      throw refused
+    }
+    if (!allowing) mocks.fetchOAuthClient.mockImplementationOnce(refuse)
     await open()
     if (allowing) {
-      mocks.authorizeOAuthClient.mockImplementation(async () => {
-        mocks.auth.value = { ...mocks.auth.value, token: 'newer' }
-        throw refused
-      })
+      mocks.authorizeOAuthClient.mockImplementation(refuse)
       await allow()
     }
     expect(mocks.leaveEndedSession).toHaveBeenCalledExactlyOnceWith('session')
