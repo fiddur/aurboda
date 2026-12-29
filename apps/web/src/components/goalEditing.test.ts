@@ -113,11 +113,17 @@ describe('changes to the list of goals', () => {
   test('keepEdits takes the loaded goals, with an edit in progress kept', () => {
     const typing = { ...steps, min: 8 }
     const zone2Elsewhere = { ...zone2, min: 60 }
-    expect(keepEdits([typing, zone2], [steps, zone2], [steps, zone2Elsewhere, trend])).toEqual([
+    expect(keepEdits([typing, zone2], [steps, zone2], [steps, zone2Elsewhere, trend], null)).toEqual([
       typing,
       zone2Elsewhere,
       trend,
     ])
-    expect(keepEdits([typing, zone2], [steps, zone2], [zone2])).toEqual([zone2])
+    expect(keepEdits([typing, zone2], [steps, zone2], [zone2], 'steps')).toEqual([zone2])
+  })
+
+  test('keepEdits keeps a goal being typed in that was typed back to what it was', () => {
+    const saved = { ...steps, min: 8 }
+    expect(keepEdits([steps], [steps], [saved], 'steps')).toEqual([steps])
+    expect(keepEdits([steps], [steps], [saved], null)).toEqual([saved])
   })
 })

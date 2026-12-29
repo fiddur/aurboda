@@ -47,6 +47,7 @@ export function ImportIndex() {
       state.data?.some((run) => isRunning(run, new Date(state.dataUpdatedAt), runsInThisTab.value))
         ? RUNNING_REFETCH_MS
         : false,
+    refetchOnMount: 'always',
   })
 
   const loadedAt = new Date(runsQuery.dataUpdatedAt)

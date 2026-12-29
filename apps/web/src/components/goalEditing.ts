@@ -85,10 +85,19 @@ export const orderGoals = (goals: Goal[], ids: string[]): Goal[] => {
   return goals.toSorted((a, b) => (position.get(a.id) ?? ids.length) - (position.get(b.id) ?? ids.length))
 }
 
-/** The newly loaded goals, each with the edits made to it since `previous` was loaded. */
-export const keepEdits = (edited: Goal[], previous: Goal[], loaded: Goal[]): Goal[] =>
+/**
+ * The newly loaded goals, each with the edits made to it since `previous` was loaded. The goal being typed in is
+ * kept even when it equals the previous one: it may have been typed back while the first change was being saved.
+ */
+export const keepEdits = (
+  edited: Goal[],
+  previous: Goal[],
+  loaded: Goal[],
+  typingIn: string | null,
+): Goal[] =>
   loaded.map((goal) => {
     const local = edited.find((g) => g.id === goal.id)
+    if (!local || goal.id === typingIn) return local ?? goal
     const before = previous.find((g) => g.id === goal.id)
-    return local && before && !sameGoal(local, before) ? local : goal
+    return before && !sameGoal(local, before) ? local : goal
   })

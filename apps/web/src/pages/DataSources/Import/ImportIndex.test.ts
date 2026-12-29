@@ -33,9 +33,10 @@ const run = (fields: Partial<ArchiveImportRun>): ArchiveImportRun => ({
 
 const root = document.createElement('div')
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
-const open = async (page: () => preact.JSX.Element, address: string) => {
+const newClient = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } } })
+const open = async (page: () => preact.JSX.Element, address: string, client = newClient()) => {
   history.replaceState(null, '', address)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   act(() => render(h(QueryClientProvider, { client }, h(LocationProvider, null, h(page, null))), root))
   for (let round = 0; round < 4; round++) await pass(5)
 }
@@ -95,6 +96,17 @@ describe('ImportIndex', () => {
 
     await pass(60_000)
     expect(mocks.fetchArchiveImports).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows an import started after the list was loaded', async () => {
+    const client = newClient()
+    await open(ImportIndex, '/data-sources/import', client)
+    expect(card('garmin').textContent).toContain('Not imported yet')
+    act(() => render(null, root))
+
+    mocks.fetchArchiveImports.mockResolvedValue([run({ id: 'r2', source: 'garmin', status: 'open' })])
+    await open(ImportIndex, '/data-sources/import', client)
+    expect(card('garmin').textContent).toContain('Import running: 12 imported')
   })
 
   it('stops calling an import running as soon as it is cancelled in this tab', async () => {

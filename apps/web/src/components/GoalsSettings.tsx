@@ -23,12 +23,13 @@ export function GoalsSettings({ goals }: { goals: Goal[] }) {
   const [showDurationHelp, setShowDurationHelp] = useState(false)
   const [draggedId, setDraggedId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
+  const [typingIn, setTypingIn] = useState<string | null>(null)
   const [localGoals, setLocalGoals] = useState(goals)
 
   const [prevGoals, setPrevGoals] = useState(goals)
   if (goals !== prevGoals) {
     setPrevGoals(goals)
-    setLocalGoals((local) => keepEdits(local, prevGoals, goals))
+    setLocalGoals((local) => keepEdits(local, prevGoals, goals, typingIn))
   }
 
   const saveStatus = ((): SaveStatus => {
@@ -43,8 +44,15 @@ export function GoalsSettings({ goals }: { goals: Goal[] }) {
     save.mutate((current) => replaceGoal(current, goal))
   }
 
-  const handleFieldChange = (goalId: string, field: GoalField, value: string) =>
+  const handleFieldChange = (goalId: string, field: GoalField, value: string) => {
+    setTypingIn(goalId)
     setLocalGoals((local) => local.map((g) => (g.id === goalId ? withFieldValue(g, field, value) : g)))
+  }
+
+  const handleLeave = (goal: Goal) => {
+    setTypingIn(null)
+    saveIfChanged(goal)
+  }
 
   const handleEdit = (goal: Goal, edit: (goal: Goal) => Goal) => {
     const edited = edit(goal)
@@ -145,7 +153,7 @@ export function GoalsSettings({ goals }: { goals: Goal[] }) {
                 goal={goal}
                 showErrors
                 onInput={(field, value) => handleFieldChange(goal.id, field, value)}
-                onBlur={() => saveIfChanged(goal)}
+                onBlur={() => handleLeave(goal)}
                 onEdit={(edit) => handleEdit(goal, edit)}
                 onToggleWindowHelp={() => setShowDurationHelp((shown) => !shown)}
               />
