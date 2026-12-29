@@ -234,7 +234,11 @@ function CollapsedSections(props: { sections: NavSection[]; pinned: readonly Nav
 function LoggedInNav(props: { url: string; collapsed: boolean }) {
   const { url, collapsed } = props
   const { hidden, loaded, loading, pinned } = useMenuSettings()
-  const save = useSaveMenuSettings()
+  const [saveFailed, setSaveFailed] = useState(false)
+  const save = useSaveMenuSettings({
+    onError: () => setSaveFailed(true),
+    onSaved: () => setSaveFailed(false),
+  })
   const isAdmin = !!auth.value.is_admin
   const sections = visibleSections(hidden, isAdmin)
   const pins: Pins = {
@@ -258,6 +262,11 @@ function LoggedInNav(props: { url: string; collapsed: boolean }) {
         />
       ))}
       <PinnedBlock url={url} collapsed={collapsed} pins={pins} />
+      {saveFailed && !collapsed && (
+        <p class="sidebar-pin-error" role="alert">
+          Could not save your pinned pages.
+        </p>
+      )}
       {collapsed ? (
         <CollapsedSections sections={sections} pinned={pins.links} url={url} />
       ) : (

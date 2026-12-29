@@ -540,11 +540,14 @@
 }
 
 .menu-setting-text {
-  cursor: pointer;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+label.menu-setting-text {
+  cursor: pointer;
 }
 
 .menu-setting-description {

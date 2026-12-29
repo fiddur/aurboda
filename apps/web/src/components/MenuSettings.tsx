@@ -1,12 +1,31 @@
 import { useState } from 'preact/hooks'
 
 import { requestErrorMessage } from '../state/api'
+import { auth } from '../state/auth'
 import { menuSettingsView } from './menu-settings'
-import { MAX_PINNED_PAGES, toggleHiddenPage, togglePinnedPage } from './nav-links'
+import { MAX_PINNED_PAGES, type MenuSwitch, toggleHiddenPage, togglePinnedPage } from './nav-links'
 import { PinButton } from './PinButton'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
 import { type MenuSettingsPatch, useMenuSettings, useSaveMenuSettings } from './useMenuSettings'
+
+const switchId = (path: string) => `menu-switch-${path.slice(1)}`
+
+function SettingText({ item }: { item: MenuSwitch }) {
+  const text = (
+    <>
+      <strong>{item.label}</strong>
+      <span class="menu-setting-description">{item.description}</span>
+    </>
+  )
+  return item.hideable ? (
+    <label class="menu-setting-text" for={switchId(item.path)}>
+      {text}
+    </label>
+  ) : (
+    <div class="menu-setting-text">{text}</div>
+  )
+}
 
 export function MenuSettings() {
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
@@ -15,7 +34,7 @@ export function MenuSettings() {
     onError: (err) => setStatus({ error: requestErrorMessage(err, 'Could not save'), status: 'error' }),
     onSaved: () => setStatus({ status: 'saved', time: new Date() }),
   })
-  const view = menuSettingsView(hidden, pinned)
+  const view = menuSettingsView(hidden, pinned, !!auth.value.is_admin)
 
   const submit = (patch: MenuSettingsPatch) => {
     setStatus({ status: 'saving' })
@@ -49,10 +68,7 @@ export function MenuSettings() {
           <h4 class="menu-group-title">{group.label}</h4>
           {group.switches.map((item) => (
             <div class="menu-setting" key={item.path}>
-              <label class="menu-setting-text" for={`menu-switch-${item.path.slice(1)}`}>
-                <strong>{item.label}</strong>
-                <span class="menu-setting-description">{item.description}</span>
-              </label>
+              <SettingText item={item} />
               {item.pinnable && (
                 <PinButton
                   path={item.path}
@@ -62,14 +78,17 @@ export function MenuSettings() {
                   onToggle={(path) => submit({ pinned_pages: togglePinnedPage(pinned, path) })}
                 />
               )}
-              <input
-                type="checkbox"
-                id={`menu-switch-${item.path.slice(1)}`}
-                class="menu-setting-switch"
-                aria-label={`Show ${item.label} in the menu`}
-                checked={item.shown}
-                onChange={toggle(item.path)}
-              />
+              {item.hideable && (
+                <input
+                  type="checkbox"
+                  id={switchId(item.path)}
+                  class="menu-setting-switch"
+                  aria-label={`Show ${item.label} in the menu`}
+                  checked={item.shown}
+                  disabled={!loaded}
+                  onChange={toggle(item.path)}
+                />
+              )}
             </div>
           ))}
         </div>

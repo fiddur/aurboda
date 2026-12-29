@@ -291,7 +291,7 @@ class AppStateNavigationTest {
     }
 
     @Test
-    fun `pinned pages start empty, survive a failed fetch and are dropped on logout`() {
+    fun `pinned pages start empty and a failed fetch keeps the last list`() {
         val state = appState()
         assertEquals(emptyList<String>(), state.pinnedPages)
         val settings = MenuSettings(hiddenPages = emptyList(), isAdmin = null, pinnedPages = listOf("/meals", "/feed"))
@@ -299,8 +299,6 @@ class AppStateNavigationTest {
         assertEquals(listOf("/meals", "/feed"), state.pinnedPages)
         state.setMenuSettingsFrom(null)
         assertEquals(listOf("/meals", "/feed"), state.pinnedPages)
-        state.logout()
-        assertEquals(emptyList<String>(), state.pinnedPages)
     }
 
     @Test

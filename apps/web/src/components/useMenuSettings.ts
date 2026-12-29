@@ -6,6 +6,7 @@ import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 
 const SETTINGS_KEY = ['userSettings'] as const
+const SAVE_KEY = ['menu-settings'] as const
 const NO_PAGES: readonly string[] = []
 
 export interface MenuSettings {
@@ -43,6 +44,9 @@ export const useMenuSettings = (): MenuSettings => {
  * not in `onMutate`, because scoped saves run one at a time and a toggle made while one is queued
  * must build on the list it will send. The shared scope keeps them in order: each sends a full list,
  * and an older list arriving last would undo the newer one.
+ *
+ * A read under way when the change is made is dropped, because its answer may be from before the save.
+ * Once the last save is in, the settings are marked stale, so what that read was for is not lost.
  */
 export const useSaveMenuSettings = (
   handlers: { onError?: (err: unknown) => void; onSaved?: () => void } = {},
@@ -54,10 +58,16 @@ export const useSaveMenuSettings = (
       handlers.onError?.(err)
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
     },
-    onSuccess: () => handlers.onSaved?.(),
+    mutationKey: SAVE_KEY,
+    onSuccess: () => {
+      handlers.onSaved?.()
+      if (queryClient.isMutating({ mutationKey: SAVE_KEY }) > 1) return
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY, refetchType: 'none' })
+    },
     scope: { id: 'menu-settings' },
   })
   return (patch: MenuSettingsPatch) => {
+    void queryClient.cancelQueries({ queryKey: SETTINGS_KEY })
     queryClient.setQueryData<UserSettingsResponse>(SETTINGS_KEY, (current) =>
       current ? { ...current, ...patch } : current,
     )

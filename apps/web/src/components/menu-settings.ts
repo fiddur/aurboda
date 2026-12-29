@@ -13,8 +13,12 @@ export interface MenuSettingsView {
 }
 
 /** What the Settings → Menu section shows: each switch's state, how many are off, and how many pages are pinned. */
-export const menuSettingsView = (hidden: readonly string[], pinned: readonly string[]): MenuSettingsView => {
-  const groups = menuSwitches().map((group) => ({
+export const menuSettingsView = (
+  hidden: readonly string[],
+  pinned: readonly string[],
+  isAdmin = false,
+): MenuSettingsView => {
+  const groups = menuSwitches(isAdmin).map((group) => ({
     ...group,
     switches: group.switches.map((s) => ({ ...s, shown: !isPageHidden(s.path, hidden) })),
   }))
