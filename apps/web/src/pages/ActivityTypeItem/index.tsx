@@ -21,6 +21,7 @@ import { buildChartUrl } from '../../utils/chart-url'
 import { toDisplayName } from '../../utils/displayName'
 import { MEASURE_HALF_LIFE_DEFAULT } from '../../utils/half-life'
 import { defaultAggregation } from '../../utils/measures'
+import { usePageTitle } from '../../utils/pageTitle'
 import { newWidgetId } from '../../utils/widget-id'
 import { itemFieldCatalog } from './catalogEntryView'
 import { ExerciseIdentity } from './ExerciseIdentity'
@@ -299,6 +300,7 @@ export function ActivityTypeItem() {
   })
   const definition = definitions?.find((d) => d.name === name)
   const typeName = definition?.display_name ?? toDisplayName(name)
+  usePageTitle(value)
 
   const query = useQuery({
     queryFn: () => fetchActivitySessions(name, { filter_field: field, filter_value: value }),

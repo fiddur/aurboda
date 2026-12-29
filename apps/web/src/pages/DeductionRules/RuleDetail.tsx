@@ -23,6 +23,7 @@ import {
   updateDeductionRule,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { usePageTitle } from '../../utils/pageTitle'
 import {
   defaultFields,
   fieldsToBuildBody,
@@ -254,13 +255,15 @@ function RuleForm({ id, rule }: { id?: string; rule?: DeductionRule }) {
     if (next !== (rule?.output_category ?? null)) autoSave({ output_category: next })
   }
 
+  const title = isNew ? 'New Deduction Rule' : fields.name
+  usePageTitle(title)
   const canSubmit = Boolean(fields.name && fields.outputType) && !isOutputCategoryInvalid(fields)
 
   return (
     <div class="page page--full data-sources-page">
       <div class="page-header">
         <div class="rule-header-row">
-          <h1>{isNew ? 'New Deduction Rule' : fields.name}</h1>
+          <h1>{title}</h1>
           {!isNew && <SaveStatusIndicator state={saveStatus} variant="compact" />}
         </div>
         {!isNew && (

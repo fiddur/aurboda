@@ -4,6 +4,7 @@ import type { ProductivityRecord } from '../../state/api'
 
 import { IconPreview } from '../../components/IconPreview'
 import { categoryPathIcon } from '../../utils/itemIcons'
+import { usePageTitle } from '../../utils/pageTitle'
 import { formatDuration, formatTime } from './format-utils'
 import { partForSegment } from './productivityParts'
 
@@ -109,6 +110,7 @@ export const ProductivityDetail = ({
   categories?: ScreentimeCategory[]
   itemIcons?: Record<string, string>
 }) => {
+  usePageTitle(record.activity)
   const titleHref = getTitleHref(record, categories)
   const icon = categoryPathIcon(record.resolved_category, categories, itemIcons)
 

@@ -11,6 +11,7 @@ import { useState } from 'preact/hooks'
 
 import { fetchChallengeThread, fetchPublicChallengeStandings, joinChallengeByUrl } from '../../state/api'
 import { auth } from '../../state/auth'
+import { usePageTitle } from '../../utils/pageTitle'
 import { ChallengeThread, challengeThreadKey } from './ChallengeThread'
 import { ChallengeView } from './ChallengeView'
 import { joinPagePath } from './join-query'
@@ -29,6 +30,7 @@ export function PublicChallenge({
   const isLoggedIn = Boolean(auth.value.token)
   const isOwner = isLoggedIn && auth.value.user === username
   const [joined, setJoined] = useState(false)
+  usePageTitle(challenge.name)
 
   const standingsQuery = useQuery({
     queryFn: () => fetchPublicChallengeStandings(username, slug),

@@ -9,6 +9,7 @@ import type { MediaPlay } from '../../state/api/types'
 import { apiErrorMessage, fetchLatestMediaPlays, fetchMediaSummary } from '../../state/api'
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY } from '../../theme'
+import { usePageTitle } from '../../utils/pageTitle'
 import { timelineHref } from '../Timeline/viewHash'
 import { KindSelect, useMediaArtistKinds } from './KindSelect'
 import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
@@ -267,6 +268,10 @@ export function MediaArtist() {
     </a>
   )
 
+  const all = allTime.data
+  const shownName = all?.top_artists[0]?.artist ?? name
+  usePageTitle(shownName)
+
   if (!isLoggedIn) {
     return (
       <div class="page page--wide media-page">
@@ -277,8 +282,6 @@ export function MediaArtist() {
     )
   }
 
-  const all = allTime.data
-  const shownName = all?.top_artists[0]?.artist ?? name
   const hasPlays = all !== undefined && all !== null && all.total_plays > 0
 
   return (

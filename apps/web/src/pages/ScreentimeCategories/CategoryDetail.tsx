@@ -27,6 +27,7 @@ import {
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY, UNSET_COLOR_INPUT } from '../../theme'
 import { isEmoji, suggestEmoji } from '../../utils/emojiLookup'
+import { usePageTitle } from '../../utils/pageTitle'
 import { markRecategorizing, useOptimisticUntilRefetched } from './recategorization'
 import { RecategorizingNotice } from './RecategorizingNotice'
 import { removeRuleTerm, type RuleMatch, ruleMatchForApp } from './rules'
@@ -881,6 +882,8 @@ function ExistingCategoryPage({
   const totalTime = allMatched.reduce((sum, a) => sum + a.total_duration_sec, 0)
   const icons = userSettings?.item_icons ?? {}
   const currentIcon = ownCategoryIcon(icons, category)
+  const title = category.name[category.name.length - 1]
+  usePageTitle(title)
 
   return (
     <div class="page page--full data-sources-page">
@@ -892,7 +895,7 @@ function ExistingCategoryPage({
         {category.color && !currentIcon && (
           <span class="category-color-swatch" style={{ background: category.color }} />
         )}
-        <h1>{category.name[category.name.length - 1]}</h1>
+        <h1>{title}</h1>
       </div>
 
       <EditableFields

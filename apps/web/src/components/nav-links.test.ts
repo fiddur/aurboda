@@ -1,6 +1,9 @@
 import { connectableSources } from '@aurboda/api-spec'
+import { readFileSync } from 'node:fs'
+import { exec } from 'preact-iso/router'
 import { describe, expect, test } from 'vitest'
 
+import { shouldShowNav } from '../shell'
 import {
   DATA_SOURCE_LINKS,
   isLinkActive,
@@ -12,6 +15,7 @@ import {
   NAV_TOP_LINKS,
   type NavSectionId,
   pageTitleForPath,
+  parentPathFor,
   parseOpenSections,
   sectionForUrl,
   toggleHiddenPage,
@@ -231,9 +235,8 @@ describe('pageTitleForPath', () => {
     expect(pageTitleForPath('/recipe-sites')).toBe('Recipe sites')
   })
 
-  test('names the media sub-pages Media', () => {
+  test('names an artist page Media', () => {
     expect(pageTitleForPath('/media')).toBe('Media')
-    expect(pageTitleForPath('/media/kinds')).toBe('Media')
     expect(pageTitleForPath('/media/artist/AB%2FCD?period=30d')).toBe('Media')
   })
 
@@ -244,14 +247,14 @@ describe('pageTitleForPath', () => {
   })
 
   test('falls back to the parent section for nested routes', () => {
-    expect(pageTitleForPath('/reports/add')).toBe('Reports')
+    expect(pageTitleForPath('/reports/abc')).toBe('Reports')
     expect(pageTitleForPath('/meals/123')).toBe('Meals')
     expect(pageTitleForPath('/meals/share?url=https%3A%2F%2Fa.example%2Fb')).toBe('Meals')
     expect(pageTitleForPath('/segments/123')).toBe('Segments')
     expect(pageTitleForPath('/check-ins/abc/edit')).toBe('Check-ins')
     expect(pageTitleForPath('/people/abc')).toBe('People')
     expect(pageTitleForPath('/data-sources/unknown')).toBe('Data sources')
-    expect(pageTitleForPath('/admin/users/maja')).toBe('Admin')
+    expect(pageTitleForPath('/admin/users/maja')).toBe('Users')
     expect(pageTitleForPath('/metric/weight?date=2026-05-03')).toBe('Metric types')
     expect(pageTitleForPath('/detail/metric/2026-05-03T14%3A30%3A00.000Z%7Cweight')).toBe('Metric types')
     expect(pageTitleForPath('/activity-type/sauna/item/kind/dry')).toBe('Activity types')
@@ -267,8 +270,178 @@ describe('pageTitleForPath', () => {
   })
 
   test('falls back to Aurboda for unknown routes', () => {
-    expect(pageTitleForPath('/sleep')).toBe('Aurboda')
+    expect(pageTitleForPath('/no-such-page')).toBe('Aurboda')
     expect(pageTitleForPath('/mealsandmore')).toBe('Aurboda')
+  })
+
+  test('names the pages outside the menu', () => {
+    expect(pageTitleForPath('/detail/activity/abc')).toBe('Activity')
+    expect(pageTitleForPath('/detail/productivity/abc')).toBe('Screen time')
+    expect(pageTitleForPath('/detail/media/abc')).toBe('Media')
+    expect(pageTitleForPath('/sleep')).toBe('Sleep')
+    expect(pageTitleForPath('/food-items/abc')).toBe('Food items')
+    expect(pageTitleForPath('/meal-type/lunch')).toBe('Meals')
+    expect(pageTitleForPath('/reports/add')).toBe('Add lab report')
+    expect(pageTitleForPath('/media/kinds')).toBe('Sort artists by kind')
+    expect(pageTitleForPath('/journal/tags')).toBe('Journal tags')
+    expect(pageTitleForPath('/fitness/edit')).toBe('Edit scorecard')
+    expect(pageTitleForPath('/fitness/test/new')).toBe('Fitness test')
+    expect(pageTitleForPath('/data-sources/import')).toBe('Import')
+    expect(pageTitleForPath('/changelog?before=2026-11-01')).toBe("What's new")
+  })
+
+  test('names the shared pages by their kind', () => {
+    expect(pageTitleForPath('/u/maja')).toBe('Profile')
+    expect(pageTitleForPath('/u/maja/articles')).toBe('Articles')
+    expect(pageTitleForPath('/u/maja/posts/p1')).toBe('Post')
+    expect(pageTitleForPath('/u/maja/training')).toBe('Dashboard')
+  })
+})
+
+describe('parentPathFor', () => {
+  test.each([
+    ['/detail/metric/2026-05-03T14%3A30%3A00.000Z%7Cweight', '/metric-types'],
+    ['/detail/activity/abc', '/timeline'],
+    ['/detail/media/abc', '/timeline'],
+    ['/metric/weight', '/metric-types'],
+    ['/activity-type/sauna', '/activity-types'],
+    ['/activity-type/sauna/item/kind/dry', '/activity-type/sauna'],
+    ['/activity-type/a%2Fb/muscle/exercises/chest', '/activity-type/a%2Fb'],
+    ['/activity-type/strength/strength-score/exercises', '/activity-type/strength'],
+    ['/meal-type/lunch', '/meals'],
+    ['/meals/m1', '/meals'],
+    ['/meals/m1/add', '/meals/m1'],
+    ['/meals/share', '/meals'],
+    ['/strength/session/s1/summary', '/strength'],
+    ['/strength/session/s1', '/strength'],
+    ['/strength/live', '/strength'],
+    ['/strength/log', '/strength'],
+    ['/strength/hold', '/strength'],
+    ['/strength/plan/new', '/strength'],
+    ['/strength/plan/p1', '/strength'],
+    ['/check-ins/new', '/check-ins'],
+    ['/check-ins/c1', '/check-ins'],
+    ['/check-ins/c1/edit', '/check-ins/c1'],
+    ['/data-sources/oura', '/data-sources'],
+    ['/data-sources/import', '/data-sources'],
+    ['/data-sources/import/cronometer', '/data-sources/import'],
+    ['/admin/users', '/admin'],
+    ['/admin/users/maja', '/admin/users'],
+    ['/recipe-sites', '/meals'],
+    ['/food-items', '/meals'],
+    ['/food-items/f1', '/food-items'],
+    ['/reports/add', '/reports'],
+    ['/media/artist/AB%2FCD', '/media'],
+    ['/challenges/joined/c1', '/challenges'],
+    ['/journal/tags', '/journal'],
+    ['/fitness/edit', '/fitness'],
+    ['/fitness/test/new', '/fitness/edit'],
+    ['/audit-log', '/settings'],
+    ['/sleep', '/'],
+  ])('%s is under %s', (path, parent) => {
+    expect(parentPathFor(path)).toBe(parent)
+  })
+
+  test('ignores the query string, hash and a trailing slash', () => {
+    expect(parentPathFor('/meals/m1/add/?date=2026-11-01')).toBe('/meals/m1')
+    expect(parentPathFor('/metric/weight?date=2026-05-03#measurements')).toBe('/metric-types')
+    expect(parentPathFor('/activity-type/sauna/')).toBe('/activity-types')
+    expect(parentPathFor('/meals/?date=2026-11-01')).toBeNull()
+  })
+
+  test.each([
+    '/',
+    '/meals',
+    '/routes',
+    '/segments',
+    '/fitness',
+    '/admin',
+    '/shared-dashboards',
+    '/settings',
+    '/notifications',
+    '/strength/progress',
+    '/strength/exercises',
+    '/strength/workouts',
+    '/help',
+    '/changelog',
+    '/blog',
+    '/login',
+    '/signup',
+    '/challenges/join',
+    '/tags/running',
+    '/u/maja',
+    '/no-such-page',
+    '/mealsandmore',
+  ])('%s has no parent', (path) => {
+    expect(parentPathFor(path, 'maja')).toBeNull()
+  })
+
+  test('puts only your own dashboard under Dashboards', () => {
+    expect(parentPathFor('/u/maja/training', 'maja')).toBe('/dashboards')
+    expect(parentPathFor('/u/maja%20b/training?period=2026-W01', 'maja b')).toBe('/dashboards')
+    expect(parentPathFor('/u/fredrik/training', 'maja')).toBeNull()
+    expect(parentPathFor('/u/maja/training')).toBeNull()
+    expect(parentPathFor('/u/maja/articles', 'maja')).toBeNull()
+    expect(parentPathFor('/u/maja/posts/p1', 'maja')).toBeNull()
+    expect(parentPathFor('/u/%/training', 'maja')).toBeNull()
+  })
+})
+
+describe('the routes in index.tsx', () => {
+  const source = readFileSync(new URL('../index.tsx', import.meta.url), 'utf8')
+  const patterns = [...source.matchAll(/<Route path="([^"]+)"/g)].map(([, path]) => path)
+  const shown = patterns
+    .map((pattern) => pattern.replaceAll(/:\w+/g, 'maja'))
+    .filter((path) => shouldShowNav(path, true))
+  const menuPaths = [...NAV_TOP_LINKS, ...NAV_SECTIONS.flatMap((s) => s.links)].map((l) => l.href)
+
+  /** Pages outside the menu that have no way back but the menu. A new sub-page belongs in `parentPathFor`. */
+  const WITHOUT_PARENT = [
+    '/authorize_interaction',
+    '/blog',
+    '/challenges/join',
+    '/changelog',
+    '/help',
+    '/login',
+    '/login/oidc',
+    '/notifications',
+    '/privacy',
+    '/recover',
+    '/recover-request',
+    '/settings',
+    '/shared-dashboards',
+    '/signup',
+    '/signup/oidc',
+    '/strength/exercises',
+    '/strength/muscles',
+    '/strength/progress',
+    '/strength/workouts',
+    '/tags/maja',
+    '/terms',
+    '/u/maja',
+    '/u/maja/articles',
+    '/u/maja/posts/maja',
+    '/verify-email',
+  ]
+
+  test('are found', () => {
+    expect(patterns.length).toBeGreaterThan(100)
+  })
+
+  test('are each in the menu, under a parent, or listed as having none', () => {
+    const topLevel = shown.filter((path) => !menuPaths.includes(path) && !parentPathFor(path, 'maja'))
+    expect(topLevel.toSorted()).toEqual(WITHOUT_PARENT)
+  })
+
+  test('have a parent that is a route itself', () => {
+    const missing = shown
+      .map((path) => parentPathFor(path, 'maja'))
+      .filter((parent) => parent !== null && !patterns.some((p) => exec(parent, p)))
+    expect(missing).toEqual([])
+  })
+
+  test('each have a title', () => {
+    expect(shown.filter((path) => pageTitleForPath(path) === 'Aurboda')).toEqual([])
   })
 })
 

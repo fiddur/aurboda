@@ -12,6 +12,7 @@ import { SaveStatusIndicator, useSaveStatus } from '../../components/SaveStatusI
 import { deleteRoute, fetchRoute, fetchRoutes, mergeRoutes, updateRoute } from '../../state/api'
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY, TREND_COLORS } from '../../theme'
+import { usePageTitle } from '../../utils/pageTitle'
 import {
   clampStartKm,
   cumulativeDistancesM,
@@ -264,6 +265,7 @@ export function RouteDetail() {
     queryFn: () => fetchRoute(id),
     queryKey: ['route', id],
   })
+  usePageTitle(route?.name)
   const [kmCut, setKmCut] = useState<KmCut | null>(null)
   const mapPoints = useMemo(() => route?.points.map((p) => ({ ...p, time: NO_TIME })) ?? [], [route?.points])
   const distancesM = useMemo(() => cumulativeDistancesM(mapPoints), [mapPoints])

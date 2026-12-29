@@ -21,6 +21,7 @@ import {
   fetchRecentRecipesApi,
   findFoodByBarcodeApi,
 } from '../../state/api'
+import { usePageTitle } from '../../utils/pageTitle'
 import { rememberAdded, returnToMeal } from './addedNotice'
 import './addFood.scss'
 import { appendToMeal, useLeftRef } from './addToMeal'
@@ -461,6 +462,7 @@ export function AddFood() {
   const id = params.id
   const { data: meal, isLoading } = useQuery({ queryFn: () => fetchMeal(id), queryKey: ['meal', id] })
   const label = mealLabelOf(meal?.name, meal?.meal_type)
+  usePageTitle(meal ? label : undefined)
 
   return (
     <div class="page page--narrow add-food">

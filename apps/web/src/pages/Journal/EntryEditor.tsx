@@ -34,6 +34,7 @@ import { auth } from '../../state/auth'
 import { ATTACHMENT_SCHEME } from '../../utils/attachment-ref'
 import { browserTimezone } from '../../utils/browserTimezone'
 import { renderMarkdown } from '../../utils/markdown'
+import { usePageTitle } from '../../utils/pageTitle'
 import { PictureThumb, PictureViewer, RecordingPlayer } from './Attachments'
 import { type AttachmentChange, attachmentChangesSince, mergeAttachments } from './attachments-merge'
 import { type AutosaveStatus, autosaveLabel, createAutosaver, type SaveOutcome } from './autosave'
@@ -673,6 +674,8 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
     attachmentsRef.current = next
     setAttachmentsState(next)
   }
+
+  usePageTitle(form.title.trim())
 
   const draftKey = () => idRef.current ?? NEW_ENTRY_KEY
 

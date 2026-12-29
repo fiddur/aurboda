@@ -20,6 +20,19 @@ tab, which shows the same sections with the same pages, Admin left out (see
 Notifications on top, and Help & support, Settings, the Audit log and its native
 screens at the bottom.
 
+### The bar on a narrow screen
+
+On a narrow screen the web shows a bar on top: ☰, the logo (a link to Home), the page's name and the
+[bell](notifications.md#the-bell). A page of the menu has its menu name there. A page below one, such as a meal, a
+metric or a workout, shows a **←** in front of ☰ instead of the logo, and the name of what it shows
+("Lunch", "Weight"); a long name is cut short.
+
+**←** goes back to the page you came from. When there is none in the app, because the page was opened from a link or a
+bookmark or comes right after signing in, it goes to the page above: a meal to Meals, an activity to the Timeline, a
+metric to Metric types. That page is also the link's address, so it can be opened in a new tab. Which page is above
+which is `parentPathFor` in `apps/web/src/components/nav-links.ts`; a page names itself with `usePageTitle`
+(`apps/web/src/utils/pageTitle.ts`). The Android app shows its own bar instead.
+
 ## Choosing which pages show
 
 Settings → **Menu** has one switch per page in the menus, with a line on what the page is for. Turn
