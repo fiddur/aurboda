@@ -737,7 +737,7 @@
 
 .recategorizing-notice {
   position: fixed;
-  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(1rem + var(--bottom-bar-height, env(safe-area-inset-bottom, 0px)));
   left: 50%;
   transform: translateX(-50%);
   z-index: 300;

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   opensOnce,
+  shouldShowBottomBar,
   shouldShowGuestBar,
   shouldShowNav,
   shouldShowPlanBanner,
@@ -40,6 +41,28 @@ describe('shouldShowNav', () => {
 
   test('keeps nav on the welcome and public pages for logged-in users', () => {
     for (const path of GUEST_PAGES) expect(shouldShowNav(path, true)).toBe(true)
+  })
+})
+
+describe('shouldShowBottomBar', () => {
+  test.each(['/', '/timeline', '/strength', '/strength/workouts', '/strength/session/s1/summary', '/u/maja'])(
+    'on %s for a signed-in user only',
+    (path) => {
+      expect(shouldShowBottomBar(path, true)).toBe(true)
+      expect(shouldShowBottomBar(path, false)).toBe(false)
+    },
+  )
+
+  test.each([
+    '/strength/session/s1',
+    '/strength/session/s1/',
+    '/strength/live',
+    '/strength/log',
+    '/strength/hold',
+    '/oauth/authorize',
+    '/confirm/oidc',
+  ])('not on %s', (path) => {
+    expect(shouldShowBottomBar(path, true)).toBe(false)
   })
 })
 

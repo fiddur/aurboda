@@ -974,7 +974,7 @@ a.journal-related-add {
   position: absolute;
   left: 0;
   right: 0;
-  z-index: 20;
+  z-index: 50;
   box-sizing: border-box;
   max-height: 16rem;
   overflow-y: auto;

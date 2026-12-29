@@ -64,6 +64,21 @@ export const pinnedLinks = (
   return keepPinnableMenuPaths(pinned).flatMap((path) => links.find((l) => l.href === path) ?? [])
 }
 
+const BOTTOM_BAR_FALLBACKS = ['/strength', '/meals', '/feed']
+
+/** The pages beside Home and + in the bottom bar, at most two: the Timeline, then a pinned page or one of the usual ones. */
+export const bottomBarLinks = (
+  pinned: readonly string[],
+  hidden: readonly string[],
+  isAdmin: boolean,
+): NavLink[] => {
+  const links = visibleSections(hidden, isAdmin).flatMap((s) => s.links)
+  const pins = pinnedLinks(pinned, hidden, isAdmin).map((l) => l.href)
+  return [...new Set(['/timeline', ...pins, ...BOTTOM_BAR_FALLBACKS])]
+    .flatMap((path) => links.find((l) => l.href === path) ?? [])
+    .slice(0, 2)
+}
+
 export type MenuEntry = { kind: 'section'; section: NavSection } | { kind: 'link'; link: NavLink }
 
 /** The sections as the menus list them: one with a single page is that page's link, or nothing when the page shows pinned. */
