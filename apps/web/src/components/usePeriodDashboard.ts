@@ -1,7 +1,7 @@
 import type { DashboardConfig, DashboardDataResponse, WidgetDataMap } from '@aurboda/api-spec'
 
 import { periodGranularityOf, periodLabel } from '@aurboda/api-spec'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, type QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { auth } from '../state/auth'
@@ -26,6 +26,16 @@ export interface PeriodDashboardState {
   isError: boolean
   isFetching: boolean
   select: (key: string) => void
+}
+
+/**
+ * Asks again for a board's data once its config is saved. An invalidation leaves a first fetch running, and one
+ * that began before the save can answer for the config of before it.
+ */
+export const refetchBoardData = async (queryClient: QueryClient, boardId: string): Promise<void> => {
+  const queryKey = ['dashboardData', boardId]
+  await queryClient.cancelQueries({ queryKey })
+  await queryClient.invalidateQueries({ queryKey })
 }
 
 const sessionStore = () => window.sessionStorage

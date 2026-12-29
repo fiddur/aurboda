@@ -50,3 +50,31 @@
 .public-dashboard .dashboard-actions {
   align-items: center;
 }
+
+.owner-dashboard .dashboard-header {
+  position: relative;
+}
+
+.owner-dashboard .dashboard-header h1 {
+  overflow-wrap: anywhere;
+}
+
+.owner-dashboard .dashboard-actions {
+  flex-wrap: wrap;
+}
+
+/* The title gives way before the controls wrap, down to 40 % of the header. */
+@media (min-width: 640px) {
+  .owner-dashboard .dashboard-header {
+    gap: 1rem;
+  }
+
+  .owner-dashboard .dashboard-header h1 {
+    flex: 1 1 0;
+    min-width: 40%;
+  }
+
+  .owner-dashboard .dashboard-actions {
+    justify-content: flex-end;
+  }
+}
