@@ -14,6 +14,7 @@ import {
   setItemValueIdentityApi,
 } from '../../state/api'
 import { loadedUnmapped, nextUnmappedOffset, UNMAPPED_PAGE_SIZE, unmappedSummary } from './unmappedItemValues'
+import { useScrollToHash } from './useScrollToHash'
 
 const UnmappedRow = ({ name, path, item }: { name: string; path: string; item: UnmappedItemValue }) => {
   const queryClient = useQueryClient()
@@ -102,6 +103,7 @@ export function UnmappedItemValuesSection({ name, path }: { name: string; path: 
     staleTime: 5 * 60 * 1000,
   })
   const { rows, remaining, total } = loadedUnmapped(query.data?.pages ?? [])
+  useScrollToHash(unmappedSectionId(path), rows.length > 0)
   if (rows.length === 0) return null
 
   return (

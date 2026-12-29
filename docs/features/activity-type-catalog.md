@@ -170,12 +170,13 @@ Two explicit steps bring it in line:
   A built-in type reached through one of its variants ("beer" finds Alcohol) says `covers Beer`
   instead of its category. One you already have is listed without a button, as
   `you have this type; Beer is logged as kind beer`.
-- **A type's page**, a section above **Data Schema** when the type matches the catalogue:
+- **A type's page**, **Settings & fields** tab, a section above **Data Schema** when the type matches
+  the catalogue:
   - **Built-in fields**, for your type of a catalogue name that lacks some of its fields: it names
     the built-in type and the missing fields, and **Add built-in fields** appends them.
   - **Built-in type**, for a custom type named like a variant ("Aurboda has this built in as
     **Alcohol** with kind beer"): **Merge into Alcohol...**, confirmed, moves the activities to
-    `alcohol`, sets kind beer on each one that has no kind, removes the type and opens Alcohol's page.
+    `alcohol`, sets kind beer on each one that has no kind, removes the type and opens Alcohol's settings.
   - **Built-in type**, for a custom type named like a catalogue type's display name or alias
     (`breathwork`): the same merge, without setting a field.
 

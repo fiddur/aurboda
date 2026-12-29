@@ -1,19 +1,10 @@
 import { TIMER_MAX_PER_TYPE, type TimerInput, timerSummary } from '@aurboda/api-spec'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { ConfirmButton } from '../../components/ConfirmButton'
-import { RUNNING_QUERY_KEY } from '../../components/RunningActivities/runningModel'
-import { timerRunner } from '../../components/TimerPlayer/runner'
 import { TimerEditor } from '../../components/TimerPlayer/TimerEditor'
-import { resumableTimer } from '../../components/TimerPlayer/timerLabels'
-import { ActiveTimerPlayer } from '../../components/TimerPlayer/TimerPlayer'
-import {
-  type ActivityTypeDefinition,
-  apiErrorMessage,
-  fetchRunningActivities,
-  updateActivityTypeDefinition,
-} from '../../state/api'
+import { type ActivityTypeDefinition, apiErrorMessage, updateActivityTypeDefinition } from '../../state/api'
 import {
   canAddTimer,
   draftFromTimer,
@@ -26,25 +17,12 @@ import {
 
 type Editing = { draft: TimerDraft; key: string } | undefined
 
-/** The type's timers with sounds: start one, add, edit or delete them, and the live player while one runs. */
+/** The type's timers with sounds, to add, edit or delete. They are started on the overview. */
 export function TimersSection({ name, typeDef }: { name: string; typeDef: ActivityTypeDefinition }) {
   const queryClient = useQueryClient()
   const timers = typeDef.timers ?? []
   const [editing, setEditing] = useState<Editing>()
   const [error, setError] = useState('')
-  const run = timerRunner.run.value
-  const { data: running = [] } = useQuery({
-    queryFn: fetchRunningActivities,
-    queryKey: [...RUNNING_QUERY_KEY],
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
-  })
-  const paused = running
-    .filter((a) => a.activity_type === name)
-    .flatMap((a) => {
-      const timer = resumableTimer(a, [typeDef], run?.activity_id)
-      return timer && a.id ? [{ id: a.id, start: a.start_time, timer }] : []
-    })[0]
 
   const save = useMutation<unknown, Error, TimerInput[]>({
     mutationFn: (next) => updateActivityTypeDefinition(name, { timers: next }),
@@ -64,30 +42,11 @@ export function TimersSection({ name, typeDef }: { name: string; typeDef: Activi
   return (
     <section class="activity-type-meta-section timers-section">
       <h2>Timers</h2>
-      {run?.activity_type === name && <ActiveTimerPlayer label={run.timer.name ?? timerSummary(run.timer)} />}
-      {!run && paused && (
-        <p class="timers-paused">
-          A timer of this type is running with its sounds paused.{' '}
-          <button
-            type="button"
-            class="btn-secondary"
-            onClick={() =>
-              timerRunner.resume({
-                activity_id: paused.id,
-                activity_type: name,
-                start_time: paused.start,
-                timer: paused.timer,
-              })
-            }
-          >
-            Resume sounds
-          </button>
-        </p>
-      )}
       {timers.length === 0 && !editing && (
         <p class="activity-type-meta-merge-desc">
           A timer plays a count-in, a start sound, interval bells and an end sound, and logs the activity from
-          the start sound. Add one to start it here, from the Add page or from the Activity timers card.
+          the start sound. Add one to start it from the Overview tab, the Add page or the Activity timers
+          card.
         </p>
       )}
       {timers.length > 0 && (
@@ -96,14 +55,6 @@ export function TimersSection({ name, typeDef }: { name: string; typeDef: Activi
             <li key={timer.id}>
               <span class="timers-list-label">{timerSummary(timer)}</span>
               <span class="timers-list-actions">
-                <button
-                  type="button"
-                  class="btn-primary"
-                  disabled={run !== null}
-                  onClick={() => timerRunner.start({ activity_type: name, timer })}
-                >
-                  Start
-                </button>
                 <button
                   type="button"
                   class="btn-secondary"

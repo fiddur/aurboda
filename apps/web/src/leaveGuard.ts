@@ -1,6 +1,6 @@
 export interface LeaveGuard {
   message: string
-  allow: (path: string) => boolean
+  allow: (path: string, search: string) => boolean
   unsaved?: () => boolean
 }
 
@@ -46,7 +46,7 @@ export const needsLeaveConfirm = (
   } catch {
     return false
   }
-  return url.origin === origin && !guard.allow(url.pathname)
+  return url.origin === origin && !guard.allow(url.pathname, url.search)
 }
 
 let current: LeaveGuard | undefined
