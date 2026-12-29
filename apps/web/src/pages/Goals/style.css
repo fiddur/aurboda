@@ -6,11 +6,6 @@
   color: var(--neutral-l53);
 }
 
-.goals-page .no-goals {
-  color: var(--neutral-l53);
-  font-style: italic;
-}
-
 .goals-list {
   display: flex;
   flex-direction: column;

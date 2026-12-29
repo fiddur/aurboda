@@ -28,6 +28,7 @@ import {
   scanXmlSources,
   type SourceCount,
 } from './runArchiveImport'
+import { trackRun } from './runsInThisTab'
 import { retryNote, runSummary } from './runSummary'
 import { stepParts } from './stepLinks'
 import '../style.css'
@@ -367,15 +368,17 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
   ) => {
     setStatus('running')
     setProgress(
-      await runArchiveImport({
-        api,
-        archive,
-        excludedSources,
-        info,
-        listing,
-        onProgress: setProgress,
-        signal,
-      }),
+      await trackRun(api, (tracked) =>
+        runArchiveImport({
+          api: tracked,
+          archive,
+          excludedSources,
+          info,
+          listing,
+          onProgress: setProgress,
+          signal,
+        }),
+      ),
     )
     setStatus('done')
     setPassword('')

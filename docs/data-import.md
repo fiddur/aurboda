@@ -17,7 +17,8 @@ export of the whole scrobble history), and [Zero](#zero) (the fasting app's data
 `apps/backend/src/services/archive-imports/`.
 
 The Import history tab shows each source's latest import: when it was and how it went, **Import running** while
-files are coming in, or **Failed** when nothing got through. It also links to the other ways history comes in: [Cronometer](./features/meals.md#cronometer)
+files are coming in, **(not finished)** when it was cancelled or stopped on an error, or **Failed** when nothing
+got through. It also links to the other ways history comes in: [Cronometer](./features/meals.md#cronometer)
 (a CSV export of meals), lab reports from a spreadsheet (the Reports page's import), ActivityWatch categories
 (the Screen time categories page) and, for admins, the Livsmedelsverket food library. Those cards are
 listed once, in `apps/web/src/pages/DataSources/Import/importLinks.ts`.

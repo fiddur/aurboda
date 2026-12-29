@@ -138,11 +138,11 @@ describe('Goals', () => {
     expect(cancel.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
-  it('says that the goals could not be loaded, and not that there are none', async () => {
+  it('says that the goals could not be loaded', async () => {
     mocks.fetchUserSettings.mockRejectedValue(new Error('Server away'))
     await open()
     expect(root.textContent).toContain('Server away')
-    expect(root.textContent).not.toContain('No goals yet')
+    expect(root.textContent).not.toContain('New goal')
   })
 
   it('offers an activity measure only when there is something to measure', async () => {
@@ -220,10 +220,23 @@ describe('Goals', () => {
     expect(stored).toEqual([weight])
   })
 
-  it('leaves the editing section out when there are no goals', async () => {
-    stored = []
+  it('saves a value that is changed back before its first save is answered', async () => {
     await open()
-    expect(root.textContent).toContain('No goals yet. Set a target for a metric or an activity measure.')
-    expect(root.textContent).not.toContain('Edit goals')
+    let answer = () => {}
+    const { goals } = await mocks.fetchUserSettings()
+    mocks.fetchUserSettings.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({ goals }))),
+    )
+    const max = field(rows()[1], 'Max')
+    const before = max.value
+    type(max, '80')
+    await leave(max)
+    type(max, before)
+    await leave(max)
+    await act(async () => answer())
+    await settle()
+    expect(mocks.updateUserSettings).toHaveBeenCalledTimes(2)
+    expect(stored).toEqual([steps, weight])
+    expect(field(rows()[1], 'Max').value).toBe(before)
   })
 })

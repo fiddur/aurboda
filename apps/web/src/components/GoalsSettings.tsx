@@ -37,8 +37,9 @@ export function GoalsSettings({ goals }: { goals: Goal[] }) {
   })()
 
   const saveIfChanged = (goal: Goal) => {
+    if (validateGoal(goal) !== null) return
     const saved = goals.find((g) => g.id === goal.id)
-    if (validateGoal(goal) !== null || (saved && sameGoal(goal, saved))) return
+    if (!save.isPending && saved && sameGoal(goal, saved)) return
     save.mutate((current) => replaceGoal(current, goal))
   }
 

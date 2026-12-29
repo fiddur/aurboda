@@ -1,6 +1,7 @@
 import type { ArchiveImportCounts, ArchiveImportRun } from '@aurboda/api-spec'
 
 import type { LocalOutcome } from './runArchiveImport'
+import type { RunsInThisTab } from './runsInThisTab'
 
 const PARTS: [keyof ArchiveImportCounts, string][] = [
   ['imported', 'imported'],
@@ -29,19 +30,30 @@ export const runSummary = (run: Pick<ArchiveImportRun, 'counts' | 'status'>): st
 
 const RUNNING_WITHIN_MS = 10 * 60 * 1000
 
-/** Whether files are still coming in. An import whose page was closed also stays `open`, but nothing touches it. */
-export const isRunning = (run: Pick<ArchiveImportRun, 'status' | 'updated_at'>, now: Date): boolean =>
-  run.status === 'open' && now.getTime() - new Date(run.updated_at).getTime() < RUNNING_WITHIN_MS
+/** Whether files are still coming in: a guess from when the last one did, for a run another tab or device started. */
+export const isRunning = (
+  run: Pick<ArchiveImportRun, 'id' | 'status' | 'updated_at'>,
+  now: Date,
+  here: RunsInThisTab,
+): boolean => {
+  if (run.status !== 'open') return false
+  const known = here.get(run.id)
+  if (known) return known === 'running'
+  return now.getTime() - new Date(run.updated_at).getTime() < RUNNING_WITHIN_MS
+}
 
 const nothingGotThrough = ({ counts }: Pick<ArchiveImportRun, 'counts'>): boolean =>
   counts.failed > 0 && counts.imported + counts.updated + counts.duplicate === 0
 
 /** How a source's latest import went, or how far it is, for its card. */
 export const lastImportText = (
-  run: Pick<ArchiveImportRun, 'counts' | 'created_at' | 'status' | 'updated_at'>,
+  run: Pick<ArchiveImportRun, 'counts' | 'created_at' | 'id' | 'status' | 'updated_at'>,
   now: Date,
+  here: RunsInThisTab,
 ): string => {
-  if (isRunning(run, now)) return ['Import running', countParts(run).join(', ')].filter(Boolean).join(': ')
+  if (isRunning(run, now, here)) {
+    return ['Import running', countParts(run).join(', ')].filter(Boolean).join(': ')
+  }
   const label = nothingGotThrough(run) ? 'Failed' : 'Last import'
   return `${label} ${new Date(run.created_at).toLocaleDateString()}: ${runSummary(run)}`
 }

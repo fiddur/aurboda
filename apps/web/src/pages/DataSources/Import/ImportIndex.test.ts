@@ -18,6 +18,7 @@ vi.mock('../shared', () => ({ LoginRequired: () => null, SyncIntervalField: () =
 
 import { DataSources } from '../index'
 import { ImportIndex } from './ImportIndex'
+import { runsInThisTab } from './runsInThisTab'
 
 const run = (fields: Partial<ArchiveImportRun>): ArchiveImportRun => ({
   counts: { duplicate: 0, failed: 0, imported: 12, indexed: 0, skipped: 0, updated: 0 },
@@ -49,6 +50,7 @@ const card = (source: string) => root.querySelector(`a[href="/data-sources/impor
 beforeEach(() => {
   vi.useFakeTimers()
   document.body.append(root)
+  runsInThisTab.value = new Map()
   mocks.fetchArchiveImports.mockResolvedValue([run({})])
   mocks.fetchDataSourcesOverview.mockResolvedValue({ groups: [], kinds: [], sources: [] })
 })
@@ -93,6 +95,25 @@ describe('ImportIndex', () => {
 
     await pass(60_000)
     expect(mocks.fetchArchiveImports).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops calling an import running as soon as it is cancelled in this tab', async () => {
+    mocks.fetchArchiveImports.mockResolvedValue([run({ status: 'open' })])
+    runsInThisTab.value = new Map([['r1', 'running']])
+    await open(ImportIndex, '/data-sources/import')
+    expect(card('strava').textContent).toContain('Import running: 12 imported')
+
+    act(() => void (runsInThisTab.value = new Map([['r1', 'stopped']])))
+    expect(card('strava').textContent).toContain('12 imported (not finished)')
+  })
+
+  it('stops calling an import running when nothing has come in for ten minutes', async () => {
+    mocks.fetchArchiveImports.mockResolvedValue([run({ status: 'open' })])
+    await open(ImportIndex, '/data-sources/import')
+    await pass(9 * 60_000)
+    expect(card('strava').textContent).toContain('Import running')
+    await pass(60_000 + 4000)
+    expect(card('strava').textContent).toContain('12 imported (not finished)')
   })
 
   it('says which sources have no import yet', async () => {

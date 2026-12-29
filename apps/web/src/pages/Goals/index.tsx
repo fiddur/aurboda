@@ -157,14 +157,8 @@ function GoalsPage() {
         )}
       </CreatePanel>
 
-      {goals.length > 0 ? (
-        <>
-          <GoalCards goals={goals} />
-          <GoalsSettings goals={goals} />
-        </>
-      ) : (
-        <p class="no-goals">No goals yet. Set a target for a metric or an activity measure.</p>
-      )}
+      <GoalCards goals={goals} />
+      <GoalsSettings goals={goals} />
     </>
   )
 }

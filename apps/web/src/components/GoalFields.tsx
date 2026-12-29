@@ -16,11 +16,8 @@ import { useMeasurableTypes } from './useMeasurableTypes'
 interface GoalFieldsProps {
   goal: Goal
   showErrors: boolean
-  /** Typing in Min, Max or Window. */
   onInput: (field: GoalField, value: string) => void
-  /** Leaving Min, Max or Window. */
   onBlur: () => void
-  /** A choice in one of the selects. */
   onEdit: (edit: (goal: Goal) => Goal) => void
   onToggleWindowHelp: () => void
 }
