@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { CloseIcon } from './CloseIcon'
 import './ImageViewer.css'
 import { opensImageViewer } from './image-viewer'
 
@@ -31,18 +32,7 @@ function ImageViewerDialog({ src, caption, onClose }: { src: string; caption: st
         aria-label="Close"
         onClick={() => dialogRef.current?.close()}
       >
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
+        <CloseIcon />
       </button>
     </dialog>
   )
