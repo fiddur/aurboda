@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import { requestErrorMessage } from '../state/api'
 import { auth } from '../state/auth'
 import { useScrollToHash } from '../utils/useScrollToHash'
+import { FOCUS_QUESTION, FocusPicker, useFocusTailoring } from './FocusPicker'
 import { menuSettingsView } from './menu-settings'
 import { MAX_PINNED_PAGES, type MenuSwitch, toggleHiddenPage, togglePinnedPage } from './nav-links'
 import { PinButton } from './PinButton'
@@ -32,10 +33,14 @@ function SettingText({ item }: { item: MenuSwitch }) {
 
 export function MenuSettings() {
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const { hidden, loaded, loading, pinned } = useMenuSettings()
+  const settings = useMenuSettings()
+  const { hidden, loaded, loading, pinned } = settings
   useScrollToHash(SECTION_ID, !loading)
   const save = useSaveMenuSettings({
     onError: (err) => setStatus({ error: requestErrorMessage(err, 'Could not save'), status: 'error' }),
+    onSaved: () => setStatus({ status: 'saved', time: new Date() }),
+  })
+  const focus = useFocusTailoring(settings, {
     onSaved: () => setStatus({ status: 'saved', time: new Date() }),
   })
   const view = menuSettingsView(hidden, pinned, !!auth.value.is_admin)
@@ -55,6 +60,10 @@ export function MenuSettings() {
       description="Choose which pages show in the menu, and pin the ones you use most to the top of it with the star. A hidden page keeps its data and still opens from links and its address; Home, Settings, Help and Notifications always show."
       headerExtra={<SaveStatusIndicator state={status} />}
     >
+      <div class="menu-focus">
+        <h4 class="menu-group-title">{FOCUS_QUESTION}</h4>
+        <FocusPicker focus={focus} loaded={loaded} />
+      </div>
       <p class="menu-pinned-count">
         Pinned: {view.pinnedCount} of {MAX_PINNED_PAGES}. Pinned pages show at the top of the menu.
       </p>

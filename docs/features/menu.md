@@ -109,6 +109,34 @@ off the pages you never use and the menus get shorter: someone who only cares ab
 can hide the rest, and someone who uses everything keeps it all. Every switch saves at once, and
 **Show all pages** turns them all back on.
 
+### Choosing by what you track
+
+At the top of the section, **What are you tracking?** sets the switches in one go. Pick one or more areas and press
+**Tailor my menu**:
+
+| Area                   | Pages                                               |
+| ---------------------- | --------------------------------------------------- |
+| Sleep and health       | Timeline, Chart, Analyze, Goals, Reports, Tests     |
+| Strength and fitness   | Strength, Fitness, Training load                    |
+| Running and endurance  | Training load, Routes, Segments, Places             |
+| Nutrition              | Meals                                               |
+| Journal and habits     | Journal, Check-ins, People, Reminders               |
+| Screen time and media  | Screen time, Media                                  |
+| Sharing and challenges | Feed, Dashboards, Challenges                        |
+| Everything             | Every page; it cannot be combined with another area |
+
+- **The pages of the areas you pick show**, also one you had hidden by hand. The pages of the other areas are hidden.
+- **The basics stay**: Add, Timeline, Data, Chart, Analyze, Goals, Data sources, Activity types and Metric types are never
+  hidden this way, though their own switches still hide them.
+- **Pages in no area** (Rules, and the app's Audit log) stay as you have them, except that Everything shows them.
+- **Without any pin**, the main page of each area is [pinned](#pinning-pages), at most four: Timeline, Strength, Routes,
+  Meals, Journal, Screen time, Feed. Pins you have are left alone, and Everything pins nothing.
+
+The areas follow the switches: one counts as picked when none of its pages, the basics aside, is hidden. New accounts
+get the same question as the first step of the [Get started guide](dashboard.md#get-started-guide). The areas are
+`FOCUS_AREAS` in `apps/web/src/components/menu-focus.ts`; what is saved is only `hidden_pages` and `pinned_pages`, so an
+API client tailors the menu by setting those two.
+
 ### What hiding does
 
 - **It removes the menu link, nothing else.** The page still opens from its address and from links

@@ -300,7 +300,6 @@
     "GET /public/{username}/posts/{postId}",
     "GET /public/{username}/{slug}",
     "GET /public/{username}/{slug}/standings",
-    "GET /raw-records",
     "GET /recipe-sites",
     "GET /recipe-sites/search",
     "GET /recipe-sites/suggestions",
