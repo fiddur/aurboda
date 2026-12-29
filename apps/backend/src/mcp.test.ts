@@ -3302,6 +3302,31 @@ describe('MCP Server', () => {
       }
     })
 
+    test('update_note takes the updated_at search_notes answered', async () => {
+      const app = createTestApp()
+      const token = auth.createToken('testuser')
+      const updated_at = '2024-01-15T12:00:00.123Z'
+      vi.mocked(mutations.searchNotesForUser).mockResolvedValue({
+        data: [{ id: 'note-1', updated_at } as never],
+        next_cursor: null,
+        success: true,
+      })
+      vi.mocked(mutations.updateNote).mockResolvedValue({ success: true })
+
+      for (const args of [{}, { tz: 'Europe/Stockholm' }]) {
+        const { toolResult } = await callNoteTool(app, token, 'search_notes', args)
+        const [entry] = toolResult.data as { updated_at: string }[]
+        const answer = await callNoteTool(app, token, 'update_note', {
+          content: 'Mine',
+          expected_updated_at: entry!.updated_at,
+          id: '00000000-0000-4000-8000-000000000000',
+        })
+        expect(answer.toolResult).toEqual({ success: true })
+        const expected = vi.mocked(mutations.updateNote).mock.lastCall![2].expected_updated_at
+        expect(new Date(expected!).toISOString()).toBe(updated_at)
+      }
+    })
+
     test('add_note accepts a day entry with a title and tags', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')

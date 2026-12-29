@@ -83,4 +83,4 @@ export const readOnlyClientMessage = (need: TokenNeed): string =>
 export const READ_ONLY_CLIENT_INSTRUCTIONS = `This connection is read only: the tools that change something are not listed. To let it do more, its owner has to ${RECONNECT_HINT}`
 
 export const SESSION_ONLY_INSTRUCTIONS =
-  'Deleting an account, downloading the whole database, changing the recovery email, pairing a Health Bridge iPhone and changing the sign-in settings can only be done signed in to Aurboda itself, so no tool is listed for them.'
+  'Deleting an account, signing another account out, downloading the whole database, changing the recovery email, pairing a Health Bridge iPhone and changing the sign-in settings can only be done signed in to Aurboda itself, so no tool is listed for them.'

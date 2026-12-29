@@ -303,7 +303,9 @@ export const addFoodItemBodySchema = nutrientFieldsSchema
   .meta({ description: 'Create a canonical food item', id: 'AddFoodItemBody' })
 
 /** `AddFoodItemBody` for the MCP tool: some 80 more top-level parameters would weigh on every tool list. */
-export const addFoodItemToolSchema = addFoodItemFieldsSchema.extend({ nutrients: toolNutrientsSchema })
+export const addFoodItemToolSchema = addFoodItemFieldsSchema
+  .extend({ nutrients: toolNutrientsSchema })
+  .meta({ description: 'Input for creating a canonical food item over MCP', id: 'AddFoodItemToolInput' })
 
 export type AddFoodItemBody = z.infer<typeof addFoodItemBodySchema>
 
@@ -325,7 +327,12 @@ export const updateFoodItemBodySchema = nutrientFieldsSchema
   .extend(updateFoodItemFieldsSchema.shape)
   .meta({ description: 'Update a food item — only provided fields are changed', id: 'UpdateFoodItemBody' })
 
-export const updateFoodItemToolSchema = updateFoodItemFieldsSchema.extend({ nutrients: toolNutrientsSchema })
+export const updateFoodItemToolSchema = updateFoodItemFieldsSchema
+  .extend({ nutrients: toolNutrientsSchema })
+  .meta({
+    description: 'Input for updating a food item over MCP: only provided fields are changed',
+    id: 'UpdateFoodItemToolInput',
+  })
 
 export type UpdateFoodItemBody = z.infer<typeof updateFoodItemBodySchema>
 

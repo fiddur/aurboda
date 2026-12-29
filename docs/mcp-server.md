@@ -817,10 +817,14 @@ These keys keep their value exactly as sent, wherever they appear: passwords (`p
 `strip_pattern`, `message_pattern`, `outcome_pattern`), markdown (`content`, `markdown`) and the WebAuthn
 `response_json`.
 
-`tz`, the IANA time zone that times are read and answered in, can be left out of every tool that takes it, and is
-then the account's own (`tz` in the settings, UTC when there is none). Pass it only for another zone. In
-`update_user_settings` it is the setting itself, and leaving it out changes nothing. The REST API keeps its own
-defaults, which for some endpoints is UTC.
+`tz`, the IANA time zone that dates (`YYYY-MM-DD`) are read in and times are answered in, can be left out of every
+tool that takes it, and is then the account's own (`tz` in the settings, UTC when there is none). Pass it only for
+another zone. In `update_user_settings` it is the setting itself, and leaving it out changes nothing. The REST API
+keeps its own defaults, which for some endpoints is UTC.
+
+A time that is passed in does not depend on `tz`: it is UTC and ends in `Z` (`2026-12-29T13:00:00Z`).
+`expected_updated_at` of `update_note` also takes an offset, so that the `updated_at` a tool answered can be passed
+on as it is.
 
 `add_food_item` and `update_food_item` take the nutrients as one object, `nutrients`, with an amount per name, such
 as `{ "calories": 120, "protein": 3.2 }`. A name that is not a nutrient is an error. The nutrients at the top level,

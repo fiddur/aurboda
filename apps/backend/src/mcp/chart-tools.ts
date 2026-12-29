@@ -13,7 +13,7 @@ import {
 import { getChartData } from '../services/chart-data.ts'
 import { getChartFirstDay } from '../services/chart-first-day.ts'
 import { getUserTimezone } from '../services/settings.ts'
-import { jsonResponse, type McpServer } from './helpers.ts'
+import { jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 import { toolErrorMessage } from './tool-errors.ts'
 
 export const registerChartTools = (server: McpServer, user: string) => {
@@ -57,7 +57,6 @@ Each screentime category is also an activity type (its activity_type_name), so s
         source_type,
         start,
         tag_definition_id,
-        tz,
       } = params
       const queryError =
         journalChartError(params) ??
@@ -65,7 +64,8 @@ Each screentime category is also an activity type (its activity_type_name), so s
         chartFilterError(filter_field, filter_value, breakdown_fields, measure)
       if (queryError) return jsonResponse({ error: queryError, success: false })
       try {
-        const buckets = await getChartData(user, {
+        const tz = params.tz ?? (await getUserTimezone(user))
+        const data = await getChartData(user, {
           activity_type_id,
           aggregation,
           breakdown_fields,
@@ -81,7 +81,7 @@ Each screentime category is also an activity type (its activity_type_name), so s
           tz,
           ...journalChartFiltersOf(params),
         })
-        return jsonResponse({ data: { buckets }, success: true })
+        return tzJsonResponse({ data, success: true }, tz)
       } catch (error) {
         return jsonResponse({ error: toolErrorMessage('query_chart_data', error), success: false })
       }
