@@ -7,6 +7,7 @@ import type { Activity } from '../../state/api/types'
 
 import { useWeightUnit } from '../../components/useWeightUnit'
 import { fetchActivityById, fetchMetricTimeSeries, fetchStrengthScore } from '../../state/api'
+import { usePageTitle } from '../../utils/pageTitle'
 import { detailUrl, sessionUrl, SETS_PATH, STRENGTH_TYPE } from './constants'
 import { useSessionHistory } from './queries'
 import { isInProgress } from './sessionModel'
@@ -131,6 +132,7 @@ export function StrengthSessionSummary() {
     retry: 1,
   })
   const activity = query.data?.activity
+  usePageTitle(activity?.title)
   const inProgress = activity ? isInProgress(activity.data) : false
   const finished = inProgress ? undefined : activity
   const view = useSummary(finished, id)

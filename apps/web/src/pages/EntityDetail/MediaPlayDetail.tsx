@@ -4,6 +4,7 @@ import type { ActivityTypeDefinition, MediaPlay } from '../../state/api'
 
 import { fetchActivities, fetchActivityTypeDefinitions } from '../../state/api'
 import { toDisplayName } from '../../utils/displayName'
+import { usePageTitle } from '../../utils/pageTitle'
 import { formatTime } from './format-utils'
 import {
   activitiesDuringPlay,
@@ -63,6 +64,7 @@ const ActivitiesDuringPlay = ({ play }: { play: MediaPlay }) => {
 
 export const MediaPlayDetail = ({ play }: { play: MediaPlay }) => {
   const { title, subtitle } = mediaPlayHeading(play)
+  usePageTitle(title)
 
   return (
     <>

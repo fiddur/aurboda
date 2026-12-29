@@ -18,6 +18,7 @@ import {
   updateUserSettings,
 } from '../../state/api'
 import { resolveItemIcon, suggestEmoji } from '../../utils/emojiLookup'
+import { usePageTitle } from '../../utils/pageTitle'
 import '../ActivityTypeMeta/style.css'
 import { mealIconUpdate } from './mealIcon'
 
@@ -124,6 +125,7 @@ export function MealTypeMeta() {
 
   const icon = resolveItemIcon(`meal:${mealType}`, itemIcons)
   const displayName = toDisplayName(mealType)
+  usePageTitle(displayName)
 
   return (
     <div class="page page--full activity-type-meta-page">

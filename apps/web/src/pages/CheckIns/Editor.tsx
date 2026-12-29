@@ -16,6 +16,7 @@ import {
   updateCheckInForm,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { usePageTitle } from '../../utils/pageTitle'
 import { roundTime, toggleDay, WEEKDAYS } from '../Reminders/reminder-form'
 import { checkInScheduleLine, localToday, nextDatesLine } from './check-in-view'
 import {
@@ -1298,6 +1299,8 @@ function FormEditor({ existing, timezone }: { existing: CheckInForm | null; time
   )
 }
 
+const NEW_FORM_TITLE = 'New check-in form'
+
 export function CheckInEditor() {
   const isLoggedIn = Boolean(auth.value.token)
   const { params } = useRoute()
@@ -1308,6 +1311,7 @@ export function CheckInEditor() {
     queryKey: checkInKeys.form(id ?? 'new'),
   })
   const due = useQuery({ enabled: isLoggedIn, queryFn: fetchDue, queryKey: checkInKeys.due })
+  usePageTitle(id ? form.data?.name : NEW_FORM_TITLE)
 
   if (!isLoggedIn) {
     return (
@@ -1333,7 +1337,7 @@ export function CheckInEditor() {
       <p class="checkins-back">
         <a href="/check-ins">← Check-ins</a>
       </p>
-      <h1>{id ? `Edit ${form.data!.name}` : 'New check-in form'}</h1>
+      <h1>{id ? `Edit ${form.data!.name}` : NEW_FORM_TITLE}</h1>
       <FormEditor key={id ?? 'new'} existing={form.data ?? null} timezone={due.data?.timezone} />
     </div>
   )

@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 
 import { fetchChallengeThreadAsViewer, fetchJoinedChallenge, leaveChallenge } from '../../state/api'
+import { usePageTitle } from '../../utils/pageTitle'
 import '../PublicDashboard/style.css'
 import { ChallengeThread } from './ChallengeThread'
 import { ChallengeView } from './ChallengeView'
@@ -43,6 +44,7 @@ export function JoinedChallenge() {
     queryKey: ['joinedChallenge', id],
     staleTime: 60 * 1000,
   })
+  usePageTitle(query.data?.participation?.name)
 
   const leave = useMutation({
     mutationFn: () => leaveChallenge(id),
