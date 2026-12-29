@@ -475,6 +475,11 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
     if (!timesSet) setTimes(initialTimes(undefined, new Date()))
   }
 
+  useEffect(() => {
+    document.addEventListener('visibilitychange', refreshTimes)
+    return () => document.removeEventListener('visibilitychange', refreshTimes)
+  }, [timesSet])
+
   const changeTimes = (changed: WhenTimes) => {
     setTimes(changed)
     setTimesSet(true)

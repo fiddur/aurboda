@@ -117,7 +117,7 @@ describe('the When choice on the Add page', () => {
     expect(chosen()).toBe('earlier')
   })
 
-  it('brings the time of now when a type is picked, and keeps one that was set', async () => {
+  it('brings the time of now when a type is picked or the page is shown again, and keeps one that was set', async () => {
     rememberWhenMode('coffee', 'moment')
     vi.useFakeTimers({ now: new Date(2026, 11, 1, 8, 0), toFake: ['Date'] })
     const time = () => root.querySelector<HTMLInputElement>('input[type="datetime-local"]')!
@@ -126,10 +126,16 @@ describe('the When choice on the Add page', () => {
     await pick('Coffee')
     expect(time().value).toBe('2026-12-01T11:00')
 
+    const comeBack = () => act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    vi.setSystemTime(new Date(2026, 11, 1, 13, 0))
+    comeBack()
+    expect(time().value).toBe('2026-12-01T13:00')
+
     time().value = '2026-12-01T09:30'
     act(() => void time().dispatchEvent(new Event('input', { bubbles: true })))
     await click(radio('moment'))
     await pick('Coffee')
+    comeBack()
     expect(time().value).toBe('2026-12-01T09:30')
   })
 
