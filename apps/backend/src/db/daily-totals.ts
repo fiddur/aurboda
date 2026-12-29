@@ -34,8 +34,8 @@ const SWEEP_MS = 12 * 3_600_000
 /**
  * Stores a provider's total of `metric` for `date` at `time`, removing the row an earlier write of the same date
  * left at another instant, or, for a date first indexed now, the row at `legacyTime` or the swept ones. An old row
- * is deleted rather than soft-deleted, since daily-total sources are read whatever their `deleted_at`; its
- * tombstone moves to the new row, so a total the user deleted stays deleted.
+ * is deleted rather than soft-deleted, which means that the user deleted it; its tombstone moves to the new row, so
+ * a total the user deleted stays deleted.
  *
  * The index row is claimed before it is read: `FOR UPDATE` locks nothing while the date has no row, so two first
  * writes of one date would each insert a total.

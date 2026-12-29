@@ -107,15 +107,19 @@ describe('addMetric', () => {
     expect(result.unit).toBe('kg')
     expect(result.time).toBe('2024-01-15T08:00:00.000Z')
 
-    expect(db.insertTimeSeries).toHaveBeenCalledWith(TX, [
-      {
-        metric: 'weight',
-        source: 'aurboda',
-        time: new Date('2024-01-15T08:00:00Z'),
-        unit: 'kg',
-        value: 75.5,
-      },
-    ])
+    expect(db.insertTimeSeries).toHaveBeenCalledWith(
+      TX,
+      [
+        {
+          metric: 'weight',
+          source: 'aurboda',
+          time: new Date('2024-01-15T08:00:00Z'),
+          unit: 'kg',
+          value: 75.5,
+        },
+      ],
+      { revive_deleted: true },
+    )
   })
 
   test('returns correct unit for different metrics', async () => {
@@ -679,15 +683,19 @@ describe('addMetric with custom metrics', () => {
     expect(result.unit).toBe('score')
     expect(result.value).toBe(8)
 
-    expect(db.insertTimeSeries).toHaveBeenCalledWith(TX, [
-      {
-        metric: 'mood',
-        source: 'aurboda',
-        time: new Date('2024-01-15T08:00:00Z'),
-        unit: 'score',
-        value: 8,
-      },
-    ])
+    expect(db.insertTimeSeries).toHaveBeenCalledWith(
+      TX,
+      [
+        {
+          metric: 'mood',
+          source: 'aurboda',
+          time: new Date('2024-01-15T08:00:00Z'),
+          unit: 'score',
+          value: 8,
+        },
+      ],
+      { revive_deleted: true },
+    )
   })
 
   test('rejects unknown metric name', async () => {
@@ -758,9 +766,11 @@ describe('addMetric with the metric catalogue', () => {
       name: 'ldl_cholesterol',
       unit: 'mmol/L',
     })
-    expect(db.insertTimeSeries).toHaveBeenCalledWith(TX, [
-      { metric: 'ldl_cholesterol', source: 'aurboda', time, unit: 'mmol/L', value: 3.1 },
-    ])
+    expect(db.insertTimeSeries).toHaveBeenCalledWith(
+      TX,
+      [{ metric: 'ldl_cholesterol', source: 'aurboda', time, unit: 'mmol/L', value: 3.1 }],
+      { revive_deleted: true },
+    )
   })
 
   test('writes nothing when a metric of the name was created meanwhile in another unit', async () => {
@@ -790,9 +800,11 @@ describe('addMetric with the metric catalogue', () => {
     const result = await addMetric('testuser', { metric: 'ldl', time, unit: 'mg/dL', value: 100 })
 
     expect(result).toMatchObject({ metric: 'ldl_cholesterol', success: true, unit: 'mmol/L', value: 2.586 })
-    expect(db.insertTimeSeries).toHaveBeenCalledWith(TX, [
-      expect.objectContaining({ unit: 'mmol/L', value: 2.586 }),
-    ])
+    expect(db.insertTimeSeries).toHaveBeenCalledWith(
+      TX,
+      [expect.objectContaining({ unit: 'mmol/L', value: 2.586 })],
+      { revive_deleted: true },
+    )
   })
 
   test('the user’s own metric of the same name keeps its unit and gets the value converted to it', async () => {

@@ -190,14 +190,19 @@ export const updateCustomMetricBodySchema = z
 
 export type UpdateCustomMetricBody = z.infer<typeof updateCustomMetricBodySchema>
 
-export const deleteMetricQuerySchema = z
+/** Together with the metric's name, what identifies one measurement. */
+export const measurementKeyQuerySchema = z
   .object({
     source: z.string().describe('Data source of the measurement'),
-    time: iso8601DateTimeSchema,
+    time: iso8601DateTimeSchema.meta({ description: 'Time of the measurement (must match exactly)' }),
   })
-  .meta({ id: 'DeleteMetricQuery' })
+  .meta({ id: 'MeasurementKeyQuery' })
 
-export type DeleteMetricQuery = z.infer<typeof deleteMetricQuerySchema>
+export type MeasurementKeyQuery = z.infer<typeof measurementKeyQuerySchema>
+
+export const deleteMetricQuerySchema = measurementKeyQuerySchema
+
+export type DeleteMetricQuery = MeasurementKeyQuery
 
 export const deleteMetricResponseSchema = baseResponseSchema
   .extend({

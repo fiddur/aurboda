@@ -50,7 +50,15 @@ export const sourceFilterFor = async (
 ): Promise<string[] | null> =>
   getSourceFilter(metric, energySources ?? (await energySourcesFor(user, [metric])))
 
-export const insertTimeSeries = async (db: Queryable | string, points: TimeSeriesPoint[]) => {
+/**
+ * Writes over the live points of the same key. A deleted one stays deleted, so no sync or import brings back
+ * what the user removed; `revive_deleted` is for a value the user gives by hand, which takes its place.
+ */
+export const insertTimeSeries = async (
+  db: Queryable | string,
+  points: TimeSeriesPoint[],
+  { revive_deleted = false }: { revive_deleted?: boolean } = {},
+) => {
   if (points.length === 0) return
 
   // Deduplicate points by (time, metric, source) to avoid PostgreSQL ON CONFLICT error
@@ -80,10 +88,10 @@ export const insertTimeSeries = async (db: Queryable | string, points: TimeSerie
        ON CONFLICT (time, metric, source) DO UPDATE SET
          value = EXCLUDED.value,
          updated_at = CASE
-           WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
+           WHEN time_series.value IS DISTINCT FROM EXCLUDED.value OR time_series.deleted_at IS NOT NULL THEN NOW()
            ELSE time_series.updated_at
          END
-       WHERE time_series.deleted_at IS NULL`,
+         ${revive_deleted ? ', unit = EXCLUDED.unit, deleted_at = NULL' : 'WHERE time_series.deleted_at IS NULL'}`,
       values,
     ),
   )
@@ -521,13 +529,13 @@ export const getMetricTimeRange = async (
 }
 
 export const deleteTimeSeriesPoint = async (
-  user: string,
+  db: Queryable | string,
   metric: string,
   time: Date,
   source: string,
 ): Promise<boolean> => {
   const result = await query(
-    user,
+    db,
     `UPDATE time_series SET deleted_at = NOW() WHERE metric = $1 AND time = $2 AND source = $3 AND deleted_at IS NULL`,
     [metric, time, source],
   )

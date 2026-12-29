@@ -225,7 +225,7 @@ export const getLatestMetricValue = async (
     user,
     `SELECT time, value, unit, source
      FROM time_series
-     WHERE metric = $1
+     WHERE metric = $1 AND deleted_at IS NULL
      ORDER BY time DESC
      LIMIT 1`,
     [metric],

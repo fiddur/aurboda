@@ -108,8 +108,11 @@ while the write is converting its value, the write is refused and asks to be tri
 it is, in its own unit, and nothing about it changes. A custom metric of yours named like an alias
 (`ldl`) is yours too: a write to `ldl` goes to it, not to the catalogue. `POST /metrics/custom` and
 MCP `add_custom_metric` refuse to create such an alias-named metric with a pointer to the built-in
-one, unless given `separate_metric: true`. The custom metrics settings form sends it and creates the
-metric as asked.
+one, unless given `separate_metric: true`. The add form on the [Metric types](metric-types.md) page sends
+it and creates the metric as asked, after showing the built-in ones that match.
+
+The [Metric types](metric-types.md) page lists the catalogue metrics you do not have, with an **Add**
+button that adds one without a value.
 
 ## Units and conversion
 

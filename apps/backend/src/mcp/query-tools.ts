@@ -90,7 +90,7 @@ import {
 export const registerQueryTools = (server: McpServer, user: string, sync?: SyncProvider) => {
   server.tool(
     'query_metrics',
-    'Query health metrics for a time range. Returns time series data with timestamps and values.',
+    'Query health metrics for a time range. Returns time series data with timestamps and values. To page through single measurements without knowing when they are, use list_measurements.',
     {
       ...timeRangeQuerySchema.shape,
       metric: z.string().describe(metricDescription),

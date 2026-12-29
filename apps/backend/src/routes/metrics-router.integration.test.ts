@@ -1,3 +1,4 @@
+import { measurementsResponseSchema, metricListResponseSchema } from '@aurboda/api-spec'
 import express from 'express'
 import supertest from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
@@ -228,5 +229,100 @@ describe('GET /sleep-debt', () => {
   test('rejects a start after the end with 400', async () => {
     const res = await supertest(buildApp(getTestUser())).get('/sleep-debt?start=2026-11-04&end=2026-11-03')
     expect(res.status).toBe(400)
+  })
+})
+
+describe('single measurements over REST', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  const time = '2026-01-15T08:00:42.000Z'
+
+  test('GET /metrics lists the metrics with their latest measurement', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(user, [{ metric: 'weight', source: 'withings', time: new Date(time), value: 70 }])
+
+    const res = await supertest(buildApp(user)).get('/metrics')
+
+    expect(res.status).toBe(200)
+    expect(metricListResponseSchema.parse(res.body)).toEqual(res.body)
+    expect(res.body.data.metrics.find((m: { name: string }) => m.name === 'weight').latest).toEqual({
+      id: `${time}|weight|withings`,
+      source: 'withings',
+      time,
+      value: 70,
+    })
+  })
+
+  test('GET /metrics/:metric/measurements pages, and answers 400 for a cursor that is none', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(user, [
+      { metric: 'weight', source: 'withings', time: new Date(time), value: 70 },
+      { metric: 'weight', source: 'withings', time: new Date('2026-01-16T08:00:00Z'), value: 71 },
+    ])
+    const request = supertest(buildApp(user))
+
+    const first = await request.get('/metrics/weight/measurements').query({ limit: 1 })
+    expect(first.status).toBe(200)
+    expect(measurementsResponseSchema.parse(first.body)).toEqual(first.body)
+    expect(first.body.data.measurements).toMatchObject([{ value: 71 }])
+    const second = await request
+      .get('/metrics/weight/measurements')
+      .query({ cursor: first.body.data.next_cursor, limit: 1 })
+    expect(second.body.data).toMatchObject({ measurements: [{ value: 70 }], next_cursor: null })
+
+    for (const query of [{ cursor: 'nonsense' }, { limit: 0 }, { until: 'yesterday' }]) {
+      expect((await request.get('/metrics/weight/measurements').query(query)).status).toBe(400)
+    }
+    expect((await request.get('/metrics/hrv_sleep/measurements')).status).toBe(400)
+  })
+
+  test('PATCH /metrics/:metric edits one measurement', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(user, [{ metric: 'weight', source: 'withings', time: new Date(time), value: 70 }])
+    const request = supertest(buildApp(user))
+    const key = { source: 'withings', time }
+
+    const edited = await request.patch('/metrics/weight').query(key).send({ new_value: 69.5 })
+    expect(edited.status).toBe(200)
+    expect(edited.body).toEqual({
+      id: `${time}|weight|aurboda`,
+      metric: 'weight',
+      source: 'aurboda',
+      success: true,
+      time,
+      unit: 'kg',
+      value: 69.5,
+    })
+
+    const again = await request.patch('/metrics/weight').query(key).send({ new_value: 69 })
+    expect(again.status).toBe(404)
+    expect(again.body).toEqual({ error: 'Measurement not found', success: false })
+  })
+
+  test('PATCH /metrics/:metric answers 409 for a taken time and 400 for a change it refuses', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(user, [
+      { metric: 'weight', source: 'withings', time: new Date(time), value: 70 },
+      { metric: 'weight', source: 'aurboda', time: new Date(time), value: 71 },
+    ])
+    const request = supertest(buildApp(user))
+    const patch = (metric: string, source: string, body: object) =>
+      request.patch(`/metrics/${metric}`).query({ source, time }).send(body)
+
+    expect((await patch('weight', 'withings', { new_value: 72 })).status).toBe(409)
+    expect((await patch('weight', 'withings', {})).status).toBe(400)
+    expect((await patch('weight', 'lab_report', { new_value: 72 })).status).toBe(400)
+    expect((await patch('ffmi', 'aurboda', { new_value: 72 })).status).toBe(400)
+    expect((await request.patch('/metrics/weight').send({ new_value: 72 })).status).toBe(400)
   })
 })

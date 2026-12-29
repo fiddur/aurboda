@@ -1,4 +1,3 @@
-import { getMetricUnit, type QueryMetricsBucketedResponse } from '@aurboda/api-spec'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, formatISO, subDays } from 'date-fns'
 import { useLocation } from 'preact-iso'
@@ -24,9 +23,11 @@ import {
 } from '../../state/api'
 import { ACTIVITY_FALLBACK_COLOR, DATA_ACTIVITY_COLORS, DATA_ITEM_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
+import { customMetricsQuery, metricCatalogQuery } from '../../utils/metricQueries'
 import { MEAL_LOCATION_WINDOW_MS } from '../EntityDetail/LocationInfo'
 import { formatTime } from './formatTime'
 import { mediaToItem } from './mediaToItem'
+import { metricsToItems } from './metricsToItems'
 import './style.css'
 
 const formatDuration = (start: Date, end: Date): string => {
@@ -105,64 +106,6 @@ const reportToItem = (r: Report, multiDay: boolean): DataItem => ({
   type: 'report',
 })
 
-const formatMetricValue = (n: number): string => {
-  const rounded = Math.round(n * 10) / 10
-  return Number.isInteger(rounded) ? rounded.toString() : rounded.toFixed(1)
-}
-
-/** Convert a bucketed metrics response into one DataItem per metric for the day. */
-const metricsToItems = (
-  response: QueryMetricsBucketedResponse | undefined,
-  multiDay: boolean,
-): DataItem[] => {
-  const items: DataItem[] = []
-  for (const bucket of response?.buckets ?? []) {
-    for (const [metric, stats] of Object.entries(bucket.metrics)) {
-      const first = new Date(stats.first_time)
-      const last = new Date(stats.last_time)
-      const unit = getMetricUnit(metric) ?? ''
-      const unitSuffix = unit ? ` ${unit}` : ''
-      const label = toDisplayName(metric)
-      const parts: string[] = []
-
-      const measurements = `${stats.count} measurement${stats.count === 1 ? '' : 's'}`
-
-      if (stats.sum !== undefined) {
-        // Cumulative metric: emphasize daily total
-        if (stats.count > 1) {
-          parts.push(`${formatTime(first, multiDay)} – ${formatTime(last, multiDay)}`)
-        } else {
-          parts.push(formatTime(first, multiDay))
-        }
-        parts.push(`${formatMetricValue(stats.sum)}${unitSuffix}`)
-        parts.push(measurements)
-      } else if (stats.count === 1) {
-        parts.push(formatTime(first, multiDay))
-        parts.push(`${formatMetricValue(stats.avg)}${unitSuffix}`)
-      } else {
-        parts.push(`${formatTime(first, multiDay)} – ${formatTime(last, multiDay)}`)
-        if (stats.min === stats.max) {
-          parts.push(`${formatMetricValue(stats.avg)}${unitSuffix}`)
-        } else {
-          parts.push(`${formatMetricValue(stats.min)}–${formatMetricValue(stats.max)}${unitSuffix}`)
-        }
-        parts.push(measurements)
-      }
-
-      items.push({
-        color: DATA_ITEM_COLORS.metric,
-        detail: parts.join(' · '),
-        end: stats.count > 1 ? last : undefined,
-        href: `/chart?source_type=metric&pattern=${encodeURIComponent(metric)}&lookback_days=1`,
-        label,
-        start: first,
-        type: 'metric',
-      })
-    }
-  }
-  return items
-}
-
 const productivityToItem = (p: ProductivityRecord, places: Place[], multiDay: boolean): DataItem => {
   const dur = Math.round(p.duration_sec / 60)
   const category = p.resolved_category?.join(' > ') ?? p.category ?? ''
@@ -206,7 +149,7 @@ const buildItems = (
   meals: Meal[],
   reports: Report[],
   productivity: ProductivityRecord[],
-  metrics: QueryMetricsBucketedResponse | undefined,
+  metricItems: DataItem[],
   dateStr: string,
   multiDay: boolean,
 ): DataItem[] => {
@@ -224,7 +167,7 @@ const buildItems = (
     for (const m of meals) items.push(mealToItem(m, places, multiDay))
   }
   if (activeTypes.has('metric')) {
-    items.push(...metricsToItems(metrics, multiDay))
+    items.push(...metricItems)
   }
   if (activeTypes.has('report')) {
     for (const r of reports) items.push(reportToItem(r, multiDay))
@@ -388,6 +331,9 @@ export const Data = () => {
     staleTime: 5 * 60 * 1000,
   })
 
+  const { data: metricCatalog } = useQuery({ ...metricCatalogQuery, enabled: activeTypes.has('metric') })
+  const { data: customMetrics } = useQuery({ ...customMetricsQuery, enabled: activeTypes.has('metric') })
+
   // Only check loading/fetching for enabled queries
   const queries = [
     { enabled: activeTypes.has('activity'), query: activitiesQuery },
@@ -435,7 +381,12 @@ export const Data = () => {
     mealsQuery.data?.meals ?? [],
     reportsQuery.data ?? [],
     productivityQuery.data?.records ?? [],
-    metricsQuery.data,
+    metricsToItems(metricsQuery.data, {
+      catalogEntries: metricCatalog?.entries,
+      customMetrics,
+      multiDay,
+      timeFiltered: timeFrom !== undefined || timeTo !== undefined,
+    }),
     dateStr,
     multiDay,
   )

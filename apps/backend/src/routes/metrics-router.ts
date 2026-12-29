@@ -18,9 +18,15 @@ import {
   type DeleteMetricResponse,
   type LatestMetricResponse,
   type LatestSleepResponse,
+  type MeasurementKeyQuery,
+  measurementKeyQuerySchema,
+  type MeasurementsQuery,
+  measurementsQuerySchema,
+  type MeasurementsResponse,
   type MergeCustomMetricBody,
   mergeCustomMetricBodySchema,
   type MergeCustomMetricResponse,
+  type MetricListResponse,
   type PeriodSummaryQuery,
   periodSummaryQuerySchema,
   type PeriodSummaryResponse,
@@ -38,6 +44,9 @@ import {
   type SleepDebtResponse,
   type UpdateCustomMetricBody,
   updateCustomMetricBodySchema,
+  type UpdateMeasurementBody,
+  updateMeasurementBodySchema,
+  type UpdateMeasurementResponse,
 } from '@aurboda/api-spec'
 
 import type { MetricType } from '../schema.ts'
@@ -46,6 +55,8 @@ import { auditError, auditInfo } from '../services/audit-log.ts'
 import { computeAndStoreCalories, computeAndStoreCaloriesAll } from '../services/calorie-computation.ts'
 import { mergeCustomMetricService } from '../services/custom-metrics.ts'
 import { getLatestSleep } from '../services/latest-sleep.ts'
+import { listMeasurements, type MeasurementErrorCode, updateMeasurement } from '../services/measurements.ts'
+import { listMetrics } from '../services/metric-list.ts'
 import {
   addCustomMetric,
   addMetric,
@@ -69,11 +80,21 @@ import { getSleepDebt } from '../services/sleep-debt.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
+const MEASUREMENT_ERROR_STATUS: Record<MeasurementErrorCode, number> = {
+  conflict: 409,
+  invalid: 400,
+  not_found: 404,
+}
+
 export const createMetricsRouter = (
   authMiddleware: AnyMiddleware,
   syncProvider?: SyncProvider,
 ): TypedRouter => {
   const router = typedRouter()
+
+  router.get<Record<string, never>, MetricListResponse>('/metrics', authMiddleware, async (req, res) => {
+    res.json({ data: await listMetrics(req.user!), success: true })
+  })
 
   // Must come before /metrics/:metric to avoid parameter capture
   router.get<Record<string, never>, QueryMetricsBucketedResponse, unknown, QueryMetricsBucketedQuery>(
@@ -275,6 +296,43 @@ export const createMetricsRouter = (
         return res.status(404).json({ deleted: false, error: 'Measurement not found', success: false })
       }
       res.json({ ...result, success: true })
+    },
+  )
+
+  router.patch<{ metric: string }, UpdateMeasurementResponse, UpdateMeasurementBody, MeasurementKeyQuery>(
+    '/metrics/:metric',
+    authMiddleware,
+    validateQuery(measurementKeyQuerySchema),
+    validateBody(updateMeasurementBodySchema),
+    async (req, res) => {
+      const { source, time } = req.query
+      const result = await updateMeasurement(
+        req.user!,
+        req.params.metric,
+        { source, time: new Date(time) },
+        req.body,
+      )
+      if (!result.ok) {
+        return res
+          .status(MEASUREMENT_ERROR_STATUS[result.error_code])
+          .json({ error: result.error, success: false })
+      }
+      res.json({ ...result.value, success: true })
+    },
+  )
+
+  router.get<{ metric: string }, MeasurementsResponse, unknown, MeasurementsQuery>(
+    '/metrics/:metric/measurements',
+    authMiddleware,
+    validateQuery(measurementsQuerySchema),
+    async (req, res) => {
+      const result = await listMeasurements(req.user!, req.params.metric, req.query)
+      if (!result.ok) {
+        return res
+          .status(MEASUREMENT_ERROR_STATUS[result.error_code])
+          .json({ error: result.error, success: false })
+      }
+      res.json({ data: result.value, success: true })
     },
   )
 

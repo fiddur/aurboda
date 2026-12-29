@@ -13,7 +13,7 @@ import {
 } from '../state/api'
 import { OIDC_PRESETS, parseEmailDomains } from '../utils/oidc'
 import { apiErrorText } from '../utils/profile'
-import { copyText } from './share-link'
+import { useCopyLink } from './ShareControls'
 
 const DOCS_URL = 'https://github.com/fiddur/aurboda/blob/develop/docs/sso.md'
 
@@ -122,20 +122,14 @@ interface Editing {
 }
 
 function RedirectUriField({ id, uri, description }: { id: string; uri: string; description?: string }) {
-  const [copied, setCopied] = useState(false)
-
-  const copy = async () => {
-    if (!(await copyText(uri, navigator, (m, t) => window.prompt(m, t), 'Copy the redirect URI:'))) return
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
+  const { copied, copy } = useCopyLink(uri, 'Copy the redirect URI:')
 
   return (
     <div class="form-field">
       <label for={id}>Redirect URI</label>
       <div class="invitation-url">
         <input id={id} type="text" readOnly value={uri} />
-        <button type="button" class="copy-button" onClick={() => void copy()}>
+        <button type="button" class="copy-button" onClick={copy}>
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>

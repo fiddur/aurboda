@@ -9,7 +9,7 @@ import {
   insertReport,
   updateReport,
 } from './reports.ts'
-import { insertTimeSeries } from './time-series.ts'
+import { deleteTimeSeriesPoint, insertTimeSeries } from './time-series.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -424,6 +424,18 @@ describe('Reports Integration Tests', () => {
       expect(latest!.value).toBe(99.5)
       expect(latest!.source).toBe('lab_report')
       expect(latest!.time).toEqual(new Date('2025-05-08T09:23:00Z'))
+    })
+
+    test('leaves out a deleted value', async () => {
+      const user = getTestUser()
+      const [older, newer] = [new Date('2025-01-15T08:00:00Z'), new Date('2025-01-16T08:00:00Z')]
+      await insertTimeSeries(user, [
+        { metric: 'weight', source: 'oura', time: older, unit: 'kg', value: 99.8 },
+        { metric: 'weight', source: 'aurboda', time: newer, unit: 'kg', value: 998 },
+      ])
+      await deleteTimeSeriesPoint(user, 'weight', newer, 'aurboda')
+
+      expect(await getLatestMetricValue(user, 'weight')).toMatchObject({ time: older, value: 99.8 })
     })
 
     test('returns null when no data exists for metric', async () => {
