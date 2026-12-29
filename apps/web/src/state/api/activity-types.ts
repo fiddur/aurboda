@@ -46,6 +46,7 @@ export const updateActivityTypeDefinition = async (
     display_category: string
     color: string
     icon: string
+    parent_type: string | null
     show_on_timeline: boolean
     data_schema: DataSchemaDefinition | null
     timers: TimerInput[]

@@ -698,6 +698,14 @@ bookkeeping never appear there; assert with a text search of `document.body.inne
 `.entity-fields .field-row` selectors belong to the media play page and the edit form, not to this
 view. A no-GPS activity logs one `404 …/api/activities/<id>/track` — expected, not a finding.
 
+### The activity type page's tabs (#2710)
+
+- `/activity-type/<name>` holds the trend, the timers' **Start** and the sessions; the settings, the
+  timers' editor, **Data Schema**, Rename and Merge are at `/activity-type/<name>?tab=settings`. Only
+  the open tab is in the DOM, so a selector for the other one waits forever.
+- With an unsaved settings or schema change, a click on a link raises `window.confirm`: register a
+  `page.on('dialog', ...)` handler first, or the page hangs.
+
 ### Chart geometry (#1058)
 
 `CombinedMetricChart` is used by `/feed`, `/u/:username` and `/detail/activity/:id`.
