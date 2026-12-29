@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'preact'
+import type { ComponentChildren, ComponentProps } from 'preact'
 
 import type { ImpactExtra, ImpactMetric } from '../../components/charts/impactMetrics'
 import type { ActivityImpactData, BaselineData } from '../../state/api'
@@ -46,6 +46,8 @@ export function ImpactDetail({
   slicer,
   breakdownMetric,
   onBreakdownMetricChange,
+  longWindow,
+  children,
 }: {
   item: SelectedItem
   /** What the item is called; a meal flag's `item.name` is its id. */
@@ -59,6 +61,9 @@ export function ImpactDetail({
   slicer: Omit<ComponentProps<typeof ImpactSlicer>, 'dimensions' | 'occurrences' | 'totalOccurrences'>
   breakdownMetric: string
   onBreakdownMetricChange: (metric: string) => void
+  longWindow: boolean
+  /** Controls to show above the slicing ones. */
+  children?: ComponentChildren
 }) {
   const comparisonGroup = data ? comparisonAsGroup(data) : null
   return (
@@ -91,6 +96,13 @@ export function ImpactDetail({
       )}
       {data && (
         <>
+          {longWindow && (
+            <p class="window-note">
+              Part of the change is your daily rhythm. Use Filter sessions → Sleep in the window to leave
+              those sessions out, or tick Compare with days without it.
+            </p>
+          )}
+          {children}
           <ImpactSlicer
             {...slicer}
             dimensions={data.dimensions}

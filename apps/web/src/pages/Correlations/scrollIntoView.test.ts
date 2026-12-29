@@ -11,6 +11,7 @@ describe('needsScrollIntoView', () => {
     ['below the viewport', rect(1200, 400), true],
     ['right under the viewport', rect(800, 400), true],
     ['clipped at the top', rect(-100, 400), true],
+    ['only its heading in sight', rect(700, 400), true],
     ['clipped at the bottom', rect(600, 400), false],
     ['fully visible', rect(100, 400), false],
     ['at the very top', rect(0, 400), false],

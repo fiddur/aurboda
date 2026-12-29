@@ -158,6 +158,14 @@
   background: none;
 }
 
+.correlations-page .bottom-sheet .metric-toggle {
+  margin-bottom: 0.75rem;
+}
+
+.correlations-page .impact-section .window-note {
+  margin: 0 0 0.75rem;
+}
+
 .correlations-page .impact-section h2 {
   border: none;
   padding: 0;

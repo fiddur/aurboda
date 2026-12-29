@@ -16,6 +16,7 @@ export function BottomSheet({
   children: ComponentChildren
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const pressedBackdrop = useRef(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -28,8 +29,10 @@ export function BottomSheet({
       class="bottom-sheet"
       aria-label={label}
       onClose={onClose}
+      onMouseDown={(e) => (pressedBackdrop.current = e.target === e.currentTarget)}
       onClick={(e) => {
-        if (e.target === e.currentTarget) e.currentTarget.close()
+        // A press that starts inside and ends above the sheet also clicks the dialog itself.
+        if (e.target === e.currentTarget && pressedBackdrop.current) e.currentTarget.close()
       }}
     >
       <div class="bottom-sheet-scroll">

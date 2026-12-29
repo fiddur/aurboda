@@ -8,6 +8,8 @@ import { BottomSheet } from './BottomSheet'
 const root = document.createElement('div')
 const onClose = vi.fn()
 const dialog = () => root.querySelector('dialog')!
+const press = (element: Element) =>
+  act(() => void element.dispatchEvent(new Event('mousedown', { bubbles: true })))
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))))
 
 beforeEach(() => {
@@ -43,9 +45,18 @@ describe('BottomSheet', () => {
   })
 
   it('closes from a click on the backdrop', async () => {
+    press(dialog())
     act(() => dialog().click())
     await settle()
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays open for a press that starts inside and ends on the backdrop', async () => {
+    press(root.querySelector('p')!)
+    act(() => dialog().click())
+    await settle()
+    expect(dialog().open).toBe(true)
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('tells when the browser closes it, as Escape does', () => {
@@ -54,6 +65,7 @@ describe('BottomSheet', () => {
   })
 
   it('stays open for a click inside', async () => {
+    press(root.querySelector('p')!)
     act(() => root.querySelector('p')!.click())
     act(() => root.querySelector<HTMLElement>('.bottom-sheet-body')!.click())
     await settle()

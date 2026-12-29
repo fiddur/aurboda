@@ -201,6 +201,17 @@ describe('the impact detail in a narrow window', () => {
     expect(dialog()).toBeNull()
   })
 
+  it('has the advice for a long window and the comparison it points to in the sheet', async () => {
+    await open('/correlations?window=720&item=yoga&item_type=activity_type')
+    expect(dialog()?.querySelector('.window-note')?.textContent).toContain('Compare with days without it')
+    const compare = () => dialog()!.querySelector<HTMLInputElement>('.metric-toggle input')!
+    expect(compare().checked).toBe(false)
+
+    await press(compare())
+    expect(compare().checked).toBe(true)
+    expect(new URLSearchParams(window.location.search).get('control')).toBe('same_time')
+  })
+
   it('names a meal by its sensitivity while the answer loads', async () => {
     mocks.fetchActivityImpact.mockReturnValue(new Promise(() => {}))
     await open('/correlations')
@@ -246,6 +257,12 @@ describe('the impact detail in a wide window', () => {
     await open('/correlations?item=yoga&item_type=activity_type')
     expect(section()).not.toBeNull()
     expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+
+  it('leaves the comparison with days without it to the page header', async () => {
+    await open('/correlations?window=720&item=yoga&item_type=activity_type')
+    expect(section()?.querySelector('.window-note')).not.toBeNull()
+    expect(section()?.querySelector('.metric-toggle')).toBeNull()
   })
 
   it('toggles once when the name is pressed', async () => {

@@ -98,7 +98,7 @@ With a long window, the after window of an evening session is mostly sleep. Filt
 
 #### Compared with days without it
 
-A metric changes over the day by itself: stress falls in the evening and heart rate drops at night, with or without the activity. **Compare with days without it**, a checkbox next to the window select, sets each session against the same clock hours (the window before, the session, the window after) on up to 7 days before and 7 days after it. A day is left out when a session of the same activity falls anywhere in those hours, including sessions just outside the period. So with a window of 12 hours or more the days right next to a session drop out, since the session itself falls in their hours.
+A metric changes over the day by itself: stress falls in the evening and heart rate drops at night, with or without the activity. **Compare with days without it**, a checkbox next to the window select (and in the sheet on a phone), sets each session against the same clock hours (the window before, the session, the window after) on up to 7 days before and 7 days after it. A day is left out when a session of the same activity falls anywhere in those hours, including sessions just outside the period. So with a window of 12 hours or more the days right next to a session drop out, since the session itself falls in their hours.
 
 - The chart draws the days without it as a **dashed line** in each metric's colour, averaged per session first and then over the sessions.
 - Under the chart, a line per metric reads the difference, e.g. "Stress falls 4.0 more than on days without it (−14.0 vs −10.0) · 12 sessions with a control": the sessions' change against the change over the same hours on their days without it. Hover it for its n and p.

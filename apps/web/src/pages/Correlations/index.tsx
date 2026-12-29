@@ -194,6 +194,22 @@ const selectedItemName = (
   return impact?.activity ?? meals?.find((m) => m.flag_id === item.name)?.flag_name ?? 'this sensitivity'
 }
 
+function SameTimeToggle() {
+  return (
+    <label
+      class="metric-toggle"
+      title="Compare each session of the selected row with the same hours on up to 7 days before and after without it"
+    >
+      <input
+        type="checkbox"
+        checked={sameTimeControl.value}
+        onChange={() => (sameTimeControl.value = !sameTimeControl.value)}
+      />
+      Compare with days without it
+    </label>
+  )
+}
+
 const IMPACT_ACTIVITY_KEY_INDEX = 1
 const IMPACT_TYPE_KEY_INDEX = 2
 
@@ -379,7 +395,10 @@ export function Correlations() {
       }}
       breakdownMetric={breakdownMetric.value}
       onBreakdownMetricChange={(metric) => (breakdownMetric.value = metric)}
-    />
+      longWindow={isLongWindow(windowMinutes.value)}
+    >
+      {inSheet && <SameTimeToggle />}
+    </ImpactDetail>
   )
 
   return (
@@ -447,17 +466,7 @@ export function Correlations() {
                 </option>
               ))}
             </select>
-            <label
-              class="metric-toggle"
-              title="Compare each session of the selected row with the same hours on up to 7 days before and after without it"
-            >
-              <input
-                type="checkbox"
-                checked={sameTimeControl.value}
-                onChange={() => (sameTimeControl.value = !sameTimeControl.value)}
-              />
-              Compare with days without it
-            </label>
+            <SameTimeToggle />
           </div>
         )}
       </div>
@@ -491,8 +500,6 @@ export function Correlations() {
             <p class="window-note">
               A window of {formatImpactWindow(windowMinutes.value)} also picks up your daily rhythm: a few
               hours after an evening session is mostly sleep. So Change is not the activity's effect alone.
-              {selectedActivity.value &&
-                ' Use Filter sessions → Sleep in the window to leave those sessions out. Or tick Compare with days without it.'}
             </p>
           )}
 
