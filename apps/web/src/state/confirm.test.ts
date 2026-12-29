@@ -264,6 +264,20 @@ describe('a token that was there already', () => {
     expect(ask).not.toHaveBeenCalled()
     expect(tokens()).toEqual(['old', 'from-tab-2'])
   })
+
+  it('is not the session this tab confirmed long ago: when all have run out, it asks', async () => {
+    const { ask, send, serverConfirmed, state, tokens } = setup()
+    await send()
+    serverConfirmed.clear()
+    state.browser = session('from-tab-2')
+    ask.mockImplementationOnce(async () => {
+      serverConfirmed.add('new-2')
+      return session('new-2')
+    })
+    expect((await send()).data).toEqual({ token: 'new-2' })
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(tokens().slice(2)).toEqual(['new', 'from-tab-2', 'new-2'])
+  })
 })
 
 describe('another account', () => {
