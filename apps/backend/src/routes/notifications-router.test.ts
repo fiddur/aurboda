@@ -234,6 +234,18 @@ describe('PUT /notifications/types/:type', () => {
     expect(upserts).toEqual([])
   })
 
+  test('404s for a type that is always on, for an admin too, and lists it for nobody', async () => {
+    const { store, upserts } = fakeStore()
+    for (const isAdmin of [true, false]) {
+      const agent = supertest(app(store, isAdmin))
+      const res = await agent.put('/notifications/types/confirm_wait').send({ in_app: false, push: false })
+      expect(res.status).toBe(404)
+      const types = (await agent.get('/notifications/types')).body.types as { type: string }[]
+      expect(types.map(({ type }) => type)).not.toContain('confirm_wait')
+    }
+    expect(upserts).toEqual([])
+  })
+
   test('400s without either switch', async () => {
     const res = await supertest(app(fakeStore().store)).put('/notifications/types/admin_signup').send({})
     expect(res.status).toBe(400)

@@ -211,6 +211,30 @@ describe('Notifications Integration Tests', () => {
       expect(await countUnreadNotifications(user)).toBe(0)
     })
 
+    test('a confirm_wait row stays unread for its first three days, whatever marks it read', async () => {
+      const user = getTestUser()
+      const wait = { ...base, type: 'confirm_wait' }
+      const HOUR = 3_600_000
+      const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+      const fresh = (await insertNotification(user, wait))!.id
+      const recent = await insertAt(user, ago(71 * HOUR), wait)
+      const older = await insertAt(user, ago(73 * HOUR), wait)
+      const oldest = await insertAt(user, ago(73 * HOUR), wait)
+      const other = (await insertNotification(user, base))!.id
+      const unread = async () =>
+        (await listNotifications(user, { limit: 10, unread_only: true })).map(({ id }) => id)
+
+      for (const id of [fresh, recent]) {
+        expect(await markNotificationRead(user, id)).toMatchObject({ id, read_at: null })
+      }
+      expect((await markNotificationRead(user, older))!.read_at).toBeInstanceOf(Date)
+      expect(await unread()).toEqual(expect.arrayContaining([fresh, recent, oldest, other]))
+
+      expect(await markAllNotificationsRead(user)).toBe(2)
+      expect(await unread()).toEqual([fresh, recent])
+      expect(await countUnreadNotifications(user)).toBe(2)
+    })
+
     test('markNotificationsReadByType marks the unread rows of that type only and returns the count', async () => {
       const user = getTestUser()
       const garmin = { ...base, type: 'garmin_key_expiring' }

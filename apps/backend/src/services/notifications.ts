@@ -281,14 +281,19 @@ const settingsOrder = notificationGroups.flatMap((group) =>
   notificationTypes.filter((type) => notificationTypeInfo[type].group === group),
 )
 
-/** The registry entries this user can receive, joined with their stored switches (or the type's defaults), grouped. */
+const hasSwitches = (type: NotificationType, isAdmin: boolean): boolean => {
+  const { admin_only, always_on } = notificationTypeInfo[type]
+  return !always_on && (isAdmin || !admin_only)
+}
+
+/** The registry entries this user can configure, joined with their stored switches (or the type's defaults), grouped. */
 export const listNotificationTypeSettings = (
   isAdmin: boolean,
   preferences: readonly Pick<NotificationPreferenceRecord, 'in_app' | 'push' | 'type'>[],
 ): NotificationTypeSetting[] => {
   const byType = new Map(preferences.map((p) => [p.type, p]))
   return settingsOrder
-    .filter((type) => isAdmin || !notificationTypeInfo[type].admin_only)
+    .filter((type) => hasSwitches(type, isAdmin))
     .map((type) => {
       const info = notificationTypeInfo[type]
       const fallback = fallbackOf(type)
@@ -307,9 +312,9 @@ export const listNotificationTypeSettings = (
     })
 }
 
-/** Whether `type` is a notification type this user can receive and so configure. */
+/** Whether `type` is a notification type this user can receive and switch on and off. */
 export const canConfigureNotificationType = (type: string, isAdmin: boolean): type is NotificationType =>
-  isNotificationType(type) && (isAdmin || !notificationTypeInfo[type].admin_only)
+  isNotificationType(type) && hasSwitches(type, isAdmin)
 
 export interface NotifyAdminsDeps {
   getAdmins: () => Promise<string[]>
@@ -564,7 +569,7 @@ export const getNotificationTypeSettings = async (
 ): Promise<NotificationTypeSetting[]> =>
   listNotificationTypeSettings(isAdmin, await store.listPreferences(user))
 
-/** Null when `type` is not one this user can receive. */
+/** Null when `type` is not one this user can configure. */
 export const setNotificationTypePreference = async (
   store: NotificationStore,
   user: string,

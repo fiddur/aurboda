@@ -2,7 +2,7 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
-import { CONFIRMATION_MINUTES } from '../confirm.ts'
+import { CONFIRMATION_MINUTES, CONFIRMATION_WAIT_DAYS } from '../confirm.ts'
 import {
   authTokenResponseSchema,
   sessionInfoResponseSchema,
@@ -285,7 +285,7 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/auth/confirmation': {
     get: {
-      description: `Until when this session counts as confirmed, and the ways the account has to confirm it. Every sign-in confirms the session it starts for ${CONFIRMATION_MINUTES} minutes: with a password, a passkey or a sign-in provider, by signing up, with a recovery link, and by changing or removing the password. Renewing a session, signing out everywhere, and removing the password while the admin has password sign-in off hand on what is left, with the same end. A token from \`GET /auth/token\` is not confirmed. No MCP twin: it is about the caller's own session.`,
+      description: `Until when this session counts as confirmed, and the ways the account has to confirm it. Every sign-in confirms the session it starts for ${CONFIRMATION_MINUTES} minutes: with a password, a passkey or a sign-in provider, by signing up, with a recovery link, and by changing or removing the password. Renewing a session, signing out everywhere, and removing the password while the admin has password sign-in off hand on what is left, with the same end. A token from \`GET /auth/token\` is not confirmed. \`wait_until\` tells of a wait that \`POST /auth/confirmation/wait\` started. No MCP twin: it is about the caller's own session.`,
       responses: {
         200: {
           content: { 'application/json': { schema: confirmationResponseSchema } },
@@ -295,6 +295,22 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'See whether my session is confirmed',
+      tags: ['Auth'],
+    },
+  },
+  '/auth/confirmation/wait': {
+    post: {
+      description: `For someone who is signed in but cannot confirm: after ${CONFIRMATION_WAIT_DAYS} days this session counts as confirmed for as many days. The account is told in the app, as push, and by email at a confirmed address. A wait that runs, or a session that is confirmed, is answered as it is. Signing in to the account ends it; renewing the session and signing out everywhere carry it over. Allowed for a read-only account. No MCP twin: it is about the caller's own session.`,
+      responses: {
+        200: {
+          content: { 'application/json': { schema: confirmationResponseSchema } },
+          description: 'The end of the wait, and the ways to confirm',
+        },
+        401: errorResponse('Not authenticated'),
+        429: errorResponse('Too many waits started for this account in the last hour'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Start the wait for a session that cannot confirm',
       tags: ['Auth'],
     },
   },

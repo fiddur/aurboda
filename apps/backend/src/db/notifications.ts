@@ -1,4 +1,4 @@
-import type { NotificationAction } from '@aurboda/api-spec'
+import { CONFIRMATION_WAIT_DAYS, type NotificationAction } from '@aurboda/api-spec'
 
 import type { NotificationPageRow, NotificationPreferenceRecord, NotificationRecord } from './types.ts'
 
@@ -198,11 +198,14 @@ export const countUnreadNotifications = async (user: string): Promise<number> =>
   return Number(result.rows[0]?.count ?? 0)
 }
 
+/** It must reach every device first, and one that was read is not pushed any more. */
+const STAYS_UNREAD = `(type = 'confirm_wait' AND created_at > NOW() - INTERVAL '${CONFIRMATION_WAIT_DAYS} days')`
+
 /** Keeps the first `read_at` of an already read row. Null when there is no such row. */
 export const markNotificationRead = async (user: string, id: string): Promise<NotificationRecord | null> => {
   const result = await query<NotificationRecord>(
     user,
-    `UPDATE notifications SET read_at = COALESCE(read_at, NOW())
+    `UPDATE notifications SET read_at = CASE WHEN ${STAYS_UNREAD} THEN read_at ELSE COALESCE(read_at, NOW()) END
      WHERE id = $1
      RETURNING ${NOTIFICATION_COLUMNS}`,
     [id],
@@ -211,7 +214,10 @@ export const markNotificationRead = async (user: string, id: string): Promise<No
 }
 
 export const markAllNotificationsRead = async (user: string): Promise<number> => {
-  const result = await query(user, 'UPDATE notifications SET read_at = NOW() WHERE read_at IS NULL')
+  const result = await query(
+    user,
+    `UPDATE notifications SET read_at = NOW() WHERE read_at IS NULL AND NOT ${STAYS_UNREAD}`,
+  )
   return result.rowCount ?? 0
 }
 

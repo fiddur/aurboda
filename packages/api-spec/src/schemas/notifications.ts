@@ -40,13 +40,15 @@ export const notificationTypes = [
   'plan_trial_ending',
   'email_unconfirmed',
   'api_token_expiring',
+  'confirm_wait',
   'release',
 ] as const
 
 export type NotificationType = (typeof notificationTypes)[number]
 
 export const notificationTypeSchema = z.enum(notificationTypes).meta({
-  description: 'A kind of notification. Each has its own in-app and push switches.',
+  description:
+    'A kind of notification. Each has its own in-app and push switches, but a type that is always on has none.',
   example: 'admin_signup',
   id: 'NotificationType',
 })
@@ -73,6 +75,8 @@ export interface NotificationTypeInfo {
   description: string
   /** Only admins receive it, and only admins see its settings row. */
   admin_only: boolean
+  /** Cannot be switched off, and so is not among the settings. */
+  always_on?: boolean
   /** Whether a user who never set the type's switches gets it in-app / as push; absent means on. */
   default_in_app?: boolean
   default_push?: boolean
@@ -277,6 +281,13 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'An API token you use is about to expire',
     group: 'app',
     label: 'API tokens',
+  },
+  confirm_wait: {
+    admin_only: false,
+    always_on: true,
+    description: "A device asked to make important changes without confirming it's you",
+    group: 'app',
+    label: 'Account safety',
   },
   release: {
     admin_only: false,

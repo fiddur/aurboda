@@ -728,6 +728,11 @@ what is left to the new token, with the same end; a token from the deprecated `G
 drops the rows that have ended, and deleting the account deletes the user's. A row that cannot be written is logged and the
 sign-in goes on: that session is then not confirmed.
 
+A session that [cannot confirm](account-recovery.md#logged-in-but-unable-to-confirm) can wait instead: its row starts three
+days ahead and ends three days after that. It is told from a sign-in's row only by lasting longer than 30 minutes. It is
+stored only once the notification about it is, is copied to a new token with the same times, and every sign-in to the account
+deletes it, whether it still runs or not.
+
 ```sql
 CREATE TABLE session_confirmations (
     token_hash       TEXT PRIMARY KEY,

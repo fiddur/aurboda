@@ -55,7 +55,7 @@ export const registerNotificationTools = (
 
   server.tool(
     'mark_notification_read',
-    'Mark one notification read by its ID. An already read one keeps its first read time.',
+    'Mark one notification read by its ID. An already read one keeps its first read time, and a `confirm_wait` one stays unread for its first three days.',
     { id: z.string().describe('The notification ID') },
     async ({ id }) => {
       const record = UUID_RE.test(id) ? await store.markRead(user, id) : null
@@ -81,13 +81,16 @@ export const registerNotificationTools = (
     )
   }
 
-  server.tool('mark_all_notifications_read', 'Mark every unread notification read.', {}, async () =>
-    jsonResponse({ success: true, updated: await store.markAllRead(user) }),
+  server.tool(
+    'mark_all_notifications_read',
+    'Mark every unread notification read. A `confirm_wait` notification stays unread for its first three days.',
+    {},
+    async () => jsonResponse({ success: true, updated: await store.markAllRead(user) }),
   )
 
   server.tool(
     'list_notification_types',
-    "List the notification types this user can receive, each with the user's in-app and push switches (on unless the type defaults otherwise, as `release` does for push).",
+    "List the notification types this user can receive, each with the user's in-app and push switches (on unless the type defaults otherwise, as `release` does for push). A type that is always on, `confirm_wait`, is not listed.",
     {},
     async () =>
       jsonResponse({

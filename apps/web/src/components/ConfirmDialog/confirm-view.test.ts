@@ -8,6 +8,7 @@ import {
   otherAccountText,
   passkeyErrorText,
   passwordErrorText,
+  waitStartedText,
 } from './confirm-view'
 
 const refusal = 'Log out, log in again.'
@@ -18,7 +19,13 @@ const oldApp = { ...page, embedded: true, passkeys: false }
 const app = { ...oldApp, appSignsIn: true }
 const bobs = { ...page, otherAccount: true }
 const bobsApp = { ...app, otherAccount: true }
-const ways = { passkey: false, password: false, providers: [] as (typeof provider)[] }
+const ways = {
+  passkey: false,
+  password: false,
+  providers: [] as (typeof provider)[],
+  recovery_email: false,
+  wait_until: null,
+}
 
 describe('confirmView', () => {
   it.each([
@@ -27,7 +34,7 @@ describe('confirmView', () => {
     ['only a provider', { ...ways, providers: [provider] }, page, ['Google']],
     [
       'every way',
-      { passkey: true, password: true, providers: [provider] },
+      { ...ways, passkey: true, password: true, providers: [provider] },
       page,
       ['password', 'passkey', 'Google'],
     ],
@@ -61,7 +68,7 @@ describe('confirmView', () => {
     ['a provider, in an older app', { ...ways, providers: [provider] }, oldApp, APP_CANNOT_ASK],
     [
       'every way, in the app',
-      { passkey: true, password: true, providers: [provider] },
+      { ...ways, passkey: true, password: true, providers: [provider] },
       app,
       ['password', 'passkey', 'Google'],
     ],
@@ -70,7 +77,7 @@ describe('confirmView', () => {
     ['no usable way, in the app', ways, app, refusal],
     [
       'every way, while the browser holds another account',
-      { passkey: true, password: true, providers: [provider] },
+      { ...ways, passkey: true, password: true, providers: [provider] },
       bobs,
       ['password', 'passkey'],
     ],
@@ -82,7 +89,7 @@ describe('confirmView', () => {
     ],
     [
       'every way, while the app holds another account',
-      { passkey: true, password: true, providers: [provider] },
+      { ...ways, passkey: true, password: true, providers: [provider] },
       bobsApp,
       ['password'],
     ],
@@ -99,6 +106,48 @@ describe('confirmView', () => {
     ].filter(Boolean)
     expect(view.note ?? offered).toEqual(expected)
     if (view.note) expect(offered).toEqual([])
+  })
+})
+
+describe('what else the prompt offers', () => {
+  const FROM = '2027-01-01T10:53:20.000Z'
+  const waiting = { ...ways, recovery_email: true, wait_until: FROM }
+  const { wait_until: _, ...fromOlderServer } = { ...ways, recovery_email: true }
+
+  it.each([
+    ['without an address', ways, page, { canWait: true, email: false, waitUntil: null }],
+    [
+      'with a confirmed address',
+      { ...ways, recovery_email: true },
+      page,
+      { canWait: true, email: true, waitUntil: null },
+    ],
+    ['while a wait runs', waiting, page, { canWait: true, email: true, waitUntil: FROM }],
+    ['while a wait runs, in the app', waiting, app, { canWait: true, email: true, waitUntil: FROM }],
+    ['when the server did not say', null, page, { canWait: true, email: false, waitUntil: null }],
+    ['from an older server', fromOlderServer, page, { canWait: true, email: true, waitUntil: null }],
+    [
+      'while the browser holds another account',
+      waiting,
+      bobs,
+      { canWait: false, email: true, waitUntil: null },
+    ],
+    [
+      'while the app holds another account',
+      waiting,
+      bobsApp,
+      { canWait: false, email: true, waitUntil: null },
+    ],
+  ])('%s', (_label, given, here, expected) => {
+    expect(confirmView(given, here)).toMatchObject(expected)
+  })
+
+  it('says from when a wait lets the session go on, in local time', () => {
+    const local = new Date(FROM).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    expect(waitStartedText(FROM)).toBe(
+      `You can do this step from ${local}, for three days. Until then, stay logged in here.`,
+    )
+    expect(waitStartedText(null)).toBe('You can do this step now. Cancel, and start it again.')
   })
 })
 

@@ -851,7 +851,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     ...createOidcApi(getClient, deps.withTransaction),
     ...createPublicTagsApi(getClient),
     ...createRelaysApi(getClient),
-    ...createSessionConfirmationsApi(getClient),
+    ...createSessionConfirmationsApi(getClient, deps.withTransaction),
     ...createSharedNutrientRecommendationsApi(getClient),
     ...createUserAccountsApi(getClient),
     ...createUserUsageApi(getClient),

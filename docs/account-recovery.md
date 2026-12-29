@@ -138,6 +138,34 @@ For 30 minutes after a sign-in the server also remembers that the session came f
 `GET /auth/confirmation` tells until when (see
 [data-storage.md](data-storage.md#session_confirmations-central-database---confirmed-sessions)).
 
+## Logged in, but unable to confirm
+
+Some steps matter for the safety of an account, and the "Confirm it's you" prompt asks for a password, a passkey or a
+sign-in provider once more. The server does not ask for that yet. For someone who is still logged in and has lost the
+passkey or forgotten the password, the prompt offers two more ways under **Can't do any of these?**:
+
+- **Email me a link** sends the recovery link described [above](#resetting-a-password-or-recovering-a-passkey-only-account)
+  to the account's verified address. Using it is a sign-in, so the browser it opens in counts as confirmed for 30 minutes.
+  The prompt shows this only for an account that a recovery link can reach.
+- **Start the wait** lets this one browser or app go on without confirming, three days later and then for three days. Stay
+  logged in there meanwhile.
+
+The account is told as soon as a wait starts: with a [notification](features/notifications.md) in the app and as push, which
+cannot be switched off and stays unread for the three days, and by email at a verified address. Without the notification
+there is no wait. The audit log records "Asked to go on without confirming". A verified email address is the surest way to
+hear of it, also when you are logged in nowhere else.
+
+**Signing in to the account ends every wait**, with a password, a passkey, a provider or a recovery link, and so does
+changing the password, or removing it unless the admin has password sign-in off. **Sign out everywhere** on another device
+ends it with the session that waits; the device that asks keeps a wait of its own. Renewing the session keeps the wait too.
+
+Both ways work for a read-only account (an expired plan), which can still be exported and deleted.
+
+Over the API it is `POST /auth/confirmation/wait`, for the session that asks. It answers like `GET /auth/confirmation`, whose
+`wait_until` says when the wait ends. Asking again while one runs, or with a session that is confirmed, changes nothing and
+tells nobody. An account can start three an hour, then it answers `429`. It needs a signed-in session: an API token is
+refused with `403`, and there is no MCP tool.
+
 ## Sign out everywhere
 
 **Settings → Sessions → Sign out everywhere** ends every other session of the account without

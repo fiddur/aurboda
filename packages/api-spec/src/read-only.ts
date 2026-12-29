@@ -3,6 +3,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const ALLOWED_POSTS = new Set([
   '/account/email/verification',
   '/account/password',
+  '/auth/confirmation/wait',
   '/auth/session/renew',
   '/auth/sessions/revoke-all',
   '/auth/tokens',
@@ -58,6 +59,7 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
  * previews that store nothing of the account's, exporting the data, deleting the account, managing passkeys,
  * linked sign-in providers and API tokens (creating one stores no user data, and changing or revoking one is a
  * security action), changing the password (a security action), renewing the session and signing out everywhere,
+ * starting the wait of a session that cannot confirm (an expired account can still be exported and deleted),
  * revoking a paired Health Bridge device or disconnecting an app (security actions too), setting and verifying
  * the account's email and managing its notification preferences and browser push (so an expired account can
  * still be reached about renewing: push is how it hears that its plan needs renewing), marking notifications

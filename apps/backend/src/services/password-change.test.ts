@@ -3,10 +3,12 @@ import { describe, expect, test, vi } from 'vitest'
 import type { TokenOptions } from '../auth.ts'
 import type { MailMessage } from './email-templates.ts'
 
-import { createTestConfirmations } from '../test/confirmations.ts'
+import { createMemoryConfirmationStore, createTestConfirmations } from '../test/confirmations.ts'
 import { createPasswordChange, createPasswordRemoval, type PasswordAttempt } from './password-change.ts'
+import { hashSessionToken } from './session-confirmations.ts'
 
 const NOW = new Date('2026-12-15T12:00:00Z')
+const DAY_MS = 86_400_000
 
 const setup = ({
   passwordLogin = true,
@@ -17,10 +19,23 @@ const setup = ({
 } = {}) => {
   const steps: string[] = []
   const clock = { now: NOW }
+  const { store } = createMemoryConfirmationStore()
   const confirmations = createTestConfirmations({
     auth: { createToken: (username, options) => `session-for-${username}@${options?.issuedAt?.getTime()}` },
     now: () => clock.now,
+    store,
   })
+  const startWait = (token: string) =>
+    store.startConfirmationWait(
+      {
+        confirmed_from: new Date(NOW.getTime() + 3 * DAY_MS),
+        confirmed_until: new Date(NOW.getTime() + 6 * DAY_MS),
+        token_hash: hashSessionToken(token),
+        username: 'alice',
+      },
+      NOW,
+      async () => {},
+    )
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
   const deps = {
     audit: vi.fn(async (_username: string, _message: string) => {}),
@@ -74,6 +89,7 @@ const setup = ({
     remove: createPasswordRemoval(removalDeps),
     removalDeps,
     sent,
+    startWait,
     steps,
   }
 }
@@ -87,6 +103,17 @@ test.each(['change', 'remove'] as const)('the session a password %s starts is co
   expect(await confirmations.confirmedUntil('alice', result.token)).toEqual(
     new Date(NOW.getTime() + 30 * 60_000),
   )
+})
+
+test.each(['change', 'remove'] as const)('a password %s ends the waits of the account', async (action) => {
+  const { [action]: run, beginAttempt, confirmations, startWait } = setup()
+  await startWait('asking')
+  await startWait('phone')
+  const result = await run('alice', body, beginAttempt, 'asking')
+  if (!result.ok) throw new Error(result.error)
+  for (const token of ['asking', 'phone', result.token]) {
+    expect(await confirmations.waitUntil('alice', token)).toBeNull()
+  }
 })
 
 describe('createPasswordChange', () => {
@@ -224,6 +251,18 @@ describe('createPasswordRemoval', () => {
       const result = await remove('alice', removal, beginAttempt, asking)
       if (!result.ok) throw new Error(result.error)
       expect(await confirmations.confirmedUntil('alice', result.token)).toEqual(end)
+    })
+
+    test('carries the wait of the asking session over with the same times', async () => {
+      const { beginAttempt, clock, confirmations, remove, startWait } = setup({ passwordsOn: false })
+      await startWait('asking')
+      clock.now = new Date(NOW.getTime() + DAY_MS)
+      const result = await remove('alice', removal, beginAttempt, 'asking')
+      if (!result.ok) throw new Error(result.error)
+      expect(await confirmations.waitUntil('alice', result.token)).toEqual(
+        new Date(NOW.getTime() + 3 * DAY_MS),
+      )
+      expect(await confirmations.confirmedUntil('alice', result.token)).toBeNull()
     })
   })
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  confirmWaitEmail,
   emailChangedNoticeEmail,
   escapeHtml,
   recoveryEmail,
@@ -105,6 +106,19 @@ describe('messages', () => {
     )
     expect(removed.html).toContain('&lt;b&gt;x&lt;/b&gt;')
     expect(removed.html).not.toContain('<b>x</b>')
+  })
+
+  test('the mail about a wait says when, what to do, and carries no link', () => {
+    const { html, subject, text } = confirmWaitEmail({ from: '2027-01-01 at 10:53', username: '<alice>' })
+    expect(subject).toBe('Someone wants to skip a safety step on your Aurboda account')
+    expect(text.split('\n\n')).toEqual([
+      'A device that is logged in to the Aurboda account <alice> asked to make important changes without a password, passkey or sign-in provider. It can do so from 2027-01-01 at 10:53 (UTC).',
+      'If this was you, there is nothing to do.',
+      'If not, log in to Aurboda now and choose Sign out everywhere under Settings. That stops it.',
+    ])
+    expect(html).toContain('the Aurboda account &lt;alice&gt; asked')
+    expect(html).not.toContain('<alice>')
+    expect(html + text).not.toMatch(/https?:|href/)
   })
 
   test('the test mail is fixed', () => {

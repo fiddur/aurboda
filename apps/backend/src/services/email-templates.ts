@@ -155,6 +155,20 @@ export const emailChangedNoticeEmail = ({
   }
 }
 
+/** `from` is when that device can go on, as the text says it. */
+export const confirmWaitEmail = ({ username, from }: { username: string; from: string }): MailMessage => {
+  const lines = [
+    `A device that is logged in to the Aurboda account ${username} asked to make important changes without a password, passkey or sign-in provider. It can do so from ${from} (UTC).`,
+    'If this was you, there is nothing to do.',
+    'If not, log in to Aurboda now and choose Sign out everywhere under Settings. That stops it.',
+  ]
+  return {
+    html: page(paragraphs(lines.map(escapeHtml))),
+    subject: 'Someone wants to skip a safety step on your Aurboda account',
+    text: lines.join('\n\n'),
+  }
+}
+
 export const testEmail = (): MailMessage => ({
   html: page(paragraphs(['This is a test mail from your Aurboda server. Its email settings work.'])),
   subject: 'Aurboda test mail',

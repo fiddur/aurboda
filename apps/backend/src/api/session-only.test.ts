@@ -10,6 +10,7 @@ import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountEmailDeps } from '../services/account-email.ts'
 import type { AdminUsers } from '../services/admin-users.ts'
 import type { CentralDb } from '../services/central-db.ts'
+import type { ConfirmationWait } from '../services/confirmation-wait.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
@@ -62,6 +63,7 @@ const build = () => {
     centralDb: none<CentralDb>(),
     clearApiTokenNotice: async () => {},
     confirmations: none<SessionConfirmations>(),
+    confirmationWait: none<ConfirmationWait>(),
     confirmationWays: none<() => Promise<ConfirmationWays>>(),
     failedLogins: none<FailedLogins>(),
     httpd: app,

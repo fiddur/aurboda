@@ -409,6 +409,7 @@
     "POST /archive-imports/{id}/check",
     "POST /archive-imports/{id}/complete",
     "POST /archive-imports/{id}/files",
+    "POST /auth/confirmation/wait",
     "POST /auth/dropbox/complete",
     "POST /auth/dropbox/disconnect",
     "POST /auth/garmin/disconnect",
