@@ -79,6 +79,41 @@ export const insertMergedActivity = async (
   })
 
 /**
+ * Another app writes a Sleep as Android session back to Health Connect with the same start. An edit of one of
+ * the two is an edit of the night, so it targets the other as well: an edit that changed the type or moved the
+ * times no longer covers the other by overlapping it. Answers the starts at which a sleep was linked.
+ */
+export const linkSleepCopiesToEdits = async (db: Queryable | string, starts: Date[]): Promise<Date[]> => {
+  if (starts.length === 0) return []
+  const { rows } = await query<{ start_time: Date }>(
+    db,
+    `WITH pairs AS (
+       SELECT own.id AS own_id, copy.id AS copy_id, own.start_time
+         FROM activities own
+         JOIN activities copy ON copy.start_time = own.start_time
+        WHERE own.source = 'sleep_as_android' AND own.activity_type = 'sleep'
+          AND copy.source = 'health_connect' AND copy.activity_type = 'sleep' AND copy.external_id IS NULL
+          AND own.start_time = ANY($1::timestamptz[])
+     ), missing AS (
+       SELECT own_id AS edited_id, copy_id AS target_id, start_time FROM pairs
+       UNION ALL
+       SELECT copy_id, own_id, start_time FROM pairs
+     ), linked AS (
+       INSERT INTO activity_override_targets (override_id, target_id)
+       SELECT link.override_id, m.target_id
+         FROM missing m
+         JOIN activity_override_targets link ON link.target_id = m.edited_id
+         JOIN activities edit ON edit.id = link.override_id AND edit.deleted_at IS NULL
+       ON CONFLICT DO NOTHING
+       RETURNING target_id
+     )
+     SELECT DISTINCT m.start_time FROM missing m JOIN linked USING (target_id)`,
+    [starts],
+  )
+  return rows.map((row) => row.start_time)
+}
+
+/**
  * Insert an aurboda override row that supersedes one or more synced
  * activities. Each `target_id` becomes a row in `activity_override_targets`;
  * cross-merge picks the override as winner whenever any group member is
@@ -175,6 +210,15 @@ export const insertOverride = async (
       `INSERT INTO activity_override_targets (override_id, target_id) VALUES ${valueClauses}
        ON CONFLICT DO NOTHING`,
       [overrideId, ...targetIds],
+    )
+    const sleeps = await query<{ start_time: Date }>(
+      tx,
+      `SELECT start_time FROM activities WHERE id = ANY($1::uuid[]) AND activity_type = 'sleep'`,
+      [targetIds],
+    )
+    await linkSleepCopiesToEdits(
+      tx,
+      sleeps.rows.map((sleep) => sleep.start_time),
     )
     // Re-read targets so the returned row reflects the full link set
     // (including any pre-existing links on the reused row).

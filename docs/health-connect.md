@@ -286,7 +286,10 @@ app wrote last. The session is therefore told by its writing app and its start, 
 - There is no provider to ask for more, so no enrichment job is queued, and implausible stages are taken out as
   for any Health Connect sleep.
 - Deleting the last Health Connect record of a session takes the `sleep_as_android` row and its notes with it,
-  since nothing else fills that row. The copy stays, and shows again.
+  since nothing else fills that row. The copy stays, and shows again, unless you edited the session: then your
+  edit stays over the copy.
+- Your edit of the session or of its copy targets both, also when the other arrives later. An edit that changes
+  the type or moves the times would otherwise leave the other one showing.
 - Where sleeps overlap, a session with sleep phases, or one you edited, outranks the ones passed on from
   elsewhere, see [Overlapping sleeps](features/sleep.md#overlapping-sleeps).
 - Sessions stored before this are moved to the new source once at startup (the `sleep_as_android_source_v1`

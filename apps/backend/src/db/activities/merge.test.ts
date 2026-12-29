@@ -5,6 +5,7 @@ import type { Activity } from '../types.ts'
 import {
   blendData,
   blendGroupData,
+  leadingMembers,
   mergeGroupByPriority,
   mergeOverlappingActivities,
   pickOverrideWinner,
@@ -825,10 +826,44 @@ describe('mergeOverlappingActivities: a Sleep as Android sleep outranks the slee
       }
     })
 
+    test('takes along the copy it covers when its new times no longer overlap it', () => {
+      const moved = edit({
+        end_time: new Date('2026-05-02T10:00:00Z'),
+        override_target_ids: ['recording', 'copy'],
+        start_time: new Date('2026-05-02T08:00:00Z'),
+      })
+      for (const categories of [undefined, new Map([['sleep', 'sleep']])]) {
+        const [night, ...rest] = mergeOverlappingActivities([copy, recording, moved], categories)
+        expect(rest).toEqual([])
+        expect(night).toMatchObject({ end_time: moved.end_time, id: 'edit', start_time: moved.start_time })
+      }
+    })
+
     test('stays apart from a copy that ends where it begins', () => {
       const before = sleep('before', 'health_connect', '2026-05-01T20:00:00Z', '2026-05-01T22:40:00Z')
       const rows = mergeOverlappingActivities([before, recording, edit()], new Map())
       expect(rows.map((a) => a.id)).toEqual(['before', 'edit'])
+    })
+  })
+
+  describe('leadingMembers', () => {
+    const copy = sleep('copy', 'health_connect', '2026-05-01T22:00:00Z', '2026-05-02T07:00:00Z')
+    const estimate: Activity = { ...recording, data: { stages: [{ stage: 1 }] } }
+    const garminSleep = sleep('garmin', 'garmin', '2026-05-01T21:45:00Z', '2026-05-02T05:00:00Z')
+    const edit: Activity = { ...copy, id: 'edit', override_target_ids: ['recording'], source: 'aurboda' }
+
+    test.each([
+      ['the session with phases', [copy, recording], ['recording']],
+      ['the copy with phases over a session without', [copy, estimate], ['copy']],
+      ["the user's edit", [copy, recording, edit], ['edit']],
+      [
+        'a Garmin night and the session, without the copy',
+        [garminSleep, copy, recording],
+        ['garmin', 'recording'],
+      ],
+      ['every sleep where there is no session', [garminSleep, copy], ['garmin', 'copy']],
+    ])('are %s', (_name, members, ids) => {
+      expect(leadingMembers(members).map((a) => a.id)).toEqual(ids)
     })
   })
 

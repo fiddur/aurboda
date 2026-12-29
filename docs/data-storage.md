@@ -1052,7 +1052,7 @@ sessions from `health_connect` to the source `sleep_as_android` and gives a copy
 another app wrote back at the same start a row of its own (see
 [Sleep as Android](health-connect.md#sleep-as-android)). Each row is moved and refilled in
 one statement. It records `sleep_as_android_source_v1` after a complete run, in which a
-record that cannot be stored is logged and passed over; a database error stops the run,
+record that cannot be stored is logged and passed over; any other error stops the run,
 and the next start tries again.
 
 Supersession is materialized per window around a write (12 hours back, 24 ahead).

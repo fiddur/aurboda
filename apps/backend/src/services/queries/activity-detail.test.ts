@@ -11,8 +11,7 @@ vi.mock('../../db/index.ts', async () => ({
   getOverlappingActivities: vi.fn(),
   getTimeSeries: vi.fn(),
   getTimeSeriesMultiMetric: vi.fn(),
-  pickOverrideWinner: (await vi.importActual<typeof MergeModule>('../../db/activities/merge.ts'))
-    .pickOverrideWinner,
+  leadingMembers: (await vi.importActual<typeof MergeModule>('../../db/activities/merge.ts')).leadingMembers,
   blendGroupData: (await vi.importActual<typeof MergeModule>('../../db/activities/merge.ts')).blendGroupData,
 }))
 vi.mock('../settings.ts', () => ({ computeHrZoneSecs: vi.fn(), getEffectiveHrZones: vi.fn() }))
@@ -200,6 +199,34 @@ describe('resolveActivityWindow', () => {
     expect(result.data).not.toHaveProperty('sets_source')
     expect(result.data).toMatchObject({ average_hr: 100, garmin_activity_id: 1 })
   })
+
+  test.each(['session', 'copy'])(
+    'a Sleep as Android session keeps its own window and data over a longer copy, opened by the %s',
+    async (opened) => {
+      const session: Activity = {
+        activity_type: 'sleep',
+        data: { stages: [{ stage: 5 }] },
+        end_time: new Date('2026-06-09T05:00:00Z'),
+        id: 'session',
+        source: 'sleep_as_android',
+        start_time: new Date('2026-06-08T21:00:00Z'),
+      }
+      const copy: Activity = {
+        ...session,
+        data: { copied: true, stages: [{ stage: 4 }] },
+        end_time: new Date('2026-06-09T05:30:00Z'),
+        id: 'copy',
+        source: 'health_connect',
+      }
+      vi.mocked(db.getOverlappingActivities).mockResolvedValue([copy, session])
+
+      expect(await resolveActivityWindow('u', opened === 'copy' ? copy : session, true)).toEqual({
+        data: session.data,
+        end_time: session.end_time,
+        start_time: session.start_time,
+      })
+    },
+  )
 
   test('an aurboda override winner keeps its own window and data', async () => {
     const override: Activity = {

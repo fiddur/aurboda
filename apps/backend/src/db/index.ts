@@ -311,7 +311,7 @@ export {
   retireSingleLiftTypes,
   mergeOverlappingActivities,
   CROSS_MERGEABLE_CATEGORIES,
-  pickOverrideWinner,
+  leadingMembers,
   blendGroupData,
   restoreActivity,
   restoreCalendarEventsBackInFeed,

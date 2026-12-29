@@ -468,10 +468,13 @@ const foldSleeps = (
     return !leader
   })
 
-/** Folds each recording into the user's edit of it, for a read whose cross-source pass has not joined them. */
-const foldEditedRecordings = (sleeps: MergedActivity[], edits: MergedActivity[]): MergedActivity[] =>
+/**
+ * Folds each sleep an edit targets into that edit, for a read whose cross-source pass has not joined them. The
+ * link decides and not the overlap, as the user may have moved the edit away from the sleeps it covers.
+ */
+const foldEditedSleeps = (sleeps: MergedActivity[], edits: MergedActivity[]): MergedActivity[] =>
   sleeps.filter((sleep) => {
-    const edit = isRecording(sleep) ? edits.find((e) => isOverrideLinked(e, sleep)) : undefined
+    const edit = edits.find((e) => e !== sleep && isOverrideLinked(e, sleep))
     if (edit) edit.source_ids = [...memberIds(edit), ...memberIds(sleep)]
     return !edit
   })
@@ -488,7 +491,7 @@ const foldSleepsAroundRecordings = (sleeps: MergedActivity[], editIds: Set<strin
   if (!sleeps.some((a) => isRecording(a) || isEdit(a, editIds))) return sleeps
   const rows = sleeps.map((a) => ({ ...a }))
   const edits = rows.filter((a) => isEdit(a, editIds))
-  const all = foldEditedRecordings(rows, edits)
+  const all = foldEditedSleeps(rows, edits)
   const measured = [...edits, ...all.filter((a) => isRecording(a) && hasSleepPhases(a))]
   const estimated = all.filter((a) => isRecording(a) && !hasSleepPhases(a))
 
@@ -507,6 +510,18 @@ const foldSleepsAroundRecordings = (sleeps: MergedActivity[], editIds: Set<strin
     estimated.filter((a) => afterFillIns.includes(a)),
     (a) => isPassedOn(a) && !fillIns.includes(a),
   )
+}
+
+/**
+ * The members of a merge group whose times, title and data the merged activity shows, in the order given: the
+ * user's edit when there is one, and around a Sleep as Android session the sleeps that did not give way.
+ * Every member of any other group.
+ */
+export const leadingMembers = (members: Activity[]): Activity[] => {
+  const override = pickOverrideWinner(members)
+  if (override) return [override]
+  const leading = new Set(foldSleepsAroundRecordings(members, editedRecordingIds(members)).map((a) => a.id))
+  return members.filter((a) => leading.has(a.id))
 }
 
 /**

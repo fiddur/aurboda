@@ -4,8 +4,8 @@ export {
   CROSS_MERGEABLE_CATEGORIES,
   findMergedGroupForActivity,
   isSupersedable,
+  leadingMembers,
   mergeOverlappingActivities,
-  pickOverrideWinner,
 } from './merge.ts'
 
 export {
@@ -30,6 +30,7 @@ export {
   insertActivity,
   insertMergedActivity,
   insertOverride,
+  linkSleepCopiesToEdits,
   markActivityDetailSynced,
   mergeActivityData,
   migrateExerciseTypes,

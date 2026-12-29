@@ -105,21 +105,23 @@ const deleteCopiesOfDeleted = async (user: string, start: Date): Promise<void> =
   )
 }
 
-/** Conflicts with another statement, a server that stops, and I/O errors: nothing is wrong with the record. */
-const OUTAGE_SQLSTATE = /^(40|53|57|58)/
+/** Whether the record itself cannot be stored: a value the database refuses, or one of a shape we cannot read. */
+const isAboutTheRecord = (error: unknown): boolean =>
+  error instanceof TypeError ||
+  error instanceof RangeError ||
+  /^2[23]/.test(String((error as { code?: unknown } | null)?.code ?? ''))
 
 /**
  * Runs one step of a session, and answers whether it was stored. An error about the record itself is logged
- * and passed over, as it would come back at every start. One of the database is thrown, so the run stops and
- * the next start tries again.
+ * and passed over, as it would come back at every start. Any other is thrown, so the run stops and the next
+ * start tries again.
  */
 const attempt = async (user: string, start: Date, step: () => Promise<unknown>): Promise<boolean> => {
   try {
     await step()
     return true
   } catch (error) {
-    if (OUTAGE_SQLSTATE.test((error as { code?: string }).code ?? '')) throw error
-    await query(user, 'SELECT 1')
+    if (!isAboutTheRecord(error)) throw error
     console.warn(
       `⚠️ Sleep as Android history of ${user}: a record of ${start.toISOString()} was skipped:`,
       error,

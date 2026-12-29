@@ -24,7 +24,7 @@ import {
   getOverlappingActivities,
   getTimeSeries,
   getTimeSeriesMultiMetric,
-  pickOverrideWinner,
+  leadingMembers,
 } from '../../db/index.ts'
 import { computeHrZoneSecs, getEffectiveHrZones } from '../settings.ts'
 import { trackOwnerIds, trackToGps } from '../tracks.ts'
@@ -179,7 +179,7 @@ export interface ResolvedActivityWindow {
 /**
  * For activities fetched via a `merged:` id prefix, expand the time window to
  * cover all overlapping cross-source records and merge their `data` JSONB,
- * unless an aurboda override wins the group, whose own window and data stand.
+ * of the leading ones alone where the others gave way, such as to an override.
  * Plain (non-merged) activities pass through unchanged.
  */
 export const resolveActivityWindow = async (
@@ -196,12 +196,15 @@ export const resolveActivityWindow = async (
     return { data: activity.data, end_time: activity.end_time, start_time: activity.start_time }
   }
 
-  const winner = pickOverrideWinner(overlapping)
-  if (winner) return { data: winner.data, end_time: winner.end_time, start_time: winner.start_time }
+  const leading = leadingMembers(overlapping)
+  if (leading.length === 1) {
+    const [{ data, end_time, start_time }] = leading
+    return { data, end_time, start_time }
+  }
 
-  const start_time = new Date(Math.min(...overlapping.map((a) => a.start_time.getTime())))
-  const end_time = new Date(Math.max(...overlapping.map((a) => (a.end_time ?? a.start_time).getTime())))
-  const data = blendGroupData(overlapping)
+  const start_time = new Date(Math.min(...leading.map((a) => a.start_time.getTime())))
+  const end_time = new Date(Math.max(...leading.map((a) => (a.end_time ?? a.start_time).getTime())))
+  const data = blendGroupData(leading)
 
   return { data: Object.keys(data).length > 0 ? data : activity.data, end_time, start_time }
 }

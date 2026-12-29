@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { Activity } from './types.ts'
+
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { getSleepSessions, insertActivity, insertOverride, restoreActivity } from './activities/index.ts'
 import { query } from './connection.ts'
@@ -84,15 +86,19 @@ const notesOf = async (user: string, id: string) =>
   )
 
 /** The night at `id` as a user leaves it who moves its start an hour and forty minutes later. */
-const editNight = async (user: string, id: string): Promise<string> => {
+const editNight = async (user: string, id: string, over: Partial<Activity> = {}): Promise<string> => {
   const edited = await insertOverride(user, [id], {
     activity_type: 'sleep',
     end_time: new Date('2026-12-11T04:30:00.000Z'),
     start_time: new Date('2026-12-10T22:40:00.000Z'),
     title: 'Edited',
+    ...over,
   })
   return edited!.id!
 }
+
+const liveIds = async (user: string): Promise<string[]> =>
+  (await sleeps(user)).filter((row) => row.superseded_by === null && !row.deleted).map((row) => row.id)
 
 const expectOnlyEdited = async (user: string, edited: string): Promise<void> => {
   const rows = await sleeps(user)
@@ -187,6 +193,60 @@ describe('Sleep as Android sleeps', () => {
       const edited = await editNight(user, session.id)
       await processHealthConnectBatch(user, 'SleepSessionRecord', [copy])
       await expectOnlyEdited(user, edited)
+    })
+
+    test('that the user changed to a nap takes a copy along that arrives later', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+      const [session] = await sleeps(user)
+      const nap = await editNight(user, session.id, { activity_type: 'nap' })
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [copy])
+      expect(await liveIds(user)).toEqual([nap])
+    })
+
+    test('that arrives after the user changed the copy to a nap goes along with it', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [copy])
+      const [first] = await sleeps(user)
+      const nap = await editNight(user, first.id, { activity_type: 'nap' })
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+      expect(await liveIds(user)).toEqual([nap])
+    })
+
+    test('that the user moved past its copy takes the copy along', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+      const [session] = await sleeps(user)
+      const moved = await editNight(user, session.id, {
+        end_time: new Date('2026-12-11T08:00:00.000Z'),
+        start_time: new Date('2026-12-11T06:00:00.000Z'),
+      })
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [copy])
+      expect(await liveIds(user)).toEqual([moved])
+      const nights = await getSleepSessions(
+        user,
+        new Date('2026-12-10T12:00:00Z'),
+        new Date('2026-12-11T12:00:00Z'),
+      )
+      expect(nights.map((n) => n.id)).toEqual([moved])
+    })
+
+    test('that the user changes to a nap once its copy is there takes the copy along', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own, copy])
+      const [session] = await sleeps(user)
+      const nap = await editNight(user, session.id, { activity_type: 'nap' })
+      expect(await liveIds(user)).toEqual([nap])
+    })
+
+    test('that the user edited keeps the edit over its copy when its own record goes', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own, copy])
+      const [session] = await sleeps(user)
+      const nap = await editNight(user, session.id, { activity_type: 'nap' })
+      await deleteHealthConnectRecords(user, ['own'])
+      expect(await sleeps(user)).toHaveLength(2)
+      expect(await liveIds(user)).toEqual([nap])
     })
 
     test('is on top of a Withings night that arrives later', async () => {
@@ -363,6 +423,45 @@ describe('Sleep as Android sleeps', () => {
 
       await splitSleepAsAndroidSleepsOnce(user)
       await expectOnlyEdited(user, edited)
+    })
+
+    test('keeps a night the user changed to a nap from coming back as the copy', async () => {
+      const user = getTestUser()
+      const copy = sleepRecord(GOOGLE, 'copy')
+      await storeRaw(user, [sleepRecord(SLEEP_AS_ANDROID, 'own'), copy])
+      const nap = await editNight(user, await oldRow(user, copy), { activity_type: 'nap' })
+
+      await splitSleepAsAndroidSleepsOnce(user)
+      expect(await sleeps(user)).toHaveLength(3)
+      expect(await liveIds(user)).toEqual([nap])
+    })
+
+    test('stops on an error that is not about the record, and finishes at the next start', async () => {
+      const user = getTestUser()
+      const copy = sleepRecord(GOOGLE, 'copy')
+      await storeRaw(user, [sleepRecord(SLEEP_AS_ANDROID, 'own'), copy])
+      const id = await oldRow(user, copy)
+      await query(
+        user,
+        `CREATE FUNCTION fail_insert() RETURNS TRIGGER AS $$
+         BEGIN RAISE EXCEPTION 'out of order' USING ERRCODE = '55000'; END $$ LANGUAGE plpgsql`,
+      )
+      await query(
+        user,
+        `CREATE TRIGGER fail_insert BEFORE INSERT ON activities FOR EACH ROW EXECUTE FUNCTION fail_insert()`,
+      )
+      try {
+        await expect(splitSleepAsAndroidSleepsOnce(user)).rejects.toThrow('out of order')
+      } finally {
+        await query(user, `DROP TRIGGER fail_insert ON activities`)
+        await query(user, `DROP FUNCTION fail_insert`)
+      }
+      expect((await sleeps(user)).map((row) => row.origin)).toEqual([SLEEP_AS_ANDROID])
+
+      expect(await splitSleepAsAndroidSleepsOnce(user)).toMatchObject({ failed: 0, skipped: false })
+      const rows = await sleeps(user)
+      expect(rows).toHaveLength(2)
+      expect(await liveIds(user)).toEqual([id])
     })
 
     test('leaves the content of a deleted night, for when it is restored', async () => {

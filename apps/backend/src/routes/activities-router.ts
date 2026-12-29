@@ -57,7 +57,7 @@ import {
   getOverlappingActivities,
   getRouteForActivity,
   insertTimeSeries,
-  pickOverrideWinner,
+  leadingMembers,
   type TimeSeriesPoint,
 } from '../db/index.ts'
 import { httpError, logHiddenError, routeErrorMessage } from '../http-error.ts'
@@ -185,8 +185,8 @@ const buildMergedResponse = async (
       })
     : undefined
 
-  const overrideWinner = pickOverrideWinner(overlapping)
-  const blended = overrideWinner ? [overrideWinner] : overlapping
+  const blended = leadingMembers(overlapping)
+  const leader = blended.length === 1 ? blended[0] : undefined
 
   const mergedStartTime = hasMultipleSources
     ? new Date(Math.min(...blended.map((a) => a.start_time.getTime()))).toISOString()
@@ -196,15 +196,9 @@ const buildMergedResponse = async (
     : undefined
 
   const sorted = [...blended].sort((a, b) => a.start_time.getTime() - b.start_time.getTime())
-  const mergedTitle = overrideWinner
-    ? overrideWinner.title
-    : (sorted.find((a) => a.title)?.title ?? activity.title)
+  const mergedTitle = leader ? leader.title : (sorted.find((a) => a.title)?.title ?? activity.title)
   const blendedData = blendGroupData(blended)
-  const mergedData = overrideWinner
-    ? overrideWinner.data
-    : Object.keys(blendedData).length > 0
-      ? blendedData
-      : activity.data
+  const mergedData = leader ? leader.data : Object.keys(blendedData).length > 0 ? blendedData : activity.data
 
   // For merged activities, recompute over the full merged time range — HR
   // zones, HRV, and summary metrics all need the wider window.
