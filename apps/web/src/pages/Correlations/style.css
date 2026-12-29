@@ -150,6 +150,14 @@
   border: 1px solid var(--gray-200);
 }
 
+.correlations-page .bottom-sheet .impact-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
 .correlations-page .impact-section h2 {
   border: none;
   padding: 0;
@@ -158,6 +166,18 @@
 
 .correlations-page .impact-section h2 a {
   color: var(--color-primary);
+}
+
+.correlations-page .impact-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.correlations-page .impact-error p {
+  margin: 0;
+  color: var(--color-danger-text-3);
 }
 
 .correlations-page .impact-meta {
@@ -215,6 +235,19 @@
 
 .correlations-page .name-cell .name {
   display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: inherit;
+}
+
+.correlations-page .name-cell .name:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .correlations-page .name-cell .extra {

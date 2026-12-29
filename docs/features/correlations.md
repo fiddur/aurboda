@@ -67,6 +67,14 @@ The impact analysis uses the page's period by default. Its own **Period** select
 
 The chart's heading names the activity type by its display name and links to its page.
 
+#### Where it opens
+
+On a wide screen the detail opens above the tables, and the page scrolls to it when it is out of sight. Click the row again to close it.
+
+On a phone, or any window up to 960 px wide, it opens in a sheet over the page. Close it with the cross, Escape or a tap above the sheet; the tables are then where you left them.
+
+A link with a selected row (`item` and `item_type`) opens the detail as the page loads, without scrolling.
+
 #### Breaking down and filtering
 
 Above the chart, two controls slice the selected row's sessions. They apply to that row only; the tables stay unfiltered.

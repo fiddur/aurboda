@@ -531,7 +531,7 @@ the user's own public posts back to them; those are not counted as boosts (see
 push to tags.pub arrive this way; every Aurboda server pushes its own public posts there
 through the tags.pub relay it subscribes to by default (see [Relays](../admin.md#federation)).
 
-**Web.** Feed → **People & sharing** has a **Followed tags** block (follow `#tag`, the Pending
+**Web.** Feed → **Following & sharing** has a **Followed tags** block (follow `#tag`, the Pending
 badge, the 🔔/🔕 notification bell and Unfollow), and the **Following** timeline shows a chip row (`All` plus one
 `#tag` per followed tag) that filters the timeline with `?tag=`.
 
@@ -1606,7 +1606,7 @@ resolving.
   in the sidebar) puts writing first: a **Write an article** button with your **Drafts** listed
   under it, then tabs — **Following** (your home timeline, the default) and
   **Your posts** — kept in the URL as `?tab=mine` so a reload or the Android embed stays on it.
-  A third tab, **People & sharing** (`?tab=manage`), holds the Following, Followers and auto-share
+  A third tab, **Following & sharing** (`?tab=manage`), holds the Following, Followers and auto-share
   rule panels.
 - **Write an article** — opens the article composer: a title, an optional default time
   window, and an ordered list of **prose** (markdown), **chart** (a metric + optional
@@ -1623,10 +1623,10 @@ resolving.
   (federates a `Delete`). An article also has an **Export markdown** button that fetches its
   paste-ready markdown export and offers a **Copy to clipboard** button for pasting into
   r/QuantifiedSelf or a similar text-only destination.
-- **Follow** — the **Following** panel (under **People & sharing**) lets you follow a fediverse actor by
+- **Follow** — the **Following** panel (under **Following & sharing**) lets you follow a fediverse actor by
   handle (`@user@host`) and see who you follow, with a **Pending** badge until the remote
   server accepts and an **Unfollow** button.
-- **Followers** — the **Followers** panel (under **People & sharing**) lists who follows you. If you've
+- **Followers** — the **Followers** panel (under **Following & sharing**) lists who follows you. If you've
   turned on **Manually approve new followers** (Settings → _Feed & Followers_), incoming follows
   show up here as **follow requests** with **Approve** / **Reject** buttons; accepted followers
   can be **Removed**. With approval off (the default), anyone can follow you automatically.
