@@ -97,10 +97,10 @@ class WebNativeConfirmTest {
     }
 
     @Test
-    fun `answers with the token, or with the code and message of what went wrong`() {
+    fun `answers with the token and its account, or with the code and message of what went wrong`() {
         assertEquals(
-            Json.parseToJsonElement("""{"id":"r1","token":"t"}"""),
-            Json.parseToJsonElement(nativeConfirmReply("r1", NativeConfirmResult.Confirmed("t"))),
+            Json.parseToJsonElement("""{"id":"r1","token":"t","username":"ada"}"""),
+            Json.parseToJsonElement(nativeConfirmReply("r1", NativeConfirmResult.Confirmed("ada", "t"))),
         )
         assertEquals(
             Json.parseToJsonElement("""{"id":"r1","error":{"code":"failed","message":"No \"luck\"\nhere"}}"""),
@@ -140,9 +140,9 @@ class WebNativeConfirmTest {
         assertEquals(emptyList<Any>(), page.replies)
         ask("r2")
         assertEquals(listOf("r1" to "replaced"), page.replies)
-        answers.getValue("r1").complete(NativeConfirmResult.Confirmed("t1"))
+        answers.getValue("r1").complete(NativeConfirmResult.Confirmed("ada", "t1"))
         runCurrent()
-        answers.getValue("r2").complete(NativeConfirmResult.Confirmed("t2"))
+        answers.getValue("r2").complete(NativeConfirmResult.Confirmed("ada", "t2"))
         runCurrent()
         assertEquals(listOf("r1" to "replaced", "r2" to "t2"), page.replies)
     }
@@ -167,7 +167,7 @@ class WebNativeConfirmTest {
         latestConfirm(screen) { answer.await() }(NativeConfirmRequest.Passkey("r1"), page::reply)
         runCurrent()
         screen.cancel()
-        answer.complete(NativeConfirmResult.Confirmed("t"))
+        answer.complete(NativeConfirmResult.Confirmed("ada", "t"))
         runCurrent()
         assertEquals(emptyList<Any>(), page.replies)
     }

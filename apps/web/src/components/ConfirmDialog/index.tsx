@@ -6,7 +6,13 @@ import axios from 'axios'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { canConfirmNatively, confirmNatively, isEmbedded, type NativeConfirmRequest } from '../../embed'
+import {
+  canConfirmNatively,
+  confirmNatively,
+  isEmbedded,
+  type NativeConfirmRequest,
+  readNativeAuth,
+} from '../../embed'
 import { fetchConfirmation } from '../../state/api/confirmation'
 import {
   auth,
@@ -279,7 +285,7 @@ const useStoredSession = ({
   isClosed: () => boolean
   found: (session: NewSession) => void
 }) => {
-  const [otherAccount, setOtherAccount] = useState(false)
+  const [otherAccount, setOtherAccount] = useState(() => embedded && readNativeAuth()?.user !== user)
   const [offered, setOffered] = useState(false)
   const [unanswered, setUnanswered] = useState(false)
   const [watch] = useState(() =>
@@ -327,7 +333,7 @@ const useApp = (user: string) => {
     const reply = await confirmNatively(request)
     if (mine !== last.current) return null
     return 'token' in reply
-      ? { session: { is_admin: auth.value.is_admin, token: reply.token, user } }
+      ? { session: { is_admin: auth.value.is_admin, token: reply.token, user: reply.username } }
       : { failed: appErrorText(reply.error, user) }
   }
 }

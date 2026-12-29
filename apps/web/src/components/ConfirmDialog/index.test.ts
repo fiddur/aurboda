@@ -16,6 +16,7 @@ const mocks = await vi.hoisted(async () => {
     canConfirmNatively: () => false,
     fetchConfirmation: vi.fn(),
     isEmbedded: vi.fn(() => false),
+    readNativeAuth: () => auth.value,
     requestPasskeySession: vi.fn(),
     requestPasswordSession: vi.fn(),
     storedAuth: vi.fn(() => auth.value),

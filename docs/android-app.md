@@ -436,21 +436,24 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   Settings page disables **Add a passkey** and says to update the app or use a browser.
 - **Confirming it's you goes through a fourth object.** The "Confirm it's you" prompt can take a
   password itself. For the other ways it asks the app to sign the user in again, with
-  `window.AurbodaConfirm.postMessage(…)` (`confirmNatively` in `embed.ts`): `{"id":"…","method":"passkey"}`
-  or `{"id":"…","method":"provider","provider_id":"…"}`, the second with an optional `"login_hint":"…"`.
-  The app runs the passkey login or the provider sign-in of its login screen (`confirmNatively`,
-  `NativeConfirm.kt`). It keeps the new session only when it is for the account and the server that were
-  signed in when the page asked, and still are, after the same check as for a token a page hands back.
-  Only then it answers, through the object's `message` event, with `{"id":"…","token":"…"}`. Otherwise
-  the answer is `{"id":"…","error":{"code":"…","message":"…"}}`, the code one of `cancelled`,
-  `other_account` (with the `"username"` that was signed in to), `not_linked`, `unsupported`, `no_answer`
-  (from the server), `replaced` or `failed`. The latest request wins: the app does not hear of a browser
-  tab that was closed, so pressing a button again starts over, and the request before it is answered
-  `replaced`. The prompt goes on only with the answer to the request it sent last, or with its own password: a session that
-  comes to the page in another way (`aurboda-native-auth`) answers no open prompt. The object is
-  installed like the other three (`installNativeConfirm`, `ui/screens/WebNativeConfirm.kt`), and only the
-  signed-in tabs provide it, through `LocalNativeConfirm`. Without it (an older app) the prompt offers
-  only the password, and says what else to do when the account has none.
+  `window.AurbodaConfirm.postMessage(…)` (`confirmNatively` in `embed.ts`):
+  `{"id":"…","method":"passkey"}` or `{"id":"…","method":"provider","provider_id":"…"}`, the second
+  with an optional `"login_hint":"…"`. The app runs the passkey login or the provider sign-in of its
+  login screen (`confirmNatively`, `NativeConfirm.kt`). It keeps the new session only when it is for
+  the account and the server that were signed in when the page asked, and still are, after the same
+  check as for a token a page hands back. Only then it answers, through the object's `message`
+  event, with `{"id":"…","token":"…","username":"…"}`, the account the session is for: a page can be
+  signed in to another one than the app, after a recovery link for example, and the prompt then
+  takes only the password. Otherwise the answer is `{"id":"…","error":{"code":"…","message":"…"}}`,
+  the code one of `cancelled`, `other_account` (with the `"username"` that was signed in to),
+  `not_linked`, `unsupported`, `no_answer` (from the server), `replaced` or `failed`. The latest
+  request wins: the app does not hear of a browser tab that was closed, so pressing a button again
+  starts over, and the request before it is answered `replaced`. The prompt goes on only with the
+  answer to the request it sent last, or with its own password: a session that comes to the page in
+  another way (`aurboda-native-auth`) answers no open prompt. The object is installed like the other
+  three (`installNativeConfirm`, `ui/screens/WebNativeConfirm.kt`), and only the signed-in tabs
+  provide it, through `LocalNativeConfirm`. Without it (an older app) the prompt offers only the
+  password, and says what else to do when the account has none.
 
 ### External links
 
@@ -587,8 +590,8 @@ answers (`OidcLogin.confirmCallback`), and only the request that started that fl
 minutes, or when the app is signed out. A callback does not say which sign-in it came from, so while a
 confirmation is pending it takes any login code, signup code or failure as its answer, for example from
 a browser tab that an earlier press opened. The server refuses such a code, since it does not belong to
-the verifier, and the prompt shows the error; pressing the button again starts over. A link code leaves
-the confirmation alone.
+the verifier, and the prompt shows the error; pressing the button again starts over. A link code is not
+taken as its answer, but the app opens the Settings page for it, with an error, and that ends the prompt.
 
 **Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
 can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web

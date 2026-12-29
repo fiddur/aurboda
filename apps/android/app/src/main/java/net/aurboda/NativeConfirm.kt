@@ -12,8 +12,8 @@ internal const val CONFIRM_NOT_KEPT_MESSAGE = "The sign-in could not be checked 
 internal const val CONFIRM_OTHER_ACCOUNT_MESSAGE = "That belongs to another account."
 
 sealed class NativeConfirmResult {
-  /** The user signed in again, and the app now holds [token]. */
-  data class Confirmed(val token: String) : NativeConfirmResult()
+  /** The user signed in again as [username], and the app now holds [token]. */
+  data class Confirmed(val username: String, val token: String) : NativeConfirmResult()
 
   /**
    * [code] is one of `cancelled`, `other_account`, `not_linked`, `unsupported`, `no_answer`, `replaced` or `failed`;
@@ -64,7 +64,7 @@ suspend fun confirmNatively(
       if (signIn.username != asked.username) {
         NativeConfirmResult.Failed("other_account", CONFIRM_OTHER_ACCOUNT_MESSAGE, signIn.username)
       } else {
-        keep(authApi, signIn.token, signedIn, store).also { context.ensureActive() }
+        keep(authApi, signIn, signedIn, store).also { context.ensureActive() }
       }
   }
 }
@@ -118,18 +118,18 @@ private suspend fun exchange(authApi: AuthApi, flow: PendingOidcLogin, code: Str
 
 private suspend fun keep(
   authApi: AuthApi,
-  token: String,
+  signIn: SignIn.Done,
   signedIn: () -> CredentialsManager.Credentials?,
   store: (CredentialsManager.Credentials, HandbackDecision.Accept, token: String) -> Unit,
 ): NativeConfirmResult {
   var kept = false
   val refusal =
-    takeHandedBackToken(authApi, token, signedIn) { current, accepted ->
-      store(current, accepted, token)
+    takeHandedBackToken(authApi, signIn.token, signedIn) { current, accepted ->
+      store(current, accepted, signIn.token)
       kept = true
     }
   return when {
-    kept -> NativeConfirmResult.Confirmed(token)
+    kept -> NativeConfirmResult.Confirmed(signIn.username, signIn.token)
     refusal != null -> NativeConfirmResult.Failed("failed", CONFIRM_NOT_KEPT_MESSAGE)
     else -> NativeConfirmResult.Failed("failed", CONFIRM_ACCOUNT_CHANGED_MESSAGE)
   }

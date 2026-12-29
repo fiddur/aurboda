@@ -351,8 +351,8 @@ export interface NativeConfirmError {
   username?: string
 }
 
-/** The token of a new session of the app's account, which the app holds by then. */
-export type NativeConfirmReply = { token: string } | { error: NativeConfirmError }
+/** The token of a new session of `username`, the app's account, which the app holds by then. */
+export type NativeConfirmReply = { token: string; username: string } | { error: NativeConfirmError }
 
 /** Whether the app around this page can sign in for it. An older app cannot, and has no such object. */
 export function canConfirmNatively(target: Pick<Window, 'AurbodaConfirm'> = window): boolean {
@@ -363,8 +363,10 @@ export function canConfirmNatively(target: Pick<Window, 'AurbodaConfirm'> = wind
 export function parseNativeConfirmReply(data: unknown, id: string): NativeConfirmReply | null {
   const reply = replyTo(data, id)
   if (!reply) return null
-  if (typeof reply.token === 'string' && reply.token !== '') return { token: reply.token }
-  const { error } = reply
+  const { error, token } = reply
+  if (typeof token === 'string' && token !== '' && typeof reply.username === 'string') {
+    return { token, username: reply.username }
+  }
   if (!isReplyError(error)) return null
   const { code, message, username } = error
   return { error: { code, message, ...(typeof username === 'string' ? { username } : {}) } }

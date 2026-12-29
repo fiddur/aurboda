@@ -106,7 +106,7 @@ class NativeConfirmTest {
     latestConfirm(backgroundScope) { app.confirm(it) }(passkey) { app.log += "reply $it" }
     runCurrent()
     assertEquals(
-      listOf("store new for ada at $server", """reply {"id":"r1","token":"new"}"""),
+      listOf("store new for ada at $server", """reply {"id":"r1","token":"new","username":"ada"}"""),
       app.log,
     )
   }
@@ -141,7 +141,7 @@ class NativeConfirmTest {
       confirmWithProvider(OidcCallback.Code("c")) {
         assertEquals(OidcIntent.Confirm, OidcLogin.pending.peekIntent())
       }
-    assertEquals(NativeConfirmResult.Confirmed("new"), result)
+    assertEquals(NativeConfirmResult.Confirmed("ada", "new"), result)
     assertEquals(
       listOf("open https://provider.example/1", "exchange c verifier-1", "store new for ada at $server"),
       app.log,
@@ -231,7 +231,7 @@ class NativeConfirmTest {
       if (app.held?.authToken == "old") app.held = app.held?.copy(authToken = "renewed", tokenRenewedAt = 1)
       SessionInfo("ada", isAdmin = true)
     }
-    assertEquals(NativeConfirmResult.Confirmed("new"), app.confirm(passkey))
+    assertEquals(NativeConfirmResult.Confirmed("ada", "new"), app.confirm(passkey))
     assertEquals("new", app.held?.authToken)
   }
 
@@ -343,7 +343,7 @@ class NativeConfirmTest {
         "open https://provider.example/2",
         "exchange c verifier-2",
         "store new for ada at $server",
-        """reply {"id":"r2","token":"new"}""",
+        """reply {"id":"r2","token":"new","username":"ada"}""",
       ),
       app.log,
     )
@@ -366,7 +366,7 @@ class NativeConfirmTest {
     runCurrent()
     nothingLeft()
 
-    assertEquals(NativeConfirmResult.Confirmed("new"), confirmWithProvider(OidcCallback.Code("own")))
+    assertEquals(NativeConfirmResult.Confirmed("ada", "new"), confirmWithProvider(OidcCallback.Code("own")))
     assertEquals(listOf("exchange own verifier-3"), app.log.filter { it.startsWith("exchange") })
   }
 

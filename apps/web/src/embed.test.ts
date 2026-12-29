@@ -381,8 +381,11 @@ describe('createPasskeyNatively', () => {
 })
 
 describe('parseNativeConfirmReply', () => {
-  test('reads the token, or the error with the account it names', () => {
-    expect(parseNativeConfirmReply('{"id":"r1","token":"t"}', 'r1')).toEqual({ token: 't' })
+  test('reads the token with its account, or the error with the account it names', () => {
+    expect(parseNativeConfirmReply('{"id":"r1","token":"t","username":"ada"}', 'r1')).toEqual({
+      token: 't',
+      username: 'ada',
+    })
     expect(
       parseNativeConfirmReply(
         '{"id":"r1","error":{"code":"other_account","message":"m","username":"bob"}}',
@@ -398,15 +401,17 @@ describe('parseNativeConfirmReply', () => {
   })
 
   test('ignores a reply to another request, and anything malformed', () => {
-    expect(parseNativeConfirmReply('{"id":"r2","token":"t"}', 'r1')).toBeNull()
-    expect(parseNativeConfirmReply('{"token":"t"}', 'r1')).toBeNull()
-    expect(parseNativeConfirmReply('{"id":"r1","token":""}', 'r1')).toBeNull()
-    expect(parseNativeConfirmReply('{"id":"r1","token":7}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r2","token":"t","username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"token":"t","username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":"","username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":7,"username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":"t"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":"t","username":7}', 'r1')).toBeNull()
     expect(parseNativeConfirmReply('{"id":"r1","error":{"code":"failed"}}', 'r1')).toBeNull()
     expect(parseNativeConfirmReply('{"id":"r1"}', 'r1')).toBeNull()
     expect(parseNativeConfirmReply('not json', 'r1')).toBeNull()
     expect(parseNativeConfirmReply('null', 'r1')).toBeNull()
-    expect(parseNativeConfirmReply({ id: 'r1', token: 't' }, 'r1')).toBeNull()
+    expect(parseNativeConfirmReply({ id: 'r1', token: 't', username: 'ada' }, 'r1')).toBeNull()
   })
 })
 
@@ -422,8 +427,11 @@ describe('confirmNatively', () => {
   }
 
   test('asks for a passkey under an id of its own, and answers with the token', async () => {
-    const { listeners, posted, target } = fakeApp(({ id }) => ({ id, token: 't' }))
-    await expect(confirmNatively({ method: 'passkey' }, target)).resolves.toEqual({ token: 't' })
+    const { listeners, posted, target } = fakeApp(({ id }) => ({ id, token: 't', username: 'ada' }))
+    await expect(confirmNatively({ method: 'passkey' }, target)).resolves.toEqual({
+      token: 't',
+      username: 'ada',
+    })
     await confirmNatively({ method: 'passkey' }, target)
     expect(posted[0]).toEqual({ id: posted[0].id, method: 'passkey' })
     expect(posted[0].id).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
@@ -432,7 +440,7 @@ describe('confirmNatively', () => {
   })
 
   test('asks for a provider, with the email when there is one', async () => {
-    const { posted, target } = fakeApp(({ id }) => ({ id, token: 't' }))
+    const { posted, target } = fakeApp(({ id }) => ({ id, token: 't', username: 'ada' }))
     await confirmNatively({ login_hint: 'a@b.se', method: 'provider', provider_id: 'google' }, target)
     await confirmNatively({ method: 'provider', provider_id: 'work' }, target)
     expect(posted).toEqual([
@@ -460,14 +468,14 @@ describe('confirmNatively', () => {
     const second = confirmNatively({ method: 'passkey' }, target).then((answer) =>
       answers.push(['second', answer]),
     )
-    reply({ id: 'someone-else', token: 'x' })
-    reply({ id: posted[1].id, token: 't2' })
+    reply({ id: 'someone-else', token: 'x', username: 'ada' })
+    reply({ id: posted[1].id, token: 't2', username: 'ada' })
     await second
-    expect(answers).toEqual([['second', { token: 't2' }]])
+    expect(answers).toEqual([['second', { token: 't2', username: 'ada' }]])
     expect(listeners.size).toBe(1)
-    reply({ id: posted[0].id, token: 't1' })
+    reply({ id: posted[0].id, token: 't1', username: 'ada' })
     await first
-    expect(answers[1]).toEqual(['first', { token: 't1' }])
+    expect(answers[1]).toEqual(['first', { token: 't1', username: 'ada' }])
     expect(listeners.size).toBe(0)
   })
 

@@ -30,14 +30,15 @@ const WAYS = { passkey: true, password: true, providers: [google] }
 const WAITING = 'Finish in the browser. This page goes on by itself.'
 const GOOGLE = 'Continue with Google (opens in the browser)'
 
-/** The tokens the server takes as confirmed. */
+/** What the account has to sign in with, and the tokens the server takes as confirmed. */
+let ways: Partial<typeof WAYS> = WAYS
 const confirmed = new Set<string>()
 const deleted: string[] = []
 
 const serverAnswer = (config: InternalAxiosRequestConfig): { data: unknown; status: number } => {
   const token = String(config.headers.get('Authorization')).replace('Bearer ', '')
   if (config.url?.endsWith('/auth/confirmation')) {
-    return { data: { ...WAYS, confirmed_until: confirmed.has(token) ? '2027-01-01' : null }, status: 200 }
+    return { data: { ...ways, confirmed_until: confirmed.has(token) ? '2027-01-01' : null }, status: 200 }
   }
   if (config.url?.endsWith('/login')) {
     if (JSON.parse(String(config.data)).password !== 'secret') return { data: {}, status: 401 }
@@ -88,6 +89,8 @@ const reply = async (id: string, answer: object) => {
   })
   await settle()
 }
+/** The app's answer when it signed in again as the account it holds. */
+const holding = (token: string) => ({ token, username: app.held.user })
 const fail = (code: string, more: object = {}) => ({ error: { code, message: `The app: ${code}`, ...more } })
 /** The app signed in again, whoever asked it to, and tells the page. */
 const appHolds = async (token: string) => {
@@ -132,6 +135,7 @@ beforeEach(() => {
   }
   vi.spyOn(console, 'error').mockImplementation(() => {})
   app.held = { is_admin: false, token: 'old', user: 'alice' }
+  ways = WAYS
   auth.value = { ...app.held }
   document.body.append(root)
   act(() => render(h(LocationProvider, null, h(ConfirmDialog, null)), root))
@@ -161,6 +165,50 @@ it('offers only the password in an app that cannot sign in for a page', async ()
   expect(buttons()).toEqual(['Confirm', 'Cancel'])
 })
 
+describe('while the app holds another account than the page', () => {
+  it('offers only the password, since the app would sign in to its own', async () => {
+    app.held = { is_admin: false, token: 'bobs', user: 'bob' }
+    const outcome = await pressDelete()
+    expect(buttons()).toEqual(['Confirm', 'Cancel'])
+    typePassword('secret')
+    await press('Confirm')
+    expect(outcome).toHaveBeenCalledExactlyOnceWith('deleted')
+    expect(deleted).toEqual(['by-password'])
+  })
+
+  it.each([
+    ['passkey', 'Use a passkey'],
+    ['provider', GOOGLE],
+  ])('sends nothing with the session of that account, after a %s', async (way, name) => {
+    const outcome = await pressDelete()
+    await press(name)
+    app.held = { is_admin: false, token: 'bobs', user: 'bob' }
+    confirmed.add('bobs')
+    await reply(lastAsked().id, holding('bobs'))
+    expect(outcome).not.toHaveBeenCalled()
+    expect(deleted).toEqual([])
+    expect(auth.value).toMatchObject({ token: 'old', user: 'alice' })
+    expect(errorOf(way)).toBe('That belongs to the account bob. Use one that belongs to alice.')
+  })
+})
+
+describe('the keyboard, when a provider is the only way', () => {
+  const button = () => [...root.querySelectorAll('button')].find((b) => b.textContent === GOOGLE)!
+  const enter = (repeat: boolean) => {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', repeat })
+    button().dispatchEvent(event)
+    return event
+  }
+
+  it('starts at its button, which an Enter that is still held down does not press', async () => {
+    ways = { passkey: false, password: false, providers: [google] }
+    await pressDelete()
+    expect(document.activeElement).toBe(button())
+    expect(enter(true).defaultPrevented).toBe(true)
+    expect(enter(false).defaultPrevented).toBe(false)
+  })
+})
+
 describe('a passkey', () => {
   it('goes on with the session the app answers with', async () => {
     const outcome = await pressDelete()
@@ -168,7 +216,7 @@ describe('a passkey', () => {
     expect(app.asked).toEqual([{ id: lastAsked().id, method: 'passkey' }])
     expect(deleted).toEqual([])
     confirmed.add('new')
-    await reply(lastAsked().id, { token: 'new' })
+    await reply(lastAsked().id, holding('new'))
     expect(outcome).toHaveBeenCalledExactlyOnceWith('deleted')
     expect(deleted).toEqual(['new'])
     expect(auth.value).toEqual({ is_admin: false, token: 'new', user: 'alice' })
@@ -228,7 +276,7 @@ describe('a provider', () => {
     expect(status()).toBe(WAITING)
     expect(root.textContent).not.toContain('Continue in this tab')
     confirmed.add('new')
-    await reply(lastAsked().id, { token: 'new' })
+    await reply(lastAsked().id, holding('new'))
     expect(outcome).toHaveBeenCalledExactlyOnceWith('deleted')
     expect(deleted).toEqual(['new'])
   })
@@ -245,12 +293,12 @@ describe('a provider', () => {
 
     await press(GOOGLE)
     confirmed.add('early')
-    await reply(app.asked[1].id, { token: 'early' })
+    await reply(app.asked[1].id, holding('early'))
     expect(deleted).toEqual([])
     expect(dialog()?.open).toBe(true)
 
     confirmed.add('new')
-    await reply(lastAsked().id, { token: 'new' })
+    await reply(lastAsked().id, holding('new'))
     expect(outcome).toHaveBeenCalledExactlyOnceWith('deleted')
     expect(deleted).toEqual(['new'])
   })
@@ -262,7 +310,7 @@ describe('a provider', () => {
     await press('Use a passkey')
     expect(status()).toBe('')
     confirmed.add('late')
-    await reply(provider, { token: 'late' })
+    await reply(provider, holding('late'))
     expect(deleted).toEqual([])
     await reply(lastAsked().id, fail('cancelled'))
     expect(errorOf('passkey')).toBeDefined()
@@ -290,7 +338,7 @@ describe('a provider', () => {
     typePassword('secret')
     await press('Confirm')
     expect(outcome).toHaveBeenCalledExactlyOnceWith('deleted')
-    await reply(lastAsked().id, { token: 'late' })
+    await reply(lastAsked().id, holding('late'))
     expect(deleted).toEqual(['by-password'])
     expect(auth.value.token).toBe('by-password')
   })
@@ -306,7 +354,7 @@ describe('a session that comes to the page in another way', () => {
     await before()
     await appHolds('for-something-else')
     expect(auth.value.token).toBe('for-something-else')
-    await reply('another-request', { token: 'for-something-else' })
+    await reply('another-request', holding('for-something-else'))
     act(() => void window.dispatchEvent(new Event('focus')))
     await settle()
     expect(outcome).not.toHaveBeenCalled()
@@ -337,7 +385,7 @@ it('hears nothing any more once it was cancelled, also in the next prompt', asyn
   expect(outcome).toHaveBeenCalledExactlyOnceWith(CONFIRM_CANCELLED_MESSAGE)
   const next = await pressDelete()
   confirmed.add('late')
-  await reply(id, { token: 'late' })
+  await reply(id, holding('late'))
   expect(deleted).toEqual([])
   expect(next).not.toHaveBeenCalled()
   expect(dialog()?.open).toBe(true)

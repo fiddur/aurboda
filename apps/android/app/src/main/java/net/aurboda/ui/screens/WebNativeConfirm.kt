@@ -64,14 +64,17 @@ internal fun nativeConfirmRequest(
 }
 
 /**
- * The answer to request [id]: `{"id":…,"token":…}`, or
+ * The answer to request [id]: `{"id":…,"token":…,"username":…}`, or
  * `{"id":…,"error":{"code":…,"message":…,"username":…?}}`.
  */
 internal fun nativeConfirmReply(id: String, result: NativeConfirmResult): String =
     buildJsonObject {
         put("id", id)
         when (result) {
-            is NativeConfirmResult.Confirmed -> put("token", result.token)
+            is NativeConfirmResult.Confirmed -> {
+                put("token", result.token)
+                put("username", result.username)
+            }
             is NativeConfirmResult.Failed -> putJsonObject("error") {
                 put("code", result.code)
                 put("message", result.message)

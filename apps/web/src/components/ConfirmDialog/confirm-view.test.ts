@@ -17,6 +17,7 @@ const page = { appSignsIn: false, embedded: false, otherAccount: false, passkeys
 const oldApp = { ...page, embedded: true, passkeys: false }
 const app = { ...oldApp, appSignsIn: true }
 const bobs = { ...page, otherAccount: true }
+const bobsApp = { ...app, otherAccount: true }
 const ways = { passkey: false, password: false, providers: [] as (typeof provider)[] }
 
 describe('confirmView', () => {
@@ -79,6 +80,13 @@ describe('confirmView', () => {
       bobs,
       refusal,
     ],
+    [
+      'every way, while the app holds another account',
+      { passkey: true, password: true, providers: [provider] },
+      bobsApp,
+      ['password'],
+    ],
+    ['a passkey, while the app holds another account', { ...ways, passkey: true }, bobsApp, refusal],
     ['ways the server did not say', null, page, ['password', 'passkey']],
     ['ways the server did not say, in an older app', null, oldApp, ['password']],
     ['ways the server did not say, in the app', null, app, ['password', 'passkey']],

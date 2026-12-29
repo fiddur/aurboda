@@ -26,7 +26,7 @@ export interface PromptPlace {
   /** The app around the page signs in for it. An older app does not. */
   appSignsIn: boolean
   passkeys: boolean
-  /** This browser holds another account by now, or none: a new tab would be signed in to that one. */
+  /** This browser, or the app around the page, holds another account, or none: it would sign in to that one. */
   otherAccount: boolean
   refusal: string
 }
@@ -46,10 +46,11 @@ const whatInstead = (
 export const confirmView = (ways: Ways | null, place: PromptPlace): ConfirmView => {
   const known = ways ?? UNKNOWN_WAYS
   const { appSignsIn, embedded, otherAccount, passkeys } = place
+  const appCan = appSignsIn && !otherAccount
   const offered: Ways = {
-    passkey: known.passkey && (embedded ? appSignsIn : passkeys),
+    passkey: known.passkey && (embedded ? appCan : passkeys),
     password: known.password,
-    providers: (embedded ? appSignsIn : !otherAccount) ? known.providers : [],
+    providers: (embedded ? appCan : !otherAccount) ? known.providers : [],
   }
   const some = offered.password || offered.passkey || offered.providers.length > 0
   return { ...offered, note: some ? null : whatInstead(known, place) }
