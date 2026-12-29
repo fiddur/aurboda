@@ -1032,6 +1032,7 @@ export {
 } from './health-connect.ts'
 
 export { rederiveHealthConnectEventsOnce } from './health-connect-history.ts'
+export { splitSleepAsAndroidSleepsOnce } from './sleep-as-android-history.ts'
 
 export {
   ackOutboundSync,

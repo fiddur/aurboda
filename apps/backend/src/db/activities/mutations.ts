@@ -484,9 +484,11 @@ export const insertActivities = async (
   await materializeSupersededOnDays(
     user,
     daysCovered(
-      activities
-        .filter(isSupersedable)
-        .map((a) => ({ end_time: a.end_time && new Date(a.end_time), start_time: new Date(a.start_time) })),
+      activities.filter(isSupersedable).map((a) => ({
+        activity_type: a.activity_type,
+        end_time: a.end_time && new Date(a.end_time),
+        start_time: new Date(a.start_time),
+      })),
     ),
   )
 

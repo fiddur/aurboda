@@ -240,7 +240,9 @@ const writeSleepScores = async (user: string, sessions: ScoredSleep[]): Promise<
  * the insert that follows enriches it instead of adding a duplicate. Besides
  * the identity's own matchers, an older `health_connect` row at exactly this
  * type + start (HC re-sending a record from before re-sourcing existed) is
- * adopted too.
+ * adopted too, for a provider Aurboda syncs itself. Other apps write a Sleep as
+ * Android session back with the same start, so there the row at that start can
+ * be somebody else's and only the client record tells.
  */
 const adoptForIdentity = async (
   user: string,
@@ -248,22 +250,23 @@ const adoptForIdentity = async (
   activityType: string,
   startTime: Date,
 ): Promise<void> => {
-  await adoptLegacyActivity(user, identity, [
-    ...identity.legacy,
-    {
-      activity_type: activityType,
-      kind: 'source_type_start',
-      source: 'health_connect',
-      start_time: startTime,
-    },
-  ])
+  const sameStart: LegacyMatch = {
+    activity_type: activityType,
+    kind: 'source_type_start',
+    source: 'health_connect',
+    start_time: startTime,
+  }
+  const matches = identity.provider ? [...identity.legacy, sameStart] : identity.legacy
+  await adoptLegacyActivity(user, identity, matches)
 }
 
 import {
+  type LegacyMatch,
   resolveHealthConnectIdentity,
+  SLEEP_AS_ANDROID_HC_ORIGIN,
   type SourceArrival,
   type SourceIdentity,
-  toArrival,
+  toArrivals,
 } from '../services/source-identity.ts'
 import { pushAll } from '../utils.ts'
 import {
@@ -286,9 +289,10 @@ import { insertTimeSeries } from './time-series.ts'
  * Store one exercise / sleep record as an activity (single-record path).
  * A session from an app we sync directly is stored under that provider's
  * identity so its own sync enriches this row rather than duplicating it.
- * Returns the arrival to enrich, if any.
+ * Returns the arrival to enrich, if any. Writes nothing to `raw_records`, so a
+ * record already there can be stored again from it.
  */
-const storeHealthConnectActivity = async (
+export const storeHealthConnectActivity = async (
   user: string,
   recordType: string,
   data: Record<string, unknown>,
@@ -305,7 +309,7 @@ const storeHealthConnectActivity = async (
   const parsed = recordNotes(recordType, data)
   const gated =
     recordType === 'SleepSessionRecord'
-      ? gateSleepData(parsed.data, { providerIdentity: identity !== null }).data
+      ? gateSleepData(parsed.data, { providerIdentity: Boolean(identity?.provider) }).data
       : parsed.data
   const activity: Activity = {
     activity_type: activityType,
@@ -325,7 +329,7 @@ const storeHealthConnectActivity = async (
   if (activityId && parsed.notes) {
     await upsertSyncedNote(user, 'activity', activityId, 'health_connect', parsed.notes, startTime, endTime)
   }
-  return identity ? [toArrival(identity)] : []
+  return identity ? toArrivals(identity) : []
 }
 
 export const processHealthConnectData = async (
@@ -473,7 +477,7 @@ export const processHealthConnectBatch = async (
       const parsed = recordNotes(recordType, data)
       const gated =
         recordType === 'SleepSessionRecord'
-          ? gateSleepData(parsed.data, { providerIdentity: identity !== null })
+          ? gateSleepData(parsed.data, { providerIdentity: Boolean(identity?.provider) })
           : { data: parsed.data, rejected: null }
       if (gated.rejected) rejected.push({ ...gated.rejected, origin, time: endTime ?? startTime })
       const activity: Activity = {
@@ -570,7 +574,7 @@ export const processHealthConnectBatch = async (
     await processNutritionRecord(user, data)
   }
 
-  return { arrivals: identified.map(({ identity }) => toArrival(identity)), rejected }
+  return { arrivals: identified.flatMap(({ identity }) => toArrivals(identity)), rejected }
 }
 
 // eslint-disable-next-line complexity -- TODO: refactor
@@ -706,6 +710,7 @@ const processNutritionRecord = async (user: string, data: Record<string, unknown
 interface HealthConnectDeletes {
   activities: { activityType: string; startTime: Date }[]
   eventExternalIds: string[]
+  sleepAsAndroidIds: string[]
   timeSeries: { time: Date; metric: string }[]
 }
 
@@ -750,12 +755,25 @@ const sessionDeletesOf = (
     : [{ activityType, startTime }]
 }
 
+/** The row of a Sleep as Android session. Only Health Connect fills it, so a deletion there takes it along. */
+const sleepAsAndroidIdOf = (recordType: string, data: Record<string, unknown>): string | undefined => {
+  const identity = resolveHealthConnectIdentity(recordType, data)
+  return identity?.source === 'sleep_as_android' ? identity.external_id : undefined
+}
+
 /** What deleted raw records leave behind: time-series points, session rows by type and start, event rows by id. */
 const collectDeletes = (rows: DeletedRawRecord[]): HealthConnectDeletes => {
-  const deletes: HealthConnectDeletes = { activities: [], eventExternalIds: [], timeSeries: [] }
+  const deletes: HealthConnectDeletes = {
+    activities: [],
+    eventExternalIds: [],
+    sleepAsAndroidIds: [],
+    timeSeries: [],
+  }
   for (const { data, external_id: externalId, record_type: recordType } of rows) {
     pushAll(deletes.timeSeries, timeSeriesDeletesOf(recordType, data))
-    pushAll(deletes.activities, sessionDeletesOf(recordType, data))
+    const sleepAsAndroidId = sleepAsAndroidIdOf(recordType, data)
+    if (sleepAsAndroidId) deletes.sleepAsAndroidIds.push(sleepAsAndroidId)
+    else pushAll(deletes.activities, sessionDeletesOf(recordType, data))
     if (healthConnectEventTypes[recordType] && externalId) deletes.eventExternalIds.push(externalId)
   }
   return deletes
@@ -777,18 +795,19 @@ const deleteTimeSeriesPoints = async (tx: Queryable, points: HealthConnectDelete
   )
 }
 
-/** Deletes the matched `health_connect` activity rows and their notes, returning the rows' starts. */
+/** Deletes the matched activity rows of one source and their notes, returning the rows' starts. */
 const deleteActivitiesWhere = async (
   tx: Queryable,
   condition: string,
   params: unknown[],
+  source: 'health_connect' | 'sleep_as_android' = 'health_connect',
 ): Promise<Date[]> => {
   const deleted = await query<{ id: string; start_time: Date }>(
     tx,
     `DELETE FROM activities
-     WHERE source = 'health_connect' AND ${condition}
+     WHERE source = $${params.length + 1} AND ${condition}
      RETURNING id, start_time`,
-    params,
+    [...params, source],
   )
   await deleteNotesForEntitiesIn(
     tx,
@@ -814,6 +833,20 @@ const deleteSessionActivities = async (
 const deleteEventActivities = async (tx: Queryable, externalIds: string[]): Promise<Date[]> =>
   externalIds.length === 0 ? [] : deleteActivitiesWhere(tx, `external_id = ANY($1)`, [externalIds])
 
+/** An edited session is a new record at the same start, so its row goes only with the last record there. */
+const deleteSleepAsAndroidSleeps = async (tx: Queryable, externalIds: string[]): Promise<Date[]> =>
+  externalIds.length === 0
+    ? []
+    : deleteActivitiesWhere(
+        tx,
+        `external_id = ANY($1) AND NOT EXISTS (
+           SELECT 1 FROM raw_records r
+            WHERE r.source = 'health_connect' AND r.record_type = 'SleepSessionRecord'
+              AND r.recorded_at = activities.start_time AND r.data->'metadata'->>'dataOrigin' = $2)`,
+        [externalIds, SLEEP_AS_ANDROID_HC_ORIGIN],
+        'sleep_as_android',
+      )
+
 /**
  * Removes the raw_record and cleans up corresponding time_series and activity entries.
  * Only deletes time_series entries with source='health_connect' (preserves aggregates).
@@ -838,6 +871,7 @@ export const deleteHealthConnectRecords = async (user: string, externalIds: stri
     const starts = [
       ...(await deleteSessionActivities(tx, deletes.activities)),
       ...(await deleteEventActivities(tx, deletes.eventExternalIds)),
+      ...(await deleteSleepAsAndroidSleeps(tx, deletes.sleepAsAndroidIds)),
     ]
     return { deleted: result.rows.length, startTimes: starts }
   })

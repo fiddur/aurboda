@@ -10,6 +10,7 @@ export {
 
 export {
   backfillSuperseded,
+  daysCovered,
   materializeSuperseded,
   materializeSupersededOnDays,
   rematerializeDayRowsOnce,

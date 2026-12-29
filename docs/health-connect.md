@@ -259,12 +259,13 @@ such field, and VeryFit's `sleepEfficiency` stays in `data.veryfit`). Only Oura 
 
 Some apps that write to Health Connect are also synced directly by Aurboda, and their records carry the app's own id in `metadata.clientRecordId`. Rather than storing such a session as a `health_connect` activity and letting the provider sync add a second row, the backend stores it **as the provider's activity** ([#1080](https://github.com/fiddur/aurboda/issues/1080)):
 
-| Record                | `metadata.dataOrigin`                   | `metadata.clientRecordId`  | Stored as                                                                              |
-| --------------------- | --------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
-| ExerciseSessionRecord | `com.liteup.getgains` (Gravl)           | `gravl-session-<uuid>`     | `source = 'gravl'`, `external_id = 'gravl-workout-<uuid>'`                             |
-| ExerciseSessionRecord | `com.garmin.android.apps.connectmobile` | Garmin `activityId`        | `source = 'garmin'`, `external_id = 'garmin-activity-<id>'`, `data.garmin_activity_id` |
-| SleepSessionRecord    | `com.garmin.android.apps.connectmobile` | epoch ms of local midnight | `source = 'garmin'`, `external_id = 'garmin-sleep-<YYYY-MM-DD>'`                       |
-| anything else         |                                         |                            | `source = 'health_connect'` (unchanged)                                                |
+| Record                | `metadata.dataOrigin`                     | `metadata.clientRecordId`  | Stored as                                                                              |
+| --------------------- | ----------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
+| ExerciseSessionRecord | `com.liteup.getgains` (Gravl)             | `gravl-session-<uuid>`     | `source = 'gravl'`, `external_id = 'gravl-workout-<uuid>'`                             |
+| ExerciseSessionRecord | `com.garmin.android.apps.connectmobile`   | Garmin `activityId`        | `source = 'garmin'`, `external_id = 'garmin-activity-<id>'`, `data.garmin_activity_id` |
+| SleepSessionRecord    | `com.garmin.android.apps.connectmobile`   | epoch ms of local midnight | `source = 'garmin'`, `external_id = 'garmin-sleep-<YYYY-MM-DD>'`                       |
+| SleepSessionRecord    | `com.urbandroid.sleep` (Sleep as Android) | not used                   | `source = 'sleep_as_android'`, `external_id = 'sleep-as-android-<start in epoch ms>'`  |
+| anything else         |                                           |                            | `source = 'health_connect'` (unchanged)                                                |
 
 The Garmin sleep date comes from the client record id plus the session's zone offset, rounded to the nearest midnight. The Android app sends Health Connect's `startZoneOffset` with each sleep session (`+13:00`, `Z`), which places any zone, including those beyond +12h (New Zealand summer time, Apia, Kiritimati). Uploads from older app versions carry no `startZoneOffset`, so the offset falls back to the one in the record's `startTime`, which the app sends in UTC (`Z`): rounding the local-midnight id then recovers the right date for any zone within ±12h (plain truncation filed every night east of UTC one day early). A one-off startup repair (`repair_garmin_sleep_stages_v1`) moved payloads stored under the old rule to their own night; a second one (`repair_garmin_sleep_times_v1`) put back the `start_time`/`end_time` those misfiled uploads had overwritten with the neighbouring night's (from the stored Garmin `dailySleepDTO`, which Garmin keys by its own calendar date, and only where there is none from the row's own payload, since a payload sent without `startZoneOffset` beyond +12h sits on the previous night's row) and moved each `health_connect` synced note to the one other night it overlaps, leaving it in place when that is ambiguous, dropping a stale copy where that night already had its note, and logs how many rows and notes it changed per user. If the id cannot be read that way the record is stored as a plain `health_connect` row, still merged with the scraper's `garmin` row at query time.
 
@@ -273,6 +274,27 @@ The provider's own sync then upserts onto the **same row** (`ON CONFLICT (source
 The provider is the authority on such a row's type and title ([#1831](https://github.com/fiddur/aurboda/issues/1831)). Health Connect knows fewer activity types (anything else arrives as the generic `exercise`) and carries no title, so its copy only fills in: it may turn a stored `exercise` into a more specific type and give an untitled row a title, but never replaces a specific type or a non-empty title, whether the copy arrives before or after the provider's own sync. The provider's sync still overwrites both. Plain `health_connect` rows keep taking the latest record's type and title.
 
 Each recognised session also enqueues a **source enrichment** job so the provider is asked for that session right away instead of at the next poll (one minute delay, retried with backoff; Garmin jobs collapse to one sync per kind per user). A Garmin activity job also retries while Garmin has not served the activity's detail yet (the row has no `data.detail_synced`), and a detail that lands later refreshes any existing share of the activity (see [Garmin](./garmin.md#auto-sync)). Health Connect deletions only remove `health_connect` rows, and a deleted session takes its notes with it (the synced note and any comments and replies on it); a re-sourced row belongs to its provider and stays — though the provider itself can still drop it: Gravl removes its copy of a session its API reports as `External`, a round-trip of another app's session (see [Gravl](./gravl.md#what-is-deliberately-not-imported)). Nothing is merged or deleted retroactively — pairs that existed before are still hidden by the query-time cross-source merge.
+
+#### Sleep as Android
+
+Aurboda does not sync [Sleep as Android](https://sleep.urbandroid.org/) directly, but its sleep sessions still
+get a source of their own. Google Fit and other apps read a session from Health Connect and write it back with
+the same start. As plain `health_connect` sleeps the session and the copy were one row, which showed whichever
+app wrote last. The session is therefore told by its writing app and its start, and the copy stays a
+`health_connect` row:
+
+- There is no provider to ask for more, so no enrichment job is queued, and implausible stages are taken out as
+  for any Health Connect sleep.
+- Deleting the last Health Connect record of a session takes the `sleep_as_android` row and its notes with it,
+  since nothing else fills that row. The copy stays, and shows again.
+- Where sleeps overlap, a session with sleep phases outranks the ones passed on from elsewhere, see
+  [Overlapping sleeps](features/sleep.md#overlapping-sleeps).
+- Sessions stored before this are moved to the new source once at startup (the `sleep_as_android_source_v1`
+  migration). The row keeps its id, so its notes, comments and people stay with it. Where a copy had taken the
+  row over, the session and the copy are stored again from the raw records, each on its own row. A night you
+  deleted stays deleted.
+
+Only sleep sessions are stored this way. Heart rate that Sleep as Android writes stays `health_connect`.
 
 ### Estimated activity steps
 
