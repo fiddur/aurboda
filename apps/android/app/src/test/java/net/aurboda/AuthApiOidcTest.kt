@@ -309,6 +309,20 @@ class AuthApiOidcTest {
     }
 
     @Test
+    fun `oidcStart says so when it is to confirm who is there, and only then`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"authorization_url":"https://accounts.google.com/auth?state=s","verifier":"v"}""",
+            seen,
+        )
+        api.oidcStart("https://aurboda.example", "google", loginHint = "ada@example.org", confirm = true)
+        api.oidcStart("https://aurboda.example", "google")
+        assertEquals("""{"client":"app","confirm":true,"login_hint":"ada@example.org"}""", seen[0].body)
+        assertEquals("""{"client":"app"}""", seen[1].body)
+    }
+
+    @Test
     fun `oidcLinkStart asks for an app link with the session token`() = runTest {
         val seen = mutableListOf<Seen>()
         val api = authApi(

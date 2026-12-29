@@ -62,8 +62,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aurboda.ui.screens.LocalAuthHandback
+import net.aurboda.ui.screens.LocalNativeConfirm
 import net.aurboda.ui.screens.LocalNativeOidc
 import net.aurboda.ui.screens.LocalNativePasskey
+import net.aurboda.ui.screens.NativeConfirmRequest
 import net.aurboda.ui.screens.NativeOidcRequest
 import net.aurboda.ui.screens.LocalWebLeaveGuard
 import net.aurboda.ui.screens.PhoneSensorsCard
@@ -315,12 +317,18 @@ fun AurbodaApp(
   fun guarded(action: () -> Unit) = leaveGuard.confirmThen(action)
 
   val authApi = remember { AuthApi.create() }
-  val authHandback: (String) -> Unit = remember(appState, authApi) {
+  val passkeyApi = remember { PasskeyApi.create() }
+  val storeToken: (CredentialsManager.Credentials, HandbackDecision.Accept, String) -> Unit = remember(appState, context) {
+    { signedIn, accepted, token ->
+      CredentialsManager.saveCredentials(context, signedIn.serverUrl, accepted.username, token)
+      appState.onTokenReplaced(accepted.isAdmin)
+    }
+  }
+  val authHandback: (String) -> Unit = remember(appState, authApi, storeToken) {
     { token ->
       scope.launch {
         val refusal = takeHandedBackToken(authApi, token, { appState.credentials }) { signedIn, accepted ->
-          CredentialsManager.saveCredentials(context, signedIn.serverUrl, accepted.username, token)
-          appState.onTokenReplaced(accepted.isAdmin)
+          storeToken(signedIn, accepted, token)
         }
         if (refusal != null) Log.w(AUTH_HANDBACK_TAG, "Handed-back token refused: $refusal")
       }
@@ -347,6 +355,20 @@ fun AurbodaApp(
       }
     }
   }
+
+  val nativeConfirm: suspend (NativeConfirmRequest) -> NativeConfirmResult =
+    remember(appState, authApi, passkeyApi, context, storeToken) {
+      { request ->
+        confirmNatively(
+          request,
+          authApi,
+          credentials = { appState.credentials },
+          passkeyLogin = { serverUrl -> passkeyApi.login(context, serverUrl) },
+          openInBrowser = { url -> openInBrowserTab(context, url) },
+          store = storeToken,
+        )
+      }
+    }
 
   val sessionRefused by remember(context) { sessionRefusedFlow(context) }.collectAsState()
   LaunchedEffect(sessionRefused) {
@@ -419,7 +441,7 @@ fun AurbodaApp(
           OidcLogin.linkCallback.collect { callback ->
             if (callback == null) return@collect
             OidcLogin.consumeLinkCallback()
-            finishOidcLink(appState, authApi, callback, OidcLogin.pending.take())
+            finishOidcLink(appState, authApi, callback, OidcLogin.takeForLink())
           }
         }
         CompositionLocalProvider(
@@ -427,6 +449,7 @@ fun AurbodaApp(
           LocalAuthHandback provides authHandback,
           LocalNativeOidc provides nativeOidc,
           LocalNativePasskey provides nativePasskey,
+          LocalNativeConfirm provides nativeConfirm,
         ) {
           net.aurboda.ui.screens.MainScreen(
             currentTab = appState.currentTab,

@@ -13,6 +13,7 @@ const mocks = await vi.hoisted(async () => {
   const auth = signal<{ token?: string; user?: string }>({})
   return {
     auth,
+    canConfirmNatively: () => false,
     fetchConfirmation: vi.fn(),
     isEmbedded: vi.fn(() => false),
     requestPasskeySession: vi.fn(),

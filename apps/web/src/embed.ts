@@ -15,12 +15,14 @@ declare global {
     /** Page-to-app provider sign-in requests, injected by the Android app for its server's origin only (see WebNativeOidc.kt). */
     AurbodaOidc?: { postMessage: (message: string) => void }
     /** Page-to-app passkey creation, injected by the Android app for its server's origin only (see WebNativePasskey.kt). */
-    AurbodaPasskey?: NativePasskeyBridge
+    AurbodaPasskey?: NativeReplyBridge
+    /** Page-to-app sign-in to confirm who is there, injected by the Android app for its server's origin only (see WebNativeConfirm.kt). */
+    AurbodaConfirm?: NativeReplyBridge
   }
 }
 
 /** The object `WebViewCompat.addWebMessageListener` injects: it posts strings and dispatches the app's replies. */
-export interface NativePasskeyBridge {
+export interface NativeReplyBridge {
   postMessage: (message: string) => void
   onmessage?: ((event: { data: unknown }) => void) | null
   addEventListener?: (type: 'message', listener: (event: { data: unknown }) => void) => void
@@ -233,26 +235,31 @@ export function canCreatePasskeyNatively(target: Pick<Window, 'AurbodaPasskey'> 
   return typeof target.AurbodaPasskey?.postMessage === 'function'
 }
 
-/** Pure: the app's reply to request [id] in a message, or null for anything else. */
-export function parseNativePasskeyReply(data: unknown, id: string): NativePasskeyReply | null {
+/** The message as an object when it is the app's reply to request [id], else null. */
+function replyTo(data: unknown, id: string): Record<string, unknown> | null {
   if (typeof data !== 'string') return null
-  let parsed: unknown
   try {
-    parsed = JSON.parse(data)
+    const parsed: unknown = JSON.parse(data)
+    return isRecord(parsed) && parsed.id === id ? parsed : null
   } catch {
     return null
   }
-  if (!isRecord(parsed) || parsed.id !== id) return null
-  if (typeof parsed.response_json === 'string') return { response_json: parsed.response_json }
-  const error = parsed.error
-  if (!isRecord(error) || typeof error.code !== 'string' || typeof error.message !== 'string') return null
-  return {
-    error: {
-      code: error.code,
-      message: error.message,
-      ...(typeof error.help_url === 'string' ? { help_url: error.help_url } : {}),
-    },
-  }
+}
+
+type ReplyError = Record<string, unknown> & { code: string; message: string }
+
+const isReplyError = (error: unknown): error is ReplyError =>
+  isRecord(error) && typeof error.code === 'string' && typeof error.message === 'string'
+
+/** Pure: the app's reply to request [id] in a message, or null for anything else. */
+export function parseNativePasskeyReply(data: unknown, id: string): NativePasskeyReply | null {
+  const reply = replyTo(data, id)
+  if (!reply) return null
+  if (typeof reply.response_json === 'string') return { response_json: reply.response_json }
+  const { error } = reply
+  if (!isReplyError(error)) return null
+  const { code, help_url, message } = error
+  return { error: { code, message, ...(typeof help_url === 'string' ? { help_url } : {}) } }
 }
 
 const newRequestId = (): string =>
@@ -260,46 +267,128 @@ const newRequestId = (): string =>
     ? crypto.randomUUID()
     : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
+const APP_NO_ANSWER = 'The app did not answer in time. Try again.'
+
+/**
+ * Posts a request to the app under an id of its own and resolves with the app's reply to that id, as
+ * [parse] reads it: `no_answer` when none came in time, `not_asked` when it could not be posted.
+ */
+function requestFromApp<Reply extends object>(
+  bridge: NativeReplyBridge,
+  request: object,
+  parse: (data: unknown, id: string) => Reply | null,
+  timeoutMs: number,
+): Promise<Reply | 'no_answer' | 'not_asked'> {
+  const id = newRequestId()
+  return new Promise((resolve) => {
+    const usesListeners =
+      typeof bridge.addEventListener === 'function' && typeof bridge.removeEventListener === 'function'
+    const finish = (outcome: Reply | 'no_answer' | 'not_asked') => {
+      clearTimeout(timer)
+      if (usesListeners) bridge.removeEventListener?.('message', onMessage)
+      else if (bridge.onmessage === onMessage) bridge.onmessage = null
+      resolve(outcome)
+    }
+    const onMessage = (event: { data: unknown }) => {
+      const reply = parse(event.data, id)
+      if (reply) finish(reply)
+    }
+    const timer = setTimeout(() => finish('no_answer'), timeoutMs)
+    if (usesListeners) bridge.addEventListener?.('message', onMessage)
+    else bridge.onmessage = onMessage
+    try {
+      bridge.postMessage(JSON.stringify({ id, ...request }))
+    } catch {
+      finish('not_asked')
+    }
+  })
+}
+
 /**
  * Asks the Android app to create a passkey from the server's creation options; resolves with the
  * registration response JSON the page posts to the server's verify endpoint itself.
  */
-export function createPasskeyNatively(
+export async function createPasskeyNatively(
   optionsJson: string,
   target: Pick<Window, 'AurbodaPasskey'> = window,
   timeoutMs: number = NATIVE_PASSKEY_TIMEOUT_MS,
 ): Promise<string> {
   const bridge = target.AurbodaPasskey
   if (typeof bridge?.postMessage !== 'function') {
-    return Promise.reject(nativePasskeyError('unsupported', 'The app cannot create a passkey here.'))
+    throw nativePasskeyError('unsupported', 'The app cannot create a passkey here.')
   }
-  const id = newRequestId()
-  return new Promise<string>((resolve, reject) => {
-    const usesListeners =
-      typeof bridge.addEventListener === 'function' && typeof bridge.removeEventListener === 'function'
-    const timer = setTimeout(() => {
-      finish()
-      reject(nativePasskeyError('failed', 'The app did not answer in time. Try again.'))
-    }, timeoutMs)
-    function finish() {
-      clearTimeout(timer)
-      if (usesListeners) bridge?.removeEventListener?.('message', onMessage)
-      else if (bridge?.onmessage === onMessage) bridge.onmessage = null
-    }
-    function onMessage(event: { data: unknown }) {
-      const reply = parseNativePasskeyReply(event.data, id)
-      if (!reply) return
-      finish()
-      if ('response_json' in reply) resolve(reply.response_json)
-      else reject(nativePasskeyError(reply.error.code, reply.error.message, reply.error.help_url))
-    }
-    if (usesListeners) bridge.addEventListener?.('message', onMessage)
-    else bridge.onmessage = onMessage
-    try {
-      bridge.postMessage(JSON.stringify({ id, options_json: optionsJson }))
-    } catch {
-      finish()
-      reject(nativePasskeyError('failed', 'The app could not be asked to create a passkey.'))
-    }
-  })
+  const reply = await requestFromApp(
+    bridge,
+    { options_json: optionsJson },
+    parseNativePasskeyReply,
+    timeoutMs,
+  )
+  if (reply === 'no_answer') throw nativePasskeyError('failed', APP_NO_ANSWER)
+  if (reply === 'not_asked') {
+    throw nativePasskeyError('failed', 'The app could not be asked to create a passkey.')
+  }
+  if ('error' in reply) throw nativePasskeyError(reply.error.code, reply.error.message, reply.error.help_url)
+  return reply.response_json
+}
+
+/** Must match `NATIVE_CONFIRM_BRIDGE` in the Android app's `WebNativeConfirm.kt`. */
+export const NATIVE_CONFIRM_BRIDGE = 'AurbodaConfirm'
+
+/** As long as the server keeps a sign-in with a provider open. */
+export const NATIVE_CONFIRM_PROVIDER_TIMEOUT_MS = 10 * 60 * 1000
+
+/** How the person signs in again: the app shows its passkey prompt, or the provider in a browser tab. */
+export type NativeConfirmRequest =
+  | { method: 'passkey' }
+  | { method: 'provider'; provider_id: string; login_hint?: string }
+
+export interface NativeConfirmError {
+  /** `cancelled`, `other_account`, `not_linked`, `unsupported`, `replaced` or `failed`. */
+  code: string
+  /** The text the app wants shown. */
+  message: string
+  /** The account that was signed in to, when it is another one (`other_account`). */
+  username?: string
+}
+
+/** The token of a new session of the app's account, which the app holds by then. */
+export type NativeConfirmReply = { token: string } | { error: NativeConfirmError }
+
+/** Whether the app around this page can sign in for it. An older app cannot, and has no such object. */
+export function canConfirmNatively(target: Pick<Window, 'AurbodaConfirm'> = window): boolean {
+  return typeof target.AurbodaConfirm?.postMessage === 'function'
+}
+
+/** Pure: the app's reply to request [id] in a message, or null for anything else. */
+export function parseNativeConfirmReply(data: unknown, id: string): NativeConfirmReply | null {
+  const reply = replyTo(data, id)
+  if (!reply) return null
+  if (typeof reply.token === 'string' && reply.token !== '') return { token: reply.token }
+  const { error } = reply
+  if (!isReplyError(error)) return null
+  const { code, message, username } = error
+  return { error: { code, message, ...(typeof username === 'string' ? { username } : {}) } }
+}
+
+/**
+ * Asks the Android app to sign its user in again. A later request ends this one, which is then
+ * answered `replaced`.
+ */
+export async function confirmNatively(
+  request: NativeConfirmRequest,
+  target: Pick<Window, 'AurbodaConfirm'> = window,
+  timeoutMs: number = request.method === 'provider'
+    ? NATIVE_CONFIRM_PROVIDER_TIMEOUT_MS
+    : NATIVE_PASSKEY_TIMEOUT_MS,
+): Promise<NativeConfirmReply> {
+  const bridge = target.AurbodaConfirm
+  if (typeof bridge?.postMessage !== 'function') {
+    return { error: { code: 'unsupported', message: 'The app cannot sign you in again here.' } }
+  }
+  const reply = await requestFromApp(bridge, request, parseNativeConfirmReply, timeoutMs)
+  if (reply === 'no_answer') return { error: { code: 'failed', message: APP_NO_ANSWER } }
+  if (reply === 'not_asked') {
+    return { error: { code: 'failed', message: 'The app could not be asked. Try again.' } }
+  }
+  return reply
 }

@@ -186,6 +186,7 @@ class WebLinkTest {
             "/signup",
             "/signup/oidc",
             "/settings/oidc-link",
+            "/confirm/oidc",
             "/oauth/authorize",
             "/recover",
             "/recover-request",

@@ -230,19 +230,28 @@ class AuthApi(private val httpClient: HttpClient) {
     /**
      * Starts a sign-in the server will send back to the app's scheme rather than to the web;
      * [invitation] carries to a signup on an invite-only server, and [loginHint] (the email the
-     * visitor typed) to the provider.
+     * visitor typed) to the provider. With [confirm] a person who is signed in shows who they are: the
+     * provider asks again, and the answer never leads to a new account.
      */
     suspend fun oidcStart(
         serverUrl: String,
         providerId: String,
         invitation: String? = null,
         loginHint: String? = null,
+        confirm: Boolean = false,
     ): OidcStartResult {
         val url = "${serverUrl.trimEnd('/')}/api/auth/oidc/$providerId/start"
         return try {
             val response = httpClient.post(url) {
                 contentType(ContentType.Application.Json)
-                setBody(OidcStartBody(client = OidcClient.app, invitation = invitation, loginHint = loginHint))
+                setBody(
+                    OidcStartBody(
+                        client = OidcClient.app,
+                        confirm = true.takeIf { confirm },
+                        invitation = invitation,
+                        loginHint = loginHint,
+                    ),
+                )
             }.body<OidcStartResponse>()
             oidcStartResult(response)
         } catch (e: CancellationException) {

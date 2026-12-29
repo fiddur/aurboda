@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   APP_CANNOT_ASK,
+  appErrorText,
   BROWSER_WITHOUT_PASSKEYS,
   confirmView,
   otherAccountText,
@@ -11,8 +12,10 @@ import {
 
 const refusal = 'Log out, log in again.'
 const provider = { display_name: 'Google', id: 'google', login_hint: null }
-const page = { embedded: false, otherAccount: false, passkeys: true, refusal }
-const app = { ...page, embedded: true }
+const page = { appSignsIn: false, embedded: false, otherAccount: false, passkeys: true, refusal }
+/** The WebView has no passkeys of its own. */
+const oldApp = { ...page, embedded: true, passkeys: false }
+const app = { ...oldApp, appSignsIn: true }
 const bobs = { ...page, otherAccount: true }
 const ways = { passkey: false, password: false, providers: [] as (typeof provider)[] }
 
@@ -46,9 +49,24 @@ describe('confirmView', () => {
       { ...page, passkeys: false },
       ['Google'],
     ],
-    ['a password, in the app', { ...ways, passkey: true, password: true }, app, ['password']],
-    ['a passkey, in the app', { ...ways, passkey: true }, app, APP_CANNOT_ASK],
-    ['a provider, in the app', { ...ways, providers: [provider] }, app, APP_CANNOT_ASK],
+    ['a password, in an older app', { ...ways, passkey: true, password: true }, oldApp, ['password']],
+    [
+      'a passkey, in an older app that shows a WebView with passkeys',
+      { ...ways, passkey: true },
+      { ...oldApp, passkeys: true },
+      APP_CANNOT_ASK,
+    ],
+    ['a passkey, in an older app', { ...ways, passkey: true }, oldApp, APP_CANNOT_ASK],
+    ['a provider, in an older app', { ...ways, providers: [provider] }, oldApp, APP_CANNOT_ASK],
+    [
+      'every way, in the app',
+      { passkey: true, password: true, providers: [provider] },
+      app,
+      ['password', 'passkey', 'Google'],
+    ],
+    ['a passkey, in the app', { ...ways, passkey: true }, app, ['passkey']],
+    ['a provider, in the app', { ...ways, providers: [provider] }, app, ['Google']],
+    ['no usable way, in the app', ways, app, refusal],
     [
       'every way, while the browser holds another account',
       { passkey: true, password: true, providers: [provider] },
@@ -62,7 +80,8 @@ describe('confirmView', () => {
       refusal,
     ],
     ['ways the server did not say', null, page, ['password', 'passkey']],
-    ['ways the server did not say, in the app', null, app, ['password']],
+    ['ways the server did not say, in an older app', null, oldApp, ['password']],
+    ['ways the server did not say, in the app', null, app, ['password', 'passkey']],
   ])('%s', (_label, given, here, expected) => {
     const view = confirmView(given, here)
     const offered = [
@@ -112,5 +131,20 @@ describe('error texts', () => {
     expect(otherAccountText('bob', 'alice')).toBe(
       'That belongs to the account bob. Use one that belongs to alice.',
     )
+    expect(otherAccountText(undefined, 'alice')).toBe(
+      'That belongs to another account. Use one that belongs to alice.',
+    )
+  })
+
+  it.each([
+    ['cancelled', 'The passkey was not used. Try again, or pick another way.'],
+    ['not_linked', 'That sign-in is not linked to your account. Try again with the one you linked.'],
+    ['other_account', 'That belongs to the account bob. Use one that belongs to alice.'],
+    ['replaced', null],
+    ['unsupported', 'From the app.'],
+    ['failed', 'From the app.'],
+    ['something_new', 'From the app.'],
+  ])('the app says %s', (code, text) => {
+    expect(appErrorText({ code, message: 'From the app.', username: 'bob' }, 'alice')).toBe(text)
   })
 })

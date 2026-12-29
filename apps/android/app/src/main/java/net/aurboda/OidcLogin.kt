@@ -4,6 +4,10 @@ import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Sign-in through an OpenID Connect provider (docs/sso.md, "In the Android app").
@@ -70,8 +74,11 @@ fun oidcErrorMessage(error: String): String =
 
 private const val OIDC_FAILED_MESSAGE = "The sign-in did not succeed. Please try again."
 
-/** What a pending flow was started for: signing in (or up) from the login screen, or linking while signed in. */
-enum class OidcIntent { Login, Link }
+/**
+ * What a pending flow was started for: signing in (or up) from the login screen, linking while signed
+ * in, or signing in again for a page that asks to confirm who is there ([confirmNatively]).
+ */
+enum class OidcIntent { Login, Link, Confirm }
 
 data class PendingOidcLogin(
   val serverUrl: String,
@@ -81,11 +88,13 @@ data class PendingOidcLogin(
 )
 
 /** Where [OidcLogin.deliver] sends a callback. */
-enum class OidcCallbackRoute { LoginScreen, Link, Drop }
+enum class OidcCallbackRoute { LoginScreen, Link, Confirm, Drop }
 
 /**
- * Signed in, only a link's answer has somewhere to go: a link code, or a failure while the pending
- * flow is a link. Signed out, everything but a link code goes to the login screen.
+ * Signed in, only the answer to a link or a confirmation has somewhere to go: a link code or, while
+ * the pending flow is a link, a failure; and everything but a link code while the pending flow is a
+ * confirmation. Signed out, a confirmation is over, and everything but a link code goes to the login
+ * screen.
  */
 fun routeOidcCallback(
   callback: OidcCallback,
@@ -96,25 +105,36 @@ fun routeOidcCallback(
     when (callback) {
       is OidcCallback.LinkCode -> OidcCallbackRoute.Link
       is OidcCallback.Failure ->
-        if (pendingIntent == OidcIntent.Link) OidcCallbackRoute.Link else OidcCallbackRoute.Drop
-      is OidcCallback.Code, is OidcCallback.SignupCode -> OidcCallbackRoute.Drop
+        when (pendingIntent) {
+          OidcIntent.Link -> OidcCallbackRoute.Link
+          OidcIntent.Confirm -> OidcCallbackRoute.Confirm
+          OidcIntent.Login, null -> OidcCallbackRoute.Drop
+        }
+      is OidcCallback.Code, is OidcCallback.SignupCode ->
+        if (pendingIntent == OidcIntent.Confirm) OidcCallbackRoute.Confirm else OidcCallbackRoute.Drop
     }
   } else {
     when (callback) {
       is OidcCallback.LinkCode -> OidcCallbackRoute.Drop
-      is OidcCallback.Code, is OidcCallback.SignupCode, is OidcCallback.Failure -> OidcCallbackRoute.LoginScreen
+      is OidcCallback.Code, is OidcCallback.SignupCode, is OidcCallback.Failure ->
+        if (pendingIntent == OidcIntent.Confirm) OidcCallbackRoute.Drop else OidcCallbackRoute.LoginScreen
     }
   }
 
 /**
- * Whether a dropped callback takes the pending flow with it. A stray login answer (a code, a signup
+ * Whether a stray callback takes the pending flow with it. A stray login answer (a code, a signup
  * code or a failure arriving while signed in) leaves a link in progress alone, so the link can still
- * complete; only a pending login goes with it.
+ * complete; only a pending login goes with it. A confirmation in progress is left alone by all of them.
  */
 fun dropsPendingFlow(
   callback: OidcCallback,
   pendingIntent: OidcIntent?,
-): Boolean = callback is OidcCallback.LinkCode || pendingIntent != OidcIntent.Link
+): Boolean =
+  when (pendingIntent) {
+    OidcIntent.Login, null -> true
+    OidcIntent.Link -> callback is OidcCallback.LinkCode
+    OidcIntent.Confirm -> false
+  }
 
 private val OIDC_ERROR_CODE_RE = Regex("^[a-z_]{1,40}$")
 
@@ -134,29 +154,41 @@ fun linkSettingsPath(errorCode: String?): String =
 class PendingOidcLoginHolder(
   private val now: () -> Long = { System.currentTimeMillis() },
 ) {
-  private var pending: PendingOidcLogin? = null
+  private val state = MutableStateFlow<PendingOidcLogin?>(null)
+
+  /** The pending flow, stale or not, for whoever must know when another one takes its place. */
+  val current: StateFlow<PendingOidcLogin?> = state.asStateFlow()
 
   @Synchronized
   fun start(
     serverUrl: String,
     verifier: String,
     intent: OidcIntent = OidcIntent.Login,
-  ) {
-    pending = PendingOidcLogin(serverUrl, verifier, now(), intent)
-  }
+  ): PendingOidcLogin = PendingOidcLogin(serverUrl, verifier, now(), intent).also { state.value = it }
+
+  /** The pending flow without clearing it; null when there is none or it is stale. */
+  @Synchronized
+  fun peek(): PendingOidcLogin? = state.value?.takeIf { now() - it.startedAtMs <= OIDC_PENDING_TTL_MS }
 
   /** What the pending flow is for, without clearing it; null when there is none or it is stale. */
-  @Synchronized
-  fun peekIntent(): OidcIntent? = pending?.takeIf { now() - it.startedAtMs <= OIDC_PENDING_TTL_MS }?.intent
+  fun peekIntent(): OidcIntent? = peek()?.intent
 
   /** The pending sign-in, cleared as it is read; null when there is none or it is older than [OIDC_PENDING_TTL_MS]. */
   @Synchronized
-  fun take(): PendingOidcLogin? {
-    val taken = pending ?: return null
-    pending = null
-    return taken.takeIf { now() - it.startedAtMs <= OIDC_PENDING_TTL_MS }
+  fun take(): PendingOidcLogin? = peek().also { state.value = null }
+
+  /** Clears [flow], and leaves any other that was started since. */
+  @Synchronized
+  fun drop(flow: PendingOidcLogin) {
+    if (state.value == flow) state.value = null
   }
 }
+
+/** What the browser brought back for the confirmation [flow]. */
+data class OidcConfirmAnswer(
+  val flow: PendingOidcLogin,
+  val callback: OidcCallback,
+)
 
 object OidcLogin {
   val pending = PendingOidcLoginHolder()
@@ -165,6 +197,8 @@ object OidcLogin {
 
   private val linkCallbackState = MutableStateFlow<OidcCallback?>(null)
 
+  private val confirmCallbackState = MutableStateFlow<OidcConfirmAnswer?>(null)
+
   /** The latest callback from the browser, until the login screen takes it with [consumeCallback]. */
   val callback: StateFlow<OidcCallback?> = callbackState.asStateFlow()
 
@@ -172,20 +206,33 @@ object OidcLogin {
   val linkCallback: StateFlow<OidcCallback?> = linkCallbackState.asStateFlow()
 
   /**
-   * Hands [callback] to the login screen, or, while signed in, a link's answer to the main screen
-   * ([routeOidcCallback]). Anything else is dropped rather than left for a later screen, with the
-   * pending flow unless that is a link in progress ([dropsPendingFlow]).
+   * The answer to a confirmation, with the flow it answers, until the request that started that flow
+   * ends it ([endConfirm]).
+   */
+  val confirmCallback: StateFlow<OidcConfirmAnswer?> = confirmCallbackState.asStateFlow()
+
+  /**
+   * Hands [callback] to the login screen, or, while signed in, a link's answer to the main screen and a
+   * confirmation's to the request waiting for it ([routeOidcCallback]). Anything else is dropped rather
+   * than left for a later screen, with the pending flow unless that is a link or a confirmation in
+   * progress ([dropsPendingFlow]).
    */
   fun deliver(
     callback: OidcCallback,
     signedIn: Boolean,
   ) {
-    val pendingIntent = pending.peekIntent()
-    when (routeOidcCallback(callback, signedIn, pendingIntent)) {
+    val flow = pending.peek()
+    when (routeOidcCallback(callback, signedIn, flow?.intent)) {
       OidcCallbackRoute.LoginScreen -> callbackState.value = callback
       OidcCallbackRoute.Link -> linkCallbackState.value = callback
+      OidcCallbackRoute.Confirm ->
+        if (flow != null) {
+          // The answer first: whoever then finds the flow gone finds its answer too.
+          confirmCallbackState.value = OidcConfirmAnswer(flow, callback)
+          pending.drop(flow)
+        }
       OidcCallbackRoute.Drop -> {
-        if (dropsPendingFlow(callback, pendingIntent)) pending.take()
+        if (!signedIn || dropsPendingFlow(callback, flow?.intent)) pending.take()
         callbackState.value = null
       }
     }
@@ -197,5 +244,27 @@ object OidcLogin {
 
   fun consumeLinkCallback() {
     linkCallbackState.value = null
+  }
+
+  /** The pending flow for a link's answer. A confirmation in progress is not its own, and stays. */
+  fun takeForLink(): PendingOidcLogin? = if (pending.peekIntent() == OidcIntent.Confirm) null else pending.take()
+
+  /**
+   * Waits for the answer to the confirmation [flow]; null when another sign-in took its place, or when
+   * the server has given it up.
+   */
+  suspend fun awaitConfirm(flow: PendingOidcLogin): OidcCallback? {
+    withTimeoutOrNull(OIDC_PENDING_TTL_MS) {
+      merge(pending.current, confirmCallbackState).first {
+        pending.current.value != flow || confirmCallbackState.value?.flow == flow
+      }
+    }
+    return confirmCallbackState.value?.takeIf { it.flow == flow }?.callback
+  }
+
+  /** Ends the confirmation [flow]: an answer that comes later is dropped, and one already here is not kept. */
+  fun endConfirm(flow: PendingOidcLogin) {
+    pending.drop(flow)
+    confirmCallbackState.update { answer -> answer?.takeIf { it.flow != flow } }
   }
 }

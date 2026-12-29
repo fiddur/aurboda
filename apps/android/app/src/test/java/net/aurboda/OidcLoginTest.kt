@@ -1,6 +1,9 @@
 package net.aurboda
 
 import android.net.Uri
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,11 +16,13 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class OidcLoginTest {
     @Before
     fun clearOidcLogin() {
         OidcLogin.consumeCallback()
         OidcLogin.consumeLinkCallback()
+        OidcLogin.confirmCallback.value?.let { OidcLogin.endConfirm(it.flow) }
         OidcLogin.pending.take()
     }
 
@@ -69,6 +74,105 @@ class OidcLoginTest {
             assertEquals(OidcCallbackRoute.LoginScreen, routeOidcCallback(OidcCallback.Failure("x"), false, pending))
             assertEquals(OidcCallbackRoute.Drop, routeOidcCallback(OidcCallback.LinkCode("l"), false, pending))
         }
+    }
+
+    @Test
+    fun `where a callback goes while a confirmation is pending`() {
+        val table =
+            listOf(
+                Triple(OidcCallback.Code("c"), OidcCallbackRoute.Confirm, OidcCallbackRoute.Drop),
+                Triple(OidcCallback.SignupCode("s"), OidcCallbackRoute.Confirm, OidcCallbackRoute.Drop),
+                Triple(OidcCallback.Failure("not_linked"), OidcCallbackRoute.Confirm, OidcCallbackRoute.Drop),
+                Triple(OidcCallback.LinkCode("l"), OidcCallbackRoute.Link, OidcCallbackRoute.Drop),
+            )
+        for ((callback, signedIn, signedOut) in table) {
+            assertEquals("$callback", signedIn, routeOidcCallback(callback, true, OidcIntent.Confirm))
+            assertEquals("$callback, signed out", signedOut, routeOidcCallback(callback, false, OidcIntent.Confirm))
+        }
+    }
+
+    @Test
+    fun `the answer to a confirmation is kept with its flow, for that request alone`() {
+        val flow = OidcLogin.pending.start("https://aurboda.example", "verifier", OidcIntent.Confirm)
+        OidcLogin.deliver(OidcCallback.Code("c"), signedIn = true)
+        assertEquals(OidcConfirmAnswer(flow, OidcCallback.Code("c")), OidcLogin.confirmCallback.value)
+        assertNull(OidcLogin.callback.value)
+        assertNull(OidcLogin.linkCallback.value)
+
+        OidcLogin.deliver(OidcCallback.Code("a second one"), signedIn = true)
+        assertEquals(OidcConfirmAnswer(flow, OidcCallback.Code("c")), OidcLogin.confirmCallback.value)
+
+        OidcLogin.endConfirm(flow)
+        assertNull(OidcLogin.confirmCallback.value)
+    }
+
+    @Test
+    fun `ending a confirmation leaves the flow and the answer of a newer one`() {
+        val first = OidcLogin.pending.start("https://aurboda.example", "first", OidcIntent.Confirm)
+        val second = OidcLogin.pending.start("https://aurboda.example", "second", OidcIntent.Confirm)
+        OidcLogin.endConfirm(first)
+        assertEquals(second, OidcLogin.pending.peek())
+        OidcLogin.deliver(OidcCallback.Code("c"), signedIn = true)
+        OidcLogin.endConfirm(first)
+        assertEquals(OidcConfirmAnswer(second, OidcCallback.Code("c")), OidcLogin.confirmCallback.value)
+    }
+
+    @Test
+    fun `whoever waits for a confirmation gets only the answer to its own flow`() = runTest {
+        val first = OidcLogin.pending.start("https://aurboda.example", "first", OidcIntent.Confirm)
+        val older = async { OidcLogin.awaitConfirm(first) }
+        testScheduler.runCurrent()
+        val second = OidcLogin.pending.start("https://aurboda.example", "second", OidcIntent.Confirm)
+        OidcLogin.deliver(OidcCallback.Code("c"), signedIn = true)
+        assertNull(older.await())
+        assertEquals(OidcCallback.Code("c"), OidcLogin.awaitConfirm(second))
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `an answer after the confirmation has ended is dropped`() {
+        val flow = OidcLogin.pending.start("https://aurboda.example", "verifier", OidcIntent.Confirm)
+        OidcLogin.endConfirm(flow)
+        for (callback in listOf(OidcCallback.Code("c"), OidcCallback.SignupCode("s"), OidcCallback.Failure("failed"))) {
+            OidcLogin.deliver(callback, signedIn = true)
+            assertNull("$callback", OidcLogin.confirmCallback.value)
+            assertNull("$callback", OidcLogin.callback.value)
+        }
+    }
+
+    @Test
+    fun `a code while a login or a link is pending does not go to a confirmation`() {
+        for (intent in listOf(OidcIntent.Login, OidcIntent.Link)) {
+            OidcLogin.pending.start("https://aurboda.example", "verifier", intent)
+            OidcLogin.deliver(OidcCallback.Code("c"), signedIn = true)
+            assertNull("$intent", OidcLogin.confirmCallback.value)
+        }
+    }
+
+    @Test
+    fun `a callback while signed out ends a pending confirmation and does not reach the login screen`() {
+        for (callback in listOf(OidcCallback.Code("c"), OidcCallback.LinkCode("l"), OidcCallback.Failure("failed"))) {
+            OidcLogin.pending.start("https://aurboda.example", "verifier", OidcIntent.Confirm)
+            OidcLogin.deliver(callback, signedIn = false)
+            assertNull("$callback", OidcLogin.callback.value)
+            assertNull("$callback", OidcLogin.confirmCallback.value)
+            assertNull("$callback", OidcLogin.pending.take())
+        }
+    }
+
+    @Test
+    fun `a stray link code takes a link or a login with it, and leaves a confirmation in progress`() {
+        OidcLogin.pending.start("https://aurboda.example", "link", OidcIntent.Link)
+        assertEquals("link", OidcLogin.takeForLink()?.verifier)
+        OidcLogin.pending.start("https://aurboda.example", "login", OidcIntent.Login)
+        assertEquals("login", OidcLogin.takeForLink()?.verifier)
+        assertNull(OidcLogin.takeForLink())
+
+        val flow = OidcLogin.pending.start("https://aurboda.example", "confirm", OidcIntent.Confirm)
+        OidcLogin.deliver(OidcCallback.LinkCode("l"), signedIn = true)
+        assertEquals(OidcCallback.LinkCode("l"), OidcLogin.linkCallback.value)
+        assertNull(OidcLogin.takeForLink())
+        assertEquals(flow, OidcLogin.pending.peek())
     }
 
     @Test
@@ -132,6 +236,9 @@ class OidcLoginTest {
             assertFalse("$callback", dropsPendingFlow(callback, OidcIntent.Link))
         }
         assertTrue(dropsPendingFlow(OidcCallback.LinkCode("l"), OidcIntent.Link))
+        for (callback in strays + OidcCallback.LinkCode("l")) {
+            assertFalse("$callback", dropsPendingFlow(callback, OidcIntent.Confirm))
+        }
     }
 
     @Test

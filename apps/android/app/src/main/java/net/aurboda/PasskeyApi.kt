@@ -21,6 +21,7 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -50,14 +51,14 @@ internal fun passkeyRpId(requestJson: String): String? =
  */
 internal fun passkeyLoginError(e: GetCredentialException, rpId: String?, serverUrl: String): PasskeyLoginResult.Error {
   val base = e.message?.takeIf { it.isNotBlank() } ?: "Passkey unavailable"
-  when (e) {
+  return when (e) {
     is GetCredentialCancellationException,
-    is GetCredentialInterruptedException,
-    is NoCredentialException,
+    is GetCredentialInterruptedException -> PasskeyLoginResult.Error(base, code = "cancelled")
+    is NoCredentialException -> PasskeyLoginResult.Error(base)
     is GetCredentialProviderConfigurationException,
-    is GetCredentialUnsupportedException -> return PasskeyLoginResult.Error(base)
+    is GetCredentialUnsupportedException -> PasskeyLoginResult.Error(base, code = "unsupported")
+    else -> PasskeyLoginResult.Error(withAssetLinksHelp(base, rpId, serverUrl), helpUrl = PASSKEY_DOCS_URL)
   }
-  return PasskeyLoginResult.Error(withAssetLinksHelp(base, rpId, serverUrl), helpUrl = PASSKEY_DOCS_URL)
 }
 
 /** [base] followed by where a self-hoster's asset-links file must be for the app to be accepted. */
@@ -100,7 +101,13 @@ internal fun passkeyOtherSiteError(rpId: String?, serverUrl: String): PasskeyLog
 
 sealed class PasskeyLoginResult {
   data class Success(val username: String, val token: String) : PasskeyLoginResult()
-  data class Error(val message: String, val helpUrl: String? = null) : PasskeyLoginResult()
+
+  /** [code] is `cancelled`, `unsupported` or `failed`, as in [PasskeyCreateResult.Failed]. */
+  data class Error(
+    val message: String,
+    val helpUrl: String? = null,
+    val code: String = "failed",
+  ) : PasskeyLoginResult()
 }
 
 /**
@@ -158,6 +165,8 @@ class PasskeyApi(
     } catch (e: GetCredentialException) {
       Log.e(TAG, "Credential Manager error: ${e.message}", e)
       passkeyLoginError(e, rpId, base)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(TAG, "Passkey login failed: ${e.message}", e)
       PasskeyLoginResult.Error(e.message ?: "Passkey login failed")

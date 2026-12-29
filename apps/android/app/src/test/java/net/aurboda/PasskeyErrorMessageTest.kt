@@ -1,6 +1,7 @@
 package net.aurboda
 
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialInterruptedException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
@@ -23,6 +24,7 @@ class PasskeyErrorMessageTest {
     assertTrue(error.message.contains("If health.example.org is a self-hosted server"))
     assertTrue(error.message.contains("https://health.example.org/.well-known/assetlinks.json"))
     assertTrue(error.helpUrl!!.contains("docs/passkeys.md"))
+    assertEquals("failed", error.code)
   }
 
   @Test
@@ -40,11 +42,15 @@ class PasskeyErrorMessageTest {
   @Test
   fun `a cancelled request or no passkey keeps the provider's message alone`() {
     assertEquals(
-      PasskeyLoginResult.Error("User cancelled"),
+      PasskeyLoginResult.Error("User cancelled", code = "cancelled"),
       passkeyLoginError(GetCredentialCancellationException("User cancelled"), "aurboda.net", "https://aurboda.net"),
     )
     assertEquals(
-      PasskeyLoginResult.Error("No credentials available"),
+      PasskeyLoginResult.Error("Interrupted", code = "cancelled"),
+      passkeyLoginError(GetCredentialInterruptedException("Interrupted"), "aurboda.net", "https://aurboda.net"),
+    )
+    assertEquals(
+      PasskeyLoginResult.Error("No credentials available", code = "failed"),
       passkeyLoginError(NoCredentialException("No credentials available"), "aurboda.net", "https://aurboda.net"),
     )
   }
@@ -52,11 +58,11 @@ class PasskeyErrorMessageTest {
   @Test
   fun `a device without a usable Credential Manager gets no asset-links hint`() {
     assertEquals(
-      PasskeyLoginResult.Error("No provider"),
+      PasskeyLoginResult.Error("No provider", code = "unsupported"),
       passkeyLoginError(GetCredentialProviderConfigurationException("No provider"), "aurboda.net", "https://aurboda.net"),
     )
     assertEquals(
-      PasskeyLoginResult.Error("Unsupported"),
+      PasskeyLoginResult.Error("Unsupported", code = "unsupported"),
       passkeyLoginError(GetCredentialUnsupportedException("Unsupported"), "aurboda.net", "https://aurboda.net"),
     )
   }
@@ -119,6 +125,7 @@ class PasskeyErrorMessageTest {
     val error = passkeyOtherSiteError("aurboda.net", "https://evil.example")
     assertTrue(error.message.contains("a passkey of aurboda.net"))
     assertTrue(error.message.contains("(evil.example)"))
+    assertEquals("failed", error.code)
     assertNull(error.helpUrl)
   }
 }

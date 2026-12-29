@@ -1,5 +1,6 @@
 import type { ConfirmationProvider, ConfirmationResponse } from '@aurboda/api-spec'
 
+import type { NativeConfirmError } from '../../embed'
 import type { SignInFailure } from '../../state/auth'
 
 export const APP_CANNOT_ASK =
@@ -22,6 +23,8 @@ export type Ways = Pick<ConfirmationResponse, 'passkey' | 'password' | 'provider
 
 export interface PromptPlace {
   embedded: boolean
+  /** The app around the page signs in for it. An older app does not. */
+  appSignsIn: boolean
   passkeys: boolean
   /** This browser holds another account by now, or none: a new tab would be signed in to that one. */
   otherAccount: boolean
@@ -31,19 +34,22 @@ export interface PromptPlace {
 /** When the server did not say: all that can be offered without, and the server decides. */
 const UNKNOWN_WAYS: Ways = { passkey: true, password: true, providers: [] }
 
-const whatInstead = ({ passkey, providers }: Ways, { embedded, refusal }: PromptPlace): string => {
-  if (embedded) return APP_CANNOT_ASK
+const whatInstead = (
+  { passkey, providers }: Ways,
+  { appSignsIn, embedded, refusal }: PromptPlace,
+): string => {
+  if (embedded) return appSignsIn ? refusal : APP_CANNOT_ASK
   return passkey && providers.length === 0 ? BROWSER_WITHOUT_PASSKEYS : refusal
 }
 
 /** What the prompt offers. `ways` is null when the server did not say. */
 export const confirmView = (ways: Ways | null, place: PromptPlace): ConfirmView => {
   const known = ways ?? UNKNOWN_WAYS
-  const { embedded, otherAccount, passkeys } = place
+  const { appSignsIn, embedded, otherAccount, passkeys } = place
   const offered: Ways = {
-    passkey: known.passkey && passkeys && !embedded,
+    passkey: known.passkey && (embedded ? appSignsIn : passkeys),
     password: known.password,
-    providers: embedded || otherAccount ? [] : known.providers,
+    providers: (embedded ? appSignsIn : !otherAccount) ? known.providers : [],
   }
   const some = offered.password || offered.passkey || offered.providers.length > 0
   return { ...offered, note: some ? null : whatInstead(known, place) }
@@ -54,10 +60,31 @@ export const passwordErrorText = ({ error, reason, status }: SignInFailure): str
   return reason === 'no_answer' ? NO_ANSWER : error
 }
 
+const PASSKEY_UNUSED = 'The passkey was not used. Try again, or pick another way.'
+
 export const passkeyErrorText = ({ error, reason }: SignInFailure): string => {
-  if (reason === 'passkey_unused') return 'The passkey was not used. Try again, or pick another way.'
+  if (reason === 'passkey_unused') return PASSKEY_UNUSED
   return reason === 'no_answer' ? NO_ANSWER : error
 }
 
-export const otherAccountText = (other: string, user: string): string =>
-  `That belongs to the account ${other}. Use one that belongs to ${user}.`
+export const otherAccountText = (other: string | undefined, user: string): string =>
+  `That belongs to ${other ? `the account ${other}` : 'another account'}. Use one that belongs to ${user}.`
+
+/** Null when there is nothing to say: the person has asked the app for something else since. */
+export const appErrorText = (
+  { code, message, username }: NativeConfirmError,
+  user: string,
+): string | null => {
+  switch (code) {
+    case 'cancelled':
+      return PASSKEY_UNUSED
+    case 'not_linked':
+      return 'That sign-in is not linked to your account. Try again with the one you linked.'
+    case 'other_account':
+      return otherAccountText(username, user)
+    case 'replaced':
+      return null
+    default:
+      return message
+  }
+}
