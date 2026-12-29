@@ -311,10 +311,14 @@ and at the end, and the active calories of the session's time range:
 
 ## What is stored on the device
 
-| Key                     | What                                                            |
-| ----------------------- | --------------------------------------------------------------- |
-| `aurboda_strength_live` | The live draft: its id once saved, start time, blocks, last set |
-| `aurboda_strength_log`  | The unsaved past-session form (an edit keeps nothing locally)   |
+| Key                               | What                                                            |
+| --------------------------------- | --------------------------------------------------------------- |
+| `aurboda_strength_live.<account>` | The live draft: its id once saved, start time, blocks, last set |
+| `aurboda_strength_log.<account>`  | The unsaved past-session form (an edit keeps nothing locally)   |
+
+Drafts are kept per account and outlive logging out, so another account in the same browser is never
+offered them. A draft that an older version kept without an account goes to the first account seen after
+the update. Deleting the account removes its drafts from the browser it is deleted in.
 
 Older versions kept the weight step and the rest length on the device too
 (`aurboda_strength_weight_step`, `aurboda_strength_rest_s`). A value stored there is carried into the
@@ -339,7 +343,7 @@ a synced session's sets are changed with the generic edit form.
 
 ## Limits
 
-- One live draft per device; two devices editing one live session at once is last write wins.
+- One live draft per account on a device; two devices editing one live session at once is last write wins.
 - The browser's back and forward buttons are not guarded on the web (the Android app's back button
   is): they leave the live page without asking, and the session stays open to be continued.
 - Pounds are a display and input unit only; everything stored and sent by the API is kg.

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
+import { useAccountStorage } from '../../state/account-storage'
 import { addActivity, updateActivity } from '../../state/api'
 import { detailUrl, STRENGTH_TYPE } from './constants'
 import { clearLogDraft, readLogDraft, writeLogDraft } from './draftStorage'
@@ -19,15 +20,16 @@ export interface EditTarget {
 export const PastSession = ({ edit, back }: { edit?: EditTarget; back?: string }) => {
   const queryClient = useQueryClient()
   const { route } = useLocation()
-  const [initial] = useState(() => (edit ? undefined : readLogDraft()))
+  const storage = useAccountStorage()
+  const [initial] = useState(() => (edit ? undefined : readLogDraft(storage)))
   const [times, setTimes] = useState<SessionTimes>(() => edit?.times ?? initial ?? defaultTimes(new Date()))
   const [blocks, setBlocks] = useState<ExerciseBlock[]>(() => edit?.blocks ?? initial?.blocks ?? [])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | undefined>()
 
   useEffect(() => {
-    if (!edit) writeLogDraft({ ...times, blocks })
-  }, [edit, times, blocks])
+    if (!edit) writeLogDraft({ ...times, blocks }, storage)
+  }, [edit, times, blocks, storage])
 
   const timeField = (key: keyof SessionTimes, label: string, type: string) => (
     <label class="strength-time-field">
@@ -58,7 +60,7 @@ export const PastSession = ({ edit, back }: { edit?: EditTarget; back?: string }
         const response = await addActivity({ activity_type: STRENGTH_TYPE, data, ...interval })
         id = response.data?.id
         if (!response.success || !id) throw new Error(response.error ?? 'not saved')
-        clearLogDraft()
+        clearLogDraft(storage)
       }
       await invalidateStrengthQueries(queryClient)
       route(back ?? detailUrl(id))

@@ -395,6 +395,9 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   origin (`EmbeddedWebScreen`); a page from another instance (a remote challenge)
   gets no `window.AurbodaNative` at all. A page shown logged out (`EmbeddedWebScreen` with no
   username or token, the signup page) gets no auth bridge either.
+- **Storage is shared too.** Every account that has used the app with a server shares the WebView's
+  `localStorage` for it, so what the web app keeps there for an account has the account in its key
+  (`apps/web/src/state/account-storage.ts`).
 - **Tokens come back through one channel.** A page that gets a new session token hands it to the
   app with `window.AurbodaAuthHandback.postMessage('{"token":"…"}')` (`handBackAuthToNative`):
   after a password change or **Sign out everywhere** on the Settings page, after signing up, and after

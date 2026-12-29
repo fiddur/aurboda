@@ -1,7 +1,8 @@
 import { useLocation } from 'preact-iso'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
+import { auth, ensureStatusLoaded, signupMode } from '../state/auth'
+import { signOut } from '../state/leave-session'
 import { headerAuthHrefs } from '../utils/oidc'
 import {
   HELP_LINK,
@@ -241,7 +242,7 @@ function SidebarFooter(props: { url: string; collapsed: boolean }) {
   const { url, collapsed } = props
   const handleLogout = (e: Event) => {
     e.preventDefault()
-    logout()
+    void signOut()
   }
   return (
     <div class="sidebar-footer">

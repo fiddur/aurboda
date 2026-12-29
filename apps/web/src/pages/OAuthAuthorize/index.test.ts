@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   fetchOAuthClient: vi.fn(),
   getSession: vi.fn(),
   leaveEndedSession: vi.fn(),
-  logout: vi.fn(),
+  signOut: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
 vi.mock('../../state/api/sessions', () => mocks)
@@ -111,7 +111,7 @@ describe('a session that has ended', () => {
       await allow()
     }
     expect(mocks.leaveEndedSession).toHaveBeenCalledExactlyOnceWith('session')
-    expect(mocks.logout).not.toHaveBeenCalled()
+    expect(mocks.signOut).not.toHaveBeenCalled()
     expect(root.querySelector('[role=alert]')).toBeNull()
   })
 })

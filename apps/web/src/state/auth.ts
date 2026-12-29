@@ -221,15 +221,22 @@ export const signup = async (
   }
 }
 
-export const logout = () => {
-  const token = auth.value.token
-  if (token) {
-    import('./push-signout').then(({ forgetBrowserPush }) => forgetBrowserPush(token)).catch(() => undefined)
-  }
+/** What the browser keeps of an account next to its session, except for unsaved drafts. */
+export const clearKeptData = (): void => {
   clearCachedDashboards(() => localStorage)
   clearPeriodData(() => sessionStorage)
   clearWhenModes()
+}
+
+/** Resolves once the browser gets no more pushes. Pages sign out with `signOut` (leave-session.ts), which also leaves the page. */
+export const logout = async (): Promise<void> => {
+  const token = auth.value.token
+  clearKeptData()
   auth.value = {}
+  if (!token) return
+  await import('./push-signout')
+    .then(({ forgetBrowserPush }) => forgetBrowserPush(token))
+    .catch(() => undefined)
 }
 
 /**

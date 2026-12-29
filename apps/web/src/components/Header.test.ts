@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../state/auth', () => ({
   auth: { value: { token: 'token', user: 'maja' } },
   ensureStatusLoaded: vi.fn(),
-  logout: vi.fn(),
   signupMode: { value: 'closed' },
 }))
 vi.mock('./NotificationBell', () => ({ NotificationBellLink: () => h('i', { class: 'bell' }) }))

@@ -14,6 +14,7 @@ import {
   stillUploading,
   withoutUploadPlaceholders,
 } from '../../components/MarkdownEditor/image-upload'
+import { useAccountStorage } from '../../state/account-storage'
 import {
   addReply,
   apiErrorMessage,
@@ -30,7 +31,6 @@ import {
   updateJournalEntry,
   uploadNoteAttachment,
 } from '../../state/api'
-import { auth } from '../../state/auth'
 import { ATTACHMENT_SCHEME } from '../../utils/attachment-ref'
 import { browserTimezone } from '../../utils/browserTimezone'
 import { renderMarkdown } from '../../utils/markdown'
@@ -40,8 +40,6 @@ import { type AttachmentChange, attachmentChangesSince, mergeAttachments } from 
 import { type AutosaveStatus, autosaveLabel, createAutosaver, type SaveOutcome } from './autosave'
 import { type ConflictChoice, resolveConflict } from './conflict'
 import {
-  browserStorage,
-  draftStorageFor,
   draftToOffer,
   type EntryDraft,
   loadDraft,
@@ -629,7 +627,7 @@ const replaceUrl = (path: string) => {
 export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templateId?: string }) => {
   const { route } = useLocation()
   const queryClient = useQueryClient()
-  const storage = useMemo(() => draftStorageFor(browserStorage(), auth.value.user), [])
+  const storage = useAccountStorage()
   const templates = useTemplates()
 
   const idRef = useRef<string | undefined>(initialId)

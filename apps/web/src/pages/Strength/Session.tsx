@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Activity } from '../../state/api/types'
 
 import { useWeightUnit } from '../../components/useWeightUnit'
+import { useAccountStorage } from '../../state/account-storage'
 import { fetchActivityById } from '../../state/api'
 import { usePageTitle } from '../../utils/pageTitle'
 import { safeBackPath } from './backPath'
@@ -132,7 +133,8 @@ const SavedSession = ({
     retry: 1,
     staleTime: 0,
   })
-  const [local] = useState(() => readLiveDraft())
+  const storage = useAccountStorage()
+  const [local] = useState(() => readLiveDraft(storage))
   const activity = query.data?.activity
   usePageTitle(activity?.title)
   const mode = useMemo(
@@ -143,9 +145,9 @@ const SavedSession = ({
 
   useEffect(() => {
     if (!liveDraft) return
-    writeLiveDraft(liveDraft)
+    writeLiveDraft(liveDraft, storage)
     onLive({ draft: liveDraft, key: id })
-  }, [liveDraft, id, onLive])
+  }, [liveDraft, id, onLive, storage])
 
   switch (mode.kind) {
     case 'loading':
@@ -182,7 +184,8 @@ const NewSession = ({
 }) => {
   const { route } = useLocation()
   const [startedAt] = useState(() => new Date().toISOString())
-  const [local] = useState(() => readLiveDraft())
+  const storage = useAccountStorage()
+  const [local] = useState(() => readLiveDraft(storage))
   const resumable = resumableDraft(local, { plan, repeat })
   const source = useQuery({
     enabled: !resumable && Boolean(repeat),
@@ -207,7 +210,7 @@ const NewSession = ({
     const draft = fromPlan
       ? newLiveDraft(startedAt, liveBlocksFromPlan(fromPlan.sets), fromPlan.id)
       : newLiveDraft(startedAt, source.data ? planFromSession(setsOfData(source.data.activity.data)) : [])
-    writeLiveDraft(draft)
+    writeLiveDraft(draft, storage)
     onLive({ draft, key: 'new', ...(plan && planSource.isError ? { notice: PLAN_GONE } : {}) })
   }, [
     resumable,
@@ -221,6 +224,7 @@ const NewSession = ({
     startedAt,
     route,
     onLive,
+    storage,
   ])
 
   return <p class="loading">Loading…</p>
