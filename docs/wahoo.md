@@ -2,7 +2,7 @@
 
 Aurboda can connect to your Wahoo account and import every workout recorded with a Wahoo device or app
 (ELEMNT bike computers, the Wahoo app, KICKR sessions). Each workout's FIT file goes through the
-[activity files import](./data-import.md#activity-files), exactly as if you had chosen it on the Import page.
+[activity files import](./data-import.md#activity-files), exactly as if you had chosen it on the Import history tab.
 
 Aurboda asks Wahoo for your profile and your workouts and nothing else. For a route that needs no Wahoo app
 on the server, the Wahoo app can also save rides to a [Dropbox](./dropbox.md) folder.

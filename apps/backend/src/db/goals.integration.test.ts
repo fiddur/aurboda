@@ -3,8 +3,8 @@ import type { Goal } from '@aurboda/api-spec'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { query } from './connection.ts'
-import { getGoals, insertGoal } from './goals.ts'
+import { query, withUserTransaction } from './connection.ts'
+import { getGoals, insertGoal, replaceGoals } from './goals.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -123,6 +123,54 @@ describe('goals', () => {
     }
     await insertGoal(user, goal)
 
+    expect(await getGoals(user)).toEqual([goal])
+  })
+
+  test('replacing the goals keeps the order they are given in', async () => {
+    const user = getTestUser()
+    const goals = Array.from(
+      { length: 12 },
+      (_, i): Goal => ({
+        goal_type: 'metric',
+        id: `b0000001-0000-4000-8000-0000000000${String(99 - i)}`,
+        metric: 'steps',
+        min: i + 1,
+        window: '7d',
+      }),
+    )
+    await replaceGoals(user, goals)
+    expect(await getGoals(user)).toEqual(goals)
+
+    await replaceGoals(user, goals.toReversed())
+    expect(await getGoals(user)).toEqual(goals.toReversed())
+    const times = await query(user, `SELECT DISTINCT created_at FROM goals`)
+    expect(times.rows).toHaveLength(goals.length)
+  })
+
+  test('goals that cannot all be saved leave the ones there were', async () => {
+    const user = getTestUser()
+    const goal: Goal = { goal_type: 'metric', id: ID, metric: 'steps', min: 1, window: '7d' }
+    await replaceGoals(user, [goal])
+    await expect(
+      replaceGoals(user, [
+        { ...goal, min: 2 },
+        { ...goal, id: 'not a uuid' },
+      ]),
+    ).rejects.toThrow()
+    expect(await getGoals(user)).toEqual([goal])
+  })
+
+  test('a list saved while another is being saved replaces that one too', async () => {
+    const user = getTestUser()
+    const goal: Goal = { goal_type: 'metric', id: ID, metric: 'steps', min: 1, window: '7d' }
+    const other: Goal = { ...goal, id: 'b0000001-0000-4000-8000-000000000002' }
+    let replacing: Promise<void> | undefined
+    await withUserTransaction(user, async (tx) => {
+      await insertGoal(tx, other)
+      replacing = replaceGoals(user, [goal])
+      await Promise.race([replacing, new Promise((resolve) => setTimeout(resolve, 200))])
+    })
+    await replacing
     expect(await getGoals(user)).toEqual([goal])
   })
 })

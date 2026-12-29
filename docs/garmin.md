@@ -326,7 +326,7 @@ Garmin does not report a key's expiry, so the reminders go by the date entered w
 
 For history from before any connection, or what the connections do not reach, the Garmin Connect data
 export (Account → Data Management → Export Your Data on garmin.com) can be imported from **Data sources →
-Import → Garmin Connect**, or from the Garmin page's link to it. Activities, sleep and daily summaries go
+Import history → Garmin Connect**, or from the Garmin page's link to it. Activities, sleep and daily summaries go
 through the same processing as the sync, under the same identities (`garmin-activity-<id>`,
 `garmin-sleep-<date>`, `garmin-summary-<date>`), so what was already synced is skipped and a later sync
 does not duplicate it. See [Data import](./data-import.md#garmin-connect).

@@ -1,7 +1,7 @@
 # Data import
 
 Some services let you download everything they hold about you as one file, a data export. The
-**Import** section of the Data sources page (`/data-sources/import`) brings the history in such an
+**Import history** tab of the Data sources page (`/data-sources/import`) brings the history in such an
 export into Aurboda. It works without an API connection to the service, so it is also the way in when
 a service's API is paid or closed, and it can be run again on a newer export: what is already in
 Aurboda is left as it is, apart from Strava activities stored [without their file](#activities-without-their-file)
@@ -16,7 +16,9 @@ export of the whole scrobble history), and [Zero](#zero) (the fasting app's data
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
-The Import section also links to the other ways history comes in: [Cronometer](./features/meals.md#cronometer)
+The Import history tab shows each source's latest import: when it was and how it went, **Import running** while
+files are coming in, **(not finished)** when it was cancelled or stopped on an error, or **Failed** when nothing
+got through. It also links to the other ways history comes in: [Cronometer](./features/meals.md#cronometer)
 (a CSV export of meals), lab reports from a spreadsheet (the Reports page's import), ActivityWatch categories
 (the Screen time categories page) and, for admins, the Livsmedelsverket food library. Those cards are
 listed once, in `apps/web/src/pages/DataSources/Import/importLinks.ts`.
@@ -183,7 +185,7 @@ what failed.`
 1. On strava.com, open **Settings → My Account**.
 2. Under **Download or Delete Your Account**, choose **Get Started**, then **Request Your Archive**.
 3. Strava emails a link to a ZIP file, usually within a few hours.
-4. In Aurboda, open **Data sources → Import → Strava** and choose the ZIP file.
+4. In Aurboda, open **Data sources → Import history → Strava** and choose the ZIP file.
 
 ### What is read
 
@@ -268,7 +270,7 @@ as a warning on the run or as a skipped or failed item with a message.
 1. On garmin.com, sign in, then open **Account → Data Management**.
 2. Choose **Export Your Data**, then **Request Data Export**.
 3. Garmin emails a link to a ZIP file, usually within a few days. It is often several gigabytes.
-4. In Aurboda, open **Data sources → Import → Garmin Connect** and choose the ZIP file as downloaded,
+4. In Aurboda, open **Data sources → Import history → Garmin Connect** and choose the ZIP file as downloaded,
    unopened.
 
 ### What is read
@@ -401,7 +403,7 @@ every app that wrote to it) and **Google Health** (the Fitbit data, as CSV). Bot
 2. Choose **Deselect all**, then select **Fit** and **Google Health**.
 3. Choose **Next step**. As file type pick **.tgz** (recommended: one file, up to 50 GB); .zip works too.
 4. Choose **Create export**. Google emails you when it is ready, often within hours.
-5. In Aurboda, open **Data sources → Import → Google (Fit and Health)** and choose the downloaded file.
+5. In Aurboda, open **Data sources → Import history → Google (Fit and Health)** and choose the downloaded file.
 
 An export is large (hundreds of megabytes packed, gigabytes unpacked), mostly files nothing is done with.
 Large files of `Fit/All Data/` (up to a gigabyte each) are sent in parts (`<path>#<k>`), each part a slice
@@ -502,7 +504,7 @@ sleep segment streams.
 1. Sign in at [account.polar.com](https://account.polar.com).
 2. Open **Download your data** (in the menu, or further down the page) and choose **Download**.
 3. Polar emails you when the ZIP file is ready, which can take a while. Download it within two weeks.
-4. In Aurboda, open **Data sources → Import → Polar Flow** and choose the ZIP file.
+4. In Aurboda, open **Data sources → Import history → Polar Flow** and choose the ZIP file.
 
 The ZIP is flat: every file is at its root (a ZIP re-packed into a folder works too).
 
@@ -601,7 +603,7 @@ export adds what the API sync does not read (sleep, steps, distance and raw hear
 
 1. In the Withings app (Health Mate), open **Settings** and choose **Download your data**.
 2. Withings prepares a ZIP file of CSV files. Download it when it is ready.
-3. In Aurboda, open **Data sources → Import → Withings** and choose the ZIP file.
+3. In Aurboda, open **Data sources → Import history → Withings** and choose the ZIP file.
 
 ### What is read
 
@@ -687,7 +689,7 @@ stored already is skipped by the other (see [Health Bridge](./health-bridge.md#w
 2. Tap **Export All Health Data**, then **Export**. Preparing it can take several minutes.
 3. Save `export.zip` somewhere you can reach from the browser you use Aurboda in (Files, iCloud Drive, AirDrop
    to a computer).
-4. In Aurboda, open **Data sources → Import → Apple Health** and choose `export.zip`.
+4. In Aurboda, open **Data sources → Import history → Apple Health** and choose `export.zip`.
 
 The ZIP holds one folder, `apple_health_export/`, with `export.xml` (everything the Health app holds),
 `export_cda.xml` (the same as a clinical document, not read), `workout-routes/*.gpx` (one file per workout
@@ -833,7 +835,7 @@ Oura's API needs an active Oura membership; the data export does not.
 1. Sign in to the Oura membership hub ([membership.ouraring.com](https://membership.ouraring.com)) in a browser.
 2. Open the data export and request your data.
 3. Oura emails you when the export is ready. Download it.
-4. In Aurboda, open **Data sources → Import → Oura** (the Oura Ring page links there too) and choose the ZIP
+4. In Aurboda, open **Data sources → Import history → Oura** (the Oura Ring page links there too) and choose the ZIP
    file, or the JSON and CSV files in it, or drop them on the page.
 
 ### What is read
@@ -920,7 +922,7 @@ Any number of activity files, from any device or app: Suunto, Coros, Wahoo, Zwif
 per-activity export most apps have. Files an app saves to Dropbox, such as Wahoo's, or that you keep in
 Nextcloud, can arrive by themselves instead: [Dropbox](./dropbox.md) and
 [Nextcloud](./nextcloud.md#activity-files) watch a folder and import each new file through this import, one run
-per sync, and [Wahoo](./wahoo.md) does the same for the workouts in a Wahoo account. In Aurboda, open **Data sources → Import → Activity files** (the Add page
+per sync, and [Wahoo](./wahoo.md) does the same for the workouts in a Wahoo account. In Aurboda, open **Data sources → Import history → Activity files** (the Add page
 links there too, under its activity form) and choose the files, or drop them on the page. They can be:
 
 - FIT, GPX or TCX files, gzipped (`.fit.gz`, `.gpx.gz`, `.tcx.gz`) or not. The format is told by the content,
@@ -976,7 +978,7 @@ is not available (it needs Last.fm Pro since December 2026) or for the years bef
 2. Enter your Last.fm username, choose **Scrobbles** (not Loved tracks) and **CSV**, and download the file,
    `recenttracks-<user>-<time>.csv` (the older tool names it `scrobbles-<user>-<time>.csv`). A long history
    takes a while to fetch: 20 years, about 120,000 scrobbles, is a 20 MB file.
-3. In Aurboda, open **Data sources → Import → Last.fm** (the Last.fm page links there too) and choose the CSV file,
+3. In Aurboda, open **Data sources → Import history → Last.fm** (the Last.fm page links there too) and choose the CSV file,
    or a ZIP of it, or drop it on the page.
 
 ### What is read
@@ -1016,7 +1018,7 @@ The fasts logged in the [Zero](https://zerolongevity.com/) fasting app, with the
 
 1. Ask Zero for your data: in the app, contact support or use the privacy or data request option.
 2. Zero emails you a link to a ZIP file, `zero.zip`. Download it.
-3. In Aurboda, open **Data sources → Import → Zero**. The ZIP is encrypted: enter the password Zero gave you for it
+3. In Aurboda, open **Data sources → Import history → Zero**. The ZIP is encrypted: enter the password Zero gave you for it
    in **Password**, then choose the ZIP file, unopened. It is decrypted in the browser, and the password is not
    sent; the field is emptied when the import is done. The password is checked before the import starts: an
    encrypted ZIP chosen without it, or with a wrong one, starts nothing and the page says so. (With ZipCrypto

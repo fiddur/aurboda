@@ -70,6 +70,16 @@
   color: var(--gray-500);
 }
 
+.challenges-start {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--color-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .challenge-list {
   list-style: none;
   padding: 0;
@@ -266,7 +276,6 @@
 }
 
 .challenge-create {
-  margin-top: 2rem;
   padding: 1.25rem;
   border: 1px solid var(--gray-200);
   border-radius: 10px;
@@ -320,6 +329,7 @@
 
 .challenge-create-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
 }
 

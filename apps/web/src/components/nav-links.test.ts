@@ -286,7 +286,9 @@ describe('pageTitleForPath', () => {
     expect(pageTitleForPath('/journal/tags')).toBe('Journal tags')
     expect(pageTitleForPath('/fitness/edit')).toBe('Edit scorecard')
     expect(pageTitleForPath('/fitness/test/new')).toBe('Fitness test')
-    expect(pageTitleForPath('/data-sources/import')).toBe('Import')
+    expect(pageTitleForPath('/data-sources/import')).toBe('Data sources')
+    expect(pageTitleForPath('/data-sources/import/strava')).toBe('Data sources')
+    expect(pageTitleForPath('/data-sources/import/cronometer')).toBe('Import from Cronometer')
     expect(pageTitleForPath('/changelog?before=2026-11-01')).toBe("What's new")
   })
 
@@ -323,7 +325,7 @@ describe('parentPathFor', () => {
     ['/check-ins/c1', '/check-ins'],
     ['/check-ins/c1/edit', '/check-ins/c1'],
     ['/data-sources/oura', '/data-sources'],
-    ['/data-sources/import', '/data-sources'],
+    ['/data-sources/import/strava', '/data-sources/import'],
     ['/data-sources/import/cronometer', '/data-sources/import'],
     ['/admin/users', '/admin'],
     ['/admin/users/maja', '/admin/users'],
@@ -357,6 +359,7 @@ describe('parentPathFor', () => {
     '/fitness',
     '/admin',
     '/shared-dashboards',
+    '/data-sources/import',
     '/settings',
     '/notifications',
     '/strength/progress',
@@ -401,6 +404,7 @@ describe('the routes in index.tsx', () => {
     '/blog',
     '/challenges/join',
     '/changelog',
+    '/data-sources/import',
     '/help',
     '/login',
     '/login/oidc',

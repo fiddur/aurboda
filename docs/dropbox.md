@@ -3,7 +3,7 @@
 Aurboda can watch one folder in your Dropbox and import every activity file that lands in it. Apps that
 upload their rides or runs to Dropbox — [Wahoo](#wahoo) most of all — then reach Aurboda with no upload by
 hand. Each file goes through the [activity files import](./data-import.md#activity-files), exactly as if you
-had chosen it on the Import page.
+had chosen it on the Import history tab.
 
 ## What is synced
 

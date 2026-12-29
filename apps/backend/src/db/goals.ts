@@ -1,6 +1,8 @@
 import type { Goal, MeasureGoal, MetricGoal, TrendGoal } from '@aurboda/api-spec'
 
-import { query } from './connection.ts'
+import type { Queryable } from './pool.ts'
+
+import { query, withUserTransaction } from './connection.ts'
 
 const rowBounds = (row: Record<string, unknown>): { max?: number; min?: number } => ({
   ...(row.max_value != null ? { max: row.max_value as number } : {}),
@@ -62,13 +64,13 @@ export const getGoals = async (user: string): Promise<Goal[]> => {
   return result.rows.map(rowToGoal)
 }
 
-export const insertGoal = async (user: string, goal: Goal): Promise<void> => {
+export const insertGoal = async (db: Queryable | string, goal: Goal): Promise<void> => {
   if (goal.goal_type === 'trend') {
     await query(
-      user,
+      db,
       `INSERT INTO goals (id, goal_type, source_type, pattern, half_life_days, display_period, aggregation, min_value, max_value,
-                          measure, filter_field, filter_value)
-       VALUES ($1, 'trend', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                          measure, filter_field, filter_value, created_at)
+       VALUES ($1, 'trend', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, clock_timestamp())
        ON CONFLICT (id) DO UPDATE SET
          goal_type = 'trend',
          source_type = EXCLUDED.source_type,
@@ -101,9 +103,9 @@ export const insertGoal = async (user: string, goal: Goal): Promise<void> => {
     )
   } else if (goal.goal_type === 'measure') {
     await query(
-      user,
-      `INSERT INTO goals (id, goal_type, activity_type, measure, filter_field, filter_value, aggregation, min_value, max_value, time_window)
-       VALUES ($1, 'measure', $2, $3, $4, $5, $6, $7, $8, $9)
+      db,
+      `INSERT INTO goals (id, goal_type, activity_type, measure, filter_field, filter_value, aggregation, min_value, max_value, time_window, created_at)
+       VALUES ($1, 'measure', $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())
        ON CONFLICT (id) DO UPDATE SET
          goal_type = 'measure',
          activity_type = EXCLUDED.activity_type,
@@ -134,9 +136,9 @@ export const insertGoal = async (user: string, goal: Goal): Promise<void> => {
     )
   } else {
     await query(
-      user,
-      `INSERT INTO goals (id, goal_type, metric, min_value, max_value, time_window)
-       VALUES ($1, 'metric', $2, $3, $4, $5)
+      db,
+      `INSERT INTO goals (id, goal_type, metric, min_value, max_value, time_window, created_at)
+       VALUES ($1, 'metric', $2, $3, $4, $5, clock_timestamp())
        ON CONFLICT (id) DO UPDATE SET
          goal_type = 'metric',
          metric = EXCLUDED.metric,
@@ -158,13 +160,16 @@ export const insertGoal = async (user: string, goal: Goal): Promise<void> => {
   }
 }
 
-export const replaceGoals = async (user: string, goals: Goal[]): Promise<void> => {
-  await query(user, `DELETE FROM goals`)
-
-  for (const goal of goals) {
-    await insertGoal(user, goal)
-  }
-}
+/**
+ * All or nothing, so that nobody reads a list that is half replaced, and one at a time. The goals are kept in the
+ * order they were inserted, which `NOW()` would lose: it is the same all through a transaction.
+ */
+export const replaceGoals = async (user: string, goals: Goal[]): Promise<void> =>
+  withUserTransaction(user, async (tx) => {
+    await query(tx, `LOCK TABLE goals IN SHARE ROW EXCLUSIVE MODE`)
+    await query(tx, `DELETE FROM goals`)
+    for (const goal of goals) await insertGoal(tx, goal)
+  })
 
 export const deleteGoal = async (user: string, id: string): Promise<boolean> => {
   const result = await query(user, `DELETE FROM goals WHERE id = $1`, [id])
