@@ -3,7 +3,7 @@ import type { SearchIndexing, UserSettingsResponse } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'preact/hooks'
 
-import { fetchUserSettings, updateUserSettings } from '../state/api'
+import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { afterSave, type SaveOutcome, searchIndexingSwitches } from './searchIndexing'
@@ -36,7 +36,7 @@ export function SearchIndexingSettings() {
 
   const save = useMutation({
     mutationFn: (switches: Partial<SearchIndexing>) => updateUserSettings({ search_indexing: switches }),
-    onError: (err) => settle({ error: err instanceof Error ? err.message : 'Failed to save', ok: false }),
+    onError: (err) => settle({ error: requestErrorMessage(err, 'Failed to save'), ok: false }),
     onSuccess: (result) => settle({ ok: true }, result),
     mutationKey: MUTATION_KEY,
     // One save at a time, so the last answer stored is the newest state of all six switches.

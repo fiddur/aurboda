@@ -1,0 +1,73 @@
+.confirm-dialog {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.confirm-dialog::backdrop {
+  background: var(--black-a50);
+}
+
+.confirm-dialog[open],
+.confirm-dialog form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.confirm-dialog h2,
+.confirm-dialog p {
+  margin: 0;
+}
+
+.confirm-dialog h2 {
+  font-size: 1.25rem;
+}
+
+.confirm-dialog label {
+  font-weight: 500;
+}
+
+/* For password managers, which fill and save the username with the password; not shown. */
+.confirm-dialog-username {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.confirm-dialog input[type='password'] {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.75rem;
+  font-size: 1rem;
+  color: inherit;
+  background: var(--color-surface);
+  border: 1px solid var(--color-text-muted);
+  border-radius: 4px;
+}
+
+.confirm-dialog button {
+  min-height: 44px;
+}
+
+.confirm-dialog button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.confirm-dialog :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.confirm-dialog-error {
+  color: var(--color-danger-text-3);
+}

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { fetchUserSettings, updateUserSettings } from '../state/api'
+import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { parseTimeConstant, type TimeConstantKey, withTimeConstant } from '../utils/trainingLoad'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
@@ -61,7 +61,7 @@ export function TrainingLoadSettings() {
       setDrafts(({ [key]: _saved, ...rest }) => rest)
       setStatus({ status: 'saved', time: new Date() })
     } catch (err) {
-      setStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+      setStatus({ error: requestErrorMessage(err, 'Failed to save'), status: 'error' })
     }
   }
 

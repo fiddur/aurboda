@@ -6,6 +6,7 @@ import {
   deleteSensitivityFlag,
   fetchSensitivityFlags,
   fetchUserSettings,
+  requestErrorMessage,
   updateUserSettings,
 } from '../state/api'
 import { auth } from '../state/auth'
@@ -53,7 +54,7 @@ export function MealPreferencesSettings() {
     },
     onError: (err) => {
       setSaveStatus({
-        error: err instanceof Error ? err.message : 'Failed to save',
+        error: requestErrorMessage(err, 'Failed to save'),
         status: 'error',
       })
     },
@@ -62,7 +63,7 @@ export function MealPreferencesSettings() {
   const flagSaveSettled = (err?: unknown) => {
     if (err) {
       setSaveStatus({
-        error: err instanceof Error ? err.message : 'Failed to save',
+        error: requestErrorMessage(err, 'Failed to save'),
         status: 'error',
       })
     } else {

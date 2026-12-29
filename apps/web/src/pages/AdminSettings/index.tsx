@@ -50,6 +50,7 @@ import {
   publicTagPath,
   removePublicTagBlock,
   removeRelay,
+  requestErrorMessage,
   unhidePublicTagPost,
   updateAdminSettings,
 } from '../../state/api'
@@ -64,7 +65,7 @@ const signupModeDescriptions: Record<SignupMode, string> = {
   open: 'Anyone visiting the site can create an account.',
 }
 
-const getErrorMessage = (err: unknown): string => (err instanceof Error ? err.message : 'Failed to save')
+const getErrorMessage = (err: unknown): string => requestErrorMessage(err, 'Failed to save')
 
 const formatExpiryTime = (expiresAt: Date): string => {
   const now = new Date()
@@ -1094,7 +1095,7 @@ function OfficialFeedSection() {
         setTagsText(null)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1208,7 +1209,7 @@ function PublicTagPagesSection() {
         setDaysText(null)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1308,7 +1309,7 @@ function PublicTagModerationSection() {
         after?.(result)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1443,7 +1444,7 @@ function FederationSection() {
         setHostText(null)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1541,7 +1542,7 @@ function RelaysField() {
         after?.()
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],

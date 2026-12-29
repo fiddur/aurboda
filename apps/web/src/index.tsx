@@ -5,6 +5,7 @@ import axios from 'axios'
 import { render } from 'preact'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 
+import { askToConfirm, ConfirmDialog } from './components/ConfirmDialog/index.jsx'
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
@@ -15,12 +16,13 @@ import { useLiveNotifications } from './components/useLiveNotifications.js'
 import { useNotificationReadParam } from './components/useNotificationReadParam.js'
 import { usePushReconcile } from './components/usePushReconcile.js'
 import { API_URL } from './config.js'
-import { isEmbedded } from './embed.js'
+import { handBackAuthToNative, isEmbedded, readNativeAuth } from './embed.js'
 import { lazyPage } from './lazyPage.js'
 import { NotFound } from './pages/_404.jsx'
 import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
 import { renewSessionToken } from './state/api/sessions.js'
 import { auth, type AuthState, logout } from './state/auth.js'
+import { createConfirmRetry, markSessionUser } from './state/confirm.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
@@ -330,6 +332,7 @@ function AppShell() {
         </main>
         {!embedded && shouldShowSiteFooter(path, isLoggedIn) && <Footer />}
       </div>
+      <ConfirmDialog />
     </>
   )
 }
@@ -376,9 +379,29 @@ const checkSession = createSessionCheck({
   storedToken: () => storedAuth().token,
 })
 
+axios.interceptors.request.use(
+  markSessionUser(() => auth.value),
+  undefined,
+  { synchronous: true },
+)
+
+const confirmRetry = createConfirmRetry({
+  ask: askToConfirm,
+  current: () => auth.value,
+  embedded: isEmbedded,
+  handBackToApp: handBackAuthToNative,
+  resend: (config) => axios.request(config),
+  store: (state) => {
+    auth.value = state
+  },
+  stored: () => (isEmbedded() ? (readNativeAuth() ?? {}) : storedAuth()),
+})
+
 // A 402 means the account just turned read-only: refresh the plan so the banner says so.
 // A 401 may mean the session was ended (a password change or reset elsewhere).
 axios.interceptors.response.use(undefined, (error: unknown) => {
+  const confirmed = confirmRetry(error)
+  if (confirmed) return confirmed
   if (axios.isAxiosError(error) && error.response?.status === 402) {
     void queryClient.invalidateQueries({ queryKey: ['myPlan'] })
   }

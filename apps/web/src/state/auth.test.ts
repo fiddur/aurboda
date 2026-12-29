@@ -1,5 +1,5 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as Embed from '../embed'
 import type * as AuthState from './auth'
@@ -10,6 +10,8 @@ vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<{ AxiosError: typeof AxiosError; default: typeof axios }>()
   return { ...actual, default: { ...actual.default, get: vi.fn(), post: vi.fn() } }
 })
+const startAuthentication = vi.hoisted(() => vi.fn())
+vi.mock('@simplewebauthn/browser', () => ({ startAuthentication }))
 vi.mock('../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../embed', async (importOriginal) => ({
   ...(await importOriginal<typeof Embed>()),
@@ -80,6 +82,70 @@ describe('auth failure logging', () => {
     await state.signup('alice', PASSWORD)
 
     expect(errorSpy.mock.calls).toEqual([['Signup failed', 'network']])
+  })
+})
+
+describe('a new session', () => {
+  const mine = { token: 'mine', user: 'alice' }
+  const closed = Object.assign(new Error('The operation was not allowed.'), { name: 'NotAllowedError' })
+  const passkeyAnswers = (verify: unknown) => {
+    vi.mocked(axios.post)
+      .mockResolvedValueOnce({ data: { options_json: '{}' } })
+      .mockResolvedValueOnce(verify)
+    startAuthentication.mockResolvedValueOnce({ id: 'credential' })
+  }
+  const verified = { data: { is_admin: true, token: 'new', username: 'bob', verified: true } }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    state.auth.value = mine
+  })
+
+  it('asked for with a password is given back, not stored', async () => {
+    vi.mocked(axios.post).mockResolvedValueOnce({ data: { is_admin: true, token: 'new' } })
+    expect(await state.requestPasswordSession('alice', PASSWORD)).toEqual({
+      addLoginMethod: false,
+      session: { is_admin: true, token: 'new', user: 'alice' },
+    })
+    expect(state.auth.value).toBe(mine)
+  })
+
+  it('asked for with a passkey is given back, not stored', async () => {
+    passkeyAnswers(verified)
+    expect(await state.requestPasskeySession()).toEqual({
+      session: { is_admin: true, token: 'new', user: 'bob' },
+    })
+    expect(state.auth.value).toBe(mine)
+  })
+
+  it('is stored by the login page’s own calls', async () => {
+    vi.mocked(axios.post).mockResolvedValueOnce({ data: { add_login_method: true, token: 'new' } })
+    expect(await state.login('alice', PASSWORD)).toEqual({ addLoginMethod: true, success: true })
+    expect(state.auth.value).toEqual({ is_admin: undefined, token: 'new', user: 'alice' })
+
+    passkeyAnswers(verified)
+    expect(await state.loginWithPasskey()).toEqual({ success: true })
+    expect(state.auth.value).toEqual({ is_admin: true, token: 'new', user: 'bob' })
+  })
+
+  it.each([
+    ['refused', failedRequest(401), { error: 'Invalid credentials', status: 401 }],
+    ['not answered', failedRequest(), { error: 'Login failed', reason: 'no_answer', status: undefined }],
+  ])('with a password that is %s says why', async (_label, error, failure) => {
+    vi.mocked(axios.post).mockRejectedValueOnce(error)
+    expect(await state.requestPasswordSession('alice', PASSWORD)).toEqual(failure)
+    expect(state.auth.value).toBe(mine)
+  })
+
+  it('tells a passkey prompt that was closed from a server that did not answer', async () => {
+    vi.mocked(axios.post).mockResolvedValueOnce({ data: { options_json: '{}' } })
+    startAuthentication.mockRejectedValueOnce(closed)
+    expect(await state.requestPasskeySession()).toEqual({
+      error: 'Passkey prompt was cancelled or timed out.',
+      reason: 'passkey_unused',
+    })
+    vi.mocked(axios.post).mockRejectedValueOnce(failedRequest())
+    expect(await state.requestPasskeySession()).toMatchObject({ reason: 'no_answer' })
   })
 })
 

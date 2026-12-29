@@ -289,6 +289,10 @@ export const apiErrorMessage = (error: unknown, fallback: string): string => {
   return fallback
 }
 
+/** `apiErrorMessage`, with the error's own message where the server gave none. */
+export const requestErrorMessage = (error: unknown, fallback: string): string =>
+  apiErrorMessage(error, error instanceof Error ? error.message : fallback)
+
 /** Follow a fediverse actor by handle (`@user@host`, `user@host`, or actor URL). */
 export const followActor = async (handle: string): Promise<FollowingActor> => {
   let response

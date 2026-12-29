@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 
 import type { UpdateSettingsInput } from '../state/api'
 
-import { fetchUserSettings, updateUserSettings } from '../state/api'
+import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { formatTagsInput, invalidTagTokens, parseTagsInput } from './hashtags'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
@@ -22,8 +22,7 @@ export function SharingSettings() {
 
   const save = useMutation({
     mutationFn: (params: UpdateSettingsInput) => updateUserSettings(params),
-    onError: (err) =>
-      setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' }),
+    onError: (err) => setSaveStatus({ error: requestErrorMessage(err, 'Failed to save'), status: 'error' }),
     onMutate: () => setSaveStatus({ status: 'saving' }),
     onSuccess: (result) => {
       queryClient.setQueryData(['userSettings'], result)

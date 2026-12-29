@@ -164,6 +164,7 @@
     "GET /archive-imports/sources",
     "GET /archive-imports/{id}",
     "GET /archive-imports/{id}/items",
+    "GET /auth/confirmation",
     "GET /auth/dropbox/connect",
     "GET /auth/garmin/oauth/connect",
     "GET /auth/gravl/connect",

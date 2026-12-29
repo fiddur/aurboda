@@ -5,7 +5,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'preact/hooks'
 
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
-import { type AdminSettings, fetchAdminSettings, updateAdminSettings } from '../../state/api'
+import {
+  type AdminSettings,
+  fetchAdminSettings,
+  requestErrorMessage,
+  updateAdminSettings,
+} from '../../state/api'
 import { clearedCredentials, credentialsStatus, typedCredentials } from './oauthAppCredentials'
 
 type SettingName = keyof UpdateAdminSettingsBody & string
@@ -63,7 +68,7 @@ export function OAuthAppCredentialsSection({
         setValues({})
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+        setSaveStatus({ error: requestErrorMessage(err, 'Failed to save'), status: 'error' })
       }
     },
     [queryClient],

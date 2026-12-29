@@ -31,7 +31,7 @@ import { SharingSettings } from '../../components/SharingSettings'
 import { StrengthSettings } from '../../components/StrengthSettings'
 import { TimeZoneSettings } from '../../components/TimeZoneSettings'
 import { TrainingLoadSettings } from '../../components/TrainingLoadSettings'
-import { fetchUserSettings, updateUserSettings } from '../../state/api'
+import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../../state/api'
 import { auth } from '../../state/auth'
 import { defaultHrZoneThresholds } from '../../utils/hrZones'
 import {
@@ -99,7 +99,7 @@ export function Settings() {
         setStatus({ status: 'saved', time: new Date() })
       } catch (err) {
         setStatus({
-          error: err instanceof Error ? err.message : 'Failed to save',
+          error: requestErrorMessage(err, 'Failed to save'),
           status: 'error',
         })
       }
