@@ -17,6 +17,7 @@ import {
 } from '../../state/api'
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY } from '../../theme'
+import { usePageTitle } from '../../utils/pageTitle'
 import { Adherence } from './Adherence'
 import {
   type AnswerDraft,
@@ -528,6 +529,7 @@ export function CheckInFill() {
     queryFn: () => fetchCheckInForm(id),
     queryKey: checkInKeys.form(id),
   })
+  usePageTitle(form?.name)
 
   if (!isLoggedIn) {
     return (

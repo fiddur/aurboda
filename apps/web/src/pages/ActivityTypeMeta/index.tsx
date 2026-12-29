@@ -28,6 +28,7 @@ import { ACTIVITY_FALLBACK_COLOR, CHART_PRIMARY, TREND_COLORS } from '../../them
 import { displayCategoryOptions } from '../../utils/displayCategories'
 import { toDisplayName } from '../../utils/displayName'
 import { suggestEmoji } from '../../utils/emojiLookup'
+import { usePageTitle } from '../../utils/pageTitle'
 import { BuiltInMatchSection } from './BuiltInMatchSection'
 import { ItemGroupsSection } from './ItemGroupsSection'
 import { MuscleGroupSection } from './MuscleGroupSection'
@@ -765,6 +766,7 @@ export function ActivityTypeMeta() {
 
   const typeDef = definitions?.find((d) => d.name === name)
   const { displayName, icon, color, category, showOnTimeline, isDuration } = resolveTypeDef(typeDef, name)
+  usePageTitle(displayName)
 
   return (
     <div class="page page--full activity-type-meta-page">

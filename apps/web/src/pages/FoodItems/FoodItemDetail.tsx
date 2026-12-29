@@ -24,6 +24,7 @@ import {
 import { auth } from '../../state/auth'
 import { OPEN_FOOD_FACTS_SOURCE, openFoodFactsProductUrl } from '../../utils/barcode'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
+import { usePageTitle } from '../../utils/pageTitle'
 import './FoodItemDetail.css'
 import { RecipeSourceBlock } from './RecipeSourceBlock'
 
@@ -563,6 +564,7 @@ function NameHeading({
   setName: (v: string) => void
   commitName: () => void
 }) {
+  usePageTitle(item.name)
   return (
     <h1 class="fi-name-heading">
       {item.icon && isEmoji(item.icon) && <span class="fi-icon-display">{item.icon}</span>}

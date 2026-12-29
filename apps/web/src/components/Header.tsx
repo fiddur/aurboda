@@ -4,13 +4,17 @@ import { useLocation } from 'preact-iso'
 import { useCallback, useEffect, useState } from 'preact/hooks'
 
 import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
+import { canGoBackInApp } from '../utils/inAppHistory'
 import { headerAuthHrefs } from '../utils/oidc'
+import { pageParentOf, pageTitleOf } from '../utils/pageTitle'
+import { claimClick, isPlainLeftClick } from '../utils/plainClick'
 import {
   HELP_LINK,
   isLinkActive,
   NAV_TOP_LINKS,
   type NavSection,
   pageTitleForPath,
+  parentPathFor,
   SETTINGS_LINK,
   visibleLinks,
   visibleSections,
@@ -122,8 +126,42 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
   )
 }
 
+const parentOf = (path: string, url: string): string | null =>
+  pageParentOf(path) ?? parentPathFor(url, auth.value.user)
+
+/** The parent takes the page's place in the history: as a new entry, its own Back would return to the page. */
+const goBack = (parent: string, route: ReturnType<typeof useLocation>['route']) => (e: MouseEvent) => {
+  if (!isPlainLeftClick(e)) return
+  claimClick(e)
+  if (canGoBackInApp()) {
+    history.back()
+    return
+  }
+  route(parent, true)
+  window.scrollTo(0, 0)
+}
+
+const BackLink = ({ parent }: { parent: string }) => (
+  <a href={parent} class="nav-mobile-back" aria-label="Back" onClick={goBack(parent, useLocation().route)}>
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M19 12H5M12 19l-7-7 7-7" />
+    </svg>
+  </a>
+)
+
 export function Header() {
-  const { url, query } = useLocation()
+  const { path, url, query } = useLocation()
+  const parent = parentOf(path, url)
   const isLoggedIn = auth.value.token
   const authHrefs = headerAuthHrefs(query.next)
   const canSignup = signupMode.value === 'open'
@@ -153,6 +191,7 @@ export function Header() {
   return (
     <header class="app-header">
       <nav class="nav-mobile">
+        {parent && <BackLink parent={parent} />}
         <button
           class="hamburger-btn"
           onClick={toggleDrawer}
@@ -162,10 +201,12 @@ export function Header() {
         >
           ☰
         </button>
-        <a href="/" class="nav-mobile-brand" aria-label="Aurboda home">
-          <img src="/logo.svg" alt="" width={28} height={28} />
-        </a>
-        <span class="nav-mobile-title">{pageTitleForPath(url)}</span>
+        {!parent && (
+          <a href="/" class="nav-mobile-brand" aria-label="Aurboda home">
+            <img src="/logo.svg" alt="" width={28} height={28} />
+          </a>
+        )}
+        <span class="nav-mobile-title">{pageTitleOf(path) ?? pageTitleForPath(url)}</span>
         <span class="spacer" />
         {isLoggedIn && <NotificationBellLink />}
         {!isLoggedIn && canSignup && (

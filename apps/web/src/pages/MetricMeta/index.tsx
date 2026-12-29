@@ -46,6 +46,7 @@ import {
   metricCatalogQuery,
   metricListQuery,
 } from '../../utils/metricQueries'
+import { usePageTitle } from '../../utils/pageTitle'
 import { formatSourceLabel } from '../../utils/sourceLabel'
 import { FfmiSourcesSection } from './FfmiSources'
 import { metricHowTo } from './howTo'
@@ -601,10 +602,12 @@ function MetricHeader({
 }) {
   const { data: catalog } = useQuery(metricCatalogQuery)
   const { data: customMetrics } = useQuery(customMetricsQuery)
+  const title = metricTitle(metricName, catalog?.entries, customMetrics)
+  usePageTitle(title)
 
   return (
     <div class="metric-meta-header">
-      <h1>{metricTitle(metricName, catalog?.entries, customMetrics)}</h1>
+      <h1>{title}</h1>
       <div class="metric-meta-subtitle">
         <code>{metricName}</code>
         {unit && <span class="metric-meta-unit-badge">{unit}</span>}

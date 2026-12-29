@@ -7,6 +7,7 @@ import { useRoute } from 'preact-iso'
 import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
 import { fetchActivityTypeDefinitions } from '../../state/api'
 import { toDisplayName } from '../../utils/displayName'
+import { usePageTitle } from '../../utils/pageTitle'
 import { unmappedSectionId } from '../ActivityTypeMeta/UnmappedItemValuesSection'
 import { GroupSection } from './GroupSection'
 import { useStrengthScore, useStrengthScoreHistory } from './queries'
@@ -139,6 +140,8 @@ export function StrengthScoreLoader({
   )
 }
 
+const TITLE = 'Strength score'
+
 /** The strength score of a type: overall, over time, and per muscle group the lifts behind it. */
 export function StrengthScore() {
   const { params } = useRoute()
@@ -151,6 +154,7 @@ export function StrengthScore() {
     staleTime: FIVE_MIN,
   })
   const typeName = definitions?.find((d) => d.name === name)?.display_name ?? toDisplayName(name)
+  usePageTitle(TITLE)
 
   return (
     <div class="page page--full activity-type-item-page">
@@ -158,7 +162,7 @@ export function StrengthScore() {
         ← {typeName}
       </a>
       <header class="activity-type-item-header">
-        <h1>Strength score</h1>
+        <h1>{TITLE}</h1>
         <p class="activity-type-item-subtitle">{typeName} · best lifts of the last 90 days</p>
       </header>
       <StrengthScoreLoader field={field} name={name}>
