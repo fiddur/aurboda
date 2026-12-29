@@ -18,6 +18,7 @@ import { GoalProgressView } from './GoalProgressWidget'
 import { HrZonesView } from './HrZonesWidget'
 import { LastSleepView } from './LastSleepWidget'
 import { MetricCardView } from './MetricCardWidget'
+import { dashboardMetricHref } from './metricHref'
 import { PlacesCardView } from './PlacesCardWidget'
 import { QuickLinkView } from './QuickLinkWidget'
 import { RecentActivitiesView } from './RecentActivitiesWidget'
@@ -40,6 +41,8 @@ interface PublicWidgetRendererProps {
   ownerNote?: string
   /** The owner's own view: owner-only links and prompts are shown. */
   owner?: boolean
+  /** The board is being arranged: a metric's card is not a link then. */
+  isEditing?: boolean
 }
 
 const NotForAPeriod = () => <div class="widget-note">Not available for a period</div>
@@ -52,7 +55,10 @@ export function PublicWidgetRenderer({
   customMetrics,
   ownerNote,
   owner = false,
+  isEditing = false,
 }: PublicWidgetRendererProps) {
+  const metricHref = (metric: string) => (owner && !isEditing ? dashboardMetricHref(metric) : undefined)
+
   switch (widget.type) {
     case 'metric_card':
       return (
@@ -60,6 +66,7 @@ export function PublicWidgetRenderer({
           config={widget.config}
           data={data?.type === 'metric_card' ? data.data : null}
           better={widgetMetricBetter(widget.config.metric, customMetrics, widget.config.trend_inverse)}
+          href={metricHref(widget.config.metric)}
         />
       )
     case 'sparkline_card':
@@ -68,6 +75,7 @@ export function PublicWidgetRenderer({
           config={widget.config}
           data={data?.type === 'sparkline_card' ? data.data : null}
           better={widgetMetricBetter(widget.config.metric, customMetrics)}
+          href={metricHref(widget.config.metric)}
         />
       )
     case 'trend_chart':

@@ -105,6 +105,48 @@ describe('analyses leave out windows flagged exclude_from_baseline', () => {
     expect(excluded.history.every((p) => Math.abs(p.value - 50) < 1e-9)).toBe(true)
   })
 
+  test('a trend of HRV by context leaves out the hrv_rmssd samples in the windows', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(
+      user,
+      restingHr('2026-04-20T06:00:00Z', 25, inGathering).map((p) => ({ ...p, metric: 'hrv_rmssd' })),
+    )
+    const input = {
+      end: at('2026-05-14T12:00:00Z'),
+      half_life_days: 7,
+      lookback_days: 20,
+      pattern: 'hrv_awake',
+      source_type: 'metric' as const,
+    }
+    for (const missing_days of ['skip', 'zero'] as const) {
+      const excluded = await getTrend(user, { ...input, exclude_flagged: true, missing_days })
+      expect(excluded.history).toHaveLength(21)
+      expect(excluded.history.every((p) => Math.abs(p.value - 50) < 1e-9)).toBe(true)
+      expect(excluded.flagged_exclusion?.excluded_points).toBe(3)
+    }
+    const included = await getTrend(user, input)
+    expect(Math.max(...included.history.map((p) => p.value))).toBeGreaterThan(50)
+  })
+
+  test('a heart-rate zone trend keeps the windows and says nothing of leaving them out', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(
+      user,
+      restingHr('2026-04-20T06:00:00Z', 25, inGathering).map((p) => ({ ...p, metric: 'heart_rate' })),
+    )
+    const input = {
+      aggregation: 'sum' as const,
+      end: at('2026-05-14T12:00:00Z'),
+      lookback_days: 20,
+      pattern: 'hr_zone_0_sec',
+      source_type: 'metric' as const,
+    }
+    const excluded = await getTrend(user, { ...input, exclude_flagged: true })
+    expect(excluded.history).not.toEqual([])
+    expect(excluded).toEqual(await getTrend(user, input))
+    expect(excluded.flagged_exclusion).toBeUndefined()
+  })
+
   test('bucketed metrics only with exclude_flagged', async () => {
     const user = getTestUser()
     const range = [at('2026-04-28T00:00:00Z'), at('2026-05-08T00:00:00Z')] as const

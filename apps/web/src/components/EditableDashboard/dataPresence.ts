@@ -1,25 +1,18 @@
 import type { DashboardConfig, DashboardSection, DashboardWidget, DataPresence } from '@aurboda/api-spec'
 
-import { contextualHrvMetrics, hrZoneMetrics } from '@aurboda/api-spec'
+import { metricDerivedFrom } from '@aurboda/api-spec'
+
+import { underlyingMetric } from '../widgets/metricHref'
 
 export interface WidgetSources {
   metrics: string[]
   activity_types: string[]
 }
 
-const derivedMetrics: Record<string, string> = {
-  hrv_7day: 'hrv_rmssd',
-  hrv_30day: 'hrv_rmssd',
-  rhr_7day: 'resting_heart_rate',
-  rhr_30day: 'resting_heart_rate',
-  zone2_weekly: 'heart_rate',
-}
-
 /** The metric a widget's metric is read from: zones come from heart rate, contextual HRV from hrv_rmssd. */
 export const storedMetric = (metric: string): string => {
-  if ((hrZoneMetrics as readonly string[]).includes(metric)) return 'heart_rate'
-  if ((contextualHrvMetrics as readonly string[]).includes(metric)) return 'hrv_rmssd'
-  return derivedMetrics[metric] ?? metric
+  const underlying = underlyingMetric(metric)
+  return metricDerivedFrom(underlying) ?? underlying
 }
 
 const metricSource = (metric: string): WidgetSources => ({

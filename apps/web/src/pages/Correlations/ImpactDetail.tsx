@@ -47,6 +47,7 @@ export function ImpactDetail({
   breakdownMetric,
   onBreakdownMetricChange,
   longWindow,
+  inSheet,
   children,
 }: {
   item: SelectedItem
@@ -62,6 +63,8 @@ export function ImpactDetail({
   breakdownMetric: string
   onBreakdownMetricChange: (metric: string) => void
   longWindow: boolean
+  /** The page's own note on a long window is out of sight behind the sheet. */
+  inSheet: boolean
   /** Controls to show above the slicing ones. */
   children?: ComponentChildren
 }) {
@@ -98,9 +101,9 @@ export function ImpactDetail({
         <>
           {longWindow && (
             <p class="window-note">
-              Part of the change is your daily rhythm: a few hours after an evening session is mostly sleep.
-              Use Filter sessions → Sleep in the window to leave such sessions out, or tick Compare with days
-              without it.
+              {inSheet
+                ? 'Part of the change is your daily rhythm: a few hours after an evening session is mostly sleep. Use Filter sessions → Sleep in the window to leave such sessions out, or tick Compare with days without it.'
+                : 'Part of the change is your daily rhythm. Use Filter sessions → Sleep in the window to leave out sessions with sleep in the window, or tick Compare with days without it.'}
             </p>
           )}
           {children}

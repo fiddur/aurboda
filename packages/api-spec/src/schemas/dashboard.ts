@@ -57,6 +57,15 @@ export const builtinDashboardMetrics = [
   'fitness_score',
 ] as const
 
+/** Dashboard metrics that are a view of a metric with a page of its own. */
+export const underlyingDashboardMetrics: Readonly<Record<string, string>> = {
+  hrv_7day: 'hrv_rmssd',
+  hrv_30day: 'hrv_rmssd',
+  rhr_7day: 'resting_heart_rate',
+  rhr_30day: 'resting_heart_rate',
+  zone2_weekly: 'hr_zone_2_sec',
+}
+
 export type BuiltinDashboardMetric = (typeof builtinDashboardMetrics)[number]
 
 /**

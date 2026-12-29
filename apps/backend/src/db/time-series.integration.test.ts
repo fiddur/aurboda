@@ -15,6 +15,7 @@ import {
   getLatestMetricSampleTimeBefore,
   getLatestMetricValuesMulti,
   getMetricMeansForWindows,
+  getTimeBucketStarts,
   getRawDailySums,
   getTimeSeries,
   getTimeSeriesBucketed,
@@ -1213,6 +1214,27 @@ describe('Time Series Integration Tests', () => {
       const user = getTestUser()
 
       expect(await deleteTimeSeriesMetric(user, 'weight')).toEqual([])
+    })
+  })
+
+  describe('getTimeBucketStarts', () => {
+    const times = ['2026-03-30T22:30:00Z', '2026-03-28T23:30:00Z', '2026-03-28T23:30:00Z'].map(
+      (iso) => new Date(iso),
+    )
+    const startsOf = async (bucketSize: string, tz?: string) =>
+      (await getTimeBucketStarts(getTestUser(), times, bucketSize, tz)).map((start) => start.toISOString())
+
+    test('gives each time its local bucket, in the order of the times', async () => {
+      const sunday = '2026-03-28T23:00:00.000Z'
+      expect(await startsOf('1d', 'Europe/Stockholm')).toEqual(['2026-03-30T22:00:00.000Z', sunday, sunday])
+      const monday = '2026-03-22T23:00:00.000Z'
+      expect(await startsOf('1w', 'Europe/Stockholm')).toEqual(['2026-03-29T22:00:00.000Z', monday, monday])
+    })
+
+    test('bins minutes, defaults to UTC and takes no times', async () => {
+      expect((await startsOf('15m'))[0]).toBe('2026-03-30T22:30:00.000Z')
+      expect((await startsOf('1d'))[0]).toBe('2026-03-30T00:00:00.000Z')
+      expect(await getTimeBucketStarts(getTestUser(), [], '1d')).toEqual([])
     })
   })
 
