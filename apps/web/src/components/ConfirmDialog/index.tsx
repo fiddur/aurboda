@@ -215,8 +215,17 @@ export function ConfirmDialog() {
     const remember = ({ target }: FocusEvent) => {
       if (target instanceof HTMLElement && !target.closest('.confirm-dialog')) lastFocused.current = target
     }
+    // A field that saves when it is left would save again, and ask again, after getting the focus back.
+    const forget = ({ target, relatedTarget }: FocusEvent) => {
+      const left = target === lastFocused.current && !relatedTarget && target !== document.activeElement
+      if (left && !prompt.value && !lastFocused.current?.matches(':disabled')) lastFocused.current = null
+    }
     document.addEventListener('focusin', remember)
-    return () => document.removeEventListener('focusin', remember)
+    document.addEventListener('focusout', forget)
+    return () => {
+      document.removeEventListener('focusin', remember)
+      document.removeEventListener('focusout', forget)
+    }
   }, [])
 
   useEffect(() => {

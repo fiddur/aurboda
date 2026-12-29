@@ -238,6 +238,16 @@ describe('closing', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(pressed))
     pressed.remove()
   })
+
+  it('gives no focus back to a field that was left before', async () => {
+    const left = document.body.appendChild(document.createElement('input'))
+    left.focus()
+    left.blur()
+    await ask()
+    await press('Cancel')
+    expect(document.activeElement).toBe(document.body)
+    left.remove()
+  })
 })
 
 it('offers both ways when the server does not say which there are', async () => {
