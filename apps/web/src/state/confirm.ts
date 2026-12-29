@@ -156,16 +156,14 @@ export const createConfirmRetry = ({
 }
 
 export interface SessionWatchDeps {
+  /** The prompt's id, which a session of its own sign-in carries (`confirmed_for`). */
+  id: string
   user: string
   /** The token the tab has as its prompt opens, which was refused. */
   refused: string | undefined
   /** What this browser holds; another tab may have changed it. */
   stored: () => AuthState
   isConfirmed: (token: string) => Promise<boolean>
-  /** Whether the sign-in that the prompt itself started has finished. */
-  ownSignIn: () => boolean
-  /** That sign-in came to nothing, so a session confirmed later for something else must not pass for it. */
-  forgetOwnSignIn: () => void
   /** The prompt is answered: its request goes on with this session. */
   found: (session: NewSession) => void
   /** Whether there is a session that was confirmed for something else, so that the person here has to say "Go on". */
@@ -182,12 +180,11 @@ export interface SessionWatchDeps {
  * replaced meanwhile, as by its own renewal, does not count: the one in its place is looked at.
  */
 export const createSessionWatch = ({
+  id,
   user,
   refused,
   stored,
   isConfirmed,
-  ownSignIn,
-  forgetOwnSignIn,
   found,
   offer,
   unanswered,
@@ -203,15 +200,13 @@ export const createSessionWatch = ({
   }
 
   const look = async (): Promise<void> => {
-    if (offered && !ownSignIn()) return
     const session = storedSession()
     if (!session || passed.has(session.token)) return
+    const own = session.confirmed_for === id
+    if (offered && !own) return
     passed.add(session.token)
     try {
-      if (!(await isConfirmed(session.token))) {
-        if (stored().token === session.token) forgetOwnSignIn()
-        return
-      }
+      if (!(await isConfirmed(session.token))) return
     } catch {
       passed.delete(session.token)
       unanswered()
@@ -219,7 +214,7 @@ export const createSessionWatch = ({
     }
     passed.delete(session.token)
     if (stored().token !== session.token) return look()
-    if (ownSignIn()) return found(session)
+    if (own) return found(session)
     offered = true
     offer(true)
   }
@@ -236,7 +231,6 @@ export const createSessionWatch = ({
     if (session && stored().token !== session.token) return takeOffered()
     if (session && confirmed) return found(session)
     if (session) passed.add(session.token)
-    forgetOwnSignIn()
     offered = false
     offer(false)
   }

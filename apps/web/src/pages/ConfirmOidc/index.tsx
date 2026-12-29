@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { exchangeOidcCode, startOidcConfirm } from '../../state/api'
 import { fetchConfirmation } from '../../state/api/confirmation'
 import { auth, storedAuth } from '../../state/auth'
-import { answeredPrompt, confirmTab } from '../../utils/confirmNotes'
+import { confirmTab } from '../../utils/confirmNotes'
 import { loginNext, takeLoginNext, takeOidcVerifier } from '../../utils/oidc'
 import {
   confirmStep,
@@ -74,10 +74,7 @@ export function ConfirmOidc() {
       const outcome: ConfirmOutcome<object> = await finishConfirming(code, takeOidcVerifier(), {
         exchange: exchangeOidcCode,
         store: (session) => {
-          const prompt = confirmTab.prompt.get()
-          // First, for the prompt looks at it when it finds the session.
-          if (prompt) answeredPrompt.set(prompt)
-          auth.value = session
+          auth.value = { ...session, confirmed_for: confirmTab.prompt.get() ?? undefined }
         },
         stored: storedAuth,
         texts,

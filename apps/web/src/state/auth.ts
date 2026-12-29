@@ -33,10 +33,12 @@ export type AuthState = {
   is_admin?: boolean
   /** When the token was last renewed (epoch ms); without it the token is due (see session-renewal.ts). */
   token_renewed_at?: number
+  /** The prompt whose own sign-in gave this session. It is part of the session, so that it ends with it. */
+  confirmed_for?: string
 }
 
 /** A session a sign-in gave. */
-export type NewSession = Pick<AuthState, 'is_admin'> & { token: string; user: string }
+export type NewSession = Pick<AuthState, 'confirmed_for' | 'is_admin'> & { token: string; user: string }
 
 export interface SignInFailure {
   error: string

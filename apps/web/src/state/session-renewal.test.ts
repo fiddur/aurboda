@@ -62,6 +62,12 @@ describe('createSessionRenewal', () => {
     expect(state.stored).toEqual(alice('renewed-1', NOW))
   })
 
+  it('keeps whose prompt the session answers, which may not have seen it yet', async () => {
+    const { renew, state } = setup({ ...alice('old'), confirmed_for: 'a' })
+    await renew()
+    expect(state.stored).toEqual({ ...alice('renewed-1', NOW), confirmed_for: 'a' })
+  })
+
   it.each([
     ['signed out', {}, false],
     ['not due', alice('t', NOW - 1000), false],

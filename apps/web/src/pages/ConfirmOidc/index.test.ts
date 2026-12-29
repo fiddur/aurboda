@@ -24,7 +24,6 @@ import { ConfirmOidc } from './index'
 const PROVIDER_URL = 'https://provider.example/authorize'
 const VERIFIER = 'aurboda_oidc_verifier'
 const NEXT = 'aurboda_login_next'
-const ANSWERED = 'aurboda_confirm_answered'
 
 const root = document.createElement('div')
 const close = vi.fn()
@@ -107,28 +106,10 @@ describe('in the tab that the prompt opened', () => {
     await open(START)
     await open('/confirm/oidc#code=abc')
     expect(mocks.exchangeOidcCode).toHaveBeenCalledExactlyOnceWith('abc', 'verifier')
-    expect(mocks.auth.value).toEqual({ is_admin: false, token: 'new', user: 'alice' })
+    expect(mocks.auth.value).toEqual({ confirmed_for: 'a', is_admin: false, token: 'new', user: 'alice' })
     expect(close).toHaveBeenCalledTimes(1)
     expect(says('status')).toBe(DONE)
     expect(window.location.hash).toBe('')
-  })
-
-  it('says whose prompt it answers before the session is there', async () => {
-    const answeredAsStored: unknown[] = []
-    let value: object = { token: 'old', user: 'alice' }
-    Object.defineProperty(mocks.auth, 'value', {
-      configurable: true,
-      get: () => value,
-      set: (session: object) => {
-        answeredAsStored.push(browser.getItem(ANSWERED))
-        value = session
-      },
-    })
-    await open(START)
-    expect(browser.getItem(ANSWERED)).toBeNull()
-    await open('/confirm/oidc#code=abc')
-    Object.defineProperty(mocks.auth, 'value', { configurable: true, value, writable: true })
-    expect(answeredAsStored).toEqual(['a'])
   })
 
   it('answers no prompt when the sign-in is of another account, and leaves session and tab alone', async () => {
@@ -138,7 +119,6 @@ describe('in the tab that the prompt opened', () => {
     expect(says('alert')).toBe(NEW_TAB_TEXTS.otherAccount('bob'))
     expect(back()).toBeNull()
     expect(mocks.auth.value).toEqual({ token: 'old', user: 'alice' })
-    expect(browser.getItem(ANSWERED)).toBeNull()
     expect(close).not.toHaveBeenCalled()
   })
 
@@ -170,7 +150,7 @@ describe('in the tab of the prompt itself', () => {
     await open('/confirm/oidc?provider=google&prompt=a')
     await start()
     await open('/confirm/oidc#code=abc')
-    expect(mocks.auth.value.token).toBe('new')
+    expect(mocks.auth.value).toEqual({ is_admin: false, token: 'new', user: 'alice' })
     expect(close).not.toHaveBeenCalled()
     expect(window.location.href).toMatch(/\/settings\?tab=2#tokens$/)
     expect([...tab.items, ...browser.items]).toEqual([])

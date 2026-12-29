@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import type { signal as createSignal } from '@preact/signals'
+import type { AxiosResponse } from 'axios'
 
+import { AxiosError } from 'axios'
 import { h, render } from 'preact'
 import { LocationProvider, useLocation } from 'preact-iso'
 import { act } from 'preact/test-utils'
@@ -48,7 +50,6 @@ const type = (text: string) => {
   field().value = text
 }
 
-const ANSWERED = 'aurboda_confirm_answered'
 const browser = new Map<string, string>()
 
 const google = { display_name: 'Google', id: 'google', login_hint: null }
@@ -93,7 +94,6 @@ beforeEach(() => {
   vi.stubGlobal('PublicKeyCredential', class {})
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => browser.get(key) ?? null,
-    removeItem: (key: string) => void browser.delete(key),
     setItem: (key: string, value: string) => void browser.set(key, value),
   })
   mocks.auth.value = { token: 'old', user: 'alice' }
@@ -200,10 +200,8 @@ describe('with a linked provider', () => {
   const WAITING = 'Finish in the new tab. This page goes on by itself.'
   const status = () => root.querySelector('[role=status]')?.textContent
   /** The tab that the prompt opened comes back from the provider with `session`. */
-  const finishOwn = (session: object, heard?: Event) => {
-    browser.set(ANSWERED, ownId())
-    return storeElsewhere(session, heard)
-  }
+  const finishOwn = (session: object, heard?: Event) =>
+    storeElsewhere({ ...session, confirmed_for: ownId() }, heard)
 
   it('opens it in a new tab, and says so', async () => {
     const answered = await ask(ONLY)
@@ -274,10 +272,10 @@ describe('with a linked provider', () => {
   ])('goes on %s after its own sign-in, which it then forgets', async (_label, heard) => {
     const answered = await ask(ONLY, new Set(['new']))
     click('Google')
+    const id = ownId()
     await finishOwn({ ...alice, token_renewed_at: 5 }, heard)
-    expect(answered).toHaveBeenCalledExactlyOnceWith({ ...alice, token_renewed_at: 5 })
+    expect(answered).toHaveBeenCalledExactlyOnceWith({ ...alice, confirmed_for: id, token_renewed_at: 5 })
     expect(dialog()).toBeNull()
-    expect(browser.size).toBe(0)
   })
 
   it('stays open, with what was typed, for a session that was only renewed, and asks about it once', async () => {
@@ -291,7 +289,7 @@ describe('with a linked provider', () => {
     expect(answered).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field())
     await finishOwn(alice)
-    expect(answered).toHaveBeenCalledExactlyOnceWith(alice)
+    expect(answered).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(alice))
   })
 
   it.each([
@@ -316,8 +314,8 @@ describe('with a linked provider', () => {
     await finishOwn(alice)
     expect(alertText()).toBe('The server did not answer. Try again.')
     expect(answered).not.toHaveBeenCalled()
-    await storeElsewhere(alice, new FocusEvent('focus'))
-    expect(answered).toHaveBeenCalledExactlyOnceWith(alice)
+    await finishOwn(alice, new FocusEvent('focus'))
+    expect(answered).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(alice))
   })
 
   it('forgets that, and a password that was not right, when it is opened again', async () => {
@@ -357,14 +355,13 @@ describe('with a linked provider', () => {
   ])('is not waited for after %s', async (_label, leave) => {
     const answered = await ask(ONLY, new Set(['new']))
     click('Google')
-    browser.set(ANSWERED, ownId())
+    const own = { ...alice, confirmed_for: ownId() }
     act(leave)
     await settle()
-    expect(browser.size).toBe(0)
     mocks.fetchConfirmation.mockClear()
-    await storeElsewhere(alice)
-    await storeElsewhere(alice, new FocusEvent('focus'))
-    await storeElsewhere(alice, new Event('visibilitychange'))
+    await storeElsewhere(own)
+    await storeElsewhere(own, new FocusEvent('focus'))
+    await storeElsewhere(own, new Event('visibilitychange'))
     expect(mocks.fetchConfirmation).not.toHaveBeenCalled()
     expect(answered).toHaveBeenCalledExactlyOnceWith(null)
   })
@@ -400,7 +397,6 @@ describe('when this browser was confirmed for something else', () => {
     const { answered } = await askOffered()
     expect(buttons()).toEqual(['Go on', 'Cancel'])
     expect(button('Go on').className).toBe('btn-primary')
-    expect(document.activeElement).toBe(button('Go on'))
     expect(root.querySelector('a, input')).toBeNull()
     expect(root.querySelector(`#${dialog()?.getAttribute('aria-describedby')}`)?.textContent).toBe(OFFER)
     await storeElsewhere(alice, new FocusEvent('focus'))
@@ -424,23 +420,27 @@ describe('when this browser was confirmed for something else', () => {
     expect(alertText()).toBe(OFFER)
   })
 
-  it('does not go on by itself after the sign-in of another prompt, and leaves it its mark', async () => {
+  it('does not go on by itself after the sign-in of another prompt', async () => {
     const answered = await ask(WAYS, new Set(['new']))
-    browser.set(ANSWERED, 'another')
-    await storeElsewhere(alice)
+    await storeElsewhere({ ...alice, confirmed_for: 'another' })
     expect(alertText()).toBe(OFFER)
     expect(answered).not.toHaveBeenCalled()
-    await press('Go on')
-    expect(browser.get(ANSWERED)).toBe('another')
   })
 
-  it('does not go on by itself when its own sign-in came to nothing before', async () => {
-    const answered = await ask(WAYS, new Set(['new']))
-    browser.set(ANSWERED, ownId())
-    await storeElsewhere({ token: 'renewed', user: 'alice' })
+  it('does not take the focus, so that a key meant for something else goes on with nothing', async () => {
+    const confirmed = new Set(['new'])
+    const answered = await ask(WAYS, confirmed)
+    expect(document.activeElement).toBe(field())
     await storeElsewhere(alice)
-    expect(answered).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(dialog())
+    confirmed.clear()
+    await press('Go on')
+    confirmed.add('newer')
+    act(() => button('Cancel').focus())
+    await storeElsewhere({ ...alice, token: 'newer' })
     expect(alertText()).toBe(OFFER)
+    expect(document.activeElement).toBe(button('Cancel'))
+    expect(answered).not.toHaveBeenCalled()
   })
 
   it('offers it also while the ways are not known', async () => {
@@ -450,7 +450,7 @@ describe('when this browser was confirmed for something else', () => {
     mocks.fetchConfirmation.mockResolvedValue({ ...WAYS, confirmed_until: '2027-01-01T00:00:00.000Z' })
     await storeElsewhere(alice)
     expect(buttons()).toEqual(['Go on', 'Cancel'])
-    expect(document.activeElement).toBe(button('Go on'))
+    expect(document.activeElement).toBe(dialog())
   })
 
   it('goes on once, however often it is pressed, with what is stored by then', async () => {
@@ -465,14 +465,6 @@ describe('when this browser was confirmed for something else', () => {
     expect(mocks.fetchConfirmation).toHaveBeenCalledExactlyOnceWith('newer')
     expect(answered).toHaveBeenCalledExactlyOnceWith({ ...alice, token: 'newer' })
     expect(dialog()).toBeNull()
-  })
-
-  it('does not go on for an Enter that is still held down', async () => {
-    await askOffered()
-    const enter = (repeat: boolean) =>
-      new KeyboardEvent('keydown', { cancelable: true, key: 'Enter', repeat })
-    expect(button('Go on').dispatchEvent(enter(true))).toBe(false)
-    expect(button('Go on').dispatchEvent(enter(false))).toBe(true)
   })
 
   it.each([
@@ -505,6 +497,7 @@ describe('when this browser was confirmed for something else', () => {
   it('says when the server does not answer, and can be pressed again', async () => {
     const { answered } = await askOffered()
     mocks.fetchConfirmation.mockRejectedValueOnce(new Error('Network Error'))
+    act(() => button('Go on').focus())
     await press('Go on')
     expect(root.querySelector('#confirm-dialog-go-on-error')?.textContent).toBe(
       'The server did not answer. Try again.',
@@ -513,6 +506,21 @@ describe('when this browser was confirmed for something else', () => {
     expect(document.activeElement).toBe(button('Go on'))
     await press('Go on')
     expect(answered).toHaveBeenCalledExactlyOnceWith(alice)
+  })
+
+  it('brings the ways back when the session was ended elsewhere', async () => {
+    const { answered } = await askOffered()
+    const ended = new AxiosError('Status 401', 'ERR_BAD_REQUEST', undefined, null, {
+      status: 401,
+    } as AxiosResponse)
+    mocks.fetchConfirmation.mockRejectedValue(ended)
+    await press('Go on')
+    expect(buttons()).toEqual(['Confirm', 'Use a passkey', 'Cancel'])
+    expect(alertText()).toBeUndefined()
+    mocks.fetchConfirmation.mockClear()
+    await storeElsewhere(alice, new FocusEvent('focus'))
+    expect(mocks.fetchConfirmation).not.toHaveBeenCalled()
+    expect(answered).not.toHaveBeenCalled()
   })
 
   it('answers null for Cancel, also while the server is asked', async () => {
@@ -529,9 +537,9 @@ describe('when this browser was confirmed for something else', () => {
   it('still goes on by itself after its own sign-in', async () => {
     const { answered, confirmed, id } = await askOffered()
     confirmed.add('newer')
-    browser.set(ANSWERED, id)
-    await storeElsewhere({ ...alice, token: 'newer' })
-    expect(answered).toHaveBeenCalledExactlyOnceWith({ ...alice, token: 'newer' })
+    const own = { ...alice, confirmed_for: id, token: 'newer' }
+    await storeElsewhere(own)
+    expect(answered).toHaveBeenCalledExactlyOnceWith(own)
   })
 
   it('waits for the password that is being checked, and is offered when that is not right', async () => {
@@ -545,7 +553,7 @@ describe('when this browser was confirmed for something else', () => {
     reply({ error: 'unauthorized', status: 401 })
     await settle()
     expect(buttons()).toEqual(['Go on', 'Cancel'])
-    expect(document.activeElement).toBe(button('Go on'))
+    expect(document.activeElement).toBe(dialog())
     expect(answered).not.toHaveBeenCalled()
     mocks.storedAuth.mockReturnValue({ token: 'renewed', user: 'alice' })
     await press('Go on')

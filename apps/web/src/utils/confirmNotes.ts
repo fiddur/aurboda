@@ -1,16 +1,16 @@
-/** A value kept in the browser's storage. Where storage is blocked there is none, and keeping one does nothing. */
-const createNote = (key: string, storage: () => Storage) => ({
+/** A value this tab keeps. Where storage is blocked there is none, and keeping one does nothing. */
+const createNote = (key: string) => ({
   get: (): string | null => {
     try {
-      return storage().getItem(key)
+      return window.sessionStorage.getItem(key)
     } catch {
       return null
     }
   },
   set: (value: string | null): void => {
     try {
-      if (value === null) storage().removeItem(key)
-      else storage().setItem(key, value)
+      if (value === null) window.sessionStorage.removeItem(key)
+      else window.sessionStorage.setItem(key, value)
     } catch {
       // Nothing is kept.
     }
@@ -23,13 +23,7 @@ const createNote = (key: string, storage: () => Storage) => ({
  */
 export const confirmTab = {
   /** Set in the tab of the prompt itself, which goes back to its page (`loginNext`) afterwards. */
-  here: createNote('aurboda_confirm_here', () => window.sessionStorage),
+  here: createNote('aurboda_confirm_here'),
   /** The id of the prompt that opened the tab. */
-  prompt: createNote('aurboda_confirm_prompt', () => window.sessionStorage),
+  prompt: createNote('aurboda_confirm_prompt'),
 }
-
-/**
- * The id of the prompt whose own sign-in was the last one to finish. It is a mark, not a secret: a
- * prompt goes on without a press only when it holds its own id.
- */
-export const answeredPrompt = createNote('aurboda_confirm_answered', () => window.localStorage)

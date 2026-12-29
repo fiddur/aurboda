@@ -2,6 +2,7 @@ import type { ComponentChildren, Ref, RefObject } from 'preact'
 
 import { OIDC_CONFIRM_PATH } from '@aurboda/api-spec'
 import { signal } from '@preact/signals'
+import axios from 'axios'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
@@ -16,7 +17,6 @@ import {
   storedAuth,
 } from '../../state/auth'
 import { createSessionWatch } from '../../state/confirm'
-import { answeredPrompt } from '../../utils/confirmNotes'
 import { rememberLoginNext } from '../../utils/oidc'
 import { newId } from '../../utils/uuid'
 import {
@@ -32,7 +32,7 @@ import { type FocusTarget, giveFocusBack } from './focus-back'
 import './style.css'
 
 interface Prompt {
-  /** Goes with the link to a provider and comes back with its sign-in, which answers no other prompt. */
+  /** Goes with the link to a provider and comes back with the session of that sign-in, which answers no other prompt. */
   id: string
   user: string
   refusal: string
@@ -84,7 +84,7 @@ const rememberThisPage = () => {
   rememberLoginNext(pathname + search + hash)
 }
 
-/** An Enter that was pressed elsewhere may still be held down as a link or a button gets the focus. */
+/** The Enter that brought the prompt up may still be held down as the link gets the focus. */
 const keepHeldEnterOut = (e: KeyboardEvent) => {
   if (e.key === 'Enter' && e.repeat) e.preventDefault()
 }
@@ -192,9 +192,7 @@ function PasswordWay({
 
 /** In the place of the ways, when this browser's session was confirmed for something else. */
 function GoOn({ goOn, unanswered }: { goOn: () => Promise<void>; unanswered: boolean }) {
-  const button = useRef<HTMLButtonElement>(null)
   const [checking, setChecking] = useState(false)
-  useEffect(() => button.current?.focus(), [])
   const press = async () => {
     setChecking(true)
     await goOn()
@@ -205,7 +203,7 @@ function GoOn({ goOn, unanswered }: { goOn: () => Promise<void>; unanswered: boo
       <p id="confirm-dialog-text" role="alert">
         You have confirmed it's you in another tab. Go on with what you started here?
       </p>
-      <button ref={button} type="button" class="btn-primary" onClick={press} onKeyDown={keepHeldEnterOut}>
+      <button type="button" class="btn-primary" onClick={press}>
         {checking ? 'Checking…' : 'Go on'}
       </button>
       {unanswered && <ErrorText way="go-on">{NO_ANSWER}</ErrorText>}
@@ -213,8 +211,13 @@ function GoOn({ goOn, unanswered }: { goOn: () => Promise<void>; unanswered: boo
   )
 }
 
-const forgetAnswer = (id: string) => {
-  if (answeredPrompt.get() === id) answeredPrompt.set(null)
+const isConfirmed = async (token: string): Promise<boolean> => {
+  try {
+    return !!(await fetchConfirmation(token)).confirmed_until
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 401) return false
+    throw error
+  }
 }
 
 /** What the prompt has to know of the session this browser has stored, which another tab may change. */
@@ -234,14 +237,13 @@ const useStoredSession = ({
   const [unanswered, setUnanswered] = useState(false)
   const [watch] = useState(() =>
     createSessionWatch({
-      forgetOwnSignIn: () => forgetAnswer(id),
       found,
-      isConfirmed: async (token) => {
+      id,
+      isConfirmed: (token) => {
         setUnanswered(false)
-        return !!(await fetchConfirmation(token)).confirmed_until
+        return isConfirmed(token)
       },
       offer: setOffered,
-      ownSignIn: () => answeredPrompt.get() === id,
       refused: auth.value.token,
       stored: () => (isClosed() ? {} : storedAuth()),
       unanswered: () => setUnanswered(true),
@@ -288,7 +290,6 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
   const close = (session: NewSession | null) => {
     if (closed.current.signal.aborted) return
     closed.current.abort()
-    forgetAnswer(id)
     // Closing gives the focus back. In a page that is being left, a field that saves when it is left would
     // then save as the page goes, and ask again.
     if (window.location.pathname === openedOn.current) dialog.current?.close()
@@ -345,9 +346,9 @@ function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave
   }, [ways, offering])
 
   useEffect(() => {
-    // The link that had the focus is gone.
+    // What had the focus is gone. "Go on" does not get it, since a key meant for something else would press it.
     if (!dialog.current?.contains(document.activeElement)) focusFirstWay()
-  }, [otherAccount])
+  }, [otherAccount, offering])
 
   useEffect(() => {
     if (error?.way !== 'password') return
