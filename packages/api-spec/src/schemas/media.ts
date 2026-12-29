@@ -96,6 +96,25 @@ export const mediaPlayQuerySchema = z
 
 export type MediaPlayQuery = z.infer<typeof mediaPlayQuerySchema>
 
+export const queryMediaPlaysToolSchema = z
+  .object({
+    ...mediaPlaysQuerySchema.shape,
+    end: mediaPlaysQuerySchema.shape.end.optional().meta({
+      description: 'End of the window (exclusive); needed without id',
+    }),
+    id: mediaPlayQuerySchema.shape.id.optional().meta({
+      description:
+        'Only this play (an MPRIS play id or a Last.fm scrobble external id). Takes nothing else with it',
+    }),
+    order: mediaPlaysQuerySchema.shape.order.unwrap().optional().meta({
+      description: 'By started_at: asc (oldest first, the default) or desc (newest first)',
+    }),
+    start: mediaPlaysQuerySchema.shape.start.optional().meta({
+      description: 'Start of the window (inclusive); needed without id',
+    }),
+  })
+  .meta({ description: 'Input for reading media plays over MCP', id: 'QueryMediaPlaysToolInput' })
+
 export const mediaPlaysResponseSchema = baseResponseSchema
   .extend({
     data: z
@@ -237,6 +256,43 @@ export const mediaSummaryQuerySchema = z
   .meta({ id: 'MediaSummaryQuery' })
 
 export type MediaSummaryQuery = z.infer<typeof mediaSummaryQuerySchema>
+
+export const mediaSummaryViews = ['summary', 'top'] as const
+
+/** `limit` admits what the summary does; `top` takes fewer, which its own schema checks. */
+export const getMediaSummaryToolSchema = z
+  .object({
+    ...mediaSummaryQuerySchema.shape,
+    artist: mediaSummaryQuerySchema.shape.artist.meta({
+      description:
+        "Only for summary: only this artist's plays, the name compared case- and accent-insensitively; a name that is blank once folded matches nothing",
+    }),
+    bucket: mediaSummaryBucketSchema.optional().meta({
+      description:
+        'Only for summary: size of the buckets; when absent chosen from the local days of the first and last play counted (from the window when there is none): up to 31 days day, up to 183 days week, up to 5 years month, else year',
+    }),
+    by: topMediaBySchema.optional().meta({
+      description: 'Only for top, which needs it: what plays are grouped by',
+    }),
+    kinds: mediaSummaryQuerySchema.shape.kinds.meta({
+      description:
+        'Only for summary: comma-separated kinds to count (music, spoken, video, unsorted); all when absent. kind_counts is never narrowed by it',
+      example: 'music,unsorted',
+    }),
+    limit: mediaSummaryQuerySchema.shape.limit.unwrap().optional().meta({
+      description:
+        'How many entries: the length of each top list of the summary (default 10, at most 1000), or of top (default 10, at most 50)',
+    }),
+    source: mediaPlaySourceSchema.optional().meta({
+      description:
+        'Only for top: only plays from this source. lastfm counts every Last.fm scrobble, mpris only the MPRIS logger; both when absent (an MPRIS play wins over its duplicate scrobble)',
+    }),
+    view: z.enum(mediaSummaryViews).optional().meta({
+      description:
+        'summary (default): totals, buckets and top lists; top: the most played artists, albums or tracks',
+    }),
+  })
+  .meta({ description: 'Input for summarizing media plays over MCP', id: 'GetMediaSummaryToolInput' })
 
 const playsCountSchema = z.number().int()
 

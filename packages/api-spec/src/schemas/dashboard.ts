@@ -693,6 +693,25 @@ export const recentActivitiesQuerySchema = z
 
 export type RecentActivitiesQuery = z.infer<typeof recentActivitiesQuerySchema>
 
+export const recentActivitiesFilterSchema = z.object(recentActivitiesFilterShape)
+
+/** Without defaults, so that a filter given together with window `running` can be refused. */
+export const getRecentActivitiesToolSchema = z
+  .object({
+    ...recentActivitiesFilterShape,
+    limit: recentActivitiesFilterShape.limit.unwrap().optional().meta({
+      description: 'Activities listed (1 to 20, default 5)',
+    }),
+    window: z
+      .enum([...recentActivitiesWindows, 'running'])
+      .optional()
+      .meta({
+        description:
+          "today (default): today's so far in tz; latest: the most recent ones over lookback_days; running: the timers going now, with no other filter",
+      }),
+  })
+  .meta({ description: 'Input for listing recent activities over MCP', id: 'GetRecentActivitiesToolInput' })
+
 export const widgetTypeSchema = z.enum([
   'metric_card',
   'sparkline_card',

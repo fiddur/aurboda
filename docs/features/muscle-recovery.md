@@ -75,10 +75,10 @@ The Android app shows the same pages, embedded.
 
 ## REST and MCP
 
-| REST                                                       | MCP                           |
-| ---------------------------------------------------------- | ----------------------------- |
-| `GET /activity-types/:name/muscle-groups/recovery`         | `get_muscle_recovery`         |
-| `GET /activity-types/:name/muscle-groups/recovery/history` | `get_muscle_recovery_history` |
+| REST                                                       | MCP                                          |
+| ---------------------------------------------------------- | -------------------------------------------- |
+| `GET /activity-types/:name/muscle-groups/recovery`         | `get_muscle_recovery`                        |
+| `GET /activity-types/:name/muscle-groups/recovery/history` | `get_muscle_recovery` with `view: "history"` |
 
 - `GET /activity-types/:name/muscle-groups/recovery?field=sets.exercise&at=` is the recovery at
   `at` (ISO 8601, default now; a later moment gives the recovery expected then): `ready_percent`

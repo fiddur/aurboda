@@ -187,17 +187,17 @@ Two home-screen widgets start and stop timers from the phone; see
 
 ## API
 
-| REST                           | MCP                       | What it does                                                                                                         |
-| ------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `POST /activities/start`       | `start_activity`          | Start a timer; `activity_type`, and optionally `id`, `start_time`, `title`, `notes`, `data`, `people` and `timer_id` |
-| `POST /activities/{id}/stop`   | `stop_activity`           | Stop it; optionally `end_time` and `data`                                                                            |
-| `DELETE /activities/{id}`      | `delete_activity`         | Discard it                                                                                                           |
-| `GET /activities/running`      | `list_running_activities` | The running activities                                                                                               |
-| `POST /activities`             | `add_activity`            | Add any activity; the optional `id` makes it safe to retry                                                           |
-| `PATCH /activity-types/{name}` | `update_activity_type`    | `timers` replaces the type's timers with sounds; `GET /activity-types` answers each type with them                   |
-| `GET /exercise-timers`         | `list_exercise_timers`    | The exercises' own hold timers                                                                                       |
-| `PUT /exercise-timers`         | `set_exercise_timer`      | Set an exercise's hold timer; `exercise` and `timer` (a timer without an `id` gets one)                              |
-| `DELETE /exercise-timers`      | `clear_exercise_timer`    | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
+| REST                           | MCP                                              | What it does                                                                                                         |
+| ------------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `POST /activities/start`       | `start_activity`                                 | Start a timer; `activity_type`, and optionally `id`, `start_time`, `title`, `notes`, `data`, `people` and `timer_id` |
+| `POST /activities/{id}/stop`   | `stop_activity`                                  | Stop it; optionally `end_time` and `data`                                                                            |
+| `DELETE /activities/{id}`      | `delete_activity`                                | Discard it                                                                                                           |
+| `GET /activities/running`      | `get_recent_activities` with `window: "running"` | The running activities                                                                                               |
+| `POST /activities`             | `add_activity`                                   | Add any activity; the optional `id` makes it safe to retry                                                           |
+| `PATCH /activity-types/{name}` | `update_activity_type`                           | `timers` replaces the type's timers with sounds; `GET /activity-types` answers each type with them                   |
+| `GET /exercise-timers`         | `list_exercise_timers`                           | The exercises' own hold timers                                                                                       |
+| `PUT /exercise-timers`         | `set_exercise_timer`                             | Set an exercise's hold timer; `exercise` and `timer` (a timer without an `id` gets one)                              |
+| `DELETE /exercise-timers`      | `clear_exercise_timer`                           | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
 
 `POST /activities/start` answers like `POST /activities`, and `POST /activities/{id}/stop` like
 `PATCH /activities/{id}`. A refusal for the activity's state is a 409 with `error_code`

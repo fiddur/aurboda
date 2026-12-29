@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { z } from 'zod'
 
 import { validMetrics } from '@aurboda/api-spec'
 
@@ -56,6 +57,10 @@ export const parameterError = (
   const missing = needs.filter((name) => given[name] === undefined)
   return missing.length === 0 ? null : `${chosen} needs ${missing.join(' and ')}.`
 }
+
+/** What the REST schema of a view says about parameters that the tool's own schema let through. */
+export const schemaMessage = (error: z.ZodError): string =>
+  error.issues.map(({ message }) => message).join('; ')
 
 /**
  * Helper to parse optional ISO date string (for fields using plain z.string()).

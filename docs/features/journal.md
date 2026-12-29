@@ -172,7 +172,7 @@ nothing about it in the text.
   2026-11-20"; the check-in's form name and local time, "Morning 07:45". An activity
   carries its `activity_type` too, for its icon, and a check-in its `form_id`, for its
   page. `GET /people/:id` (MCP `get_person`), the activity detail (`GET /activities/:id`,
-  `GET /activities/:id/full`, MCP `get_activity_detail`), `GET /meals/:id` (MCP
+  `GET /activities/:id/full`, MCP `get_activity`), `GET /meals/:id` (MCP
   `get_meal`) and `GET /reports/:id` (MCP `get_report`) carry `journal_entries`: the
   related entries newest first, at most 50, each with `id`, `title`, `entity_type`,
   `date` or `start_time`, and `excerpt` (the first non-empty line, at most 200

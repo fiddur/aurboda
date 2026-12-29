@@ -214,7 +214,8 @@ metrics section's add-widget dialog (source, plays from, limit, title) or throug
 [Querying media](../media.md#querying)), `limit` (1--10, default 3; a place list shows at most 5), optional `lookback_days` (default
 30; a period dashboard uses its period) and optional `title` (default "Top artists", "Top albums",
 "Top tracks", "Top apps" or "Top places"). Data comes from `GET /media/plays/top` (MCP:
-`query_top_media`), `GET /productivity/top-apps` (`query_top_apps`) and
+`get_media_summary` with `view: "top"`), `GET /productivity/top-apps` (`query_screen_time` with
+`view: "top_apps"`) and
 `GET /locations/places-summary` (`get_places_summary`).
 
 ### Places Card
@@ -380,7 +381,7 @@ dashboard.
 - **API.** No endpoint of its own: `POST /activities/start`, `POST /activities/{id}/stop`,
   `DELETE /activities/{id}`, `POST /activities`, `GET /activities/running` and `GET /activities`
   (MCP: `start_activity`, `stop_activity`, `delete_activity`, `add_activity`,
-  `list_running_activities`, `query_activities`).
+  `get_recent_activities` with `window: "running"`, `query_activities`).
 
 ### Challenge
 

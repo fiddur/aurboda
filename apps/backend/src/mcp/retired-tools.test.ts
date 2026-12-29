@@ -69,11 +69,29 @@ const WINDOW = { full_resync: true, start_date: '2026-01-01' }
 
 const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
 const CHALLENGE = 'https://aurboda.test/u/bob/abc'
+const RANGE = { end: '2024-01-16T00:00:00Z', start: '2024-01-15T00:00:00Z' }
+const STRENGTH = { activity_type: 'strength_training', field: 'sets.exercise' }
 const NOTES_WINDOW = { from: '2024-01-15T00:00:00Z', to: '2024-01-16T00:00:00Z' }
 
 /** Per old name: a call as it was made, with an argument the old tool ignored, and what it is now. */
 const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
   discover_challenges: [{ kind: 'x' }, { kind: 'open' }],
+  get_activity_detail: [
+    { id: 'merged:x', include_gps: false, metrics: 'all', tz: 'UTC', view: 'track' },
+    { id: 'merged:x', include_gps: false, metrics: 'all', tz: 'UTC' },
+  ],
+  get_activity_item_history: [
+    { field: 'sets.exercise', id: ID, metrics: 'all', tz: 'UTC' },
+    { field: 'sets.exercise', id: ID, tz: 'UTC', view: 'item_history' },
+  ],
+  get_activity_neighbors: [
+    { field: 'x', id: ID, same_field: 'session_name', tz: 'UTC' },
+    { id: ID, same_field: 'session_name', tz: 'UTC', view: 'neighbors' },
+  ],
+  get_activity_track: [
+    { id: ID, tz: 'UTC' },
+    { id: ID, view: 'track' },
+  ],
   get_archive_import: [{ id: ID, outcome: 'failed' }, { id: ID }],
   get_article_draft: [{ id: ID, x: 1 }, { id: ID }],
   get_challenge_members: [
@@ -87,8 +105,38 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
   get_check_in_form: [{ deleted: true, id: 'form' }, { id: 'form' }],
   get_dropbox_folder: [{ path: '/' }, { provider: 'dropbox' }],
   get_feed_post_replies: [{ id: ID, limit: 5 }, { id: ID }],
+  get_goal_history: [
+    { bucket: 'month', id: ID, lookback_days: 365, tz: 'UTC' },
+    { bucket: 'month', id: ID, lookback_days: 365, view: 'history' },
+  ],
+  get_goal_progress: [{ id: ID }, {}],
+  get_goal_streaks: [{ id: ID }, { view: 'streaks' }],
+  get_impact_metrics: [
+    { kind: 'x', period_days: 90, tz: 'UTC' },
+    { kind: 'impact_metrics', period_days: 90, tz: 'UTC' },
+  ],
   get_import_job: [{ id: ID, limit: 5 }, { id: ID }],
   get_joined_challenge: [{ id: ID, participation_id: ID }, { participation_id: ID }],
+  get_latest_metric: [
+    { custom_only: true, metric: 'ferritin', tz: 'UTC' },
+    { metric: 'ferritin', tz: 'UTC' },
+  ],
+  get_location_summary: [
+    { ...RANGE, group_by: 'month', home_location: 'Home', location_name: 'Cabin', tz: 'UTC' },
+    { ...RANGE, group_by: 'month', location_name: 'Cabin', tz: 'UTC' },
+  ],
+  get_media_play: [
+    { ...RANGE, id: 'play', tz: 'UTC' },
+    { id: 'play', tz: 'UTC' },
+  ],
+  get_muscle_group_history: [
+    { ...STRENGTH, ...RANGE, muscle_group: 'chest', tz: 'UTC' },
+    { ...STRENGTH, ...RANGE, muscle_group: 'chest' },
+  ],
+  get_muscle_recovery_history: [
+    { ...STRENGTH, ...RANGE, at: RANGE.end, step_hours: 12 },
+    { ...STRENGTH, ...RANGE, step_hours: 12, view: 'history' },
+  ],
   get_nextcloud_connection: [{ provider: 'other' }, { provider: 'nextcloud' }],
   get_note_link_suggestions: [{ id: ID, limit: 5, tz: 'UTC' }, { id: ID }],
   get_notes: [
@@ -101,12 +149,19 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
   ],
   get_shared_dashboard: [{ id: ID, x: 1 }, { id: ID }],
   get_shared_exercise: [{ id: ID, x: 1 }, { id: ID }],
+  get_stored_detected_locations: [{ ...RANGE, tz: 'UTC' }, { view: 'stored' }],
   get_strength_plan: [{ id: 'plan', status: 'all' }, { id: 'plan' }],
+  get_strength_score_history: [
+    { ...STRENGTH, ...RANGE, at: RANGE.end, step_days: 14 },
+    { ...STRENGTH, ...RANGE, step_days: 14, view: 'history' },
+  ],
   get_timeline_replies: [{ id: ID, limit: 5 }, { id: ID }],
+  get_unique_tags: [{ tz: 'UTC' }, { names_only: true }],
   list_archive_import_items: [
     { id: ID, limit: 500, outcome: 'failed', source: 'strava' },
     { id: ID, items: true, limit: 500, outcome: 'failed' },
   ],
+  list_custom_metrics: [{ metric: 'ferritin' }, { custom_only: true }],
   list_deleted_notes: [{ q: 'x', tz: 'UTC' }, { deleted: true }],
   list_feed: [
     { cursor: 'c', limit: 50, tag: 'run' },
@@ -119,6 +174,7 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
   ],
   list_following: [{ status: 'pending' }, { kind: 'following' }],
   list_joined_challenges: [{ kind: 'x' }, { kind: 'joined' }],
+  list_muscle_groups: [{ ...STRENGTH, ...RANGE, muscle_group: 'chest' }, STRENGTH],
   list_nextcloud_calendars: [{ path: '/Sport' }, { kind: 'calendars' }],
   list_nextcloud_contacts: [{ path: '/Sport' }, { kind: 'contacts' }],
   list_nextcloud_folders: [
@@ -133,14 +189,72 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
     { cursor: 'c', limit: 5, tag: '#Running' },
     { cursor: 'c', feed: 'public_tag', tag: '#Running' },
   ],
+  list_running_activities: [
+    { limit: 5, tz: 'UTC' },
+    { tz: 'UTC', window: 'running' },
+  ],
   list_timeline: [
     { cursor: 'c', id: ID, limit: 50, tag: '#Running' },
     { cursor: 'c', feed: 'timeline', limit: 50, tag: '#Running' },
   ],
   preview_challenge: [{ challenge_url: CHALLENGE, id: ID }, { challenge_url: CHALLENGE }],
+  query_frequent_food_items: [
+    { kind: 'x', limit: 50, meal_type: 'breakfast', since_days: 30, tz: 'UTC' },
+    { kind: 'food_items', limit: 50, meal_type: 'breakfast', since_days: 30, tz: 'UTC' },
+  ],
+  query_frequent_meals: [
+    { kind: 'x', limit: 20, meal_type: 'breakfast', since_days: 30, tz: 'UTC' },
+    { kind: 'meals', limit: 20, meal_type: 'breakfast', since_days: 30, tz: 'UTC' },
+  ],
+  query_metrics_bucketed: [
+    { ...RANGE, bucket: '1h', exclude: ['steps'], exclude_flagged: 'true', metric: 'x', tz: 'UTC' },
+    { ...RANGE, bucket: '1h', exclude: ['steps'], exclude_flagged: 'true', tz: 'UTC' },
+  ],
   query_notes: [
     { ...NOTES_WINDOW, include_context: true, limit: 5, needs_text: 'false', tz: 'UTC' },
     { ...NOTES_WINDOW, include_context: true, needs_text: 'false', tz: 'UTC' },
+  ],
+  query_overnight_stays: [
+    {
+      ...RANGE,
+      arrival_before: '09:00',
+      departure_after: '18:00',
+      group_by: 'month',
+      location_name: 'Cabin',
+      tz: 'UTC',
+    },
+    {
+      ...RANGE,
+      arrival_before: '09:00',
+      departure_after: '18:00',
+      location_name: 'Cabin',
+      tz: 'UTC',
+      view: 'overnight_stays',
+    },
+  ],
+  query_productivity: [
+    { ...RANGE, limit: 5, tz: 'UTC' },
+    { ...RANGE, tz: 'UTC' },
+  ],
+  query_productivity_bucketed: [
+    { ...RANGE, bucket: '1d', limit: 5, tz: 'UTC' },
+    { ...RANGE, bucket: '1d', tz: 'UTC', view: 'buckets' },
+  ],
+  query_tags: [
+    { ...RANGE, types: ['running'], tz: 'UTC' },
+    { ...RANGE, tags_only: true, tz: 'UTC' },
+  ],
+  query_top_apps: [
+    { ...RANGE, limit: 50, titles: 3, tz: 'UTC' },
+    { ...RANGE, limit: 50, tz: 'UTC', view: 'top_apps' },
+  ],
+  query_top_media: [
+    { ...RANGE, by: 'album', kinds: 'music', limit: 50, source: 'lastfm', tz: 'UTC' },
+    { ...RANGE, by: 'album', limit: 50, source: 'lastfm', tz: 'UTC', view: 'top' },
+  ],
+  query_uncategorized_apps: [
+    { ...RANGE, bucket: '1d', limit: 500, titles: 0, tz: 'UTC' },
+    { ...RANGE, limit: 500, titles: 0, tz: 'UTC', view: 'uncategorized_apps' },
   ],
   set_dropbox_folder: [
     { folder_path: '/Rides', x: 1 },
@@ -167,7 +281,7 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
 
 describe('the retired tools', () => {
   test('are not registered, and each names a tool that is', () => {
-    expect(tools.size).toBeGreaterThan(400)
+    expect(tools.size).toBeGreaterThan(300)
     expect(RETIRED_NAMES.filter((name) => tools.has(name))).toEqual([])
     expect(RETIRED_NAMES.filter((name) => !tools.has(RETIRED_TOOLS[name]!.tool))).toEqual([])
   })
@@ -190,6 +304,8 @@ describe('the retired tools', () => {
     'get_article_draft',
     'get_check_in_form',
     'get_import_job',
+    'get_latest_metric',
+    'get_media_play',
     'get_note_link_suggestions',
     'get_notes',
     'get_shared_dashboard',
@@ -199,6 +315,21 @@ describe('the retired tools', () => {
   ])('%s without what it needed is refused, not answered with a list', async (name) => {
     const { result } = await rpc('tools/call', { arguments: {}, name })
     expect(result).toMatchObject({ isError: true })
+  })
+
+  test.each([
+    ['get_activity_item_history', 'field', { id: ID }],
+    ['get_goal_history', 'id', {}],
+    ['get_location_summary', 'location_name', RANGE],
+    ['get_muscle_group_history', 'muscle_group', STRENGTH],
+    ['query_frequent_meals', 'meal_type', {}],
+    ['query_metrics_bucketed', 'bucket', RANGE],
+    ['query_overnight_stays', 'location_name', RANGE],
+    ['query_productivity_bucketed', 'bucket', RANGE],
+    ['query_top_media', 'by', RANGE],
+  ])('%s without its %s is refused, and says so', async (name, missing, args) => {
+    const { result } = await rpc('tools/call', { arguments: { ...args, tz: 'UTC' }, name })
+    expect(result).toMatchObject({ content: [{ text: expect.stringContaining(missing) }], isError: true })
   })
 
   test.each(['sync_source', 'constructor', '__proto__', 'toString', 5, undefined])(

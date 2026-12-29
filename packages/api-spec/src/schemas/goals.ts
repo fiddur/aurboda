@@ -373,6 +373,29 @@ export const goalHistoryQuerySchema = z
 
 export type GoalHistoryQuery = z.infer<typeof goalHistoryQuerySchema>
 
+export const goalViews = ['progress', 'streaks', 'history'] as const
+
+export type GoalView = (typeof goalViews)[number]
+
+export const getGoalsToolSchema = z
+  .object({
+    bucket: goalHistoryBucketSchema.optional().meta({
+      description: 'Only for history: one entry per day (default) or per month',
+    }),
+    id: z.string().uuid().optional().meta({
+      description: 'Only for history, which needs it: the goal ID, from the progress view',
+    }),
+    lookback_days: goalHistoryQuerySchema.shape.lookback_days.unwrap().optional().meta({
+      description:
+        'Only for history: completed days before today to include (1 to 730, default 30). Today is always included as partial',
+    }),
+    view: z.enum(goalViews).optional().meta({
+      description:
+        'progress (default): every goal now; streaks: days in a row on target; history: one goal per past day or month',
+    }),
+  })
+  .meta({ description: 'Input for reading goals over MCP', id: 'GetGoalsToolInput' })
+
 export const goalDayStatusSchema = z.enum(['below', 'met', 'over']).meta({
   description: 'over when above max, met when at or above min (or no min), else below',
   id: 'GoalDayStatus',

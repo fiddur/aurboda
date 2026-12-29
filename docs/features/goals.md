@@ -104,7 +104,7 @@ A range switch picks how far back to look:
 - **Trend goals** draw the trend (EMA or decaying best) as a line, with a point per day coloured by status.
 - **The current target applies to every day.** Changing a goal's min or max re-colours its whole history; past targets are not kept.
 
-The same data is available over the API as `GET /goals/{id}/history?bucket=day|month&lookback_days=N` (`lookback_days` completed days before today, 1-730, default 30; today is always included as partial) and through the MCP tool `get_goal_history`.
+The same data is available over the API as `GET /goals/{id}/history?bucket=day|month&lookback_days=N` (`lookback_days` completed days before today, 1-730, default 30; today is always included as partial) and through the MCP tool `get_goals` with `id` and `view: "history"`.
 
 ## Streaks
 
@@ -200,10 +200,10 @@ Goals are part of the user settings: `GET /user/settings` returns them as `goals
 `PATCH /user/settings` with `goals` replaces the list (`null` resets to the defaults, `[]` clears
 all goals). The MCP twins are `get_user_settings` and `update_user_settings`.
 
-- `GET /goals/progress` (`get_goal_progress`): every goal with its current value and the "losing
+- `GET /goals/progress` (`get_goals`): every goal with its current value and the "losing
   tomorrow" amount.
-- `GET /goals/{id}/history` (`get_goal_history`): see [History](#history).
-- `GET /goals/streaks` (`get_goal_streaks`): per goal, `completed_days` (finished days in a row on
+- `GET /goals/{id}/history` (`get_goals` with `id` and `view: "history"`): see [History](#history).
+- `GET /goals/streaks` (`get_goals` with `view: "streaks"`): per goal, `completed_days` (finished days in a row on
   target, ending yesterday, from the goal's first data on) and, when there is one, `streak` with its `state` (`open`, `locked` or
   `on_target`), `days`, and `needed_today` or `needed_tomorrow`; see [Streaks](#streaks). It is
   separate from `/goals/progress` because it walks each goal's history, which is slow for HR zone

@@ -100,6 +100,21 @@ export const muscleGroupHistoryQuerySchema = z
 
 export type MuscleGroupHistoryQuery = z.infer<typeof muscleGroupHistoryQuerySchema>
 
+export const getMuscleGroupsToolSchema = z
+  .object({
+    end: muscleGroupHistoryQuerySchema.shape.end.meta({
+      description: 'With muscle_group: end of the period (ISO 8601); defaults to now',
+    }),
+    field: muscleGroupFieldSchema,
+    muscle_group: exerciseMuscleGroupSchema.optional().meta({
+      description: "Get this muscle group's history over a period instead of the list",
+    }),
+    start: muscleGroupHistoryQuerySchema.shape.start.meta({
+      description: `With muscle_group: start of the period (ISO 8601); defaults to ${MUSCLE_GROUP_HISTORY_DEFAULT_DAYS} days before end`,
+    }),
+  })
+  .meta({ description: 'Input for reading muscle groups over MCP', id: 'GetMuscleGroupsToolInput' })
+
 const weightedMeasuresSchema = activityMeasuresSchema.meta({
   description:
     "set_count, volume and total_reps of the working sets, each weighted by the exercise's recruitment",

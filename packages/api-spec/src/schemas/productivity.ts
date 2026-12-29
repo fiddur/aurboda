@@ -256,6 +256,31 @@ export const uncategorizedAppsQuerySchema = timeRangeQuerySchema
 
 export type UncategorizedAppsQuery = z.infer<typeof uncategorizedAppsQuerySchema>
 
+export const screenTimeViews = ['records', 'buckets', 'top_apps', 'uncategorized_apps'] as const
+
+export type ScreenTimeView = (typeof screenTimeViews)[number]
+
+/** `limit` admits what `uncategorized_apps` does; `top_apps` takes fewer, which its own schema checks. */
+export const queryScreenTimeToolSchema = timeRangeQuerySchema
+  .extend({
+    bucket: bucketSizeSchema.optional().meta({
+      description: 'Only for buckets, which needs it: the bucket size, {number}{unit}, e.g. 15m, 1h or 1d',
+    }),
+    limit: uncategorizedAppsQuerySchema.shape.limit.unwrap().optional().meta({
+      description:
+        'How many apps to return: for top_apps default 10, at most 50; for uncategorized_apps default 50, at most 500',
+    }),
+    titles: uncategorizedAppsQuerySchema.shape.titles.unwrap().optional().meta({
+      description:
+        'Only for uncategorized_apps: most used window titles to return per app (default 5, 0 for none, at most 50)',
+    }),
+    view: z.enum(screenTimeViews).optional().meta({
+      description:
+        'records (default); buckets: time per category and bucket; top_apps: time per app; uncategorized_apps: apps no category matches',
+    }),
+  })
+  .meta({ description: 'Input for querying screen time over MCP', id: 'QueryScreenTimeToolInput' })
+
 export const uncategorizedAppTitleSchema = z
   .object({
     is_site: z

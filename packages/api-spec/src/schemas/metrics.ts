@@ -9,6 +9,7 @@ import {
   metricTypeSchema,
   timeRangeQuerySchema,
   timeWeightedAveragesNote,
+  validMetrics,
 } from './common.ts'
 import { excludeFlaggedSchema, flaggedExclusionSchema } from './flagged-windows.ts'
 import { ianaTimezoneSchema } from './timezone.ts'
@@ -313,6 +314,31 @@ export const queryMetricsBucketedQuerySchema = timeRangeQuerySchema
   .meta({ id: 'QueryMetricsBucketedQuery' })
 
 export type QueryMetricsBucketedQuery = z.infer<typeof queryMetricsBucketedQuerySchema>
+
+export const queryMetricsToolSchema = timeRangeQuerySchema
+  .extend({
+    bucket: bucketSizeSchema.optional().meta({
+      description:
+        'Aggregate into time buckets of this size: {number}{unit}, e.g. 15m, 1h or 1d. Without it single samples are returned',
+    }),
+    exclude: z.array(z.string()).optional().meta({
+      description: 'Only with bucket: metrics to leave out (useful when fetching all)',
+    }),
+    exclude_flagged: excludeFlaggedSchema.meta({
+      description:
+        'Only with bucket: leave out the samples inside activities flagged exclude_from_baseline (a gathering, a festival); kept by default',
+    }),
+    metric: z
+      .string()
+      .optional()
+      .meta({
+        description: `Metric name; needed without bucket. Valid metrics: ${validMetrics.join(', ')}`,
+      }),
+    metrics: z.array(z.string()).optional().meta({
+      description: 'Only with bucket: several metric names, valid as for metric. Omit both for all metrics',
+    }),
+  })
+  .meta({ description: 'Input for querying metrics over MCP', id: 'QueryMetricsToolInput' })
 
 export const queryMetricsBucketedResponseSchema = baseResponseSchema
   .extend({

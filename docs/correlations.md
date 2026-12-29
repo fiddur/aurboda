@@ -269,8 +269,8 @@ metric (`steps`, `distance`, `floors_climbed`, `calories_active`,
 (an error from the MCP tools). An unknown or sparse metric is
 accepted and comes back with nulls.
 
-`GET /correlations/impact-metrics?period_days=30` (MCP `get_impact_metrics`)
-lists the candidates: every metric, built-in or custom, that is not cumulative
+`GET /correlations/impact-metrics?period_days=30` (MCP `list_correlation_selectors` with
+`kind: "impact_metrics"`) lists the candidates: every metric, built-in or custom, that is not cumulative
 and not one of the three, and that is recorded around the clock, so there is
 data before and after a session. The rule is coverage, not sample count: data on
 at least 3 days of the period, and on the days that have data a median of at
@@ -399,7 +399,7 @@ stress }`: the before buckets oldest first, then `during`, then the after
   block uses this with `match=exact` and its own window; one of
   `meal_sensitivity` is labelled "Impact of meals with <flag name>".
 - `GET /correlations/impact-metrics?period_days=30` and MCP
-  `get_impact_metrics`: the metrics dense enough to pass as `metrics`.
+  `list_correlation_selectors` with `kind: "impact_metrics"`: the metrics dense enough to pass as `metrics`.
 
 `period_days`, on these and on every other correlation route and tool
 (`event-probability`, `generic`, `continuous`), is a whole number of days from
@@ -638,7 +638,7 @@ id and type, start and end), and `excluded_points` (samples, bins, activities, v
 left out) or `excluded_days` (days left out of a per-day analysis), or both. Stored samples are counted
 from every source.
 
-Raw views keep the windows. `GET /metrics/bucketed` and `query_metrics_bucketed` take the opt-in
+Raw views keep the windows. `GET /metrics/bucketed` and `query_metrics` with `bucket` take the opt-in
 `exclude_flagged` instead, and the daily summary shows the flagged activity and everything during it as
 usual: it describes the day rather than analysing it. Activity-type, screentime, measure and
 heart-rate zone trends, event probability, goals, and the shared dashboards, articles and feed posts that compute an analysis

@@ -224,6 +224,29 @@ export const strengthScoreHistoryQuerySchema = z
 
 export type StrengthScoreHistoryQuery = z.infer<typeof strengthScoreHistoryQuerySchema>
 
+export const strengthScoreViews = ['moment', 'history'] as const
+
+export const getStrengthScoreToolSchema = z
+  .object({
+    at: strengthScoreQuerySchema.shape.at.meta({
+      description: 'Only for moment: the time the score is given for (ISO 8601); defaults to now',
+    }),
+    end: strengthScoreHistoryQuerySchema.shape.end.meta({
+      description: 'Only for history: end of the period and the last point (ISO 8601); defaults to now',
+    }),
+    field: strengthScoreFieldSchema,
+    start: strengthScoreHistoryQuerySchema.shape.start.meta({
+      description: `Only for history: start of the period (ISO 8601); defaults to ${STRENGTH_SCORE_HISTORY_DEFAULT_DAYS} days before end`,
+    }),
+    step_days: strengthScoreHistoryQuerySchema.shape.step_days.meta({
+      description: `Only for history: days between two points, 1 to 31; defaults to ${STRENGTH_SCORE_HISTORY_DEFAULT_STEP_DAYS}`,
+    }),
+    view: z.enum(strengthScoreViews).optional().meta({
+      description: 'moment (default): the score at one time; history: over a period',
+    }),
+  })
+  .meta({ description: 'Input for reading the strength score over MCP', id: 'GetStrengthScoreToolInput' })
+
 export const strengthScoreHistoryPointSchema = z
   .object({
     at: z.string().meta({ description: 'ISO time the point is scored at' }),

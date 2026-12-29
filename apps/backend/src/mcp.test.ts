@@ -1098,7 +1098,12 @@ describe('MCP Server', () => {
             params: { arguments: {}, name: 'get_latest_sleep' },
           },
           { id: 3, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'add_note' } },
-          { id: 4, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'query_tags' } },
+          {
+            id: 4,
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: { arguments: {}, name: 'query_activities' },
+          },
         ])
       await recorder.flushNow()
 
@@ -1559,7 +1564,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tool: query_tags', () => {
+  describe('Tool: query_activities, tags_only', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -1601,9 +1606,10 @@ describe('MCP Server', () => {
         },
       ])
 
-      const response = await callTool(app, token, 'query_tags', {
+      const response = await callTool(app, token, 'query_activities', {
         end: '2024-01-31T23:59:59Z',
         start: '2024-01-01T00:00:00Z',
+        tags_only: true,
         tz: 'UTC',
       })
 
@@ -1626,9 +1632,10 @@ describe('MCP Server', () => {
 
       vi.mocked(queries.queryTags).mockResolvedValue([])
 
-      const response = await callTool(app, token, 'query_tags', {
+      const response = await callTool(app, token, 'query_activities', {
         end: '2024-01-31T23:59:59Z',
         start: '2024-01-01T00:00:00Z',
+        tags_only: true,
         tz: 'UTC',
       })
 
@@ -1777,7 +1784,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tools: query_activity_sessions, get_activity_neighbors', () => {
+  describe('Tools: query_activity_sessions, get_activity', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -1835,7 +1842,7 @@ describe('MCP Server', () => {
       expect(queries.queryActivitySessions).not.toHaveBeenCalled()
     })
 
-    test('get_activity_neighbors returns the neighbors, or an error for a missing activity', async () => {
+    test('get_activity, view neighbors, returns the neighbors, or an error for a missing activity', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
       vi.mocked(queries.getActivityNeighbors).mockResolvedValueOnce({
@@ -1843,16 +1850,17 @@ describe('MCP Server', () => {
         previous: { id: 'prev-id', start_time: '2024-01-14T07:00:00.000Z' },
       })
 
-      const found = await callTool(app, token, 'get_activity_neighbors', {
+      const found = await callTool(app, token, 'get_activity', {
         id: 'x',
         same_field: 'session_name',
         tz: 'UTC',
+        view: 'neighbors',
       })
       expect(JSON.parse(found.text).data.previous.id).toBe('prev-id')
       expect(queries.getActivityNeighbors).toHaveBeenCalledWith('testuser', 'x', 'session_name')
 
       vi.mocked(queries.getActivityNeighbors).mockResolvedValueOnce(null)
-      const missing = await callTool(app, token, 'get_activity_neighbors', { id: 'y', tz: 'UTC' })
+      const missing = await callTool(app, token, 'get_activity', { id: 'y', tz: 'UTC', view: 'neighbors' })
       expect(missing.text).toBe('Activity not found')
     })
 
@@ -2086,7 +2094,7 @@ describe('MCP Server', () => {
       expect(queries.getMediaSummary).not.toHaveBeenCalled()
     })
 
-    test('query_top_media, query_top_apps and get_places_summary map their arguments onto the services', async () => {
+    test('the top media, the top apps and get_places_summary map their arguments onto the services', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
       const window = { end: '2026-11-01T00:00:00Z', start: '2026-10-01T00:00:00Z' }
@@ -2104,13 +2112,19 @@ describe('MCP Server', () => {
         visits: 12,
       })
 
-      const media = await callTool(app, token, 'query_top_media', {
+      const media = await callTool(app, token, 'get_media_summary', {
         ...window,
         by: 'album',
         source: 'lastfm',
         tz: 'UTC',
+        view: 'top',
       })
-      const apps = await callTool(app, token, 'query_top_apps', { ...window, limit: 5, tz: 'UTC' })
+      const apps = await callTool(app, token, 'query_screen_time', {
+        ...window,
+        limit: 5,
+        tz: 'UTC',
+        view: 'top_apps',
+      })
       const places = await callTool(app, token, 'get_places_summary', {
         ...window,
         home_location: 'Flat',
@@ -2129,7 +2143,7 @@ describe('MCP Server', () => {
       })
     })
 
-    test('query_uncategorized_apps maps its arguments onto the service', async () => {
+    test('query_screen_time, view uncategorized_apps, maps its arguments onto the service', async () => {
       const window = { end: '2026-11-01T00:00:00Z', start: '2026-10-01T00:00:00Z' }
       vi.mocked(queries.getUncategorizedApps).mockResolvedValue({
         distinct_apps: 4,
@@ -2137,16 +2151,12 @@ describe('MCP Server', () => {
         total_duration_sec: 3600,
       })
 
-      const response = await callTool(
-        createTestApp(),
-        auth.createToken('testuser'),
-        'query_uncategorized_apps',
-        {
-          ...window,
-          titles: 3,
-          tz: 'UTC',
-        },
-      )
+      const response = await callTool(createTestApp(), auth.createToken('testuser'), 'query_screen_time', {
+        ...window,
+        titles: 3,
+        tz: 'UTC',
+        view: 'uncategorized_apps',
+      })
 
       expect(JSON.parse(response.text).data).toMatchObject({ distinct_apps: 4, total_duration_sec: 3600 })
       expect(queries.getUncategorizedApps).toHaveBeenCalledWith(
@@ -2175,7 +2185,7 @@ describe('MCP Server', () => {
       expect(queries.getActivityTypeSummary).not.toHaveBeenCalled()
     })
 
-    test('get_activity_item_history returns the history, or an error for a missing activity', async () => {
+    test('get_activity, view item_history, returns the history, or an error for a missing activity', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
       vi.mocked(queries.queryActivityItemHistory).mockResolvedValueOnce({
@@ -2194,10 +2204,11 @@ describe('MCP Server', () => {
         trend_half_life_days: 120,
       })
 
-      const found = await callTool(app, token, 'get_activity_item_history', {
+      const found = await callTool(app, token, 'get_activity', {
         field: 'sets.exercise',
         id: 'merged:x',
         tz: 'UTC',
+        view: 'item_history',
       })
       expect(JSON.parse(found.text).data).toMatchObject({
         groups: [
@@ -2208,15 +2219,16 @@ describe('MCP Server', () => {
       expect(queries.queryActivityItemHistory).toHaveBeenCalledWith('testuser', 'merged:x', 'sets.exercise')
 
       vi.mocked(queries.queryActivityItemHistory).mockResolvedValueOnce(null)
-      const missing = await callTool(app, token, 'get_activity_item_history', {
+      const missing = await callTool(app, token, 'get_activity', {
         field: 'sets.exercise',
         id: 'y',
         tz: 'UTC',
+        view: 'item_history',
       })
       expect(missing.text).toBe('Activity not found')
     })
 
-    test("get_activity_track returns the track of a row the override wraps, with that row's start, or an error without one", async () => {
+    test("get_activity, view track, returns the track of a row the override wraps, with that row's start, or an error without one", async () => {
       const OVERRIDE_ID = '9d0124e7-d161-4855-a54f-fa8bdb45c4f2'
       const SYNCED_ID = '5b7e2c1a-3f4d-4e8a-9b2c-1d0e6f7a8b9c'
       const app = createTestApp()
@@ -2241,7 +2253,10 @@ describe('MCP Server', () => {
         start_time: new Date('2024-01-14T07:00:00Z'),
       })
 
-      const found = await callTool(app, token, 'get_activity_track', { id: `merged:${OVERRIDE_ID}` })
+      const found = await callTool(app, token, 'get_activity', {
+        id: `merged:${OVERRIDE_ID}`,
+        view: 'track',
+      })
       expect(JSON.parse(found.text)).toEqual({
         activity_id: SYNCED_ID,
         full_resolution: true,
@@ -2256,11 +2271,11 @@ describe('MCP Server', () => {
       })
       expect(db.getActivityTrack).toHaveBeenCalledWith('testuser', [OVERRIDE_ID, SYNCED_ID])
 
-      const missing = await callTool(app, token, 'get_activity_track', { id: OVERRIDE_ID })
+      const missing = await callTool(app, token, 'get_activity', { id: OVERRIDE_ID, view: 'track' })
       expect(missing.text).toBe('No track for activity')
 
       vi.mocked(db.getActivityById).mockResolvedValue(null)
-      const gone = await callTool(app, token, 'get_activity_track', { id: OVERRIDE_ID })
+      const gone = await callTool(app, token, 'get_activity', { id: OVERRIDE_ID, view: 'track' })
       expect(gone.text).toBe('No track for activity')
     })
 
@@ -2284,7 +2299,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tool: query_productivity', () => {
+  describe('Tool: query_screen_time', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -2335,7 +2350,7 @@ describe('MCP Server', () => {
         ],
       })
 
-      const response = await callTool(app, token, 'query_productivity', {
+      const response = await callTool(app, token, 'query_screen_time', {
         end: '2024-01-31T23:59:59Z',
         start: '2024-01-01T00:00:00Z',
         tz: 'UTC',
@@ -2464,7 +2479,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tool: get_stored_detected_locations', () => {
+  describe('Tool: get_detected_locations, view stored', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -2523,7 +2538,7 @@ describe('MCP Server', () => {
         },
       ])
 
-      const response = await callTool(app, token, 'get_stored_detected_locations', {})
+      const response = await callTool(app, token, 'get_detected_locations', { view: 'stored' })
 
       expect(response.status).toBe(200)
       expect(response.toolResult.success).toBe(true)
@@ -2540,7 +2555,7 @@ describe('MCP Server', () => {
 
       vi.mocked(db.getDetectedLocations).mockResolvedValue([])
 
-      const response = await callTool(app, token, 'get_stored_detected_locations', {})
+      const response = await callTool(app, token, 'get_detected_locations', { view: 'stored' })
 
       expect(response.status).toBe(200)
       expect(response.toolResult.success).toBe(true)
