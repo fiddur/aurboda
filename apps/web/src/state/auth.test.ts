@@ -226,6 +226,21 @@ describe('native auth refresh', () => {
     expect(JSON.parse(localStorage.getItem('auth') ?? '{}').is_admin).toBe(true)
   })
 
+  it("keeps the page's own account when the app holds another one, and takes the app's when there is none", () => {
+    const bob = { token: 'bobs', user: 'bob' }
+    const alice = { token: 'renewed', user: 'alice' }
+    state.auth.value = bob
+    const target = nativeTarget()
+    vi.mocked(readNativeAuth).mockReturnValueOnce(alice).mockReturnValueOnce(alice)
+
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+    expect(state.auth.value).toBe(bob)
+
+    state.auth.value = {}
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+    expect(state.auth.value).toEqual(alice)
+  })
+
   it('changes nothing without a bridge or with a malformed payload', () => {
     const before = { token: 'fake-token', user: 'alice' }
     state.auth.value = before

@@ -35,6 +35,38 @@ export const loginReturningTo = ({
 }: Pick<Location, 'pathname' | 'search' | 'hash'>) =>
   `/login?next=${encodeURIComponent(pathname + search + hash)}`
 
+/** Where a provider can be linked: on the page, in the app around it, or not here and then why. */
+export type LinkPlace = { way: 'page' | 'app' } | { way: 'none'; reason: string }
+
+/**
+ * The app links to the account it is signed in to itself. A page in it can hold another one, after a recovery
+ * link for example.
+ */
+export const linkPlace = ({
+  appCanLink,
+  appUser,
+  embedded,
+  user,
+}: {
+  appCanLink: boolean
+  appUser: string | undefined
+  embedded: boolean
+  user: string | undefined
+}): LinkPlace => {
+  if (!embedded) return { way: 'page' }
+  if (!appCanLink) {
+    return {
+      reason: 'To link a sign-in provider, open Aurboda in a browser and go to Settings.',
+      way: 'none',
+    }
+  }
+  if (appUser === user) return { way: 'app' }
+  return {
+    reason: `This page is signed in as ${user}, but the app is not. To link a sign-in provider to ${user}, sign in to the app as ${user}, or open Aurboda in a browser.`,
+    way: 'none',
+  }
+}
+
 const VERIFIER_KEY = 'aurboda_oidc_verifier'
 
 type VerifierStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>

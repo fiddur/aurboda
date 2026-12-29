@@ -1159,6 +1159,7 @@ const main = async () => {
   const startEmailVerification = (user: string) => startVerification(accountEmail, user)
   const passwordDeps = {
     audit: (user: string, message: string) => auditInfo(user, 'auth', message),
+    auth,
     checkPassword: async (user: string, password: string) => {
       try {
         await loginToUserDb(user, password)
