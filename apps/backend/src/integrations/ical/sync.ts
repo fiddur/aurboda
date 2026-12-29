@@ -81,7 +81,7 @@ export const storeCalendarFeed = async (
   calendarName: string,
   ics: string,
   options?: StoreFeedOptions,
-): Promise<{ events_processed: number; events_removed: number }> => {
+): Promise<{ events_processed: number; events_removed: number; is_complete: boolean }> => {
   const feed = await readCalendarFeed(ics, options?.now ?? new Date())
 
   await restoreCalendarEventsBackInFeed(
@@ -106,7 +106,11 @@ export const storeCalendarFeed = async (
         user,
         removedExternalIds(await getLiveCalendarEvents(user, calendarName), feed, options?.isWholeCalendar),
       )
-  return { events_processed: feed.events.length, events_removed: eventsRemoved }
+  return {
+    events_processed: feed.events.length,
+    events_removed: eventsRemoved,
+    is_complete: feed.is_complete,
+  }
 }
 
 export const syncCalendar = async (
@@ -119,7 +123,7 @@ export const syncCalendar = async (
   try {
     const { password = '', url, username } = storedCalendarSignIn(calendar)
     const ics = await fetchIcs(url, username ? { password, username } : undefined)
-    const stored = await storeCalendarFeed(user, calendar.name, ics, options)
+    const { is_complete: _, ...stored } = await storeCalendarFeed(user, calendar.name, ics, options)
 
     await upsertSyncState(user, {
       data_type: calendar.name,

@@ -39,6 +39,7 @@ import { createAuth } from './auth.ts'
 import { closeAllUserPools, dropUserDb, getDbForUser } from './db/connection.ts'
 import { getLargestTables, getUserDatabaseSizes } from './db/database-sizes.ts'
 import {
+  asksForPassword,
   createChallengePost,
   emitLiveNotify,
   expandAncestorTypes,
@@ -177,7 +178,7 @@ import { storeCalendarFeed } from './integrations/ical/sync.ts'
 import { createNextcloudClient } from './integrations/nextcloud/client.ts'
 import { NEXTCLOUD_PROVIDER, syncNextcloudCalendars } from './integrations/nextcloud/sync.ts'
 import { defaultWeatherSyncDeps, syncWeather } from './integrations/open-meteo/sync.ts'
-import { ouraClient } from './integrations/oura/client.ts'
+import { ouraClient, type OuraCredentialGetter } from './integrations/oura/client.ts'
 import { ouraWebhookBodyParser } from './integrations/oura/webhook-signature.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
 import { createAudioscrobblerRouter } from './integrations/scrobble-receiver/audioscrobbler-router.ts'
@@ -257,7 +258,8 @@ import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enri
 import { createAdminAudit } from './services/admin-audit.ts'
 import { createAdminUsers } from './services/admin-users.ts'
 import { readAndroidApp } from './services/android-app.ts'
-import { resolveApiToken } from './services/api-tokens.ts'
+import { clearApiTokenNotice, createApiTokenExpiryScheduler } from './services/api-token-expiry.ts'
+import { createApiTokenAuth } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { serverSideActivityFileImports } from './services/archive-imports/server-side.ts'
@@ -269,11 +271,12 @@ import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
 import { announceAutoshareWindow, evaluateAutoshareWindow } from './services/autoshare.ts'
 import { backfillMealFoodItemNames } from './services/backfill-meal-food-item-names.ts'
-import { createBearerUser } from './services/bearer-user.ts'
+import { createAdminSay, createBearerUser } from './services/bearer-user.ts'
 import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
 import { createChallengeDiscovery, defaultChallengeDiscoveryDeps } from './services/challenge-discovery.ts'
+import { leaveAllChallenges } from './services/challenge-federation.ts'
 import {
   notifyFinishedParticipations,
   notifyHostedChallengeFinished,
@@ -385,6 +388,7 @@ import { createOidcProviderAdmin, oidcRedirectUri } from './services/oidc-provid
 import { createOidcService } from './services/oidc.ts'
 import { createPasswordChange, createPasswordRemoval } from './services/password-change.ts'
 import { createPasswordOnlyAccounts } from './services/password-only-accounts.ts'
+import { checkPasswordPrompt } from './services/password-prompt-check.ts'
 import { defaultPeopleDeps, raiseDueImportantDates } from './services/people.ts'
 import { createPgBoss } from './services/pg-boss.ts'
 import { createPlanNotificationScheduler } from './services/plan-notifications.ts'
@@ -417,9 +421,11 @@ import { safeFetchGet } from './services/safe-fetch.ts'
 import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
 import { defaultScrobbleStoreDeps, type Scrobble, storeScrobbles } from './services/scrobbles.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
+import { createConfirmationWays, createSessionConfirmations } from './services/session-confirmations.ts'
 import { createSessionRevocation } from './services/session-revocation.ts'
 import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
 import { getSettings } from './services/settings.ts'
+import { notifyWithdrawnEmailVerifications } from './services/shared-verified-emails.ts'
 import {
   closeHttpServer,
   createShutdownHandler,
@@ -528,12 +534,8 @@ const main = async () => {
   await sessionsValidFrom.load()
   const stopSessionsValidFromRefresh = sessionsValidFrom.startRefreshing()
   const auth = createAuth(sessionSecret, { sessionsValidFrom: sessionsValidFrom.get })
-  // Account deletion removes the user's tokens only as a best-effort step, so a deleted user is also refused here.
-  const resolveUserApiToken = async (token: string) => {
-    const user = await resolveApiToken({ centralDb, now: () => new Date() }, token)
-    return user && !isDeletedUser(user) ? user : null
-  }
-  const bearerUser = createBearerUser({ auth, resolveApiToken: resolveUserApiToken })
+  const apiTokenAuth = createApiTokenAuth({ centralDb, isDeletedUser, now: () => new Date() })
+  const bearerAuth = createBearerUser({ apiTokens: apiTokenAuth, auth })
 
   const usageRecorder = createUsageRecorder({
     flush: (rows) => centralDb.upsertUsageRows(rows.filter((row) => !isDeletedUser(row.username))),
@@ -627,11 +629,12 @@ const main = async () => {
     console.info('DEPRECATION: OURA_CLIENT/OURA_SECRET envs are deprecated. Use Admin Settings.')
   }
 
-  const getOuraCredentials = async () => {
-    const [clientId, clientSecret] = await Promise.all([
-      centralDb.getServerSetting('oura_client_id'),
-      centralDb.getServerSetting('oura_client_secret'),
-    ])
+  const getOuraCredentials: OuraCredentialGetter = async (change = {}) => {
+    const [clientId, clientSecret] = await Promise.all(
+      (['oura_client_id', 'oura_client_secret'] as const).map(async (key) =>
+        change[key] === undefined ? centralDb.getServerSetting(key) : change[key],
+      ),
+    )
     if (!clientId || !clientSecret) {
       throw new Error('Oura not configured — set credentials in Admin Settings')
     }
@@ -1043,6 +1046,14 @@ const main = async () => {
     }
   })
 
+  postListenCallbacks.push(() =>
+    checkPasswordPrompt({
+      asksForPassword,
+      listUsers: () => listUserNames(userDb),
+      serviceRole: process.env.PGUSER,
+    }),
+  )
+
   // Accounts from before signup dates were tracked get a row without one.
   postListenCallbacks.push(async () => {
     try {
@@ -1050,6 +1061,14 @@ const main = async () => {
       if (added > 0) console.info(`👤 Recorded ${added} pre-existing user account(s)`)
     } catch (error) {
       console.error('⚠️ User account backfill failed:', error)
+    }
+  })
+
+  postListenCallbacks.push(async () => {
+    try {
+      await notifyWithdrawnEmailVerifications({ centralDb, raise: notifier.raise })
+    } catch (error) {
+      console.error('⚠️ Telling accounts of withdrawn email verifications failed:', error)
     }
   })
 
@@ -1073,7 +1092,7 @@ const main = async () => {
 
   const clientIp = createClientIp((message) => console.warn(message))
   const rateLimits = createRateLimits({
-    accountOf: bearerAccount(bearerUser),
+    accountOf: bearerAccount(bearerAuth),
     clientIp,
     now: Date.now,
     uploadLimiter: accountUploadLimiter,
@@ -1082,8 +1101,9 @@ const main = async () => {
 
   const mailer = createMailer({ centralDb })
   const passwordSignIn = () => readPasswordSignIn(centralDb)
+  const countPasskeys = async (user: string) => (await getWebAuthnCredentialsForUser(user)).length
   const passwordOnly = createPasswordOnlyAccounts({
-    countPasskeys: async (user) => (await getWebAuthnCredentialsForUser(user)).length,
+    countPasskeys,
     listUsers: () => listUserNames(userDb),
     store: centralDb,
   })
@@ -1094,11 +1114,19 @@ const main = async () => {
       console.error('⚠️ Counting passkeys at startup failed:', error)
     }
   })
+  const confirmations = createSessionConfirmations({ auth, store: centralDb })
+  const confirmationWays = createConfirmationWays({
+    countPasskeys,
+    emailConfigured: mailer.isConfigured,
+    isValidUsername,
+    passwordSignIn,
+    store: centralDb,
+  })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
     clearFailedLogins: rateLimits.failedLogins.clear,
-    createSessionToken: (user, issuedAt) => auth.createToken(user, { issuedAt }),
+    createSessionToken: (user, issuedAt) => confirmations.signIn(user, { issuedAt }),
     isValidUsername,
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
@@ -1132,7 +1160,7 @@ const main = async () => {
         throw error
       }
     },
-    createSessionToken: (user: string, issuedAt: Date) => auth.createToken(user, { issuedAt }),
+    createSessionToken: (user: string, issuedAt: Date) => confirmations.signIn(user, { issuedAt }),
     getPasswordLogin: centralDb.getPasswordLogin,
     hasAccountRow: async (user: string) => (await centralDb.getUserAccount(user)) !== null,
     mailer,
@@ -1145,12 +1173,16 @@ const main = async () => {
     change: createPasswordChange({ ...passwordDeps, passwordSignIn }),
     remove: createPasswordRemoval({
       ...passwordDeps,
+      carryOver: confirmations.carryOver,
+      createToken: auth.createToken,
       hasOtherWayIn: passwordOnly.hasOtherWayIn,
+      passwordSignIn,
       setPasswordLogin: centralDb.setPasswordLogin,
     }),
   }
   const sessionRevocation = createSessionRevocation({
     audit: (user, message, details) => auditInfo(user, 'auth', message, details),
+    carryOver: confirmations.carryOver,
     createToken: auth.createToken,
     hasAccountRow: passwordDeps.hasAccountRow,
     sessionsEnded: passwordDeps.sessionsEnded,
@@ -1161,7 +1193,7 @@ const main = async () => {
 
   const loginMethods = createLoginMethodCounter({
     countOidcLinks: centralDb.countOidcLinks,
-    countPasskeys: async (user) => (await getWebAuthnCredentialsForUser(user)).length,
+    countPasskeys,
     getPasswordLogin: centralDb.getPasswordLogin,
   })
   const oidcRedirect = oidcRedirectUri(apiBaseUrl)
@@ -1185,8 +1217,8 @@ const main = async () => {
   })
   const { signupBudget } = rateLimits
   const signupDeps = accountSignupDeps({
-    auth,
     centralDb,
+    confirmations,
     invitationAuth,
     signupBudget,
     startEmailVerification,
@@ -1215,7 +1247,7 @@ const main = async () => {
       auditAdmins: (level, message, details, exclude) =>
         adminAudit(level, 'auth', message, details, { exclude }),
       createAccount: (input) => createAccount(signupDeps, input),
-      createSessionToken: (user) => auth.createToken(user),
+      createSessionToken: (user) => confirmations.signIn(user),
       discardAccount: async (user) => {
         await dropUserDb(userDb, user)
         signupBudget.giveBack()
@@ -1360,6 +1392,7 @@ const main = async () => {
     announceDeletion: (user) => deliverActorDelete(feedDeps, user),
     centralDb,
     dropUserDb: (user) => dropUserDb(userDb, user),
+    leaveChallenges: (user) => leaveAllChallenges(user, { apiBaseUrl, webHost }),
     integrations: [
       { disconnect: (user) => oura.disconnect(user), name: 'Oura' },
       { disconnect: (user) => strava.deauthorize(user), name: 'Strava' },
@@ -1815,6 +1848,20 @@ const main = async () => {
     }
   }
 
+  if (boss) {
+    try {
+      await createApiTokenExpiryScheduler(boss, {
+        centralDb,
+        clearNotice: clearApiTokenNotice(notifier),
+        isDeletedUser,
+        now: () => new Date(),
+        raiseBestEffort: notifier.raiseBestEffort,
+      })
+    } catch (error) {
+      console.error('Failed to initialize API token expiry:', error)
+    }
+  }
+
   const webPush = createWebPush({ getVapidKeys: () => centralDb.getOrCreateVapidKeys(), webHost })
   if (boss && webPush.enabled) {
     try {
@@ -2044,7 +2091,7 @@ const main = async () => {
       resolveFediverse,
       reprocessGarminPushes: reprocessGarminPushesForUser,
       sessionRevocation,
-      resolveApiToken: resolveUserApiToken,
+      authorizeApiToken: apiTokenAuth.authorizeTools,
       retroEnrichTimeline,
       stravaQueue: stravaQueue ?? undefined,
       sync: syncProvider,
@@ -2112,7 +2159,7 @@ const main = async () => {
     listScrobbles: (user: string, page: ScrobblePageParams) => getScrobblePage(user, page),
     onActivitySynced: activityNotifier,
     readOnlyRefusal: (user: string) => safeRefusal(accountGate, user),
-    resolveApiToken: resolveUserApiToken,
+    authorizeApiToken: apiTokenAuth.authorize,
     scrobbleSpan: (user: string) => getScrobbleSpan(user),
     storeScrobbles: (user: string, scrobbles: Scrobble[]) =>
       storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),
@@ -2128,10 +2175,10 @@ const main = async () => {
   httpd.use('/webhooks/wahoo', json({ limit: '64kb' }))
   httpd.use(json({ limit: '10mb' }))
 
-  httpd.use(createAuditLogMiddleware(bearerUser, isDeletedUser))
+  httpd.use(createAuditLogMiddleware(bearerAuth, isDeletedUser))
   httpd.use(createUsageMiddleware(recordUsage))
 
-  const authMiddleware = createAuthMiddleware(bearerUser, unauthorized, isDeletedUser, accountGate)
+  const authMiddleware = createAuthMiddleware(bearerAuth, unauthorized, isDeletedUser, accountGate)
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
   const serviceRole = process.env.PGUSER
 
@@ -2141,6 +2188,9 @@ const main = async () => {
     auth,
     authMiddleware,
     centralDb,
+    clearApiTokenNotice: clearApiTokenNotice(notifier),
+    confirmations,
+    confirmationWays,
     failedLogins: rateLimits.failedLogins,
     invitationAuth,
     passwordOnly,
@@ -2270,7 +2320,7 @@ const main = async () => {
       insertLocation,
       insertPlace,
       loginToUserDb,
-      resolveApiToken: resolveUserApiToken,
+      authorizeApiToken: apiTokenAuth.authorize,
       serviceRole,
       userExists: (username) => userExists(userDb, username),
       readOnlyRefusal: (user) => safeRefusal(accountGate, user),
@@ -2305,6 +2355,7 @@ const main = async () => {
 
   mountRestRouters({
     accountDeleter,
+    adminSay: createAdminSay(bearerAuth, centralDb.isAdmin),
     accountEmail,
     accountPassword,
     accountRecovery,
@@ -2327,7 +2378,7 @@ const main = async () => {
     apiBaseUrl,
     garminPushUrl: garminPushUrl(apiBaseUrl, sessionSecret),
     infoPagesIndexable: infoPagesRule.indexable,
-    auth,
+    confirmations,
     authMiddleware,
     androidApp,
     centralDb,

@@ -5,6 +5,7 @@ import axios from 'axios'
 import { API_URL } from '../../config'
 import { createPasskey } from '../../utils/passkeyCreate'
 import { auth } from '../auth'
+import { requestErrorMessage } from './feed'
 
 const authHeaders = () => ({ Authorization: `Bearer ${auth.value.token}` })
 
@@ -41,8 +42,7 @@ export const registerPasskey = async (
       verified: verifyResp.data.verified,
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Registration failed'
-    return { error: message, verified: false }
+    return { error: requestErrorMessage(err, 'Registration failed'), verified: false }
   }
 }
 

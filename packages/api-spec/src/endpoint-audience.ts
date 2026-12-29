@@ -17,6 +17,7 @@ export const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const
 export type HttpMethod = (typeof HTTP_METHODS)[number]
 
 export interface AudienceOperation {
+  tags?: readonly string[]
   security?: readonly Readonly<Record<string, unknown>>[]
   summary?: string
   'x-audience'?: unknown

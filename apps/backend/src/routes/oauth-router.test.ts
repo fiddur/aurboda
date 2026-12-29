@@ -1,3 +1,4 @@
+import { oauthTokenBodySchema } from '@aurboda/api-spec'
 import express from 'express'
 import supertest from 'supertest'
 import { expect, test, vi } from 'vitest'
@@ -199,6 +200,23 @@ test.each([
 
   expect(res.status).toBe(400)
   expect(res.body).toEqual(error)
+})
+
+test.each(Object.keys(oauthTokenBodySchema.shape))(
+  'the token endpoint refuses `%s` given twice, as RFC 6749 says',
+  async (name) => {
+    const res = await supertest(discoveryApp()).post('/token').type('form').send(`${name}=a&${name}=b`)
+
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'invalid_request', error_description: 'A parameter is given twice' })
+  },
+)
+
+test('the token endpoint takes a repeated `resource`, as RFC 8707 has it', async () => {
+  const form = 'grant_type=password&resource=https%3A%2F%2Fa.test&resource=https%3A%2F%2Fb.test'
+  const res = await supertest(discoveryApp()).post('/token').type('form').send(form)
+
+  expect(res.body).toEqual({ error: 'unsupported_grant_type' })
 })
 
 test('/authorize answers a JSON POST as one it does not take, not as a server error', async () => {

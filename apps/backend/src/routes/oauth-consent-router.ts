@@ -32,7 +32,7 @@ export const createOAuthConsentRouter = (
     '/clients/:client_id',
     authMiddleware,
     async (req, res) => {
-      const client = await getClientInfo(deps, req.params.client_id)
+      const client = await getClientInfo(deps, req.user!, req.params.client_id)
       if (!client) {
         res.status(404).json({ error: 'Unknown client_id', success: false })
         return
@@ -52,7 +52,7 @@ export const createOAuthConsentRouter = (
         res.status(400).json({ error: result.error, success: false })
         return
       }
-      res.json({ redirect_url: result.redirect_url, success: true })
+      res.json({ access: result.access, redirect_url: result.redirect_url, success: true })
     },
   )
 

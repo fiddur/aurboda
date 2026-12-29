@@ -183,6 +183,30 @@ SUMMARY:Walk${extra}`
     expect(ids(feed)).toEqual(['daily/2025-03-01T10:00:00.000Z', 'daily/2025-03-03T10:00:00.000Z'])
   })
 
+  test.each([
+    ['GMT+0200', '07:00'],
+    ['GMT+0530', '03:30'],
+    ['"(UTC-03:30) Somewhere"', '12:30'],
+  ])('a series in %s, an offset without a zone name, is expanded', (tzid, utc) => {
+    const feed = parse(
+      `UID:offset\nDTSTART;TZID=${tzid}:20250310T090000\nRRULE:FREQ=WEEKLY;COUNT=3\nEXDATE;TZID=${tzid}:20250317T090000\nSUMMARY:Call`,
+    )
+    expect(ids(feed)).toEqual([`offset/2025-03-10T${utc}:00.000Z`, `offset/2025-03-24T${utc}:00.000Z`])
+  })
+
+  test('an override with a rule and a later revision of its own does not replace the series listed after it', () => {
+    const feed = parse(
+      `UID:daily\nSEQUENCE:1\nRECURRENCE-ID:20250302T100000Z\nDTSTART:20250302T120000Z\nDTEND:20250302T123000Z
+RRULE:FREQ=DAILY;COUNT=3\nSUMMARY:Later`,
+      daily('\nSEQUENCE:0'),
+    )
+    expect(times(feed)).toEqual([
+      'daily/2025-03-01T10:00:00.000Z 2025-03-01T10:00:00.000Z 2025-03-01T10:30:00.000Z Walk',
+      'daily/2025-03-02T10:00:00.000Z 2025-03-02T12:00:00.000Z 2025-03-02T12:30:00.000Z Later',
+      'daily/2025-03-03T10:00:00.000Z 2025-03-03T10:00:00.000Z 2025-03-03T10:30:00.000Z Walk',
+    ])
+  })
+
   test('an override listed first is moved in a feed with CRLF lines, and in one that is cut off', () => {
     const feed = calendarOf(
       'UID:daily\nRECURRENCE-ID:20250302T100000Z\nDTSTART:20250302T100000Z\nSUMMARY:Walk\nSTATUS:CANCELLED',
@@ -436,16 +460,16 @@ describe('parseCalendarFeed, limits', () => {
   const everySecond = `UID:dense\nDTSTART:20250101T000000Z\nSUMMARY:Dense
 RRULE:FREQ=DAILY;BYHOUR=${[...Array(24).keys()]};BYMINUTE=${[...Array(60).keys()]};BYSECOND=${[...Array(60).keys()]}`
 
-  test.each([
-    ['is not valid', 'UID:odd\nDTSTART:20250101T100000Z\nRRULE:FREQ=FOO\nSUMMARY:Odd', 'odd'],
-    ['lists every second of the day', everySecond, 'dense'],
-  ])('a rule that %s skips only its own series', (_name, series, uid) => {
+  test('a rule that lists every second of the day skips only its own series', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const feed = parse(series, 'UID:kept\nDTSTART:20250116T100000Z\nSUMMARY:Kept')
+    const feed = parse(everySecond, 'UID:kept\nDTSTART:20250116T100000Z\nSUMMARY:Kept')
     expect(ids(feed)).toEqual(['kept'])
-    expect(feed.uids.get(uid)).toEqual({ complete_from: new Date('2026-06-02T00:00:00Z'), recurring: true })
+    expect(feed.uids.get('dense')).toEqual({
+      complete_from: new Date('2026-06-02T00:00:00Z'),
+      recurring: true,
+    })
     expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn.mock.calls[0][0]).toContain(uid)
+    expect(warn.mock.calls[0][0]).toContain('dense')
     warn.mockRestore()
   })
 
@@ -503,6 +527,7 @@ describe('parseCalendarFeed, events that cannot be read', () => {
   const kept = 'UID:kept\nDTSTART:20250116T100000Z\nSUMMARY:Kept'
 
   test.each([
+    ['a rule of an unknown frequency', 'DTSTART:20250101T100000Z\nRRULE:FREQ=FOO'],
     ['a rule that never advances', 'DTSTART:20250101T100000Z\nRRULE:FREQ=DAILY;INTERVAL=0'],
     ['a rule with an unknown weekday', 'DTSTART:20250101T100000Z\nRRULE:FREQ=WEEKLY;BYDAY=XX'],
     ['two starts', 'DTSTART:20250101T100000Z\nDTSTART:20250102T100000Z'],
@@ -512,9 +537,19 @@ describe('parseCalendarFeed, events that cannot be read', () => {
     expect(ids(feed)).toEqual(['kept', 'also'])
     expect(feed.unreadable).toEqual(new Set(['odd, but known']))
     expect(feed.uids.has('odd, but known')).toBe(false)
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
+    expect(warn).toHaveBeenLastCalledWith(
       'Skipped 1 calendar event(s) that cannot be read, the first of them odd, but known',
     )
+    warn.mockRestore()
+  })
+
+  test('only the latest revision of an event has to have a rule that can be read', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const broken = 'UID:e\nSEQUENCE:1\nDTSTART:20250101T100000Z\nRRULE:FREQ=FOO\nSUMMARY:Broken'
+    const oneOff = 'UID:e\nSEQUENCE:2\nDTSTART:20250116T100000Z\nSUMMARY:One-off'
+    expect(ids(parse(broken, oneOff))).toEqual(['e'])
+    expect(parse(broken, oneOff).unreadable).toEqual(new Set())
+    expect(parse(broken, oneOff.replace('SEQUENCE:2', 'SEQUENCE:0')).unreadable).toEqual(new Set(['e']))
     warn.mockRestore()
   })
 

@@ -1,226 +1,112 @@
-import { metricUnits as builtinMetricUnits } from '@aurboda/api-spec'
+import { getMetricUnit, metricTitle } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect } from 'preact/hooks'
 
-import {
-  fetchCustomMetrics,
-  fetchMetricTimeSeriesWithSource,
-  type MetricDataPointWithSource,
-} from '../../state/api'
-import { formatDateTime } from './format-utils'
+import type { MetricDraft, MetricEntity } from './metricEntity'
 
-export interface MetricDraft {
-  time: string // yyyy-MM-ddTHH:mm for datetime-local
-  value: string // string so input binding works naturally
-}
-
-/** Parse a metric entity ID (format: "iso_time|metric_name|source" or "iso_time|metric_name"). */
-export const parseMetricEntityId = (
-  entityId: string,
-): { time: string; metric: string; source: string | undefined } | null => {
-  const parts = entityId.split('|')
-  if (parts.length < 2 || parts.length > 3) return null
-  const [time, metric, source] = parts
-  if (!time || !metric) return null
-  const d = new Date(time)
-  if (isNaN(d.getTime())) return null
-  return { metric, source, time }
-}
-
-const formatMetricLabel = (metric: string): string =>
-  metric.replaceAll('_', ' ').replaceAll(/\b\w/g, (c) => c.toUpperCase())
+import { formatMeasurementTime, measurementText } from '../../utils/measurement'
+import { customMetricsQuery, metricCatalogQuery, metricListQuery } from '../../utils/metricQueries'
+import { formatSourceLabel } from '../../utils/sourceLabel'
 
 interface MetricDetailProps {
-  entityId: string
-  isEditing?: boolean
-  draft?: MetricDraft
+  entity: MetricEntity
+  /** Undefined while it loads, null when there is none. */
+  point: { source: string; value: number } | null | undefined
+  failed?: boolean
+  /** The values being edited; null to only show the measurement. */
+  draft?: MetricDraft | null
   onDraftChange?: (draft: MetricDraft) => void
-  /** Called once when the point loads, so parent can populate draft value. */
-  onDraftInit?: (partial: Partial<MetricDraft>) => void
 }
 
-export const MetricDetail = ({
-  entityId,
-  isEditing = false,
+const useMetricUnit = (metric: string): string => {
+  const { data: customMetrics } = useQuery(customMetricsQuery)
+  const defined = getMetricUnit(metric, customMetrics)
+  const { data: list } = useQuery({
+    ...metricListQuery,
+    enabled: customMetrics !== undefined && defined === undefined,
+  })
+  return defined ?? list?.metrics.find((entry) => entry.name === metric)?.unit ?? ''
+}
+
+const DraftFields = ({
   draft,
-  onDraftChange,
-  onDraftInit,
-}: MetricDetailProps) => {
-  const parsed = parseMetricEntityId(entityId)
+  unit,
+  onChange,
+}: {
+  draft: MetricDraft
+  unit: string
+  onChange: (draft: MetricDraft) => void
+}) => (
+  <>
+    <div class="field-row">
+      <span class="field-label">Time</span>
+      <span class="field-value">
+        <input
+          type="datetime-local"
+          aria-label="Time"
+          class="edit-datetime-input"
+          value={draft.time}
+          onInput={(e) => onChange({ ...draft, time: e.currentTarget.value })}
+        />
+      </span>
+    </div>
+    <div class="field-row">
+      <span class="field-label">Value</span>
+      <span class="field-value">
+        <input
+          type="number"
+          step="any"
+          aria-label="Value"
+          class="edit-value-input"
+          value={draft.value}
+          onInput={(e) => onChange({ ...draft, value: e.currentTarget.value })}
+        />
+        {unit && <span class="edit-value-unit">{unit}</span>}
+      </span>
+    </div>
+  </>
+)
 
-  const customMetricsQuery = useQuery({
-    queryFn: fetchCustomMetrics,
-    queryKey: ['custom-metrics'],
-    staleTime: 30 * 60 * 1000,
-  })
-
-  const pointQuery = useQuery({
-    enabled: parsed !== null,
-    queryFn: async (): Promise<MetricDataPointWithSource | null> => {
-      if (!parsed) return null
-      const time = new Date(parsed.time)
-      const start = new Date(time.getTime() - 500)
-      const end = new Date(time.getTime() + 500)
-      const points = await fetchMetricTimeSeriesWithSource(parsed.metric, start, end)
-      return points.find((p) => p.source === parsed.source) ?? points[0] ?? null
-    },
-    queryKey: ['metric-point', entityId],
-    staleTime: 60_000,
-  })
-
-  const point = pointQuery.data
-
-  useEffect(() => {
-    if (point && onDraftInit) {
-      onDraftInit({ value: String(point.value) })
-    }
-  }, [point, onDraftInit])
-
-  if (!parsed) {
-    return <p class="error">Invalid metric reference</p>
-  }
-
-  const metricLabel = formatMetricLabel(parsed.metric)
-  const customUnit = customMetricsQuery.data?.find((m) => m.name === parsed.metric)?.unit
-  const unit = customUnit ?? (builtinMetricUnits as Record<string, string>)[parsed.metric] ?? ''
-  const source = parsed.source ?? point?.source ?? '…'
-
-  if (isEditing && draft && onDraftChange) {
-    return (
-      <MetricEditView
-        metric={parsed.metric}
-        metricLabel={metricLabel}
-        source={source}
-        unit={unit}
-        draft={draft}
-        onDraftChange={onDraftChange}
-      />
-    )
-  }
-
-  const time = new Date(parsed.time)
-  const displayValue = point ? Number(point.value.toFixed(2)) : null
+export const MetricDetail = ({ entity, point, failed = false, draft, onDraftChange }: MetricDetailProps) => {
+  const { metric } = entity
+  const { data: catalog } = useQuery(metricCatalogQuery)
+  const { data: customMetrics } = useQuery(customMetricsQuery)
+  const unit = useMetricUnit(metric)
+  const source = entity.source ?? point?.source
+  const missing = failed ? '–' : point === null ? 'Not found' : 'Loading...'
 
   return (
-    <MetricReadView
-      metric={parsed.metric}
-      metricLabel={metricLabel}
-      source={source}
-      unit={unit}
-      time={time}
-      displayValue={displayValue}
-      isLoading={pointQuery.isLoading}
-    />
+    <div class="entity-info">
+      <div class="entity-meta">
+        <span class="entity-type-badge">metric</span>
+        <span class="entity-source">Source: {source ? formatSourceLabel(source) : '…'}</span>
+      </div>
+
+      <h2>
+        <a href={`/metric/${encodeURIComponent(metric)}`} class="entity-meta-link">
+          {metricTitle(metric, catalog?.entries, customMetrics)}
+        </a>
+      </h2>
+
+      <div class="entity-fields">
+        {draft && onDraftChange ? (
+          <DraftFields draft={draft} unit={unit} onChange={onDraftChange} />
+        ) : (
+          <>
+            <div class="field-row">
+              <span class="field-label">Time</span>
+              <span class="field-value">{formatMeasurementTime(new Date(entity.time))}</span>
+            </div>
+            <div class="field-row">
+              <span class="field-label">Value</span>
+              <span class="field-value">{point ? measurementText(point.value, unit) : missing}</span>
+            </div>
+          </>
+        )}
+        <div class="field-row">
+          <span class="field-label">Metric</span>
+          <span class="field-value">{metric}</span>
+        </div>
+      </div>
+    </div>
   )
 }
-
-const MetricEditView = ({
-  metric,
-  metricLabel,
-  source,
-  unit,
-  draft,
-  onDraftChange,
-}: {
-  metric: string
-  metricLabel: string
-  source: string
-  unit: string
-  draft: MetricDraft
-  onDraftChange: (draft: MetricDraft) => void
-}) => (
-  <div class="entity-info">
-    <div class="entity-meta">
-      <span class="entity-type-badge">metric</span>
-      <span class="entity-source">Source: {source}</span>
-    </div>
-
-    <h2>
-      <a href={`/metric/${encodeURIComponent(metric)}`} class="entity-meta-link">
-        {metricLabel}
-      </a>
-    </h2>
-
-    <div class="entity-fields">
-      <div class="field-row">
-        <span class="field-label">Time</span>
-        <span class="field-value">
-          <input
-            type="datetime-local"
-            class="edit-datetime-input"
-            value={draft.time}
-            onInput={(e) => onDraftChange({ ...draft, time: (e.target as HTMLInputElement).value })}
-          />
-        </span>
-      </div>
-      <div class="field-row">
-        <span class="field-label">Value</span>
-        <span class="field-value">
-          <input
-            type="number"
-            step="any"
-            class="edit-value-input"
-            value={draft.value}
-            onInput={(e) => onDraftChange({ ...draft, value: (e.target as HTMLInputElement).value })}
-          />
-          {unit && <span class="edit-value-unit">{unit}</span>}
-        </span>
-      </div>
-      <div class="field-row">
-        <span class="field-label">Metric</span>
-        <span class="field-value">{metric}</span>
-      </div>
-    </div>
-  </div>
-)
-
-const formatValueDisplay = (displayValue: number | null, unit: string): string => {
-  if (displayValue === null) return 'Not found'
-  return `${displayValue}${unit ? ` ${unit}` : ''}`
-}
-
-const MetricReadView = ({
-  metric,
-  metricLabel,
-  source,
-  unit,
-  time,
-  displayValue,
-  isLoading,
-}: {
-  metric: string
-  metricLabel: string
-  source: string
-  unit: string
-  time: Date
-  displayValue: number | null
-  isLoading: boolean
-}) => (
-  <div class="entity-info">
-    <div class="entity-meta">
-      <span class="entity-type-badge">metric</span>
-      <span class="entity-source">Source: {source}</span>
-    </div>
-
-    <h2>
-      <a href={`/metric/${encodeURIComponent(metric)}`} class="entity-meta-link">
-        {metricLabel}
-      </a>
-    </h2>
-
-    <div class="entity-fields">
-      <div class="field-row">
-        <span class="field-label">Time</span>
-        <span class="field-value">{formatDateTime(time)}</span>
-      </div>
-      <div class="field-row">
-        <span class="field-label">Value</span>
-        <span class="field-value">{isLoading ? 'Loading...' : formatValueDisplay(displayValue, unit)}</span>
-      </div>
-      <div class="field-row">
-        <span class="field-label">Metric</span>
-        <span class="field-value">{metric}</span>
-      </div>
-    </div>
-  </div>
-)

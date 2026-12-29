@@ -30,7 +30,8 @@ and links through a browser tab and finishes each itself.
 **Admin settings → Sign-in** holds everything about how people get in: the
 [password switch](#password-sign-in), the [switch](#the-admin-switch) for providers found from the
 email, and **Sign-in providers (OpenID Connect)**, which lists the providers and shows the
-**redirect URI**, the one URL to register with every provider:
+**redirect URI**, the one URL to register with every provider (the form for adding or editing one shows it
+too):
 
 ```
 <API_BASE_URL>/auth/oidc/callback      e.g. https://aurboda.example.com/api/auth/oidc/callback
@@ -72,7 +73,7 @@ marked **Found from an email**; those can only be enabled, disabled,
    `openid`, `email` and `profile` scopes; publish it when you want anyone with a Google account
    to be able to log in, not just test users).
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Web
-   application**. Under **Authorized redirect URIs** add the redirect URI from the admin page.
+   application**. Under **Authorized redirect URIs** add the redirect URI that **Add Google** shows.
 4. Copy the client id and secret into **Add Google** and save.
 
 To limit it to a Google Workspace, list the Workspace's domain under allowed email domains.
@@ -344,7 +345,9 @@ cached for an hour.
 `POST /auth/oidc/discover` with `{ "email" }` answers `{ "found": true, "provider": { … } }` (the
 provider in the login page's shape) or `{ "found": false }`, 403 when the
 [switch](#the-admin-switch) is off and 429 over the lookup limits. Both starts take an optional
-`login_hint`, the email the visitor typed, which goes to the provider unchanged.
+`login_hint`, the email the visitor typed, which goes to the provider unchanged. The start of a login
+takes an optional `confirm`, for someone who is signed in already
+([Confirming it's you](#confirming-its-you)).
 
 The provider redirects to `GET /auth/oidc/callback`, which always answers with a redirect to the
 web, never with a session:
@@ -356,6 +359,8 @@ web, never with a session:
 | A link flow got its identity      | `/settings/oidc-link#code=…` (the code lasts 5 min) |
 | Anything failed (login or signup) | `/login?oidc_error=<code>`                          |
 | Anything failed (link)            | `/settings?oidc_error=<code>#sign-in-providers`     |
+| A linked identity confirms        | `/confirm/oidc#code=…` (the code lasts 60 s)        |
+| Anything failed (confirming)      | `/confirm/oidc?oidc_error=<code>`                   |
 
 A flow the Android app started goes back to the app instead, to
 `net.aurboda.oidc://callback?code=…`, `?signup_code=…`, `?link_code=…` or `?error=<code>` (see
@@ -368,6 +373,24 @@ from the signed-in account for a link, which then lands on `/settings?oidc=linke
 Error codes: `failed`, `expired`, `domain_not_allowed`, `not_linked`, `signup_closed`,
 `already_linked`, `email_in_use`. `POST /auth/oidc/signup` answers 409 with the `email_in_use`
 sentence when an account verified the email after the code was issued.
+
+### Confirming it's you
+
+When the web asks to "Confirm it's you", someone with a linked provider can sign in there once more.
+**Continue with …** opens the provider in a new tab, which closes when it is done, and the page that
+asked goes on by itself. **Continue in this tab** does the same without a new tab and comes back to
+that page. In the Android app the button opens the provider in a browser tab, and the page goes on when
+the app has signed you in again ([In the Android app](#in-the-android-app)).
+
+Each prompt goes on by itself only after its own sign-in. If you confirm in another tab, or log out and
+in again there, an open prompt offers **Go on** instead, and nothing is sent until you press it.
+
+- The start carries `{"confirm": true}`, and the provider is sent `max_age=60`: check again who it is
+  unless you signed in there within the last minute. The server does not check that the provider did, so
+  one that ignores `max_age` may let you through without asking.
+- An identity that is not linked here ends as `not_linked`. It never leads to a new account, also when
+  the provider allows sign-up.
+- The new session takes the place of the one in the browser only when both are of the same account.
 
 ### How a sign-in is tied to your browser
 
@@ -416,6 +439,7 @@ The callback sends an app flow to `net.aurboda.oidc://callback` rather than to t
 | No account is linked and the provider does not allow signup                     | `net.aurboda.oidc://callback?error=not_linked`      |
 | No account is linked and the signup mode refuses (closed, or no invitation)     | `net.aurboda.oidc://callback?error=signup_closed`   |
 | A link the app started got its identity                                         | `net.aurboda.oidc://callback?link_code=…` (5 min)   |
+| A sign-in with `confirm` whose identity is not linked                           | `net.aurboda.oidc://callback?error=not_linked`      |
 | Anything else failed                                                            | `net.aurboda.oidc://callback?error=<code>`          |
 | The flow expired or is unknown (nothing says it is the app's)                   | the web's `/login?oidc_error=expired`               |
 
@@ -429,12 +453,14 @@ code is useless without the verifier, which only the app that called start has
 stopped the app while the browser was open, the verifier is gone with it and the app says "The
 sign-in could not be completed. Try again."
 
-The pending flow remembers what it was started for, a sign-in or a link, and `OidcLogin.deliver`
-routes each callback by it: signed out, a login code, a signup code and a failure go to the login
-screen and a link code is dropped; signed in, a link code (or a failure while a link is pending)
-goes to the main screen and anything else is dropped rather than kept for the next login screen,
-with the pending flow unless that is a link in progress (`dropsPendingFlow`), so a stray login
-answer cannot cancel a link.
+The pending flow remembers what it was started for, a sign-in, a link or a confirmation, and
+`OidcLogin.deliver` routes each callback by it: signed out, a login code, a signup code and a failure go
+to the login screen and a link code is dropped; signed in, a link code (or a failure while a link is
+pending) goes to the main screen, a login code, a signup code or a failure while a confirmation is pending
+goes to the request that waits for it, and anything else is dropped rather than kept for the next login
+screen, with the pending flow unless that is a link in progress (`dropsPendingFlow`), so a stray login
+answer cannot cancel a link. It can end a confirmation, with an error, and pressing the button again starts
+over.
 
 - **Signing up with a provider.** A signup code opens a username step on the login screen, as the
   web's `/signup/oidc` page has it: it shows the provider and email from `GET /auth/oidc/signup-info`,
@@ -454,6 +480,10 @@ answer cannot cancel a link.
   `login_hint`. An app without the object gets "To link a sign-in provider, open Aurboda in a
   browser and go to Settings." instead of the buttons. The app refuses an authorization URL that is
   not http(s) like a failed start.
+- **Confirming it's you.** A page that asks to "Confirm it's you" asks the app through the
+  `AurbodaConfirm` object. The app starts the sign-in with `{"client": "app", "confirm": true}`, keeps the
+  new session if it is for the same account, and lets the page go on. In an app without the object the
+  prompt offers only the password.
 
 ## REST and MCP
 

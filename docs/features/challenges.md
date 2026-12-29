@@ -182,7 +182,8 @@ QuantPub, is not replaced.
 effort: a host that is down or speaks only the legacy protocol is logged and the leave
 goes ahead. Either way the participation is deleted, so its entry 404s. A
 participation joined over the legacy protocol sends nothing. Leaving a challenge hosted
-on the same instance removes you from the host's standings directly. The tombstone
+on the same instance removes you from the host's standings directly. Deleting your account
+leaves every challenge you joined in the same way. The tombstone
 keeps the left participation's data token, so a rejoin after a leave the host never
 heard presents the old entry URL as `currentEntryUrl` and reclaims the registration
 instead of being refused as a second one.
@@ -197,7 +198,8 @@ funnel into this. When B === A, steps 1–5 collapse to a direct local membershi
 
 **Standings:** the host pulls each remote member's entry or data endpoint (5-minute TTL
 cache, persisted per member; a failed fetch falls back to last-known data flagged
-`stale`) and computes local members in-process. An entry's samples are read back as
+`stale`) and computes local members in-process: one whose account is deleted is left out,
+and one whose data cannot be read is flagged `stale` with no score. An entry's samples are read back as
 buckets at `startTime + offset`, its values converted back to Aurboda's stored unit.
 
 Each standing carries a **`last_updated`** — when that member's _contributing_ data

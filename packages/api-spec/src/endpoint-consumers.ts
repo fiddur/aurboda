@@ -90,13 +90,13 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/components/ActivityWatchInstall.tsx',
-    line: 29,
+    line: 30,
     operations: [],
     reason: 'The API base goes into an installer command the user runs; the web UI calls nothing with it',
   },
   {
     file: 'apps/web/src/pages/DataSources/AurbodaSource.tsx',
-    line: 183,
+    line: 185,
     operations: [],
     reason: 'Shows the MCP endpoint’s address for the user to copy; the web UI calls nothing with it',
   },

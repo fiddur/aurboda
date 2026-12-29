@@ -2,6 +2,7 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
+import { CONFIRMATION_MINUTES } from '../confirm.ts'
 import {
   authTokenResponseSchema,
   sessionInfoResponseSchema,
@@ -10,11 +11,14 @@ import {
   signupResponseSchema,
 } from '../schemas/admin.ts'
 import {
+  apiTokenResponseSchema,
   apiTokensResponseSchema,
   createApiTokenBodySchema,
   createApiTokenResponseSchema,
+  updateApiTokenBodySchema,
 } from '../schemas/api-tokens.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
+import { confirmationResponseSchema } from '../schemas/confirmation.ts'
 import {
   loginNextBodySchema,
   loginNextResponseSchema,
@@ -279,10 +283,25 @@ export const paths: ZodOpenApiPathsObject = {
       tags: ['Auth'],
     },
   },
+  '/auth/confirmation': {
+    get: {
+      description: `Until when this session counts as confirmed, and the ways the account has to confirm it. Every sign-in confirms the session it starts for ${CONFIRMATION_MINUTES} minutes: with a password, a passkey or a sign-in provider, by signing up, with a recovery link, and by changing or removing the password. Renewing a session, signing out everywhere, and removing the password while the admin has password sign-in off hand on what is left, with the same end. A token from \`GET /auth/token\` is not confirmed. No MCP twin: it is about the caller's own session.`,
+      responses: {
+        200: {
+          content: { 'application/json': { schema: confirmationResponseSchema } },
+          description: 'The end of the confirmation, and the ways to confirm',
+        },
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'See whether my session is confirmed',
+      tags: ['Auth'],
+    },
+  },
   '/auth/session/renew': {
     post: {
       description:
-        "Swap the session token for a renewable one, issued now. A renewable token stops working 30 days after it was issued, so a client that calls this must store the new token and call it again while in use (the web app does so daily). Takes a renewable token that is still valid, or the token of a sign-in, which has no maximum age: a client that cannot store a new token keeps using that one. The old token is not ended: that takes `POST /auth/sessions/revoke-all`. Allowed for a read-only account. No MCP twin: it is about the caller's own session.",
+        "Swap the session token for a renewable one, issued now. A renewable token stops working 30 days after it was issued, so a client that calls this must store the new token and call it again while in use (the web app and the Android app do so daily). Takes a renewable token that is still valid, or the token of a sign-in, which has no maximum age: a client that cannot store a new token keeps using that one. The old token is not ended: that takes `POST /auth/sessions/revoke-all`. Allowed for a read-only account. No MCP twin: it is about the caller's own session.",
       responses: {
         200: {
           content: { 'application/json': { schema: sessionTokenResponseSchema } },
@@ -341,7 +360,8 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/auth/tokens': {
     get: {
-      description: "List the signed-in user's named API tokens, newest first. The secrets are never listed.",
+      description:
+        "List the signed-in user's named API tokens, newest first, with what each may do, its expiry and what it has been used for. Expired ones are listed too, with `expired: true`, until 30 days after they expired; then they are deleted. The secrets are never listed.",
       responses: {
         200: {
           content: { 'application/json': { schema: apiTokensResponseSchema } },
@@ -355,14 +375,16 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        'Create a named API token. It reads and writes the account’s data, but cannot change how the account is signed in to, export the whole database, delete the account or change the server’s settings (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
+        'Create a named API token. It reads and writes the account’s data, but cannot change how the account is signed in to, export the whole database, delete the account or change the server’s settings (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, as the password in HTTP Basic auth for `POST /ownTracks`, or in a scrobbler app as the ListenBrainz token (`/listenbrainz`) or the Last.fm/GNU FM password (`/audioscrobbler/2.0/`). The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it. `scopes` limits it: to `read`, to changing chosen areas (`write:<area>`), to the whole account without running the server (`account`), to running the server (`admin`, which only an admin can give) or to one data source, and everything else refuses it with 403. `account` and the scope of a data source are given alone; the others can be combined. After `expires_at` it is refused everywhere, with 401 (403 on the Last.fm endpoint); it stays listed for 30 days, in which it can be given a new expiry, and is then deleted.',
       requestBody: { content: { 'application/json': { schema: createApiTokenBodySchema } } },
       responses: {
         200: {
           content: { 'application/json': { schema: createApiTokenResponseSchema } },
           description: 'The created token, with its secret',
         },
-        400: errorResponse('Invalid name, or the user already has the maximum number of tokens'),
+        400: errorResponse(
+          'Invalid name, scopes or expiry, `admin` asked for by someone who is no admin, or the user already has the maximum number of tokens',
+        ),
         401: errorResponse('Not authenticated'),
       },
       security: [{ bearerAuth: [] }],
@@ -385,6 +407,26 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Revoke an API token',
+      tags: ['Auth'],
+    },
+    patch: {
+      description:
+        "Change the name, the scopes or the expiry of one of the signed-in user's API tokens. The secret stays the same, and the change applies to the next request made with it. A field left out is unchanged; `scopes` replaces what the token had, by the same rules as `POST /auth/tokens`; `scopes: null` gives full access and `expires_at: null` removes the expiry. A new expiry makes an expired token work again, until it is deleted 30 days after it expired.",
+      requestBody: { content: { 'application/json': { schema: updateApiTokenBodySchema } } },
+      requestParams: { path: z.object({ id: z.string().meta({ description: 'The token id' }) }) },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: apiTokenResponseSchema } },
+          description: 'The token as it is now',
+        },
+        400: errorResponse(
+          'Nothing to change, an invalid name, scopes or expiry, or `admin` asked for by someone who is no admin',
+        ),
+        401: errorResponse('Not authenticated'),
+        404: errorResponse('No such token for this user'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Change an API token',
       tags: ['Auth'],
     },
   },
@@ -416,7 +458,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/oauth/authorizations': {
     post: {
       description:
-        'The signed-in user allows an MCP client or an app, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. An app gets the scopes in `scope`, or all it registered when there is none; an MCP client gets the whole account whatever `scope` says. Allowed for a read-only account, since connecting a client stores none of its data.',
+        'The signed-in user allows an MCP client or an app, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. An app gets the scopes in `scope`, or all it registered when there is none; an MCP client gets what `access` says, whatever `scope` says: the whole account, or only reading it. Another choice for a client that is connected already replaces the first once the client exchanges its code. Allowed for a read-only account, since connecting a client stores none of its data.',
       requestBody: { content: { 'application/json': { schema: oauthAuthorizationBodySchema } } },
       responses: {
         200: {
@@ -424,7 +466,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Allowed: where to send the browser',
         },
         400: errorResponse(
-          'Invalid body, an unknown client, a redirect URI the client did not register, a scope the app did not register, or a PKCE method other than S256',
+          'Invalid body, an unknown client, a redirect URI the client did not register, a scope the app did not register, `access` for an app, or a PKCE method other than S256',
         ),
         401: errorResponse('Not authenticated'),
       },
@@ -474,7 +516,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/oauth/clients/{client_id}': {
     get: {
       description:
-        'A registered OAuth client, for the consent page to show: its name and redirect URIs, and for an app (registered through `POST /v1/apps`) its website and scopes. An MCP client (registered through `/register`) has no scopes.',
+        'A registered OAuth client, for the consent page to show: its name and redirect URIs, and for an app (registered through `POST /v1/apps`) its website and scopes. An MCP client (registered through `/register`) has no scopes; `last_access` is what the user gave it the last time.',
       requestParams: {
         path: z.object({
           client_id: z.string().meta({ description: 'Client ID from registration' }),

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 
+import { requestErrorMessage } from '../state/api'
 import { menuSettingsView } from './menu-settings'
 import { toggleHiddenPage } from './nav-links'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
@@ -10,8 +11,7 @@ export function MenuSettings() {
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
   const hidden = useHiddenPages()
   const save = useSetHiddenPages({
-    onError: (err) =>
-      setStatus({ error: err instanceof Error ? err.message : 'Could not save', status: 'error' }),
+    onError: (err) => setStatus({ error: requestErrorMessage(err, 'Could not save'), status: 'error' }),
     onSaved: () => setStatus({ status: 'saved', time: new Date() }),
   })
   const view = menuSettingsView(hidden)

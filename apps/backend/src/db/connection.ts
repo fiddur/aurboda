@@ -1,7 +1,11 @@
+import type { Duplex } from 'node:stream'
+
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
+import { Socket } from 'node:net'
 import { Client, type QueryResult, type QueryResultRow } from 'pg'
 import format from 'pg-format'
 
+import { httpError } from '../http-error.ts'
 import { createTableStatements, schemaFingerprint, tableCreationOrder } from '../schema.ts'
 import { normalizeStructuredActivity } from '../services/activitypub/quant-wire.ts'
 import { rekeyStoredItemIcons } from './item-icons-migration.ts'
@@ -204,19 +208,89 @@ export const loginToUserDb = async (user: string, password: string) => {
   }
 }
 
-const connectOnce = async (user: string, password: string) => {
+export const PASSWORD_NOT_CHECKED_ERROR =
+  'Password sign-in does not work on this server right now. Its administrator can find the reason in the server log.'
+
+export const passwordNotAskedMessage = (user: string | undefined): string =>
+  `PostgreSQL let "${user}" in without asking for a password, so no password can be checked and password ` +
+  'sign-in is refused. Require scram-sha-256 in pg_hba.conf for the address Aurboda connects from: see ' +
+  '"PostgreSQL must check passwords" in docs/docker.md.'
+
+/**
+ * `pg` throws inside the stream's `data` handler on a server message it does not know, such as a request
+ * for Kerberos (`gss`). Nothing can catch it there, so it would stop the process.
+ */
+const failOnUnreadableMessage = (stream: Duplex): void => {
+  const emit = stream.emit.bind(stream)
+  stream.emit = (event: string | symbol, ...args: unknown[]): boolean => {
+    if (event !== 'data') return emit(event, ...args)
+    try {
+      return emit(event, ...args)
+    } catch (error) {
+      stream.destroy(error as Error)
+      return true
+    }
+  }
+}
+
+/**
+ * Connects as `user` and leaves again. `onPrompt` gives the password; `pg` calls it only when the server
+ * asks for one, which it never does under `trust`, `peer` and `cert`.
+ */
+const connectAndLeave = async (
+  user: string | undefined,
+  database: string,
+  onPrompt: (stream: Socket) => string,
+): Promise<void> => {
+  const stream = new Socket()
   const client = new Client({
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-    database: userDbName(user),
-    password,
+    database,
+    password: () => onPrompt(stream),
+    stream: () => stream,
     user,
   })
+  failOnUnreadableMessage(stream)
+  client.connection.once('sslconnect', () => failOnUnreadableMessage(client.connection.stream))
+  // The server may end the connection between letting it in and `end()`; unheard, that is thrown.
+  client.on('error', () => {})
+  const deadline = setTimeout(() => stream.destroy(), 2 * CONNECT_TIMEOUT_MS)
 
   try {
     await client.connect()
   } finally {
     await client.end().catch(() => {})
+    clearTimeout(deadline)
   }
+}
+
+const connectOnce = async (user: string, password: string) => {
+  let asked = false
+  await connectAndLeave(user, userDbName(user), () => {
+    asked = true
+    return password
+  })
+  if (!asked) {
+    throw Object.assign(httpError(503, PASSWORD_NOT_CHECKED_ERROR), { cause: passwordNotAskedMessage(user) })
+  }
+}
+
+/**
+ * Whether Postgres asks for a password before it lets `user` in. Drops the connection at the prompt,
+ * since a wrong password would be logged there as a failed sign-in.
+ */
+export const asksForPassword = async (user: string | undefined, database: string): Promise<boolean> => {
+  let asked = false
+  try {
+    await connectAndLeave(user, database, (stream) => {
+      asked = true
+      stream.destroy()
+      return ''
+    })
+  } catch (error) {
+    if (!asked) throw error
+  }
+  return asked
 }
 
 /** Creates the login role with a SCRAM verifier, so the clear password is never in the statement. */
@@ -249,7 +323,7 @@ export const makeNewUserDb = async (adminClient: Client, user: string, password:
 
 /**
  * Sets a user's password: the Postgres role's, which `loginToUserDb` checks. The caller validates
- * the username (`isValidUsername`) and refuses an empty password, which `pg` would treat as none.
+ * the username (`isValidUsername`) and refuses an empty password.
  */
 export const setUserPassword = async (adminClient: Client, user: string, password: string) => {
   if (!password) throw new Error('A password must not be empty')

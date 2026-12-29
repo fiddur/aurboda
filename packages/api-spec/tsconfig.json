@@ -43,7 +43,6 @@
     "src/endpoint-consumers.ts",
     "src/endpoint-consumers-write.ts",
     "src/generate-endpoints-doc.ts",
-    "src/mcp-tools.ts",
-    "src/mcp-twins.ts"
+    "src/mcp-tools.ts"
   ]
 }

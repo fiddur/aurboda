@@ -4,9 +4,11 @@
  */
 import type {
   AndroidApp,
+  ApiTokenResponse,
   ApiTokensResponse,
   AuthTokenResponse,
   BaseResponse,
+  ConfirmationResponse,
   CreateApiTokenBody,
   CreateApiTokenResponse,
   LoginResponse,
@@ -15,23 +17,30 @@ import type {
   SessionTokenResponse,
   SignupBody,
   SignupResponse,
+  UpdateApiTokenBody,
   VersionResponse,
 } from '@aurboda/api-spec'
 import type { Express } from 'express'
 import type { Client } from 'pg'
 
-import { createApiTokenBodySchema, NO_ACCOUNT_RECORD_ERROR, signupBodySchema } from '@aurboda/api-spec'
+import {
+  createApiTokenBodySchema,
+  NO_ACCOUNT_RECORD_ERROR,
+  signupBodySchema,
+  updateApiTokenBodySchema,
+} from '@aurboda/api-spec'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
+import type { ConfirmationWays, SessionConfirmations } from '../services/session-confirmations.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
 import { isInvalidPasswordError, loginToUserDb, makeNewUserDb, query } from '../db/index.ts'
-import { httpError } from '../http-error.ts'
+import { httpError, isHttpError } from '../http-error.ts'
 import { readBillingSettings } from '../services/account-plan.ts'
 import { type AccountSignupDeps, createAccount } from '../services/account-signup.ts'
 import {
@@ -39,10 +48,11 @@ import {
   listApiTokens,
   MAX_API_TOKENS_PER_USER,
   revokeApiToken,
+  updateApiToken,
 } from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
 import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
-import { bearerToken } from '../services/bearer-user.ts'
+import { askingToken } from '../services/bearer-user.ts'
 import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
@@ -63,6 +73,8 @@ interface AuthRoutesDeps extends SignInAccountDeps {
   auth: Auth
   authMiddleware: AnyMiddleware
   centralDb: CentralDb
+  confirmations: SessionConfirmations
+  confirmationWays: (username: string) => Promise<ConfirmationWays>
   failedLogins: FailedLogins
   invitationAuth: InvitationAuth
   userDb: Client
@@ -70,6 +82,8 @@ interface AuthRoutesDeps extends SignInAccountDeps {
   passwordOnly: Pick<PasswordOnlyAccounts, 'isPasswordOnly'>
   sessionRevocation: Pick<SessionRevocation, 'signOutEverywhere'>
   signupBudget: SignupBudget
+  /** Takes back the notice that a token expires at `expiresAt`, once that no longer holds. */
+  clearApiTokenNotice: (user: string, id: string, expiresAt: string | null) => Promise<void>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
 }
@@ -82,20 +96,27 @@ export const PASSWORD_SIGNUP_OFF_ERROR =
 export const PASSWORD_LOGIN_OFF_ERROR =
   'Password sign-in is turned off on this server. Sign in with your passkey or your sign-in provider.'
 
+/** A database failure is logged here and not told; an `httpError` was written for the client, and the central handler logs it. */
+const passwordCheckFault = (user: string, err: unknown): Error => {
+  if (isHttpError(err)) return err
+  console.error(`Login for ${user} failed to reach the database (not a bad password):`, err)
+  return httpError(503, 'Service unavailable')
+}
+
 /** The account creation `/signup` uses, for the other ways to sign up. */
 export const accountSignupDeps = ({
-  auth,
   centralDb,
+  confirmations,
   invitationAuth,
   signupBudget,
   userDb,
   startEmailVerification,
 }: Pick<
   AuthRoutesDeps,
-  'auth' | 'centralDb' | 'invitationAuth' | 'signupBudget' | 'userDb' | 'startEmailVerification'
+  'centralDb' | 'confirmations' | 'invitationAuth' | 'signupBudget' | 'userDb' | 'startEmailVerification'
 >): AccountSignupDeps => ({
   centralDb,
-  createToken: (username) => auth.createToken(username),
+  createToken: (username) => confirmations.signIn(username),
   invitationAuth,
   makeNewUserDb: (username, password) => makeNewUserDb(userDb, username, password),
   notifyAdmins: (username) =>
@@ -117,6 +138,9 @@ export const registerAuthRoutes = ({
   auth,
   authMiddleware,
   centralDb,
+  clearApiTokenNotice,
+  confirmations,
+  confirmationWays,
   failedLogins,
   invitationAuth,
   userDb,
@@ -129,8 +153,8 @@ export const registerAuthRoutes = ({
   startEmailVerification,
 }: AuthRoutesDeps): void => {
   const signupDeps = accountSignupDeps({
-    auth,
     centralDb,
+    confirmations,
     invitationAuth,
     signupBudget,
     startEmailVerification,
@@ -211,9 +235,6 @@ export const registerAuthRoutes = ({
   httpd.post<Record<string, never>, LoginResponse>('/login', async (req, res, next) => {
     const { username, password } = req.body ?? {}
     const user = typeof username === 'string' ? username.trim() : username
-    // An empty password must be rejected here, not passed down: `pg` treats
-    // '' as unset and falls back to the service role's PGPASSWORD from the
-    // environment, so the connection attempt would not be this user's at all.
     if (!user || typeof user !== 'string' || !password || typeof password !== 'string') {
       return next(unauthorized)
     }
@@ -237,8 +258,7 @@ export const registerAuthRoutes = ({
     } catch (err) {
       if (isInvalidPasswordError(err)) return next(unauthorized)
       attempt.inconclusive()
-      console.error(`Login for ${user} failed to reach the database (not a bad password):`, err)
-      return next(httpError(503, 'Service unavailable'))
+      return next(passwordCheckFault(user, err))
     }
 
     let addLoginMethod = false
@@ -259,7 +279,7 @@ export const registerAuthRoutes = ({
     // the auth middleware migrate, and `query()` repairs drift lazily when a
     // statement hits a schema error (#1125).
     attempt.succeeded()
-    const token = auth.createToken(user)
+    const token = await confirmations.signIn(user)
     const isAdmin = await centralDb.isAdmin(user)
 
     centralDb
@@ -288,9 +308,23 @@ export const registerAuthRoutes = ({
     res.json({ is_admin: await centralDb.isAdmin(username), success: true, username })
   })
 
-  const sessionUser = (authorization: string | undefined): string | null => {
+  httpd.get<Record<string, never>, ConfirmationResponse>(
+    '/auth/confirmation',
+    authMiddleware,
+    sessionOnly,
+    async (req, res) => {
+      const username = req.user!
+      const [confirmedUntil, ways] = await Promise.all([
+        confirmations.confirmedUntil(username, askingToken(req)),
+        confirmationWays(username),
+      ])
+      res.json({ ...ways, confirmed_until: confirmedUntil?.toISOString() ?? null, success: true })
+    },
+  )
+
+  const sessionUser = (token: string): string | null => {
     try {
-      return auth.getUsernameFromToken(bearerToken(authorization) ?? '')
+      return auth.getUsernameFromToken(token)
     } catch {
       return null
     }
@@ -300,12 +334,15 @@ export const registerAuthRoutes = ({
     '/auth/session/renew',
     authMiddleware,
     sessionOnly,
-    (req, res, next) => {
+    async (req, res, next) => {
       // Read again in the step that mints: the sessions may have been ended since the middleware
       // read it, and the new token would be issued after that.
-      const username = sessionUser(req.headers.authorization)
+      const asking = askingToken(req)
+      const username = sessionUser(asking)
       if (!username) return next(unauthorized)
-      res.json({ success: true, token: auth.createToken(username, { renewable: true }) })
+      const token = auth.createToken(username, { renewable: true })
+      await confirmations.carryOver(asking, token)
+      res.json({ success: true, token })
     },
   )
 
@@ -314,9 +351,11 @@ export const registerAuthRoutes = ({
     authMiddleware,
     sessionOnly,
     async (req, res, next) => {
+      const asking = askingToken(req)
       const result = await sessionRevocation.signOutEverywhere(
         req.user!,
-        () => sessionUser(req.headers.authorization) !== null,
+        () => sessionUser(asking) !== null,
+        asking,
       )
       if (!result.ok) {
         if (result.error === 'signed_out') return next(unauthorized)
@@ -327,7 +366,13 @@ export const registerAuthRoutes = ({
     },
   )
 
-  const apiTokenDeps = { centralDb }
+  const apiTokenDeps = { centralDb, isAdmin: centralDb.isAdmin, now: () => new Date() }
+
+  const clearNotice = (user: string, id: string, expiresAt: string | null): void => {
+    clearApiTokenNotice(user, id, expiresAt).catch((err: unknown) => {
+      console.error(`Failed to clear the expiry notice of API token ${id}:`, err)
+    })
+  }
 
   httpd.get<Record<string, never>, ApiTokensResponse>('/auth/tokens', authMiddleware, async (req, res) => {
     res.json({ success: true, tokens: await listApiTokens(apiTokenDeps, req.user!) })
@@ -340,16 +385,41 @@ export const registerAuthRoutes = ({
     validateBody(createApiTokenBodySchema),
     async (req, res) => {
       const user = req.user!
-      const result = await createApiToken(apiTokenDeps, user, req.body.name)
+      const result = await createApiToken(apiTokenDeps, user, req.body)
       if (!result.ok) {
-        res.status(400).json({
-          error: `You have ${MAX_API_TOKENS_PER_USER} API tokens already. Revoke one you no longer use first.`,
-          success: false,
-        })
+        const error =
+          result.reason === 'too_many'
+            ? `You have ${MAX_API_TOKENS_PER_USER} API tokens already. Revoke one you no longer use first.`
+            : result.message
+        res.status(400).json({ error, success: false })
         return
       }
-      auditInfo(user, 'auth', 'API token created', { id: result.api_token.id, name: result.api_token.name })
+      const { expires_at, id, name, scopes } = result.api_token
+      auditInfo(user, 'auth', 'API token created', { expires_at, id, name, scopes })
       res.json({ api_token: result.api_token, success: true, token: result.token })
+    },
+  )
+
+  httpd.patch<{ id: string }, ApiTokenResponse | BaseResponse, UpdateApiTokenBody>(
+    '/auth/tokens/:id',
+    authMiddleware,
+    sessionOnly,
+    validateBody(updateApiTokenBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const result = await updateApiToken(apiTokenDeps, user, req.params.id, req.body)
+      if (!result.ok) {
+        if (result.reason === 'not_found') {
+          res.status(404).json({ error: 'API token not found', success: false })
+        } else res.status(400).json({ error: result.message, success: false })
+        return
+      }
+      const { api_token, changes } = result
+      if (changes.expires_at) clearNotice(user, api_token.id, changes.expires_at.from)
+      if (Object.keys(changes).length > 0) {
+        auditInfo(user, 'auth', 'API token changed', { changes, id: api_token.id, name: api_token.name })
+      }
+      res.json({ api_token, success: true })
     },
   )
 
@@ -365,6 +435,7 @@ export const registerAuthRoutes = ({
         res.status(404).json({ error: 'API token not found', success: false })
         return
       }
+      clearNotice(user, revoked.id, revoked.expires_at)
       auditInfo(user, 'auth', 'API token revoked', { id: revoked.id, name: revoked.name })
       res.json({ success: true })
     },

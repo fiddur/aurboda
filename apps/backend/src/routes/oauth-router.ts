@@ -51,6 +51,16 @@ const AUTHORIZE_PARAMS = [
   'scope',
 ] as const
 
+const TOKEN_PARAMS = [
+  'client_id',
+  'client_secret',
+  'code',
+  'code_verifier',
+  'grant_type',
+  'redirect_uri',
+  'refresh_token',
+] as const satisfies (keyof OAuthTokenBody)[]
+
 /** A client drops its refresh token on `invalid_grant`, so a failure of the server's own is never one. */
 const refuseToken = (res: Response<OAuthError>, error: unknown): void => {
   if (isOAuthRefusal(error)) {
@@ -132,6 +142,10 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
     Partial<OAuthTokenBody>
   >('/token', express.urlencoded({ extended: false }), async (req, res) => {
     const body = req.body ?? {}
+    if (TOKEN_PARAMS.some((name) => Array.isArray(body[name]))) {
+      res.status(400).json({ error: 'invalid_request', error_description: 'A parameter is given twice' })
+      return
+    }
     const { grant_type } = body
     if (!grant_type) {
       res.status(400).json({ error: 'invalid_request', error_description: 'Missing grant_type' })

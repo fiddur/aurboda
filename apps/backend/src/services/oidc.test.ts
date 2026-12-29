@@ -3,6 +3,8 @@ import { describe, expect, test, vi } from 'vitest'
 import type { AccountSignupInput, AccountSignupResult } from './account-signup.ts'
 import type { OidcCodeRecord, OidcFlowRecord, OidcLinkRecord, OidcProviderRecord } from './central-oidc.ts'
 
+import { createTestConfirmations } from '../test/confirmations.ts'
+import { createAccount as createRealAccount } from './account-signup.ts'
 import { oidcClientRefusedError, type OidcIdentity } from './oidc-client.ts'
 import {
   createOidcService,
@@ -17,6 +19,7 @@ import {
   trustedIdentity,
   usernameFromEmail,
 } from './oidc.ts'
+import { createSignupBudget } from './rate-limit.ts'
 
 const WEB = 'https://aurboda.test'
 const REDIRECT = 'https://aurboda.test/api/auth/oidc/callback'
@@ -95,17 +98,16 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
         return link
       },
     ),
+    getAccountByVerifiedEmail: vi.fn(async (email: string) => {
+      const found = [...emails].find(([, e]) => e.verified && e.email.toLowerCase() === email.toLowerCase())
+      return found ? ({ username: found[0] } as never) : null
+    }),
     isAdmin: vi.fn(async () => false),
-    listAccountsByVerifiedEmail: vi.fn(async (email: string, _limit: number) =>
-      [...emails]
-        .filter(([, e]) => e.verified && e.email.toLowerCase() === email.toLowerCase())
-        .map(([username]) => ({ username }) as never),
-    ),
     listOidcLinksForUser: vi.fn(async (username: string) => links.filter((l) => l.username === username)),
     listOidcProviders: vi.fn(async () => providers),
     markEmailVerified: vi.fn(async (username: string, email: string) => {
       emails.set(username, { email, verified: true })
-      return true
+      return 'verified' as const
     }),
     peekOidcCode: vi.fn(async (hash: string) => codes.get(hash) ?? null),
     pruneDynamicOidcProviders: vi.fn(async (_unusedBefore: Date, _keep: number) => 0),
@@ -195,11 +197,15 @@ const setup = ({
       _exclude: string,
     ) => {},
   )
+  const confirmations = createTestConfirmations({
+    auth: { createToken: (username) => `session-${username}` },
+    now: () => new Date(clock),
+  })
   const deps: OidcServiceDeps = {
     audit,
     auditAdmins,
     createAccount,
-    createSessionToken: (username) => `session-${username}`,
+    createSessionToken: (username) => confirmations.signIn(username),
     discardAccount,
     discover: vi.fn(async () => ({ authorizationUrl, exchange })),
     dynamicEnabled: vi.fn(async () => dynamicEnabled),
@@ -243,6 +249,7 @@ const setup = ({
     audit,
     auditAdmins,
     authorizationUrl,
+    confirmations,
     createAccount,
     deps,
     discardAccount,
@@ -355,7 +362,7 @@ describe('OIDC flow service', () => {
 
   describe('login', () => {
     test('a linked identity gets a login code that trades once for a session', async () => {
-      const { service, memory, startAndCallback, verifier } = setup()
+      const { confirmations, service, memory, startAndCallback, verifier } = setup()
       await memory.store.insertOidcLink({
         email: null,
         issuer: 'https://accounts.google.com',
@@ -374,6 +381,9 @@ describe('OIDC flow service', () => {
         token: 'session-ada',
         username: 'ada',
       })
+      expect(await confirmations.confirmedUntil('ada', 'session-ada')).toEqual(
+        new Date(T0.getTime() + 30 * 60_000),
+      )
       expect(await service.exchange(code, verifier())).toEqual({ ok: false })
     })
 
@@ -545,6 +555,38 @@ describe('OIDC flow service', () => {
         ok: false,
         status: 400,
       })
+    })
+
+    test('confirms the session it starts, the one createAccount made', async () => {
+      const { confirmations, createAccount, service, startAndCallback, verifier } = signupSetup()
+      createAccount.mockImplementation((input) =>
+        createRealAccount(
+          {
+            centralDb: {
+              addAdmin: async () => {},
+              ensureUserAccount: async () => true,
+              getAdminCount: async () => 1,
+              getServerSetting: async () => null,
+              getSignupMode: async () => 'open',
+              isUsernameDeleted: async () => false,
+            },
+            createToken: confirmations.signIn,
+            invitationAuth: { validateInvitationToken: async () => ({ valid: true }) },
+            makeNewUserDb: async () => {},
+            notifyAdmins: () => {},
+            roleExists: async () => false,
+            signupBudget: createSignupBudget(() => 0),
+            signupProfile: { setDisplayName: async () => {}, setEmail: async () => {} },
+          },
+          input,
+        ),
+      )
+      const code = fragmentCode(await startAndCallback())
+      const signup = await service.signup({ code, username: 'ada', verifier: verifier() })
+      if (!signup.ok) throw new Error(signup.error)
+      expect(await confirmations.confirmedUntil('ada', signup.token)).toEqual(
+        new Date(T0.getTime() + 30 * 60_000),
+      )
     })
 
     describe('no second account on a verified email (email_in_use)', () => {
@@ -1058,6 +1100,109 @@ describe('OIDC flow service', () => {
       const { startAndCallback, memory } = setup()
       await linkAda(memory)
       expect(await startAndCallback()).toMatch(new RegExp(`^${WEB}/login/oidc#code=`))
+    })
+  })
+
+  describe('confirming it is you', () => {
+    const CONFIRM = `${WEB}/confirm/oidc`
+    const confirmStart = { confirm: true, intent: 'login' } as const
+    const appConfirmStart = { ...confirmStart, client: 'app' } as const
+    const linkAda = (memory: ReturnType<typeof setup>['memory']) =>
+      memory.store.insertOidcLink({
+        email: null,
+        issuer: 'https://accounts.google.com',
+        provider_id: 'google',
+        subject: 'sub-1',
+        username: 'ada',
+      })
+
+    test.each([
+      ['the web', confirmStart, 'confirm'],
+      ['the app', appConfirmStart, 'app_confirm'],
+    ])(
+      '%s asks the provider to check again and keeps on the flow what it is for',
+      async (_n, start, client) => {
+        const { authorizationUrl, memory, service } = setup()
+        await service.start('google', start)
+        expect(authorizationUrl).toHaveBeenCalledWith(expect.objectContaining({ maxAgeSeconds: 60 }))
+        expect([...memory.flows.values()]).toMatchObject([{ client, intent: 'login' }])
+      },
+    )
+
+    test.each([
+      ['a login', { intent: 'login' }, null],
+      ['a login of the app', { client: 'app', intent: 'login' }, 'app'],
+      ['a link', { intent: 'link', username: 'ada' }, null],
+    ] as const)('%s does not', async (_name, start, client) => {
+      const { authorizationUrl, memory, service } = setup()
+      await service.start('google', start)
+      expect(authorizationUrl.mock.lastCall![0]).toMatchObject({ maxAgeSeconds: undefined })
+      expect([...memory.flows.values()]).toMatchObject([{ client }])
+    })
+
+    test('a linked identity comes back to the confirm page with a code that trades for a confirmed session', async () => {
+      const { confirmations, memory, service, startAndCallback, verifier } = setup()
+      await linkAda(memory)
+      const location = await startAndCallback(confirmStart)
+      expect(location).toMatch(new RegExp(`^${CONFIRM}#code=`))
+      expect(await service.exchange(fragmentCode(location), verifier())).toMatchObject({
+        ok: true,
+        username: 'ada',
+      })
+      expect(await confirmations.confirmedUntil('ada', 'session-ada')).toEqual(
+        new Date(T0.getTime() + 30 * 60_000),
+      )
+    })
+
+    test.each([
+      ['the web', confirmStart, `${CONFIRM}?oidc_error=not_linked`],
+      ['the app', appConfirmStart, 'net.aurboda.oidc://callback?error=not_linked'],
+    ])('an identity that is not linked never leads to a new account (%s)', async (_name, start, expected) => {
+      const { memory, startAndCallback } = setup({ providers: [provider({ allow_signup: true })] })
+      memory.setSignupMode('open')
+      expect(await startAndCallback(start)).toBe(expected)
+      memory.setSignupMode('closed')
+      expect(await startAndCallback(start)).toBe(expected)
+      expect(memory.store.saveOidcCode).not.toHaveBeenCalled()
+    })
+
+    test('the app gets the code of a linked identity as after a login', async () => {
+      const { memory, startAndCallback } = setup()
+      await linkAda(memory)
+      expect(await startAndCallback(appConfirmStart)).toMatch(/^net\.aurboda\.oidc:\/\/callback\?code=/)
+    })
+
+    test.each([
+      ['the provider refusing', 'failed', {}, { error: 'access_denied' }],
+      [
+        'an email outside the allowed domains',
+        'domain_not_allowed',
+        { allowed_email_domains: ['example.org'] },
+        {},
+      ],
+    ])('%s ends on the confirm page as %s', async (_name, error, providerOverrides, extra) => {
+      const { startAndCallback } = setup({ providers: [provider(providerOverrides)] })
+      expect(await startAndCallback(confirmStart, extra)).toBe(`${CONFIRM}?oidc_error=${error}`)
+    })
+
+    test('a sign-in that took too long ends on the confirm page as expired', async () => {
+      const { advance, authorizationUrl, service } = setup()
+      await service.start('google', confirmStart)
+      const { state } = authorizationUrl.mock.lastCall![0]
+      advance(10 * 60 * 1000 + 1)
+      expect(await service.callback(new URLSearchParams({ code: 'c', state }))).toBe(
+        `${CONFIRM}?oidc_error=expired`,
+      )
+    })
+
+    test('a server of the previous version, during a deploy, takes either flow for a login of the web', async () => {
+      const { memory, service } = setup()
+      await service.start('google', confirmStart)
+      await service.start('google', appConfirmStart)
+      for (const { client, intent } of memory.flows.values()) {
+        expect(intent).toBe('login')
+        expect(client).not.toBe('app')
+      }
     })
   })
 

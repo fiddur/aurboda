@@ -5,8 +5,9 @@
  *
  * Tool registrations are split into focused modules under mcp/.
  */
-import type { ChangelogRelease, HomeAssistantSyncResult } from '@aurboda/api-spec'
+import type { ChangelogRelease, HomeAssistantSyncResult, TokenNeed } from '@aurboda/api-spec'
 
+import { tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import {
@@ -32,6 +33,7 @@ import type { AccountEmailDeps } from './services/account-email.ts'
 import type { AccountPlans } from './services/account-plan.ts'
 import type { PostUpdateResender } from './services/activitypub/post-update-resend.ts'
 import type { AdminUsers } from './services/admin-users.ts'
+import type { ApiTokenAuth, ApiTokenRefusal } from './services/api-tokens.ts'
 import type { ArticleMentionDeps } from './services/article-mentions.ts'
 import type { ArticlePreviewer } from './services/article-preview.ts'
 import type { SkipAutoshare } from './services/autoshare-skip.ts'
@@ -77,7 +79,12 @@ import { registerAdminSessionTools } from './mcp/admin-session-tools.ts'
 import { registerAdminUserTools } from './mcp/admin-user-tools.ts'
 import {
   type McpCredentialKind,
+  isSessionOnlyTool,
+  limitTools,
   mcpCredentialKind,
+  missingToolNeed,
+  READ_ONLY_CLIENT_INSTRUCTIONS,
+  readOnlyClientMessage,
   refuseSessionOnlyTools,
   sessionOnlyRefusals,
 } from './mcp/api-token-gate.ts'
@@ -136,6 +143,7 @@ import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
 import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
+import { apiTokenToolMessage, bearerErrorOf } from './services/api-tokens.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { auditInfo } from './services/audit-log.ts'
 import { checkInDeps } from './services/check-ins.ts'
@@ -203,8 +211,7 @@ interface McpDeps {
   /** The releases of `CHANGELOG.md` (`get_changelog`). */
   changelog?: readonly ChangelogRelease[]
   centralDb?: CentralDb
-  /** The owner of a named API token (`aur_pat_…`), or null. */
-  resolveApiToken?: (token: string) => Promise<string | null>
+  authorizeApiToken?: ApiTokenAuth['authorizeTools']
   deductionQueue?: DeductionQueue
   /** Open challenges from followed peers (`discover_challenges`). */
   discoverChallenges?: DiscoverChallenges
@@ -276,13 +283,19 @@ const registerOptionalAdminTools = (server: McpServer, user: string, centralDb: 
   if (deps.postUpdateResender) registerAdminFederationTools(server, user, centralDb, deps.postUpdateResender)
 }
 
-const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
+const instructionsFor = ({ kind, scopes }: McpCredential): string =>
+  kind === 'oauth' && scopes !== null
+    ? `${SERVER_INSTRUCTIONS} ${READ_ONLY_CLIENT_INSTRUCTIONS}`
+    : SERVER_INSTRUCTIONS
+
+const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer => {
+  const { recordUse, scopes, user } = credential
   const server = new McpServer(
     {
       name: 'aurboda',
       version: '1.0.0',
     },
-    { instructions: SERVER_INSTRUCTIONS },
+    { instructions: instructionsFor(credential) },
   )
 
   const engineDeps = deps.engineDeps ?? createDefaultEngineDeps()
@@ -397,7 +410,8 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     apiBaseUrl: deps.apiBaseUrl,
     deliver: deps.feedDeliver,
     discoverChallenges: deps.discoverChallenges,
-    isAdmin: deps.centralDb?.isAdmin,
+    isAdmin: tokenScopesAllow(scopes, 'admin') ? deps.centralDb?.isAdmin : undefined,
+    onAdminUse: () => recordUse?.(['admin']),
     threadFederation: deps.threadFederation,
     webHost: deps.webHost,
   })
@@ -414,7 +428,16 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
 interface McpCredential {
   kind: McpCredentialKind
   user: string
+  /** What it is limited to; null for the whole account. */
+  scopes: readonly string[] | null
+  /** An API token's: what the tools it calls ask for. */
+  recordUse?: (needs: readonly TokenNeed[]) => void
 }
+
+type McpCredentialVerdict =
+  | { outcome: 'accepted'; credential: McpCredential }
+  | { outcome: 'unknown' }
+  | ApiTokenRefusal
 
 interface McpLocals {
   credential: McpCredential
@@ -423,29 +446,53 @@ interface McpLocals {
 export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
   const router = Router()
 
-  const getCredential = async (req: Request): Promise<McpCredential | null> => {
-    const authHeader = req.headers.authorization
-    if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+  const accountToken = async (
+    kind: McpCredentialKind,
+    token: string,
+  ): Promise<{ scopes: McpCredential['scopes']; username: string } | null> => {
+    if (kind === 'oauth' && deps.centralDb) {
+      return validateAccessToken({ centralDb: deps.centralDb }, token)
+    }
+    // Fall back to existing AES-256-GCM token
+    try {
+      return { scopes: null, username: auth.getUsernameFromToken(token) }
+    } catch {
       return null
     }
+  }
+
+  const getCredential = async (req: Request): Promise<McpCredentialVerdict> => {
+    const authHeader = req.headers.authorization
+    if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) return { outcome: 'unknown' }
     const token = authHeader.slice('Bearer '.length)
     const kind = mcpCredentialKind(token)
 
-    const user = await (async () => {
-      if (kind === 'oauth' && deps.centralDb) {
-        return validateAccessToken({ centralDb: deps.centralDb }, token)
-      }
+    const accepted = (
+      user: string,
+      limits: Pick<McpCredential, 'recordUse' | 'scopes'>,
+    ): McpCredentialVerdict =>
+      !user || deps.isDeletedUser?.(user)
+        ? { outcome: 'unknown' }
+        : { credential: { ...limits, kind, user }, outcome: 'accepted' }
 
-      if (kind === 'api_token') return deps.resolveApiToken ? deps.resolveApiToken(token) : null
+    if (kind !== 'api_token') {
+      const owner = await accountToken(kind, token)
+      return owner ? accepted(owner.username, { scopes: owner.scopes }) : { outcome: 'unknown' }
+    }
+    const verdict = (await deps.authorizeApiToken?.(token)) ?? { outcome: 'unknown' }
+    if (verdict.outcome !== 'accepted') return verdict
+    const { recordUse, scopes, user } = verdict
+    return accepted(user, { recordUse, scopes })
+  }
 
-      // Fall back to existing AES-256-GCM token
-      try {
-        return auth.getUsernameFromToken(token)
-      } catch {
-        return null
-      }
-    })()
-    return !user || deps.isDeletedUser?.(user) ? null : { kind, user }
+  const authChallenge = (refusal?: ApiTokenRefusal): string | undefined => {
+    const parts = [
+      ...(refusal ? [`error="${bearerErrorOf[refusal.reason]}"`] : []),
+      ...(deps.webHost && refusal?.reason !== 'wrong_scope'
+        ? [`resource_metadata="${deps.webHost}/.well-known/oauth-protected-resource/mcp"`]
+        : []),
+    ]
+    return parts.length > 0 ? `Bearer ${parts.join(', ')}` : undefined
   }
 
   const requireCredential = async (
@@ -453,26 +500,23 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     res: Response<unknown, McpLocals>,
     next: NextFunction,
   ): Promise<void> => {
-    const credential = await getCredential(req)
-    if (!credential) {
-      if (deps.webHost) {
-        res.set(
-          'WWW-Authenticate',
-          `Bearer resource_metadata="${deps.webHost}/.well-known/oauth-protected-resource/mcp"`,
-        )
-      }
-      res.status(401).json({ error: 'Unauthorized' })
+    const verdict = await getCredential(req)
+    if (verdict.outcome === 'accepted') {
+      res.locals.credential = verdict.credential
+      next()
       return
     }
-    res.locals.credential = credential
-    next()
+    const refusal = verdict.outcome === 'refused' ? verdict : undefined
+    const challenge = authChallenge(refusal)
+    if (challenge) res.set('WWW-Authenticate', challenge)
+    res.status(refusal?.status ?? 401).json({ error: refusal?.message ?? 'Unauthorized' })
   }
 
   const parseBody = json({ limit: '4mb' })
 
   // The credential comes first, so a caller without one cannot make the server parse a body.
   router.post('/', requireCredential, parseBody, async (req: Request, res: Response<unknown, McpLocals>) => {
-    const { kind, user } = res.locals.credential
+    const { kind, recordUse, scopes, user } = res.locals.credential
 
     if (mcpRequestBudgetError(req.body) !== null) {
       res
@@ -481,15 +525,19 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       return
     }
 
-    const tools = mcpToolCallNames(req.body)
+    const tools = mcpToolCallNames(req.body).filter((tool) => missingToolNeed(scopes, tool) === null)
+    recordUse?.(tools.flatMap((tool) => (isSessionOnlyTool(tool) ? [] : (toolNeeds(tool) ?? []))))
     for (const tool of tools) {
       recordUsage(user, isMutatingMcpTool(tool) ? 'write' : 'read', 'mcp')
     }
     const refusal =
       deps.accountGate && tools.some(isMutatingMcpTool) ? await safeRefusal(deps.accountGate, user) : null
 
-    const server = createMcpServer(user, deps)
+    const server = createMcpServer(res.locals.credential, deps)
     if (refusal) refuseMutatingTools(server, refusal)
+    limitTools(server, scopes, (need) =>
+      kind === 'oauth' ? readOnlyClientMessage(need) : apiTokenToolMessage(scopes, need),
+    )
     if (kind !== 'session') refuseSessionOnlyTools(server, sessionOnlyRefusals[kind])
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

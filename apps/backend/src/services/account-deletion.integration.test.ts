@@ -71,6 +71,7 @@ describe('account deletion', () => {
       centralDb,
       dropUserDb: (name) => dropUserDb(admin, name),
       integrations: [],
+      leaveChallenges: async () => {},
       listUsers: () => listUserNames(admin),
       log: { error: () => {}, info: () => {}, warn: () => {} },
       onDeleted: (name) => deleted.push(name),
@@ -148,6 +149,15 @@ describe('account deletion', () => {
         token_hash: `hash_${suffix}`,
         username: user,
       })
+      await centralDb.saveSessionConfirmation(
+        {
+          confirmed_from: new Date(),
+          confirmed_until: new Date(Date.now() + 1_800_000),
+          token_hash: `session_hash_${suffix}`,
+          username: user,
+        },
+        new Date(),
+      )
       await centralDb.upsertOuraUserMapping(`oura_${suffix}`, user)
       await centralDb.upsertStravaAthleteMapping('4242', user)
       await centralDb.upsertGarminUserMapping(`garmin_${suffix}`, user)
@@ -195,6 +205,7 @@ describe('account deletion', () => {
         'oauth_tokens',
         'oauth_authorization_codes',
         'oidc_links',
+        'session_confirmations',
         'webauthn_user_handles',
         'oura_user_mappings',
         'strava_athlete_mappings',

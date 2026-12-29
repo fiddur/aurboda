@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
@@ -25,14 +26,18 @@ const MissingToken = ({ title }: { title: string }) => (
 export function VerifyEmail() {
   const { query } = useLocation()
   const token = linkToken(query)
-  const [outcome, setOutcome] = useState<{ ok: boolean; message: string } | null>(null)
+  const [outcome, setOutcome] = useState<{ ok: boolean; message: string; inUse?: boolean } | null>(null)
 
   useEffect(() => {
     if (!token) return
     verifyEmailToken(token)
       .then(() => setOutcome({ message: 'Your email address is confirmed.', ok: true }))
       .catch((err: unknown) =>
-        setOutcome({ message: apiErrorMessage(err, 'The address could not be confirmed.'), ok: false }),
+        setOutcome({
+          inUse: axios.isAxiosError(err) && err.response?.status === 409,
+          message: apiErrorMessage(err, 'The address could not be confirmed.'),
+          ok: false,
+        }),
       )
   }, [token])
 
@@ -46,12 +51,12 @@ export function VerifyEmail() {
       ) : (
         <>
           <p class={outcome.ok ? 'recovery-message' : 'recovery-message error'}>{outcome.message}</p>
-          {!outcome.ok && (
+          {!outcome.ok && !outcome.inUse && (
             <p class="recovery-message">
               Ask for a new link under Email in <a href="/settings">Settings</a>.
             </p>
           )}
-          {outcome.ok && (
+          {(outcome.ok || outcome.inUse) && (
             <p class="signup-link">
               <a href={auth.value.token ? '/settings' : '/login'}>
                 {auth.value.token ? 'Back to Settings' : 'Sign in'}

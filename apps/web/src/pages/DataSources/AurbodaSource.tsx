@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { absoluteApiUrl } from '../../components/activitywatch-install'
-import { CustomMetricsSettings } from '../../components/CustomMetricsSettings'
 import { API_URL } from '../../config'
 import { fetchMetricTimeSeries, fetchUserSettings, updateUserSettings } from '../../state/api'
 import { auth } from '../../state/auth'
@@ -17,7 +16,7 @@ import {
 import { type SaveStatus, SaveStatusIndicator } from './shared'
 import './style.css'
 
-const DATA_TYPES = ['Custom metrics', 'Manual data entry', 'Notes', 'Calories (computed)']
+const DATA_TYPES = ['Manual data entry', 'Notes', 'Calories (computed)']
 
 function CalorieEstimationStatus({
   hasBirthDate,
@@ -155,6 +154,9 @@ export function AurbodaSource() {
         <div class="data-types-section">
           <h2>Data provided</h2>
           <div class="data-types-list">
+            <a href="/metric-types" class="data-type-badge data-type-link">
+              Custom metrics
+            </a>
             {DATA_TYPES.map((dt) => (
               <span key={dt} class="data-type-badge">
                 {dt}
@@ -172,8 +174,8 @@ export function AurbodaSource() {
         <h2>Connect an AI assistant</h2>
         <p class="section-description">
           Claude and other AI assistants that speak MCP can query and add to your data. In Claude, add a
-          custom connector with this URL; it asks you to sign in to Aurboda the first time. Then ask it
-          something like “did I sleep better on days I ran?”
+          custom connector with this URL. The first time, you sign in to Aurboda and choose whether it may
+          change your data or only read it. Then ask it something like “did I sleep better on days I ran?”
         </p>
         <input
           class="token-display mcp-url"
@@ -203,8 +205,6 @@ export function AurbodaSource() {
         <CalorieEstimationStatus hasBirthDate={hasBirthDate} hasSex={hasSex} hasVo2Max={hasVo2Max} />
         <EnergySourceField current={userSettings?.energy_source ?? 'aurboda'} />
       </section>
-
-      <CustomMetricsSettings />
     </div>
   )
 }

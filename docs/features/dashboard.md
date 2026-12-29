@@ -440,7 +440,7 @@ The direction belongs to the metric (`metricBetterDirections` in `@aurboda/api-s
   top-list entries.
 
 A custom metric has the same setting, `better: 'higher' | 'lower' | 'neutral'` (default neutral), in
-its form under Settings → Custom Metrics and on its metric page, in `POST`/`PATCH /metrics/custom`
+the form that adds it on the [Metric types](metric-types.md) page and on its metric page, in `POST`/`PATCH /metrics/custom`
 and in the `add_custom_metric` / `update_custom_metric` MCP tools. A visitor of a shared dashboard
 sees built-in metrics with their direction and custom metrics as neutral.
 

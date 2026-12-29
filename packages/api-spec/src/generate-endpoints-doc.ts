@@ -18,6 +18,8 @@ import {
   type ProxyAudience,
 } from './endpoint-audience.ts'
 import { MCP_TWINS } from './mcp-twins.ts'
+import { operationNeed } from './operation-scopes.ts'
+import { tokenScopeInfo, tokenScopes } from './token-scopes.ts'
 
 export interface EndpointConsumers {
   android: readonly string[]
@@ -514,6 +516,54 @@ const consumerSections = (endpoints: readonly Endpoint[], inputs: EndpointsDocIn
   ]
 }
 
+const toolsByOperation = (twins: EndpointsDocInputs['mcpTwins']): ReadonlyMap<string, string[]> => {
+  const tools = new Map<string, string[]>()
+  for (const tool of Object.keys(twins).sort()) {
+    for (const key of twins[tool]) tools.set(key, [...(tools.get(key) ?? []), tool])
+  }
+  return tools
+}
+
+const scopeSection = (endpoints: readonly Endpoint[], { mcpTwins }: EndpointsDocInputs): string[] => {
+  const tools = toolsByOperation(mcpTwins)
+  const signedIn = endpoints.filter(({ audience }) => audience === 'user' || audience === 'admin')
+  const needOf = ({ key }: Endpoint) => {
+    const [method, template] = key.split(' ')
+    return operationNeed(method, template)
+  }
+  return [
+    '## Scopes of API tokens',
+    '',
+    'What each scope of an [API token](mcp-server.md#bearer-token-for-claude-desktop--api-clients) opens, on the',
+    'REST API and as MCP tools. A token without scopes opens all of it. `write:sources` opens the upload of',
+    'ActivityWatch too. An endpoint in no list needs a',
+    '[signed-in session](mcp-server.md#what-needs-a-signed-in-session), or takes no bearer token.',
+    '',
+    'Every scope but those of a data source opens `/mcp`, which then has the tools of that scope. A tool with',
+    'several endpoints needs the scopes of all of them, and one whose endpoint takes no token needs `read`.',
+    '',
+    ...tokenScopes.flatMap((scope) => {
+      const rows = signedIn
+        .filter((e) => needOf(e) === scope)
+        .sort(byPath)
+        .map((e) => [
+          e.method,
+          code(e.publicPath),
+          (tools.get(e.key) ?? []).map(code).join(', '),
+          cell(e.summary),
+        ])
+      if (rows.length === 0) return []
+      return [
+        `### ${tokenScopeInfo[scope].label} (\`${scope}\`)`,
+        '',
+        ...(scope === 'account' ? ['Everything above, and these:', ''] : []),
+        markdownTable(['Method', 'Path', 'MCP tools', 'Summary'], rows),
+        '',
+      ]
+    }),
+  ]
+}
+
 const patternSection = (endpoints: readonly Endpoint[], inputs: EndpointsDocInputs): string[] => [
   '## Proxy path patterns',
   '',
@@ -605,6 +655,7 @@ export const renderEndpointsDoc = (inputs: EndpointsDocInputs): string => {
     ...proxySections(endpoints, inputs),
     ...clientSection(),
     ...consumerSections(endpoints, inputs),
+    ...scopeSection(endpoints, inputs),
     ...patternSection(endpoints, inputs),
   ]
   return `${lines.join('\n').trimEnd()}\n`

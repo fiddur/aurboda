@@ -9,7 +9,9 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 
 import { tagFilterFromQuery } from '../../components/hashtags'
+import { PublicMissing } from '../../components/PublicMissing'
 import { avatarUrl, blogPath, fetchPublicPosts, fetchPublicProfile } from '../../state/api'
+import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { profileHeading } from '../../utils/profile'
 import { FeedPostCard } from '../Feed/FeedPostCard'
 import { publicAuthor } from './public-author'
@@ -76,6 +78,21 @@ function PublicProfileHeader({
   )
 }
 
+function NoPosts({ loaded, tag }: { loaded: boolean; tag: string | null }) {
+  if (!loaded) {
+    return (
+      <p class="public-muted" role="alert">
+        The posts could not be loaded. Try again in a moment.
+      </p>
+    )
+  }
+  return (
+    <p class="public-muted">
+      {tag ? `This user has no public posts tagged #${tag}.` : 'This user has no public posts.'}
+    </p>
+  )
+}
+
 export function PublicProfile() {
   const { params, query: search } = useRoute()
   const username = params.username
@@ -84,7 +101,7 @@ export function PublicProfile() {
   const query = useQuery({
     queryFn: () => fetchPublicProfile(username),
     queryKey: ['publicProfile', username],
-    retry: false,
+    retry: retryUnlessNotFound,
     staleTime: 60 * 1000,
   })
 
@@ -114,11 +131,10 @@ export function PublicProfile() {
     )
   }
 
-  if (query.isError || !query.data?.success) {
+  if (!query.data?.success || isNotFound(query.error)) {
     return (
       <div class="public-profile">
-        <h1>Profile not found</h1>
-        <p class="public-muted">No public profile exists for this user.</p>
+        <PublicMissing query={query} what="Profile" reason="No public profile exists for this user." />
       </div>
     )
   }
@@ -145,9 +161,7 @@ export function PublicProfile() {
         {postsQuery.isLoading ? (
           <p class="public-muted">Loading…</p>
         ) : posts.length === 0 ? (
-          <p class="public-muted">
-            {tag ? `This user has no public posts tagged #${tag}.` : 'This user has no public posts.'}
-          </p>
+          <NoPosts loaded={postsQuery.data !== undefined} tag={tag} />
         ) : (
           posts.map((post) => <FeedPostCard key={post.id} post={post} author={author} visitor />)
         )}

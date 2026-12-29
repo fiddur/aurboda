@@ -4,6 +4,8 @@ import type { CentralDb } from './central-db.ts'
 import type { OidcProviderRecord } from './central-oidc.ts'
 import type { OidcDiscovery } from './oidc-discovery.ts'
 
+import { enabledLinkedProviders } from './linked-providers.ts'
+
 export type LoginNextResult =
   | { step: Extract<LoginNextStep, 'password'>; providers: OidcPublicProvider[] }
   | { step: Extract<LoginNextStep, 'provider'>; providers: OidcPublicProvider[]; login_hint?: string }
@@ -56,14 +58,8 @@ export const createLoginNext = ({
     }
   }
 
-  const linkedProviders = async (username: string): Promise<OidcPublicProvider[]> => {
-    const links = await store.listOidcLinksForUser(username)
-    const ids = [...new Set(links.map((link) => link.provider_id))]
-    const providers = await Promise.all(ids.map((id) => store.getOidcProvider(id)))
-    return providers
-      .filter((provider): provider is OidcProviderRecord => provider?.enabled === true)
-      .map(publicProvider)
-  }
+  const linkedProviders = async (username: string): Promise<OidcPublicProvider[]> =>
+    (await enabledLinkedProviders(store, username)).map(({ provider }) => publicProvider(provider))
 
   return {
     next: async (identifier, clientKey) => {

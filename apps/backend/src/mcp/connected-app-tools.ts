@@ -8,12 +8,12 @@ export interface ConnectedAppToolsDeps extends OAuthDeps {
 }
 
 const ABOUT =
-  'A connected app is an app the user allowed to use this account from its consent page: an MCP client such as Claude, which has the whole account, or an app that signs people in with their account and may do only what its scopes say.'
+  'A connected app is an app the user allowed to use this account from its consent page: an MCP client such as Claude, which has the whole account or may only read it, as the user chose, or an app that signs people in with their account and may do only what its scopes say.'
 
 export const registerConnectedAppTools = (server: McpServer, user: string, deps: ConnectedAppToolsDeps) => {
   server.tool(
     'list_connected_apps',
-    `List the apps and MCP clients connected to this account, newest first: client_id, name, website, scopes (what the user allowed it; null for an MCP client, which has the whole account) and when connected. ${ABOUT} Their tokens are never listed.`,
+    `List the apps and MCP clients connected to this account, newest first: client_id, name, website, scopes (what the user allowed it: null for an MCP client that has the whole account, "read" for one that may only read, or the scopes of an app) and when connected. ${ABOUT} Their tokens are never listed.`,
     {},
     async () => jsonResponse({ apps: await listConnections(deps, user), success: true }),
   )

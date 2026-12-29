@@ -494,12 +494,26 @@ describe('challenge thread tools', () => {
     )
     expect(db.setChallengeThreadEntryHidden).not.toHaveBeenCalled()
 
-    const admin = setup({ isAdmin: async () => true, webHost: 'https://aurboda.test' })
+    const onAdminUse = vi.fn()
+    const admin = setup({ isAdmin: async () => true, onAdminUse, webHost: 'https://aurboda.test' })
     const body = JSON.parse(
       await admin.call('hide_challenge_comment', { challenge_url: url, entry_id: entryId }),
     )
     expect(db.setChallengeThreadEntryHidden).toHaveBeenCalledWith('bob', challenge.id, entryId, true)
     expect(body).toMatchObject({ hidden: true, id: entryId, kind: 'comment' })
+    expect(onAdminUse).toHaveBeenCalledTimes(1)
+  })
+
+  test("reading a thread, and hiding in an own challenge, do not count as using the admin's say", async () => {
+    const onAdminUse = vi.fn()
+    const admin = setup({ isAdmin: async () => true, onAdminUse, webHost: 'https://aurboda.test' })
+    await admin.call('get_challenge_thread', { challenge_url: 'https://aurboda.test/u/bob/abc' })
+    await admin.call('hide_challenge_comment', {
+      challenge_url: 'https://aurboda.test/u/alice/abc',
+      entry_id: entryId,
+    })
+    expect(db.setChallengeThreadEntryHidden).toHaveBeenCalledWith('alice', challenge.id, entryId, true)
+    expect(onAdminUse).not.toHaveBeenCalled()
   })
 
   test('unhide_challenge_comment clears the hide on an own challenge', async () => {

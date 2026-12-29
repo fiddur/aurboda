@@ -29,8 +29,9 @@ CREATE TABLE raw_records (
     record_type     VARCHAR(100) NOT NULL, -- 'HeartRateRecord', 'SleepSessionRecord', etc.
     external_id     VARCHAR(255),          -- Original ID from source (for deduplication)
     recorded_at     TIMESTAMPTZ NOT NULL,  -- When the measurement was taken
-    received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- When we received it
+    received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- When we last received it
     data            JSONB NOT NULL,        -- Full original payload
+    first_received_at TIMESTAMPTZ DEFAULT NOW(), -- When we first received it; NULL for a row from before the column
 
     CONSTRAINT unique_source_record UNIQUE (source, record_type, external_id)
 );
@@ -38,6 +39,8 @@ CREATE TABLE raw_records (
 CREATE INDEX idx_raw_records_source_time ON raw_records (source, recorded_at);
 CREATE INDEX idx_raw_records_type_time ON raw_records (record_type, recorded_at);
 CREATE INDEX idx_raw_records_data ON raw_records USING GIN (data);
+CREATE INDEX idx_raw_records_source_first_received ON raw_records (source, first_received_at)
+    WHERE first_received_at IS NOT NULL;
 ```
 
 **Use cases:**
@@ -66,6 +69,10 @@ CREATE TABLE time_series (
 
 CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 ```
+
+A deleted point keeps its row with `deleted_at` set, and a later write of the same time, metric and source leaves
+it deleted, so a sync does not bring back what the user deleted or [edited](features/metric-types.md#changing-or-deleting-it).
+Only a value the user gives by hand (`add_metric`, or an edit) at such a time makes the row live again.
 
 The sources `health_connect_aggregate` and `apple_health_aggregate` hold one deduplicated total per day of a
 cumulative metric (steps, distance, floors), at the local midnight of the day: Health Connect's from the Android
@@ -593,20 +600,47 @@ CREATE TABLE oauth_tokens (
 
 The tokens a user creates under **Settings → API tokens** (`POST /auth/tokens`) live in the central
 database (`CENTRAL_DB`), not in the user's own, since a request has to be resolved to its user before
-that user's database is known. Only the SHA-256 of a token is stored: the secret is shown once, at
-creation. Revoking a token deletes its row, and deleting the account deletes all of the user's. A token
-cannot create a credential that outlives it (see [MCP server](mcp-server.md#bearer-token-for-claude-desktop--api-clients)).
+that user's database is known. Only a hash of a token is stored: the secret is shown once, at
+creation. Revoking a token deletes its row, and deleting the account deletes all of the user's. The hourly
+[API token expiry](features/notifications.md#api-token-expiry) job deletes a row 30 days after its `expires_at`,
+and never one without an expiry. A token cannot create a credential that outlives it (see
+[MCP server](mcp-server.md#bearer-token-for-claude-desktop--api-clients)).
 
 ```sql
 CREATE TABLE api_tokens (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username      VARCHAR(255) NOT NULL,
     name          VARCHAR(100) NOT NULL,
-    token_hash    CHAR(64) NOT NULL UNIQUE,  -- SHA-256 hex of the token
+    token_hash    CHAR(64) NOT NULL UNIQUE,  -- a hash of the token, in one of two forms (below)
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_used_at  TIMESTAMPTZ                -- updated at most every five minutes
 );
+
+ALTER TABLE api_tokens
+    ADD COLUMN IF NOT EXISTS scopes            TEXT[],       -- NULL = full access
+    ADD COLUMN IF NOT EXISTS expires_at        TIMESTAMPTZ,  -- NULL = never expires
+    ADD COLUMN IF NOT EXISTS used_scopes       TEXT[],       -- what it was used for (below)
+    ADD COLUMN IF NOT EXISTS used_scopes_since TIMESTAMPTZ;  -- from when used_scopes is complete
 ```
+
+`scopes` is `NULL`, or a list of one or more of `source:owntracks`, `source:scrobbles`, `source:activitywatch`, `read`,
+`write:<area>`, `account` and `admin`, each once and always in the same order (`tokenScopes` in
+`packages/api-spec/src/token-scopes.ts`). A source scope and `account` stand alone. A scope that a version does not know
+opens nothing there.
+
+`token_hash` has two forms. A token with full access and no expiry is stored as the plain SHA-256 hex. One with scopes
+or an expiry is stored as `v2:` followed by a base64url SHA-256 computed from that hex. A version from before scopes and
+expiries can run against the same database, during a deploy or after a rollback: it looks for the plain form and gives
+whatever it finds full access for good, so a token with either must not be there for it to find. It answers such a token
+`401`. The second form is computed from the first, so an existing token can be limited without its secret; one that has
+had scopes or an expiry keeps the second form when it loses them. A request looks for both.
+
+`used_scopes` holds what the token's requests asked for: a source scope, `read`, `write:<area>`, `account`, `admin`, or
+`unlisted` for an operation that no limited token may do; `full` comes from a version that did not tell them apart. The
+first such request of a token that has `full` restarts the record: it replaces the list and sets `used_scopes_since` to
+that moment, since what `full` stood for is not known. The record also starts over, empty, when a change of `scopes`
+lets the token do more, or when an expired token gets a new expiry: until then it could not have used that. A limited
+token that only lists the tools at `/mcp` adds nothing to it.
 
 #### `oauth_clients`, `oauth_authorization_codes` and `oauth_tokens` (central database) - Connected Apps
 
@@ -615,24 +649,33 @@ of a user's own database above). Two kinds of client share the tables: one with 
 secret; one without is an MCP client. Only the SHA-256 of a client secret and of a token is stored (tokens
 issued before that are stored raw until they expire).
 
-| Column                                            | Holds                                                                        |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `oauth_clients.client_secret_hash`                | SHA-256 hex of an app's secret; `NULL` for an MCP client                     |
-| `oauth_clients.scopes`                            | The scopes an app registered, space separated; `NULL` for MCP                |
-| `oauth_clients.website`                           | An app's website, or `NULL`                                                  |
-| `oauth_authorization_codes.code`                  | SHA-256 hex of an app's code; an MCP client's code as issued                 |
-| `oauth_authorization_codes.scope`                 | The scopes the user allowed; `NULL` for an MCP client                        |
-| `oauth_tokens.token`, `oauth_tokens.parent_token` | SHA-256 hex of the token, and of the access token a refresh token belongs to |
-| `oauth_tokens.scope`                              | The scopes the token opens; `NULL` for the whole account at `/mcp`           |
-| `oauth_tokens.expires_at`                         | When it stops working; `NULL` for until it is revoked                        |
+| Column                                            | Holds                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `oauth_clients.client_secret_hash`                | SHA-256 hex of an app's secret; `NULL` for an MCP client                                   |
+| `oauth_clients.scopes`                            | The scopes an app registered, space separated; `NULL` for MCP                              |
+| `oauth_clients.website`                           | An app's website, or `NULL`                                                                |
+| `oauth_authorization_codes.code`                  | SHA-256 hex of a code with a scope; one without, as issued                                 |
+| `oauth_authorization_codes.scope`                 | As `oauth_tokens.scope`, for the token it gives                                            |
+| `oauth_tokens.token`, `oauth_tokens.parent_token` | SHA-256 hex of the token, and of the access token a refresh token belongs to               |
+| `oauth_tokens.scope`                              | The scopes an app's token opens. For an MCP client `read`, or `NULL` for the whole account |
+| `oauth_tokens.expires_at`                         | When it stops working; `NULL` for until it is revoked                                      |
+
+The tokens of an MCP client that may only read are stored as `read:` and the hash, in `token` and `parent_token`. A
+version from before that choice looks a token up by the plain hash and refreshes what it finds to the whole account, so
+while a deploy has both running, or after a rollback, it must not find these. To that version they do not exist, and the
+client has to sign in again. Any other scope on an MCP client's token opens nothing.
+
+Connecting a client again with other access revokes the user's tokens with the earlier access, and voids such codes, in the
+transaction that stores the new tokens.
 
 Refreshing revokes the old pair and stores the new one in one transaction, so of two refreshes with one
 refresh token only the first succeeds, and one that races a disconnect leaves no live token.
 
-The daily prune job deletes codes and tokens past their `expires_at`, except the oldest token of each user
-and client: **Settings → Connected apps** reads "connected since" from it. It also deletes clients registered
-more than 7 days ago that have no token and no code. Since the oldest token stays, a client somebody signed
-in with stays too, however long ago that was, until every account that did is deleted. Tokens without an expiry are never deleted by it.
+The daily prune job deletes codes and tokens past their `expires_at`, except the oldest and the newest token of each
+user and client: **Settings → Connected apps** reads "connected since" from the oldest, and the consent page what an MCP
+client was given the last time from the newest. It also deletes clients registered more than 7 days ago that have no
+token and no code. Since the oldest token stays, a client somebody signed in with stays too, however long ago that was,
+until every account that did is deleted. Tokens without an expiry are never deleted by it.
 
 See [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors) and
 [Signing in with Aurboda](mastodon-api.md).
@@ -675,6 +718,26 @@ CREATE TABLE health_bridge_devices (
     last_used_at       TIMESTAMPTZ,                         -- updated at most every five minutes
     sleep_reset_epoch  BIGINT,                              -- the sleep baseline last replaced, or NULL
     UNIQUE (username, installation_hash)
+);
+```
+
+#### `session_confirmations` (central database) - Confirmed Sessions
+
+A session counts as confirmed for 30 minutes after its sign-in: with a password, a passkey or a sign-in provider, by
+signing up, with a recovery link, or by changing or removing the password. `GET /auth/confirmation` tells until when, and
+which ways the account has to confirm. Only the SHA-256 (hex) of the session token is stored.
+
+Renewing the session, **Sign out everywhere**, and removing the password while the admin has password sign-in off copy
+what is left to the new token, with the same end; a token from the deprecated `GET /auth/token` gets no row. Every sign-in
+drops the rows that have ended, and deleting the account deletes the user's. A row that cannot be written is logged and the
+sign-in goes on: that session is then not confirmed.
+
+```sql
+CREATE TABLE session_confirmations (
+    token_hash       TEXT PRIMARY KEY,
+    username         VARCHAR(255) NOT NULL,
+    confirmed_from   TIMESTAMPTZ NOT NULL,
+    confirmed_until  TIMESTAMPTZ NOT NULL
 );
 ```
 

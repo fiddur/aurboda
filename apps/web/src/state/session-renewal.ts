@@ -20,7 +20,7 @@ export const isRenewalDue = ({ token, token_renewed_at: at }: AuthState, now: nu
 
 /**
  * Renews the session token once a day while the app is used, so it does not reach its 30 days. The
- * Android app holds its own token and cannot be handed each new one, so embedded it does nothing.
+ * Android app renews the token it holds itself (`SessionRenewal.kt`), so embedded it does nothing.
  * One renewal at a time; a failed one waits for the next call.
  */
 export const createSessionRenewal = ({

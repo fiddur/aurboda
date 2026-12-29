@@ -19,8 +19,6 @@ import {
 
 export const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
 export const RECOVERY_TOKEN_TTL_MS = 30 * 60 * 1000
-/** An email address that several accounts verified gets a link for each, up to this many. */
-export const MAX_RECOVERY_ACCOUNTS_PER_EMAIL = 5
 
 export const newEmailLinkToken = (): string => randomBytes(32).toString('base64url')
 
@@ -41,11 +39,11 @@ export type RecoveryCompletion =
 export interface AccountRecovery {
   /** Sends a verification link to the account's current address, unless it is verified already. */
   sendVerification: (username: string) => Promise<VerificationSendResult>
-  /** Resolves to whether the token verified the address it was sent to. */
-  verifyEmail: (token: string) => Promise<boolean>
+  /** Verifies the address the token was sent to, unless another account has verified it. */
+  verifyEmail: (token: string) => Promise<'verified' | 'in_use' | 'invalid_link'>
   /**
-   * Sends a recovery link to every verified account the identifier names, except one whose email
-   * changed within the recovery hold. Never throws.
+   * Sends a recovery link to the verified account the identifier names, unless its email changed
+   * within the recovery hold. Never throws.
    */
   requestRecovery: (identifier: string) => Promise<void>
   completeRecovery: (token: string, newPassword?: string) => Promise<RecoveryCompletion>
@@ -55,10 +53,10 @@ export interface AccountRecoveryDeps {
   centralDb: Pick<
     CentralDb,
     | 'consumeAccountEmailToken'
+    | 'getAccountByVerifiedEmail'
     | 'getUserAccount'
     | 'isAdmin'
     | 'issueAccountEmailToken'
-    | 'listAccountsByVerifiedEmail'
     | 'markEmailVerified'
   >
   mailer: Pick<Mailer, 'isConfigured' | 'send'>
@@ -71,7 +69,7 @@ export interface AccountRecoveryDeps {
   setPassword: (username: string, password: string, accounts: AccountsInTokenTransaction) => Promise<void>
   /** The admin's switch; off, a recovery link only signs in. */
   passwordSignIn: () => Promise<boolean>
-  createSessionToken: (username: string, issuedAt?: Date) => string
+  createSessionToken: (username: string, issuedAt?: Date) => Promise<string>
   /** Tells this process at once that sessions issued before `validFrom` are no longer valid. */
   sessionsEnded: (username: string, validFrom: Date) => void
   clearFailedLogins: (username: string) => void
@@ -88,6 +86,12 @@ export interface AccountRecoveryDeps {
 
 const isVerified = (account: UserAccount | null): account is UserAccount & { email: string } =>
   !!account?.email && !!account.email_verified_at
+
+/** Whether a recovery link may go to the account's address at `at`: verified, and not held after a change. */
+export const isRecoverable = (
+  account: UserAccount | null,
+  at: Date,
+): account is UserAccount & { email: string } => isVerified(account) && !activeRecoveryHold(account, at)
 
 export const createAccountRecovery = ({
   centralDb,
@@ -107,9 +111,6 @@ export const createAccountRecovery = ({
   newToken = newEmailLinkToken,
   log = console,
 }: AccountRecoveryDeps): AccountRecovery => {
-  const isRecoverable = (account: UserAccount | null): account is UserAccount & { email: string } =>
-    isVerified(account) && !activeRecoveryHold(account, now())
-
   const issue = async (
     username: string,
     purpose: AccountEmailTokenPurpose,
@@ -134,18 +135,11 @@ export const createAccountRecovery = ({
     await mailer.send(account.email, recoveryEmail({ link, username: account.username }), 'recovery')
   }
 
-  const findRecoverableAccounts = async (
-    identifier: string,
-  ): Promise<(UserAccount & { email: string })[]> => {
+  const findAccount = async (identifier: string): Promise<UserAccount | null> => {
     const trimmed = identifier.trim()
-    if (trimmed.includes('@')) {
-      const accounts = await centralDb.listAccountsByVerifiedEmail(trimmed, MAX_RECOVERY_ACCOUNTS_PER_EMAIL)
-      return accounts.filter(isRecoverable)
-    }
+    if (trimmed.includes('@')) return centralDb.getAccountByVerifiedEmail(trimmed)
     const username = trimmed.toLowerCase()
-    if (!isValidUsername(username)) return []
-    const account = await centralDb.getUserAccount(username)
-    return isRecoverable(account) ? [account] : []
+    return isValidUsername(username) ? centralDb.getUserAccount(username) : null
   }
 
   const sendNotice = (email: string, username: string, kind: RecoveryNoticeKind) => {
@@ -164,7 +158,7 @@ export const createAccountRecovery = ({
         async (consumed, accounts) => {
           if (!isValidUsername(consumed.username)) return
           const found = await accounts.getUserAccount(consumed.username)
-          if (!isRecoverable(found) || found.email !== consumed.email) return
+          if (!isRecoverable(found, now()) || found.email !== consumed.email) return
           if (newPassword !== undefined) {
             await setPassword(found.username, newPassword, accounts)
             // As in a password change: no await between the time and refusing older tokens here.
@@ -189,9 +183,9 @@ export const createAccountRecovery = ({
       return {
         is_admin: await centralDb.isAdmin(username),
         ok: true,
-        token: recovered.validFrom
+        token: await (recovered.validFrom
           ? createSessionToken(username, sessionAfter(recovered.validFrom))
-          : createSessionToken(username),
+          : createSessionToken(username)),
         username,
       }
     },
@@ -199,7 +193,8 @@ export const createAccountRecovery = ({
     requestRecovery: async (identifier) => {
       try {
         if (!(await mailer.isConfigured())) return
-        for (const account of await findRecoverableAccounts(identifier)) await sendRecoveryLink(account)
+        const account = await findAccount(identifier)
+        if (isRecoverable(account, now())) await sendRecoveryLink(account)
       } catch {
         log.error('⚠️ An account recovery request failed')
       }
@@ -222,8 +217,9 @@ export const createAccountRecovery = ({
 
     verifyEmail: async (token) => {
       const consumed = await centralDb.consumeAccountEmailToken(hashEmailLinkToken(token), 'verify')
-      if (!consumed) return false
-      return centralDb.markEmailVerified(consumed.username, consumed.email)
+      if (!consumed) return 'invalid_link'
+      const outcome = await centralDb.markEmailVerified(consumed.username, consumed.email)
+      return outcome === 'changed' ? 'invalid_link' : outcome
     },
   }
 }

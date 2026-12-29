@@ -147,6 +147,11 @@ export const NAV_SECTIONS: NavSection[] = [
         description: 'The kinds of activity you log, with their icons and fields.',
       },
       {
+        href: '/metric-types',
+        label: 'Metric types',
+        description: 'Every kind of number you keep, built-in or your own, with its measurements.',
+      },
+      {
         href: '/screentime-categories',
         label: 'Screen time',
         description: 'Sort your apps and sites into categories, and see what has none yet.',

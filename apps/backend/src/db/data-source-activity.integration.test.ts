@@ -208,6 +208,48 @@ describe('getLastSourceData', () => {
     expect(await getLastSourceData(user, { now, since })).toEqual({ oura: new Date('2026-11-20T10:00:00Z') })
   })
 
+  describe('raw records that arrive after their time', () => {
+    const arrivedAt = (external_id: string, at: string | null) =>
+      query(getTestUser(), `UPDATE raw_records SET first_received_at = $2 WHERE external_id = $1`, [
+        external_id,
+        at,
+      ])
+
+    test('count by when they arrived, also when their own time is before the range', async () => {
+      const user = getTestUser()
+      await insertRawRecord(user, raw('strava', 'late', '2026-11-10T10:00:00Z'))
+      await insertRawRecord(user, raw('garmin', 'backlog', '2024-01-10T10:00:00Z'))
+      await arrivedAt('late', '2026-11-28T10:00:00Z')
+      await arrivedAt('backlog', '2026-11-29T10:00:00Z')
+
+      expect(await getLastSourceData(user, { now, since })).toEqual({
+        garmin: new Date('2026-11-29T10:00:00Z'),
+        strava: new Date('2026-11-28T10:00:00Z'),
+      })
+    })
+
+    test('do not count again when they are read again', async () => {
+      const user = getTestUser()
+      await insertRawRecord(user, raw('strava', 'late', '2026-11-10T10:00:00Z'))
+      await arrivedAt('late', '2026-11-12T10:00:00Z')
+      await insertRawRecord(user, raw('strava', 'late', '2026-11-10T10:00:00Z'))
+
+      expect(await getLastSourceData(user, { now, since })).toEqual({
+        strava: new Date('2026-11-12T10:00:00Z'),
+      })
+    })
+
+    test('count by their own time when it is not known when they arrived', async () => {
+      const user = getTestUser()
+      await insertRawRecord(user, raw('gravl', 'before-the-column', '2026-11-10T10:00:00Z'))
+      await arrivedAt('before-the-column', null)
+
+      expect(await getLastSourceData(user, { now, since })).toEqual({
+        gravl: new Date('2026-11-10T10:00:00Z'),
+      })
+    })
+  })
+
   test('reads calendars by when the events were last fetched, which a re-upsert moves', async () => {
     const user = getTestUser()
     await insertRawRecord(user, raw('calendar', 'event', '2027-03-01T10:00:00Z'))

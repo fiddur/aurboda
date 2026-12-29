@@ -102,12 +102,13 @@ describe('central-db', () => {
 
       await centralDb.initializeCentralDb()
 
-      expect(withTransaction).toHaveBeenCalledTimes(1)
+      expect(withTransaction).toHaveBeenCalledTimes(2)
       const statements = transactionClient.query.mock.calls.map(([sql]) => String(sql))
-      expect(statements[0]).toContain('pg_advisory_xact_lock')
-      expect(
-        statements.slice(1).every((sql) => sql.includes('INSERT INTO shared_nutrient_recommendations')),
-      ).toBe(true)
+      const lock = statements.findIndex((sql) => sql.includes('pg_advisory_xact_lock'))
+      const seeds = statements.slice(lock + 1)
+      expect(lock).toBeGreaterThan(-1)
+      expect(seeds.length).toBeGreaterThan(0)
+      expect(seeds.every((sql) => sql.includes('INSERT INTO shared_nutrient_recommendations'))).toBe(true)
       expect(
         mockClient.query.mock.calls.some(([sql]) =>
           /pg_advisory_xact_lock|INSERT INTO shared_nutrient_recommendations/.test(String(sql)),
@@ -675,19 +676,19 @@ describe('central-db', () => {
       }
       mockClient.query.mockResolvedValue({ rows: [row] })
 
-      const result = await centralDb.consumeAuthorizationCode('test-code')
+      const result = await centralDb.consumeAuthorizationCode(['stored', 'test-code'], 'aur_test')
 
       expect(result).toEqual(row)
       expect(mockClient.query).toHaveBeenCalledWith(
         expect.stringContaining('UPDATE oauth_authorization_codes'),
-        ['test-code'],
+        [['stored', 'test-code'], 'aur_test'],
       )
     })
 
     test('returns null for already-used or expired code', async () => {
       mockClient.query.mockResolvedValue({ rows: [] })
 
-      const result = await centralDb.consumeAuthorizationCode('used-code')
+      const result = await centralDb.consumeAuthorizationCode(['used-code'], 'aur_test')
 
       expect(result).toBeNull()
     })

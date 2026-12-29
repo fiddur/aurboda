@@ -187,6 +187,27 @@ export const countBaseUnitInPortion = async (
 }
 
 /**
+ * Counts what was logged or put in a composite by a portion in another unit of the same size, or in the portion itself
+ * under a new name. Without an id that is the food's base unit. The stored nutrients stay as they are.
+ */
+export const countPortionIn = async (
+  db: Queryable | string,
+  { food_item_id, id }: Pick<FoodItemPortionRow, 'food_item_id' | 'id'>,
+  unit: Partial<Pick<FoodItemPortionRow, 'id'>> & Pick<FoodItemPortionRow, 'label_unit'>,
+): Promise<void> => {
+  for (const [table, foodColumn] of AMOUNT_TABLES) {
+    await query(
+      db,
+      `UPDATE ${table}
+          SET food_item_portion_id = $3, unit = $4, quantity = COALESCE(portion_count, quantity),
+              portion_count = CASE WHEN $3::uuid IS NULL THEN NULL ELSE COALESCE(portion_count, quantity) END
+        WHERE ${foodColumn} = $1 AND food_item_portion_id = $2`,
+      [food_item_id, id, unit.id ?? null, unit.label_unit],
+    )
+  }
+}
+
+/**
  * For when the food gets another base unit and the size of the old one is not known: an amount without a unit was in
  * the old one, and is not to be taken for an amount in the new.
  */

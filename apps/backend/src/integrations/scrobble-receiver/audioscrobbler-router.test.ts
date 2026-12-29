@@ -2,8 +2,26 @@ import express from 'express'
 import request from 'supertest'
 import { describe, expect, test } from 'vitest'
 
+import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from '../../services/api-tokens.ts'
 import { createAudioscrobblerRouter } from './audioscrobbler-router.ts'
-import { fakeReceiverDeps, NOW, READ_ONLY, TOKEN } from './test-fixtures.ts'
+import {
+  EXPIRED_TOKEN,
+  fakeReceiverDeps,
+  NOW,
+  OTHER_SOURCE_TOKEN,
+  READ_ONLY,
+  SCROBBLER_TOKEN,
+  TOKEN,
+} from './test-fixtures.ts'
+
+const REFUSED = [
+  ['an expired token', EXPIRED_TOKEN, API_TOKEN_EXPIRED_MESSAGE],
+  [
+    'a token for another source',
+    OTHER_SOURCE_TOKEN,
+    apiTokenScopeMessage(['source:owntracks'], 'source:scrobbles'),
+  ],
+] as const
 
 const appWith = (deps: ReturnType<typeof fakeReceiverDeps>['deps']) =>
   express().use('/audioscrobbler', createAudioscrobblerRouter(deps))
@@ -50,6 +68,27 @@ describe('auth.getMobileSession', () => {
       error: 4,
       message: 'Authentication Failed - You do not have permissions to access the service',
     })
+  })
+
+  test.each(REFUSED)('refuses %s with 403 and code 4, saying so', async (_name, password, message) => {
+    const { deps } = fakeReceiverDeps()
+    const asJson = await post(appWith(deps), { ...form, format: 'json', password })
+    expect(asJson.status).toBe(403)
+    expect(asJson.body).toEqual({ error: 4, message })
+
+    const asXml = await post(appWith(deps), { ...form, password })
+    expect(asXml.status).toBe(403)
+    expect(asXml.text).toContain(`<lfm status="failed"><error code="4">${message}</error></lfm>`)
+  })
+
+  test('takes a token made for scrobbles', async () => {
+    const res = await post(appWith(fakeReceiverDeps().deps), {
+      ...form,
+      format: 'json',
+      password: SCROBBLER_TOKEN,
+    })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ session: { key: SCROBBLER_TOKEN, name: 'alice', subscriber: 0 } })
   })
 
   test('works over GET with query parameters, at /2.0 without the slash', async () => {
@@ -115,6 +154,29 @@ describe('track.scrobble', () => {
     expect(res.status).toBe(403)
     expect(res.body).toEqual({ error: 9, message: 'Invalid session key - Please re-authenticate' })
     expect(stored).toEqual([])
+  })
+
+  test.each(REFUSED)('refuses %s with 403 and code 9, saying so', async (_name, sk, message) => {
+    const { deps, stored, tokenUses } = fakeReceiverDeps()
+    const asJson = await post(appWith(deps), { ...batch, sk })
+    expect(asJson.status).toBe(403)
+    expect(asJson.body).toEqual({ error: 9, message })
+
+    const { format: _json, ...xmlBatch } = batch
+    const asXml = await post(appWith(deps), { ...xmlBatch, sk })
+    expect(asXml.status).toBe(403)
+    expect(asXml.text).toContain(`<lfm status="failed"><error code="9">${message}</error></lfm>`)
+
+    const nowPlaying = await post(appWith(deps), { format: 'json', method: 'track.updateNowPlaying', sk })
+    expect(nowPlaying.body).toEqual({ error: 9, message })
+    expect(stored).toEqual([])
+    expect(tokenUses).toEqual([])
+  })
+
+  test('takes a session keyed by a token made for scrobbles', async () => {
+    const { deps, stored } = fakeReceiverDeps()
+    expect((await post(appWith(deps), { ...batch, sk: SCROBBLER_TOKEN })).status).toBe(200)
+    expect(stored).toHaveLength(1)
   })
 
   test('refuses a call with no scrobbles', async () => {

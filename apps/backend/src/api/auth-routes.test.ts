@@ -4,12 +4,18 @@
  */
 import type { AndroidApp } from '@aurboda/api-spec'
 
+import { tokenScopes, writeTokenScopes } from '@aurboda/api-spec'
 import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { SessionConfirmations } from '../services/session-confirmations.ts'
+
 import { httpError, isHttpError } from '../http-error.ts'
+import { plainTokenHash } from '../services/api-token-hash.ts'
 import { createSignupBudget, createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
+import { createMemoryConfirmationStore, createTestConfirmations } from '../test/confirmations.ts'
+import { createFakeApiTokensDb } from '../test/fake-api-tokens-db.ts'
 import { createRateLimits, mountRateLimits, type RateLimits } from './rate-limit-middleware.ts'
 
 vi.mock('../db/index.ts', () => ({
@@ -50,9 +56,19 @@ const createFailedLogins = (now: () => number = Date.now) =>
     uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, now),
   }).failedLogins
 
+const confirmationWays = async () => ({
+  passkey: false,
+  password: true,
+  providers: [],
+  recovery_email: false,
+})
+
+const auth = { createToken: vi.fn(() => 'signed-token') }
+
 const buildApp = ({
   androidApp = null,
   blogUsername = null,
+  confirmations = createTestConfirmations({ auth }),
   limits,
   failedLogins = createFailedLogins(),
   signupMode = 'closed',
@@ -63,6 +79,7 @@ const buildApp = ({
 }: {
   androidApp?: AndroidApp | null
   blogUsername?: string | null
+  confirmations?: SessionConfirmations
   /** Mounts these limits ahead of the routes, as the server does. */
   limits?: RateLimits
   failedLogins?: ReturnType<typeof createFailedLogins>
@@ -78,7 +95,7 @@ const buildApp = ({
 
   registerAuthRoutes({
     androidApp,
-    auth: { createToken: vi.fn(() => 'signed-token') } as never,
+    auth: auth as never,
     authMiddleware: ((_req: express.Request, _res: express.Response, next: express.NextFunction) =>
       next()) as never,
     centralDb: {
@@ -94,6 +111,9 @@ const buildApp = ({
       isUsernameDeleted,
       setUserEmail,
     } as never,
+    clearApiTokenNotice: async () => {},
+    confirmations,
+    confirmationWays,
     failedLogins,
     httpd,
     invitationAuth: {} as never,
@@ -258,6 +278,35 @@ describe('POST /login', () => {
     expect(db.loginToUserDb).toHaveBeenCalledWith('alice', 'secret')
   })
 
+  test('confirms the session it starts', async () => {
+    const confirmations = createTestConfirmations({ auth })
+    const response = await supertest(buildApp({ confirmations }))
+      .post('/login')
+      .send({ password: 'secret', username: 'alice' })
+    expect(await confirmations.confirmedUntil('alice', response.body.token)).toBeInstanceOf(Date)
+  })
+
+  test('answers as before when the confirmation cannot be recorded, and logs that', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const confirmations = createTestConfirmations({
+      auth,
+      store: {
+        ...createMemoryConfirmationStore().store,
+        saveSessionConfirmation: async () => {
+          throw pgError('42P01', 'relation "session_confirmations" does not exist')
+        },
+      },
+    })
+    const response = await supertest(buildApp({ confirmations }))
+      .post('/login')
+      .send({ password: 'secret', username: 'alice' })
+
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({ is_admin: false, token: 'signed-token' })
+    expect(consoleError).toHaveBeenCalledTimes(1)
+    consoleError.mockRestore()
+  })
+
   test('trims the username but sends the password exactly as typed', async () => {
     const response = await login({ password: ' secret ', username: ' alice ' })
 
@@ -335,9 +384,7 @@ describe('POST /login', () => {
     expect(response.body.error).toBe('Unauthorized')
   })
 
-  test('rejects an empty password rather than letting pg fall back to PGPASSWORD', async () => {
-    // `pg` treats '' as unset and uses PGPASSWORD from the environment, so an
-    // empty password would be a connection attempt as the service role.
+  test('rejects an empty password without asking the database', async () => {
     const response = await login({ password: '', username: 'alice' })
 
     expect(response.status).toBe(401)
@@ -383,6 +430,20 @@ describe('POST /login', () => {
 
     expect(JSON.stringify(response.body)).not.toContain('ECONNREFUSED')
     expect(JSON.stringify(response.body)).not.toContain('10.0.0.7')
+  })
+
+  test('passes on an error written for the client, and does not count it as a failed login', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(db.loginToUserDb).mockRejectedValue(httpError(503, 'Password sign-in does not work'))
+    vi.mocked(db.isInvalidPasswordError).mockReturnValue(false)
+    const app = buildApp()
+
+    for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures + 1; i++) {
+      const response = await supertest(app).post('/login').send({ password: 'secret', username: 'alice' })
+      expect(response.status).toBe(503)
+      expect(response.body.error).toBe('Password sign-in does not work')
+    }
+    consoleError.mockRestore()
   })
 
   test('does no schema work at all — login only authenticates', async () => {
@@ -542,6 +603,18 @@ describe('POST /signup', () => {
       preExisting: false,
       trialEndsAt: null,
     })
+  })
+
+  test('confirms the session it starts', async () => {
+    vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
+    const confirmations = createTestConfirmations({ auth })
+
+    const response = await supertest(buildApp({ confirmations, signupMode: 'open' }))
+      .post('/signup')
+      .send({ password: 'secret', username: 'alice' })
+
+    expect(response.status).toBe(200)
+    expect(await confirmations.confirmedUntil('alice', response.body.token)).toBeInstanceOf(Date)
   })
 
   test('starts the account on a trial while billing is enabled', async () => {
@@ -748,31 +821,17 @@ describe('GET /status', () => {
 })
 
 describe('API tokens', () => {
-  const ID = '0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'
-  const created = new Date('2026-12-01T12:00:00Z')
-
-  const buildTokenApp = (count = 0) => {
-    const rows = new Map<string, { username: string; name: string; token_hash: string }>()
-    const centralDb = {
-      createApiTokenWithinLimit: vi.fn(
-        async (row: { username: string; name: string; token_hash: string }, limit: number) => {
-          if (count >= limit) return undefined
-          rows.set(ID, row)
-          return { created_at: created, id: ID, last_used_at: null, name: row.name, username: row.username }
-        },
-      ),
-      deleteApiToken: vi.fn(async (username: string, id: string) => {
-        const row = rows.get(id)
-        if (!row || row.username !== username) return false
-        rows.delete(id)
-        return true
-      }),
-      listApiTokens: vi.fn(async (username: string) =>
-        [...rows.entries()]
-          .filter(([, row]) => row.username === username)
-          .map(([id, row]) => ({ created_at: created, id, last_used_at: null, name: row.name, username })),
-      ),
-    }
+  const buildTokenApp = (
+    count = 0,
+    clearApiTokenNotice: (
+      user: string,
+      id: string,
+      expiresAt: string | null,
+    ) => Promise<void> = async () => {},
+  ) => {
+    const { centralDb, rows, seed } = createFakeApiTokensDb()
+    for (let i = 0; i < count; i++) seed({ token: `aur_pat_${i}`, username: 'alice' })
+    const deleteApiToken = vi.fn(centralDb.deleteApiToken)
     const httpd = express()
     httpd.use(express.json())
     registerAuthRoutes({
@@ -782,7 +841,10 @@ describe('API tokens', () => {
         req.user = req.get('x-user') ?? 'alice'
         next()
       }) as never,
-      centralDb: centralDb as never,
+      centralDb: { ...centralDb, deleteApiToken, isAdmin: async (name: string) => name === 'root' } as never,
+      clearApiTokenNotice,
+      confirmations: {} as never,
+      confirmationWays,
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,
@@ -794,8 +856,9 @@ describe('API tokens', () => {
       userDb: {} as never,
       userExists: async () => true,
     })
-    return { centralDb, http: supertest(httpd), rows }
+    return { deleteApiToken, http: supertest(httpd), rows, seed }
   }
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
 
   test('creating answers the secret once and stores only its hash, auditing the name and id', async () => {
     const { http, rows } = buildTokenApp()
@@ -803,16 +866,25 @@ describe('API tokens', () => {
 
     expect(response.status).toBe(200)
     expect(response.body.token).toMatch(/^aur_pat_/)
+    const { created_at, id } = rows[0]!
     expect(response.body.api_token).toEqual({
-      created_at: created.toISOString(),
-      id: ID,
+      created_at: created_at.toISOString(),
+      expired: false,
+      expires_at: null,
+      id,
       last_used_at: null,
       name: 'OwnTracks',
+      scopes: null,
+      used_scopes: [],
+      used_scopes_since: rows[0]!.used_scopes_since!.toISOString(),
     })
-    expect(JSON.stringify([...rows.values()])).not.toContain(response.body.token)
+    expect(rows[0]!.token_hash).toBe(plainTokenHash(response.body.token))
+    expect(JSON.stringify(rows)).not.toContain(response.body.token)
     expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token created', {
-      id: ID,
+      expires_at: null,
+      id,
       name: 'OwnTracks',
+      scopes: null,
     })
     expect(JSON.stringify(vi.mocked(auditLog.auditInfo).mock.calls)).not.toContain(response.body.token)
 
@@ -820,9 +892,127 @@ describe('API tokens', () => {
     expect(listed.body).toEqual({ success: true, tokens: [response.body.api_token] })
   })
 
+  test('creates a token with a scope and an expiry, auditing both', async () => {
+    const { http, rows } = buildTokenApp()
+    const expires_at = inDays(30)
+    const response = await http
+      .post('/auth/tokens')
+      .send({ expires_at, name: 'Phone', scopes: ['source:owntracks'] })
+
+    expect(response.status).toBe(200)
+    expect(response.body.api_token).toMatchObject({
+      expired: false,
+      expires_at,
+      scopes: ['source:owntracks'],
+    })
+    expect(rows[0]).toMatchObject({ expires_at: new Date(expires_at), scopes: ['source:owntracks'] })
+    expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token created', {
+      expires_at,
+      id: rows[0]!.id,
+      name: 'Phone',
+      scopes: ['source:owntracks'],
+    })
+  })
+
   test('refuses an empty name', async () => {
     const { http } = buildTokenApp()
     expect((await http.post('/auth/tokens').send({ name: '   ' })).status).toBe(400)
+  })
+
+  test.each([
+    ['two scopes', { scopes: ['source:owntracks', 'source:scrobbles'] }],
+    ['an empty list of scopes', { scopes: [] }],
+    ['the whole account beside another scope', { scopes: ['account', 'read'] }],
+    ['the whole account beside server administration', { scopes: ['admin', 'account'] }],
+    ['a source beside another scope', { scopes: ['source:owntracks', 'read'] }],
+    ['an unknown scope', { scopes: ['read:everything'] }],
+    ['what no scope opens', { scopes: ['unlisted'] }],
+    ['the scope that does not exist, for every area', { scopes: ['write'] }],
+    ['server administration, for someone who is no admin', { scopes: ['admin'] }],
+    ['it beside another scope, for someone who is no admin', { scopes: ['read', 'admin'] }],
+    ['full as a scope', { scopes: ['full'] }],
+    ['scopes that are no list', { scopes: 'source:owntracks' }],
+    ['an expiry in the past', { expires_at: inDays(-1) }],
+    ['an expiry past ten years', { expires_at: inDays(3700) }],
+    ['an expiry without a time', { expires_at: '2027-06-01' }],
+  ])('refuses %s, on create and on change', async (_name, fields) => {
+    const { http, rows } = buildTokenApp()
+    const refused = await http.post('/auth/tokens').send({ name: 'Phone', ...fields })
+    expect(refused.status).toBe(400)
+    expect(refused.body).toMatchObject({ error: expect.any(String), success: false })
+    expect(rows).toEqual([])
+
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body.api_token
+    expect((await http.patch(`/auth/tokens/${id}`).send(fields)).status).toBe(400)
+    expect(rows[0]).toMatchObject({ expires_at: null, scopes: null })
+  })
+
+  test.each<[string[], string[]]>([
+    ...tokenScopes
+      .filter((scope) => scope !== 'admin')
+      .map((scope): [string[], string[]] => [[scope], [scope]]),
+    [
+      ['write:food', 'read', 'write:body', 'read'],
+      ['read', 'write:body', 'write:food'],
+    ],
+    [['read', ...writeTokenScopes].toReversed(), ['read', ...writeTokenScopes]],
+  ])('takes %j on create and on change, each scope once and in one order', async (scopes, stored) => {
+    const { http, rows } = buildTokenApp()
+    const made = await http.post('/auth/tokens').send({ name: 'Script', scopes })
+    expect(made.status).toBe(200)
+    expect(made.body.api_token.scopes).toEqual(stored)
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Other' })).body.api_token
+    expect((await http.patch(`/auth/tokens/${id}`).send({ scopes })).status).toBe(200)
+    expect(rows.map((row) => row.scopes)).toEqual([stored, stored])
+  })
+
+  test('says which scopes stand alone', async () => {
+    const { http } = buildTokenApp()
+    const refused = await http.post('/auth/tokens').send({ name: 'Script', scopes: ['account', 'read'] })
+    expect(refused.body.error).toContain('Give `account` and the scope of a data source alone')
+  })
+
+  test('only an admin gives a token the running of the server', async () => {
+    const { http, rows } = buildTokenApp()
+    const as = async (user: string) => {
+      const scopes = ['admin', 'read']
+      const made = await http.post('/auth/tokens').set('X-User', user).send({ name: 'Script', scopes })
+      const { id } = (await http.post('/auth/tokens').set('X-User', user).send({ name: 'Other' })).body
+        .api_token
+      return [made, await http.patch(`/auth/tokens/${id}`).set('X-User', user).send({ scopes })]
+    }
+    for (const response of await as('alice')) {
+      expect(response.status).toBe(400)
+      expect(response.body).toEqual({
+        error: 'Only an admin can let a token run the server.',
+        success: false,
+      })
+    }
+    expect(rows.map((row) => row.scopes)).toEqual([null])
+    for (const response of await as('root')) expect(response.status).toBe(200)
+    expect(rows.map((row) => row.scopes)).toEqual([null, ['read', 'admin'], ['read', 'admin']])
+  })
+
+  test('someone who is no admin any more may still rename such a token, and take the scope from it', async () => {
+    const { http, rows, seed } = buildTokenApp()
+    const { id } = seed({ scopes: ['read', 'admin'], token: 'aur_pat_x', username: 'alice' })
+    expect((await http.patch(`/auth/tokens/${id}`).send({ name: 'Old script' })).status).toBe(200)
+    expect(rows[0]).toMatchObject({ name: 'Old script', scopes: ['read', 'admin'] })
+    expect((await http.patch(`/auth/tokens/${id}`).send({ scopes: ['read'] })).status).toBe(200)
+    expect(rows[0]!.scopes).toEqual(['read'])
+  })
+
+  test('a misspelt field is refused by name, not dropped', async () => {
+    const { http, rows } = buildTokenApp()
+    const misspelt = { name: 'Phone', scope: ['source:owntracks'] }
+    const refused = await http.post('/auth/tokens').send(misspelt)
+    expect(refused.status).toBe(400)
+    expect(refused.body.error).toContain('scope')
+    expect(rows).toEqual([])
+
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Script' })).body.api_token
+    expect((await http.patch(`/auth/tokens/${id}`).send(misspelt)).status).toBe(400)
+    expect(rows[0]!.name).toBe('Script')
   })
 
   test('refuses at the cap with a message that says what to do', async () => {
@@ -835,22 +1025,162 @@ describe('API tokens', () => {
     })
   })
 
+  test('changes the name, scope and expiry, auditing what changed', async () => {
+    const { http, rows } = buildTokenApp()
+    const { api_token, token } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body
+    const plainHash = rows[0]!.token_hash
+    const expires_at = inDays(30)
+    vi.mocked(auditLog.auditInfo).mockClear()
+
+    const limited = await http
+      .patch(`/auth/tokens/${api_token.id}`)
+      .send({ expires_at, name: ' Tablet ', scopes: ['source:owntracks'] })
+    expect(limited.status).toBe(200)
+    expect(limited.body).toEqual({
+      api_token: { ...api_token, expires_at, name: 'Tablet', scopes: ['source:owntracks'] },
+      success: true,
+    })
+    const cleared = await http
+      .patch(`/auth/tokens/${api_token.id}`)
+      .send({ expires_at: null, name: 'Tablet', scopes: null })
+    expect(cleared.body.api_token).toEqual({
+      ...api_token,
+      name: 'Tablet',
+      used_scopes_since: rows[0]!.used_scopes_since!.toISOString(),
+    })
+
+    expect(vi.mocked(auditLog.auditInfo).mock.calls).toEqual([
+      [
+        'alice',
+        'auth',
+        'API token changed',
+        {
+          changes: {
+            expires_at: { from: null, to: expires_at },
+            name: { from: 'Phone', to: 'Tablet' },
+            scopes: { from: null, to: ['source:owntracks'] },
+          },
+          id: api_token.id,
+          name: 'Tablet',
+        },
+      ],
+      [
+        'alice',
+        'auth',
+        'API token changed',
+        {
+          changes: {
+            expires_at: { from: expires_at, to: null },
+            scopes: { from: ['source:owntracks'], to: null },
+          },
+          id: api_token.id,
+          name: 'Tablet',
+        },
+      ],
+    ])
+    const said = JSON.stringify([limited.body, cleared.body, vi.mocked(auditLog.auditInfo).mock.calls])
+    for (const secret of [token, plainHash, 'v2:', 'hash']) expect(said).not.toContain(secret)
+  })
+
+  test('a change that changes nothing is answered and not audited', async () => {
+    const { http } = buildTokenApp()
+    const { api_token } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body
+    vi.mocked(auditLog.auditInfo).mockClear()
+
+    const response = await http.patch(`/auth/tokens/${api_token.id}`).send({ name: 'Phone', scopes: null })
+    expect(response.status).toBe(200)
+    expect(response.body.api_token).toEqual(api_token)
+    expect(auditLog.auditInfo).not.toHaveBeenCalled()
+  })
+
+  test('refuses a change without a field, and a name that is null or empty', async () => {
+    const { http } = buildTokenApp()
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body.api_token
+    const empty = await http.patch(`/auth/tokens/${id}`).send({})
+    expect(empty.status).toBe(400)
+    expect(empty.body.error).toContain('Give a name, scopes or expires_at to change')
+    expect((await http.patch(`/auth/tokens/${id}`).send({ expired: false })).status).toBe(400)
+    expect((await http.patch(`/auth/tokens/${id}`).send({ name: null })).status).toBe(400)
+    expect((await http.patch(`/auth/tokens/${id}`).send({ name: ' ' })).status).toBe(400)
+  })
+
+  test("changes only the user's own token, 404 otherwise and for a non-UUID id", async () => {
+    const { http, rows } = buildTokenApp()
+    const { id } = (await http.post('/auth/tokens').send({ name: 'Phone' })).body.api_token
+    vi.mocked(auditLog.auditInfo).mockClear()
+
+    for (const response of [
+      await http.patch(`/auth/tokens/${id}`).set('X-User', 'bob').send({ name: 'Mine now' }),
+      await http.patch('/auth/tokens/not-a-uuid').send({ name: 'Mine now' }),
+    ]) {
+      expect(response.status).toBe(404)
+      expect(response.body).toEqual({ error: 'API token not found', success: false })
+    }
+    expect(rows[0]!.name).toBe('Phone')
+    expect(auditLog.auditInfo).not.toHaveBeenCalled()
+  })
+
   test("revokes only the user's own token, 404 otherwise and for a non-UUID id", async () => {
-    const { centralDb, http } = buildTokenApp()
-    await http.post('/auth/tokens').send({ name: 'OwnTracks' })
+    const { deleteApiToken, http } = buildTokenApp()
+    const { id } = (await http.post('/auth/tokens').send({ name: 'OwnTracks' })).body.api_token
 
-    expect((await http.delete(`/auth/tokens/${ID}`).set('X-User', 'bob')).status).toBe(404)
+    expect((await http.delete(`/auth/tokens/${id}`).set('X-User', 'bob')).status).toBe(404)
     expect((await http.delete('/auth/tokens/not-a-uuid')).status).toBe(404)
-    expect(centralDb.deleteApiToken).not.toHaveBeenCalledWith('alice', 'not-a-uuid')
+    expect(deleteApiToken).not.toHaveBeenCalledWith('alice', 'not-a-uuid')
 
-    const revoked = await http.delete(`/auth/tokens/${ID}`)
+    const revoked = await http.delete(`/auth/tokens/${id}`)
     expect(revoked.status).toBe(200)
     expect(revoked.body).toEqual({ success: true })
     expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token revoked', {
-      id: ID,
+      id,
       name: 'OwnTracks',
     })
-    expect((await http.delete(`/auth/tokens/${ID}`)).status).toBe(404)
+    expect((await http.delete(`/auth/tokens/${id}`)).status).toBe(404)
+  })
+
+  test('changing the expiry clears the notice of the old one; renaming does not', async () => {
+    const clearNotice = vi.fn(async () => {})
+    const { http } = buildTokenApp(0, clearNotice)
+    const expires_at = inDays(2)
+    const { id } = (await http.post('/auth/tokens').send({ expires_at, name: 'Phone' })).body.api_token
+
+    await http.patch(`/auth/tokens/${id}`).send({ name: 'Tablet' })
+    await http.patch(`/auth/tokens/${id}`).send({ expires_at, name: 'Tablet' })
+    await http.patch(`/auth/tokens/${id}`).send({ expires_at: inDays(-1) })
+    await http.patch(`/auth/tokens/${id}`).set('X-User', 'bob').send({ expires_at: null })
+    expect(clearNotice).not.toHaveBeenCalled()
+
+    expect((await http.patch(`/auth/tokens/${id}`).send({ expires_at: inDays(90) })).status).toBe(200)
+    expect(clearNotice.mock.calls).toEqual([['alice', id, expires_at]])
+  })
+
+  test('revoking a token clears its notice', async () => {
+    const clearNotice = vi.fn(async () => {})
+    const { http } = buildTokenApp(0, clearNotice)
+    const expires_at = inDays(2)
+    const { id } = (await http.post('/auth/tokens').send({ expires_at, name: 'Phone' })).body.api_token
+
+    expect((await http.delete(`/auth/tokens/${id}`).set('X-User', 'bob')).status).toBe(404)
+    expect(clearNotice).not.toHaveBeenCalled()
+    expect((await http.delete(`/auth/tokens/${id}`)).status).toBe(200)
+    expect(clearNotice.mock.calls).toEqual([['alice', id, expires_at]])
+  })
+
+  test('a notice that is not cleared, or not yet, neither fails nor delays the request', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const clearNotice = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('no database'))
+      .mockReturnValueOnce(new Promise(() => {}))
+    const { http } = buildTokenApp(0, clearNotice)
+    const { id } = (await http.post('/auth/tokens').send({ expires_at: inDays(2), name: 'Phone' })).body
+      .api_token
+
+    expect((await http.patch(`/auth/tokens/${id}`).send({ expires_at: null })).status).toBe(200)
+    expect((await http.delete(`/auth/tokens/${id}`)).status).toBe(200)
+    expect(clearNotice).toHaveBeenCalledTimes(2)
+    expect(logged).toHaveBeenCalledTimes(1)
+    logged.mockRestore()
   })
 })
 
@@ -870,6 +1200,9 @@ describe('GET /auth/session', () => {
         next()
       }) as never,
       centralDb: { isAdmin: vi.fn(async (username: string) => admins.includes(username)) } as never,
+      clearApiTokenNotice: async () => {},
+      confirmations: {} as never,
+      confirmationWays,
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,

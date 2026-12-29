@@ -33,6 +33,28 @@ export type AuthState = {
   is_admin?: boolean
   /** When the token was last renewed (epoch ms); without it the token is due (see session-renewal.ts). */
   token_renewed_at?: number
+  /** The prompt whose own sign-in gave this session. It is part of the session, so that it ends with it. */
+  confirmed_for?: string
+}
+
+/** A session a sign-in gave. */
+export type NewSession = Pick<AuthState, 'confirmed_for' | 'is_admin'> & { token: string; user: string }
+
+export interface SignInFailure {
+  error: string
+  /** The status the server answered with. */
+  status?: number
+  /** `no_answer`: nothing the server itself said. `passkey_unused`: the browser's passkey prompt was closed or timed out. */
+  reason?: 'no_answer' | 'passkey_unused'
+}
+
+/** The session this browser has stored, which another tab may have changed. */
+export const storedAuth = (): AuthState => {
+  try {
+    return JSON.parse(localStorage.getItem('auth') ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
 }
 
 const withNativeAuth = (fallback: AuthState): AuthState => readNativeAuth() ?? fallback
@@ -133,27 +155,42 @@ export const fetchStatus = async () => {
 
 export const ensureStatusLoaded = () => fetchStatus()
 
+const signInFailure = (failure: unknown, error: string): SignInFailure => {
+  if (!axios.isAxiosError<{ error?: string }>(failure)) {
+    const unused = isAbortedCeremony(failure) || (failure as Error | undefined)?.name === 'NotAllowedError'
+    return { error, ...(unused && { reason: 'passkey_unused' }) }
+  }
+  const { response } = failure
+  return { error, status: response?.status, ...(!response?.data?.error && { reason: 'no_answer' }) }
+}
+
+/** Signs in without touching the session this browser has. */
+export const requestPasswordSession = async (
+  user: string,
+  password: string,
+): Promise<{ session: NewSession; addLoginMethod: boolean } | SignInFailure> => {
+  try {
+    const { data } = await axios.post<LoginResponse>(`${API_URL}/login`, { password, username: user })
+    if (!data.token) return { error: 'No token received' }
+    return {
+      addLoginMethod: data.add_login_method === true,
+      session: { is_admin: data.is_admin, token: data.token, user },
+    }
+  } catch (error) {
+    logAuthFailure('Login failed', error)
+    const axiosError = error as AxiosError<{ error?: string }>
+    return signInFailure(error, axiosError.response?.data?.error ?? 'Login failed')
+  }
+}
+
 export const login = async (
   user: string,
   pass: string,
 ): Promise<{ success: boolean; error?: string; addLoginMethod?: boolean }> => {
-  try {
-    const response = await axios.post<LoginResponse>(`${API_URL}/login`, {
-      password: pass,
-      username: user,
-    })
-
-    if (response.data.token) {
-      auth.value = { is_admin: response.data.is_admin, token: response.data.token, user }
-      return { addLoginMethod: response.data.add_login_method === true, success: true }
-    }
-    return { error: 'No token received', success: false }
-  } catch (error) {
-    const axiosError = error as AxiosError<{ error?: string }>
-    const message = axiosError.response?.data?.error ?? 'Login failed'
-    logAuthFailure('Login failed', error)
-    return { error: message, success: false }
-  }
+  const result = await requestPasswordSession(user, pass)
+  if (!('session' in result)) return { error: result.error, success: false }
+  auth.value = result.session
+  return { addLoginMethod: result.addLoginMethod, success: true }
 }
 
 export const signup = async (
@@ -273,8 +310,10 @@ const passkeyOptions = async () => {
   return JSON.parse(optionsResp.data.options_json) as PublicKeyCredentialRequestOptionsJSON
 }
 
-const finishPasskeyLogin = async (assertion: AuthenticationResponseJSON): Promise<PasskeyLoginResult> => {
-  const verifyResp = await axios.post<{
+const verifyPasskey = async (
+  assertion: AuthenticationResponseJSON,
+): Promise<{ session: NewSession } | SignInFailure> => {
+  const { data } = await axios.post<{
     token?: string
     is_admin?: boolean
     username?: string
@@ -282,15 +321,10 @@ const finishPasskeyLogin = async (assertion: AuthenticationResponseJSON): Promis
     error?: string
   }>(`${API_URL}/webauthn/auth/verify`, { response_json: JSON.stringify(assertion) })
 
-  if (verifyResp.data.verified && verifyResp.data.token && verifyResp.data.username) {
-    auth.value = {
-      is_admin: verifyResp.data.is_admin,
-      token: verifyResp.data.token,
-      user: verifyResp.data.username,
-    }
-    return { success: true }
+  if (data.verified && data.token && data.username) {
+    return { session: { is_admin: data.is_admin, token: data.token, user: data.username } }
   }
-  return { error: verifyResp.data.error ?? 'Verification failed', success: false }
+  return { error: data.error ?? 'Verification failed' }
 }
 
 const passkeyLoginError = (error: unknown): string => {
@@ -298,16 +332,28 @@ const passkeyLoginError = (error: unknown): string => {
   return axiosError.response?.data?.error ?? friendlyWebAuthnError(error, 'Passkey login failed')
 }
 
-export const loginWithPasskey = async (): Promise<PasskeyLoginResult> => {
+/** Asks for a passkey without touching the session this browser has. `calledOff` ends it, or keeps it from starting. */
+export const requestPasskeySession = async (
+  calledOff?: AbortSignal,
+): Promise<{ session: NewSession } | SignInFailure> => {
   try {
     // Lazy-import to keep the WebAuthn dep out of the bundle for users who never use passkeys.
-    const { startAuthentication } = await import('@simplewebauthn/browser')
+    const { startAuthentication, WebAuthnAbortService } = await import('@simplewebauthn/browser')
     const optionsJSON = await passkeyOptions()
-    return await finishPasskeyLogin(await startAuthentication({ optionsJSON }))
+    calledOff?.throwIfAborted()
+    calledOff?.addEventListener('abort', () => WebAuthnAbortService.cancelCeremony())
+    return await verifyPasskey(await startAuthentication({ optionsJSON }))
   } catch (error) {
     logAuthFailure('Passkey login failed', error)
-    return { error: passkeyLoginError(error), success: false }
+    return signInFailure(error, passkeyLoginError(error))
   }
+}
+
+export const loginWithPasskey = async (): Promise<PasskeyLoginResult> => {
+  const result = await requestPasskeySession()
+  if (!('session' in result)) return { error: result.error, success: false }
+  auth.value = result.session
+  return { success: true }
 }
 
 export type PasskeyAutofillResult =
@@ -343,10 +389,10 @@ export const loginWithPasskeyAutofill = async (): Promise<PasskeyAutofillResult>
   const assertion = await autofillAssertion()
   if ('status' in assertion) return assertion
   try {
-    const result = await finishPasskeyLogin(assertion)
-    return result.success
-      ? { status: 'signed_in' }
-      : { error: result.error ?? 'Verification failed', status: 'failed' }
+    const result = await verifyPasskey(assertion)
+    if (!('session' in result)) return { error: result.error, status: 'failed' }
+    auth.value = result.session
+    return { status: 'signed_in' }
   } catch (error) {
     logAuthFailure('Passkey login failed', error)
     return { error: passkeyLoginError(error), status: 'failed' }

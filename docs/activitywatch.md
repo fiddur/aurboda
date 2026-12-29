@@ -129,7 +129,8 @@ No server-side configuration is needed. Each user sets up their own push agent w
 1. Install [ActivityWatch](https://activitywatch.net/) and start it.
 2. In Aurboda, open **Data Sources → ActivityWatch (Desktop)** (new accounts also find it in the
    dashboard's **Get started** guide), pick your operating system and press **Show my command**.
-   That creates your API key and shows a one-line command; **Copy** copies it with the key.
+   That creates your API key, which can only send app usage, and shows a one-line command; **Copy**
+   copies it with the key.
 3. Paste it into a terminal (Linux, macOS) or PowerShell (Windows) on the computer to track.
 
 Linux and macOS:
@@ -230,15 +231,22 @@ Download and install ActivityWatch from [activitywatch.net](https://activitywatc
 
 #### 2. Get your Aurboda API token
 
-1. Log into Aurboda and go to **Settings > Data Sources**
-2. Find the **ActivityWatch** section
-3. Click **Generate API Token** and copy the token
+1. Log into Aurboda and open **Data Sources → ActivityWatch (Desktop)**
+2. Click **Generate API Token** and copy the token
 
-The token is a named API token, called `ActivityWatch`. It is shown once, so copy it then. It is listed
+The token is a named API token, called `ActivityWatch`. It can only send app usage (`source:activitywatch`)
+and is refused everywhere else, reading data included. It is shown once, so copy it then. It is listed
 under **Settings → API tokens**, with when it was last used, and can be revoked there; a revoked token
 stops working at once.
 
-> Keep this token secure — it reads and writes all the data in your Aurboda account.
+> Keep this token to yourself: anyone who has it can send app usage to your account.
+
+An agent set up earlier may hold a token with full access, which reads and changes all your data. It keeps working.
+To limit it, press **Edit** on it under **Settings → API tokens** and choose **One data source**, ActivityWatch. The
+token itself stays the same, so nothing has to change on the computer and the agent goes on where it was. Do not
+replace it with a new token for this: a new one makes the agent
+[read its whole history again](#history-and-progress). See
+[API tokens](mcp-server.md#bearer-token-for-claude-desktop--api-clients).
 
 #### 3. Set up the push agent
 

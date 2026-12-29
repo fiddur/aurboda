@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type {
   ChallengeMemberRecord,
@@ -831,7 +831,9 @@ describe('addChallengeComment', () => {
 
   test('hiding is refused for a challenge hosted on another server', async () => {
     const { deps } = fakeDeps()
-    expect(await setChallengeThreadEntryHidden(deps, 'bob', true, OTHER_URL, 'e1', true)).toMatchObject({
+    expect(
+      await setChallengeThreadEntryHidden(deps, 'bob', async () => true, OTHER_URL, 'e1', true),
+    ).toMatchObject({
       error: "Only on the host's own server",
       ok: false,
       status: 403,
@@ -867,11 +869,13 @@ describe('addChallengeComment', () => {
   test('hiding sends Remove, unhiding Add, to the verified members on other servers only', async () => {
     const { deps, pushes, signals } = fakeDeps({ hidden: entry(), members: remoteMembers })
     const url = `${WEB}/u/alice/abc`
-    expect(await setChallengeThreadEntryHidden(deps, 'alice', false, url, 'e1', true)).toMatchObject({
+    expect(
+      await setChallengeThreadEntryHidden(deps, 'alice', async () => false, url, 'e1', true),
+    ).toMatchObject({
       entry: { hidden: true },
       ok: true,
     })
-    await setChallengeThreadEntryHidden(deps, 'carol', true, url, 'e1', false)
+    await setChallengeThreadEntryHidden(deps, 'carol', async () => true, url, 'e1', false)
     expect(signals).toEqual([
       { host: 'alice', kind: 'remove', object: entry().object_uri, recipients: [OLA], target: CHALLENGE_URI },
       { host: 'alice', kind: 'add', object: entry().object_uri, recipients: [OLA], target: CHALLENGE_URI },
@@ -879,14 +883,24 @@ describe('addChallengeComment', () => {
     expect(pushes).toEqual([])
   })
 
+  test('an admin is asked for only when it is not the host who hides', async () => {
+    const isAdmin = vi.fn(async () => true)
+    const url = `${WEB}/u/alice/abc`
+    const { deps } = fakeDeps({ hidden: entry() })
+    await setChallengeThreadEntryHidden(deps, 'alice', isAdmin, url, 'e1', true)
+    expect(isAdmin).not.toHaveBeenCalled()
+    await setChallengeThreadEntryHidden(deps, 'carol', isAdmin, url, 'e1', true)
+    expect(isAdmin).toHaveBeenCalledTimes(1)
+  })
+
   test('a refused or missing hide signals nothing, nor does one with no member on another server', async () => {
     const url = `${WEB}/u/alice/abc`
     const refused = fakeDeps({ hidden: entry(), members: remoteMembers })
-    await setChallengeThreadEntryHidden(refused.deps, 'bob', false, url, 'e1', true)
+    await setChallengeThreadEntryHidden(refused.deps, 'bob', async () => false, url, 'e1', true)
     const missing = fakeDeps({ members: remoteMembers })
-    await setChallengeThreadEntryHidden(missing.deps, 'alice', false, url, 'e1', true)
+    await setChallengeThreadEntryHidden(missing.deps, 'alice', async () => false, url, 'e1', true)
     const local = fakeDeps({ hidden: entry() })
-    await setChallengeThreadEntryHidden(local.deps, 'alice', false, url, 'e1', true)
+    await setChallengeThreadEntryHidden(local.deps, 'alice', async () => false, url, 'e1', true)
     expect([...refused.signals, ...missing.signals, ...local.signals]).toEqual([])
   })
 

@@ -23,6 +23,7 @@ import {
 import type { RunNotificationAction } from '../services/notification-actions.ts'
 import type { WebPush } from '../services/web-push.ts'
 
+import { sessionOnly } from '../api/session-only.ts'
 import {
   getNotificationTypeSettings,
   listNotificationsPage,
@@ -101,6 +102,7 @@ export const createNotificationsRouter = (
   router.post<Record<string, never>, PushSubscriptionResponse, AddPushSubscriptionBody>(
     '/push/subscriptions',
     authMiddleware,
+    sessionOnly,
     validateBody(addPushSubscriptionBodySchema),
     async (req, res) => {
       const outcome = await webPush.subscribe(req.user!, req.body, req.get('user-agent'))

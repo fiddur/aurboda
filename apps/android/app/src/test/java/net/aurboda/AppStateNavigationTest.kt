@@ -1,8 +1,10 @@
 package net.aurboda
 
 import android.content.Intent
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -331,9 +333,28 @@ class AppStateNavigationTest {
     }
 
     @Test
+    fun `at no moment of signing up is the signup shown without its server`() {
+        val state = AppState(
+            context = ApplicationProvider.getApplicationContext(),
+            initialScreen = AppScreen.Login,
+        )
+        val moments = mutableListOf<Pair<AppScreen, String?>>()
+        Snapshot.observe(writeObserver = { moments += state.currentScreen to state.signupServerUrl }) {
+            state.openSignup("https://aurboda.example")
+            state.onLoginSuccess()
+        }
+        assertFalse(moments.toString(), AppScreen.Signup to null in moments)
+        assertEquals(AppScreen.Main to null, moments.last())
+    }
+
+    @Test
     fun `a replaced token keeps the screen and takes the admin flag`() {
         val state = appState()
         state.onTokenReplaced(isAdmin = true)
+        assertEquals(AppScreen.Main, state.currentScreen)
+        assertEquals(true, state.isAdmin)
+
+        state.onTokenRenewed()
         assertEquals(AppScreen.Main, state.currentScreen)
         assertEquals(true, state.isAdmin)
     }

@@ -1,7 +1,9 @@
+import type { McpClientAccess } from '@aurboda/api-spec'
+
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import type { CentralDb, OAuthAuthorizationCode, OAuthClient, OAuthToken } from './central-db.ts'
+import type { CentralDb, FoundOAuthToken, OAuthAuthorizationCode, OAuthClient } from './central-db.ts'
 
 import { createFakeOAuthDb } from '../test/fake-oauth-db.ts'
 import {
@@ -17,7 +19,8 @@ import {
   type RegisterAppInput,
   registerClient,
   revokeAppToken,
-  storedAppCode,
+  storedReadToken,
+  storedScopedCode,
   storedToken,
   type TokenResult,
   validateAccessToken,
@@ -34,6 +37,8 @@ const createMockCentralDb = () =>
     consumeAuthorizationCode: vi.fn(),
     saveOAuthToken: vi.fn(),
     getOAuthToken: vi.fn(),
+    getLastOAuthScope: vi.fn(),
+    grantOAuthAccess: vi.fn(),
     revokeOAuthToken: vi.fn(),
     rotateOAuthRefreshToken: vi.fn(),
     cleanupExpiredOAuth: vi.fn(),
@@ -44,6 +49,8 @@ const createMockCentralDb = () =>
     consumeAuthorizationCode: ReturnType<typeof vi.fn>
     saveOAuthToken: ReturnType<typeof vi.fn>
     getOAuthToken: ReturnType<typeof vi.fn>
+    getLastOAuthScope: ReturnType<typeof vi.fn>
+    grantOAuthAccess: ReturnType<typeof vi.fn>
     revokeOAuthToken: ReturnType<typeof vi.fn>
     rotateOAuthRefreshToken: ReturnType<typeof vi.fn>
     cleanupExpiredOAuth: ReturnType<typeof vi.fn>
@@ -168,11 +175,12 @@ describe('oauth service', () => {
         client_id: 'aur_test',
         client_name: 'Test',
         redirect_uris: ['https://example.com/cb'],
+        scopes: null,
         token_endpoint_auth_method: 'none',
         created_at: new Date(),
       })
 
-      expect(await getClientInfo(deps, 'aur_test')).toEqual({
+      expect(await getClientInfo(deps, 'alice', 'aur_test')).toEqual({
         client_id: 'aur_test',
         client_name: 'Test',
         redirect_uris: ['https://example.com/cb'],
@@ -182,7 +190,7 @@ describe('oauth service', () => {
     test('answers null for an unknown client', async () => {
       mockDb.getOAuthClient.mockResolvedValue(null)
 
-      expect(await getClientInfo(deps, 'nope')).toBeNull()
+      expect(await getClientInfo(deps, 'alice', 'nope')).toBeNull()
     })
   })
 
@@ -215,7 +223,10 @@ describe('oauth service', () => {
         refresh_token: expect.stringMatching(/^aur_rt_/),
         token_type: 'bearer',
       })
-      expect(mockDb.saveOAuthToken).toHaveBeenCalledTimes(2)
+      expect(mockDb.grantOAuthAccess).toHaveBeenCalledExactlyOnceWith(authCode, [
+        expect.objectContaining({ scope: null, token_type: 'access' }),
+        expect.objectContaining({ scope: null, token_type: 'refresh' }),
+      ])
     })
 
     test('rejects invalid code', async () => {
@@ -229,29 +240,6 @@ describe('oauth service', () => {
           code_verifier: 'anything',
         }),
       ).rejects.toThrow('Invalid or expired authorization code')
-    })
-
-    test('rejects client_id mismatch', async () => {
-      const pkce = makePkce()
-      mockDb.consumeAuthorizationCode.mockResolvedValue({
-        code: 'test-code',
-        client_id: 'aur_other',
-        username: 'testuser',
-        redirect_uri: 'https://example.com/cb',
-        code_challenge: pkce.challenge,
-        code_challenge_method: 'S256',
-        expires_at: new Date(Date.now() + 600_000),
-        used: true,
-      })
-
-      await expect(
-        exchangeAuthorizationCode(deps, {
-          code: 'test-code',
-          client_id: 'aur_test',
-          redirect_uri: 'https://example.com/cb',
-          code_verifier: pkce.verifier,
-        }),
-      ).rejects.toThrow('client_id mismatch')
     })
 
     test('rejects bad PKCE verifier', async () => {
@@ -280,7 +268,7 @@ describe('oauth service', () => {
 
   describe('refreshAccessToken', () => {
     test('rotates tokens on valid refresh', async () => {
-      const oldRefresh: OAuthToken = {
+      const oldRefresh: FoundOAuthToken = {
         token: 'aur_rt_old',
         token_type: 'refresh',
         client_id: 'aur_test',
@@ -288,6 +276,7 @@ describe('oauth service', () => {
         expires_at: new Date(Date.now() + 86400_000),
         revoked: false,
         parent_token: 'aur_at_old',
+        for_app: false,
         scope: null,
         created_at: new Date(),
       }
@@ -334,6 +323,8 @@ describe('oauth service', () => {
         token_type: 'refresh',
         client_id: 'aur_other',
         username: 'testuser',
+        for_app: false,
+        scope: null,
         expires_at: new Date(Date.now() + 86400_000),
         revoked: false,
         parent_token: null,
@@ -353,6 +344,8 @@ describe('oauth service', () => {
         token_type: 'access',
         client_id: 'aur_test',
         username: 'testuser',
+        for_app: false,
+        scope: null,
         expires_at: new Date(Date.now() + 3600_000),
         revoked: false,
         parent_token: null,
@@ -361,7 +354,7 @@ describe('oauth service', () => {
 
       const result = await validateAccessToken(deps, 'aur_at_test')
 
-      expect(result).toBe('testuser')
+      expect(result).toEqual({ scopes: null, username: 'testuser' })
     })
 
     test('returns null for invalid token', async () => {
@@ -378,6 +371,8 @@ describe('oauth service', () => {
         token_type: 'refresh',
         client_id: 'aur_test',
         username: 'testuser',
+        for_app: false,
+        scope: null,
         expires_at: new Date(Date.now() + 86400_000),
         revoked: false,
         parent_token: null,
@@ -407,6 +402,8 @@ describe('oauth service', () => {
 
 describe('apps and stored tokens', () => {
   const HOUR = 3_600_000
+  const whole = { scopes: null, username: 'alice' }
+  const readOnly = { scopes: ['read'], username: 'alice' }
   const redirect_uri = 'https://comments.example/callback'
   const appInput: RegisterAppInput = {
     client_name: 'Comments',
@@ -427,8 +424,9 @@ describe('apps and stored tokens', () => {
       if (!result.ok) throw new Error(result.error)
       return result.app
     }
-    const authorize = async (client_id: string, scope?: string) => {
+    const authorize = async (client_id: string, scope?: string, access?: McpClientAccess) => {
       const result = await authorizeClient(deps, {
+        access,
         client_id,
         code_challenge: pkce.challenge,
         code_challenge_method: 'S256',
@@ -457,7 +455,14 @@ describe('apps and stored tokens', () => {
       const pair = await exchangeAuthorizationCode(deps, await authorize(client.client_id, 'profile'))
       return { client, pair: pair as TokenResult }
     }
-    return { ...db, authorize, clock, connect, connectMcp, deps, register }
+    /** Another sign-in of an MCP client that is registered. */
+    const signIn = async (client_id: string, access?: McpClientAccess) =>
+      (await exchangeAuthorizationCode(deps, await authorize(client_id, undefined, access))) as TokenResult
+    const connectReader = async () => {
+      const client = await registerClient(deps, mcpInput)
+      return { client, pair: await signIn(client.client_id, 'read') }
+    }
+    return { ...db, authorize, clock, connect, connectMcp, connectReader, deps, register, signIn }
   }
 
   describe('registerApp', () => {
@@ -575,7 +580,7 @@ describe('apps and stored tokens', () => {
       const { client_id } = await register()
       const request = await authorize(client_id)
 
-      expect(codes.map((code) => code.code)).toEqual([storedAppCode(request.code)])
+      expect(codes.map((code) => code.code)).toEqual([storedScopedCode(request.code)])
       const asMcp = { ...request, client_id: (await registerClient(deps, mcpInput)).client_id }
       await expect(exchangeAuthorizationCode(deps, asMcp)).rejects.toMatchObject({
         oauth_error: 'invalid_grant',
@@ -702,11 +707,214 @@ describe('apps and stored tokens', () => {
       const { clock, connectMcp, deps } = setup()
       const { pair } = await connectMcp()
 
-      expect(await validateAccessToken(deps, pair.access_token)).toBe('alice')
+      expect(await validateAccessToken(deps, pair.access_token)).toEqual(whole)
       expect(await validateScopedToken(deps, pair.access_token, ['profile'])).toBeNull()
       expect(await validateAccessToken(deps, pair.refresh_token)).toBeNull()
       clock.now += HOUR + 1000
       expect(await validateAccessToken(deps, pair.access_token)).toBeNull()
+    })
+  })
+
+  describe('an MCP client connected with read only', () => {
+    const refreshed = (deps: { centralDb: CentralDb }, client_id: string, pair: TokenResult) =>
+      refreshAccessToken(deps, { client_id, refresh_token: pair.refresh_token })
+
+    test('answers what was given, and nothing for an app, which may not be given it', async () => {
+      const { codes, deps, register } = setup()
+      const { client_id } = await registerClient(deps, mcpInput)
+      const app = await register()
+      const ask = (id: string, access?: McpClientAccess) =>
+        authorizeClient(deps, {
+          access,
+          client_id: id,
+          code_challenge: 'challenge',
+          code_challenge_method: 'S256',
+          redirect_uri,
+          username: 'alice',
+        })
+
+      expect(await ask(client_id, 'read')).toMatchObject({ access: 'read', ok: true })
+      expect(await ask(client_id, 'full')).toMatchObject({ access: 'full', ok: true })
+      expect(await ask(client_id)).toMatchObject({ access: 'full', ok: true })
+      expect(await ask(app.client_id)).toEqual({ ok: true, redirect_url: expect.any(String) })
+      expect(codes.map(({ scope }) => scope)).toEqual(['read', null, null, 'profile write:statuses'])
+      for (const access of ['read', 'full'] as const) {
+        expect(await ask(app.client_id, access)).toEqual({
+          error: 'access is for an MCP client: an app has scopes',
+          ok: false,
+        })
+      }
+      expect(codes).toHaveLength(4)
+    })
+
+    test('may only read, after each refresh too', async () => {
+      const { connectReader, deps, tokens } = setup()
+      const { client, pair } = await connectReader()
+      expect(await validateAccessToken(deps, pair.access_token)).toEqual(readOnly)
+
+      const second = await refreshed(deps, client.client_id, pair)
+      const third = await refreshed(deps, client.client_id, second)
+      expect(await validateAccessToken(deps, third.access_token)).toEqual(readOnly)
+      expect(await validateAccessToken(deps, second.access_token)).toBeNull()
+      expect(tokens.map(({ scope }) => scope)).toEqual(Array.from({ length: 6 }, () => 'read'))
+      expect(third).not.toHaveProperty('scope')
+    })
+
+    test('has its code and tokens stored in forms that an older version does not look up', async () => {
+      const { authorize, codes, deps, tokens } = setup()
+      const { client_id } = await registerClient(deps, mcpInput)
+      const request = await authorize(client_id, undefined, 'read')
+      const pair = (await exchangeAuthorizationCode(deps, request)) as TokenResult
+      await refreshed(deps, client_id, pair)
+
+      expect(codes.map(({ code }) => code)).toEqual([storedScopedCode(request.code)])
+      expect(tokens[1]).toMatchObject({
+        parent_token: storedReadToken(pair.access_token),
+        token: storedReadToken(pair.refresh_token),
+      })
+      const plain = [pair.access_token, pair.refresh_token].flatMap((token) => [token, storedToken(token)])
+      for (const { parent_token, token } of tokens) {
+        expect(plain).not.toContain(token)
+        expect(plain).not.toContain(parent_token)
+        expect(token).toMatch(/^read:/)
+      }
+    })
+
+    test("opens nothing of an app's, nor an app's token anything at /mcp, whatever the word in it", async () => {
+      const { connect, connectReader, deps, tokens } = setup()
+      const { pair } = await connectReader()
+      expect(await validateScopedToken(deps, pair.access_token, ['profile', 'read:accounts'])).toBeNull()
+
+      const { app, token } = await connect('profile')
+      for (const row of tokens) if (row.client_id === app.client_id) row.scope = 'read'
+      expect(await validateAccessToken(deps, token.access_token)).toBeNull()
+      for (const row of tokens) if (row.client_id === app.client_id) row.token_type = 'refresh'
+      await expect(
+        refreshAccessToken(deps, { client_id: app.client_id, refresh_token: token.access_token }),
+      ).rejects.toMatchObject({ oauth_error: 'invalid_grant' })
+      for (const row of tokens) if (row.client_id === app.client_id) row.token_type = 'access'
+      for (const row of tokens) if (row.scope === 'read') row.scope = 'profile'
+      expect(await validateScopedToken(deps, pair.access_token, ['profile'])).toBeNull()
+      expect(await validateScopedToken(deps, token.access_token, ['profile'])).not.toBeNull()
+    })
+
+    test.each(['', ' ', 'READ', 'write:food', 'read write:food', 'profile'])(
+      'opens nothing with the scope %j, which this version does not know',
+      async (scope) => {
+        const { authorize, codes, connectReader, deps, tokens } = setup()
+        const { client, pair } = await connectReader()
+        const pending = await authorize(client.client_id, undefined, 'read')
+        for (const row of [...codes, ...tokens]) row.scope = scope
+
+        expect(await validateAccessToken(deps, pair.access_token)).toBeNull()
+        await expect(refreshed(deps, client.client_id, pair)).rejects.toMatchObject({
+          oauth_error: 'invalid_grant',
+        })
+        await expect(exchangeAuthorizationCode(deps, pending)).rejects.toMatchObject({
+          oauth_error: 'invalid_grant',
+        })
+        expect(tokens.map(({ revoked }) => revoked)).toEqual([false, false])
+        expect((await listConnections(deps, 'alice'))[0]?.scopes).toEqual([])
+      },
+    )
+
+    test("another client's code is no use, and stays good for its own", async () => {
+      const { authorize, deps } = setup()
+      const [own, other] = [await registerClient(deps, mcpInput), await registerClient(deps, mcpInput)]
+      for (const access of ['full', 'read'] as const) {
+        const params = await authorize(own.client_id, undefined, access)
+        await expect(
+          exchangeAuthorizationCode(deps, { ...params, client_id: other.client_id }),
+        ).rejects.toMatchObject({ oauth_error: 'invalid_grant' })
+        expect(await exchangeAuthorizationCode(deps, params)).toHaveProperty('access_token')
+      }
+    })
+
+    test('a code opens the whole account only when it was stored as issued, without a scope', async () => {
+      const { authorize, codes, deps, tokens } = setup()
+      const { client_id } = await registerClient(deps, mcpInput)
+      const read = await authorize(client_id, undefined, 'read')
+      codes[0]!.scope = null
+      await expect(exchangeAuthorizationCode(deps, read)).rejects.toMatchObject({
+        oauth_error: 'invalid_grant',
+      })
+      const full = await authorize(client_id)
+      codes[1]!.scope = 'read'
+      await expect(exchangeAuthorizationCode(deps, full)).rejects.toMatchObject({
+        oauth_error: 'invalid_grant',
+      })
+      expect(tokens).toEqual([])
+    })
+  })
+
+  describe('connecting a client that is connected', () => {
+    test.each([
+      ['read', 'full', whole],
+      ['full', 'read', readOnly],
+    ] as const)('with other access ends what it had: %s, then %s', async (first, then, owner) => {
+      const { authorize, connectMcp, deps, signIn } = setup()
+      const { client } = await connectMcp()
+      const { client: another, pair: untouched } = await connectMcp()
+      const { client_id } = client
+      const old = await signIn(client_id, first)
+      const pending = await authorize(client_id, undefined, first)
+
+      const pair = await signIn(client_id, then)
+      expect(await validateAccessToken(deps, pair.access_token)).toEqual(owner)
+      expect(await validateAccessToken(deps, old.access_token)).toBeNull()
+      await expect(
+        refreshAccessToken(deps, { client_id, refresh_token: old.refresh_token }),
+      ).rejects.toMatchObject({ oauth_error: 'invalid_grant' })
+      await expect(exchangeAuthorizationCode(deps, pending)).rejects.toMatchObject({
+        oauth_error: 'invalid_grant',
+      })
+      expect(await validateAccessToken(deps, untouched.access_token)).toEqual(whole)
+      const listed = await listConnections(deps, 'alice')
+      expect(listed.map((app) => [app.client_id, app.scopes])).toEqual([
+        [client_id, owner.scopes],
+        [another.client_id, null],
+      ])
+    })
+
+    test.each(['full', 'read'] as const)('with the same access, %s, leaves what it had', async (access) => {
+      const { deps, signIn } = setup()
+      const { client_id } = await registerClient(deps, mcpInput)
+      const first = await signIn(client_id, access)
+      await signIn(client_id, access)
+      expect(await validateAccessToken(deps, first.access_token)).not.toBeNull()
+    })
+
+    test('is listed with the whole account while any of its live tokens opens that', async () => {
+      const { connectReader, deps, tokens } = setup()
+      const { client } = await connectReader()
+      // As a version from before the choice does, which ends nothing.
+      tokens.push({ ...tokens[0]!, scope: null, token: 'of the older version' })
+      expect((await listConnections(deps, 'alice'))[0]).toMatchObject({
+        client_id: client.client_id,
+        scopes: null,
+      })
+      tokens.at(-1)!.revoked = true
+      expect((await listConnections(deps, 'alice'))[0]?.scopes).toEqual(['read'])
+    })
+
+    test('says what this user gave it the last time, connected or not', async () => {
+      const { connect, deps, signIn, tokens } = setup()
+      const { client_id } = await registerClient(deps, mcpInput)
+      const last = async (username = 'alice') => (await getClientInfo(deps, username, client_id))?.last_access
+      expect(await getClientInfo(deps, 'alice', client_id)).not.toHaveProperty('last_access')
+
+      await signIn(client_id, 'read')
+      expect([await last(), await last('bob')]).toEqual(['read', undefined])
+      await disconnectClient(deps, 'alice', client_id)
+      expect(await last()).toBe('read')
+      for (const token of tokens) token.created_at = new Date(token.created_at.getTime() - 1000)
+      await signIn(client_id, 'full')
+      expect(await last()).toBe('full')
+      for (const token of tokens) token.scope = 'write:tomorrow'
+      expect(await last()).toBe('read')
+
+      const { app } = await connect()
+      expect(await getClientInfo(deps, 'alice', app.client_id)).not.toHaveProperty('last_access')
     })
   })
 
@@ -734,7 +942,7 @@ describe('apps and stored tokens', () => {
 
       const next = await refreshAccessToken(deps, refresh)
 
-      expect(await validateAccessToken(deps, next.access_token)).toBe('alice')
+      expect(await validateAccessToken(deps, next.access_token)).toEqual(whole)
       expect(await validateAccessToken(deps, pair.access_token)).toBeNull()
       await expect(refreshAccessToken(deps, refresh)).rejects.toThrow('Invalid or expired refresh token')
     })
@@ -768,13 +976,13 @@ describe('apps and stored tokens', () => {
       Object.assign(access!, { token: pair.access_token })
       Object.assign(refresh!, { parent_token: pair.access_token, token: pair.refresh_token })
 
-      expect(await validateAccessToken(deps, pair.access_token)).toBe('alice')
+      expect(await validateAccessToken(deps, pair.access_token)).toEqual(whole)
       const next = await refreshAccessToken(deps, {
         client_id: client.client_id,
         refresh_token: pair.refresh_token,
       })
       expect(await validateAccessToken(deps, pair.access_token)).toBeNull()
-      expect(await validateAccessToken(deps, next.access_token)).toBe('alice')
+      expect(await validateAccessToken(deps, next.access_token)).toEqual(whole)
       expect([access!.revoked, refresh!.revoked]).toEqual([true, true])
     })
   })
@@ -899,7 +1107,7 @@ describe('apps and stored tokens', () => {
   test('getClientInfo names the website and scopes of an app, never its secret', async () => {
     const { deps, register } = setup()
     const { client_id } = await register()
-    expect(await getClientInfo(deps, client_id)).toEqual({
+    expect(await getClientInfo(deps, 'alice', client_id)).toEqual({
       client_id,
       client_name: 'Comments',
       redirect_uris: [redirect_uri],

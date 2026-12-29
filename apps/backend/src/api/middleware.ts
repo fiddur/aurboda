@@ -1,17 +1,20 @@
 import type { AccountReadOnlyResponse } from '@aurboda/api-spec'
-import type { RequestHandler } from 'express'
+import type { RequestHandler, Response } from 'express'
 
 import type { AccountGate } from '../services/account-gate.ts'
-import type { BearerUser } from '../services/bearer-user.ts'
+import type { ApiTokenRefusal } from '../services/api-tokens.ts'
+import type { BearerAuth } from '../services/bearer-user.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
 import { migrateSchemaIfNeeded } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { requestRefusal } from '../services/account-gate.ts'
+import { bearerErrorOf } from '../services/api-tokens.ts'
 import { auditError, auditInfo, auditWarn } from '../services/audit-log.ts'
 import { backfillMealFoodItemNames } from '../services/backfill-meal-food-item-names.ts'
 import { backfillScreentimeActivities } from '../services/backfill-screentime-activities.ts'
+import { requestTokenNeed } from '../services/bearer-user.ts'
 import { reconcileExportedSharedFoodItems } from '../services/exported-shared-food.ts'
 import { redactGarminLoginAudit } from '../services/redact-garmin-login-audit.ts'
 import { retypeLegacyScreentime } from '../services/retype-legacy-screentime.ts'
@@ -24,12 +27,15 @@ import { auditErrorType, auditOperation, summarizeAuditBody, trackRouteTemplate 
  * nothing the user wrote, and no response body.
  */
 export const createAuditLogMiddleware =
-  (bearerUser: BearerUser, isDeletedUser: (user: string) => boolean = () => false): RequestHandler =>
+  (
+    bearerAuth: Pick<BearerAuth, 'holder'>,
+    isDeletedUser: (user: string) => boolean = () => false,
+  ): RequestHandler =>
   async (req, res, next) => {
     trackRouteTemplate(req)
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
       const user =
-        typeof req.headers.authorization === 'string' ? await bearerUser(req).catch(() => null) : null
+        typeof req.headers.authorization === 'string' ? await bearerAuth.holder(req).catch(() => null) : null
 
       if (user) {
         const shape = summarizeAuditBody(req.body)
@@ -51,6 +57,11 @@ export const createAuditLogMiddleware =
     next()
   }
 
+const refusalError = (res: Response, { message, reason, status }: ApiTokenRefusal): Error => {
+  res.set('WWW-Authenticate', `Bearer error="${bearerErrorOf[reason]}"`)
+  return httpError(status, message)
+}
+
 /**
  * Auth middleware: resolves the Bearer token (a session token or an API token), sets `req.user`, and checks the
  * user's schema once per user per server lifetime. The check is gated by the
@@ -63,11 +74,14 @@ export const createAuditLogMiddleware =
  * items (independent of the fingerprint, since a same-version restore
  * migrates nothing) and one-shot backfills gated via sync_state.
  *
+ * A limited API token has to hold what `requestTokenNeed` says of the route that matched, so one is refused on a
+ * route that nobody chose a scope for.
+ *
  * With an account gate, a write by a read-only account (its plan expired past the
  * grace period) is answered 402 unless `isAllowedWhenReadOnly` lets it through.
  */
 export const createAuthMiddleware = (
-  bearerUser: BearerUser,
+  bearerAuth: Pick<BearerAuth, 'authorize'>,
   unauthorized: Error,
   /** A deleted user's session token still decodes (it is stateless), so it is refused here. */
   isDeletedUser: (user: string) => boolean = () => false,
@@ -78,8 +92,10 @@ export const createAuthMiddleware = (
   return async (req, res, next) => {
     try {
       if (typeof req.headers.authorization === 'string') {
-        const user = await bearerUser(req)
-        if (!user || isDeletedUser(user)) return next(unauthorized)
+        const verdict = await bearerAuth.authorize(req, requestTokenNeed(req))
+        if (verdict.outcome === 'refused') return next(refusalError(res, verdict))
+        if (verdict.outcome === 'unknown' || isDeletedUser(verdict.user)) return next(unauthorized)
+        const { user } = verdict
         req.user = user
 
         if (!migratedUsers.has(user)) {

@@ -10,6 +10,9 @@ const setup = ({ accountRow = true, exists = true, stored = true } = {}) => {
   const steps: string[] = []
   const deps = {
     audit: vi.fn(async (_username: string, _message: string, _details?: Record<string, unknown>) => {}),
+    carryOver: vi.fn(async (_from: string, _to: string) => {
+      steps.push('carryOver')
+    }),
     createToken: vi.fn((username: string, _options: TokenOptions) => `session-for-${username}`),
     hasAccountRow: vi.fn(async (_username: string) => accountRow),
     now: () => NOW,
@@ -42,11 +45,12 @@ describe('endSessions', () => {
 describe('signOutEverywhere', () => {
   test('ends the sessions and answers a renewable token issued just after', async () => {
     const { deps, revocation, steps } = setup()
-    expect(await revocation.signOutEverywhere('alice', () => true)).toEqual({
+    expect(await revocation.signOutEverywhere('alice', () => true, 'asking-token')).toEqual({
       ok: true,
       token: 'session-for-alice',
     })
-    expect(steps).toEqual(['sessionsEnded', 'setSessionsValidFrom'])
+    expect(steps).toEqual(['sessionsEnded', 'setSessionsValidFrom', 'carryOver'])
+    expect(deps.carryOver).toHaveBeenCalledExactlyOnceWith('asking-token', 'session-for-alice')
     expect(deps.createToken).toHaveBeenCalledWith('alice', {
       issuedAt: new Date(NOW.getTime() + 1),
       renewable: true,
@@ -56,7 +60,7 @@ describe('signOutEverywhere', () => {
 
   test('ends nothing for an account without a row', async () => {
     const { deps, revocation, steps } = setup({ accountRow: false })
-    expect(await revocation.signOutEverywhere('alice', () => true)).toEqual({
+    expect(await revocation.signOutEverywhere('alice', () => true, 'asking-token')).toEqual({
       error: 'no_account',
       ok: false,
     })
@@ -73,7 +77,7 @@ describe('signOutEverywhere of a session ended meanwhile', () => {
       signedIn = false
       return true
     })
-    expect(await revocation.signOutEverywhere('alice', () => signedIn)).toEqual({
+    expect(await revocation.signOutEverywhere('alice', () => signedIn, 'asking-token')).toEqual({
       error: 'signed_out',
       ok: false,
     })
@@ -89,6 +93,7 @@ describe('signOutUser', () => {
     expect(await revocation.signOutUser('alice', 'root')).toEqual({ ok: true })
     expect(deps.sessionsEnded).toHaveBeenCalledExactlyOnceWith('alice', NOW)
     expect(deps.createToken).not.toHaveBeenCalled()
+    expect(deps.carryOver).not.toHaveBeenCalled()
     expect(deps.audit.mock.calls).toEqual([
       ['alice', 'Signed out everywhere by an admin; every session ended'],
       ['root', 'Signed a user out everywhere', { username: 'alice' }],

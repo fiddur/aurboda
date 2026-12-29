@@ -51,6 +51,8 @@ type this user can receive.
 | `goal_out_of_range`     | Goals        | A goal with a maximum (metric, measure or trend) goes from in range to over it, checked by the reminder scheduler at most every 15 minutes; once per goal and window (dedupe key `goal_out_of_range:<goal>:<window's first day>`), never for a goal first seen over it; marked read once back in range; see [Goals over their maximum](#goals-over-their-maximum)                                                                                                                                                                                                                                                            | The goal's owner                                                                                      |
 | `goal_streak`           | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                                                                                                                                                                                                                                       | The goal's owner                                                                                      |
 | `plan_trial_ending`     | Aurboda      | A free trial ends in 14, 3 or 1 days (once per threshold and end date, so an extended trial starts over), also mailed to a confirmed email address; checked by the hourly [plan reminders](#plan-reminders) job                                                                                                                                                                                                                                                                                                                                                                                                              | The trial account (an admin never has a trial)                                                        |
+| `email_unconfirmed`     | Aurboda      | The account's confirmed email address was also confirmed by an older account, which keeps it (once, at the first start of a server that allows [one account per address](../account-recovery.md#verifying-the-address)); links to Settings                                                                                                                                                                                                                                                                                                                                                                                   | The newer account                                                                                     |
+| `api_token_expiring`    | Aurboda      | An [API token](../mcp-server.md#bearer-token-for-claude-desktop--api-clients) you used in the last 30 days expires within 3 days (once per token and expiry); checked by the hourly [API token expiry](#api-token-expiry) job, and marked read when you change the expiry or revoke the token                                                                                                                                                                                                                                                                                                                                | The token's owner                                                                                     |
 | `release`               | Aurboda      | The server starts with a newer section in its [changelog](changelog.md) than the last one announced (once per section, newest only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Every user                                                                                            |
 | `admin_signup`          | Admin        | An account is created (password, passkey or single sign-on signup), or a single sign-on signup could not be finished nor rolled back                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Every admin except the new account itself                                                             |
 | `admin_trial_expired`   | Admin        | An account's free trial ended without a payment, seen by the hourly [plan reminders](#plan-reminders) job within 3 days of the end (once per end date)                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Every admin except the account itself                                                                 |
@@ -149,7 +151,9 @@ Subscribing the same endpoint again updates it. The endpoint must be an HTTPS UR
 address (the outbound check federation uses), checked when subscribing and again before each send.
 A user keeps at most 20; past that the one that has gone longest without a push is dropped. Answers
 never include the keys: a subscription is listed with a browser label derived from its user agent
-("Firefox on Android").
+("Firefox on Android"). Subscribing [needs a signed-in session](../mcp-server.md#what-needs-a-signed-in-session): an
+API token is answered `403`, since a subscription is a way out of the account that is not tied to the credential
+that made it.
 
 **Sending.** When a notification with its push switch on is stored, the notifier queues a job
 (pg-boss queue `web-push`) and returns; the raise never waits for it nor fails because of it.
@@ -185,7 +189,7 @@ use a dedupe key, so the hourly repeat stores nothing new:
   starts a new streak rather than being swallowed by the old one. Renaming a calendar, or reordering
   them, keeps the refusal.
 - `sync_stale:<source>:<last data time>`. The quiet period is known by the time of the source's
-  newest data, which stays the same until something arrives.
+  newest data, or of its last arrival when that is later, which stays the same until something new arrives.
 
 A source whose sync is being refused raises no `sync_stale`, since `sync_auth_failed` already says
 why nothing arrives; neither does Garmin while its only connection is a refused or expired Personal
@@ -318,6 +322,24 @@ not an admin's:
 - Once the trial has ended without a payment (grace or read-only), every admin gets
   `admin_trial_expired`, keyed `admin_trial_expired:<username>:<end>`. Only an end within the last
   3 days is reported, so the first run after an upgrade does not report old expiries.
+
+## API token expiry
+
+`api_token_expiring` comes from an hourly pg-boss job, `api-token-expiry` (cron `41 * * * *`,
+`apps/backend/src/services/api-token-expiry.ts`). It is not mailed.
+
+- A token gets the notice when it expires within 3 days, was used in the last 30 days and was made to
+  live longer than 3 days. A request that was refused does not count as use. A token used for the first
+  time, or again, inside the 3 days gets the notice at the next run.
+- The notice says when the token stops working, as a date and time in UTC.
+- The dedupe key `api_token_expiring:<token id>:<expiry>` stores it once. Changing the expiry or
+  revoking the token marks the notice read and releases its key, so an expiry moved away and back to
+  the same time is told again. Changing an older token's expiry to within 3 days gives a notice within
+  the hour. The job reads the token again after it stored the notice, and takes it back when the token was
+  changed or revoked in the meantime.
+- The same job deletes a token 30 days after it expired. Until then it is listed as expired, and a new
+  expiry makes it work again. A token without an expiry never gets the notice and is never deleted by
+  the job.
 
 ## Challenges
 

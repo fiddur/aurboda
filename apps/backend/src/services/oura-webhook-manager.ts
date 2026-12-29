@@ -11,7 +11,7 @@ import type { NextFunction, Request, Response } from 'express'
 
 import { randomBytes } from 'node:crypto'
 
-import type { OuraCredentialGetter } from '../integrations/oura/client.ts'
+import type { OuraCredentialChange, OuraCredentialGetter } from '../integrations/oura/client.ts'
 import type { OuraDataType } from '../integrations/oura/sync.ts'
 import type { CentralDb } from './central-db.ts'
 
@@ -36,7 +36,8 @@ export interface OuraWebhookManagerDeps {
 }
 
 export interface OuraWebhookManager {
-  canEnable: () => Promise<boolean>
+  /** Whether Oura could reach the webhook, with the stored credentials or those about to replace them. */
+  canEnable: (change?: OuraCredentialChange) => Promise<boolean>
   enable: () => Promise<void>
   disable: () => Promise<void>
   isEnabled: () => boolean
@@ -51,7 +52,7 @@ export const createOuraWebhookManager = (deps: OuraWebhookManagerDeps): OuraWebh
 
   const callbackUrl = `${deps.apiBaseUrl}/webhooks/oura`
 
-  const canEnable = async (): Promise<boolean> => {
+  const canEnable = async (change?: OuraCredentialChange): Promise<boolean> => {
     try {
       const url = new URL(deps.apiBaseUrl)
       if (url.protocol !== 'https:') return false
@@ -59,7 +60,7 @@ export const createOuraWebhookManager = (deps: OuraWebhookManagerDeps): OuraWebh
       return false
     }
     try {
-      await deps.getCredentials()
+      await deps.getCredentials(change)
       return true
     } catch {
       return false

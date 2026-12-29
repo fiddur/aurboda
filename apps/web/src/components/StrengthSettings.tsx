@@ -9,7 +9,7 @@ import { clearLegacyPref } from '../pages/Strength/draftStorage'
 import { weightSteps } from '../pages/Strength/formModel'
 import { strengthPrefs } from '../pages/Strength/prefsModel'
 import { formatClock, REST_LENGTHS_S } from '../pages/Strength/restTimer'
-import { fetchUserSettings, updateUserSettings } from '../state/api'
+import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { holdTimerDraft, holdTimerSummary } from './HoldTimer/holdModel'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
@@ -42,7 +42,7 @@ export function StrengthSettings() {
       setStatus({ status: 'saved', time: new Date() })
       return true
     } catch (err) {
-      setStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+      setStatus({ error: requestErrorMessage(err, 'Failed to save'), status: 'error' })
       return false
     }
   }

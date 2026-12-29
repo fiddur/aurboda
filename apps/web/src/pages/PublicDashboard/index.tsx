@@ -26,6 +26,7 @@ import { AttributionLink } from '../../components/AttributionLink'
 import { EditableDashboard } from '../../components/EditableDashboard'
 import { readPeriodParam, writePeriodParam } from '../../components/periodParam'
 import { PeriodDashboardBar, PeriodSwitcher } from '../../components/PeriodSwitcher'
+import { PublicMissing } from '../../components/PublicMissing'
 import { CopyLinkButton, NativeShareButton } from '../../components/ShareControls'
 import { ShareDashboardPeriodDialog } from '../../components/ShareDashboardPeriodDialog'
 import { useDashboardDraft } from '../../components/useDashboardDraft'
@@ -39,6 +40,7 @@ import {
   updateSharedDashboard,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { PublicChallenge } from '../Challenges/PublicChallenge'
 import { PublicExercise } from '../PublicExercise'
 import '../Dashboard/style.css'
@@ -85,8 +87,11 @@ function OwnerSharedDashboard({ username, slug }: { username: string; slug: stri
   if (!share) {
     return (
       <div class="public-dashboard">
-        <h1>Dashboard not found</h1>
-        <p class="public-muted">This shared dashboard does not exist or is no longer available.</p>
+        <PublicMissing
+          query={listQuery}
+          what="Dashboard"
+          reason="This shared dashboard does not exist or is no longer available."
+        />
       </div>
     )
   }
@@ -346,7 +351,7 @@ export function PublicResource() {
     queryKey: ['publicResource', username, slug],
     refetchOnReconnect: refetchWhileOpen,
     refetchOnWindowFocus: refetchWhileOpen,
-    retry: false,
+    retry: retryUnlessNotFound,
     staleTime: 60 * 1000,
   })
 
@@ -363,11 +368,11 @@ export function PublicResource() {
   if (sameForEveryone) return sameForEveryone
 
   // Owner of this profile → their live, editable dashboard, independent of the
-  // (unauthenticated, retry:false) public fetch — so a transient failure of that
+  // (unauthenticated) public fetch — so a transient failure of that
   // fetch doesn't strip the owner of their editable view.
   if (isOwner) return <OwnerSharedDashboard username={username} slug={slug} />
 
-  if (query.isError || !data?.success) return <NotFound />
+  if (!data?.success || isNotFound(query.error)) return <NotFound query={query} />
 
   // Non-owner dashboard. `'config' in data` narrows the union (no cast).
   if ('config' in data && data.config) {
@@ -376,11 +381,10 @@ export function PublicResource() {
   return <NotFound />
 }
 
-function NotFound() {
+function NotFound({ query }: { query?: { error: unknown; isPending: boolean } }) {
   return (
     <div class="public-dashboard">
-      <h1>Not found</h1>
-      <p class="public-muted">This page does not exist or is no longer available.</p>
+      <PublicMissing query={query} what="Page" reason="This page does not exist or is no longer available." />
     </div>
   )
 }

@@ -214,6 +214,17 @@ See [Activity type catalogue](features/activity-type-catalog.md). A catalogue ty
 
 `add_activity` and `update_activity` refuse a type name the user does not have and the catalogue does not know; when the name is a variant, the error names the built-in type and the `data` to log instead.
 
+### Metric and measurement tools
+
+See [Metric types](features/metric-types.md). `query_metrics` answers a time range; these find and change single measurements.
+
+| Tool                | What it does                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `list_metrics`      | Every metric, built-in, custom and stored without a definition, with its display name, unit, group, `origin` and latest measurement              |
+| `list_measurements` | One metric's measurements newest first, a page at a time: `until`, `source`, `limit`, and `cursor` for the next page                             |
+| `update_metric`     | Change one measurement (`metric`, `time`, `source`): `new_value`, `new_time` or both. The edited value becomes the user's own (source `aurboda`) |
+| `delete_metric`     | Delete one measurement                                                                                                                           |
+
 ### Metric catalogue tools
 
 See [Metric catalogue](features/metric-catalog.md). A catalogue metric is added to the user's custom metrics the first time `add_metric`, `add_metrics_bulk` or a report entry uses its name, display name or an alias.
@@ -439,11 +450,13 @@ is refused. Other metadata is ignored. A refused registration answers `400` with
 body over 16 kB `413`. Registering is [rate limited](admin.md#rate-limits), and a client nobody has signed in
 with is removed after 7 days.
 
-**Two kinds of client** share these endpoints and tables. The **MCP client** described here has no secret
-and no scope, and its token opens the whole account at `/mcp`. An **app** (`POST /api/v1/apps`, see
+**Two kinds of client** share these endpoints and tables. The **MCP client** described here has no secret, and its
+token opens the whole account at `/mcp`, or only reading it, as [chosen when it was
+connected](#full-access-or-read-only). An **app** (`POST /api/v1/apps`, see
 [Signing in with Aurboda](mastodon-api.md)) has a secret and named scopes, and its token lasts until it is
 revoked and opens only what those scopes name: `/mcp` answers it `401`, and so does the REST API. A `scope`
-parameter from an MCP client is ignored.
+parameter from an MCP client is ignored: the person who connects it decides, not the client. The answer of `/token`
+names no scope for it either.
 
 **OAuth endpoints:**
 
@@ -457,15 +470,17 @@ parameter from an MCP client is ignored.
 carrying `client_id`, `redirect_uri`, `state`, `code_challenge`, `code_challenge_method` and `scope`. That
 page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
 provider), or through sign-up for a visitor without an account, and back, then asks the user to
-**Allow** or **Cancel** the connection, naming the client and the host it will return to. It uses
-two bearer-authenticated endpoints:
+**Allow** or **Cancel** the connection, naming the client and the host it will return to. For an MCP client the user
+chooses there what it may do, **Full access** or **Read only**. The page uses two bearer-authenticated endpoints:
 
 - `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, and an
-  app's website and scopes, for the consent screen (`404` for an unknown client).
-- `POST /api/oauth/authorizations` — the OAuth params; issues the authorization code for the
-  signed-in user and answers `{ success, redirect_url }`, the client's `redirect_uri` carrying `code`
-  and `state`. `400` for an unknown client, a redirect URI the client did not register, a scope an
-  app did not register, or a method other than `S256`. Allowed for a read-only account.
+  app's website and scopes, for the consent screen (`404` for an unknown client). For an MCP client the user connected
+  before, `last_access` is what they chose then (`full` or `read`), and the page starts from it.
+- `POST /api/oauth/authorizations` — the OAuth params, and for an MCP client `access`: `full` (also when it is left out)
+  or `read`. Issues the authorization code for the signed-in user and answers `{ success, access, redirect_url }`:
+  what was given, and the client's `redirect_uri` carrying `code` and `state`. `400` for an unknown client, a redirect URI
+  the client did not register, a scope an app did not register, `access` for an app, or a method other than `S256`.
+  Allowed for a read-only account.
 
 **Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
 page refuses to show its buttons inside a frame, and nginx sends `frame-ancestors 'self'` and
@@ -479,11 +494,11 @@ not expire. A refresh token works once: refreshing ends it and its access token,
 it, or one after the client was disconnected, answers `400` with `invalid_grant`. A failure of the server's
 own answers `500` with `server_error`, so a client keeps its refresh token and tries again.
 
-**Token storage:** the central `oauth_tokens` table holds the SHA-256 of a token, never the token. Those
+**Token storage:** the central `oauth_tokens` table holds a SHA-256 of a token, never the token. Those
 issued before that was so are stored as they are, and keep working until they expire.
 
-**Disconnecting:** **Settings → Connected apps** lists the MCP clients and apps that hold a live token,
-and **Disconnect** ends every token one holds at once, with any code it has not exchanged yet. The same is `GET /api/oauth/connections` and
+**Disconnecting:** **Settings → Connected apps** lists the MCP clients and apps that hold a live token, with what each
+may do, and **Disconnect** ends every token one holds at once, with any code it has not exchanged yet. The same is `GET /api/oauth/connections` and
 `DELETE /api/oauth/connections/{client_id}`, and the `list_connected_apps` and `disconnect_app` tools.
 Disconnecting is allowed for a read-only account.
 
@@ -495,18 +510,135 @@ used; see [data storage](data-storage.md) for what it keeps.
 1. In Claude.ai, add a custom connector with the MCP URL: `https://aurboda.net/mcp`
 2. Claude.ai will auto-discover the OAuth endpoints (see Discovery above)
 3. On first use, you are sent to Aurboda: sign in the way you normally do (passkey, password or a
-   linked provider), then **Allow** the connection
+   linked provider), choose **Full access** or **Read only**, then **Allow** the connection
 4. Claude.ai handles token refresh automatically
+
+#### Full access or read only
+
+- **Full access** reads and changes your data. For an admin it also runs the server.
+- **Read only** has the tools an API token with `read` has ([below](#bearer-token-for-claude-desktop--api-clients)): they
+  read all your data and change nothing you entered, but some can start a sync that was due or fetch from another server. It
+  does not show how you sign in, your email address or your connected apps. The other tools are missing from the tool list
+  and from `describe_tools`; one that is called by name anyway answers a tool error that says why. The instructions the
+  server sends when a client connects say that it may only read.
+
+To change what a client may do, disconnect it in Settings and connect it again. Connecting it again without that works too:
+what you choose then replaces what it had, once the client has signed in. A client connected before there was a choice has
+full access.
 
 A connected MCP client cannot do what needs a signed-in session, the same limit an API token has
 ([below](#what-needs-a-signed-in-session)): the tools listed there answer it a tool error.
 
 ### Bearer Token (for Claude Desktop / API clients)
 
-For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one under
+For scripts and MCP clients without OAuth, the better choice is a named **API token**. Create one under
 **Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
-`Authorization: Bearer aur_pat_…`. It reads and writes the account's data, is shown once, and can be
-revoked there at any time. It cannot do [what needs a signed-in session](#what-needs-a-signed-in-session).
+`Authorization: Bearer aur_pat_…`. It is shown once, and can be revoked there at any time. The page asks
+**What may it do?**:
+
+- **One data source**: send your location from OwnTracks, send scrobbles and read them back, or send app usage from
+  ActivityWatch. Nothing else.
+- **Read my data**: read all your data, and change nothing.
+- **Read and change chosen parts**: what you tick. **Read all your data** is ticked to begin with, since most scripts
+  look something up. Below it are the parts it can change, such as **Change meals and food items**.
+- **Full access**: read and change all your data.
+
+An admin finds **Run this server** under the last two. It is off to begin with, so a new token does not run the server
+unless they choose that. A token with full access from before this choice existed still does, and the list says so.
+
+No token can do [what needs a signed-in session](#what-needs-a-signed-in-session).
+
+A token can be given an expiry: **In 7 days**, **In 30 days**, **In 90 days** or **On a date**, which is the end of that
+day where you are. Without one it never expires. **Edit** changes the name, the access and the expiry later; the token
+itself stays the same. The list says what each token may do, and **Limited access** for one whose access the page does
+not know, such as one from a newer version. That access stays until you choose another.
+
+Over the API the access and the expiry are `scopes` and `expires_at`, in the body of `POST /api/auth/tokens` and of
+`PATCH /api/auth/tokens/{id}`. An expiry is from an hour to ten years ahead. A token without `scopes` has full access,
+one without `expires_at` never expires, and a token made before these existed has neither. **Full access** on the page
+gives `account`, or no scopes (`null`) with **Run this server**.
+
+| Scope                  | What a token with it can do                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none (`scopes: null`)  | Read and change all your data, `/mcp` included; run the server too if you are an admin                                                                     |
+| `account`              | The same, without running the server                                                                                                                       |
+| `read`                 | Read everything you see in Aurboda, also what others share with you and the links of unlisted dashboards                                                   |
+| `write:activities`     | Change activities, check-ins, routes, plans, and the rules that add activities. A check-in can log a body metric                                           |
+| `write:body`           | Change body metrics and lab reports                                                                                                                        |
+| `write:food`           | Change meals and food items, and look up foods and recipes elsewhere                                                                                       |
+| `write:journal`        | Change the journal and people                                                                                                                              |
+| `write:locations`      | Change named places                                                                                                                                        |
+| `write:screen`         | Change screen time and media                                                                                                                               |
+| `write:social`         | Post, follow and share as you. Sharing can make any of your data public, whatever else the token may do                                                    |
+| `write:sources`        | Connect, sync and import data sources, which adds, changes and deletes data of every kind                                                                  |
+| `write:settings`       | Change settings: also goals, dashboards, your public name and picture, who may follow you, keys of data sources, and tag mappings, which change activities |
+| `admin`                | Run the server. Only an admin can give it, and it works only while its owner is an admin                                                                   |
+| `source:owntracks`     | Send your location to [`POST /ownTracks`](owntracks.md)                                                                                                    |
+| `source:scrobbles`     | Send scrobbles and read them back, as a [scrobbler app](lastfm.md#endpoints)                                                                               |
+| `source:activitywatch` | Send app usage from [ActivityWatch](activitywatch.md) (`POST /sync/activitywatch`)                                                                         |
+
+`account` and the scope of a data source are given alone; the others can be combined.
+[Scopes of API tokens](api-endpoints.md#scopes-of-api-tokens) lists every endpoint and MCP tool a scope opens, under
+the name the scope has on the page.
+
+- What you have set up runs on whatever a token sends or changes, a named place and a location too: your rules can add
+  and remove activities, and your auto-share rules can post them with your notes on them, publicly where a rule says so.
+- What a token has set up stays when it is revoked, such as a rule that adds activities (`write:activities`) or shares
+  them (`write:social`).
+- An activity that is deleted at its source (`write:sources`) takes your notes on it along.
+- A `write` scope does not include `read`, but an answer can show what is there: a change what was changed, a change of
+  a setting all your settings, and `write:sources` what a connected source offers, such as calendars and contacts.
+- `read` does not show how you sign in, your tokens or your connected apps, and nothing shows a stored key. It does
+  show your [notifications](features/notifications.md), so also that a token is about to expire and, for an admin,
+  those an admin gets; `write:settings` turns these on and off.
+- `read` changes nothing you entered, but reading some pages can start a sync that was due.
+- A token cannot give itself or another token a scope: only you can, signed in.
+
+For a script that logs your weight and reads it back, create a token with your session token (see below):
+
+```sh
+curl -X POST https://aurboda.example.com/api/auth/tokens \
+  -H "Authorization: Bearer $SESSION_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Scale script", "scopes": ["read", "write:body"]}'
+```
+
+`token` in the answer is the secret, which the script sends:
+
+```sh
+curl -X POST https://aurboda.example.com/api/metrics \
+  -H "Authorization: Bearer $AURBODA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"metric": "weight", "value": 72.5, "unit": "kg"}'
+```
+
+What the scopes of a token do not open is refused with `403`, an error that says what it needs or what the token is
+for, and `WWW-Authenticate: Bearer error="insufficient_scope"`. At `/mcp` a token for a data source is refused in the
+same way. Any other scope gets in, and finds only the tools it opens: the others are missing from the tool list and
+from `describe_tools`, and one that is called by name anyway answers a tool error that says what it needs.
+
+An expired token is refused everywhere with `401`, an error that says so, and `error="invalid_token"`. An unknown or
+revoked token is a plain `401`. OwnTracks and the scrobbler endpoints answer the same refusals in their own protocols;
+see their pages.
+
+You get a [notification](features/notifications.md#api-token-expiry) 3 days before a token you use expires. An
+expired token stays in the list for 30 days, in which a new expiry makes it work again, and is then deleted. A token
+that never expires is never deleted this way.
+
+`GET /api/auth/tokens` lists the tokens, those expired in the last 30 days too, each with what it has been used for
+(`used_scopes`) and since when that is known (`used_scopes_since`). The uses are a data source from the table above,
+`read` for reading your data, `write:<area>` for changing one area of it (`write:food`, `write:journal` and so on),
+`account` for what shows or changes a way into the account or spans several areas, `admin` for running the server and
+for hiding a comment in someone else's challenge, and `unlisted` for an attempt at what needs a signed-in session. At
+`/mcp` they are those of the tools the token called, and for a token with full access `read` for a request that called
+none. A call that the token's scopes do not open is not recorded. Nor is that an admin's token was also shown the hidden
+comments of a challenge, which it no longer is without `admin`.
+
+When a token with full access has been used for only a part of it for as long as that is known, and that is at least 35
+days, Settings says for what and offers to limit it: **Limit to OwnTracks**, say, for one data source, or **Limit to
+that** for reading and the parts it changed. For an admin's token that needed the whole account but never ran the server,
+the button is **Take that away**. 35 days is longer than any month, so that a script that runs once a month has shown
+itself. The record starts over when the token is given more, or a new expiry after it had expired. There is no offer when
+the record does not say enough (`full` or `unlisted` is in it), or when no choice on the page covers just what the token
+did, such as a data source and something else.
 
 A session token works too:
 
@@ -516,28 +648,30 @@ A session token works too:
 A session token cannot be listed or revoked one by one, and it ends when the account's password is
 changed or reset or the user signs out everywhere; API tokens and MCP sign-ins do not. The token
 `/api/login` answers does not expire by age; one swapped with `POST /api/auth/session/renew`, as the web
-app does, lasts 30 days (see [account-recovery.md](account-recovery.md#how-long-a-session-lasts)). Prefer an API token for anything long-lived.
+and Android apps do, lasts 30 days (see [account-recovery.md](account-recovery.md#how-long-a-session-lasts)). Prefer an API token for anything long-lived.
 
 All these authentication methods are supported simultaneously. Each request acts for the user its token belongs to.
 
 ### What needs a signed-in session
 
-Some operations change a way into the account, hand out or end a whole account, or change the server's
-settings or who can sign in to it. What a leaked API token or a misled assistant did with one would outlast
-revoking it, so they need a session token: REST answers `403` to an API token, and the MCP tool answers a
-tool error to an API token or a connected MCP client.
+Some operations change a way into the account, hand out or end a whole account, send its notifications to a
+browser, or change the server's settings or who can sign in to it. What a leaked API token or a misled
+assistant did with one would outlast revoking it, so they need a session token: REST answers `403` to an API
+token, and the MCP tool answers a tool error to an API token or a connected MCP client.
 
 | Operation                                                                                                 | MCP tool                                                            |
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Get or renew a session token (`GET /api/auth/token`, `POST /api/auth/session/renew`)                      | --                                                                  |
+| See whether this session is confirmed (`GET /api/auth/confirmation`)                                      | --                                                                  |
 | Sign out everywhere (`POST /api/auth/sessions/revoke-all`)                                                | --                                                                  |
-| Create or revoke an API token                                                                             | --                                                                  |
+| Create, change or revoke an API token                                                                     | --                                                                  |
 | Allow an MCP client or an app (`POST /api/oauth/authorizations`)                                          | --                                                                  |
 | Add or remove a passkey or a linked sign-in provider                                                      | --                                                                  |
 | Change or remove the password (`POST`, `DELETE /api/account/password`)                                    | --                                                                  |
 | Set the recovery email (`PUT /api/account/email`)                                                         | `set_my_email`                                                      |
 | Link a download of the whole database (`POST /api/export/dump-link`)                                      | `export_data_dump`                                                  |
 | Pair a Health Bridge iPhone (`POST /api/health-bridge/pairings`)                                          | `create_health_bridge_pairing`                                      |
+| Subscribe a browser to push notifications (`POST /api/notifications/push/subscriptions`)                  | --                                                                  |
 | Delete the account (`DELETE /api/account`)                                                                | `delete_my_account`                                                 |
 | Admin: delete a user or sign one out                                                                      | `delete_user`, `revoke_user_sessions`                               |
 | Admin: change the server settings (`PATCH /api/admin/settings`) or invite (`POST /api/admin/invitations`) | --                                                                  |
@@ -610,11 +744,12 @@ written or deleted either (see [Fitness scorecard](features/fitness-scorecard.md
 
 ## Connecting with Claude Desktop
 
-To connect Claude Desktop to your Aurboda MCP server:
+To connect Claude Desktop to your Aurboda MCP server with an [API
+token](#bearer-token-for-claude-desktop--api-clients):
 
-1. Start the Aurboda backend server
-2. Obtain an authentication token via the login endpoint
-3. Configure Claude Desktop with the MCP server URL and Bearer token
+1. In Aurboda, go to **Settings → API tokens** and create a token: **Read my data** if it should only read, **Full access**
+   if it may also change things
+2. Put the MCP server URL and the token in Claude Desktop's configuration
 
 Example Claude Desktop configuration (`claude_desktop_config.json`):
 
@@ -625,7 +760,7 @@ Example Claude Desktop configuration (`claude_desktop_config.json`):
       "type": "http",
       "url": "http://localhost:3000/mcp",
       "headers": {
-        "Authorization": "Bearer <your-token-here>"
+        "Authorization": "Bearer aur_pat_…"
       }
     }
   }

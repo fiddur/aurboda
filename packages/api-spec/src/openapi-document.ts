@@ -11,6 +11,7 @@ import {
   errorResponseSchema,
   unknownPeopleErrorResponse,
 } from './openapi-paths/responses.ts'
+import { OPERATIONS_BY_SCOPE } from './operation-scopes.ts'
 import { isAllowedWhenReadOnly } from './read-only.ts'
 import {
   changePasswordBodySchema,
@@ -498,6 +499,7 @@ import {
   webauthnUpdateCredentialBodySchema,
 } from './schemas/webauthn.ts'
 import { SESSION_ONLY_OPERATIONS } from './session-only.ts'
+import { type TokenScope, tokenScopes, tokenScopesAllow } from './token-scopes.ts'
 
 const activityTypeNamePathSchema = z.object({
   name: z.string().meta({ description: 'Activity type name, e.g. strength_training' }),
@@ -553,7 +555,7 @@ export const openApiDocument = createDocument({
       bearerAuth: {
         bearerFormat: 'JWT',
         description:
-          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`).',
+          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`). An API token with scopes is refused with 403 where none of them reaches: each operation says which it needs. An expired one is refused with 401.',
         scheme: 'bearer',
         type: 'http',
       },
@@ -762,7 +764,7 @@ export const openApiDocument = createDocument({
       '/challenges/thread/entries/{entryId}/hidden': {
         delete: {
           description:
-            "Show a hidden thread entry again. The host of the challenge or an admin only, on the host's own server.",
+            "Show a hidden thread entry again. The host of the challenge or an admin only, on the host's own server. When that admin is not the host, an API token with scopes needs `write:social` and `admin` together.",
           requestParams: {
             path: z.object({ entryId: z.string().meta({ description: 'Thread entry ID' }) }),
             query: challengeThreadHideQuerySchema,
@@ -787,7 +789,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            "Hide a thread entry (and, for a top-level entry, its replies) from everyone but the host. The host of the challenge or an admin only, on the host's own server.",
+            "Hide a thread entry (and, for a top-level entry, its replies) from everyone but the host. The host of the challenge or an admin only, on the host's own server. When that admin is not the host, an API token with scopes needs `write:social` and `admin` together.",
           requestBody: { content: { 'application/json': { schema: challengeThreadHideBodySchema } } },
           requestParams: { path: z.object({ entryId: z.string().meta({ description: 'Thread entry ID' }) }) },
           responses: {
@@ -4106,6 +4108,11 @@ export const openApiDocument = createDocument({
               description:
                 'The password is right, but password sign-in is turned off on this server and the account has another way in (a passkey or a linked provider)',
             },
+            503: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description:
+                'The password could not be checked: the database is unreachable, or does not ask for passwords',
+            },
           },
           summary: 'Login',
           tags: ['Auth'],
@@ -6438,7 +6445,7 @@ export const openApiDocument = createDocument({
       '/auth/oidc/{provider}/start': {
         post: {
           description:
-            "Begin a login (or a signup, when the provider allows it) through a provider: returns the provider's authorization URL to send the browser to. Authorization Code with PKCE; the state, nonce and verifier stay on the server.",
+            "Begin a login (or a signup, when the provider allows it) through a provider: returns the provider's authorization URL to send the browser to. Authorization Code with PKCE; the state, nonce and verifier stay on the server. With `confirm`, someone who is signed in signs in once more to confirm it's them: the provider is sent `max_age`, and an identity that is not linked ends as not_linked instead of a new account.",
           requestBody: { content: { 'application/json': { schema: oidcStartBodySchema } } },
           requestParams: { path: z.object({ provider: z.string().meta({ description: 'Provider id' }) }) },
           responses: {
@@ -6463,7 +6470,7 @@ export const openApiDocument = createDocument({
       '/auth/oidc/callback': {
         get: {
           description:
-            'The one redirect URI registered with every provider. Always answers with a 302: to the web, /login/oidc#code=… after a login, /signup/oidc#code=… for a new account, /settings/oidc-link#code=… for a link, or /login?oidc_error=<code> (/settings?oidc_error=<code> for a link) when it fails. A flow the Android app started goes to net.aurboda.oidc://callback instead: ?code=… after a login, ?signup_code=… for a new account, ?link_code=… for a link, or ?error=<code>. Nothing is signed in or linked here: the browser that started the flow trades the code together with the verifier its start answered with, and the session token never travels in a URL.',
+            'The one redirect URI registered with every provider. Always answers with a 302: to the web, /login/oidc#code=… after a login, /signup/oidc#code=… for a new account, /settings/oidc-link#code=… for a link, or /login?oidc_error=<code> (/settings?oidc_error=<code> for a link) when it fails. A start with `confirm` leads to /confirm/oidc#code=… or /confirm/oidc?oidc_error=<code>. A flow the Android app started goes to net.aurboda.oidc://callback instead: ?code=… after a login, ?signup_code=… for a new account, ?link_code=… for a link, or ?error=<code>. Nothing is signed in or linked here: the browser that started the flow trades the code together with the verifier its start answered with, and the session token never travels in a URL.',
           requestParams: { query: oidcCallbackQuerySchema },
           responses: { 302: { description: 'Redirect to the web' } },
           summary: 'Provider redirect target',
@@ -6864,6 +6871,10 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Too many failed logins; try again later',
             },
+            503: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'The password could not be checked: the database does not ask for passwords',
+            },
           },
           security: [{ bearerAuth: [] }],
           summary: 'Change my password',
@@ -6894,6 +6905,10 @@ export const openApiDocument = createDocument({
             429: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Too many failed logins; try again later',
+            },
+            503: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'The password could not be checked: the database does not ask for passwords',
             },
           },
           security: [{ bearerAuth: [] }],
@@ -6935,7 +6950,7 @@ export const openApiDocument = createDocument({
       '/account/email/verify': {
         post: {
           description:
-            'Confirm an account email address with the token from its emailed link (the web page `/verify-email?token=…` posts it). Public: the token is the credential. It verifies only while the account still has the address the link was sent to. Unknown, used and expired tokens get the same answer. No MCP twin, like `/login`.',
+            'Confirm an account email address with the token from its emailed link (the web page `/verify-email?token=…` posts it). Public: the token is the credential. It verifies only while the account still has the address the link was sent to, and only one account can have an address verified. Unknown, used and expired tokens get the same answer. No MCP twin, like `/login`.',
           requestBody: { content: { 'application/json': { schema: verifyEmailBodySchema } } },
           responses: {
             200: {
@@ -6946,6 +6961,10 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'The link is invalid, used or expired',
             },
+            409: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Another account has already verified the address; the link is used up',
+            },
           },
           summary: 'Verify an email address',
           tags: ['Auth'],
@@ -6955,7 +6974,7 @@ export const openApiDocument = createDocument({
       '/account/recovery/request': {
         post: {
           description:
-            "Ask for a password reset or passkey recovery link by username or email address. Always the same answer, whatever matched: the lookup and the mail happen afterwards. A username gets a link at that account's verified email; an email address gets one per account with that verified address (at most 5). Unverified addresses never get mail, and an account gets at most 3 links an hour. The link (`/recover?token=…`) is valid 30 minutes, once. Public and rate-limited per client IP. No MCP twin, like `/login`.",
+            "Ask for a password reset or passkey recovery link by username or email address. Always the same answer, whatever matched: the lookup and the mail happen afterwards. A username gets a link at that account's verified email; an email address gets one at the account that has verified it. Unverified addresses never get mail, and an account gets at most 3 links an hour. The link (`/recover?token=…`) is valid 30 minutes, once. Public and rate-limited per client IP. No MCP twin, like `/login`.",
           requestBody: { content: { 'application/json': { schema: recoveryRequestBodySchema } } },
           responses: {
             200: {
@@ -7606,15 +7625,31 @@ for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
   }
 }
 
-const SESSION_ONLY_NOTE = 'Needs a signed-in session: a request with an API token is refused with 403.'
-for (const key of SESSION_ONLY_OPERATIONS) {
+const operationOf = (key: string): GeneratedOperation => {
   const [method, path] = key.split(' ')
   const item = openApiDocument.paths?.[path] as Record<string, GeneratedOperation | undefined> | undefined
   const operation = item?.[method.toLowerCase()]
-  if (!operation) throw new Error(`Session-only operation ${key} is not in the document`)
+  if (!operation) throw new Error(`Operation ${key} is not in the document`)
+  return operation
+}
+
+const SESSION_ONLY_NOTE = 'Needs a signed-in session: a request with an API token is refused with 403.'
+for (const key of SESSION_ONLY_OPERATIONS) {
+  const operation = operationOf(key)
   operation.description = `${operation.description} ${SESSION_ONLY_NOTE}`
   // An operation that documents a 403 of its own keeps it; the note above still names this one.
   operation.responses = { 403: { $ref: '#/components/responses/SessionOnly' }, ...operation.responses }
+}
+
+const scopeNote = (need: TokenScope): string => {
+  const scopes = tokenScopes.filter((scope) => tokenScopesAllow([scope], need))
+  return `An API token with scopes needs ${scopes.map((scope) => `\`${scope}\``).join(' or ')}.`
+}
+for (const [scope, operations] of Object.entries(OPERATIONS_BY_SCOPE)) {
+  for (const key of operations) {
+    const operation = operationOf(key)
+    operation.description = [operation.description, scopeNote(scope as TokenScope)].filter(Boolean).join(' ')
+  }
 }
 
 openApiDocument.paths = applyMcpTwins(applyConsumers(openApiDocument)).paths

@@ -5,7 +5,9 @@ import supertest from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { AccountSignupInput, AccountSignupResult } from '../services/account-signup.ts'
+import type { AnyMiddleware } from '../typed-router.ts'
 
+import { registerAuthRoutes } from '../api/auth-routes.ts'
 import {
   ALTER_OIDC_FLOWS_COLUMNS,
   ALTER_OIDC_PROVIDERS_COLUMNS,
@@ -28,6 +30,8 @@ import { createLoginNext } from '../services/login-next.ts'
 import { createDiscoveryCache, createOidcClient } from '../services/oidc-client.ts'
 import { createOidcDiscovery, WEBFINGER_ISSUER_REL } from '../services/oidc-discovery.ts'
 import { createOidcService } from '../services/oidc.ts'
+import { createConfirmationWays } from '../services/session-confirmations.ts'
+import { createTestConfirmations } from '../test/confirmations.ts'
 import { getTestDbClient, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { createOidcRouter } from './oidc-router.ts'
 
@@ -245,6 +249,8 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
   const startEmailVerification = vi.fn()
   let dynamicEnabled = true
 
+  const none = <T>() => ({}) as T
+
   const buildApp = () => {
     const getClient = async () => getTestDbClient()
     const oidcStore = createOidcApi(getClient, async (fn) => fn(getTestDbClient()))
@@ -274,6 +280,9 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       register: oidcClient.register,
       store,
     })
+    const confirmations = createTestConfirmations({
+      auth: { createToken: (username) => `session-${username}` },
+    })
     const service = createOidcService({
       audit: async () => {},
       auditAdmins: async () => {},
@@ -284,7 +293,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         }
         return result
       },
-      createSessionToken: (username) => `session-${username}`,
+      createSessionToken: confirmations.signIn,
       discardAccount: async (username) => {
         await accounts.deleteUserAccount(username)
       },
@@ -307,26 +316,37 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       vouchesFor: discovery.vouchesFor,
       webHost: WEB,
     })
+    const authMiddleware: AnyMiddleware = (req, _res, next) => {
+      req.user = req.headers.authorization?.replace('Bearer session-', '')
+      next()
+    }
     const app = express()
     app.use(express.json())
+    registerAuthRoutes({
+      ...none<Parameters<typeof registerAuthRoutes>[0]>(),
+      authMiddleware,
+      centralDb: none(),
+      confirmationWays: createConfirmationWays({
+        countPasskeys: async () => 0,
+        emailConfigured: async () => false,
+        isValidUsername: () => true,
+        passwordSignIn: async () => true,
+        store,
+      }),
+      confirmations,
+      httpd: app,
+    })
     app.use(
-      createOidcRouter(
-        (req, _res, next) => {
-          req.user = req.headers.authorization?.replace('Bearer session-', '')
-          next()
-        },
-        service,
-        {
-          clientIp: () => undefined,
+      createOidcRouter(authMiddleware, service, {
+        clientIp: () => undefined,
+        discovery,
+        loginNext: createLoginNext({
+          anyPasswordOnly: async () => true,
           discovery,
-          loginNext: createLoginNext({
-            anyPasswordOnly: async () => true,
-            discovery,
-            passwordSignIn: async () => true,
-            store,
-          }),
-        },
-      ),
+          passwordSignIn: async () => true,
+          store,
+        }),
+      }),
     )
     return app
   }
@@ -577,6 +597,69 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
 
       fakeIssuer.setIdentity({ email: 'eve@example.org', sub: 'user-10' })
       expect((await appSignIn()).location).toBe('net.aurboda.oidc://callback?error=domain_not_allowed')
+    },
+    CONTAINER_TIMEOUT,
+  )
+
+  test(
+    'confirming: a linked identity comes back to the confirm page and its new session is confirmed; one that is not linked creates nothing',
+    async () => {
+      const app = buildApp()
+      const oidcStore = createOidcApi(
+        async () => getTestDbClient(),
+        async (fn) => fn(getTestDbClient()),
+      )
+      await createUserAccountsApi(async () => getTestDbClient()).ensureUserAccount('ada', {
+        createdAt: new Date(),
+        preExisting: false,
+      })
+      await oidcStore.insertOidcLink({
+        email: 'ada@example.com',
+        issuer: fakeIssuer.issuer,
+        provider_id: 'fake',
+        subject: 'user-1',
+        username: 'ada',
+      })
+      const confirmation = async () =>
+        (await supertest(app).get('/auth/confirmation').set('Authorization', 'Bearer session-ada')).body
+      const before = await confirmation()
+      expect(before).toMatchObject({
+        confirmed_until: null,
+        providers: [{ display_name: 'Fake', id: 'fake', login_hint: 'ada@example.com' }],
+      })
+
+      const confirmWith = async (body: object) => {
+        const started = await supertest(app)
+          .post('/auth/oidc/fake/start')
+          .send({ confirm: true, login_hint: before.providers[0].login_hint, ...body })
+        expect(started.status).toBe(200)
+        const asked = new URL(started.body.authorization_url).searchParams
+        expect(asked.get('max_age')).toBe('60')
+        expect(asked.get('login_hint')).toBe('ada@example.com')
+        const callback = await supertest(app).get(
+          `/auth/oidc/callback?${fakeIssuer.authorize(started.body.authorization_url)}`,
+        )
+        return { location: callback.headers.location as string, verifier: started.body.verifier as string }
+      }
+
+      createAccount.mockClear()
+      fakeIssuer.setIdentity({ email: 'other@example.com', sub: 'user-99' })
+      expect((await confirmWith({})).location).toBe(`${WEB}/confirm/oidc?oidc_error=not_linked`)
+      expect((await confirmWith({ client: 'app' })).location).toBe(
+        'net.aurboda.oidc://callback?error=not_linked',
+      )
+      expect((await getTestDbClient().query('SELECT 1 FROM oidc_codes')).rowCount).toBe(0)
+      expect((await confirmation()).confirmed_until).toBeNull()
+
+      fakeIssuer.setIdentity({ email: 'ada@example.com', sub: 'user-1' })
+      const { location, verifier } = await confirmWith({})
+      expect(location).toMatch(new RegExp(`^${WEB}/confirm/oidc#code=`))
+      const exchanged = await supertest(app)
+        .post('/auth/oidc/exchange')
+        .send({ code: decodeURIComponent(new URL(location).hash.slice('#code='.length)), verifier })
+      expect(exchanged.body).toMatchObject({ success: true, username: 'ada' })
+      expect(Date.parse((await confirmation()).confirmed_until)).toBeGreaterThan(Date.now())
+      expect(createAccount).not.toHaveBeenCalled()
     },
     CONTAINER_TIMEOUT,
   )

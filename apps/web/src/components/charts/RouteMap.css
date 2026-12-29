@@ -2,6 +2,8 @@
    RouteMap so both the activity detail view and the feed's native post cards
    are styled without depending on any one page's stylesheet. */
 .activity-map-container {
+  /* Leaflet stacks its panes and controls up to z-index 1000; kept in here, or they cover dialogs and menus. */
+  isolation: isolate;
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 1;

@@ -8,14 +8,15 @@ import express, { type RequestHandler } from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import type { Auth } from '../auth.ts'
 import type { CentralDb, SignupMode } from '../services/central-db.ts'
 import type { InvitationAuth, InvitationValidationResult } from '../services/invitation.ts'
+import type { SessionConfirmations } from '../services/session-confirmations.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 
 import * as dbIndex from '../db/index.ts'
 import * as webauthnDb from '../db/webauthn.ts'
 import { createSignupBudget, RATE_LIMITS, type SignupBudget } from '../services/rate-limit.ts'
+import { createTestConfirmations } from '../test/confirmations.ts'
 import { createWebAuthnRouter } from './webauthn-router.ts'
 
 vi.mock('../db/index.ts', async (importOriginal) => {
@@ -40,8 +41,8 @@ vi.mock('../db/webauthn.ts', async (importOriginal) => {
 const buildApp = (
   webAuthn: Partial<WebAuthnService>,
   options: {
-    auth?: Partial<Auth>
     centralDb?: Partial<CentralDb>
+    confirmations?: SessionConfirmations
     authenticatedUser?: string | null
     invitation?: InvitationValidationResult
     loginMethods?: number
@@ -64,7 +65,6 @@ const buildApp = (
   app.use(
     '/webauthn',
     createWebAuthnRouter({
-      auth: { createToken: vi.fn(() => 'fake-token'), ...options.auth } as Auth,
       authMiddleware,
       centralDb: {
         deleteUserAccount: vi.fn(async () => true),
@@ -76,6 +76,8 @@ const buildApp = (
         setPasswordLogin: vi.fn(async () => true),
         ...options.centralDb,
       } as unknown as CentralDb,
+      confirmations:
+        options.confirmations ?? createTestConfirmations({ auth: { createToken: () => 'fake-token' } }),
       invitationAuth: {
         validateInvitationToken: vi.fn(async () => options.invitation ?? { valid: true }),
       } as unknown as InvitationAuth,
@@ -168,9 +170,9 @@ describe('POST /webauthn/auth/verify', () => {
     const webAuthn: Partial<WebAuthnService> = {
       verifyAuthentication: vi.fn(async () => ({ user: 'alice', verified: true })),
     }
-    const auth = { createToken: vi.fn(() => 'token-for-alice') }
+    const confirmations = createTestConfirmations({ auth: { createToken: (user) => `token-for-${user}` } })
     const centralDb = { isAdmin: vi.fn(async () => true) }
-    const app = buildApp(webAuthn, { auth, centralDb })
+    const app = buildApp(webAuthn, { centralDb, confirmations })
     const res = await supertest(app).post('/webauthn/auth/verify').send({ response_json: '{}' })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({
@@ -180,7 +182,7 @@ describe('POST /webauthn/auth/verify', () => {
       username: 'alice',
       verified: true,
     })
-    expect(auth.createToken).toHaveBeenCalledWith('alice')
+    expect(await confirmations.confirmedUntil('alice', res.body.token)).toBeInstanceOf(Date)
     // The response must not contain a refresh field — it was deliberately removed.
     expect(res.body).not.toHaveProperty('refresh')
   })
@@ -526,9 +528,10 @@ describe('POST /webauthn/signup/verify', () => {
     const ensureUserAccount = vi.fn(async () => true)
     const setPasswordLogin = vi.fn(async () => true)
     const recordPasskeyCount = vi.fn(async () => {})
+    const confirmations = createTestConfirmations({ auth: { createToken: () => 'fresh-token' } })
     const app = buildApp(webAuthn, {
       recordPasskeyCount,
-      auth: { createToken: vi.fn(() => 'fresh-token') },
+      confirmations,
       centralDb: {
         addAdmin,
         ensureUserAccount,
@@ -550,6 +553,7 @@ describe('POST /webauthn/signup/verify', () => {
       username: 'alice',
       verified: true,
     })
+    expect(await confirmations.confirmedUntil('alice', res.body.token)).toBeInstanceOf(Date)
 
     expect(insertHandle).toHaveBeenCalledWith('alice', '11111111-1111-1111-1111-111111111111')
     expect(dbIndex.makeNewUserDb).toHaveBeenCalledWith(expect.anything(), 'alice', expect.any(String))

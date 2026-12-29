@@ -30,7 +30,7 @@ const lbError = (description: string): ZodOpenApiResponseObject => ({
   description,
 })
 
-const asNote = `A Last.fm 2.0 (Audioscrobbler, as GNU FM and Libre.fm speak it) compatible endpoint for scrobbler apps (see ${DOCS}). Dispatches on \`method\`: \`auth.getMobileSession\` takes any \`username\` and an Aurboda API token as \`password\`, and answers a session whose key is that token; \`track.scrobble\` (up to 50 plays) and \`track.updateNowPlaying\` (accepted, not stored) take it as \`sk\`. \`api_key\` and \`api_sig\` are accepted and not checked: each app signs with its own Last.fm secret. ${stored} A play without artist, track or timestamp, or more than a day in the future, is answered as ignored. Answers XML, or JSON with \`format=json\`, in Last.fm's shapes; errors are Last.fm's codes (3 unknown method, 4 bad token, 6 missing parameters, 9 bad session key, 16 temporary).`
+const asNote = `A Last.fm 2.0 (Audioscrobbler, as GNU FM and Libre.fm speak it) compatible endpoint for scrobbler apps (see ${DOCS}). Dispatches on \`method\`: \`auth.getMobileSession\` takes any \`username\` and an Aurboda API token as \`password\`, and answers a session whose key is that token (one limited to \`source:scrobbles\` is enough); \`track.scrobble\` (up to 50 plays) and \`track.updateNowPlaying\` (accepted, not stored) take it as \`sk\`. \`api_key\` and \`api_sig\` are accepted and not checked: each app signs with its own Last.fm secret. ${stored} A play without artist, track or timestamp, or more than a day in the future, is answered as ignored. Answers XML, or JSON with \`format=json\`, in Last.fm's shapes; errors are Last.fm's codes (3 unknown method, 4 bad token, 6 missing parameters, 9 bad session key, 16 temporary).`
 
 const asError = (description: string): ZodOpenApiResponseObject => ({
   content: { 'application/json': { schema: audioscrobblerErrorSchema }, 'text/xml': { schema: z.string() } },
@@ -56,7 +56,9 @@ const asResponses = () => ({
   402: asError(
     'The account is read-only: its plan expired past the grace period, so nothing is stored until it is renewed (16)',
   ),
-  403: asError('The password (4) or session key (9) is not a live API token'),
+  403: asError(
+    'The password (4) or session key (9) is not a live API token, has expired, or is limited to another data source; `message` says which',
+  ),
   500: asError('Storing failed (16); the app sends the plays again'),
 })
 
@@ -71,7 +73,8 @@ const lbRead = `Authenticates with \`Authorization: Token <API token>\` (or \`Be
 
 /** Fresh objects per operation: shared ones become YAML aliases, which the Kotlin generator caps. */
 const lbReadErrors = () => ({
-  401: lbError('No Authorization header, or not a live API token'),
+  401: lbError('No Authorization header, not a live API token, or one that has expired'),
+  403: lbError('The API token is limited to another data source'),
   404: lbError("`user_name` is not the token's user"),
   500: lbError('The scrobbles could not be read'),
 })
@@ -107,10 +110,11 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Accepted',
         },
         400: lbError('The body is not JSON or not a valid submission'),
-        401: lbError('No Authorization header, or not a live API token'),
+        401: lbError('No Authorization header, not a live API token, or one that has expired'),
         402: lbError(
           'The account is read-only: its plan expired past the grace period, so nothing is stored',
         ),
+        403: lbError('The API token is limited to another data source'),
         413: lbError('The body is over 2 MB'),
         500: lbError('Storing failed; the app sends the listens again'),
       },
@@ -121,7 +125,7 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/listenbrainz/1/validate-token': {
     get: {
-      description: `Check an API token, from \`Authorization: Token <API token>\` or the \`token\` query parameter. Answers 200 either way, as ListenBrainz does. ${lbNote}`,
+      description: `Check an API token, from \`Authorization: Token <API token>\` or the \`token\` query parameter. Answers 200 either way, as ListenBrainz does; for an expired token, or one limited to another data source, \`message\` says so. ${lbNote}`,
       requestParams: {
         query: z.object({
           token: z

@@ -45,6 +45,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import net.aurboda.NativeConfirmResult
 import net.aurboda.PasskeyCreateResult
 import net.aurboda.R
 import net.aurboda.widget.TimerSoundService
@@ -194,7 +195,8 @@ private fun startDownload(
  * bridge is installed. When a [LocalAuthHandback] is provided, a page on [baseUrl]'s origin can
  * hand a new session token back to it ([installAuthHandback]); when a [LocalNativeOidc] is, it can
  * ask the app to run a provider sign-in ([installNativeOidc]); when a [LocalNativePasskey] is, it can
- * ask the app to create a passkey ([installNativePasskey]).
+ * ask the app to create a passkey ([installNativePasskey]); when a [LocalNativeConfirm] is, it can ask
+ * the app to sign the user in again ([installNativeConfirm]).
  *
  * When the activity is rebuilt, the page comes back at the URL it was showing where
  * [restorablePageUrl] allows it, else at [url]. Its history is not kept: back on a restored page
@@ -243,6 +245,8 @@ fun EmbeddedWebScreen(
     val currentNativeOidc by rememberUpdatedState(nativeOidc)
     val nativePasskey = LocalNativePasskey.current
     val currentNativePasskey by rememberUpdatedState(nativePasskey)
+    val nativeConfirm = LocalNativeConfirm.current
+    val currentNativeConfirm by rememberUpdatedState(nativeConfirm)
     val scope = rememberCoroutineScope()
     val baseOrigin = originOf(baseUrl)
     val trusted = baseOrigin != null && originOf(url) == baseOrigin
@@ -329,6 +333,12 @@ fun EmbeddedWebScreen(
                             installNativePasskey(this, baseOrigin, scope) { optionsJson ->
                                 currentNativePasskey?.invoke(optionsJson)
                                     ?: PasskeyCreateResult.Failed("unsupported", "The app cannot create a passkey here.")
+                            }
+                        }
+                        if (nativeConfirm != null) {
+                            installNativeConfirm(this, baseOrigin, scope) { request ->
+                                currentNativeConfirm?.invoke(request)
+                                    ?: NativeConfirmResult.Failed("unsupported", "The app cannot sign you in again here.")
                             }
                         }
                         addJavascriptInterface(

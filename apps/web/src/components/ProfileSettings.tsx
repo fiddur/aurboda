@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 
 import {
   fetchMyEmail,
@@ -9,6 +9,7 @@ import {
   updateMyEmail,
   updateUserSettings,
 } from '../state/api'
+import { auth } from '../state/auth'
 import {
   canResendVerification,
   type EmailState,
@@ -16,6 +17,7 @@ import {
   recoveryHoldText,
 } from '../utils/accountRecovery'
 import { apiErrorText } from '../utils/profile'
+import { wasLeft } from '../utils/wasLeft'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
 
@@ -25,6 +27,54 @@ const saveError = (err: unknown): string =>
     : err instanceof Error
       ? err.message
       : 'Failed to save'
+
+interface FieldSave {
+  text: string
+  user: string | undefined
+}
+
+/**
+ * A text field that is saved on its own, one save at a time: a value given while another one is on its
+ * way is sent after it, so the last one is what the server ends up with. A waiting value is not sent once
+ * the account has changed. `send` gets null for an empty field.
+ */
+const useSavedField = (stored: string, send: (value: string | null) => Promise<void>) => {
+  const [typed, setTyped] = useState<string | null>(null)
+  const wanted = useRef<FieldSave | null>(null)
+  const saving = useRef<Promise<void> | null>(null)
+  const value = typed ?? stored
+  const trimmed = value.trim()
+
+  const run = async (save: FieldSave): Promise<void> => {
+    const waiting = (): FieldSave | null => {
+      const next = wanted.current
+      if (!next || next.user !== auth.value.user) return null
+      return next.text === save.text && next.user === save.user ? null : next
+    }
+    const accountChanged = () => save.user !== auth.value.user
+    try {
+      await send(save.text || null)
+    } catch (error) {
+      if (!waiting()) {
+        if (accountChanged()) setTyped(null)
+        throw error
+      }
+    }
+    const next = waiting()
+    if (next) return run(next)
+    setTyped((now) => (now?.trim() === save.text || accountChanged() ? null : now))
+  }
+  const save = () => {
+    const asked = { text: trimmed, user: auth.value.user }
+    wanted.current = asked
+    saving.current ??= run(asked).finally(() => {
+      wanted.current = null
+      saving.current = null
+    })
+    return saving.current
+  }
+  return { isChanged: () => trimmed !== (wanted.current?.text ?? stored), save, setTyped, typed, value }
+}
 
 /** "Verified", or "Not verified" with a button to send the link again. */
 function EmailVerificationLine({ state }: { state: EmailState | undefined }) {
@@ -84,47 +134,37 @@ export function ProfileSettings() {
   const { data: settings } = useQuery({ queryFn: fetchUserSettings, queryKey: ['userSettings'] })
   const { data: emailData } = useQuery({ queryFn: fetchMyEmail, queryKey: ['myEmail'] })
 
-  const [displayName, setDisplayName] = useState<string | null>(null)
-  const [email, setEmail] = useState<string | null>(null)
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const storedName = settings?.display_name ?? ''
-  const storedEmail = emailData?.email ?? ''
-  const nameValue = displayName ?? storedName
-  const emailValue = email ?? storedEmail
+  const name = useSavedField(settings?.display_name ?? '', async (display_name) => {
+    queryClient.setQueryData(['userSettings'], await updateUserSettings({ display_name }))
+  })
+  const email = useSavedField(emailData?.email ?? '', async (address) => {
+    queryClient.setQueryData(['myEmail'], await updateMyEmail({ email: address }))
+  })
   const holdText = recoveryHoldText(emailData)
 
-  const save = async (run: () => Promise<void>) => {
+  /** Counts what was given to save: a save that ends says "Saved" only when nothing came after it. */
+  const given = useRef(0)
+
+  const save = async (field: { save: () => Promise<void> }) => {
+    const turn = ++given.current
     setStatus({ status: 'saving' })
     try {
-      await run()
-      setStatus({ status: 'saved', time: new Date() })
+      await field.save()
+      if (turn === given.current) setStatus({ status: 'saved', time: new Date() })
     } catch (err) {
       setStatus({ error: saveError(err), status: 'error' })
     }
   }
 
-  const onNameBlur = () => {
-    const trimmed = nameValue.trim()
-    if (trimmed === storedName) return
-    void save(async () => {
-      const result = await updateUserSettings({ display_name: trimmed || null })
-      queryClient.setQueryData(['userSettings'], result)
-      setDisplayName(null)
-    })
-  }
-
-  const onEmailBlur = (e: Event) => {
-    const trimmed = emailValue.trim()
-    if (trimmed === storedEmail) return
-    if (!(e.target as HTMLInputElement).checkValidity()) {
-      setStatus({ error: 'Not a valid email address', status: 'error' })
+  const saveEmail = (input: HTMLInputElement) => {
+    if (!email.isChanged()) return
+    if (input.checkValidity()) {
+      void save(email)
       return
     }
-    void save(async () => {
-      const result = await updateMyEmail({ email: trimmed || null })
-      queryClient.setQueryData(['myEmail'], result)
-      setEmail(null)
-    })
+    given.current++
+    setStatus({ error: 'Not a valid email address', status: 'error' })
   }
 
   return (
@@ -136,9 +176,11 @@ export function ProfileSettings() {
           type="text"
           autoComplete="name"
           maxLength={100}
-          value={nameValue}
-          onInput={(e) => setDisplayName((e.target as HTMLInputElement).value)}
-          onBlur={onNameBlur}
+          value={name.value}
+          onInput={(e) => name.setTyped((e.target as HTMLInputElement).value)}
+          onBlur={() => {
+            if (name.isChanged()) void save(name)
+          }}
         />
         <p class="field-description">Shown on your profile and posts. Leave empty to show your username.</p>
       </div>
@@ -150,14 +192,20 @@ export function ProfileSettings() {
           type="email"
           autoComplete="email"
           maxLength={254}
-          value={emailValue}
-          onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-          onBlur={onEmailBlur}
+          value={email.value}
+          onInput={(e) => email.setTyped((e.target as HTMLInputElement).value)}
+          onBlur={(e) => {
+            if (wasLeft(e)) saveEmail(e.currentTarget)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') saveEmail(e.currentTarget)
+          }}
         />
-        {email === null && <EmailVerificationLine key={emailData?.email ?? ''} state={emailData} />}
-        {email === null && holdText && <p class="email-status">{holdText}</p>}
+        {email.typed === null && <EmailVerificationLine key={emailData?.email ?? ''} state={emailData} />}
+        {email.typed === null && holdText && <p class="email-status">{holdText}</p>}
         <p class="field-description">
-          Private: only you and the server&apos;s admins see it.{' '}
+          Private: only you and the server&apos;s admins see it. Saves when you leave the field or press
+          Enter.{' '}
           {emailData?.email_enabled
             ? 'Once you confirm it with the emailed link, it lets you reset your password or recover a lost passkey. A password reset signs you out everywhere else, the Android app included; API tokens and MCP connections keep working.'
             : 'This server does not send email yet; once it does, a confirmed address lets you reset your password or recover a lost passkey.'}

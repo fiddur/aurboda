@@ -32,7 +32,8 @@ import java.net.URL
 /**
  * Creates passkeys in the app against the backend the emulator workflow starts
  * (.github/workflows/android-emulator.yml): signs up on the embedded signup page with a passkey,
- * then adds a second one on the embedded Settings page. Credential Manager's prompt is replaced by a
+ * then adds a second one on the embedded Settings page, where it also asks the app to confirm who is
+ * there, with a provider the server does not have. Credential Manager's prompt is replaced by a
  * software authenticator ([SoftwarePasskeyCreator]); everything around it (the page, the bridge,
  * the app's RP ID check, the server's verification) is the real one. Without the `serverUrl`
  * argument it is skipped.
@@ -90,6 +91,22 @@ class PasskeyTest {
     }
     steps.settle()
     steps.screenshot("settings-passkey-added")
+    confirmWithUnknownProvider()
+  }
+
+  /** `window.AurbodaConfirm` reaches the app and the server, and the answer carries the id of the request. */
+  private fun confirmWithUnknownProvider() = steps.inPage {
+    val script =
+      "var app=window.AurbodaConfirm;" +
+        "if(!window.confirmAsked){" +
+        "app.addEventListener('message',function(e){window.confirmReply=e.data;});" +
+        "app.postMessage(JSON.stringify({id:'r1',method:'provider',provider_id:'nosuch'}));" +
+        "window.confirmAsked=true;}" +
+        "return window.confirmReply||'{}';"
+    val reply = JSONObject(JSONTokener(steps.runInPage(script)).nextValue() as String)
+    check(reply.optString("id") == "r1" && reply.getJSONObject("error").getString("code") == "failed") {
+      "the app answered $reply"
+    }
   }
 
   /**

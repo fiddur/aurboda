@@ -62,8 +62,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aurboda.ui.screens.LocalAuthHandback
+import net.aurboda.ui.screens.LocalNativeConfirm
 import net.aurboda.ui.screens.LocalNativeOidc
 import net.aurboda.ui.screens.LocalNativePasskey
+import net.aurboda.ui.screens.NativeConfirmRequest
 import net.aurboda.ui.screens.NativeOidcRequest
 import net.aurboda.ui.screens.LocalWebLeaveGuard
 import net.aurboda.ui.screens.PhoneSensorsCard
@@ -177,8 +179,9 @@ class MainActivity : ComponentActivity() {
 
   /**
    * Routes a `net.aurboda.oidc://callback` intent through [OidcLogin]: to the login screen, or,
-   * while signed in, a link's answer to the main screen; anything else is dropped. Clears the
-   * intent's data so a recreated activity does not replay it. False for any other intent.
+   * while signed in, a link's answer to the main screen and a confirmation's to the request that
+   * waits for it; anything else is dropped. Clears the intent's data so a recreated activity does
+   * not replay it. False for any other intent.
    */
   private fun takeOidcCallback(intent: Intent?): Boolean {
     val uri = intent?.data ?: return false
@@ -315,20 +318,20 @@ fun AurbodaApp(
   fun guarded(action: () -> Unit) = leaveGuard.confirmThen(action)
 
   val authApi = remember { AuthApi.create() }
-  val authHandback: (String) -> Unit = remember(appState, authApi) {
+  val passkeyApi = remember { PasskeyApi.create() }
+  val storeToken: (CredentialsManager.Credentials, HandbackDecision.Accept, String) -> Unit = remember(appState, context) {
+    { signedIn, accepted, token ->
+      CredentialsManager.saveCredentials(context, signedIn.serverUrl, accepted.username, token)
+      appState.onTokenReplaced(accepted.isAdmin)
+    }
+  }
+  val authHandback: (String) -> Unit = remember(appState, authApi, storeToken) {
     { token ->
       scope.launch {
-        val creds = appState.credentials ?: return@launch
-        val decision = verifyHandedBackToken(authApi, creds.serverUrl, token, signedInAs = creds.username)
-        when (decision) {
-          is HandbackDecision.Accept ->
-            // Not after a logout or another sign-in while the check was out.
-            if (token != creds.authToken && appState.credentials == creds) {
-              CredentialsManager.saveCredentials(context, creds.serverUrl, decision.username, token)
-              appState.onTokenReplaced(decision.isAdmin)
-            }
-          is HandbackDecision.Reject -> Log.w(AUTH_HANDBACK_TAG, "Handed-back token refused: ${decision.reason}")
+        val refusal = takeHandedBackToken(authApi, token, { appState.credentials }) { signedIn, accepted ->
+          storeToken(signedIn, accepted, token)
         }
+        if (refusal != null) Log.w(AUTH_HANDBACK_TAG, "Handed-back token refused: $refusal")
       }
     }
   }
@@ -354,6 +357,20 @@ fun AurbodaApp(
     }
   }
 
+  val nativeConfirm: suspend (NativeConfirmRequest) -> NativeConfirmResult =
+    remember(appState, authApi, passkeyApi, context, storeToken) {
+      { request ->
+        confirmNatively(
+          request,
+          authApi,
+          credentials = { appState.credentials },
+          passkeyLogin = { serverUrl -> passkeyApi.login(context, serverUrl) },
+          openInBrowser = { url -> openInBrowserTab(context, url) },
+          store = storeToken,
+        )
+      }
+    }
+
   val sessionRefused by remember(context) { sessionRefusedFlow(context) }.collectAsState()
   LaunchedEffect(sessionRefused) {
     if (sessionRefused) {
@@ -369,6 +386,9 @@ fun AurbodaApp(
           if (event == Lifecycle.Event.ON_RESUME) {
             scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
             scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
+            appState.onTokenRenewed()
+            scope.launch { if (renewStoredSession(context, ktorHttpClient)) appState.onTokenRenewed() }
+            SessionRenewalWorker.schedule(context)
             net.aurboda.widget.ActivityTimerSyncWorker.enqueue(context)
             net.aurboda.phonesensors.PhoneSensorService.ensureRunning(context)
           }
@@ -422,7 +442,7 @@ fun AurbodaApp(
           OidcLogin.linkCallback.collect { callback ->
             if (callback == null) return@collect
             OidcLogin.consumeLinkCallback()
-            finishOidcLink(appState, authApi, callback, OidcLogin.pending.take())
+            finishOidcLink(appState, authApi, callback, OidcLogin.takeForLink())
           }
         }
         CompositionLocalProvider(
@@ -430,6 +450,7 @@ fun AurbodaApp(
           LocalAuthHandback provides authHandback,
           LocalNativeOidc provides nativeOidc,
           LocalNativePasskey provides nativePasskey,
+          LocalNativeConfirm provides nativeConfirm,
         ) {
           net.aurboda.ui.screens.MainScreen(
             currentTab = appState.currentTab,
@@ -459,6 +480,7 @@ fun AurbodaApp(
             syncContent = { modifier ->
               HealthConnectScreen(
                 apiUrl = credentials.apiUrl,
+                username = credentials.username,
                 authToken = credentials.authToken,
                 modifier = modifier,
               )
@@ -549,6 +571,7 @@ fun AurbodaApp(
 @Composable
 fun HealthConnectScreen(
   apiUrl: String,
+  username: String,
   authToken: String,
   modifier: Modifier = Modifier,
 ) {
@@ -819,6 +842,7 @@ fun HealthConnectScreen(
           val r =
             processActivityWatchSync(
               apiUrl = apiUrl,
+              username = username,
               authToken = authToken,
               httpClient = ktorHttpClient,
               context = currentContext,
@@ -1349,6 +1373,7 @@ fun HealthConnectScreenPreview() {
   AurbodaAppTheme {
     HealthConnectScreen(
       apiUrl = "https://example.com/api",
+      username = "preview",
       authToken = "preview-token",
     )
   }

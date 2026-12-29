@@ -84,8 +84,9 @@ temporarily limited" is looking at that ceiling: about six addresses each creati
 accounts use it up, after which one account can be created every two minutes.
 
 **Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
-the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are
-counted per username and per client IP, the two endpoints together. After 5 failures for a username (20 from an IP) each further attempt waits 1 s,
+the Basic auth of [`POST /ownTracks`](owntracks.md#authentication)) are
+counted per username and per client IP, the two endpoints together. An API token sent as the password to
+`/ownTracks` has no part in it: it is neither counted nor made to wait. After 5 failures for a username (20 from an IP) each further attempt waits 1 s,
 doubling with every failure up to one minute; the counts are forgotten 15 minutes after the last
 failure, and a correct password, or a password reset by an emailed link, clears the username's. The wait never grows past a minute, so
 nobody can lock someone else out, and while it lasts even the right password is answered `429`
@@ -273,7 +274,7 @@ connected MCP client. Point the user at
 Deleting an account, in order:
 
 1. Sends a `Delete` of the actor to the user's followers on other servers, so they drop the follow
-   and the cached profile.
+   and the cached profile. Then leaves the challenges the user joined, so their hosts' standings drop them.
 2. Revokes the Oura, Strava, Gravl, Dropbox and Wahoo grants upstream, and those at Byggvir collections, cancels
    the Withings notification subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin,
    Withings and Wahoo user mappings.
@@ -283,9 +284,9 @@ Deleting an account, in order:
    this step the user's role and database keep signup from taking the name.
 4. Drops the user's database and Postgres role: every metric, activity, location, setting,
    integration token, passkey, feed post, follower and key pair.
-5. Removes every central row that names the user (admin entry, OAuth codes and tokens, API tokens, passkey user
-   handle, single sign-on links, flows and codes, Oura and Strava mappings, the `user_accounts` row and the usage counters) and clears their
-   name from the shared import jobs they started.
+5. Removes every central row that names the user (admin entry, OAuth codes and tokens, API tokens, session
+   confirmations, passkey user handle, single sign-on links, flows and codes, Oura and Strava mappings, the
+   `user_accounts` row and the usage counters) and clears their name from the shared import jobs they started.
 
 Steps 1 and 2 are best effort: a server or provider that cannot be reached is logged and skipped.
 Dropping the database must succeed; if it fails the request answers 500 and can be retried (the
@@ -367,17 +368,20 @@ their account. No new data is stored until the plan is renewed:
 - Authenticated REST writes (`POST`, `PUT`, `PATCH`, `DELETE`) answer `402` with
   `{ "success": false, "error": "This account is read-only until the plan is renewed", "payment_url": … }`
   (the `AccountReadOnlyResponse` schema in the OpenAPI document).
-  Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email`, passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), marking
+  Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email` and its verification, changing the password,
+  passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), API tokens (`/auth/tokens`), renewing
+  the session and signing out everywhere, connecting an MCP client and disconnecting an app or a Health Bridge device, marking
   notifications read, the notification switches (`PUT /notifications/types/:type`), browser push
   (`POST /notifications/push/subscriptions`, `DELETE /notifications/push/subscriptions/:id`,
-  `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and the
-  previews that store nothing (`POST /autoshare-rules/preview`, `/deduction-rules/preview`,
-  `/feed/activities/:id/preview` and `/feed/exercises/preview`).
+  `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and what
+  is a `POST` but stores nothing of the account's: correlations, previews and looking up a barcode.
+  `packages/api-spec/src/read-only.ts` has the list.
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
   `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notification_read`,
-  `mark_all_notifications_read`, `set_notification_preference`, `delete_push_subscription` and
-  `send_test_push` still work (`run_notification_action` does not).
+  `mark_all_notifications_read`, `set_notification_preference`, `delete_push_subscription`,
+  `send_test_push`, `disconnect_app` and `revoke_health_bridge_device` still work
+  (`run_notification_action` does not).
 - OwnTracks posts answer `402` with the same body.
 - Oura, Strava, Withings and Wahoo webhooks are acknowledged but not processed, and the background and on-demand
   pulls (Oura, Garmin, Gravl, Dropbox, Withings, Wahoo, RescueTime, Last.fm, calendars) skip the user. Strava jobs queued

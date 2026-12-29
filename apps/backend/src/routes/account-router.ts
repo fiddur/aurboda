@@ -27,6 +27,7 @@ import { sendTooManyRequests } from '../api/rate-limit-middleware.ts'
 import { sessionOnly } from '../api/session-only.ts'
 import { accountDeletionStatus } from '../services/account-deletion.ts'
 import { type AccountEmailDeps, getAccountEmail, setAccountEmail } from '../services/account-email.ts'
+import { askingToken } from '../services/bearer-user.ts'
 import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
@@ -157,8 +158,11 @@ export const createAccountRouter = (
       validateBody(removePasswordBodySchema),
       async (req, res) => {
         const user = req.user!
-        const result = await accountPassword.remove(user, req.body, () =>
-          accountPassword.beginAttempt(req, user),
+        const result = await accountPassword.remove(
+          user,
+          req.body,
+          () => accountPassword.beginAttempt(req, user),
+          askingToken(req),
         )
         if (result.ok) return res.json({ success: true, token: result.token })
         if (result.error === 'rate_limited') {

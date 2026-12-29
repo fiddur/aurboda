@@ -71,7 +71,7 @@ Everything above feeds a common data model, so every feature works across every 
 - **Explore** -- [timeline](docs/features/timeline.md), [dashboards](docs/features/dashboard.md), [maps of where you've been](docs/features/places.md), and full-resolution [activity tracks, routes and segments](docs/features/routes-and-segments.md)
 - **Analyze** -- [trends with EMA smoothing](docs/features/trends.md), [correlations](docs/features/correlations.md) (Pearson, chi-squared, relative risk), and [goals](docs/features/goals.md)
 - **Track health** -- [sleep](docs/features/sleep.md), [HR zones](docs/features/hr-zones.md), [training load](docs/features/training-load.md), [lab results](docs/features/lab-reports.md) (with a [metric catalogue](docs/features/metric-catalog.md) of lab values and body measurements, converting units), and [active-calorie computation](docs/features/calories.md)
-- **Organize life** -- [activities](docs/features/activity-types.md) (with [timers](docs/features/activity-timers.md) to start and stop, [strength session logging](docs/features/strength-logging.md), [strength plans](docs/features/strength-plans.md), a [strength score](docs/features/strength-score.md) and [muscle recovery](docs/features/muscle-recovery.md)), [meals & nutrition](docs/features/meals.md), places, [screen time](docs/features/screentime-categories.md), [people](docs/features/people.md) in your life with their important dates, and [comments](docs/features/comments.md) on anything, which make up a [journal](docs/features/journal.md)
+- **Organize life** -- [activities](docs/features/activity-types.md) (with [timers](docs/features/activity-timers.md) to start and stop, [strength session logging](docs/features/strength-logging.md), [strength plans](docs/features/strength-plans.md), a [strength score](docs/features/strength-score.md) and [muscle recovery](docs/features/muscle-recovery.md)), [meals & nutrition](docs/features/meals.md), places, [every kind of measurement](docs/features/metric-types.md), [screen time](docs/features/screentime-categories.md), [people](docs/features/people.md) in your life with their important dates, and [comments](docs/features/comments.md) on anything, which make up a [journal](docs/features/journal.md)
 - **Automate** -- [deduction rules](docs/features/deduction-rules.md) that create activities from your data, plus custom activity types
 - **Share** -- read-only [public dashboards and federated challenges](docs/features/sharing.md) across Aurboda instances, plus a [federated activity feed](docs/features/feed.md) followable from Mastodon
 - **Stay informed** -- [notifications](docs/features/notifications.md) under a 🛎 bell, with per-type in-app and push switches, and your own recurring [reminders](docs/features/reminders.md)
@@ -184,7 +184,7 @@ More in the [Places docs](docs/features/places.md).
 
 ## AI-Ready via MCP
 
-Connect Claude or other MCP-compatible AI assistants to your self-hosted instance. The AI gets full access to query your health data, find correlations, and generate personalized insights.
+Connect Claude or other MCP-compatible AI assistants to your self-hosted instance. The AI can query your health data, find correlations, and generate personalized insights. When you connect it, you choose whether it may change your data too, or only read it.
 
 <p align="center">
   <img src="apps/web/public/screenshots/ai-insights.jpg" alt="AI-generated health insights analyzing sleep-exercise correlation" width="400" />
@@ -199,8 +199,10 @@ Example queries an AI can answer:
 - "Show me days where I hit my Zone 2 cardio goals"
 - "What's the probability of a headache the day after poor sleep?"
 
-More in the [MCP server docs](docs/mcp-server.md). Other apps can sign people in with their Aurboda account:
-see [Signing in with Aurboda](docs/mastodon-api.md).
+More in the [MCP server docs](docs/mcp-server.md). A script uses an API token, which can be limited to reading
+or to changing chosen areas: see [API
+tokens](docs/mcp-server.md#bearer-token-for-claude-desktop--api-clients). Other apps can sign people in with
+their Aurboda account: see [Signing in with Aurboda](docs/mastodon-api.md).
 
 ## Correlation Analysis
 
@@ -339,6 +341,9 @@ PGUSER=aurboda_service
 PGPASSWORD=your_password
 SESSION_SECRET=your_32_byte_secret
 ```
+
+PostgreSQL has to ask for passwords on that connection, also from localhost, or password sign-in is refused: see
+[PostgreSQL must check passwords](docs/docker.md#postgresql-must-check-passwords).
 
 The data export (Settings → Export all data) runs `pg_dump`, so it needs a PostgreSQL client on `PATH` at
 least as new as the database server (e.g. `postgresql-client-16`).

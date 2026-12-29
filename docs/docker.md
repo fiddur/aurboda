@@ -167,11 +167,11 @@ still there. Migrations are not undone, though, and the older release ignores wh
 one stored only in its new columns, so back up before upgrading (see
 [PostgreSQL Data](#postgresql-data)) if you may want to return to exactly where you were.
 
-Rolling back past the release that brought renewable web sessions (see
-[account-recovery.md](account-recovery.md#how-long-a-session-lasts)) can sign browsers out: an older
-release reads such a session as one without an issue time, and refuses it for an account whose sessions
-were ended once (a password change or reset, or **Sign out everywhere**). Sign in again; the Android app,
-API tokens and data are not affected.
+Rolling back past the release that brought renewable sessions (see
+[account-recovery.md](account-recovery.md#how-long-a-session-lasts)) can sign browsers and the Android
+app out: an older release reads such a session as one without an issue time, and refuses it for an
+account whose sessions were ended once (a password change or reset, or **Sign out everywhere**). Sign
+in again; API tokens and data are not affected.
 
 The server carries the Android app built from its own commit, at `/api/android/aurboda.apk`, and the app
 updates from the server it is signed in to ([Update channels](android-app.md#update-channels)): upgrading the
@@ -205,6 +205,90 @@ services:
       - API_BASE_URL=http://localhost:8080/api
     restart: unless-stopped
 ```
+
+### PostgreSQL must check passwords
+
+Aurboda keeps no passwords of its own. Each account is a PostgreSQL role, and signing in with a password
+means connecting as that role. So PostgreSQL has to ask for a password on the connections Aurboda makes.
+Where it lets them in without one (`trust`, or a `peer` or `cert` line that fits, in `pg_hba.conf`), Aurboda
+refuses password sign-in: the login page says that password sign-in does not work on this server right now, and
+the server log names the reason, at startup too. OwnTracks phones that use the account's password are refused as
+well. Sessions already signed in, passkeys, sign-in providers and API tokens (also in OwnTracks) keep working.
+
+The bundled `docker-compose.yml` needs no change. The `postgres` and `postgis` images ask for a password on
+connections from other containers, but not on the Unix socket, `127.0.0.1` or `::1`. It matters when
+Aurboda and PostgreSQL
+
+- share a network, as containers of one Kubernetes pod or with `network_mode: service:postgres`,
+- run directly on the same machine, with a cluster made by a plain `initdb`, or
+- use `POSTGRES_HOST_AUTH_METHOD=trust`.
+
+To fix it, first set the service account's password to the one in `PGPASSWORD`; a wrong one went unnoticed
+while PostgreSQL did not ask:
+
+```bash
+docker compose exec postgres psql -U aurboda_service -d postgres -c '\password aurboda_service'
+```
+
+Then list the accounts whose password is stored in the old md5 form, as PostgreSQL 13 and older do:
+
+```bash
+docker compose exec postgres psql -U aurboda_service -d postgres -c "SELECT rolname FROM pg_authid WHERE rolpassword LIKE 'md5%'"
+```
+
+If it lists any, write `md5` in place of the last `scram-sha-256` in the next command. `md5` accepts both forms,
+while `scram-sha-256` refuses the listed accounts, and Aurboda cannot connect at all when `aurboda_service` is
+one of them.
+
+Now let PostgreSQL ask on every TCP connection. The file is in the data volume, so neither a newer image nor a
+changed environment variable changes it:
+
+```bash
+docker compose exec postgres sh -c 'sed -i -E "/^host[[:space:]]+(all|replication)[[:space:]]+all[[:space:]]/s/(trust|md5|scram-sha-256)$/scram-sha-256/" "$PGDATA/pg_hba.conf"'
+docker compose exec postgres psql -U aurboda_service -d postgres -c 'SELECT pg_reload_conf()'
+```
+
+If you chose the wrong one, run both commands again with the other. Last, look at the result:
+
+```bash
+docker compose exec postgres psql -U aurboda_service -d postgres -c 'SELECT type, database, user_name, address, auth_method, error FROM pg_hba_file_rules'
+```
+
+Every line whose type starts with `host` should now say `scram-sha-256` or `md5`. Change one that still says
+`trust` in the file by hand, and reload again. `error` has to be empty in every line: with a mistake in any of
+them PostgreSQL keeps the rules it had.
+
+Without Docker Compose, run the same `psql` commands as a superuser, and the `sed` on the file that
+`SHOW hba_file` names. The `sed` of macOS needs `-i ''` in place of `-i`.
+
+Password sign-in works again at once, without restarting Aurboda. Each account's password is the one it
+last set; one that is forgotten is replaced by a [recovery link](account-recovery.md) or with
+`\password <username>` in `psql`.
+
+If others could reach the server while PostgreSQL did not ask, someone may have signed in without knowing a
+password, and none of the above ends that. Go through these steps for every account, the admins' first:
+
+1. Use **Sign out everywhere** on the user's [admin page](admin.md#signing-a-user-out). If the user cannot sign
+   in with the password they know, someone may have changed it: set one with `\password <username>` as above.
+2. The user signs in and checks that the email address under **Settings → Profile** is theirs, since recovery
+   links go to it, and that they know every passkey and linked sign-in provider in Settings.
+3. The user sets a new password under **Settings → Password**, which signs out everyone else. An account without
+   a password uses **Settings → Sessions → Sign out everywhere** instead. If **Settings → Password** offers to
+   remove a password the user never set, someone else has set one: replace it with `\password <username>` as
+   above, and let the user remove it there, which signs out everyone else too.
+4. The user looks through their API tokens and connected apps in Settings, and their Health Bridge devices under
+   Data sources, which all keep working after that, and once more at what step 2 names.
+
+An admin's account gives access to more: look through the [sign-in providers](sso.md), the
+[mail server](admin.md#email-smtp) and the other admin settings, and cancel outstanding
+[invitations](admin.md#invitations).
+
+The `local` line stays as it is, so `psql` and `pg_dump` run inside the container, and the `pg_isready`
+health check, need no password. Tools that connect to `127.0.0.1` do (`PGPASSWORD` or `~/.pgpass`). If
+`PGHOST` is a socket directory, set it to `127.0.0.1` instead of changing the `local` line.
+
+For a new volume, set `POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256` and leave
+`POSTGRES_HOST_AUTH_METHOD` unset. Both are read only when the volume is created.
 
 ## Production Deployment
 
@@ -517,13 +601,12 @@ starts it. Another version changes the models.
 Some packages are held at an exact version in `package.json`, and Dependabot ignores them
 (`.github/dependabot.yml`). Upgrading one is its own pull request:
 
-| Package                               | Held at | Why                                                                                               |
-| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `pg`                                  | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
-| `pg-boss`                             | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
-| `node-ical` (with `rrule-temporal` 1) | 0.25.1  | Later versions fail a whole calendar feed on one invalid recurrence rule                          |
-| `zod`                                 | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin models                       |
-| `oxfmt`                               | 0.41.0  | A newer formatter reformats files across the repository                                           |
+| Package   | Held at | Why                                                                                               |
+| --------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `pg`      | 8.17.2  | 8.23 fails sign-in for a password with non-ASCII characters                                       |
+| `pg-boss` | 12.6.0  | Later 12.x changes the job types and migrates its own schema, which overlapping deploys must plan |
+| `zod`     | 4.3.6   | 4.6 changes what `z.iso.datetime()` accepts and the generated Kotlin models                       |
+| `oxfmt`   | 0.41.0  | A newer formatter reformats files across the repository                                           |
 
 ### Cutting a release
 

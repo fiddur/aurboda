@@ -1,9 +1,10 @@
-import type { OAuthAuthorizationBody, OAuthClientInfoResponse } from '@aurboda/api-spec'
+import type { McpClientAccess, OAuthAuthorizationBody, OAuthClientInfoResponse } from '@aurboda/api-spec'
 
 import axios from 'axios'
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
+import { useIsAdmin } from '../../components/useIsAdmin'
 import { apiErrorMessage, authorizeOAuthClient, fetchOAuthClient } from '../../state/api'
 import { auth, logout } from '../../state/auth'
 import { isUnauthorized, loginReturningTo } from '../../utils/oidc'
@@ -19,7 +20,7 @@ import '../Login/style.css'
 import './style.css'
 
 type Client = Required<Pick<OAuthClientInfoResponse, 'client_id' | 'client_name' | 'redirect_uris'>> &
-  Pick<OAuthClientInfoResponse, 'scopes' | 'website'>
+  Pick<OAuthClientInfoResponse, 'last_access' | 'scopes' | 'website'>
 
 const ErrorPanel = ({ message }: { message: string }) => (
   <div class="login-page oauth-consent">
@@ -97,8 +98,65 @@ function AppAccess({ client, labels, username }: { client: Client; labels: strin
   )
 }
 
+const FULL_HELP =
+  'It can read and change your data, but not change how you sign in, export all your data at once or delete your account.'
+
+function McpAccess({
+  access,
+  client,
+  disabled,
+  onChange,
+  username,
+}: {
+  access: McpClientAccess
+  client: Client
+  disabled: boolean
+  onChange: (access: McpClientAccess) => void
+  username: string
+}) {
+  const isAdmin = useIsAdmin()
+  const choices = [
+    {
+      help: isAdmin ? `${FULL_HELP} It can also run this server.` : FULL_HELP,
+      label: 'Full access',
+      value: 'full',
+    },
+    {
+      help: `It can read all your data, and change nothing.${client.last_access === 'read' ? ' You chose this the last time.' : ''}`,
+      label: 'Read only',
+      value: 'read',
+    },
+  ] as const
+  return (
+    <>
+      <p>
+        <strong>{client.client_name}</strong> wants to access your Aurboda account <strong>{username}</strong>
+        .
+      </p>
+      <fieldset class="oauth-consent-access" disabled={disabled}>
+        <legend>What may it do?</legend>
+        {choices.map(({ help, label, value }) => (
+          <div key={value} class="oauth-consent-choice">
+            <input
+              id={`access-${value}`}
+              type="radio"
+              name="access"
+              aria-describedby={`access-${value}-help`}
+              checked={access === value}
+              onChange={() => onChange(value)}
+            />
+            <label for={`access-${value}`}>{label}</label>
+            <p id={`access-${value}-help`}>{help}</p>
+          </div>
+        ))}
+      </fieldset>
+    </>
+  )
+}
+
 function Consent({ request }: { request: OAuthAuthorizationBody }) {
   const [client, setClient] = useState<Client | null>(null)
+  const [chosen, setChosen] = useState<McpClientAccess | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -111,6 +169,7 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
           setClient({
             client_id: data.client_id,
             client_name: data.client_name,
+            last_access: data.last_access,
             redirect_uris: data.redirect_uris,
             scopes: data.scopes,
             website: data.website,
@@ -152,16 +211,25 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
     return <ErrorPanel message="This connection request asks for more than the app registered." />
   }
 
+  const isMcpClient = access.kind === 'account'
+  const mcpAccess = chosen ?? client.last_access ?? 'full'
+
   const onAllow = async () => {
     setError(null)
     setBusy(true)
     try {
-      const data = await authorizeOAuthClient(request)
-      if (data.redirect_url) {
+      const data = await authorizeOAuthClient(isMcpClient ? { ...request, access: mcpAccess } : request)
+      if (mcpAccess === 'read' && data.redirect_url && data.access !== 'read') {
+        // An older server, while a deploy has both running, does not know the choice: its code is for full access.
+        setError(
+          'This server could not give read only access just now, so nothing was connected. Try again in a few minutes.',
+        )
+      } else if (data.redirect_url) {
         window.location.assign(data.redirect_url)
         return
+      } else {
+        setError(data.error ?? 'The connection could not be allowed.')
       }
-      setError(data.error ?? 'The connection could not be allowed.')
     } catch (err) {
       if (isUnauthorized(err)) {
         logout()
@@ -180,11 +248,13 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
       {access.kind === 'app' ? (
         <AppAccess client={client} labels={access.labels} username={username} />
       ) : (
-        <p>
-          <strong>{client.client_name}</strong> wants to access your Aurboda account{' '}
-          <strong>{username}</strong>. It will be able to read and change your data, but not to change how you
-          sign in, export all your data at once or delete your account.
-        </p>
+        <McpAccess
+          access={mcpAccess}
+          client={client}
+          disabled={busy}
+          onChange={setChosen}
+          username={username}
+        />
       )}
       <p>
         You will be sent back to{' '}

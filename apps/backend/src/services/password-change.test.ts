@@ -1,7 +1,9 @@
 import { describe, expect, test, vi } from 'vitest'
 
+import type { TokenOptions } from '../auth.ts'
 import type { MailMessage } from './email-templates.ts'
 
+import { createTestConfirmations } from '../test/confirmations.ts'
 import { createPasswordChange, createPasswordRemoval, type PasswordAttempt } from './password-change.ts'
 
 const NOW = new Date('2026-12-15T12:00:00Z')
@@ -14,12 +16,17 @@ const setup = ({
   otherWayIn = true,
 } = {}) => {
   const steps: string[] = []
+  const clock = { now: NOW }
+  const confirmations = createTestConfirmations({
+    auth: { createToken: (username, options) => `session-for-${username}@${options?.issuedAt?.getTime()}` },
+    now: () => clock.now,
+  })
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
   const deps = {
     audit: vi.fn(async (_username: string, _message: string) => {}),
     checkPassword: vi.fn(async (_username: string, given: string) => given === password),
-    createSessionToken: vi.fn(
-      (username: string, issuedAt: Date) => `session-for-${username}@${issuedAt.getTime()}`,
+    createSessionToken: vi.fn((username: string, issuedAt: Date) =>
+      confirmations.signIn(username, { issuedAt }),
     ),
     getPasswordLogin: vi.fn(async (_username: string) => passwordLogin),
     hasAccountRow: vi.fn(async (_username: string) => accountRow),
@@ -47,6 +54,9 @@ const setup = ({
   const beginAttempt = vi.fn((): PasswordAttempt => attempt)
   const removalDeps = {
     ...deps,
+    carryOver: vi.fn(confirmations.carryOver),
+    createToken: (username: string, options: TokenOptions) =>
+      `plain-for-${username}@${options.issuedAt?.getTime()}`,
     hasOtherWayIn: vi.fn(async (_username: string) => otherWayIn),
     newPassword: () => 'random password',
     setPasswordLogin: vi.fn(async (_username: string, _enabled: boolean) => {
@@ -58,6 +68,8 @@ const setup = ({
     attempt,
     beginAttempt,
     change: createPasswordChange(deps),
+    clock,
+    confirmations,
     deps,
     remove: createPasswordRemoval(removalDeps),
     removalDeps,
@@ -67,6 +79,15 @@ const setup = ({
 }
 
 const body = { current_password: 'old secret', new_password: 'new secret' }
+
+test.each(['change', 'remove'] as const)('the session a password %s starts is confirmed', async (action) => {
+  const { [action]: run, beginAttempt, confirmations } = setup()
+  const result = await run('alice', body, beginAttempt, 'asking')
+  if (!result.ok) throw new Error(result.error)
+  expect(await confirmations.confirmedUntil('alice', result.token)).toEqual(
+    new Date(NOW.getTime() + 30 * 60_000),
+  )
+})
 
 describe('createPasswordChange', () => {
   test('sets the password, ends other sessions and answers a token issued at that time', async () => {
@@ -173,7 +194,7 @@ describe('createPasswordRemoval', () => {
 
   test('replaces the password with a random one, marks it unused, ends other sessions and notifies', async () => {
     const { attempt, beginAttempt, remove, removalDeps, sent, steps } = setup()
-    expect(await remove('alice', removal, beginAttempt)).toEqual({
+    expect(await remove('alice', removal, beginAttempt, 'asking')).toEqual({
       ok: true,
       token: `session-for-alice@${NOW.getTime() + 1}`,
     })
@@ -186,14 +207,29 @@ describe('createPasswordRemoval', () => {
     expect(sent[0].message.subject).toBe('Your Aurboda password was removed')
   })
 
-  test('works with password sign-in off', async () => {
-    const { beginAttempt, remove } = setup({ passwordsOn: false })
-    expect((await remove('alice', removal, beginAttempt)).ok).toBe(true)
+  describe('with password sign-in off', () => {
+    const TOKEN = `plain-for-alice@${NOW.getTime() + 1}`
+
+    test('works, but does not confirm the session', async () => {
+      const { beginAttempt, confirmations, remove } = setup({ passwordsOn: false })
+      expect(await remove('alice', removal, beginAttempt, 'asking')).toEqual({ ok: true, token: TOKEN })
+      expect(await confirmations.confirmedUntil('alice', TOKEN)).toBeNull()
+    })
+
+    test('keeps the end of a confirmation the asking session has', async () => {
+      const { beginAttempt, clock, confirmations, remove } = setup({ passwordsOn: false })
+      const asking = await confirmations.signIn('alice', { issuedAt: NOW })
+      const end = await confirmations.confirmedUntil('alice', asking)
+      clock.now = new Date(NOW.getTime() + 10 * 60_000)
+      const result = await remove('alice', removal, beginAttempt, asking)
+      if (!result.ok) throw new Error(result.error)
+      expect(await confirmations.confirmedUntil('alice', result.token)).toEqual(end)
+    })
   })
 
   test('a wrong password is a failed attempt and changes nothing', async () => {
     const { attempt, beginAttempt, remove, removalDeps } = setup()
-    expect(await remove('alice', { current_password: 'guess' }, beginAttempt)).toEqual({
+    expect(await remove('alice', { current_password: 'guess' }, beginAttempt, 'asking')).toEqual({
       error: 'wrong_password',
       ok: false,
     })
@@ -205,7 +241,7 @@ describe('createPasswordRemoval', () => {
   test('is rate-limited like a login', async () => {
     const { remove } = setup()
     const limited = vi.fn((): PasswordAttempt => ({ allowed: false, retry_after_seconds: 30 }))
-    expect(await remove('alice', removal, limited)).toEqual({
+    expect(await remove('alice', removal, limited, 'asking')).toEqual({
       error: 'rate_limited',
       ok: false,
       retry_after_seconds: 30,
@@ -214,14 +250,20 @@ describe('createPasswordRemoval', () => {
 
   test('is refused when the password is the only way in', async () => {
     const { beginAttempt, remove, removalDeps } = setup({ otherWayIn: false })
-    expect(await remove('alice', removal, beginAttempt)).toEqual({ error: 'only_way_in', ok: false })
+    expect(await remove('alice', removal, beginAttempt, 'asking')).toEqual({
+      error: 'only_way_in',
+      ok: false,
+    })
     expect(removalDeps.setPassword).not.toHaveBeenCalled()
     expect(removalDeps.setPasswordLogin).not.toHaveBeenCalled()
   })
 
   test('is refused for an account with no password, before it is checked', async () => {
     const { beginAttempt, remove } = setup({ passwordLogin: false })
-    expect(await remove('alice', removal, beginAttempt)).toEqual({ error: 'no_password', ok: false })
+    expect(await remove('alice', removal, beginAttempt, 'asking')).toEqual({
+      error: 'no_password',
+      ok: false,
+    })
     expect(beginAttempt).not.toHaveBeenCalled()
   })
 })

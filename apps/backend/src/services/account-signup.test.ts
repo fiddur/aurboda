@@ -23,7 +23,7 @@ const setup = ({
       getSignupMode: vi.fn(async () => mode),
       isUsernameDeleted: vi.fn(async (u: string) => deleted.includes(u)),
     },
-    createToken: (u: string) => `token-${u}`,
+    createToken: async (u: string) => `token-${u}`,
     invitationAuth: {
       validateInvitationToken: async (t: string) =>
         ({

@@ -11,8 +11,9 @@ export const SESSION_ONLY_MCP_CLIENT_MESSAGE =
 
 /**
  * Goes after the auth (and admin) middleware on every route in `SESSION_ONLY_OPERATIONS`: those that
- * change a way into an account, hand out or end a whole account, or change the server's settings or
- * sign-in. What such a route does would outlive the revocation of the API token that asked for it.
+ * change a way into an account, hand out or end a whole account, send its notifications to a browser, or
+ * change the server's settings or sign-in. What such a route does would outlive the revocation of the API
+ * token that asked for it.
  */
 export const sessionOnly: AnyMiddleware = (req, _res, next) =>
   isApiTokenRequest(req) ? next(httpError(403, SESSION_ONLY_MESSAGE)) : next()

@@ -113,10 +113,12 @@ the numbers out from those. Nothing is stored before **Add to `<meal>`**, and ev
   cannot be counted, so it is not offered, and it is refused when it is picked. The first 60 lines are searched.
 - **The name** is the line without its amount, what is in parentheses, what follows the first comma, and what the
   ingredient is for: "1 msk smör till stekning" is "smör", and "salt to taste" is "salt".
-- **The amount** is counted in the food's base unit or in one of its portions. When the line says how large a package
-  or a piece is, that is the amount: "1 burk kokosmjölk (400 ml)" is 400 ml, and "2 kycklingfiléer à 150 g" is 300 g.
-  "2 burkar (400 g)" stays two, since 400 g can be of each or of both, and "1 paket lax (4 à 125 g)" is 500 g. A line
-  with a weight or a volume of its own keeps that. Of a range, as "2-3 dl" or "2 à 3 dl", the middle is taken.
+- **The amount** is counted in the food's base unit or in one of its portions. When the line says how large a
+  package or a piece is, that is the amount: "1 burk kokosmjölk (400 ml)" is 400 ml, and "2 kycklingfiléer à 150 g"
+  is 300 g. "2 burkar (400 g)" stays two, since 400 g can be of each or of both, and "1 paket lax (4 à 125 g)" is
+  500 g. So is "4 laxfiléer (4 à 125 g)", which says its number twice, but "2 paket lax (2 à 125 g)" stays two,
+  since that can be two pieces or four. A line with a weight or a volume of its own keeps that. Of a range, as "2-3
+  dl" or "2 à 3 dl", the middle is taken.
 - **Leave out** drops a line, and **Take back** returns it. Water, also warm or as ice, has nothing to count and gets
   no row.
 
@@ -205,13 +207,16 @@ now, which other nutrients differ, the number of portions, or a weight) and has 
   the food was edited by hand since the last read, the notice says that those edits are replaced.
 - **Keep mine** closes the notice. It is there again the next time.
 
-A refresh keeps the food's name, icon, default amount, the name of its base unit and the portions the person
-added. When a recipe goes from per portion to per 100 g, or the other way, the base unit follows. With the weight of
-a portion, the person's own portions are converted, and the old base unit becomes a portion that meals and composite
-foods counted in it now use, so "2 bullar" stays two buns. What was logged without a quantity counts as the old
-base quantity. Without a known weight the person's portions are removed, since their size would be wrong, a default
-amount that counted in them or in the old base unit is cleared, and what was logged in the old base unit, or without a
-unit, keeps its numbers for good.
+A refresh keeps the food's name, icon, default amount, the name of its base unit and the portions the person added.
+When a recipe goes from per portion to per 100 g, or the other way, the base unit follows. With the weight of a
+portion, the person's own portions are converted, and the old base unit becomes a portion that meals and composite
+foods counted in it now use, so "2 bullar" stays two buns. What was logged without a quantity counts as the old base
+quantity. A portion that has the name of the new base unit becomes the base unit when it is of the same size, as `g`
+does once the food is per 100 g. Otherwise its weight goes in its name, on the meals too: "bullar (50 g)" when one
+of the `bullar` is 40 g now. A portion with its weight in its name keeps that weight when the page gives the base
+unit another. Without a known weight the person's portions are removed, since their size would be
+wrong, a default amount that counted in them or in the old base unit is cleared, and what was logged in the old base
+unit, or without a unit, keeps its numbers for good.
 
 The base unit also follows when it was edited by hand to another measure, as "3 dl" for what the recipe calls a
 portion. The whole of it is then taken as one portion: a refresh makes the portion the base unit and `dl` a portion of

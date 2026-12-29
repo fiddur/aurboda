@@ -3,27 +3,37 @@ import type { Client } from 'pg'
 import { NO_ACCOUNT_RECORD_ERROR } from '@aurboda/api-spec'
 import express from 'express'
 import supertest from 'supertest'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { AdminUsers } from '../services/admin-users.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { SignupBudget } from '../services/rate-limit.ts'
+import type { ConfirmationWays } from '../services/session-confirmations.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
 import { createAuth, SESSION_MAX_AGE_MS } from '../auth.ts'
 import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
-import { createBearerUser } from '../services/bearer-user.ts'
+import { createBearerUser, requestTokenNeed } from '../services/bearer-user.ts'
 import { createSessionRevocation } from '../services/session-revocation.ts'
 import { createSessionsValidFrom } from '../services/sessions-valid-from.ts'
+import { createMemoryConfirmationStore, createTestConfirmations } from '../test/confirmations.ts'
+import { createTestApiTokenAuth } from '../test/fake-api-tokens-db.ts'
 import { registerAuthRoutes } from './auth-routes.ts'
 import { createAdminMiddleware } from './middleware.ts'
 import { SESSION_ONLY_MESSAGE } from './session-only.ts'
 
 const NOW = Date.UTC(2026, 11, 25, 12)
+const MINUTE = 60_000
+const WAYS: ConfirmationWays = {
+  passkey: true,
+  password: true,
+  providers: [{ display_name: 'Google', id: 'google', login_hint: 'alice@example.com' }],
+  recovery_email: false,
+}
 const none = <T>() => ({}) as T
 
 const setup = ({ withoutRow = [] as string[] } = {}) => {
@@ -35,20 +45,21 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     sessionsValidFrom: sessionsValidFrom.get,
   })
   const unauthorized = httpError(401, 'Unauthorized')
-  const bearerUser = createBearerUser({
-    auth,
-    resolveApiToken: async (token) => (token === 'aur_pat_root' ? 'root' : null),
-  })
+  const { apiTokenAuth } = createTestApiTokenAuth([{ token: 'aur_pat_root', username: 'root' }])
+  const bearerAuth = createBearerUser({ apiTokens: apiTokenAuth, auth })
   const authMiddleware: AnyMiddleware = async (req, _res, next) => {
-    const user = await bearerUser(req)
-    if (!user) return next(unauthorized)
-    req.user = user
+    const verdict = await bearerAuth.authorize(req, requestTokenNeed(req))
+    if (verdict.outcome !== 'accepted') return next(unauthorized)
+    req.user = verdict.user
     hooks.afterAuthentication()
     next()
   }
+  const { store } = createMemoryConfirmationStore()
+  const confirmations = createTestConfirmations({ auth, now: () => new Date(clock.now), store })
   const centralDb = { isAdmin: async (user: string) => user === 'root' } as unknown as CentralDb
   const sessionRevocation = createSessionRevocation({
     audit: async () => {},
+    carryOver: confirmations.carryOver,
     createToken: auth.createToken,
     hasAccountRow: async (user) => {
       hooks.duringAccountLookup()
@@ -67,6 +78,9 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     auth,
     authMiddleware,
     centralDb,
+    clearApiTokenNotice: async () => {},
+    confirmations,
+    confirmationWays: async (username) => (username === 'alice' ? WAYS : { ...WAYS, passkey: false }),
     failedLogins: none<FailedLogins>(),
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
@@ -107,9 +121,15 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
 
   const post = (path: string, token: string) =>
     supertest(app).post(path).set('Authorization', `Bearer ${token}`)
-  const whoami = (token: string) =>
-    supertest(app).get('/auth/session').set('Authorization', `Bearer ${token}`)
-  return { auth, clock, hooks, post, sessionsValidFrom, whoami }
+  const get = (path: string, token: string) =>
+    supertest(app).get(path).set('Authorization', `Bearer ${token}`)
+  const whoami = (token: string) => get('/auth/session', token)
+  const confirmedUntil = async (token: string) => {
+    const res = await get('/auth/confirmation', token)
+    expect(res.status).toBe(200)
+    return res.body.confirmed_until
+  }
+  return { auth, clock, confirmations, confirmedUntil, get, hooks, post, sessionsValidFrom, store, whoami }
 }
 
 const ROUTES = ['/auth/session/renew', '/auth/sessions/revoke-all', '/admin/users/alice/sessions/revoke-all']
@@ -132,6 +152,89 @@ describe.each(ROUTES)('POST %s', (path) => {
     expect((await post(path, token)).status).toBe(401)
   })
 })
+
+describe('GET /auth/confirmation', () => {
+  test('answers until when the session is confirmed, and the ways the account has', async () => {
+    const { clock, confirmations, get } = setup()
+    const token = await confirmations.signIn('alice')
+    clock.now += 29 * MINUTE
+    const res = await get('/auth/confirmation', token)
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ ...WAYS, confirmed_until: '2026-12-25T12:30:00.000Z', success: true })
+  })
+
+  test('null once that is over, and for a session without a record', async () => {
+    const { auth, clock, confirmations, confirmedUntil } = setup()
+    const token = await confirmations.signIn('root')
+    expect(await confirmedUntil(auth.createToken('root'))).toBeNull()
+    clock.now += 30 * MINUTE
+    expect(await confirmedUntil(token)).toBeNull()
+  })
+
+  test("the ways are the asking account's", async () => {
+    const { auth, get } = setup()
+    expect((await get('/auth/confirmation', auth.createToken('root'))).body.passkey).toBe(false)
+  })
+
+  test('refuses an API token with 403, and no session with 401', async () => {
+    const { get } = setup()
+    const res = await get('/auth/confirmation', 'aur_pat_root')
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({ error: SESSION_ONLY_MESSAGE, success: false })
+    expect((await get('/auth/confirmation', 'nonsense')).status).toBe(401)
+  })
+})
+
+describe('GET /auth/token', () => {
+  test('gives a token that is not confirmed, from a session that is', async () => {
+    const { confirmations, confirmedUntil, get } = setup()
+    const res = await get('/auth/token', await confirmations.signIn('alice'))
+    expect(res.status).toBe(200)
+    expect(await confirmedUntil(res.body.token)).toBeNull()
+  })
+})
+
+describe.each(['/auth/session/renew', '/auth/sessions/revoke-all'])(
+  'the confirmation of the session, over POST %s',
+  (path) => {
+    test('keeps its end', async () => {
+      const { clock, confirmations, confirmedUntil, post } = setup()
+      const signedIn = await confirmations.signIn('alice')
+      clock.now += 10 * MINUTE
+      const first = await post(path, signedIn)
+      clock.now += 10 * MINUTE
+      const second = await post(path, first.body.token)
+
+      expect(second.status).toBe(200)
+      expect(await confirmedUntil(second.body.token)).toBe('2026-12-25T12:30:00.000Z')
+      clock.now += 10 * MINUTE
+      expect(await confirmedUntil(second.body.token)).toBeNull()
+    })
+
+    test('does not come back once it is over, and does not come from nothing', async () => {
+      const { auth, clock, confirmations, confirmedUntil, post } = setup()
+      const ended = await confirmations.signIn('alice')
+      clock.now += 30 * MINUTE
+      expect(await confirmedUntil((await post(path, ended)).body.token)).toBeNull()
+      expect(await confirmedUntil((await post(path, auth.createToken('root'))).body.token)).toBeNull()
+    })
+
+    test('answers a working token when it cannot be carried over', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { auth, clock, post, store, whoami } = setup()
+      store.copySessionConfirmation = async () => {
+        throw new Error('relation "session_confirmations" does not exist')
+      }
+      const token = auth.createToken('alice')
+      clock.now += 1000
+      const res = await post(path, token)
+      expect(res.status).toBe(200)
+      expect((await whoami(res.body.token)).status).toBe(200)
+      expect(consoleError).toHaveBeenCalledTimes(1)
+      consoleError.mockRestore()
+    })
+  },
+)
 
 describe('POST /auth/session/renew', () => {
   test.each([
@@ -163,6 +266,19 @@ describe('POST /auth/session/renew', () => {
     clock.now += 1000
     hooks.afterAuthentication = () => sessionsValidFrom.set('alice', new Date(clock.now - 1))
     expect((await post('/auth/session/renew', token)).status).toBe(401)
+  })
+
+  test('hands out no session that works when they end while the confirmation is carried over', async () => {
+    const { auth, clock, post, sessionsValidFrom, store, whoami } = setup()
+    const token = auth.createToken('alice')
+    clock.now += 1000
+    store.copySessionConfirmation = async () => {
+      sessionsValidFrom.set('alice', new Date(clock.now + 1))
+      clock.now += 1000
+    }
+    const res = await post('/auth/session/renew', token)
+    expect(res.status).toBe(200)
+    expect((await whoami(res.body.token)).status).toBe(401)
   })
 })
 

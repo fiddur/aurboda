@@ -3,16 +3,20 @@ import {
   addMetricBodySchema,
   bulkMetricItemSchema,
   customMetricDefinitionSchema,
+  measurementsQuerySchema,
   metricCatalogQuerySchema,
   recalculateCaloriesBodySchema,
   tzSchema,
   updateCustomMetricBodySchema,
+  updateMeasurementBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
 import { auditError, auditInfo } from '../services/audit-log.ts'
 import { computeAndStoreCalories, computeAndStoreCaloriesAll } from '../services/calorie-computation.ts'
 import { listMetricCatalog, mergeCustomMetricService } from '../services/custom-metrics.ts'
+import { listMeasurements, updateMeasurement } from '../services/measurements.ts'
+import { listMetrics } from '../services/metric-list.ts'
 import {
   addCustomMetric,
   addMetric,
@@ -130,8 +134,36 @@ export const registerMetricTools = (server: McpServer, user: string) => {
   )
 
   server.tool(
+    'list_metrics',
+    "List every metric with its latest measurement: the built-in ones, the user's custom metrics, and names that hold measurements without a definition (`origin`). Each has its display name, unit and group. A metric with `derived_from` is worked out from that metric when it is read, so it has no measurements of its own; one that is `calculated` cannot be written, edited or deleted. The lab, body and test metrics that are added on first use are in list_metric_catalog.",
+    { tz: tzSchema },
+    async ({ tz }) => tzJsonResponse(await listMetrics(user), tz),
+  )
+
+  server.tool(
+    'list_measurements',
+    "List a metric's single measurements newest first, a page at a time, to find one to show, edit (update_metric) or delete (delete_metric): `until` starts the list at a time, `source` limits it to one source, and `next_cursor` of a page is the `cursor` of the next one. For the values of a time range use query_metrics.",
+    {
+      ...measurementsQuerySchema.shape,
+      metric: z.string().describe(metricDescription),
+      tz: tzSchema,
+      until: z
+        .string()
+        .optional()
+        .describe('Only measurements at or before this ISO 8601 time; leave out to start at the latest one'),
+    },
+    async ({ metric, tz, until, ...query }) => {
+      const untilTime = until === undefined ? undefined : parseOptionalDate(until)
+      if (untilTime === null) return errorResponse('Invalid time format. Use ISO 8601 format.')
+
+      const result = await listMeasurements(user, metric, { ...query, until: untilTime?.toISOString() })
+      return result.ok ? tzJsonResponse(result.value, tz) : errorResponse(result.error)
+    },
+  )
+
+  server.tool(
     'list_custom_metrics',
-    'List all registered custom metric types for the user.',
+    'List all registered custom metric types for the user with their full definitions. For every metric, built-in ones included, use list_metrics.',
     {},
     async () => {
       const metrics = await getCustomMetrics(user)
@@ -183,6 +215,34 @@ export const registerMetricTools = (server: McpServer, user: string) => {
         return errorResponse(result.error ?? 'Failed to update custom metric')
       }
       return jsonResponse(result)
+    },
+  )
+
+  server.tool(
+    'update_metric',
+    "Edit one measurement, given by metric name, time and source as list_measurements answers them: new_value, new_time or both. The edited value is stored as the user's own (source aurboda), also when it was synced, and takes the measurement's place together with its notes. Refused for a metric Aurboda calculates or works out from another one, for a value of a lab report, a check-in or a test, which is changed there, and for synced steps, distance and floors, which are counted per day (those can be deleted). To change a metric's definition use update_custom_metric.",
+    {
+      metric: z.string().describe(metricDescription),
+      new_time: z.string().optional().describe('New time of the measurement in ISO 8601 format'),
+      new_value: updateMeasurementBodySchema.shape.new_value,
+      source: z.string().describe('Data source of the measurement (e.g. aurboda, oura, garmin)'),
+      time: z.string().describe('Measurement time in ISO 8601 format (must match exactly)'),
+      tz: tzSchema,
+    },
+    async ({ metric, new_time, new_value, source, time, tz }) => {
+      const measurementTime = parseOptionalDate(time)
+      const newTime = new_time === undefined ? undefined : parseOptionalDate(new_time)
+      if (!measurementTime || newTime === null) {
+        return errorResponse('Invalid time format. Use ISO 8601 format.')
+      }
+
+      const result = await updateMeasurement(
+        user,
+        metric,
+        { source, time: measurementTime },
+        { new_time: newTime?.toISOString(), new_value },
+      )
+      return result.ok ? tzJsonResponse(result.value, tz) : errorResponse(result.error)
     },
   )
 

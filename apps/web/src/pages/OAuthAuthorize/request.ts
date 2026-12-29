@@ -38,8 +38,8 @@ export const scopeLabels = (scopes: readonly OAuthScope[]): string[] => [
 ]
 
 /**
- * What allowing the request hands over: the whole account for an MCP client, which has no scopes, or
- * what an app may do. `invalid` when an app asks for nothing, or for more than it registered.
+ * What allowing the request hands over: `account` for an MCP client, which has no scopes and is given what the user
+ * chooses, or what an app may do. `invalid` when an app asks for nothing, or for more than it registered.
  */
 export type ConsentAccess = { kind: 'account' } | { kind: 'app'; labels: string[] } | { kind: 'invalid' }
 

@@ -6,6 +6,7 @@ import type { AccountRecovery } from '../services/account-recovery.ts'
 
 import {
   createAccountRecoveryRouter,
+  EMAIL_IN_USE_ERROR,
   INVALID_LINK_ERROR,
   RECOVERY_PASSWORD_OFF_ERROR,
 } from './account-recovery-router.ts'
@@ -20,7 +21,7 @@ const build = (overrides: Partial<AccountRecovery> = {}) => {
     })),
     requestRecovery: vi.fn(async () => {}),
     sendVerification: vi.fn(async () => 'sent' as const),
-    verifyEmail: vi.fn(async () => true),
+    verifyEmail: vi.fn(async () => 'verified' as const),
     ...overrides,
   }
   const app = express()
@@ -109,10 +110,18 @@ describe('POST /account/email/verify', () => {
     expect((await supertest(build().app).post('/account/email/verify').send({ token: 'abc' })).body).toEqual({
       success: true,
     })
-    const refused = await supertest(build({ verifyEmail: vi.fn(async () => false) }).app)
+    const refused = await supertest(build({ verifyEmail: vi.fn(async () => 'invalid_link' as const) }).app)
       .post('/account/email/verify')
       .send({ token: 'abc' })
     expect(refused.status).toBe(400)
     expect(refused.body).toEqual({ error: INVALID_LINK_ERROR, success: false })
+  })
+
+  test('says when another account has the address', async () => {
+    const res = await supertest(build({ verifyEmail: vi.fn(async () => 'in_use' as const) }).app)
+      .post('/account/email/verify')
+      .send({ token: 'abc' })
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: EMAIL_IN_USE_ERROR, success: false })
   })
 })

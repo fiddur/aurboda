@@ -48,7 +48,10 @@ export {
   initializeSchema,
   isInvalidPasswordError,
   listUserNames,
+  asksForPassword,
   loginToUserDb,
+  PASSWORD_NOT_CHECKED_ERROR,
+  passwordNotAskedMessage,
   makeNewUserDb,
   migrateAllUsers,
   migrateSchema,
@@ -133,6 +136,18 @@ export {
   sourceFilterFor,
   withTimeSeriesImportLock,
 } from './time-series.ts'
+
+export {
+  getMeasurementsPage,
+  getMetricEnds,
+  getMetricSources,
+  getStoredMetricNames,
+  insertMeasurement,
+  lockMeasurement,
+  type MeasurementCursor,
+  type MeasurementRow,
+  type MetricEnds,
+} from './measurements.ts'
 
 export {
   deleteHealthBridgeStreamSamples,
@@ -831,6 +846,7 @@ export {
 
 export {
   countBaseUnitInPortion,
+  countPortionIn,
   deleteFoodItemPortion,
   deletePortionsForFoodItem,
   type FoodItemPortionRow,

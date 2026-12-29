@@ -17,6 +17,7 @@ import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
 import type { OidcService } from '../services/oidc.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { SignupBudget } from '../services/rate-limit.ts'
+import type { ConfirmationWays, SessionConfirmations } from '../services/session-confirmations.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
@@ -33,6 +34,7 @@ import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createAdminSignInRouter } from '../routes/admin-sign-in-router.ts'
 import { createExportRouter, type ExportRouterDeps } from '../routes/export-router.ts'
+import { createNotificationsRouter, type NotificationsRouterDeps } from '../routes/notifications-router.ts'
 import { createOAuthConsentRouter } from '../routes/oauth-consent-router.ts'
 import { createOidcRouter } from '../routes/oidc-router.ts'
 import { createWebAuthnRouter } from '../routes/webauthn-router.ts'
@@ -58,6 +60,9 @@ const build = () => {
     auth: none<Auth>(),
     authMiddleware: signedIn,
     centralDb: none<CentralDb>(),
+    clearApiTokenNotice: async () => {},
+    confirmations: none<SessionConfirmations>(),
+    confirmationWays: none<() => Promise<ConfirmationWays>>(),
     failedLogins: none<FailedLogins>(),
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
@@ -91,9 +96,9 @@ const build = () => {
     '/webauthn',
     createWebAuthnRouter({
       signupBudget: none<SignupBudget>(),
-      auth: none<Auth>(),
       authMiddleware: signedIn,
       centralDb: none<CentralDb>(),
+      confirmations: none<SessionConfirmations>(),
       invitationAuth: none<InvitationAuth>(),
       userDb: none<Client>(),
       webAuthn: none<WebAuthnService>(),
@@ -104,6 +109,7 @@ const build = () => {
     '/health-bridge',
     createHealthBridgeRouter({ ...none<HealthBridgeRouterDeps>(), authMiddleware: signedIn }),
   )
+  app.use('/notifications', createNotificationsRouter(signedIn, none<NotificationsRouterDeps>()))
   app.use('/admin/oidc-providers', createAdminOidcRouter(signedIn, isAdmin, none<OidcProviderAdmin>()))
   app.use('/admin/sign-in-settings', createAdminSignInRouter(signedIn, isAdmin, none<SignInSettingsAdmin>()))
   app.use(

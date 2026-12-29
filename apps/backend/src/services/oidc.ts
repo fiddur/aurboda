@@ -1,5 +1,6 @@
 import {
   OIDC_APP_CALLBACK_URL,
+  OIDC_CONFIRM_PATH,
   type OidcClient,
   type OidcErrorCode,
   type OidcLink,
@@ -14,6 +15,7 @@ import type { CentralDb } from './central-db.ts'
 import type {
   OidcCodeKind,
   OidcCodeRecord,
+  OidcFlowClient,
   OidcFlowRecord,
   OidcLinkRecord,
   OidcProviderRecord,
@@ -39,6 +41,9 @@ export const DYNAMIC_PROVIDER_UNUSED_MS = 24 * 60 * 60 * 1000
 /** Unlinked dynamic providers beyond the newest this many are pruned. */
 export const DYNAMIC_PROVIDERS_KEPT = 200
 
+/** When someone confirms it's them, the provider is asked to check again unless it just did. */
+const CONFIRM_MAX_AGE_SECONDS = 60
+
 export const hashOidcSecret = (value: string): string => createHash('sha256').update(value).digest('hex')
 
 const verifierMatches = (verifier: string, verifierHash: string): boolean => {
@@ -50,7 +55,7 @@ const verifierMatches = (verifier: string, verifierHash: string): boolean => {
 const newRandomToken = (): string => randomBytes(32).toString('base64url')
 
 export type OidcStartTarget =
-  | { intent: 'login'; invitation?: string; client?: OidcClient; login_hint?: string }
+  | { intent: 'login'; invitation?: string; client?: OidcClient; confirm?: boolean; login_hint?: string }
   | { intent: 'link'; username: string; client?: OidcClient; login_hint?: string }
 
 export type OidcStartResult =
@@ -89,7 +94,7 @@ export interface OidcServiceDeps {
     | 'getSignupMode'
     | 'insertOidcLink'
     | 'isAdmin'
-    | 'listAccountsByVerifiedEmail'
+    | 'getAccountByVerifiedEmail'
     | 'listOidcLinksForUser'
     | 'listOidcProviders'
     | 'markEmailVerified'
@@ -132,7 +137,7 @@ export interface OidcServiceDeps {
   ) => Promise<void>
   usernameTaken: (username: string) => Promise<boolean>
   loginMethods: LoginMethodCounter
-  createSessionToken: (username: string) => string
+  createSessionToken: (username: string) => Promise<string>
   startEmailVerification?: (username: string) => void
   redirectUri: string
   webHost: string
@@ -194,6 +199,31 @@ export const trustedIdentity = async (
   return vouched ? identity : { ...identity, email_verified: false }
 }
 
+const isConfirming = ({ client }: Pick<OidcFlowRecord, 'client'>): boolean =>
+  client === 'confirm' || client === 'app_confirm'
+
+const flowClient = (client: OidcClient | undefined, confirming: boolean): OidcFlowClient | null => {
+  if (confirming) return client === 'app' ? 'app_confirm' : 'confirm'
+  return client ?? null
+}
+
+interface ReturnAddress {
+  error: (code: OidcErrorCode) => string
+  code: (kind: OidcCodeKind, code: string) => string
+}
+
+const APP_CODE_PARAMS: Record<OidcCodeKind, string> = {
+  link: 'link_code',
+  login: 'code',
+  signup: 'signup_code',
+}
+
+const WEB_CODE_PATHS: Record<OidcCodeKind, string> = {
+  link: '/settings/oidc-link',
+  login: '/login/oidc',
+  signup: '/signup/oidc',
+}
+
 const serializeLink = (link: OidcLinkRecord): OidcLink => ({
   created_at: link.created_at.toISOString(),
   email: link.email,
@@ -211,8 +241,27 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
   const web = deps.webHost.replace(/\/+$/, '')
 
   const loginError = (code: OidcErrorCode) => `${web}/login?oidc_error=${code}`
-  const settingsError = (code: OidcErrorCode) => `${web}/settings?oidc_error=${code}#sign-in-providers`
-  const appError = (code: OidcErrorCode) => `${OIDC_APP_CALLBACK_URL}?error=${code}`
+
+  /** Where the browser goes once the provider has answered. */
+  const returnTo = ({ client, intent }: Pick<OidcFlowRecord, 'client' | 'intent'>): ReturnAddress => {
+    if (client === 'app' || client === 'app_confirm') {
+      return {
+        code: (kind, code) => `${OIDC_APP_CALLBACK_URL}?${APP_CODE_PARAMS[kind]}=${encodeURIComponent(code)}`,
+        error: (code) => `${OIDC_APP_CALLBACK_URL}?error=${code}`,
+      }
+    }
+    if (client === 'confirm') {
+      return {
+        code: (_kind, code) => `${web}${OIDC_CONFIRM_PATH}#code=${encodeURIComponent(code)}`,
+        error: (code) => `${web}${OIDC_CONFIRM_PATH}?oidc_error=${code}`,
+      }
+    }
+    return {
+      code: (kind, code) => `${web}${WEB_CODE_PATHS[kind]}#code=${encodeURIComponent(code)}`,
+      error:
+        intent === 'link' ? (code) => `${web}/settings?oidc_error=${code}#sign-in-providers` : loginError,
+    }
+  }
 
   const isFresh = (createdAt: Date, ttlMs: number) => now().getTime() - createdAt.getTime() <= ttlMs
 
@@ -232,7 +281,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
   /** A verified provider email that an account here has verified already makes no second account. */
   const emailInUse = async (email: string | null | undefined, verified: boolean) =>
-    verified && !!email && (await store.listAccountsByVerifiedEmail(email, 1)).length > 0
+    verified && !!email && (await store.getAccountByVerifiedEmail(email)) !== null
 
   const issueCode = async (
     kind: OidcCodeKind,
@@ -305,15 +354,13 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     flow: OidcFlowRecord,
     identity: OidcIdentity,
   ) => {
-    if (!flow.username) return (flow.client === 'app' ? appError : settingsError)('failed')
+    if (!flow.username) return returnTo(flow).error('failed')
     const code = await issueCode('link', provider, identity, {
       invitation: null,
       username: flow.username,
       verifier_hash: flow.verifier_hash,
     })
-    return flow.client === 'app'
-      ? `${OIDC_APP_CALLBACK_URL}?link_code=${encodeURIComponent(code)}`
-      : `${web}/settings/oidc-link#code=${encodeURIComponent(code)}`
+    return returnTo(flow).code('link', code)
   }
 
   const completeLogin = async (
@@ -321,6 +368,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     flow: OidcFlowRecord,
     identity: OidcIdentity,
   ) => {
+    const address = returnTo(flow)
     const existing = await store.getOidcLinkBySubject(identity.iss, identity.sub)
     if (existing) {
       await store.recordOidcLogin(existing.id, identity.email ?? null, now())
@@ -329,24 +377,23 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         username: existing.username,
         verifier_hash: flow.verifier_hash,
       })
-      return flow.client === 'app'
-        ? `${OIDC_APP_CALLBACK_URL}?code=${encodeURIComponent(code)}`
-        : `${web}/login/oidc#code=${encodeURIComponent(code)}`
+      return address.code('login', code)
     }
-    const fail = flow.client === 'app' ? appError : loginError
-    if (!provider.allow_signup || (await dynamicBlocked(provider))) return fail('not_linked')
+    if (isConfirming(flow) || !provider.allow_signup || (await dynamicBlocked(provider))) {
+      return address.error('not_linked')
+    }
     if (await signupGateRefusal({ centralDb: store, invitationAuth: deps.invitationAuth }, flow.invitation)) {
-      return fail('signup_closed')
+      return address.error('signup_closed')
     }
-    if (await emailInUse(identity.email, identity.email_verified === true)) return fail('email_in_use')
+    if (await emailInUse(identity.email, identity.email_verified === true)) {
+      return address.error('email_in_use')
+    }
     const code = await issueCode('signup', provider, identity, {
       invitation: flow.invitation,
       username: null,
       verifier_hash: flow.verifier_hash,
     })
-    return flow.client === 'app'
-      ? `${OIDC_APP_CALLBACK_URL}?signup_code=${encodeURIComponent(code)}`
-      : `${web}/signup/oidc#code=${encodeURIComponent(code)}`
+    return address.code('signup', code)
   }
 
   return {
@@ -354,8 +401,11 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       const state = params.get('state')
       if (!state) return loginError('expired')
       const flow = await store.takeOidcFlow(hashOidcSecret(state))
-      if (!flow || !isFresh(flow.created_at, OIDC_FLOW_TTL_MS)) return loginError('expired')
-      const fail = flow.client === 'app' ? appError : flow.intent === 'link' ? settingsError : loginError
+      if (!flow) return loginError('expired')
+      const fail = returnTo(flow).error
+      if (!isFresh(flow.created_at, OIDC_FLOW_TTL_MS)) {
+        return flow.client === 'confirm' ? fail('expired') : loginError('expired')
+      }
       if (params.get('error')) return fail('failed')
 
       const provider = await enabledProvider(flow.provider_id)
@@ -405,7 +455,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       return {
         is_admin: await store.isAdmin(record.username),
         ok: true,
-        token: deps.createSessionToken(record.username),
+        token: await deps.createSessionToken(record.username),
         username: record.username,
       }
     },
@@ -557,11 +607,13 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       const nonce = randomToken()
       const codeVerifier = randomToken()
       const verifier = randomToken()
+      const confirming = target.intent === 'login' && target.confirm === true
       let url: string
       try {
         url = await client.authorizationUrl({
           codeVerifier,
           loginHint: target.login_hint,
+          maxAgeSeconds: confirming ? CONFIRM_MAX_AGE_SECONDS : undefined,
           nonce,
           redirectUri: deps.redirectUri,
           state,
@@ -571,7 +623,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         return { error: 'The sign-in provider could not be reached', ok: false, status: 502 }
       }
       await store.saveOidcFlow({
-        client: target.client ?? null,
+        client: flowClient(target.client, confirming),
         code_verifier: codeVerifier,
         created_at: now(),
         intent: target.intent,

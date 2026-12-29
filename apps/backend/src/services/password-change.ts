@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 
 import type { Mailer } from './email.ts'
 
-import { sessionAfter } from '../auth.ts'
+import { sessionAfter, type TokenOptions } from '../auth.ts'
 import { recoveryNoticeEmail } from './email-templates.ts'
 import { endSessions, type SessionEnderDeps } from './session-revocation.ts'
 
@@ -37,7 +37,7 @@ export interface PasswordChangeDeps extends SessionEnderDeps {
   /** Resolves to whether the password is the account's; rejects when it could not be checked. */
   checkPassword: (username: string, password: string) => Promise<boolean>
   setPassword: (username: string, password: string) => Promise<void>
-  createSessionToken: (username: string, issuedAt: Date) => string
+  createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   audit: (username: string, message: string) => Promise<void>
   mailer: Pick<Mailer, 'sendAccountEmail'>
   log?: Pick<Console, 'error'>
@@ -105,7 +105,7 @@ export const createPasswordChange =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password change notice mail failed'))
-    return { ok: true, token: createSessionToken(username, sessionAfter(validFrom)) }
+    return { ok: true, token: await createSessionToken(username, sessionAfter(validFrom)) }
   }
 
 export type PasswordRemovalResult =
@@ -120,18 +120,23 @@ export type PasswordRemover = (
   username: string,
   body: RemovePasswordBody,
   beginAttempt: () => PasswordAttempt,
+  askingToken: string,
 ) => Promise<PasswordRemovalResult>
 
-export interface PasswordRemovalDeps extends Omit<PasswordChangeDeps, 'passwordSignIn'> {
+export interface PasswordRemovalDeps extends PasswordChangeDeps {
   /** Whether the account has a passkey or an enabled linked provider. */
   hasOtherWayIn: (username: string) => Promise<boolean>
   setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
+  /** With `carryOver`, the new session while passwords are off: confirmed only as long as the asking one was. */
+  createToken: (username: string, options: TokenOptions) => string
+  carryOver: (from: string, to: string) => Promise<void>
   newPassword?: () => string
 }
 
 /**
  * Removes the password of a signed-in account that has another way in: the role gets a random
- * password nobody knows, as a passkey signup makes, and its other sessions end.
+ * password nobody knows, as a passkey signup makes, and its other sessions end. While password sign-in
+ * is off, knowing the password does not confirm the new session.
  */
 export const createPasswordRemoval =
   ({
@@ -141,14 +146,17 @@ export const createPasswordRemoval =
     hasOtherWayIn,
     setPassword,
     setPasswordLogin,
+    passwordSignIn,
     createSessionToken,
+    createToken,
+    carryOver,
     audit,
     mailer,
     newPassword = () => randomBytes(32).toString('base64url'),
     log = console,
     ...enderDeps
   }: PasswordRemovalDeps): PasswordRemover =>
-  async (username, { current_password }, beginAttempt) => {
+  async (username, { current_password }, beginAttempt, askingToken) => {
     if (!(await getPasswordLogin(username))) return { error: 'no_password', ok: false }
 
     const checked = await checkCurrentPassword(checkPassword, username, current_password, beginAttempt)
@@ -156,6 +164,7 @@ export const createPasswordRemoval =
 
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     if (!(await hasOtherWayIn(username))) return { error: 'only_way_in', ok: false }
+    const passwordConfirms = await passwordSignIn()
     await setPassword(username, newPassword())
     await setPasswordLogin(username, false)
     const validFrom = await endSessions(enderDeps, username)
@@ -167,5 +176,9 @@ export const createPasswordRemoval =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password removal notice mail failed'))
-    return { ok: true, token: createSessionToken(username, sessionAfter(validFrom)) }
+    const issuedAt = sessionAfter(validFrom)
+    if (passwordConfirms) return { ok: true, token: await createSessionToken(username, issuedAt) }
+    const token = createToken(username, { issuedAt })
+    await carryOver(askingToken, token)
+    return { ok: true, token }
   }

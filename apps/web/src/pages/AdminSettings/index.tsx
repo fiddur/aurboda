@@ -50,11 +50,13 @@ import {
   publicTagPath,
   removePublicTagBlock,
   removeRelay,
+  requestErrorMessage,
   unhidePublicTagPost,
   updateAdminSettings,
 } from '../../state/api'
 import { auth, contactFediverse, contactReddit, officialFeedEnabled, publicTagPages } from '../../state/auth'
 import { apiErrorText } from '../../utils/profile'
+import { wasLeft } from '../../utils/wasLeft'
 import { OAuthAppCredentialsSection } from './OAuthAppCredentialsSection'
 import './style.css'
 
@@ -64,7 +66,7 @@ const signupModeDescriptions: Record<SignupMode, string> = {
   open: 'Anyone visiting the site can create an account.',
 }
 
-const getErrorMessage = (err: unknown): string => (err instanceof Error ? err.message : 'Failed to save')
+const getErrorMessage = (err: unknown): string => requestErrorMessage(err, 'Failed to save')
 
 const formatExpiryTime = (expiresAt: Date): string => {
   const now = new Date()
@@ -654,18 +656,18 @@ function IntegrationsSection() {
   const [lastfmApiKey, setLastfmApiKey] = useState('')
   const [ouraWebhookSaveStatus, setOuraWebhookSaveStatus] = useState<SaveStatus>({ status: 'idle' })
 
-  const handleLastfmApiKeyBlur = useCallback(async () => {
-    if (!lastfmApiKey) return
+  const handleLastfmApiKeyBlur = async (e: FocusEvent) => {
+    if (!lastfmApiKey || !wasLeft(e)) return
     setLastfmSaveStatus({ status: 'saving' })
     try {
       const result = await updateAdminSettings({ lastfm_api_key: lastfmApiKey })
       queryClient.setQueryData(['adminSettings'], result)
-      setLastfmApiKey('')
+      setLastfmApiKey((now) => (now === lastfmApiKey ? '' : now))
       setLastfmSaveStatus({ status: 'saved', time: new Date() })
     } catch (err) {
       setLastfmSaveStatus({ error: getErrorMessage(err), status: 'error' })
     }
-  }, [lastfmApiKey, queryClient])
+  }
 
   const handleClearLastfmApiKey = useCallback(async () => {
     setLastfmSaveStatus({ status: 'saving' })
@@ -1094,7 +1096,7 @@ function OfficialFeedSection() {
         setTagsText(null)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1208,7 +1210,7 @@ function PublicTagPagesSection() {
         setDaysText(null)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1308,7 +1310,7 @@ function PublicTagModerationSection() {
         after?.(result)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1443,7 +1445,7 @@ function FederationSection() {
         setHostText(null)
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],
@@ -1541,7 +1543,7 @@ function RelaysField() {
         after?.()
         setSaveStatus({ status: 'saved', time: new Date() })
       } catch (err) {
-        setSaveStatus({ error: apiErrorMessage(err, getErrorMessage(err)), status: 'error' })
+        setSaveStatus({ error: getErrorMessage(err), status: 'error' })
       }
     },
     [queryClient],

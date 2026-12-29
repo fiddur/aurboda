@@ -177,8 +177,15 @@ export const fullToolDefinition = (name: string, tool: RegisteredTool) => ({
 export const registeredTools = (server: McpServer): Record<string, RegisteredTool> =>
   (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools
 
-const enabledTools = (server: McpServer): [string, RegisteredTool][] =>
-  Object.entries(registeredTools(server)).filter(([, tool]) => tool.enabled)
+const unlisted = new WeakSet<RegisteredTool>()
+
+/** Leaves a tool out of `tools/list` and `describe_tools`. Called by name it still answers, unlike a disabled one. */
+export const unlistTool = (tool: RegisteredTool): void => {
+  unlisted.add(tool)
+}
+
+const listedTools = (server: McpServer): [string, RegisteredTool][] =>
+  Object.entries(registeredTools(server)).filter(([, tool]) => tool.enabled && !unlisted.has(tool))
 
 export const installToolCatalogue = (server: McpServer): void => {
   server.tool(
@@ -186,7 +193,7 @@ export const installToolCatalogue = (server: McpServer): void => {
     "Full description and complete JSON input schema (nested objects, enums, formats, examples) of one or more tools. The tool list only shows each tool's first sentence and its top-level parameters — call this before using a tool whose parameters are objects or arrays.",
     { names: z.array(z.string().min(1)).min(1).max(20).describe('Tool names, as listed') },
     async ({ names }) => {
-      const tools = new Map(enabledTools(server))
+      const tools = new Map(listedTools(server))
       const known = names.flatMap((name) => {
         const tool = tools.get(name)
         return tool ? [fullToolDefinition(name, tool)] : []
@@ -198,7 +205,7 @@ export const installToolCatalogue = (server: McpServer): void => {
   )
 
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: enabledTools(server).map(([name, tool]) => ({
+    tools: listedTools(server).map(([name, tool]) => ({
       _meta: tool._meta,
       annotations: tool.annotations,
       description: terseDescription(tool.description),

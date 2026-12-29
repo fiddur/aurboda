@@ -1,7 +1,15 @@
-import { defaultDashboardConfig } from '@aurboda/api-spec'
+import {
+  defaultDashboardConfig,
+  isSourceTokenScope,
+  MCP_TWINS,
+  tokenScopes,
+  tokenScopesAllow,
+  toolNeeds,
+} from '@aurboda/api-spec'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import express from 'express'
+import { createHash } from 'node:crypto'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -16,15 +24,31 @@ import { SESSION_ONLY_MCP_CLIENT_MESSAGE, SESSION_ONLY_MESSAGE } from './api/ses
 import { createAuth } from './auth.ts'
 import * as db from './db/index.ts'
 import { createMcpRouter, trimToolCallArguments } from './mcp.ts'
+import {
+  isSessionOnlyTool,
+  READ_ONLY_CLIENT_INSTRUCTIONS,
+  readOnlyClientMessage,
+} from './mcp/api-token-gate.ts'
 import * as activityRecords from './services/activity-records.ts'
+import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from './services/api-tokens.ts'
 import * as dataPresence from './services/data-presence.ts'
 import * as dataSourcesOverview from './services/data-sources-overview.ts'
 import * as latestSleep from './services/latest-sleep.ts'
 import * as mutations from './services/mutations.ts'
+import {
+  authorizeClient,
+  exchangeAuthorizationCode,
+  refreshAccessToken,
+  registerClient,
+  type TokenResult,
+} from './services/oauth.ts'
 import { PeriodError } from './services/periods.ts'
 import * as queries from './services/queries/index.ts'
 import * as dashboardData from './services/shared-dashboard-data.ts'
+import { isMutatingMcpTool } from './services/usage-channel.ts'
 import { createUsageRecorder, installUsageRecorder, type UsageRow } from './services/usage-recorder.ts'
+import { createTestApiTokenAuth } from './test/fake-api-tokens-db.ts'
+import { createFakeOAuthDb } from './test/fake-oauth-db.ts'
 
 vi.mock('./services/queries/index', async () => ({
   getActivityNeighbors: vi.fn(),
@@ -313,13 +337,19 @@ describe('MCP Server', () => {
         protocolVersion: '2024-11-05',
       },
     }
-    const apiTokenApp = (isDeletedUser?: (user: string) => boolean) => {
+    const apiTokens = createTestApiTokenAuth([
+      { token: 'aur_pat_alice', username: 'alice' },
+      { scopes: ['source:owntracks'], token: 'aur_pat_phone', username: 'alice' },
+      { expires_at: new Date(0), token: 'aur_pat_expired', username: 'alice' },
+    ])
+    const apiTokenApp = (isDeletedUser?: (user: string) => boolean, webHost?: string) => {
       const app = express()
       app.use(
         '/mcp',
         createMcpRouter(auth, {
           isDeletedUser,
-          resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+          webHost,
+          authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
         }),
       )
       return app
@@ -341,6 +371,338 @@ describe('MCP Server', () => {
 
     test("a deleted user's API token is refused", async () => {
       const response = await mcpPost(apiTokenApp((user) => user === 'alice'))
+        .set('Authorization', 'Bearer aur_pat_alice')
+        .send(initialize)
+      expect(response.status).toBe(401)
+    })
+
+    const call = (name: string, id = 1) => ({
+      id,
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { arguments: {}, name },
+    })
+
+    test.each([
+      ['reading for a request that calls no tool', initialize, ['read']],
+      ['what the tool asks for', call('list_metric_catalog'), ['read']],
+      [
+        'each thing the tools of a batch ask for',
+        [call('add_meal'), call('add_meal', 2), call('list_metric_catalog', 3)],
+        ['write:food', 'read'],
+      ],
+      [
+        'reading for a tool without a twin, one it does not know, or one an API token is refused',
+        [call('describe_tools'), call('constructor', 2), call('set_my_email', 3)],
+        ['read'],
+      ],
+    ])('records %s', async (_name, body, needs) => {
+      apiTokens.calls.recorded.length = 0
+      apiTokens.rows[0]!.last_used_at = null
+      await mcpPost(apiTokenApp()).set('Authorization', 'Bearer aur_pat_alice').send(body)
+      expect(apiTokens.calls.recorded.map((use) => use.needs)).toEqual([needs])
+    })
+
+    describe('a token with scopes', () => {
+      type Deps = NonNullable<Parameters<typeof createMcpRouter>[1]>
+      interface Answer {
+        id: number
+        result: { content: { text: string }[]; isError?: boolean; tools?: { name: string }[] }
+      }
+
+      /** What makes the server register every tool it has. */
+      const everyDep: Deps = {
+        accountDeleter: {} as never,
+        accountEmail: {} as never,
+        accountPlans: {} as never,
+        adminUsers: {} as never,
+        autosharePreviewDeps: {} as never,
+        centralDb: {} as never,
+        changelog: [],
+        oidcProviders: {} as never,
+        postUpdateResender: {} as never,
+        publicTagModeration: {} as never,
+        relayActions: {} as never,
+        requestDumpLink: vi.fn(),
+        runNotificationAction: vi.fn(),
+        sessionRevocation: {} as never,
+        signInSettings: {} as never,
+        skipAutoshare: vi.fn(),
+        webPush: {} as never,
+      }
+
+      const client = (scopes: string[] | null, deps: Deps = {}) => {
+        const tokens = createTestApiTokenAuth([{ scopes, token: 'aur_pat_x', username: 'alice' }])
+        const app = express()
+        app.use(
+          '/mcp',
+          createMcpRouter(auth, { authorizeApiToken: tokens.apiTokenAuth.authorizeTools, ...deps }),
+        )
+        const send = async (body: object, credential = 'aur_pat_x') => {
+          const response = await mcpPost(app).set('Authorization', `Bearer ${credential}`).send(body)
+          expect(response.status).toBe(200)
+          return [...response.text.matchAll(/^data: (.*)$/gm)]
+            .map(([, data]) => JSON.parse(data!) as Answer)
+            .toSorted((a, b) => a.id - b.id)
+        }
+        const listed = async (credential?: string) =>
+          (await send({ id: 1, jsonrpc: '2.0', method: 'tools/list' }, credential))[0]!.result.tools!.map(
+            ({ name }) => name,
+          )
+        const say = async (name: string, args: object = {}) => {
+          const [answer] = await send({ ...call(name), params: { arguments: args, name } })
+          return { isError: answer!.result.isError, text: answer!.result.content[0]!.text }
+        }
+        return { ...tokens, listed, say, send }
+      }
+      const opens = (scopes: string[], tool: string) =>
+        tool === 'describe_tools' || toolNeeds(tool)!.every((need) => tokenScopesAllow(scopes, need))
+
+      test('full access is shown every tool, as a session is', async () => {
+        const { listed } = client(null, everyDep)
+        const tools = await listed()
+        expect(tools.toSorted()).toEqual([...Object.keys(MCP_TWINS), 'describe_tools'].toSorted())
+        expect(await listed(auth.createToken('alice'))).toEqual(tools)
+      })
+
+      test.each(
+        [
+          ...tokenScopes.filter((scope) => !isSourceTokenScope(scope)).map((scope) => [scope]),
+          ['read', 'write:food'],
+          ['read', 'write:tomorrow'],
+        ].map((scopes) => [scopes]),
+      )('is shown what %j opens, and no other tool', async (scopes) => {
+        const every = await client(null, everyDep).listed()
+        const tools = await client(scopes, everyDep).listed()
+        expect(tools).toEqual(every.filter((tool) => opens(scopes, tool)))
+        expect(tools.length).toBeGreaterThan(4)
+        expect(tools.length).toBeLessThan(every.length)
+      })
+
+      test('is shown no tool that changes something with read alone', async () => {
+        expect((await client(['read'], everyDep).listed()).filter(isMutatingMcpTool)).toEqual([])
+      })
+
+      test.each([[['write:food']], [['read', 'admin']], [['account']]])(
+        'is refused every tool outside %j by name, whatever the arguments',
+        async (scopes) => {
+          const { calls, rows, send } = client(scopes, everyDep)
+          const outside = (await client(null, everyDep).listed()).filter((tool) => !opens(scopes, tool))
+          for (let at = 0; at < outside.length; at += 20) {
+            const tools = outside.slice(at, at + 20)
+            const answers = await send(
+              tools.map((name, id) => ({ ...call(name, id), params: { arguments: { id: 5, q: [] }, name } })),
+            )
+            expect(answers.map(({ result }) => [result.isError, result.content[0]!.text])).toEqual(
+              tools.map((tool) => {
+                const need = toolNeeds(tool)!.find((candidate) => !tokenScopesAllow(scopes, candidate))!
+                return [true, need === 'unlisted' ? SESSION_ONLY_MESSAGE : apiTokenScopeMessage(scopes, need)]
+              }),
+            )
+          }
+          // The whole account counts a request without an allowed call as reading, like one that lists the tools.
+          const recorded = new Set(calls.recorded.flatMap(({ needs }) => needs))
+          expect([...recorded]).toEqual(scopes.includes('account') ? ['read'] : [])
+          expect(rows[0]!.last_used_at).not.toBeNull()
+        },
+      )
+
+      test('gets an answer and a refusal in one batch, and only the answer is recorded and counted', async () => {
+        const counted: UsageRow[] = []
+        const recorder = createUsageRecorder({ flush: async (rows) => void counted.push(...rows) })
+        installUsageRecorder(recorder)
+        try {
+          const { calls, send } = client(['read'])
+          const exerciseSearch = { arguments: { q: 'squat' }, name: 'search_exercise_catalog' }
+          const answers = await send([
+            { ...call('search_exercise_catalog'), params: exerciseSearch },
+            call('delete_metric', 2),
+            call('constructor', 3),
+            call('set_my_email', 4),
+          ])
+          expect(answers.map(({ result }) => result.isError)).toEqual([undefined, true, true, true])
+          expect(answers[1]!.result.content[0]!.text).toBe(
+            'This API token is limited and may not do this. It needs "Change body metrics and lab reports" (write:body). Change the token, or create another, in Settings under API tokens.',
+          )
+          expect(calls.recorded.map(({ needs }) => needs)).toEqual([['read']])
+          await recorder.flushNow()
+          expect(counted.map(({ count, kind }) => ({ count, kind }))).toEqual([{ count: 1, kind: 'read' }])
+        } finally {
+          installUsageRecorder(null)
+        }
+      })
+
+      test('learns of no other tool from describe_tools', async () => {
+        const { say } = client(['read'])
+        expect(
+          JSON.parse(
+            (await say('describe_tools', { names: ['add_meal', 'query_metrics', 'constructor'] })).text,
+          ),
+        ).toMatchObject({ tools: [{ name: 'query_metrics' }], unknown: ['add_meal', 'constructor'] })
+        expect(await say('describe_tools', { names: ['add_meal'] })).toEqual({
+          isError: true,
+          text: 'Unknown tool(s): add_meal',
+        })
+      })
+
+      test('may do what it is changed to from the next request on', async () => {
+        const { centralDb, listed, rows, say } = client(['read', 'write:food'])
+        expect(await listed()).toContain('add_meal')
+        await centralDb.updateApiToken('alice', rows[0]!.id, { scopes: ['read'] })
+        expect(await listed()).not.toContain('add_meal')
+        expect(await say('add_meal')).toEqual({
+          isError: true,
+          text: apiTokenScopeMessage(['read'], 'write:food'),
+        })
+        await centralDb.updateApiToken('alice', rows[0]!.id, { scopes: null })
+        expect(await listed()).toContain('add_meal')
+      })
+
+      describe('of a connected MCP client', () => {
+        const connected = async (access: 'full' | 'read', deps: Deps = {}) => {
+          const { centralDb, tokens } = createFakeOAuthDb()
+          const redirect_uri = 'https://client.test/cb'
+          const code_verifier = 'a-verifier-that-is-long-enough-for-this'
+          const { client_id } = await registerClient(
+            { centralDb },
+            { client_name: 'Claude', redirect_uris: [redirect_uri] },
+          )
+          const allowed = await authorizeClient(
+            { centralDb },
+            {
+              access,
+              client_id,
+              code_challenge: createHash('sha256').update(code_verifier).digest('base64url'),
+              code_challenge_method: 'S256',
+              redirect_uri,
+              username: 'alice',
+            },
+          )
+          if (!allowed.ok) throw new Error(allowed.error)
+          const pair = (await exchangeAuthorizationCode(
+            { centralDb },
+            {
+              client_id,
+              code: new URL(allowed.redirect_url).searchParams.get('code')!,
+              code_verifier,
+              redirect_uri,
+            },
+          )) as TokenResult
+          const isAdmin = async () => true
+          const app = client(null, {
+            ...everyDep,
+            centralDb: { ...centralDb, isAdmin } as CentralDb,
+            ...deps,
+          })
+          return { ...app, client_id, oauth: { centralDb }, pair, tokens }
+        }
+        const errorsOf = (answers: Answer[]) =>
+          answers.map(({ result }) => [result.isError, result.content[0]!.text])
+
+        test('with full access is shown every tool', async () => {
+          const { listed, pair } = await connected('full')
+          expect(await listed(pair.access_token)).toEqual(await client(null, everyDep).listed())
+        })
+
+        test('with read only is shown what an API token with read is, after a refresh too', async () => {
+          const { client_id, listed, oauth, pair } = await connected('read')
+          const readable = await client(['read'], everyDep).listed()
+          expect(readable.length).toBeGreaterThan(100)
+          expect(await listed(pair.access_token)).toEqual(readable)
+          const next = await refreshAccessToken(oauth, { client_id, refresh_token: pair.refresh_token })
+          expect(await listed(next.access_token)).toEqual(readable)
+        })
+
+        test('with read only is refused every other tool by name, as a tool error that says why', async () => {
+          const { pair, send } = await connected('read')
+          const outside = (await client(null, everyDep).listed()).filter((tool) => !opens(['read'], tool))
+          expect(outside.length).toBeGreaterThan(200)
+          for (let at = 0; at < outside.length; at += 20) {
+            const tools = outside.slice(at, at + 20)
+            const answers = await send(
+              tools.map((name, id) => ({ ...call(name, id), params: { arguments: { id: 5, q: [] }, name } })),
+              pair.access_token,
+            )
+            expect(errorsOf(answers)).toEqual(
+              tools.map((tool) => [
+                true,
+                isSessionOnlyTool(tool)
+                  ? SESSION_ONLY_MCP_CLIENT_MESSAGE
+                  : readOnlyClientMessage(toolNeeds(tool)!.find((need) => need !== 'read')!),
+              ]),
+            )
+          }
+        })
+
+        test('is told at the start that it may only read, and an API token is not', async () => {
+          const instructionsOf = async (access: 'full' | 'read') => {
+            const { pair, send } = await connected(access)
+            const [answer] = await send(initialize, pair.access_token)
+            return (answer as unknown as { result: { instructions: string } }).result.instructions
+          }
+          expect(await instructionsOf('read')).toBe(
+            `${await instructionsOf('full')} ${READ_ONLY_CLIENT_INSTRUCTIONS}`,
+          )
+          const [answer] = await client(['read']).send(initialize)
+          expect(answer).toHaveProperty('result.instructions', await instructionsOf('full'))
+        })
+
+        test.each(['', 'write:food', 'read write:food'])(
+          'with the scope %j, which this version does not know, is a 401 that says where to sign in',
+          async (scope) => {
+            const { pair, tokens } = await connected('read')
+            for (const token of tokens) token.scope = scope
+            const { centralDb } = createFakeOAuthDb()
+            const app = express()
+            app.use(
+              '/mcp',
+              createMcpRouter(auth, {
+                centralDb: { ...centralDb, getOAuthToken: async () => ({ ...tokens[0]!, for_app: false }) },
+                webHost: 'https://aurboda.test',
+              }),
+            )
+            const response = await mcpPost(app)
+              .set('Authorization', `Bearer ${pair.access_token}`)
+              .send(initialize)
+            expect(response.status).toBe(401)
+            expect(response.headers['www-authenticate']).toContain('resource_metadata=')
+          },
+        )
+      })
+    })
+
+    test.each([undefined, 'https://aurboda.test'])(
+      'a token limited to a source is refused with 403, without the body being parsed (host: %s)',
+      async (webHost) => {
+        const response = await mcpPost(apiTokenApp(undefined, webHost))
+          .set('Authorization', 'Bearer aur_pat_phone')
+          .set('Content-Type', 'application/json')
+          .send('{')
+
+        expect(response.status).toBe(403)
+        expect(response.body).toEqual({ error: apiTokenScopeMessage(['source:owntracks'], 'account') })
+        expect(response.headers['www-authenticate']).toBe('Bearer error="insufficient_scope"')
+      },
+    )
+
+    test('an expired token is refused with 401, saying so and where to sign in', async () => {
+      const expired = (webHost?: string) =>
+        mcpPost(apiTokenApp(undefined, webHost))
+          .set('Authorization', 'Bearer aur_pat_expired')
+          .set('Content-Type', 'application/json')
+          .send('{')
+
+      const response = await expired('https://aurboda.test')
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: API_TOKEN_EXPIRED_MESSAGE })
+      expect(response.headers['www-authenticate']).toBe(
+        'Bearer error="invalid_token", resource_metadata="https://aurboda.test/.well-known/oauth-protected-resource/mcp"',
+      )
+      expect((await expired()).headers['www-authenticate']).toBe('Bearer error="invalid_token"')
+    })
+
+    test('without a resolver an API token is refused', async () => {
+      const response = await mcpPost(createTestApp())
         .set('Authorization', 'Bearer aur_pat_alice')
         .send(initialize)
       expect(response.status).toBe(401)
@@ -368,9 +730,11 @@ describe('MCP Server', () => {
             },
             centralDb: {
               getOAuthToken: async (stored: readonly string[]) =>
-                stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
+                stored.includes('aur_at_alice')
+                  ? { for_app: false, scope: null, token_type: 'access', username: 'alice' }
+                  : null,
             } as unknown as CentralDb,
-            resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+            authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
           }),
         )
         return { app, saved }
@@ -445,10 +809,12 @@ describe('MCP Server', () => {
           createMcpRouter(auth, {
             centralDb: {
               getOAuthToken: async (stored: readonly string[]) =>
-                stored.includes('aur_at_alice') ? { token_type: 'access', username: 'alice' } : null,
+                stored.includes('aur_at_alice')
+                  ? { for_app: false, scope: null, token_type: 'access', username: 'alice' }
+                  : null,
             } as unknown as CentralDb,
             requestDumpLink,
-            resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+            authorizeApiToken: apiTokens.apiTokenAuth.authorizeTools,
           }),
         )
         const response = await mcpPost(app)

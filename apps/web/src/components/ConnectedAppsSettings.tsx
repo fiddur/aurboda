@@ -9,10 +9,12 @@ import { disconnectApp, listConnectedApps } from '../state/api/oauth-consent'
 import { formatTokenDate } from './api-tokens'
 import { connectedAppAccess, disconnectConfirmMessage } from './connected-apps'
 import { SettingsSection } from './SettingsSection'
+import { useIsAdmin } from './useIsAdmin'
 import './ApiTokensSettings.css'
 
 export function ConnectedAppsSettings() {
   const queryClient = useQueryClient()
+  const isAdmin = useIsAdmin()
   const [error, setError] = useState<string | null>(null)
 
   const {
@@ -41,7 +43,7 @@ export function ConnectedAppsSettings() {
     <SettingsSection
       id="connected-apps"
       title="Connected apps"
-      description="Apps you allowed to use your account. Each can do only what is listed under it. Disconnect one you no longer use. Apps stay connected after a password change or reset."
+      description="Apps you allowed to use your account. Each can do only what is listed under it. To change what an app may do, disconnect it and connect it again. Disconnect one you no longer use. Apps stay connected after a password change or reset."
       isLoading={isLoading}
     >
       {shownError && <p class="error">{shownError}</p>}
@@ -53,6 +55,7 @@ export function ConnectedAppsSettings() {
               key={app.client_id}
               app={app}
               disabled={disconnectMut.isPending}
+              isAdmin={isAdmin}
               onDisconnect={() => onDisconnect(app)}
             />
           ))}
@@ -65,10 +68,12 @@ export function ConnectedAppsSettings() {
 function ConnectedAppItem({
   app,
   disabled,
+  isAdmin,
   onDisconnect,
 }: {
   app: ConnectedApp
   disabled: boolean
+  isAdmin: boolean
   onDisconnect: () => void
 }) {
   const host = websiteHost(app.website)
@@ -77,12 +82,20 @@ function ConnectedAppItem({
       <div class="api-tokens-item-text">
         <span class="api-tokens-name">{app.name}</span>
         {host && <span class="api-tokens-dates">{host}</span>}
-        <span>{connectedAppAccess(app.scopes)}</span>
+        <span>{connectedAppAccess(app.scopes, isAdmin)}</span>
         <span class="api-tokens-dates">Connected {formatTokenDate(app.connected_at)}</span>
       </div>
-      <button type="button" disabled={disabled} onClick={onDisconnect}>
-        Disconnect
-      </button>
+      <div class="api-tokens-item-buttons">
+        <button
+          type="button"
+          class="btn-secondary"
+          aria-label={`Disconnect ${app.name}`}
+          disabled={disabled}
+          onClick={onDisconnect}
+        >
+          Disconnect
+        </button>
+      </div>
     </li>
   )
 }

@@ -15,6 +15,14 @@ three verification mails an hour). A link confirms the address only while the ac
 the address it was sent to, and a newer link replaces the older one. Clearing or changing the address
 clears the verification; saving the same address again keeps it.
 
+**One account per address.** Several accounts may have the same address, but only one can have it
+verified, compared without case. The link of the others answers that another account on the server
+has already confirmed it. A unique index (`user_accounts_verified_email`) holds this, so the check
+cannot be passed by two links opened at once. On a server from before the index, the first start
+that creates it lets the oldest account keep a shared address; the others keep it unverified and get
+a notification to set another one (see [notifications](features/notifications.md)). They sign in as
+before, but have no recovery by email until then.
+
 Only a verified address is ever used for account mail, except the change notice below: an unverified
 one never gets a recovery link.
 
@@ -32,7 +40,8 @@ sets the address and sends the link, `POST /account/email/verification` sends it
 email, `429` past three an hour). The MCP twins are `get_my_email`, `set_my_email` and
 `send_email_verification`; `set_my_email` needs a session token, so an API token or a connected MCP
 client gets a tool error (see [mcp-server.md](mcp-server.md)). `POST /account/email/verify` `{ token }`, the link's target, is public
-and REST only, like `/login`.
+and REST only, like `/login`; it answers `400` for a link that no longer works and `409` when another
+account has the address.
 
 ## Resetting a password or recovering a passkey-only account
 
@@ -41,8 +50,8 @@ and REST only, like `/login`.
    address**.
 2. The answer is always the same, "If an account with a verified email matches, a link is on its
    way.", so it tells nobody which accounts exist. A username gets a link at that account's verified
-   address; an email address gets one link per account that verified it (at most five). Each account
-   gets at most three recovery links an hour.
+   address; an email address gets one for the account that verified it. Each account gets at most
+   three recovery links an hour.
 3. The mail names the account and links to `/recover?token=…`. The link works **once**, within **30
    minutes**, and only while the address it went to is still the account's verified email. Asking
    again replaces the earlier link. A new password that fails to save leaves the link unused, so it
@@ -114,22 +123,32 @@ change it needs a signed-in session and has no MCP tool.
 
 A browser signed in to the web app stays signed in for **30 days from its last renewal**, and the web
 app renews its session once a day while it is used, so only a browser left alone for 30 days has to
-sign in again. The **Android app** and **API tokens** are not subject to it: neither expires by age.
+sign in again. The **Android app** works the same way: it renews its session once a day, when it is
+opened and in the background while the phone is on and has a network, so only a phone that has been
+off or offline for 30 days signs in again. An **API token** expires only if you gave it an expiry.
 
 How: a session token is either _fixed_ or _renewable_, a mark authenticated by its encryption like
 its issue time. Every sign-in answers a fixed token, which has no maximum age, so a client that
-cannot store a new one (the Android app, a script holding a session token) keeps working.
+cannot store a new one (an older Android app, a script holding a session token) keeps working.
 `POST /auth/session/renew` swaps a valid session token for a renewable one, which is refused 30 days
-after it was issued; the web app calls it right after a sign-in and then daily. Swapping does not end
-the old token.
+after it was issued; the web app and the Android app call it right after a sign-in and then daily
+(see [android-app.md](android-app.md#the-apps-session)). Swapping does not end the old token.
+
+For 30 minutes after a sign-in the server also remembers that the session came from one, as the hash of its token;
+`GET /auth/confirmation` tells until when (see
+[data-storage.md](data-storage.md#session_confirmations-central-database---confirmed-sessions)).
 
 ## Sign out everywhere
 
 **Settings → Sessions → Sign out everywhere** ends every other session of the account without
 changing how it signs in, so it also works for an account that has only a passkey or a sign-in
 provider. It ends what a password change ends (below), keeps the browser that asked signed in, and
-records "Signed out everywhere; other sessions ended" in the audit log. The button is not shown on the
-Android app's own Settings page: use a browser.
+records "Signed out everywhere; other sessions ended" in the audit log. On the Android app's own
+Settings page it keeps the app signed in: the page hands the new token to the app
+(see [android-app.md](android-app.md#the-embed-contract-web--native)). An app whose WebView cannot take
+one does not show the button there: use a browser. The handed-over token is a renewable one, so an app
+from before it renewed its session (v1.0.5202 and older) has to be updated within 30 days or signs in
+again.
 
 Over the API it is `POST /auth/sessions/revoke-all`, which answers `{ success, token }` with a
 renewable token, or `409` for an account without an account record yet. It needs a signed-in session

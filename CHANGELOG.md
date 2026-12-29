@@ -7,6 +7,17 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-29
+
+- **A page for all your metric types.** Metric types, under Setup in the menu, lists every kind of number Aurboda keeps for you, built-in or your own, with its latest value. [Read more](docs/features/metric-types.md)
+- **Find any single measurement.** A metric's page lists every one, from any date and time you choose, and each opens on its own page, where most can be changed or deleted. [Read more](docs/features/metric-types.md#finding-one-measurement)
+- **Choose what an API token may do.** One data source, reading only, chosen parts or everything, with an end date if you want one and a notice before it comes. [Read more](docs/mcp-server.md#bearer-token-for-claude-desktop--api-clients)
+- **Connect an AI assistant that can only read.** When it asks for access you choose Full access or Read only, and one you connected before has full access until you connect it again. [Read more](docs/mcp-server.md#full-access-or-read-only)
+- **Password sign-in needs a PostgreSQL that asks for passwords.** If yours shares a machine or pod with Aurboda, check it before you upgrade. [Read more](docs/docker.md#postgresql-must-check-passwords)
+- **An email address belongs to one account.** Where several accounts had confirmed the same one, the oldest keeps it and the others get a notification to set another. [Read more](docs/account-recovery.md#verifying-the-address)
+- **The Android app renews its sign-in by itself.** Update it, since an older app can be signed out after 30 days, and Settings in the app now has Sign out everywhere too. [Read more](docs/android-app.md#the-apps-session)
+- **Smaller fixes.** Synced measurements you edit or delete stay that way, challenge standings load when a member has left Aurboda, maps no longer cover dialogs, and the sign-in provider form shows the redirect URI.
+
 ## 2026-12-28.2
 
 - **The Android app updates from your own server.** It is offered the version its server carries instead of the newest one on GitHub, and the download links point there too. [Read more](docs/android-app.md#update-channels)

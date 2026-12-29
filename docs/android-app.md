@@ -52,7 +52,10 @@ sends it again (the answer would be the same); the comment is added on the web.
 
 An entry's own id goes with the activity (`AddActivityBody.id`), so sending it again after a lost answer
 cannot add it twice, and while one sender (the form, **Retry**, the background sync or the treadmill
-log) is sending an entry, the others leave it alone.
+log) is sending an entry, the others leave it alone. A **Retry** or an edited time that was left out
+for that says "Being sent, try again in a moment" at the top of the pending list; an entry that was
+sent while its time was being edited says "Already sent, with its old time", until another entry is
+queued.
 **Edit time** gives the entry a new id, since the edited entry is a new activity to the server: after a
 lost answer that can leave the first one there too, where it shows and can be deleted.
 
@@ -372,9 +375,8 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   the server's own origin (the refresh carries the token); the web
   app reads the bridge again and applies it as at startup, without a reload. This
   works because both the web app (localStorage) and the Android app
-  (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app's token is a
-  fixed one, which does not expire by age; an embedded page never renews it
-  ([account-recovery.md](account-recovery.md#how-long-a-session-lasts)).
+  (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app renews it
+  ([below](#the-apps-session)) and passes the new one on the same way; an embedded page never does.
   The bridge is installed as a **document-start script scoped to the trusted
   origin** (`WebViewCompat.addDocumentStartJavaScript` with `allowedOriginRules`),
   so the token reaches only that origin's frames — a cross-origin iframe never
@@ -388,15 +390,18 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   username or token, the signup page) gets no auth bridge either.
 - **Tokens come back through one channel.** A page that gets a new session token hands it to the
   app with `window.AurbodaAuthHandback.postMessage('{"token":"…"}')` (`handBackAuthToNative`):
-  after a password change on the Settings page, and after signing up. The object is installed with
+  after a password change or **Sign out everywhere** on the Settings page, after signing up, and after
+  a password in the "Confirm it's you" prompt. The object is installed with
   `WebViewCompat.addWebMessageListener` for the server's origin only, and the app takes a message
   only from the main frame of that origin (`handbackToken`, `ui/screens/WebAuthHandback.kt`). It
   then checks the token with `GET /api/auth/session` before storing it: signed in, only a token for
-  the same account is kept, so a page cannot switch the app into another account; logged out (the
+  the same account is kept, so a page cannot switch the app into another account, and it is checked
+  again when the app's own token was renewed meanwhile (`takeHandedBackToken`); logged out (the
   signup), the account the server names is signed in. There is no `addJavascriptInterface`
   fallback: that API is reachable from every frame of every origin and cannot tell which one
   called. A WebView without `WEB_MESSAGE_LISTENER` gets no hand-back: the Settings page then says
-  the app will ask to sign in again, and the login screen offers no **Create an account**.
+  the app will ask to sign in again and does not show **Sign out everywhere**, the login screen
+  offers no **Create an account**, and a session from the prompt is only used by the page that asked.
 - **Provider sign-ins go through a second object.** A page asks the app to run a provider sign-in
   in a browser tab with `window.AurbodaOidc.postMessage(…)` (`startNativeOidc` in `embed.ts`):
   `{"action":"link","provider_id":"…"}` from the Settings page, or
@@ -429,6 +434,26 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   through `LocalNativePasskey`, each for its own server. Signing in with a passkey stays native (the
   login screen). Without the object (an older app) the signup page offers no passkey, and the
   Settings page disables **Add a passkey** and says to update the app or use a browser.
+- **Confirming it's you goes through a fourth object.** The "Confirm it's you" prompt can take a
+  password itself. For the other ways it asks the app to sign the user in again, with
+  `window.AurbodaConfirm.postMessage(…)` (`confirmNatively` in `embed.ts`):
+  `{"id":"…","method":"passkey"}` or `{"id":"…","method":"provider","provider_id":"…"}`, the second
+  with an optional `"login_hint":"…"`. The app runs the passkey login or the provider sign-in of its
+  login screen (`confirmNatively`, `NativeConfirm.kt`). It keeps the new session only when it is for
+  the account and the server that were signed in when the page asked, and still are, after the same
+  check as for a token a page hands back. Only then it answers, through the object's `message`
+  event, with `{"id":"…","token":"…","username":"…"}`, the account the session is for: a page can be
+  signed in to another one than the app, after a recovery link for example, and the prompt then
+  takes only the password. Otherwise the answer is `{"id":"…","error":{"code":"…","message":"…"}}`,
+  the code one of `cancelled`, `other_account` (with the `"username"` that was signed in to),
+  `not_linked`, `unsupported`, `no_answer` (from the server), `replaced` or `failed`. The latest
+  request wins: the app does not hear of a browser tab that was closed, so pressing a button again
+  starts over, and the request before it is answered `replaced`. The prompt goes on only with the
+  answer to the request it sent last, or with its own password: a session that comes to the page in
+  another way (`aurboda-native-auth`) answers no open prompt. The object is installed like the other
+  three (`installNativeConfirm`, `ui/screens/WebNativeConfirm.kt`), and only the signed-in tabs
+  provide it, through `LocalNativeConfirm`. Without it (an older app) the prompt offers only the
+  password, and says what else to do when the account has none.
 
 ### External links
 
@@ -554,8 +579,19 @@ which completes it (`AuthApi.oidcLinkComplete`) and opens
 `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
 `OidcLogin.deliver` routes each callback by whether the app is signed in and what the pending flow
 is for (`routeOidcCallback`): anything with nowhere to go is dropped, so a later screen shows no
-stale error, together with the pending flow unless that is a link in progress (`dropsPendingFlow`):
-a stray login answer while signed in does not cancel a link.
+stale error, together with the pending flow unless that is a link in progress (`dropsPendingFlow`): a
+stray login answer while signed in does not cancel a link.
+
+A sign-in for the "Confirm it's you" prompt (`AurbodaConfirm`, see
+[the embed contract](#the-embed-contract-web--native)) starts like one from the login screen, with
+`"confirm": true`, and its flow is marked as a confirmation. What comes back is kept together with the flow it
+answers (`OidcLogin.confirmCallback`), and only the request that started that flow reads it
+(`awaitConfirm`). The request ends when another sign-in or link takes the flow's place, after ten
+minutes, or when the app is signed out. A callback does not say which sign-in it came from, so while a
+confirmation is pending it takes any login code, signup code or failure as its answer, for example from
+a browser tab that an earlier press opened. The server refuses such a code, since it does not belong to
+the verifier, and the prompt shows the error; pressing the button again starts over. A link code is not
+taken as its answer, but the app opens the Settings page for it, with an error, and that ends the prompt.
 
 **Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
 can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web
@@ -567,6 +603,19 @@ a browser: the app creates the passkey with Credential Manager (`AurbodaPasskey`
 [the embed contract](#the-embed-contract-web--native) and
 [passkeys in the app](passkeys.md#creating-passkeys-in-the-android-app)). After a password or
 passkey signup the page hands the new token back, the app checks it and signs in.
+
+## The app's session
+
+A renewed session token is refused 30 days after it was issued
+([account-recovery.md](account-recovery.md#how-long-a-session-lasts)), so the app swaps the one it
+holds once it is a day old (`POST /api/auth/session/renew`, `SessionRenewal.kt`): when the main screen
+resumes, which is also when a new sign-in's token is swapped the first time, and once a day in
+`SessionRenewalWorker` (WorkManager, unique, needs a network). The worker is its own rather than a step
+of the background sync, since that can be off while widgets, notifications and the phone sensors still
+use the token. A renewal that fails (offline, or a server too old to have the route) keeps the token and
+is tried again the next time. The new token is stored with its time through `CredentialsManager`, only
+while the stored one is still the one that was swapped, so it does not undo a sign-out, another sign-in
+or a token a page handed back. Requests under way with the old token are answered as before.
 
 ## Refused tokens and read-only accounts
 
@@ -585,8 +634,8 @@ passkey signup the page hands the new token back, the app checks it and signs in
   the app about a `401` (they get the token through the auth bridge), so the app
   checks the stored token itself whenever the main screen resumes: the menu settings
   read (`GET /api/user/settings/menu`) is that check. Background sync that hits a `401` stops without a retry.
-  Changing the password on the embedded Settings page keeps the app signed in: the page hands the
-  new token back ([the embed contract](#the-embed-contract-web--native)) and the app stores it. A
+  Changing the password, or **Sign out everywhere**, on the embedded Settings page keeps the app signed
+  in: the page hands the new token back ([the embed contract](#the-embed-contract-web--native)) and the app stores it. A
   request the app made with the old token in the moment between (one round trip of the
   `GET /api/auth/session` check) can still sign it out.
 - **402: read-only.** A read-only account (plan or trial expired) is answered
@@ -1067,7 +1116,9 @@ That server carries no app, so no update prompt covers the screens; `UpdateTest`
 (`login`) and the password (`login-password`), opens Home, Add, Feed, Sync and More, opens
 **Notifications** as an embedded page, rotates to landscape (`rotated`; the activity must be the same
 one, still on Notifications) and back, follows the page's own link to **Settings**, recreates the
-activity (`recreated`; the page must still be Settings), checking each time that More is selected, and
+activity (`recreated`; the page must still be Settings), checking each time that More is selected. It checks
+that the app renewed its session after the login, presses **Sign out everywhere** on that page
+(`signed-out-everywhere-else`; the app must hold a new token that works, and the old one must not), and
 then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to
