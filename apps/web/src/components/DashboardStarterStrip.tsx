@@ -2,6 +2,7 @@ import type { DashboardConfig, DashboardPreset } from '@aurboda/api-spec'
 
 import { dashboardPresetConfigs } from '@aurboda/api-spec'
 import { useMutation } from '@tanstack/react-query'
+import { useRef } from 'preact/hooks'
 
 import { PRESET_OPTIONS } from '../pages/Dashboards/presets'
 import { apiErrorMessage, fetchDashboard } from '../state/api'
@@ -10,7 +11,6 @@ import './DashboardStarterStrip.css'
 const starterConfig = async (preset: Exclude<DashboardPreset, 'blank'>): Promise<DashboardConfig> =>
   preset === 'home' ? fetchDashboard() : dashboardPresetConfigs[preset].config
 
-/** What an empty dashboard can start from, offered while it is edited. */
 export function DashboardStarterStrip({
   onBlank,
   onStart,
@@ -19,12 +19,14 @@ export function DashboardStarterStrip({
   onStart: (config: DashboardConfig) => void
 }) {
   const start = useMutation({ mutationFn: starterConfig })
+  const latestOnStart = useRef(onStart)
+  latestOnStart.current = onStart
 
   const choose = (preset: DashboardPreset) => {
     if (preset === 'blank') return onBlank()
     // As a callback of this call it is dropped once the strip is gone, so a late answer cannot replace
     // a section added meanwhile.
-    start.mutate(preset, { onSuccess: (config) => onStart(config) })
+    start.mutate(preset, { onSuccess: (config) => latestOnStart.current(config) })
   }
 
   return (

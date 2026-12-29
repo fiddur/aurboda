@@ -19,6 +19,8 @@ export function DashboardShareControl({ share, username }: { share: SharedDashbo
   const panelId = useId()
 
   const change = useMutation({
+    // One at a time and in order, since the arrow keys save every option they pass.
+    scope: { id: `dashboard-visibility-${share.id}` },
     mutationFn: (visibility: DashboardVisibility) => updateSharedDashboard(share.id, { visibility }),
     onSuccess: async ({ visibility }) => {
       await patchCachedSharedDashboard(queryClient, share.id, { visibility })
@@ -86,7 +88,6 @@ export function DashboardShareControl({ share, username }: { share: SharedDashbo
               legend="Who can see it"
               options={DASHBOARD_VISIBILITY_OPTIONS}
               value={change.isPending ? change.variables : share.visibility}
-              disabled={change.isPending}
               onChange={(visibility) => change.mutate(visibility)}
             />
             {change.isError && (

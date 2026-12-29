@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DashboardConfig, SharedDashboard } from '@aurboda/api-spec'
+import type { DashboardConfig, SharedDashboard, WidgetDataMap } from '@aurboda/api-spec'
 
 import { dashboardPresetConfigs } from '@aurboda/api-spec'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -26,6 +26,7 @@ interface BoardProps {
   config: DashboardConfig
   isEditing: boolean
   onChange: (next: DashboardConfig) => void
+  widgetData?: WidgetDataMap
 }
 const board = vi.hoisted(() => ({ current: null as BoardProps | null }))
 vi.mock('../../components/EditableDashboard', () => ({
@@ -135,6 +136,48 @@ describe('the owner of a dashboard', () => {
     await open('/u/maja/abc?edit=1')
     await press('Month in data')
     expect(mocks.updateSharedDashboard.mock.calls[0][1].config.description).toBe('Mine')
+  })
+
+  it('keeps a description written while the home dashboard is loading', async () => {
+    let answer = (_: DashboardConfig) => {}
+    mocks.fetchDashboard.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await open('/u/maja/abc?edit=1')
+    await press('Copy of home')
+    act(() => board.current!.onChange({ ...share.config, description: 'Mine' }))
+    await settle()
+    answer(home)
+    await settle()
+    expect(cached().config).toEqual({ ...home, description: 'Mine' })
+  })
+
+  it('asks again for data that was asked for before the config was saved', async () => {
+    let saved = false
+    let answerSave = () => {}
+    const reads: (() => void)[] = []
+    mocks.updateSharedDashboard.mockImplementation((_id: string, body: Partial<SharedDashboard>) => {
+      return new Promise((resolve) => {
+        answerSave = () => {
+          saved = true
+          resolve({ ...share, ...body })
+        }
+      })
+    })
+    mocks.fetchSharedDashboardData.mockImplementation(() => {
+      const widget_data = saved ? { steps: null } : {}
+      return new Promise((resolve) =>
+        reads.push(() => resolve({ period: '2026-11', success: true, widget_data })),
+      )
+    })
+    await open('/u/maja/abc?edit=1')
+    await press('Month in data')
+    expect(reads).toHaveLength(1)
+    answerSave()
+    await settle()
+    expect(reads).toHaveLength(2)
+    reads[0]()
+    reads[1]()
+    await settle()
+    expect(board.current?.widgetData).toEqual({ steps: null })
   })
 
   it('puts the starters away for this visit with Blank, and saves nothing', async () => {

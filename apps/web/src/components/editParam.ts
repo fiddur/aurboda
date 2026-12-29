@@ -1,6 +1,5 @@
 const PARAM = 'edit'
 
-/** The address that opens the dashboard at `path` ready to edit. */
 export const editHref = (path: string): string => `${path}?${PARAM}=1`
 
 export const readEditParam = (): boolean => new URLSearchParams(window.location.search).get(PARAM) === '1'

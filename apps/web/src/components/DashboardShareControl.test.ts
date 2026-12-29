@@ -73,7 +73,7 @@ describe('DashboardShareControl', () => {
     expect(copy() !== null).toBe(copies)
   })
 
-  it('saves a choice at once, with the options off meanwhile, and refreshes what shows it', async () => {
+  it('saves a choice at once and refreshes what shows it', async () => {
     let answer = (_: SharedDashboard) => {}
     mocks.updateSharedDashboard.mockReturnValue(new Promise((resolve) => (answer = resolve)))
     await open()
@@ -85,7 +85,6 @@ describe('DashboardShareControl', () => {
     await pick(1)
     await settle()
     expect(mocks.updateSharedDashboard).toHaveBeenCalledExactlyOnceWith('one', { visibility: 'unlisted' })
-    expect(root.querySelector('fieldset')!.disabled).toBe(true)
     expect(chosen()).toBe(1)
     expect(button().textContent).toBe('Only me')
 
@@ -98,10 +97,38 @@ describe('DashboardShareControl', () => {
 
     expect(cached()).toEqual([{ ...share, config, visibility: 'unlisted' }, other])
     expect(button().textContent).toBe('Anyone with the link')
-    expect(root.querySelector('fieldset')!.disabled).toBe(false)
     expect(copy()).not.toBeNull()
     expect(client.getQueryState(['publicResource', 'maja', 'abc'])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['publicProfile', 'maja'])?.isInvalidated).toBe(true)
+  })
+
+  it('saves choices made in a row one at a time, and ends at the last', async () => {
+    const answers: (() => void)[] = []
+    mocks.updateSharedDashboard.mockImplementation((_id: string, body: Partial<SharedDashboard>) => {
+      return new Promise((resolve) => answers.push(() => resolve({ ...share, ...body })))
+    })
+    await open()
+    openPanel()
+    await pick(1)
+    await pick(2)
+    await settle()
+    expect(answers).toHaveLength(1)
+    expect(chosen()).toBe(2)
+
+    stored = [{ ...share, visibility: 'unlisted' }, other]
+    answers[0]()
+    await settle()
+    expect(answers).toHaveLength(2)
+    expect(chosen()).toBe(2)
+
+    stored = [{ ...share, visibility: 'public' }, other]
+    answers[1]()
+    await settle()
+    expect(mocks.updateSharedDashboard.mock.calls.map(([, body]) => body.visibility)).toEqual([
+      'unlisted',
+      'public',
+    ])
+    expect(button().textContent).toBe('On my profile')
   })
 
   it('keeps the old value and says so in the panel when a save fails', async () => {

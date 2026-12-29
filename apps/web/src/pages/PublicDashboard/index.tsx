@@ -33,7 +33,7 @@ import { PublicMissing } from '../../components/PublicMissing'
 import { CopyLinkButton, NativeShareButton } from '../../components/ShareControls'
 import { ShareDashboardPeriodDialog } from '../../components/ShareDashboardPeriodDialog'
 import { useDashboardDraft } from '../../components/useDashboardDraft'
-import { usePeriodDashboard } from '../../components/usePeriodDashboard'
+import { refetchBoardData, usePeriodDashboard } from '../../components/usePeriodDashboard'
 import { useScrollRestore } from '../../components/useScrollRestore'
 import { PublicWidgetRenderer } from '../../components/widgets'
 import {
@@ -79,7 +79,7 @@ function OwnerSharedDashboard({ username, slug }: { username: string; slug: stri
         config: updated.config,
         updated_at: updated.updated_at,
       })
-      void queryClient.invalidateQueries({ queryKey: ['dashboardData', updated.id] })
+      void refetchBoardData(queryClient, updated.id)
     },
   })
 
