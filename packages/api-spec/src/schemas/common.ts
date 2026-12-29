@@ -238,6 +238,7 @@ export const dataSourceSchema = z
     'open_meteo',
     'workout_heart_rate',
     'phone_sensors',
+    'sleep_as_android',
     'aurboda_tests',
     'ftms',
   ])
