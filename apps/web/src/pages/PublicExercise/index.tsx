@@ -6,6 +6,7 @@ import { ExerciseChart } from '../../components/charts/ExerciseChart'
 import { RecordCard } from '../../components/RecordCard'
 import { itemPageHref } from '../../components/sessions/sessionView'
 import { CopyLinkButton, NativeShareButton } from '../../components/ShareControls'
+import { usePageTitle } from '../../utils/pageTitle'
 import { DoneCard } from '../ActivityTypeItem/ItemCards'
 import { ItemSessionsTable } from '../ActivityTypeItem/ItemSessionsTable'
 import '../ActivityTypeItem/style.css'
@@ -24,6 +25,7 @@ export function PublicExercise({
   username: string
 }) {
   const name = resource.name ?? resource.value ?? 'Exercise'
+  usePageTitle(name)
   const { done, history, per_week: perWeek, records, trend } = data
   const chartTitle = exerciseChartTitle(perWeek, trend)
 

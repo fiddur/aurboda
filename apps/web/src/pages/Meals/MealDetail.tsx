@@ -24,6 +24,7 @@ import {
   updateMealApi,
 } from '../../state/api'
 import { createDebouncedFlusher } from '../../utils/debouncedFlusher'
+import { usePageTitle } from '../../utils/pageTitle'
 import { recipeAddressFromText } from '../../utils/recipeAddress'
 import { LocationInfo, MEAL_LOCATION_WINDOW_MS } from '../EntityDetail/LocationInfo'
 import { NotesSection } from '../EntityDetail/NotesSection'
@@ -671,6 +672,9 @@ export function MealDetail() {
     else setAddPageError('The last changes could not be saved. Try again.')
   }
 
+  const label = mealLabelOf(name, mealType)
+  usePageTitle(meal ? label : undefined)
+
   if (isLoading) {
     return (
       <div class="page page--full meal-detail-page">
@@ -686,7 +690,6 @@ export function MealDetail() {
     )
   }
 
-  const label = mealLabelOf(name, mealType)
   const flagAreas: string[] = sensitivityFlags.map((f) => f.name)
 
   const commitItems = (next: FoodItemEdit[]) => {

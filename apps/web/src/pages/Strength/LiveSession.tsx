@@ -13,6 +13,7 @@ import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
 import { keepScreenAwake } from '../../utils/keepAwake'
 import { formatMeasure } from '../../utils/measures'
+import { usePageTitle } from '../../utils/pageTitle'
 import { sessionUrl, summaryUrl } from './constants'
 import { clearLiveDraft, writeLiveDraft } from './draftStorage'
 import { CollapsedBlock, ExerciseBlockCard } from './ExerciseBlockCard'
@@ -155,6 +156,7 @@ const CurrentBlock = ({
 
 const PlanHeader = ({ planId }: { planId: string }) => {
   const plan = useStrengthPlan(planId).data
+  usePageTitle(plan?.name)
   if (!plan) return null
   return (
     <section class="strength-card strength-plan-header">

@@ -26,6 +26,7 @@ import { createConfirmRetry, markSessionUser } from './state/confirm.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
+import { useInAppHistory } from './utils/inAppHistory.js'
 import './style.scss'
 
 const ActivityTypeItem = lazyPage(() => import('./pages/ActivityTypeItem/index.jsx'), 'ActivityTypeItem')
@@ -194,6 +195,7 @@ function AppShell() {
   const showGuestBar = !embedded && shouldShowGuestBar(path, isLoggedIn)
   // Shown in the native app's WebView too: Android users would otherwise only see the 402s.
   const showPlanBanner = shouldShowPlanBanner(path, isLoggedIn)
+  useInAppHistory()
   useBrowserTimezoneDefault()
   useNotificationReadParam()
   usePushReconcile()

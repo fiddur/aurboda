@@ -5,6 +5,7 @@ import type { MetricDraft, MetricEntity } from './metricEntity'
 
 import { formatMeasurementTime, measurementText } from '../../utils/measurement'
 import { customMetricsQuery, metricCatalogQuery, metricListQuery } from '../../utils/metricQueries'
+import { usePageTitle } from '../../utils/pageTitle'
 import { formatSourceLabel } from '../../utils/sourceLabel'
 
 interface MetricDetailProps {
@@ -70,6 +71,8 @@ export const MetricDetail = ({ entity, point, failed = false, draft, onDraftChan
   const { metric } = entity
   const { data: catalog } = useQuery(metricCatalogQuery)
   const { data: customMetrics } = useQuery(customMetricsQuery)
+  const title = metricTitle(metric, catalog?.entries, customMetrics)
+  usePageTitle(title)
   const unit = useMetricUnit(metric)
   const source = entity.source ?? point?.source
   const missing = failed ? '–' : point === null ? 'Not found' : 'Loading...'
@@ -83,7 +86,7 @@ export const MetricDetail = ({ entity, point, failed = false, draft, onDraftChan
 
       <h2>
         <a href={`/metric/${encodeURIComponent(metric)}`} class="entity-meta-link">
-          {metricTitle(metric, catalog?.entries, customMetrics)}
+          {title}
         </a>
       </h2>
 

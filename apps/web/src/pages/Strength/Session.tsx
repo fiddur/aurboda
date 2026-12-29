@@ -6,6 +6,7 @@ import type { Activity } from '../../state/api/types'
 
 import { useWeightUnit } from '../../components/useWeightUnit'
 import { fetchActivityById } from '../../state/api'
+import { usePageTitle } from '../../utils/pageTitle'
 import { safeBackPath } from './backPath'
 import { detailUrl, sessionUrl, STRENGTH_TYPE } from './constants'
 import { readLiveDraft, writeLiveDraft } from './draftStorage'
@@ -133,6 +134,7 @@ const SavedSession = ({
   })
   const [local] = useState(() => readLiveDraft())
   const activity = query.data?.activity
+  usePageTitle(activity?.title)
   const mode = useMemo(
     () => savedMode(id, query.isLoading, activity, local),
     [id, query.isLoading, activity, local],

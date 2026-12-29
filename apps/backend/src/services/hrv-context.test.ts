@@ -176,4 +176,26 @@ describe('classifyHrvByContext', () => {
     expect(result.sleep).toHaveLength(1)
     expect(result.activity).toHaveLength(0)
   })
+
+  test('finds the window of a sample among unordered, touching and overlapping ones', () => {
+    const at = (minute: number) => new Date(Date.UTC(2024, 0, 15, 0, minute))
+    const windows = [
+      [40, 50],
+      [0, 10],
+      [10, 15],
+      [42, 44],
+      [20, 30],
+    ].map(([start, end]) => ({ end: at(end), start: at(start) }))
+    const minutes = Array.from({ length: 60 }, (_, minute) => minute)
+
+    const { sleep } = classifyHrvByContext(
+      minutes.toReversed().map((minute) => [at(minute), minute]),
+      windows,
+      [],
+    )
+
+    expect(sleep.map(([, minute]) => minute)).toEqual(
+      minutes.filter((m) => m <= 15 || (m >= 20 && m <= 30) || (m >= 40 && m <= 50)).toReversed(),
+    )
+  })
 })

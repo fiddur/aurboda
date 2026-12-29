@@ -15,6 +15,7 @@ import {
   startArchiveImport,
 } from '../../../state/api'
 import { auth } from '../../../state/auth'
+import { usePageTitle } from '../../../utils/pageTitle'
 import { LoginRequired } from '../shared'
 import { type ArchiveListing, type ArchiveSource, openArchive } from './archiveSource'
 import { looseFileChoice, looseFilesArchive } from './looseFiles'
@@ -454,10 +455,13 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
     if (files.length > 0 && !busy) void importFiles(info.loose_files ? files : files.slice(0, 1))
   }
 
+  const title = `Import from ${info.name}`
+  usePageTitle(title)
+
   return (
     <div class="page page--full data-sources-page">
       <div class="page-header">
-        <h1>Import from {info.name}</h1>
+        <h1>{title}</h1>
       </div>
       <p class="manage-link">
         <a href="/data-sources/import">← Import</a>

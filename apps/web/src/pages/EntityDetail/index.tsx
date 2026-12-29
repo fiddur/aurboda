@@ -53,6 +53,7 @@ import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
 import { activityItemIcon } from '../../utils/itemIcons'
 import { renderMarkdown } from '../../utils/markdown'
+import { usePageTitle } from '../../utils/pageTitle'
 import { ActivityCheckIns } from '../CheckIns/ActivityCheckIns'
 import { garminConnectionFlags } from '../DataSources/garminConnection'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
@@ -361,6 +362,8 @@ const ActivityDetailContent = ({
     : (typeDef?.display_name ?? toDisplayName(activity.activity_type))
 
   const exerciseDisplayName = exerciseType ? formatExerciseTypeName(exerciseType) : undefined
+  const title = activity.title || exerciseDisplayName || typeDisplayName
+  usePageTitle(title)
   const exerciseIconKey = exerciseDisplayName ? `exercise:${exerciseDisplayName}` : undefined
   // For migrated exercise types (e.g., activity_type='yoga'), also try "exercise:Yoga"
   const formattedType = activity.activity_type
@@ -476,7 +479,7 @@ const ActivityDetailContent = ({
           )}
 
         <EditableActivityFields
-          title={activity.title || exerciseDisplayName || typeDisplayName}
+          title={title}
           isEditing={isEditing}
           draft={draft}
           onDraftChange={onDraftChange}
