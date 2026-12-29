@@ -380,6 +380,9 @@ When the web asks to "Confirm it's you", someone with a linked provider can sign
 asked goes on by itself. **Continue in this tab** does the same without a new tab and comes back to
 that page. In the app, pages do not offer a provider for this yet.
 
+Each prompt goes on by itself only after its own sign-in. If you confirm in another tab, or log out and
+in again there, an open prompt offers **Go on** instead, and nothing is sent until you press it.
+
 - The start carries `{"confirm": true}`, and the provider is sent `max_age=60`: check again who it is
   unless you signed in there within the last minute. The server does not check that the provider did, so
   one that ignores `max_age` may let you through without asking.

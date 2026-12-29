@@ -162,43 +162,92 @@ export interface SessionWatchDeps {
   /** What this browser holds; another tab may have changed it. */
   stored: () => AuthState
   isConfirmed: (token: string) => Promise<boolean>
+  /** Whether the sign-in that the prompt itself started has finished. */
+  ownSignIn: () => boolean
+  /** That sign-in came to nothing, so a session confirmed later for something else must not pass for it. */
+  forgetOwnSignIn: () => void
+  /** The prompt is answered: its request goes on with this session. */
   found: (session: NewSession) => void
-  /** The server did not say whether a session is confirmed. The next look asks again. */
+  /** Whether there is a session that was confirmed for something else, so that the person here has to say "Go on". */
+  offer: (offered: boolean) => void
+  /** The server did not say whether a session is confirmed. The next look, or "Go on", asks again. */
   unanswered: () => void
 }
 
 /**
- * For as long as a prompt is open: each look takes the session this browser has stored, and hands it to
- * `found` when another tab has confirmed it. A new token alone does not say so, since a session is also
- * renewed; the server is asked once for each. One that was replaced meanwhile, as by its own renewal,
- * is not handed over: the one in its place is looked at.
+ * For as long as a prompt is open: each look takes the session this browser has stored, and asks the
+ * server whether it is confirmed, once for each, since a session is also stored when it was only renewed.
+ * One that the prompt's own sign-in confirmed answers it. Any other was confirmed for something else, by
+ * someone who may have left this prompt unanswered on purpose, so it is only offered. A session that was
+ * replaced meanwhile, as by its own renewal, does not count: the one in its place is looked at.
  */
 export const createSessionWatch = ({
   user,
   refused,
   stored,
   isConfirmed,
+  ownSignIn,
+  forgetOwnSignIn,
   found,
+  offer,
   unanswered,
-}: SessionWatchDeps): (() => Promise<void>) => {
+}: SessionWatchDeps) => {
   /** The tokens that are of no use here, or that the server is being asked about. */
   const passed = new Set([refused])
+  let offered = false
+  let goingOn: Promise<void> | null = null
+
+  const storedSession = (): NewSession | null => {
+    const { token, ...saved } = stored()
+    return token && saved.user === user ? { ...saved, token, user } : null
+  }
 
   const look = async (): Promise<void> => {
-    const saved = stored()
-    const { token } = saved
-    if (!token || saved.user !== user || passed.has(token)) return
-    passed.add(token)
+    if (offered && !ownSignIn()) return
+    const session = storedSession()
+    if (!session || passed.has(session.token)) return
+    passed.add(session.token)
     try {
-      if (!(await isConfirmed(token))) return
+      if (!(await isConfirmed(session.token))) {
+        if (stored().token === session.token) forgetOwnSignIn()
+        return
+      }
     } catch {
-      passed.delete(token)
+      passed.delete(session.token)
       unanswered()
       return
     }
-    passed.delete(token)
-    if (stored().token !== token) return look()
-    found({ ...saved, token, user })
+    passed.delete(session.token)
+    if (stored().token !== session.token) return look()
+    if (ownSignIn()) return found(session)
+    offered = true
+    offer(true)
   }
-  return look
+
+  const takeOffered = async (): Promise<void> => {
+    const session = storedSession()
+    let confirmed: boolean
+    try {
+      confirmed = session !== null && (await isConfirmed(session.token))
+    } catch {
+      unanswered()
+      return
+    }
+    if (session && stored().token !== session.token) return takeOffered()
+    if (session && confirmed) return found(session)
+    if (session) passed.add(session.token)
+    forgetOwnSignIn()
+    offered = false
+    offer(false)
+  }
+
+  /** The person goes on with what was offered: the session stored now, if the server still says that it is confirmed. */
+  const goOn = (): Promise<void> => {
+    goingOn ??= takeOffered().finally(() => {
+      goingOn = null
+    })
+    return goingOn
+  }
+
+  return { goOn, look }
 }

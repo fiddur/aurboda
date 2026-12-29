@@ -1,21 +1,22 @@
+// @vitest-environment jsdom
 import { describe, expect, test } from 'vitest'
 
 import {
   authPageHref,
   codeFromHash,
   headerAuthHrefs,
+  internalPath,
   isHttpUrl,
   isLastLoginMethod,
   isUnauthorized,
   linkPageForRetry,
+  loginNext,
   loginReturningTo,
   nextFromQuery,
   oidcErrorMessage,
   parseEmailDomains,
-  rememberConfirmHere,
   rememberLoginNext,
   rememberOidcVerifier,
-  takeConfirmHere,
   takeLoginNext,
   takeOidcVerifier,
   unlinkedProviders,
@@ -26,6 +27,12 @@ describe('oidcErrorMessage', () => {
     expect(oidcErrorMessage('not_linked')).toContain('Settings')
     expect(oidcErrorMessage('bogus')).toBe(oidcErrorMessage('failed'))
     expect(oidcErrorMessage(undefined)).toBeNull()
+  })
+
+  test('the generic one for a word that every object knows', () => {
+    for (const code of ['constructor', '__proto__', 'toString']) {
+      expect(oidcErrorMessage(code)).toBe(oidcErrorMessage('failed'))
+    }
   })
 })
 
@@ -121,6 +128,14 @@ describe('rememberLoginNext and takeLoginNext', () => {
     expect(storage.items.size).toBe(0)
   })
 
+  test('looking at the path keeps it', () => {
+    const storage = memoryStorage()
+    rememberLoginNext('/settings?tab=2', storage)
+    expect(loginNext(storage)).toBe('/settings?tab=2')
+    expect(takeLoginNext(storage)).toBe('/settings?tab=2')
+    expect(loginNext(storage)).toBeNull()
+  })
+
   test('the default path clears an older one', () => {
     const storage = memoryStorage()
     rememberLoginNext('/oauth/authorize?client_id=c', storage)
@@ -129,7 +144,7 @@ describe('rememberLoginNext and takeLoginNext', () => {
   })
 
   test('only an internal path comes back', () => {
-    for (const stored of ['//evil.test/x', 'https://evil.test/', 'relative']) {
+    for (const stored of ['//evil.test/x', '/\\evil.test/x', 'https://evil.test/', 'relative']) {
       const storage = memoryStorage()
       storage.setItem('aurboda_login_next', stored)
       expect(takeLoginNext(storage)).toBeNull()
@@ -155,23 +170,6 @@ describe('rememberLoginNext and takeLoginNext', () => {
   })
 })
 
-describe('rememberConfirmHere and takeConfirmHere', () => {
-  test('is taken once, and each start says it anew', () => {
-    const storage = memoryStorage()
-    rememberConfirmHere(true, storage)
-    expect(takeConfirmHere(storage)).toBe(true)
-    expect(takeConfirmHere(storage)).toBe(false)
-    rememberConfirmHere(true, storage)
-    rememberConfirmHere(false, storage)
-    expect(takeConfirmHere(storage)).toBe(false)
-  })
-
-  test('no storage means the tab that was opened', () => {
-    rememberConfirmHere(true, null)
-    expect(takeConfirmHere(null)).toBe(false)
-  })
-})
-
 describe('loginReturningTo', () => {
   test('carries the path, query and the fragment with the link code through the login', () => {
     const href = loginReturningTo({ hash: '#code=abc', pathname: '/settings/oidc-link', search: '?x=1' })
@@ -179,6 +177,32 @@ describe('loginReturningTo', () => {
     expect(new URL(href, 'https://example.org').searchParams.get('next')).toBe(
       '/settings/oidc-link?x=1#code=abc',
     )
+  })
+})
+
+describe('internalPath', () => {
+  test.each(['/', '/settings', '/settings?tab=2&next=//elsewhere.test#tokens', '/a//b', '/goals?q=a\\b'])(
+    'keeps %j as it is',
+    (path) => {
+      expect(internalPath(path)).toBe(path)
+    },
+  )
+
+  test.each([
+    '//evil.test/x',
+    '/\\evil.test/x',
+    '/\t/evil.test/x',
+    '/\n/evil.test/x',
+    '/\r\\evil.test/x',
+    '//',
+    'https://evil.test/',
+    'javascript:alert(1)',
+    'relative',
+    '',
+    null,
+    undefined,
+  ])('takes nothing that leads elsewhere: %j', (path) => {
+    expect(internalPath(path)).toBeNull()
   })
 })
 

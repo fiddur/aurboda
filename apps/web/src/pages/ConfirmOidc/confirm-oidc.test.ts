@@ -7,14 +7,14 @@ import {
   confirmStep,
   type FinishDeps,
   finishConfirming,
-  NOT_LINKED,
-  NOT_STARTED_HERE,
-  otherAccountText,
+  NEW_TAB_TEXTS,
+  SAME_TAB_TEXTS,
   startConfirming,
   type StartDeps,
 } from './confirm-oidc'
 
 const alice: AuthState = { is_admin: true, token: 'old', user: 'alice' }
+const { notLinked, notStartedHere, otherAccount } = NEW_TAB_TEXTS
 const NO_ANSWER = 'The server did not answer. Try again.'
 
 const refusedWith = (error: string) =>
@@ -22,10 +22,10 @@ const refusedWith = (error: string) =>
 
 describe('confirmStep', () => {
   it.each([
-    ['?provider=google', '', { here: false, kind: 'start', provider: 'google' }],
-    ['?provider=google&here=1', '', { here: true, kind: 'start', provider: 'google' }],
+    ['?provider=google&prompt=a1', '', { here: false, kind: 'start', prompt: 'a1', provider: 'google' }],
+    ['?provider=google&here=1', '', { here: true, kind: 'start', prompt: null, provider: 'google' }],
     ['', '#code=a%2Bb', { code: 'a+b', kind: 'finish' }],
-    ['?oidc_error=not_linked', '', { kind: 'refused', text: NOT_LINKED }],
+    ['?oidc_error=not_linked', '', { kind: 'refused', text: notLinked }],
     [
       '?oidc_error=expired',
       '',
@@ -36,10 +36,34 @@ describe('confirmStep', () => {
       '',
       { kind: 'refused', text: 'The sign-in did not succeed. Please try again.' },
     ],
-    ['', '', { kind: 'refused', text: NOT_STARTED_HERE }],
+    [
+      '?oidc_error=constructor',
+      '',
+      { kind: 'refused', text: 'The sign-in did not succeed. Please try again.' },
+    ],
+    ['', '', { kind: 'refused', text: notStartedHere }],
   ])('%s%s', (search, hash, step) => {
-    expect(confirmStep({ hash, search })).toEqual(step)
+    expect(confirmStep({ hash, search }, NEW_TAB_TEXTS)).toEqual(step)
   })
+})
+
+it('tells nobody to close the tab of the prompt itself', () => {
+  const texts = (from: typeof NEW_TAB_TEXTS) => [
+    confirmStep({ hash: '', search: '' }, from),
+    confirmStep({ hash: '', search: '?oidc_error=not_linked' }, from),
+    { kind: 'refused', text: from.otherAccount('bob') },
+  ]
+  expect(texts(SAME_TAB_TEXTS)).toEqual([
+    { kind: 'refused', text: 'This was not started in this browser. Try again.' },
+    {
+      kind: 'refused',
+      text: 'That sign-in is not linked to your account. Try again with the one you linked.',
+    },
+    { kind: 'refused', text: 'That sign-in belongs to the account bob. Try again with yours.' },
+  ])
+  for (const step of texts(NEW_TAB_TEXTS)) {
+    expect(step).toMatchObject({ text: expect.stringContaining('Close this tab') })
+  }
 })
 
 describe('startConfirming', () => {
@@ -49,6 +73,7 @@ describe('startConfirming', () => {
     onProvider: vi.fn(),
     start: vi.fn(async () => 'https://provider.example/authorize'),
     stored: () => alice,
+    texts: NEW_TAB_TEXTS,
     ...deps,
   })
 
@@ -64,13 +89,13 @@ describe('startConfirming', () => {
 
   it('starts no provider that is not linked', async () => {
     const deps = setup()
-    expect(await startConfirming('other', deps)).toEqual({ ok: false, text: NOT_LINKED })
+    expect(await startConfirming('other', deps)).toEqual({ ok: false, text: notLinked })
     expect(deps.start).not.toHaveBeenCalled()
   })
 
   it('asks the server nothing when nobody is signed in', async () => {
     const deps = setup({ stored: () => ({}) })
-    expect(await startConfirming('google', deps)).toEqual({ ok: false, text: NOT_STARTED_HERE })
+    expect(await startConfirming('google', deps)).toEqual({ ok: false, text: notStartedHere })
     expect(deps.fetchConfirmation).not.toHaveBeenCalled()
   })
 
@@ -88,6 +113,7 @@ describe('finishConfirming', () => {
     exchange: vi.fn(async () => ({ is_admin: true, success: true, token: 'new', username: 'alice' })),
     store: vi.fn(),
     stored: () => alice,
+    texts: NEW_TAB_TEXTS,
     ...deps,
   })
 
@@ -98,24 +124,27 @@ describe('finishConfirming', () => {
     expect(deps.store).toHaveBeenCalledExactlyOnceWith({ is_admin: true, token: 'new', user: 'alice' })
   })
 
-  it('does not trade a code that this browser did not start', async () => {
-    const deps = setup()
-    expect(await finishConfirming('code', null, deps)).toEqual({ ok: false, text: NOT_STARTED_HERE })
+  it.each([
+    ['this browser did not start', null, alice],
+    ['nobody is signed in for', 'verifier', {}],
+  ])('does not trade a code that %s', async (_label, verifier, session) => {
+    const deps = setup({ stored: () => session })
+    expect(await finishConfirming('code', verifier, deps)).toEqual({ ok: false, text: notStartedHere })
     expect(deps.exchange).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['another account is signed in', { ...alice, user: 'bob' }, otherAccountText('alice')],
-    ['nobody is signed in', {}, NOT_STARTED_HERE],
-  ])('stores nothing when %s', async (_label, session, text) => {
-    const deps = setup({ stored: () => session })
-    expect(await finishConfirming('code', 'verifier', deps)).toEqual({ ok: false, text })
+  it('stores nothing when another account is signed in', async () => {
+    const deps = setup({ stored: () => ({ ...alice, user: 'bob' }) })
+    expect(await finishConfirming('code', 'verifier', deps)).toEqual({
+      ok: false,
+      text: otherAccount('alice'),
+    })
     expect(deps.store).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['signs in to another account', { ...alice, user: 'bob' }, otherAccountText('alice')],
-    ['signs out', {}, NOT_STARTED_HERE],
+    ['signs in to another account', { ...alice, user: 'bob' }, otherAccount('alice')],
+    ['signs out', {}, notStartedHere],
   ])('stores nothing when another tab %s while the code is traded', async (_label, next, text) => {
     let session: AuthState = alice
     const deps = setup({

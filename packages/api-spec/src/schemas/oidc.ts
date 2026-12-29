@@ -334,7 +334,7 @@ export const oidcStartBodySchema = z
     client: oidcClientSchema.optional(),
     confirm: z.boolean().optional().meta({
       description:
-        "The person is signed in and confirms it's them: the provider is asked to check again, and the answer goes to the confirm page, never to a new account",
+        "The person is signed in and confirms it's them: the provider is asked to check again, and the answer comes back to the confirm page, or to the app with `client: app`, and never leads to a new account",
     }),
     invitation: invitationTokenSchema
       .optional()
