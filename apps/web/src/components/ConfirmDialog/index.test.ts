@@ -239,6 +239,32 @@ describe('closing', () => {
     pressed.remove()
   })
 
+  it('gives focus back to a button that lost it by being disabled', async () => {
+    const pressed = document.body.appendChild(document.createElement('button'))
+    pressed.focus()
+    // A browser takes the focus from a disabled button; jsdom does not.
+    pressed.addEventListener('blur', () => void (pressed.disabled = true))
+    pressed.blur()
+    await ask()
+    await press('Cancel')
+    pressed.disabled = false
+    await vi.waitFor(() => expect(document.activeElement).toBe(pressed))
+    pressed.remove()
+  })
+
+  it('gives focus back to a button that was enabled again while the prompt was open', async () => {
+    const pressed = document.body.appendChild(document.createElement('button'))
+    pressed.focus()
+    pressed.disabled = true
+    pressed.blur()
+    await ask()
+    pressed.disabled = false
+    button('Cancel').focus()
+    await press('Cancel')
+    await vi.waitFor(() => expect(document.activeElement).toBe(pressed))
+    pressed.remove()
+  })
+
   it('gives no focus back to a field that was left before', async () => {
     const left = document.body.appendChild(document.createElement('input'))
     left.focus()

@@ -53,3 +53,15 @@ it('so do the credentials of an integration', async () => {
   act(() => save.click())
   await vi.waitFor(() => expect(errors()).toEqual([expect.stringContaining(REFUSAL)]))
 })
+
+it('the Last.fm key is saved when its field is left, not when the window loses the focus', async () => {
+  const field = root.querySelector<HTMLInputElement>('#lastfm-api-key')!
+  field.focus()
+  field.value = 'key'
+  act(() => void field.dispatchEvent(new Event('input', { bubbles: true })))
+  act(() => void field.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+  await settle()
+  expect(errors()).toEqual([])
+  act(() => field.blur())
+  await vi.waitFor(() => expect(errors()).toEqual([expect.stringContaining(REFUSAL)]))
+})

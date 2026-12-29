@@ -56,6 +56,7 @@ import {
 } from '../../state/api'
 import { auth, contactFediverse, contactReddit, officialFeedEnabled, publicTagPages } from '../../state/auth'
 import { apiErrorText } from '../../utils/profile'
+import { wasLeft } from '../../utils/wasLeft'
 import { OAuthAppCredentialsSection } from './OAuthAppCredentialsSection'
 import './style.css'
 
@@ -655,8 +656,8 @@ function IntegrationsSection() {
   const [lastfmApiKey, setLastfmApiKey] = useState('')
   const [ouraWebhookSaveStatus, setOuraWebhookSaveStatus] = useState<SaveStatus>({ status: 'idle' })
 
-  const handleLastfmApiKeyBlur = useCallback(async () => {
-    if (!lastfmApiKey) return
+  const handleLastfmApiKeyBlur = async (e: FocusEvent) => {
+    if (!lastfmApiKey || !wasLeft(e)) return
     setLastfmSaveStatus({ status: 'saving' })
     try {
       const result = await updateAdminSettings({ lastfm_api_key: lastfmApiKey })
@@ -666,7 +667,7 @@ function IntegrationsSection() {
     } catch (err) {
       setLastfmSaveStatus({ error: getErrorMessage(err), status: 'error' })
     }
-  }, [lastfmApiKey, queryClient])
+  }
 
   const handleClearLastfmApiKey = useCallback(async () => {
     setLastfmSaveStatus({ status: 'saving' })

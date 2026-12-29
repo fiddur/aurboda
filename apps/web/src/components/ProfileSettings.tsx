@@ -16,6 +16,7 @@ import {
   recoveryHoldText,
 } from '../utils/accountRecovery'
 import { apiErrorText } from '../utils/profile'
+import { wasLeft } from '../utils/wasLeft'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
 
@@ -113,7 +114,8 @@ export function ProfileSettings() {
     })
   }
 
-  const onEmailBlur = (e: Event) => {
+  const onEmailBlur = (e: FocusEvent) => {
+    if (!wasLeft(e)) return
     const trimmed = emailValue.trim()
     if (trimmed === storedEmail) return
     if (!(e.target as HTMLInputElement).checkValidity()) {
