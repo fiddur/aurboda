@@ -265,9 +265,9 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://cronometer.com/',
     doc: 'features/meals.md#cronometer',
     provides: 'Meals with their macros and ~50 micronutrients, and the days logged completely',
-    how: 'CSV import (Import section, REST or MCP)',
+    how: 'CSV import (Import history tab, REST or MCP)',
     adminSetup: 'None',
-    userSetup: 'Export the CSV from Cronometer and import it under Data sources → Import',
+    userSetup: 'Export the CSV from Cronometer and import it under Data sources → Import history',
   },
   {
     name: 'Livsmedelsverket',

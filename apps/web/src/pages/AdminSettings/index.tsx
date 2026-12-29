@@ -1720,7 +1720,7 @@ function InvitationsSection({ cancelledAt }: { cancelledAt: string | null }) {
   )
 }
 
-/** Linked from the Import section of Data sources (`importLinks`). */
+/** Linked from the Import history tab of Data sources (`importLinks`). */
 const SHARED_FOOD_LIBRARY_ID = 'shared-food-library'
 
 function SharedFoodLibrarySection() {

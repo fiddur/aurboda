@@ -185,7 +185,7 @@ Meals synced from the Oura app. Includes meal name, food items (names only, no n
 
 ### Cronometer
 
-Import a Cronometer CSV export under **Data sources → Import → Cronometer**
+Import a Cronometer CSV export under **Data sources → Import history → Cronometer**
 (`/data-sources/import/cronometer`), with `POST /meals/import/cronometer`, or with the MCP tool
 `import_cronometer`. All three take the text of two files from Cronometer's Export Data (in the
 account settings on the web):
