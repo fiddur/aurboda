@@ -1,19 +1,16 @@
 import type { ArchiveImportRun, ArchiveImportSourceInfo } from '@aurboda/api-spec'
 
 import { archiveImportSources } from '@aurboda/api-spec'
-import { useQuery } from '@tanstack/react-query'
 
 import { DataSourcesTabs } from '../../../components/DataSourcesTabs'
-import { fetchArchiveImports } from '../../../state/api'
 import { auth } from '../../../state/auth'
 import { LoginRequired } from '../shared'
 import { ImportLinkCards } from './ImportLinkCards'
 import { runsInThisTab } from './runsInThisTab'
-import { isRunning, lastImportText } from './runSummary'
+import { lastImportText } from './runSummary'
+import { useImportRuns } from './useImportRuns'
 import '../style.css'
 import './import.css'
-
-const RUNNING_REFETCH_MS = 4000
 
 function SourceCard({
   source,
@@ -39,18 +36,7 @@ function SourceCard({
 
 export function ImportIndex() {
   const isLoggedIn = !!auth.value.token
-  const runsQuery = useQuery({
-    enabled: isLoggedIn,
-    queryFn: () => fetchArchiveImports({ limit: 50 }),
-    queryKey: ['archiveImports', 'all'],
-    refetchInterval: ({ state }) =>
-      state.data?.some((run) => isRunning(run, new Date(state.dataUpdatedAt), runsInThisTab.value))
-        ? RUNNING_REFETCH_MS
-        : false,
-    refetchOnMount: 'always',
-  })
-
-  const loadedAt = new Date(runsQuery.dataUpdatedAt)
+  const { loadedAt, runs } = useImportRuns({ limit: 50 }, isLoggedIn)
 
   if (!isLoggedIn) return <LoginRequired />
 
@@ -69,7 +55,7 @@ export function ImportIndex() {
           <SourceCard
             key={source.id}
             source={source}
-            latest={runsQuery.data?.find((run) => run.source === source.id)}
+            latest={runs.find((run) => run.source === source.id)}
             loadedAt={loadedAt}
           />
         ))}

@@ -24,7 +24,7 @@ import { TrendChartWidget } from './TrendChartWidget'
 
 interface WidgetRendererProps {
   widget: DashboardWidget
-  /** The board is being arranged: a metric's card is not a link then. */
+  /** The board is being arranged: a metric's card is not a link then, and Today offers no logging. */
   isEditing?: boolean
   /** Board this widget belongs to ('home' or a shared-dashboard id) — enables update-in-place from the chart page. */
   boardId?: string
@@ -80,6 +80,7 @@ export function WidgetRenderer({ widget, isEditing = false, boardId, sectionId }
       return (
         <RecentActivitiesWidget
           config={widget.config}
+          isEditing={isEditing}
           note={ownerOnlyNote(widget.config.visible_to_visitors)}
         />
       )

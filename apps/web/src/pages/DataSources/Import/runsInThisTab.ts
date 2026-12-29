@@ -19,12 +19,14 @@ const note = (id: ArchiveImportRun['id'], state: 'running' | 'stopped') => {
 export const trackRun = async <T>(
   api: ArchiveImportApi,
   work: (api: ArchiveImportApi) => Promise<T>,
+  onStarted: () => void = () => {},
 ): Promise<T> => {
   let id: ArchiveImportRun['id'] | undefined
   const start: ArchiveImportApi['start'] = async (source) => {
     const run = await api.start(source)
     id = run.id
     note(id, 'running')
+    onStarted()
     return run
   }
   try {
