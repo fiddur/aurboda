@@ -2,7 +2,22 @@ import type { PlaceSummary } from './types.ts'
 
 import { getNamedLocations, insertActivities, softDeleteActivitiesCoveredBy } from '../../db/index.ts'
 import { materializeFromVisits } from '../location-visit-activities.ts'
-import { getLastFixBefore, getPlaceVisits, type PlaceVisitOptions } from '../locations.ts'
+import { getLastFixBefore, getPlaceVisits, type PlaceVisit, type PlaceVisitOptions } from '../locations.ts'
+
+const materializeUnlessReadOnly = async (
+  user: string,
+  start: Date,
+  visits: PlaceVisit[],
+  isReadOnly: (user: string) => Promise<boolean>,
+): Promise<void> => {
+  if (visits.length === 0 || (await isReadOnly(user))) return
+  await materializeFromVisits(user, start, visits, {
+    getLastFixBefore,
+    getNamedLocations,
+    insertActivities,
+    softDeleteActivitiesCoveredBy,
+  })
+}
 
 /**
  * Query locations/places for a time range.
@@ -11,13 +26,14 @@ import { getLastFixBefore, getPlaceVisits, type PlaceVisitOptions } from '../loc
  * fire-and-forget materialized as location_visit activities. This is a
  * backstop — the proactive path runs after each GPS ingestion (see
  * detection-trigger). Idempotent via (source, external_id) upsert, so the
- * two paths can't double-insert.
+ * two paths can't double-insert. Nothing is stored for a read-only account.
  */
 export async function queryLocations(
   user: string,
   start: Date,
   end: Date,
-  options: PlaceVisitOptions = {},
+  options: PlaceVisitOptions,
+  isReadOnly: (user: string) => Promise<boolean>,
 ): Promise<PlaceSummary[]> {
   const visits = await getPlaceVisits(user, start, end, options)
 
@@ -26,12 +42,7 @@ export async function queryLocations(
   if (!options.lastKnownHours) {
     // Fire-and-forget. Don't let materialization failures surface to the user —
     // the /locations response is still valid GPS data either way.
-    void materializeFromVisits(user, start, visits, {
-      getLastFixBefore,
-      getNamedLocations,
-      insertActivities,
-      softDeleteActivitiesCoveredBy,
-    }).catch((err) => {
+    void materializeUnlessReadOnly(user, start, visits, isReadOnly).catch((err) => {
       console.error('location_visit activity materialization failed:', err)
     })
   }

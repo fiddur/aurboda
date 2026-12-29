@@ -16,6 +16,8 @@ vi.mock('../location-visit-activities.ts', () => ({ materializeFromVisits: vi.fn
 const start = new Date('2026-10-07T10:05:00Z')
 const end = new Date('2026-10-07T10:25:00Z')
 
+const writable = async () => false
+
 describe('queryLocations', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -35,9 +37,10 @@ describe('queryLocations', () => {
   })
 
   test('materializes location_visit activities from the visits of the window', async () => {
-    const places = await queryLocations('u', start, end)
+    const places = await queryLocations('u', start, end, {}, writable)
 
     expect(places.map((p) => p.name)).toEqual(['Home'])
+    await vi.waitFor(() => expect(visitActivities.materializeFromVisits).toHaveBeenCalledTimes(1))
     expect(visitActivities.materializeFromVisits).toHaveBeenCalledWith(
       'u',
       start,
@@ -51,8 +54,18 @@ describe('queryLocations', () => {
     )
   })
 
+  test('answers a read-only account and stores nothing for it', async () => {
+    const isReadOnly = vi.fn(async (_user: string) => true)
+    const places = await queryLocations('u', start, end, {}, isReadOnly)
+
+    expect(places.map((p) => p.name)).toEqual(['Home'])
+    expect(isReadOnly).toHaveBeenCalledExactlyOnceWith('u')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(visitActivities.materializeFromVisits).not.toHaveBeenCalled()
+  })
+
   test('never materializes when the last known place is asked for, extended visits included', async () => {
-    const places = await queryLocations('u', start, end, { lastKnownHours: 6 })
+    const places = await queryLocations('u', start, end, { lastKnownHours: 6 }, writable)
 
     expect(locations.getPlaceVisits).toHaveBeenCalledWith('u', start, end, { lastKnownHours: 6 })
     expect(places.map((p) => [p.name, p.start_time])).toEqual([['Home', start.toISOString()]])

@@ -29,6 +29,8 @@ const queries = await import('../services/queries/index.ts')
 
 const home = { id: 'loc-1', lat: 59.33, lon: 18.07, name: 'Home', radius: 100 } as unknown as NamedLocation
 
+const isReadOnly = async () => false
+
 const buildApp = (onNamedLocationsChanged?: (user: string) => void) => {
   const app = express()
   app.use(express.json())
@@ -38,10 +40,25 @@ const buildApp = (onNamedLocationsChanged?: (user: string) => void) => {
   }
   app.use(
     '/locations',
-    createLocationsRouter(auth, onNamedLocationsChanged) as unknown as express.RequestHandler,
+    createLocationsRouter(auth, isReadOnly, onNamedLocationsChanged) as unknown as express.RequestHandler,
   )
   return app
 }
+
+test('GET / tells the query whether the account is read-only', async () => {
+  vi.mocked(queries.queryLocations).mockResolvedValue([])
+  const query = { end: '2026-10-08T00:00:00Z', start: '2026-10-07T00:00:00Z' }
+  const res = await supertest(buildApp()).get('/locations').query(query)
+
+  expect(res.status).toBe(200)
+  expect(queries.queryLocations).toHaveBeenCalledExactlyOnceWith(
+    'tester',
+    new Date(query.start),
+    new Date(query.end),
+    { lastKnownHours: undefined },
+    isReadOnly,
+  )
+})
 
 describe('locations router named-location change notification', () => {
   const onChanged = vi.fn()
