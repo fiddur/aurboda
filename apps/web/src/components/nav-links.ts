@@ -200,6 +200,7 @@ export interface MenuSwitch {
   path: string
   label: string
   description: string
+  hideable: boolean
   pinnable: boolean
 }
 
@@ -209,21 +210,22 @@ export interface MenuSwitchGroup {
   switches: MenuSwitch[]
 }
 
-const toSwitches = (links: readonly NavLink[]): MenuSwitch[] =>
+const toSwitches = (links: readonly NavLink[], isAdmin: boolean): MenuSwitch[] =>
   links
-    .filter((link) => !isAlwaysShown(link.href))
+    .filter((link) => !isAlwaysShown(link.href) || (isAdmin && link.adminOnly))
     .map((link) => ({
       description: link.description ?? '',
+      hideable: !isAlwaysShown(link.href),
       label: link.label,
       path: link.href,
       pinnable: PINNABLE_MENU_PATHS.includes(link.href),
     }))
 
-/** The pages the Settings → Menu section offers a switch for, grouped as the menus show them. */
-export const menuSwitches = (): MenuSwitchGroup[] => [
-  { id: 'main', label: 'Main', switches: toSwitches(NAV_TOP_LINKS) },
-  ...NAV_SECTIONS.map((s) => ({ id: s.id, label: s.label, switches: toSwitches(s.links) })),
-  { id: 'app', label: 'Only in the Android app', switches: toSwitches(APP_ONLY_LINKS) },
+/** The pages the Settings → Menu section has a row for, grouped as the menus show them. */
+export const menuSwitches = (isAdmin: boolean): MenuSwitchGroup[] => [
+  { id: 'main', label: 'Main', switches: toSwitches(NAV_TOP_LINKS, isAdmin) },
+  ...NAV_SECTIONS.map((s) => ({ id: s.id, label: s.label, switches: toSwitches(s.links, isAdmin) })),
+  { id: 'app', label: 'Only in the Android app', switches: toSwitches(APP_ONLY_LINKS, isAdmin) },
 ]
 
 /** `hidden` with `path` added or removed, keeping every other entry (unknown paths included). */

@@ -1,7 +1,6 @@
-import { isPinLimitReached } from './nav-links'
+import { isPinLimitReached, MAX_PINNED_PAGES } from './nav-links'
 import './PinButton.css'
 
-/** Pins a menu page to the top of the menu, or unpins it. */
 export function PinButton(props: {
   path: string
   label: string
@@ -19,7 +18,7 @@ export function PinButton(props: {
       class={`pin-button${isPinned ? ' pinned' : ''}`}
       aria-label={action}
       disabled={full || !props.loaded}
-      title={full ? 'Six pages are pinned. Unpin one first.' : action}
+      title={full ? `${MAX_PINNED_PAGES} pages are pinned. Unpin one first.` : action}
       onClick={() => props.onToggle(path)}
     >
       {isPinned ? '★' : '☆'}

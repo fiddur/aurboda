@@ -57,7 +57,8 @@ sidebar, in the collapsed sidebar (as icons that open the page directly), in the
   you use a pin, and the pinned link is marked instead of the closed section. In an open section both links are marked.
 - **A hidden page does not show pinned.** It keeps its pin, so showing the page again brings the pin back, and
   until then the pin counts towards the six. Its star in Settings → Menu takes it off.
-- **What can be pinned** is every page of the five sections, Admin included, which only admins see. Home and Add are on top
+- **What can be pinned** is every page of the five sections, Admin included, which only admins see: in Settings →
+  Menu it has a star but no switch, as it is [never hidden](#pages-that-are-never-hidden). Home and Add are on top
   already, and the links at the bottom and the app-only pages cannot be pinned.
 
 The icons are the links' `icon` in `packages/api-spec/src/menu.ts`, each different from the others. Inside an open section the links

@@ -25,6 +25,7 @@ let stored: { hidden_pages: string[]; pinned_pages: string[] }
 let stash: Record<string, string>
 let go: (url: string) => void
 let root: HTMLElement
+let client: QueryClient
 
 const Page = () => {
   go = useLocation().route
@@ -39,7 +40,7 @@ const settle = async () => {
 
 const open = async (url: string) => {
   window.history.replaceState(null, '', url)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(() =>
     render(h(QueryClientProvider, { client }, h(LocationProvider, {}, h(Sidebar, {}), h(Page, {}))), root),
   )
@@ -127,6 +128,23 @@ describe('the pinned block of the sidebar', () => {
     await open('/')
     await click(button('Pin Meals to the top of the menu'))
     expect(pinnedHrefs()).toEqual(['/strength'])
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Could not save your pinned pages.')
+    mocks.updateUserSettings.mockResolvedValue({})
+    await click(button('Pin Meals to the top of the menu'))
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('keeps a new pin when a read from before it answers late', async () => {
+    stored.pinned_pages = ['/strength']
+    await open('/')
+    let answer = (_settings: typeof stored) => {}
+    mocks.fetchUserSettings.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await act(() => void client.invalidateQueries({ queryKey: ['userSettings'] }))
+    await click(button('Pin Meals to the top of the menu'))
+    answer({ hidden_pages: [], pinned_pages: ['/strength'] })
+    await settle()
+    expect(pinnedHrefs()).toEqual(['/strength', '/meals'])
+    expect(client.getQueryState(['userSettings'])?.isInvalidated).toBe(true)
   })
 
   it('takes no seventh page', async () => {
@@ -134,7 +152,7 @@ describe('the pinned block of the sidebar', () => {
     await open('/')
     const star = button('Pin Places to the top of the menu')
     expect(star?.disabled).toBe(true)
-    expect(star?.title).toBe('Six pages are pinned. Unpin one first.')
+    expect(star?.title).toBe('6 pages are pinned. Unpin one first.')
     expect(button('Unpin Meals')?.disabled).toBe(false)
   })
 
