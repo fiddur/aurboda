@@ -30,7 +30,7 @@ export function PublicChallenge({
   const isLoggedIn = Boolean(auth.value.token)
   const isOwner = isLoggedIn && auth.value.user === username
   const [joined, setJoined] = useState(false)
-  usePageTitle(challenge.name)
+  usePageTitle(challenge.name, isOwner ? '/challenges' : undefined)
 
   const standingsQuery = useQuery({
     queryFn: () => fetchPublicChallengeStandings(username, slug),

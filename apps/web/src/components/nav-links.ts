@@ -237,7 +237,7 @@ const SHARED_PAGE_TITLES: [RegExp, string][] = [
   [/^\/u\/[^/]+$/, 'Profile'],
   [/^\/u\/[^/]+\/articles$/, 'Articles'],
   [/^\/u\/[^/]+\/posts\/[^/]+$/, 'Post'],
-  [/^\/u\/[^/]+\/[^/]+$/, 'Dashboard'],
+  [/^\/u\/[^/]+\/[^/]+$/, 'Shared page'],
 ]
 
 const PAGE_TITLES: { href: string; title: string }[] = [
@@ -287,6 +287,7 @@ const PARENT_RULES: [RegExp, string][] = [
   [/^(\/check-ins\/[^/]+)\/edit$/, '$1'],
   [/^(\/data-sources\/import)\/.+$/, '$1'],
   [/^(\/fitness)\/test\/.+$/, '$1/edit'],
+  [/^\/strength\/hold$/, '/fitness'],
   [/^(\/admin\/users)\/.+$/, '$1'],
   [/^\/recipe-sites$/, '/meals'],
   [/^\/food-items$/, '/meals'],

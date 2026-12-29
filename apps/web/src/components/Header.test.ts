@@ -34,6 +34,11 @@ const Person = () => {
   return h('p', {}, id)
 }
 
+const SharedPage = () => {
+  usePageTitle('Step race', '/challenges')
+  return h('p', {}, 'race')
+}
+
 let openSlow: () => void
 const Slow = lazy(
   () =>
@@ -53,6 +58,7 @@ const App = () => {
       h(Route, { component: Meal, path: '/meals/:id' }),
       h(Route, { component: Person, path: '/people/:id' }),
       h(Route, { component: Slow, path: '/routes/:id' }),
+      h(Route, { component: SharedPage, path: '/u/:username/:slug' }),
       h(Route, { component: () => null, default: true }),
     ]),
   ]
@@ -137,6 +143,30 @@ describe('the back control', () => {
     expect(here()).toBe('/meals/m1?date=2026-11-01')
     expect(await pressBack()).toEqual({ byHistory: false })
     expect(here()).toBe('/meals')
+  })
+
+  it('climbs to the menu page from a page two levels down, opened directly', async () => {
+    await open('/meals/m1/add')
+    expect(await pressBack()).toEqual({ byHistory: false })
+    expect(here()).toBe('/meals/m1')
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0)
+    expect(await pressBack()).toEqual({ byHistory: false })
+    expect(here()).toBe('/meals')
+    expect(back()).toBeNull()
+  })
+
+  it('climbs past the login page too', async () => {
+    await open('/login?next=/meals/m1/add')
+    await goTo('/meals/m1/add')
+    await pressBack()
+    await pressBack()
+    expect(here()).toBe('/meals')
+  })
+
+  it('goes to the parent the page names, over the one its address gives', async () => {
+    await open('/u/maja/step-race')
+    expect(title()).toBe('Step race')
+    expect(back()?.getAttribute('href')).toBe('/challenges')
   })
 
   it('does not count a replaced page', async () => {

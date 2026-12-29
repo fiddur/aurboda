@@ -294,7 +294,7 @@ describe('pageTitleForPath', () => {
     expect(pageTitleForPath('/u/maja')).toBe('Profile')
     expect(pageTitleForPath('/u/maja/articles')).toBe('Articles')
     expect(pageTitleForPath('/u/maja/posts/p1')).toBe('Post')
-    expect(pageTitleForPath('/u/maja/training')).toBe('Dashboard')
+    expect(pageTitleForPath('/u/maja/training')).toBe('Shared page')
   })
 })
 
@@ -316,7 +316,7 @@ describe('parentPathFor', () => {
     ['/strength/session/s1', '/strength'],
     ['/strength/live', '/strength'],
     ['/strength/log', '/strength'],
-    ['/strength/hold', '/strength'],
+    ['/strength/hold', '/fitness'],
     ['/strength/plan/new', '/strength'],
     ['/strength/plan/p1', '/strength'],
     ['/check-ins/new', '/check-ins'],

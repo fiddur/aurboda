@@ -30,7 +30,7 @@ metric or a workout, shows a **←** in front of ☰ instead of the logo, and th
 **←** goes back to the page you came from. When there is none in the app, because the page was opened from a link or a
 bookmark or comes right after signing in, it goes to the page above: a meal to Meals, an activity to the Timeline, a
 metric to Metric types. That page is also the link's address, so it can be opened in a new tab. Which page is above
-which is `parentPathFor` in `apps/web/src/components/nav-links.ts`; a page names itself with `usePageTitle`
+which is `parentPathFor` in `apps/web/src/components/nav-links.ts`; a page names itself, and the page above where its address does not tell, with `usePageTitle`
 (`apps/web/src/utils/pageTitle.ts`). The Android app shows its own bar instead.
 
 ## Choosing which pages show

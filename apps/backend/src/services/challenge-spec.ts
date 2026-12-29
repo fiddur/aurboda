@@ -169,8 +169,8 @@ const latestMeasuredStart = async (
  *    `time`. Daily aggregates such as steps keep one row per day at local
  *    midnight and are rewritten all day, so `time` alone would always read
  *    "00:00" no matter how often the total moved. Respects the metric's trusted
- *    source filter; HR-zone metrics are computed from heart-rate samples, so
- *    we read the underlying `heart_rate` series instead.
+ *    source filter; a metric computed from another series (HR zones, HRV by
+ *    context) reads that series instead.
  *  - `activity_type`: MAX(start_time) of the matching (non-deleted, current)
  *    activities; with a measure, the latest session that has measured items
  *    (under the item filter), so a session without the filtered exercise is

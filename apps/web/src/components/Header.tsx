@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks'
 import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
 import { canGoBackInApp } from '../utils/inAppHistory'
 import { headerAuthHrefs } from '../utils/oidc'
-import { pageTitleOf } from '../utils/pageTitle'
+import { pageParentOf, pageTitleOf } from '../utils/pageTitle'
 import { claimClick, isPlainLeftClick } from '../utils/plainClick'
 import {
   HELP_LINK,
@@ -126,14 +126,23 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
   )
 }
 
-const goBack = (e: MouseEvent) => {
-  if (!isPlainLeftClick(e) || !canGoBackInApp()) return
+const parentOf = (path: string, url: string): string | null =>
+  pageParentOf(path) ?? parentPathFor(url, auth.value.user)
+
+/** The parent takes the page's place in the history: as a new entry, its own Back would return to the page. */
+const goBack = (parent: string, route: ReturnType<typeof useLocation>['route']) => (e: MouseEvent) => {
+  if (!isPlainLeftClick(e)) return
   claimClick(e)
-  history.back()
+  if (canGoBackInApp()) {
+    history.back()
+    return
+  }
+  route(parent, true)
+  window.scrollTo(0, 0)
 }
 
 const BackLink = ({ parent }: { parent: string }) => (
-  <a href={parent} class="nav-mobile-back" aria-label="Back" onClick={goBack}>
+  <a href={parent} class="nav-mobile-back" aria-label="Back" onClick={goBack(parent, useLocation().route)}>
     <svg
       width="22"
       height="22"
@@ -152,7 +161,7 @@ const BackLink = ({ parent }: { parent: string }) => (
 
 export function Header() {
   const { path, url, query } = useLocation()
-  const parent = parentPathFor(url, auth.value.user)
+  const parent = parentOf(path, url)
   const isLoggedIn = auth.value.token
   const authHrefs = headerAuthHrefs(query.next)
   const canSignup = signupMode.value === 'open'
