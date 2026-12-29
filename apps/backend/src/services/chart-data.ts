@@ -33,6 +33,7 @@ import { getContextualHrv, getHrvContextForMetric, type HrvContext } from './hrv
 import { getJournalChartData } from './journal-chart.ts'
 import { type ExerciseEntryResolver, muscleGroupName, round2 } from './muscle-group-measures.ts'
 import { loadMuscleGroupResolvers } from './muscle-group-resolvers.ts'
+import { maxOf } from './numeric-extremes.ts'
 import {
   activityBreakdownSql,
   breakdownRowPeople,
@@ -353,7 +354,7 @@ const queryActivityTypeBreakdown = async (
 
 const aggregateValues = (values: number[], aggregation: ChartDataAggregation): number => {
   if (aggregation === 'count') return values.length
-  if (aggregation === 'max') return Math.max(...values)
+  if (aggregation === 'max') return maxOf(values) ?? 0
   const sum = values.reduce((acc, v) => acc + v, 0)
   return aggregation === 'mean' ? sum / values.length : sum
 }

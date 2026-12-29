@@ -8,7 +8,7 @@ import type {
   ChartDataBucket,
 } from '@aurboda/api-spec'
 
-import { isKnownTimezone } from '@aurboda/api-spec'
+import { isKnownTimezone, metricDerivedFrom } from '@aurboda/api-spec'
 
 /**
  * Translate a stored challenge spec into a chart-data query and compute a
@@ -184,10 +184,9 @@ const resolveLastDataTime = async (
   end: Date,
 ): Promise<Date | null> => {
   if (spec.source_type === 'metric') {
-    // Same routing as chart-data's queryMetricSource: zone2_weekly is an alias
-    // for zone-2 seconds, and any hr_zone_* metric is derived from heart_rate.
+    // Same routing as chart-data's queryMetricSource: zone2_weekly is an alias for zone-2 seconds.
     const pattern = spec.pattern === 'zone2_weekly' ? 'hr_zone_2_sec' : spec.pattern
-    const metric = /^hr_zone_[0-5]_sec$/.test(pattern) ? 'heart_rate' : pattern
+    const metric = metricDerivedFrom(pattern) ?? pattern
     const sourceFilter = await sourceFilterFor(user, metric)
     const params: unknown[] = [metric, start.toISOString(), end.toISOString()]
     let sourceClause = ''
