@@ -23,15 +23,30 @@ const invalidateAll = async (queryClient: QueryClient, keys: string[]): Promise<
   await Promise.all(keys.map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
 }
 
-/** Every query a changed or deleted measurement shows in. */
+/** The queries a changed or deleted measurement shows in, those of the dashboard's cards, charts and goals included. */
 export const invalidateMeasurements = (queryClient: QueryClient): Promise<void> =>
   invalidateAll(queryClient, [
     'measurements',
     'metric-list',
     'metric-point',
     'metric-with-source',
-    'trend',
     'data-metrics',
+    'dashboardData',
+    'baseline',
+    'chart-data',
+    'combined-chart-layer',
+    'day-overview-metrics',
+    'detail-metric-chart-data',
+    'goalBest',
+    'goalHistory',
+    'goalsProgress',
+    'goalStreaks',
+    'periodSummary',
+    'scorecard',
+    'sparkline',
+    'timeline-bucketed-metrics',
+    'timeline-daily-metrics',
+    'trend',
   ])
 
 /** Every query a custom metric that was added, changed or deleted shows in. */
