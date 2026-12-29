@@ -1173,7 +1173,8 @@ const main = async () => {
     change: createPasswordChange({ ...passwordDeps, passwordSignIn }),
     remove: createPasswordRemoval({
       ...passwordDeps,
-      createUnconfirmedToken: (user, issuedAt) => auth.createToken(user, { issuedAt }),
+      carryOver: confirmations.carryOver,
+      createToken: auth.createToken,
       hasOtherWayIn: passwordOnly.hasOtherWayIn,
       passwordSignIn,
       setPasswordLogin: centralDb.setPasswordLogin,

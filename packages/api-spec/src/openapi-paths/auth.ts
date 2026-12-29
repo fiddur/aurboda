@@ -285,7 +285,7 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/auth/confirmation': {
     get: {
-      description: `Until when this session counts as confirmed, and the ways the account has to confirm it. Every sign-in confirms the session it starts for ${CONFIRMATION_MINUTES} minutes: with a password, a passkey or a sign-in provider, by signing up, with a recovery link, and by changing or removing the password (not by removing it while the admin has password sign-in off). Renewing a session and signing out everywhere hand on what is left, with the same end. A token from \`GET /auth/token\` is not confirmed. No MCP twin: it is about the caller's own session.`,
+      description: `Until when this session counts as confirmed, and the ways the account has to confirm it. Every sign-in confirms the session it starts for ${CONFIRMATION_MINUTES} minutes: with a password, a passkey or a sign-in provider, by signing up, with a recovery link, and by changing or removing the password. Renewing a session, signing out everywhere, and removing the password while the admin has password sign-in off hand on what is left, with the same end. A token from \`GET /auth/token\` is not confirmed. No MCP twin: it is about the caller's own session.`,
       responses: {
         200: {
           content: { 'application/json': { schema: confirmationResponseSchema } },

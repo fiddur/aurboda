@@ -20,7 +20,7 @@ import type {
   UpdateApiTokenBody,
   VersionResponse,
 } from '@aurboda/api-spec'
-import type { Express, Request } from 'express'
+import type { Express } from 'express'
 import type { Client } from 'pg'
 
 import {
@@ -52,7 +52,7 @@ import {
 } from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
 import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
-import { bearerToken } from '../services/bearer-user.ts'
+import { askingToken } from '../services/bearer-user.ts'
 import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
@@ -307,8 +307,6 @@ export const registerAuthRoutes = ({
     const username = req.user!
     res.json({ is_admin: await centralDb.isAdmin(username), success: true, username })
   })
-
-  const askingToken = (req: Request): string => bearerToken(req.headers.authorization) ?? ''
 
   httpd.get<Record<string, never>, ConfirmationResponse>(
     '/auth/confirmation',

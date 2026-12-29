@@ -720,13 +720,13 @@ CREATE TABLE health_bridge_devices (
 #### `session_confirmations` (central database) - Confirmed Sessions
 
 A session counts as confirmed for 30 minutes after its sign-in: with a password, a passkey or a sign-in provider, by
-signing up, with a recovery link, or by changing or removing the password (removing it does not confirm while the admin
-has password sign-in off). `GET /auth/confirmation` tells until when, and which ways the account has to confirm. Only the
-SHA-256 (hex) of the session token is stored.
+signing up, with a recovery link, or by changing or removing the password. `GET /auth/confirmation` tells until when, and
+which ways the account has to confirm. Only the SHA-256 (hex) of the session token is stored.
 
-Renewing the session and **Sign out everywhere** copy what is left to the new token, with the same end; a token from the
-deprecated `GET /auth/token` gets no row. Every sign-in drops the rows that have ended, and deleting the account
-deletes the user's. A row that cannot be written is logged and the sign-in goes on: that session is then not confirmed.
+Renewing the session, **Sign out everywhere**, and removing the password while the admin has password sign-in off copy
+what is left to the new token, with the same end; a token from the deprecated `GET /auth/token` gets no row. Every sign-in
+drops the rows that have ended, and deleting the account deletes the user's. A row that cannot be written is logged and the
+sign-in goes on: that session is then not confirmed.
 
 ```sql
 CREATE TABLE session_confirmations (

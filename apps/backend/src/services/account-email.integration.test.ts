@@ -470,9 +470,10 @@ describe('user_accounts.sessions_valid_from', () => {
     const setPassword = vi.fn(async () => {})
     const remove = createPasswordRemoval({
       audit: async () => {},
+      carryOver: confirmations.carryOver,
       checkPassword: async (_username, password) => password === 'old password',
       createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
-      createUnconfirmedToken: (username, issuedAt) => auth.createToken(username, { issuedAt }),
+      createToken: auth.createToken,
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       hasOtherWayIn: async () => true,
@@ -486,7 +487,7 @@ describe('user_accounts.sessions_valid_from', () => {
     })
     const attempt = () => ({ allowed: true as const, inconclusive: () => {}, succeeded: () => {} })
 
-    const result = await remove('alice', { current_password: 'old password' }, attempt)
+    const result = await remove('alice', { current_password: 'old password' }, attempt, oldSession)
     if (!result.ok) throw new Error(`removal failed: ${result.error}`)
     expect(setPassword).toHaveBeenCalledWith('alice', 'random')
     expect(await centralDb.getPasswordLogin('alice')).toBe(false)

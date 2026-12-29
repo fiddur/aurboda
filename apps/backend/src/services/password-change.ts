@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 
 import type { Mailer } from './email.ts'
 
-import { sessionAfter } from '../auth.ts'
+import { sessionAfter, type TokenOptions } from '../auth.ts'
 import { recoveryNoticeEmail } from './email-templates.ts'
 import { endSessions, type SessionEnderDeps } from './session-revocation.ts'
 
@@ -120,20 +120,23 @@ export type PasswordRemover = (
   username: string,
   body: RemovePasswordBody,
   beginAttempt: () => PasswordAttempt,
+  askingToken: string,
 ) => Promise<PasswordRemovalResult>
 
 export interface PasswordRemovalDeps extends PasswordChangeDeps {
   /** Whether the account has a passkey or an enabled linked provider. */
   hasOtherWayIn: (username: string) => Promise<boolean>
   setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
-  /** A session that does not count as confirmed, for when a password is not taken as proof of who it is. */
-  createUnconfirmedToken: (username: string, issuedAt: Date) => string
+  /** With `carryOver`, the new session while passwords are off: confirmed only as long as the asking one was. */
+  createToken: (username: string, options: TokenOptions) => string
+  carryOver: (from: string, to: string) => Promise<void>
   newPassword?: () => string
 }
 
 /**
  * Removes the password of a signed-in account that has another way in: the role gets a random
- * password nobody knows, as a passkey signup makes, and its other sessions end.
+ * password nobody knows, as a passkey signup makes, and its other sessions end. While password sign-in
+ * is off, knowing the password does not confirm the new session.
  */
 export const createPasswordRemoval =
   ({
@@ -145,14 +148,15 @@ export const createPasswordRemoval =
     setPasswordLogin,
     passwordSignIn,
     createSessionToken,
-    createUnconfirmedToken,
+    createToken,
+    carryOver,
     audit,
     mailer,
     newPassword = () => randomBytes(32).toString('base64url'),
     log = console,
     ...enderDeps
   }: PasswordRemovalDeps): PasswordRemover =>
-  async (username, { current_password }, beginAttempt) => {
+  async (username, { current_password }, beginAttempt, askingToken) => {
     if (!(await getPasswordLogin(username))) return { error: 'no_password', ok: false }
 
     const checked = await checkCurrentPassword(checkPassword, username, current_password, beginAttempt)
@@ -160,7 +164,7 @@ export const createPasswordRemoval =
 
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     if (!(await hasOtherWayIn(username))) return { error: 'only_way_in', ok: false }
-    const createToken = (await passwordSignIn()) ? createSessionToken : createUnconfirmedToken
+    const passwordConfirms = await passwordSignIn()
     await setPassword(username, newPassword())
     await setPasswordLogin(username, false)
     const validFrom = await endSessions(enderDeps, username)
@@ -172,5 +176,9 @@ export const createPasswordRemoval =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password removal notice mail failed'))
-    return { ok: true, token: await createToken(username, sessionAfter(validFrom)) }
+    const issuedAt = sessionAfter(validFrom)
+    if (passwordConfirms) return { ok: true, token: await createSessionToken(username, issuedAt) }
+    const token = createToken(username, { issuedAt })
+    await carryOver(askingToken, token)
+    return { ok: true, token }
   }
