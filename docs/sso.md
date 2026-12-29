@@ -30,7 +30,8 @@ and links through a browser tab and finishes each itself.
 **Admin settings → Sign-in** holds everything about how people get in: the
 [password switch](#password-sign-in), the [switch](#the-admin-switch) for providers found from the
 email, and **Sign-in providers (OpenID Connect)**, which lists the providers and shows the
-**redirect URI**, the one URL to register with every provider:
+**redirect URI**, the one URL to register with every provider (the form for adding or editing one shows it
+too):
 
 ```
 <API_BASE_URL>/auth/oidc/callback      e.g. https://aurboda.example.com/api/auth/oidc/callback
@@ -72,7 +73,7 @@ marked **Found from an email**; those can only be enabled, disabled,
    `openid`, `email` and `profile` scopes; publish it when you want anyone with a Google account
    to be able to log in, not just test users).
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Web
-   application**. Under **Authorized redirect URIs** add the redirect URI from the admin page.
+   application**. Under **Authorized redirect URIs** add the redirect URI that **Add Google** shows.
 4. Copy the client id and secret into **Add Google** and save.
 
 To limit it to a Google Workspace, list the Workspace's domain under allowed email domains.
