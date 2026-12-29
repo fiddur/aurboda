@@ -4,7 +4,7 @@ import { auth } from './auth'
 
 export type AccountStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>
 
-const browserStorage = (): Storage | undefined => {
+export const browserStorage = (): Storage | undefined => {
   try {
     return window.localStorage
   } catch {
@@ -34,24 +34,6 @@ export const accountStorageFor = (
 /** The storage of the account signed in when the page opened; the page keeps it for as long as it is open. */
 export const useAccountStorage = (): AccountStorage | undefined =>
   useState(() => accountStorageFor(browserStorage(), auth.value.user))[0]
-
-/** Strength drafts, which older versions kept without an account. */
-export const OWNERLESS_KEYS = ['aurboda_strength_live', 'aurboda_strength_log']
-
-/** Hands a draft kept without an account to `user`, unless they have one of their own by now, and only once. */
-export const claimOwnerlessDrafts = (user: string, storage = browserStorage()): void => {
-  try {
-    const own = accountStorageFor(storage, user)
-    for (const key of OWNERLESS_KEYS) {
-      const draft = storage?.getItem(key) ?? null
-      if (draft === null) continue
-      if (own?.getItem(key) === null) own.setItem(key, draft)
-      storage?.removeItem(key)
-    }
-  } catch {
-    // Storage full or blocked: the draft waits for the next page load.
-  }
-}
 
 /** For a deleted account: nothing it kept in this browser stays. */
 export const forgetAccountStorage = (user: string, storage = browserStorage()): void => {

@@ -202,9 +202,11 @@ Changing the password from the Android app's own Settings page keeps the app sig
 hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).
 Recovery itself stays in the browser: the app's login screen opens `/recover-request` there.
 
-**Log out** in the menu ends nothing on the server; it makes this browser forget the account. The page loads
-again: the login page, or the same page signed out when visitors can see it. Nothing loaded for the account is
-left in the tab. Unsaved journal and strength drafts stay in the browser, for the account that wrote them.
+**Log out** in the menu ends nothing on the server; it signs this tab out, removes the session stored in the browser and
+stops its push notifications. The page loads again: the login page, the welcome page from Home, or the same page signed out when it
+is a public one, such as someone else's shared dashboard. A page opened from an emailed link, or by a sign-in
+provider, stays as it is, signed out, so that its link still works. When the Back button brings up a page from before,
+it loads again too, for whoever is signed in by then. Unsaved journal and strength drafts stay in the browser, for the account that wrote them.
 
 How: each session token carries the time it was issued, authenticated by its encryption, and
 `user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token

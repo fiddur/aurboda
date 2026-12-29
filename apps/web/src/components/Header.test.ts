@@ -10,6 +10,7 @@ vi.mock('../state/auth', () => ({
   ensureStatusLoaded: vi.fn(),
   signupMode: { value: 'closed' },
 }))
+vi.mock('../state/leave-session', () => ({ signOutFromMenu: vi.fn() }))
 vi.mock('./NotificationBell', () => ({ NotificationBellLink: () => h('i', { class: 'bell' }) }))
 vi.mock('./useHiddenPages', () => ({ useHiddenPages: () => [] }))
 

@@ -1,32 +1,53 @@
 import { isEmbedded } from '../embed'
-import { setLeaveGuard } from '../leaveGuard'
+import { mayLeave, setLeaveGuard } from '../leaveGuard'
 import { opensOnce, staysWhenSignedOut } from '../shell'
 import { auth, logout, storedAuth } from './auth'
 import { clearPeriodData } from './periodDataCache'
+import { forgetBrowserPush } from './push-signout'
 
 /** How long a sign-out waits for the browser to be taken off the account's push notifications. */
 export const PUSH_WAIT_MS = 3000
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+/** Whether this page has been left for good, so that it may not come back as it was. */
+let left = false
+
+const leaveFor = (to: string | undefined): void => {
+  left = true
+  if (to === undefined) window.location.reload()
+  else window.location.assign(to)
+}
+
+/** Signs this page out, and resolves once the browser gets no more pushes. */
+const signOutHere = async (): Promise<void> => {
+  const { token } = auth.value
+  logout()
+  if (token) await forgetBrowserPush(token).catch(() => undefined)
+}
+
 /**
  * Signs out because someone asked to, and loads a page anew, so that nothing the first account had in memory
  * is left for the next one. Without `to`, a page visitors can see loads again, the home page as the welcome
  * page, and any other gives way to the login page, which does not come back here: the next to sign in may be
- * someone else. A page in the app cannot load again without getting the app's session, so there it only signs
- * out.
+ * someone else. Two kinds of page only sign out where they are: one that an emailed link or a provider opened,
+ * which shows nothing of the account and may be what the person logs out for, and one in the app, which would
+ * get the app's session again.
  */
 export const signOut = async (to?: string): Promise<void> => {
   const { pathname } = window.location
-  const stays = pathname === '/' || (!opensOnce(pathname) && staysWhenSignedOut(pathname, auth.value.user))
-  const signedOut = logout()
-  if (isEmbedded()) return
+  const stays = pathname === '/' || staysWhenSignedOut(pathname, auth.value.user)
+  const signedOut = signOutHere()
+  if (isEmbedded() || (to === undefined && opensOnce(pathname))) return
   setLeaveGuard(undefined)
   await Promise.race([signedOut, wait(PUSH_WAIT_MS)])
-  // The browser may keep this page whole for its Back button.
-  window.addEventListener('pageshow', () => window.location.reload(), { once: true })
-  if (to === undefined && stays) window.location.reload()
-  else window.location.assign(to ?? '/login')
+  leaveFor(to ?? (stays ? undefined : '/login'))
+}
+
+/** **Log out** in the menu: asks first when the page has something unsaved, as its links do. */
+export const signOutFromMenu = (event: Event): void => {
+  event.preventDefault()
+  if (mayLeave()) void signOut()
 }
 
 /**
@@ -39,17 +60,36 @@ export const signOut = async (to?: string): Promise<void> => {
  * itself out.
  */
 export const leaveEndedSession = (ended = auth.value.token): void => {
-  if (isEmbedded()) return void logout()
+  if (isEmbedded()) return void signOutHere()
   const { pathname, search } = window.location
   if (opensOnce(pathname)) return
   const { user } = auth.value
   const held = storedAuth().token
   if (held && held !== ended) {
     clearPeriodData(() => sessionStorage)
-    window.location.reload()
-    return
+    return leaveFor(undefined)
   }
-  void logout()
-  if (staysWhenSignedOut(pathname, user)) window.location.reload()
-  else window.location.assign(`/login?signed_out=1&next=${encodeURIComponent(pathname + search)}`)
+  void signOutHere()
+  leaveFor(
+    staysWhenSignedOut(pathname, user)
+      ? undefined
+      : `/login?signed_out=1&next=${encodeURIComponent(pathname + search)}`,
+  )
+}
+
+/**
+ * The browser may keep a page whole for its Back button. One that was left for good, or whose account is not
+ * the browser's any more, first takes over the session the browser holds, so that it sends nothing more for the
+ * account it had, and then loads again.
+ */
+export const reloadStaleRestoredPages = (): void => {
+  if (isEmbedded()) return
+  window.addEventListener('pageshow', ({ persisted }) => {
+    if (!persisted) return
+    const held = storedAuth()
+    if (!left && held.user === auth.value.user) return
+    auth.value = held
+    setLeaveGuard(undefined)
+    window.location.reload()
+  })
 }

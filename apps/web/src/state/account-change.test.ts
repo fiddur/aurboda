@@ -1,84 +1,125 @@
+// @vitest-environment jsdom
 import { signal } from '@preact/signals'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AuthState } from './auth'
 
-import { onAccountLeft } from './account-change'
-
-const alice = { token: 'a1', user: 'alice' }
-
-describe('onAccountLeft', () => {
-  it.each<[string, AuthState]>([
-    ['another account', { token: 'b1', user: 'bob' }],
-    ['no account', {}],
-  ])('tells when the account gives way to %s', (_case, next) => {
-    const auth = signal<AuthState>(alice)
-    const left = vi.fn()
-    onAccountLeft(auth, left)
-    auth.value = next
-    expect(left).toHaveBeenCalledOnce()
-  })
-
-  it('says nothing for a renewed token, a confirmed session or an admin flag of the same account', () => {
-    const auth = signal<AuthState>(alice)
-    const left = vi.fn()
-    onAccountLeft(auth, left)
-    auth.value = { ...alice, token: 'a2', token_renewed_at: 1 }
-    auth.value = { ...alice, confirmed_for: 'prompt', token: 'a3' }
-    auth.value = { ...alice, is_admin: true }
-    expect(left).not.toHaveBeenCalled()
-  })
-
-  it('says nothing when someone signs in to a page without an account, and tells when they leave', () => {
-    const auth = signal<AuthState>({})
-    const left = vi.fn()
-    onAccountLeft(auth, left)
-    auth.value = alice
-    expect(left).not.toHaveBeenCalled()
-    auth.value = {}
-    auth.value = { token: 'b1', user: 'bob' }
-    expect(left).toHaveBeenCalledOnce()
-  })
+// Node's own localStorage, which is off, hides the one of jsdom.
+vi.hoisted(() => {
+  const { jsdom } = globalThis as unknown as { jsdom: { window: Window } }
+  vi.stubGlobal('localStorage', jsdom.window.localStorage)
 })
 
-describe('the query cache, cleared when the account is left', () => {
-  const load = (client: QueryClient, name: () => Promise<string>) =>
-    new QueryObserver(client, { queryFn: name, queryKey: ['userSettings'], staleTime: Infinity })
+import { LIVE_DRAFT_KEY } from '../pages/Strength/draftStorage'
+import { separateAccounts } from './account-change'
+import { periodDataKey } from './periodDataCache'
+
+const alice = { token: 'a1', user: 'alice' }
+const bob = { token: 'b1', user: 'bob' }
+const board = periodDataKey({
+  boardId: 'home',
+  granularity: 'week',
+  period: null,
+  version: '1',
+  viewer: 'alice',
+})
+
+const start = (first: AuthState) => {
+  const auth = signal<AuthState>(first)
+  const client = new QueryClient()
+  stops.push(separateAccounts(auth, client), () => client.clear())
+  return { auth, client }
+}
+const load = (client: QueryClient, name: () => Promise<string>) => {
+  const observer = new QueryObserver(client, {
+    queryFn: name,
+    queryKey: ['userSettings'],
+    staleTime: Infinity,
+  })
+  stops.push(observer.subscribe(() => undefined))
+  return observer
+}
+const nameIn = (client: QueryClient) => client.getQueryData(['userSettings'])
+
+const stops: (() => void)[] = []
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.setItem(board, '{}')
+})
+afterEach(() => stops.splice(0).forEach((stop) => stop()))
+
+describe('separateAccounts', () => {
+  it.each<[string, AuthState]>([
+    ['another account', bob],
+    ['no account', {}],
+  ])('drops what was loaded and kept when the account gives way to %s', (_case, next) => {
+    const { auth, client } = start(alice)
+    client.setQueryData(['userSettings'], 'Alice')
+    auth.value = next
+    expect(nameIn(client)).toBeUndefined()
+    expect(sessionStorage.getItem(board)).toBeNull()
+  })
+
+  it.each<[string, AuthState]>([
+    ['a renewed token', { ...alice, token: 'a2', token_renewed_at: 1 }],
+    ['a confirmed session', { ...alice, confirmed_for: 'prompt', token: 'a3' }],
+    ['an admin flag', { ...alice, is_admin: true }],
+  ])('keeps everything for %s of the same account', (_case, next) => {
+    const { auth, client } = start(alice)
+    client.setQueryData(['userSettings'], 'Alice')
+    auth.value = next
+    expect(nameIn(client)).toBe('Alice')
+    expect(sessionStorage.getItem(board)).toBe('{}')
+  })
+
+  it('keeps what a visitor has loaded when they sign in, and drops it when they leave', () => {
+    const { auth, client } = start({})
+    client.setQueryData(['userSettings'], 'visitor')
+    auth.value = alice
+    expect(nameIn(client)).toBe('visitor')
+    auth.value = {}
+    expect(nameIn(client)).toBeUndefined()
+  })
 
   it('gives the next account its own data for the same key', async () => {
-    const auth = signal<AuthState>(alice)
-    const client = new QueryClient()
-    onAccountLeft(auth, () => client.clear())
-    const first = load(client, async () => 'Alice')
-    const stop = first.subscribe(() => undefined)
-    await vi.waitFor(() => expect(client.getQueryData(['userSettings'])).toBe('Alice'))
-    stop()
+    const { auth, client } = start(alice)
+    load(client, async () => 'Alice')
+    await vi.waitFor(() => expect(nameIn(client)).toBe('Alice'))
+    stops.pop()?.()
 
-    auth.value = { token: 'b1', user: 'bob' }
+    auth.value = bob
 
     const second = load(client, async () => 'Bob')
     expect(second.getCurrentResult().data).toBeUndefined()
-    const stopSecond = second.subscribe(() => undefined)
     await vi.waitFor(() => expect(second.getCurrentResult().data).toBe('Bob'))
-    stopSecond()
-    client.clear()
   })
 
   it('drops the answer to a request the first account still had on its way', async () => {
-    const auth = signal<AuthState>(alice)
-    const client = new QueryClient()
-    onAccountLeft(auth, () => client.clear())
+    const { auth, client } = start(alice)
     let answer: (name: string) => void = () => undefined
-    const stop = load(client, () => new Promise<string>((resolve) => (answer = resolve))).subscribe(
-      () => undefined,
-    )
+    load(client, () => new Promise<string>((resolve) => (answer = resolve)))
     await vi.waitFor(() => expect(client.isFetching()).toBe(1))
     auth.value = {}
     answer('Alice')
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(client.getQueryData(['userSettings'])).toBeUndefined()
-    stop()
-    client.clear()
+    expect(nameIn(client)).toBeUndefined()
   })
+
+  it.each<[string, AuthState]>([
+    ['the account the page opens with', alice],
+    ['the one that signs in to it', {}],
+  ])(
+    'hands drafts of the older version to %s, and later ones not in the middle of a session',
+    (_case, first) => {
+      localStorage.setItem(LIVE_DRAFT_KEY, 'sets')
+      const { auth } = start(first)
+      auth.value = alice
+      expect(localStorage.getItem(`${LIVE_DRAFT_KEY}.alice`)).toBe('sets')
+
+      localStorage.setItem(LIVE_DRAFT_KEY, 'from an older tab')
+      auth.value = { ...alice, token: 'a2' }
+      expect(localStorage.getItem(`${LIVE_DRAFT_KEY}.alice`)).toBe('sets')
+    },
+  )
 })

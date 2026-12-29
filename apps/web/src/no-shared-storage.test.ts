@@ -15,7 +15,6 @@ const storageFiles: Record<string, string> = {
   'components/useScrollRestore.ts': 'the tab: scroll positions',
   'embed.ts': 'the tab: shown in the app',
   'lazyPage.ts': 'the tab: reloaded for a new version',
-  'pages/Challenges/ChallengeCommentComposer.tsx': 'the browser: last audience',
   'pages/Dashboard/index.tsx': 'account in the key, cleared on sign-out',
   'pages/Meals/RecipeSiteOffer.tsx': 'the browser: sites offered',
   'pages/Meals/addedNotice.ts': 'the tab: shown once',
@@ -23,7 +22,6 @@ const storageFiles: Record<string, string> = {
   'state/account-storage.ts': 'account in the key',
   'state/auth.ts': 'the session itself',
   'state/leave-session.ts': 'clears what the tab kept',
-  'state/whenMemory.ts': 'cleared on sign-out',
   'utils/confirmNotes.ts': 'the tab: a sign-in under way',
   'utils/oidc.ts': 'a sign-in under way',
 }

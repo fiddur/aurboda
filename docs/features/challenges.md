@@ -579,7 +579,7 @@ none) and a label on a share or the result; Reply, Edit and Delete (own entries)
 top-level entry also has a bell, "Follow replies" or "Following replies", which switches
 following the post at once (and switches back if the server refuses). The composer offers both
 audiences only when the viewer has both, defaulting to _People in the challenge_ and
-remembering the last choice in the browser; with one, it says which. A reply to a
+remembering the account's last choice in the browser; with one, it says which. A reply to a
 `participants` entry is `participants`. Signed out, a "Sign in to comment" link stands in
 for the composer; a signed-in visitor of an unlisted challenge is told only people in the
 challenge can comment. The author's own feed card of a comment reads "in <challenge>".

@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { LIVE_DRAFT_KEY, LOG_DRAFT_KEY } from '../pages/Strength/draftStorage'
-import {
-  accountStorageFor,
-  claimOwnerlessDrafts,
-  forgetAccountStorage,
-  OWNERLESS_KEYS,
-} from './account-storage'
+import { accountStorageFor, forgetAccountStorage } from './account-storage'
 
 vi.mock('./auth', () => ({ auth: { value: {} } }))
 
@@ -44,38 +38,6 @@ describe('accountStorageFor', () => {
   it('keeps nothing without an account or without storage', () => {
     expect(accountStorageFor(memory(), undefined)).toBeUndefined()
     expect(accountStorageFor(undefined, 'alice')).toBeUndefined()
-  })
-})
-
-describe('claimOwnerlessDrafts', () => {
-  it('knows the keys the strength pages used', () => {
-    expect(OWNERLESS_KEYS).toEqual([LIVE_DRAFT_KEY, LOG_DRAFT_KEY])
-  })
-
-  it('moves both drafts to the first account that is seen, and gives the next one nothing', () => {
-    const storage = memory({ [LIVE_DRAFT_KEY]: 'sets', [LOG_DRAFT_KEY]: 'form', other: 'x' })
-    claimOwnerlessDrafts('alice', storage)
-    claimOwnerlessDrafts('bob', storage)
-    expect(contents(storage)).toEqual({
-      [`${LIVE_DRAFT_KEY}.alice`]: 'sets',
-      [`${LOG_DRAFT_KEY}.alice`]: 'form',
-      other: 'x',
-    })
-  })
-
-  it("leaves the account's own draft as it is", () => {
-    const storage = memory({ [LIVE_DRAFT_KEY]: 'older', [`${LIVE_DRAFT_KEY}.alice`]: 'own' })
-    claimOwnerlessDrafts('alice', storage)
-    expect(contents(storage)).toEqual({ [`${LIVE_DRAFT_KEY}.alice`]: 'own' })
-  })
-
-  it('loses nothing when storage is full, and does not throw', () => {
-    const storage = memory({ [LIVE_DRAFT_KEY]: 'sets' })
-    storage.setItem = () => {
-      throw new Error('quota')
-    }
-    expect(() => claimOwnerlessDrafts('alice', storage)).not.toThrow()
-    expect(contents(storage)).toEqual({ [LIVE_DRAFT_KEY]: 'sets' })
   })
 })
 

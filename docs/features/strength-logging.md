@@ -318,7 +318,9 @@ and at the end, and the active calories of the session's time range:
 
 Drafts are kept per account and outlive logging out, so another account in the same browser is never
 offered them. A draft that an older version kept without an account goes to the first account seen after
-the update. Deleting the account removes its drafts from the browser it is deleted in.
+the update; when that account already has one of its own, as when a tab with the older version is still open,
+the one that has come further stays. Deleting the account removes its drafts from the browser it is deleted in.
+Without a login the session pages ask for one, since sets have nowhere to go.
 
 Older versions kept the weight step and the rest length on the device too
 (`aurboda_strength_weight_step`, `aurboda_strength_rest_s`). A value stored there is carried into the

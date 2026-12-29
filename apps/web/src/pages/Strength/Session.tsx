@@ -7,6 +7,7 @@ import type { Activity } from '../../state/api/types'
 import { useWeightUnit } from '../../components/useWeightUnit'
 import { useAccountStorage } from '../../state/account-storage'
 import { fetchActivityById } from '../../state/api'
+import { auth } from '../../state/auth'
 import { usePageTitle } from '../../utils/pageTitle'
 import { safeBackPath } from './backPath'
 import { detailUrl, sessionUrl, STRENGTH_TYPE } from './constants'
@@ -230,7 +231,7 @@ const NewSession = ({
   return <p class="loading">Loading…</p>
 }
 
-export function StrengthSession() {
+const SessionPage = () => {
   const { params, query } = useRoute()
   const routeId = params.id as string | undefined
   const [live, setLive] = useState<LiveState | undefined>()
@@ -261,6 +262,20 @@ export function StrengthSession() {
   return <NewSession repeat={query.repeat} plan={query.plan} onLive={onLive} />
 }
 
+/** Sets are kept and saved for an account, so without one there is nowhere for them to go. */
+const LoginFirst = () => (
+  <div class="page page--narrow strength-page">
+    <h1>Session</h1>
+    <p>Please log in to log a session.</p>
+  </div>
+)
+
+export function StrengthSession() {
+  const { user } = auth.value
+  return user ? <SessionPage key={user} /> : <LoginFirst />
+}
+
 export function StrengthLog() {
-  return <PastSession />
+  const { user } = auth.value
+  return user ? <PastSession key={user} /> : <LoginFirst />
 }

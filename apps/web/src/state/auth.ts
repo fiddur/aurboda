@@ -15,7 +15,6 @@ import { createPasskey } from '../utils/passkeyCreate'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
 import { clearPeriodData } from './periodDataCache'
-import { clearWhenModes } from './whenMemory'
 
 /**
  * An axios error carries the request, password included, so only a fixed
@@ -225,18 +224,12 @@ export const signup = async (
 export const clearKeptData = (): void => {
   clearCachedDashboards(() => localStorage)
   clearPeriodData(() => sessionStorage)
-  clearWhenModes()
 }
 
-/** Resolves once the browser gets no more pushes. Pages sign out with `signOut` (leave-session.ts), which also leaves the page. */
-export const logout = async (): Promise<void> => {
-  const token = auth.value.token
+/** Pages sign out with `signOut` (leave-session.ts), which also takes the browser off push and leaves the page. */
+export const logout = (): void => {
   clearKeptData()
   auth.value = {}
-  if (!token) return
-  await import('./push-signout')
-    .then(({ forgetBrowserPush }) => forgetBrowserPush(token))
-    .catch(() => undefined)
 }
 
 /**

@@ -5,7 +5,6 @@ import type * as Embed from '../embed'
 import type * as AuthState from './auth'
 
 import { readNativeAuth } from '../embed'
-import { readWhenModes, rememberWhenMode } from './whenMemory'
 
 vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<{ AxiosError: typeof AxiosError; default: typeof axios }>()
@@ -193,18 +192,6 @@ describe('a new session', () => {
     })
     vi.mocked(axios.post).mockRejectedValueOnce(failedRequest())
     expect(await state.requestPasskeySession()).toMatchObject({ reason: 'no_answer' })
-  })
-})
-
-describe('logout', () => {
-  it('leaves nothing of the When choices to the next account on the browser', () => {
-    state.auth.value = { user: 'alice' }
-    rememberWhenMode('coffee', 'moment')
-
-    state.logout()
-
-    expect(state.auth.value).toEqual({})
-    expect(readWhenModes().size).toBe(0)
   })
 })
 
