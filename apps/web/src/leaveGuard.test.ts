@@ -32,6 +32,12 @@ describe('needsLeaveConfirm', () => {
     expect(needsLeaveConfirm(click('/strength/live'), guard, origin)).toBe(false)
   })
 
+  it('tells tabs of one page apart by the query', () => {
+    const tab: LeaveGuard = { allow: (_path, search) => search === '?tab=a', message: 'Leave?' }
+    expect(needsLeaveConfirm(click('/page?tab=a'), tab, origin)).toBe(false)
+    expect(needsLeaveConfirm(click('/page'), tab, origin)).toBe(true)
+  })
+
   it('leaves what the browser opens elsewhere alone', () => {
     expect(needsLeaveConfirm(click('/strength', { ctrlKey: true }), guard, origin)).toBe(false)
     expect(needsLeaveConfirm(click('/strength', { metaKey: true }), guard, origin)).toBe(false)

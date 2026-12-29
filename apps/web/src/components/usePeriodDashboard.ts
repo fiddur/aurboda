@@ -47,7 +47,11 @@ const periodSlot = (
   version: string,
 ): PeriodDataSlot => ({ boardId, granularity, period, version, viewer: auth.value.user ?? '' })
 
-/** Seeds a slot's query from sessionStorage, read at most once per query, and stores what it fetches. */
+/**
+ * Seeds a slot's query from sessionStorage, read at most once per query, and stores what it fetches. A
+ * cancelled read's fetch runs on, and one the server answered from the config of before a granularity switch
+ * must not replace the slot's own answer.
+ */
 const sessionCached = (slot: PeriodDataSlot | null, fetch: () => Promise<DashboardDataResponse>) => {
   let read: { value: CachedPeriodData | undefined } | undefined
   const stored = () => {
@@ -59,7 +63,9 @@ const sessionCached = (slot: PeriodDataSlot | null, fetch: () => Promise<Dashboa
     initialDataUpdatedAt: () => stored()?.savedAt,
     queryFn: async () => {
       const data = await fetch()
-      if (slot) writePeriodData(sessionStore, slot, data, Date.now())
+      if (slot && data.period && periodGranularityOf(data.period) === slot.granularity) {
+        writePeriodData(sessionStore, slot, data, Date.now())
+      }
       return data
     },
   }

@@ -15,6 +15,9 @@ import {
   NO_PASSWORD_TO_REMOVE_ERROR,
   ONLY_WAY_IN_ERROR,
   PASSWORD_CHANGE_OFF_ERROR,
+  PASSWORD_CHANGED_SIGNED_OUT_ERROR,
+  PASSWORD_REMOVED_SIGNED_OUT_ERROR,
+  SIGNED_OUT_ERROR,
   WRONG_CURRENT_PASSWORD_ERROR,
 } from './account-router.ts'
 
@@ -287,7 +290,7 @@ describe('POST /account/password', () => {
 
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ success: true, token: 'new-session' })
-    expect(change).toHaveBeenCalledWith('alice', body, expect.any(Function))
+    expect(change).toHaveBeenCalledWith('alice', body, expect.any(Function), 'old-session')
     expect(beginAttempt).toHaveBeenCalledWith(expect.anything(), 'alice')
   })
 
@@ -296,6 +299,8 @@ describe('POST /account/password', () => {
     [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_CHANGE_ERROR],
     [{ error: 'no_account', ok: false } as const, 409, NO_ACCOUNT_RECORD_ERROR],
     [{ error: 'passwords_off', ok: false } as const, 409, PASSWORD_CHANGE_OFF_ERROR],
+    [{ error: 'signed_out', ok: false, saved: false } as const, 401, SIGNED_OUT_ERROR],
+    [{ error: 'signed_out', ok: false, saved: true } as const, 401, PASSWORD_CHANGED_SIGNED_OUT_ERROR],
   ])('maps %o to %i', async (result, status, error) => {
     const { app } = buildPasswordApp(async () => result)
     const res = await supertest(app).post('/account/password').send(body)
@@ -329,6 +334,8 @@ describe('POST /account/password', () => {
       [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_REMOVE_ERROR],
       [{ error: 'no_account', ok: false } as const, 409, NO_ACCOUNT_RECORD_ERROR],
       [{ error: 'only_way_in', ok: false } as const, 409, ONLY_WAY_IN_ERROR],
+      [{ error: 'signed_out', ok: false, saved: false } as const, 401, SIGNED_OUT_ERROR],
+      [{ error: 'signed_out', ok: false, saved: true } as const, 401, PASSWORD_REMOVED_SIGNED_OUT_ERROR],
     ])('maps %o to %i', async (result, status, error) => {
       const { app } = buildPasswordApp(vi.fn<PasswordChanger>(), async () => result)
       const res = await supertest(app).delete('/account/password').send(removal)

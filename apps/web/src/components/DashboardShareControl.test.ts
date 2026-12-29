@@ -144,6 +144,19 @@ describe('DashboardShareControl', () => {
     )
   })
 
+  it('shows a save that went through with only its answer lost', async () => {
+    mocks.updateSharedDashboard.mockImplementation(() => {
+      stored = [{ ...share, visibility: 'public' }, other]
+      return Promise.reject(new Error('timeout'))
+    })
+    await open()
+    openPanel()
+    await pick(2)
+    await settle()
+    expect(button().textContent).toBe('On my profile')
+    expect(copy()).not.toBeNull()
+  })
+
   it('closes on Escape and on a press outside, not on one inside', async () => {
     await open()
     openPanel()

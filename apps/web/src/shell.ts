@@ -49,6 +49,18 @@ const PUBLIC_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES, '/privacy', '/
 export const isPublicPage = (path: string): boolean =>
   isStandalonePage(path) || isGuestPage(path) || PUBLIC_PAGES.includes(path)
 
+/** Whether a page gets someone into their account by a link or a code that works once, so it may not load again. */
+export const opensOnce = (path: string): boolean => ACCOUNT_LINK_PAGES.includes(path)
+
+/**
+ * Whether a page is of use to `user` once signed out. `/` was their home page rather than the welcome page, and
+ * their own dashboards and posts below `/u/<user>/` may be ones that only they can see.
+ */
+export const staysWhenSignedOut = (path: string, user = ''): boolean =>
+  path !== '/' &&
+  !path.startsWith(`/u/${encodeURIComponent(user)}/`) &&
+  (isGuestPage(path) || PUBLIC_PAGES.includes(path))
+
 /** The plan banner is for the signed-in app, not public share pages or the login and legal pages. */
 export function shouldShowPlanBanner(path: string, isLoggedIn: boolean): boolean {
   return (

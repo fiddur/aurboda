@@ -150,7 +150,12 @@ export const activitiesTables: Record<string, string> = {
     CREATE INDEX IF NOT EXISTS idx_atd_parent ON activity_type_definitions (parent_type)
   `,
   activity_type_definitions_seed: `
-    INSERT INTO activity_type_definitions (name, display_name, display_category, color, is_builtin, health_connect_record_type, health_connect_exercise_type) VALUES
+    -- Only a row inserted here gets a parent: a type whose parent the user cleared keeps none.
+    INSERT INTO activity_type_definitions (name, display_name, display_category, color, is_builtin, health_connect_record_type, health_connect_exercise_type, parent_type)
+    SELECT seed.*,
+           CASE WHEN name IN ('nap', 'rest') THEN 'sleep'
+                WHEN display_category = 'exercise' AND name != 'exercise' THEN 'exercise' END
+      FROM (VALUES
       ('sleep', 'Sleep', 'sleep_rest', '#3b82f6', true, 'SleepSessionRecord', NULL),
       ('exercise', 'Exercise', 'exercise', '#22c55e', true, 'ExerciseSessionRecord', NULL),
       ('meditation', 'Meditation', 'meditation', '#a855f7', true, NULL, NULL),
@@ -219,6 +224,7 @@ export const activitiesTables: Record<string, string> = {
       ('weightlifting', 'Weightlifting', 'exercise', '#22c55e', true, 'ExerciseSessionRecord', 81),
       ('wheelchair', 'Wheelchair', 'exercise', '#22c55e', true, 'ExerciseSessionRecord', 82),
       ('yoga', 'Yoga', 'exercise', '#22c55e', true, 'ExerciseSessionRecord', 83)
+      ) AS seed (name, display_name, display_category, color, is_builtin, health_connect_record_type, health_connect_exercise_type)
     ON CONFLICT (name) DO NOTHING;
     UPDATE activity_type_definitions
        SET data_schema = $json$${JSON.stringify(strengthTrainingDataSchema)}$json$::jsonb
@@ -240,18 +246,6 @@ export const activitiesTables: Record<string, string> = {
     UPDATE activity_type_definitions
        SET display_name = 'Breathwork'
      WHERE name = 'guided_breathing' AND is_builtin = true AND display_name = 'Guided Breathing';
-    -- Seed the built-in hierarchy: exercise subtypes → 'exercise', nap/rest → 'sleep'.
-    UPDATE activity_type_definitions
-       SET parent_type = 'exercise'
-     WHERE is_builtin = true
-       AND display_category = 'exercise'
-       AND name != 'exercise'
-       AND parent_type IS NULL;
-    UPDATE activity_type_definitions
-       SET parent_type = 'sleep'
-     WHERE is_builtin = true
-       AND name IN ('nap', 'rest')
-       AND parent_type IS NULL;
     -- music_scrobble type: point-in-time activity for a Last.fm scrobble.
     -- show_on_timeline=false because scrobbles are rendered on the dedicated
     -- music staff track, not the main activity lane.

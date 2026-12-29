@@ -22,6 +22,8 @@ export function DashboardShareControl({ share, username }: { share: SharedDashbo
     // One at a time and in order, since the arrow keys save every option they pass.
     scope: { id: `dashboard-visibility-${share.id}` },
     mutationFn: (visibility: DashboardVisibility) => updateSharedDashboard(share.id, { visibility }),
+    // The save may have gone through with only its answer lost.
+    onError: () => void queryClient.invalidateQueries({ queryKey: ['sharedDashboards'] }),
     onSuccess: async ({ visibility }) => {
       await patchCachedSharedDashboard(queryClient, share.id, { visibility })
       void queryClient.invalidateQueries({ queryKey: ['sharedDashboards'] })
