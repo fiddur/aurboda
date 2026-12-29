@@ -19,6 +19,7 @@
 import type { ScreentimeCategory } from '../db/index.ts'
 import type { Queryable } from '../db/pool.ts'
 
+import { wouldCreateCycle } from '../db/activity-type-definitions.ts'
 import { query } from '../db/connection.ts'
 import { auditInfo, auditWarn } from './audit-log.ts'
 import { generateSlug } from './screentime-category-slug.ts'
@@ -220,9 +221,8 @@ export const isTypeSolelyOwnedByCategory = async (
  * shared hierarchy on behalf of one consumer would silently change collapse
  * behaviour for unrelated activities.
  *
- * The raw UPDATE bypasses validateParentTypeUpdate; cycles can't form here
- * because the new parent_type is derived from the category tree, which is a
- * DAG by construction.
+ * Skipped too when it would close a loop: the category tree has none, but a
+ * parent set by hand on a type's page can run the other way.
  */
 export const recomputeCategoryParentType = async (
   user: string,
@@ -240,6 +240,14 @@ export const recomputeCategoryParentType = async (
   }
   const parent = findParentCategory(category, allCategories)
   const newParentSlug = parent?.activity_type_name ?? null
+  if (newParentSlug && (await wouldCreateCycle(user, category.activity_type_name, newParentSlug))) {
+    auditInfo(user, 'data', 'Skipped parent_type update that would close a loop', {
+      category_id: category.id,
+      parent_type: newParentSlug,
+      slug: category.activity_type_name,
+    })
+    return
+  }
   await query(
     user,
     `UPDATE activity_type_definitions SET parent_type = $1, updated_at = NOW() WHERE name = $2`,

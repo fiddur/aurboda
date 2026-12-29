@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { defaultFeedTags, maxPostTags } from '../hashtags.ts'
+import { MAX_PINNED_PAGES } from '../menu.ts'
 import {
   baseResponseSchema,
   dateOnlySchema,
@@ -326,6 +327,20 @@ export const hiddenPagesSchema = z
     id: 'HiddenPages',
   })
 
+export const pinnedPagesSchema = z
+  .array(
+    z.string().startsWith('/', 'A pinned page is a menu path starting with /').max(200).meta({
+      description: 'A menu path, e.g. /meals',
+      example: '/meals',
+    }),
+  )
+  .max(MAX_PINNED_PAGES)
+  .meta({
+    description:
+      "Menu paths the user pinned to the top of the menus (web sidebar and phone menu, the Android app's More tab), in the order they show. A pinned page also stays in its section. Any page of a menu section can be pinned; a path that is not one is dropped when saved.",
+    id: 'PinnedPages',
+  })
+
 export const ffmiIgnoredSourcesSchema = z.array(z.string().min(1).max(50)).max(20).meta({
   description:
     'Sources whose body fat and lean body mass values the fat-free mass index leaves out, e.g. a scale whose body fat estimate jumps from day to day; weight and height count from every source.',
@@ -552,6 +567,10 @@ export const updateSettingsInputSchema = z
     onboarding_manual_done: z.array(onboardingStepIdSchema).nullable().optional().meta({
       description:
         'Get-started steps the user marked as done by hand, for steps Aurboda cannot detect by itself (set to null to clear)',
+    }),
+    pinned_pages: pinnedPagesSchema.nullable().optional().meta({
+      description:
+        'Menu paths to pin to the top of the menus, in order, at most 6, e.g. ["/meals", "/strength"]; the whole list is replaced (set to null or [] to unpin all)',
     }),
     report_import_mapping: reportImportMappingSchema.nullable().optional().meta({
       description:
@@ -905,6 +924,10 @@ export const userSettingsResponseSchema = baseResponseSchema
       description:
         'Whether a Home Assistant access token is stored (the settings API never returns the token itself)',
     }),
+    pinned_pages: pinnedPagesSchema.default([]).meta({
+      description:
+        'Menu paths pinned to the top of the menus, in the order they show (empty = none); one that is also in hidden_pages does not show there',
+    }),
     report_import_mapping: reportImportMappingSchema.nullable().default(null).meta({
       description:
         'The column mapping of the last spreadsheet import of lab reports, to start the next one from (null before the first)',
@@ -1027,9 +1050,14 @@ export const menuSettingsResponseSchema = baseResponseSchema
       .boolean()
       .optional()
       .meta({ description: 'Whether you are an admin of this server (read-only)' }),
+    pinned_pages: pinnedPagesSchema.default([]).meta({
+      description:
+        'Menu paths pinned to the top of the menus, in the order they show (empty = none); one that is also in hidden_pages does not show there',
+    }),
   })
   .meta({
-    description: 'What the menus need from the user settings: the hidden pages and whether you are an admin',
+    description:
+      'What the menus need from the user settings: the hidden and pinned pages and whether you are an admin',
     id: 'MenuSettingsResponse',
   })
 

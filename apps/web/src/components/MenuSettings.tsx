@@ -2,37 +2,45 @@ import { useState } from 'preact/hooks'
 
 import { requestErrorMessage } from '../state/api'
 import { menuSettingsView } from './menu-settings'
-import { toggleHiddenPage } from './nav-links'
+import { MAX_PINNED_PAGES, toggleHiddenPage, togglePinnedPage } from './nav-links'
+import { PinButton } from './PinButton'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
-import { useHiddenPages, useSetHiddenPages } from './useHiddenPages'
+import { type MenuSettingsPatch, useMenuSettings, useSaveMenuSettings } from './useMenuSettings'
 
 export function MenuSettings() {
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const hidden = useHiddenPages()
-  const save = useSetHiddenPages({
+  const { hidden, loaded, pinned } = useMenuSettings()
+  const save = useSaveMenuSettings({
     onError: (err) => setStatus({ error: requestErrorMessage(err, 'Could not save'), status: 'error' }),
     onSaved: () => setStatus({ status: 'saved', time: new Date() }),
   })
-  const view = menuSettingsView(hidden)
+  const view = menuSettingsView(hidden, pinned)
 
-  const submit = (next: string[]) => {
+  const submit = (patch: MenuSettingsPatch) => {
     setStatus({ status: 'saving' })
-    save(next)
+    save(patch)
   }
 
   const toggle = (path: string) => (e: Event) =>
-    submit(toggleHiddenPage(hidden, path, (e.target as HTMLInputElement).checked))
+    submit({ hidden_pages: toggleHiddenPage(hidden, path, (e.target as HTMLInputElement).checked) })
 
   return (
     <SettingsSection
       id="menu"
       title="Menu"
-      description="Choose which pages show in the menu. A hidden page keeps its data and still opens from links and its address; Home, Settings, Help and Notifications always show."
+      description="Choose which pages show in the menu, and pin the ones you use most to the top of it with the star. A hidden page keeps its data and still opens from links and its address; Home, Settings, Help and Notifications always show."
       headerExtra={<SaveStatusIndicator state={status} />}
     >
+      <p class="menu-pinned-count">
+        Pinned: {view.pinnedCount} of {MAX_PINNED_PAGES}. Pinned pages show at the top of the menu.
+      </p>
       {view.hiddenCount > 0 && (
-        <button type="button" class="btn-secondary menu-show-all" onClick={() => submit([])}>
+        <button
+          type="button"
+          class="btn-secondary menu-show-all"
+          onClick={() => submit({ hidden_pages: [] })}
+        >
           Show all pages ({view.hiddenCount} hidden)
         </button>
       )}
@@ -40,19 +48,29 @@ export function MenuSettings() {
         <div class="menu-group" key={group.id}>
           <h4 class="menu-group-title">{group.label}</h4>
           {group.switches.map((item) => (
-            <label class="menu-setting" key={item.path}>
-              <span class="menu-setting-text">
+            <div class="menu-setting" key={item.path}>
+              <label class="menu-setting-text" for={`menu-switch-${item.path.slice(1)}`}>
                 <strong>{item.label}</strong>
                 <span class="menu-setting-description">{item.description}</span>
-              </span>
+              </label>
+              {item.pinnable && (
+                <PinButton
+                  path={item.path}
+                  label={item.label}
+                  pinned={pinned}
+                  loaded={loaded}
+                  onToggle={(path) => submit({ pinned_pages: togglePinnedPage(pinned, path) })}
+                />
+              )}
               <input
                 type="checkbox"
+                id={`menu-switch-${item.path.slice(1)}`}
                 class="menu-setting-switch"
                 aria-label={`Show ${item.label} in the menu`}
                 checked={item.shown}
                 onChange={toggle(item.path)}
               />
-            </label>
+            </div>
           ))}
         </div>
       ))}

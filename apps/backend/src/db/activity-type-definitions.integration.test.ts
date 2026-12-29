@@ -463,6 +463,17 @@ describe('Hierarchical activity types', () => {
       expect(await parentOf(user, 'far_between')).toBe('far_target')
     })
 
+    test('a target below a source that is its own parent ends up at the top', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['looped_source', 'looped_target'])
+      await query(
+        user,
+        `UPDATE activity_type_definitions SET parent_type = name WHERE name = 'looped_source'`,
+      )
+      await mergeActivityTypeDefinition(user, 'looped_source', 'looped_target')
+      expect(await parentOf(user, 'looped_target')).toBeNull()
+    })
+
     test('a target elsewhere in the hierarchy keeps its parent', async () => {
       const user = getTestUser()
       await insertChain(user, ['apart_top', 'apart_source'])

@@ -32,23 +32,37 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         href: '/journal',
         label: 'Journal',
+        icon: '📔',
         description: 'Dated entries in your own words, with pictures and voice notes.',
       },
-      { href: '/meals', label: 'Meals', description: 'Log what you eat and see calories and nutrients.' },
+      {
+        href: '/meals',
+        label: 'Meals',
+        icon: '🍽️',
+        description: 'Log what you eat and see calories and nutrients.',
+      },
       {
         href: '/check-ins',
         label: 'Check-ins',
+        icon: '☑️',
         description: 'Short forms you fill in, like a morning check-in, logged as metrics.',
       },
       {
         href: '/tests',
         label: 'Tests',
+        icon: '🧠',
         description: 'Short reaction time and memory tests you take any time, logged as metrics.',
       },
-      { href: '/reports', label: 'Reports', description: 'Lab results and other values you enter by hand.' },
+      {
+        href: '/reports',
+        label: 'Reports',
+        icon: '🧪',
+        description: 'Lab results and other values you enter by hand.',
+      },
       {
         href: '/people',
         label: 'People',
+        icon: '👥',
         description: 'The people in your life, their birthdays and the dates that matter. Private.',
       },
     ],
@@ -61,22 +75,35 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         href: '/strength',
         label: 'Strength',
+        icon: '💪',
         description:
           'See how each muscle stands, start or plan a workout, and follow your strength score and exercises.',
       },
       {
         href: '/fitness',
         label: 'Fitness',
+        icon: '🏅',
         description:
           'Your fitness tests in one place, each scored against a level to reach, and one fitness score.',
       },
       {
         href: '/training-load',
         label: 'Training load',
+        icon: '📈',
         description: 'Fitness, fatigue and form from your workouts.',
       },
-      { href: '/routes', label: 'Routes', description: 'The ways you run, walk or ride again and again.' },
-      { href: '/segments', label: 'Segments', description: 'Stretches of road with your best times.' },
+      {
+        href: '/routes',
+        label: 'Routes',
+        icon: '🗺️',
+        description: 'The ways you run, walk or ride again and again.',
+      },
+      {
+        href: '/segments',
+        label: 'Segments',
+        icon: '⏱️',
+        description: 'Stretches of road with your best times.',
+      },
     ],
   },
   {
@@ -84,31 +111,41 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Explore',
     icon: '🧭',
     links: [
-      { href: '/timeline', label: 'Timeline', description: 'Your day, week or month on one scrolling line.' },
+      {
+        href: '/timeline',
+        label: 'Timeline',
+        icon: '🕒',
+        description: 'Your day, week or month on one scrolling line.',
+      },
       {
         href: '/media',
         label: 'Media',
+        icon: '🎧',
         description: 'What you listened to and watched: your top artists, albums and tracks.',
       },
       {
         href: '/data',
         label: 'Data',
+        icon: '🗂️',
         description: 'Every metric and activity you have, to browse and edit.',
       },
-      { href: '/chart', label: 'Chart', description: 'Draw any of your data over time.' },
+      { href: '/chart', label: 'Chart', icon: '📊', description: 'Draw any of your data over time.' },
       {
         href: '/correlations',
         label: 'Analyze',
+        icon: '🔍',
         description: 'Find out what goes together, like exercise and sleep.',
       },
       {
         href: '/goals',
         label: 'Goals',
+        icon: '🎯',
         description: 'Targets for sleep, steps and more, and how you are doing.',
       },
       {
         href: '/places',
         label: 'Places',
+        icon: '📍',
         description: 'A map of where you have been, and your named places.',
       },
     ],
@@ -118,15 +155,17 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Sharing',
     icon: '🌐',
     links: [
-      { href: '/feed', label: 'Feed', description: 'Posts from you and the people you follow.' },
+      { href: '/feed', label: 'Feed', icon: '📰', description: 'Posts from you and the people you follow.' },
       {
         href: '/dashboards',
         label: 'Dashboards',
+        icon: '🖼️',
         description: 'Public pages that show chosen parts of your data.',
       },
       {
         href: '/challenges',
         label: 'Challenges',
+        icon: '🏆',
         description: 'Compete with friends, here or on other servers.',
       },
     ],
@@ -139,30 +178,46 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         href: '/data-sources',
         label: 'Data sources',
+        icon: '🔌',
         description: 'Every source at a glance, and how to connect one.',
       },
       {
         href: '/activity-types',
         label: 'Activity types',
+        icon: '🏷️',
         description: 'The kinds of activity you log, with their icons and fields.',
       },
       {
         href: '/metric-types',
         label: 'Metric types',
+        icon: '🔢',
         description: 'Every kind of number you keep, built-in or your own, with its measurements.',
       },
       {
         href: '/screentime-categories',
         label: 'Screen time',
+        icon: '📱',
         description: 'Sort your apps and sites into categories, and see what has none yet.',
       },
       {
         href: '/deduction-rules',
         label: 'Rules',
+        icon: '🪄',
         description: 'Create activities from your data automatically.',
       },
-      { href: '/reminders', label: 'Reminders', description: 'Recurring reminders to log or do something.' },
-      { href: '/admin', label: 'Admin', description: 'Server settings and users.', adminOnly: true },
+      {
+        href: '/reminders',
+        label: 'Reminders',
+        icon: '⏰',
+        description: 'Recurring reminders to log or do something.',
+      },
+      {
+        href: '/admin',
+        label: 'Admin',
+        icon: '🛡️',
+        description: 'Server settings and users.',
+        adminOnly: true,
+      },
     ],
   },
 ]
@@ -200,4 +255,17 @@ export const HIDEABLE_MENU_PATHS: readonly string[] = [
 export const keepHideableMenuPaths = (paths: readonly string[]): string[] => {
   const hideable = new Set(HIDEABLE_MENU_PATHS)
   return [...new Set(paths)].filter((path) => hideable.has(path))
+}
+
+export const MAX_PINNED_PAGES = 6
+
+/** The paths `pinned_pages` can hold: every link in a menu section, the admin-only one included. */
+export const PINNABLE_MENU_PATHS: readonly string[] = NAV_SECTIONS.flatMap((section) => section.links).map(
+  (link) => link.href,
+)
+
+/** `paths` without the ones that are not pinnable menu paths, and without repeats. */
+export const keepPinnableMenuPaths = (paths: readonly string[]): string[] => {
+  const pinnable = new Set(PINNABLE_MENU_PATHS)
+  return [...new Set(paths)].filter((path) => pinnable.has(path))
 }

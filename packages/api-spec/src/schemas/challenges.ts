@@ -57,7 +57,7 @@ export type ChallengeBucketSizeChoice = z.infer<typeof challengeBucketSizeSchema
  * (one member's own report of the same value), so the two cannot drift.
  */
 const lastUpdatedDescription =
-  "When this member's contributing data last changed: the newest point's value-change time (daily aggregates like steps are rewritten in place all day), falling back to the point's own timestamp for data stored before that was tracked; null if they have no data yet"
+  "When this member's contributing data last changed: the newest point's value-change time (daily aggregates like steps are rewritten in place all day), falling back to the point's own timestamp for data stored before that was tracked. A metric worked out from another series, such as time in a heart rate zone, goes by that series' newest reading. Null if they have no data yet"
 
 export const challengeEffectiveBucketSizeSchema = z.enum(['5m', '15m', '1h', '1d', '1w', '1M']).meta({
   description: 'Resolved chart bucket size (from bucket_size + window) the race chart is rendered with',

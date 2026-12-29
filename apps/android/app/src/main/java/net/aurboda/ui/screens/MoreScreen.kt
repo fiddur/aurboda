@@ -49,7 +49,13 @@ data class MoreItem(
 
 data class MoreSection(val id: String, val label: String, val icon: String, val items: List<MoreItem>)
 
-data class MoreMenu(val top: List<MoreItem>, val sections: List<MoreSection>, val bottom: List<MoreItem>)
+/** [pinned] is the user's own block under [top], filled by [visibleMoreMenu]; its pages are in [sections] too. */
+data class MoreMenu(
+    val top: List<MoreItem>,
+    val sections: List<MoreSection>,
+    val bottom: List<MoreItem>,
+    val pinned: List<MoreItem> = emptyList(),
+)
 
 /**
  * The URL an embedded page loads for a [MoreDestination.Web]: site paths are
@@ -112,16 +118,28 @@ private fun List<MoreItem>.visible(hiddenPages: Collection<String>, isAdmin: Boo
 
 /**
  * [menu] without the web pages in [hiddenPages], without the admin-only pages unless [isAdmin], and
- * without sections left empty; native screens always stay.
+ * without sections left empty; native screens always stay. The [pinnedPages] that are left in a section
+ * show pinned too, in that order.
  */
-fun visibleMoreMenu(menu: MoreMenu, hiddenPages: Collection<String>, isAdmin: Boolean = false): MoreMenu =
-    MoreMenu(
+fun visibleMoreMenu(
+    menu: MoreMenu,
+    hiddenPages: Collection<String>,
+    isAdmin: Boolean = false,
+    pinnedPages: List<String> = emptyList(),
+): MoreMenu {
+    val sections = menu.sections
+        .map { it.copy(items = it.items.visible(hiddenPages, isAdmin)) }
+        .filter { it.items.isNotEmpty() }
+    val pages = sections.flatMap { it.items }
+    return MoreMenu(
         top = menu.top.visible(hiddenPages, isAdmin),
-        sections = menu.sections
-            .map { it.copy(items = it.items.visible(hiddenPages, isAdmin)) }
-            .filter { it.items.isNotEmpty() },
+        sections = sections,
         bottom = menu.bottom.visible(hiddenPages, isAdmin),
+        pinned = pinnedPages.distinct().mapNotNull { path ->
+            pages.firstOrNull { it.destination == MoreDestination.Web(path) }
+        },
     )
+}
 
 /**
  * The "More" tab: a hub listing every screen not on the bottom bar. Selecting an
@@ -151,6 +169,7 @@ fun MoreScreen(
     onToggleSection: (String) -> Unit = {},
     unreadNotifications: Int = 0,
     hiddenPages: List<String> = emptyList(),
+    pinnedPages: List<String> = emptyList(),
     isAdmin: Boolean? = null,
     webPageLinks: Int = 0,
     webPage: @Composable (url: String, modifier: Modifier) -> Unit = { url, pageModifier ->
@@ -173,6 +192,7 @@ fun MoreScreen(
                 onToggleSection = onToggleSection,
                 unreadNotifications = unreadNotifications,
                 hiddenPages = hiddenPages,
+                pinnedPages = pinnedPages,
                 isAdmin = isAdmin == true,
                 modifier = modifier,
             )
@@ -208,10 +228,11 @@ private fun MoreHub(
     onToggleSection: (String) -> Unit,
     unreadNotifications: Int,
     hiddenPages: List<String>,
+    pinnedPages: List<String>,
     isAdmin: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val menu = visibleMoreMenu(moreMenu, hiddenPages, isAdmin)
+    val menu = visibleMoreMenu(moreMenu, hiddenPages, isAdmin, pinnedPages)
     val openItem: (MoreItem) -> Unit = { item ->
         val destination = item.destination
         val tab = (destination as? MoreDestination.Web)?.let { mainTabForPath(it.path) }
@@ -227,6 +248,7 @@ private fun MoreHub(
             .verticalScroll(rememberScrollState()),
     ) {
         menu.top.forEach { item -> MoreRow(item.icon, item.label, badge(item)) { openItem(item) } }
+        menu.pinned.forEach { item -> MoreRow(item.icon, item.label, badge(item)) { openItem(item) } }
         HorizontalDivider()
         menu.sections.forEach { section ->
             val isOpen = section.id in openSections
