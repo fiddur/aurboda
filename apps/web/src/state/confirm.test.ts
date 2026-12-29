@@ -423,14 +423,14 @@ describe('a tab that did not store its confirmed session, since the browser hold
       ended.has(token) ? { data: { error: 'unauthenticated' }, status: 401 } : rig.serverAnswer(token),
     )
     const probe = vi.fn(async () => 401)
-    const signOut = vi.fn()
+    const leave = vi.fn()
     const checkSession = createSessionCheck({
-      adopt: signOut,
-      currentToken: () => rig.state.tab.token,
+      adopt: leave,
+      current: () => rig.state.tab,
       embedded: () => false,
+      leave,
       probe,
-      signOut,
-      storedToken: () => rig.state.browser.token,
+      stored: () => rig.state.browser,
     })
     rig.client.interceptors.response.use(undefined, (error: AxiosError) => {
       if (error.response?.status === 401) checkSession(error.config?.headers.Authorization)
@@ -443,7 +443,7 @@ describe('a tab that did not store its confirmed session, since the browser hold
     expect((await rig.send()).data).toEqual({ token: 'new-2' })
     expect(rig.tokens().slice(2)).toEqual(['old', 'new', 'new-2', 'old', 'new-2'])
     expect(probe).not.toHaveBeenCalled()
-    expect(signOut).not.toHaveBeenCalled()
+    expect(leave).not.toHaveBeenCalled()
     expect(rig.state.tab).toEqual(session('old'))
   })
 

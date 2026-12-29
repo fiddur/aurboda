@@ -98,8 +98,9 @@ the account's other sessions (below), records "Password changed in Settings; oth
 out" in the audit log and mails "Your Aurboda password was changed" to a verified address.
 
 Over the API it is `POST /account/password` `{ current_password, new_password }`, which answers
-`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
-sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
+`{ success, token }`: `401` for a wrong current password, or when the session was ended while the
+request ran (the error says whether the password was changed by then), `409` for an account without a
+password sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
 then only says so), `429` after too many failed sign-ins. It needs a signed-in session: an API token
 is refused with `403`, and there is no MCP tool. A read-only account can change its password.
 
@@ -115,7 +116,7 @@ removed; other sessions signed out" in the audit log and mails "Your Aurboda pas
 to a verified address.
 
 Over the API it is `DELETE /account/password` `{ current_password }`, which answers
-`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
+`{ success, token }`: `401` for a wrong current password or a session ended meanwhile, as above, `409` for an account without a password
 sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
 change it needs a signed-in session and has no MCP tool.
 
@@ -187,12 +188,16 @@ and has no MCP tool. An admin can do the same for a user
 
 Setting a new password, by a reset link or in Settings, removing it, or **Sign out everywhere** ends every **other session token** of the
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
-page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
+page that set it stays signed in: the answer carries a new session token. When another tab of the browser
+has signed out or in to another account since, the page follows the browser instead: it goes to the login
+page, or loads again as that account. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
 **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
 
-A browser whose session was ended goes to the login page with "You were signed out", and the
-Android app to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
+A browser whose session was ended goes to the login page with "You were signed out", which says to try the
+new password first if you were just setting one. A page that visitors can see, such as someone else's shared
+dashboard, stays open instead, signed out. The page of an emailed link stays as it is until you go on from it. The
+Android app goes to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
 Changing the password from the Android app's own Settings page keeps the app signed in: the page
 hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).
 Recovery itself stays in the browser: the app's login screen opens `/recover-request` there.

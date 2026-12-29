@@ -377,10 +377,11 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   the web app keeps auth in memory only: the bridge or nothing, never read from or written to
   `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
   and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
-  in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
+  in a page that is already open (a renewed token, or `is_admin` learnt after the Home or Feed tab loaded), the app
   updates the bridge and dispatches a window event, `aurboda-native-auth`, only while the page shown is on
   the server's own origin (the refresh carries the token); the web
-  app reads the bridge again and applies it as at startup, without a reload. This
+  app reads the bridge again and applies it as at startup, without a reload. A page signed in to
+  another account than the app (by a recovery link) keeps its own. This
   works because both the web app (localStorage) and the Android app
   (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app renews it
   ([below](#the-apps-session)) and passes the new one on the same way; an embedded page never does.
@@ -421,7 +422,7 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
   `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
   Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
-  buttons.
+  buttons. A Settings page signed in to another account than the app's asks for no link either.
 - **Passkeys are created through a third object.** The WebView has no WebAuthn, so a page asks the
   app to create a passkey with `window.AurbodaPasskey.postMessage(…)` (`createPasskeyNatively` in
   `embed.ts`, used by `createPasskey` in `utils/passkeyCreate.ts`): **Sign up with passkey** on the

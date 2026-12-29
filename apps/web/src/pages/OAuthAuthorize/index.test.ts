@@ -2,6 +2,7 @@
 import type { OAuthClientInfoResponse } from '@aurboda/api-spec'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { h, render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,11 +13,13 @@ const mocks = vi.hoisted(() => ({
   authorizeOAuthClient: vi.fn(),
   fetchOAuthClient: vi.fn(),
   getSession: vi.fn(),
+  leaveEndedSession: vi.fn(),
   logout: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
 vi.mock('../../state/api/sessions', () => mocks)
 vi.mock('../../state/auth', () => mocks)
+vi.mock('../../state/leave-session', () => mocks)
 
 import { OAuthAuthorize } from './index'
 
@@ -72,7 +75,7 @@ const allow = async () => {
 beforeEach(() => {
   vi.useFakeTimers()
   document.body.append(root)
-  mocks.auth.value.is_admin = false
+  mocks.auth.value = { is_admin: false, token: 'session', user: 'alice' }
   mocks.getSession.mockImplementation(async () => ({ is_admin: mocks.auth.value.is_admin }))
   mocks.authorizeOAuthClient.mockImplementation(async ({ access }: { access?: string }) => ({
     access,
@@ -86,6 +89,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.clearAllMocks()
+})
+
+describe('a session that has ended', () => {
+  const refused = new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
+    status: 401,
+  } as AxiosResponse)
+
+  it.each([
+    ['the client is asked for', false],
+    ['the connection is allowed', true],
+  ])('is left as the one the request was sent with, when %s', async (_case, allowing) => {
+    const refuse = async () => {
+      mocks.auth.value = { ...mocks.auth.value, token: 'newer' }
+      throw refused
+    }
+    if (!allowing) mocks.fetchOAuthClient.mockImplementationOnce(refuse)
+    await open()
+    if (allowing) {
+      mocks.authorizeOAuthClient.mockImplementation(refuse)
+      await allow()
+    }
+    expect(mocks.leaveEndedSession).toHaveBeenCalledExactlyOnceWith('session')
+    expect(mocks.logout).not.toHaveBeenCalled()
+    expect(root.querySelector('[role=alert]')).toBeNull()
+  })
 })
 
 describe('connecting an MCP client', () => {
