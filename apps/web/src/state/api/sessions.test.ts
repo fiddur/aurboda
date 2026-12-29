@@ -31,10 +31,11 @@ describe('getSession', () => {
 
 describe('signOutEverywhere', () => {
   it('keeps this browser signed in with the token it answers, stamped as just renewed', async () => {
+    auth.value = { ...auth.value, confirmed_for: 'a' }
     const before = Date.now()
     expect(await signOutEverywhere()).toBe('new')
     expect(axios.post).toHaveBeenCalledWith('http://api.test/auth/sessions/revoke-all', {}, headers)
-    expect(auth.value).toMatchObject({ is_admin: true, token: 'new', user: 'alice' })
+    expect(auth.value).toMatchObject({ confirmed_for: 'a', is_admin: true, token: 'new', user: 'alice' })
     expect(auth.value.token_renewed_at).toBeGreaterThanOrEqual(before)
   })
 
