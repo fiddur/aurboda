@@ -49,6 +49,10 @@ const PUBLIC_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES, '/privacy', '/
 export const isPublicPage = (path: string): boolean =>
   isStandalonePage(path) || isGuestPage(path) || PUBLIC_PAGES.includes(path)
 
+/** Whether a page is of use without a session to someone who had one: `/` was their home page, not the welcome page. */
+export const staysWhenSignedOut = (path: string): boolean =>
+  path !== '/' && (isGuestPage(path) || PUBLIC_PAGES.includes(path))
+
 /** The plan banner is for the signed-in app, not public share pages or the login and legal pages. */
 export function shouldShowPlanBanner(path: string, isLoggedIn: boolean): boolean {
   return (

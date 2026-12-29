@@ -43,6 +43,13 @@ describe('the places that resolve a credential', () => {
     ])
   })
 
+  test('ask whether a session has ended only where one is swapped', () => {
+    expect(filesWith(/\bisSignedIn\(/), HOW_TO_ADD).toEqual([
+      'api/auth-routes.ts',
+      'services/password-change.ts',
+    ])
+  })
+
   test('are the only ones that turn a session or OAuth token into a user', () => {
     expect(
       filesWith(/\b(?:getUsernameFromToken|readToken|sessionUser|validateAccessToken|validateScopedToken)\b/),

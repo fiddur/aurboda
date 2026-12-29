@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { isEmbedded } from '../embed'
 import { auth, logout, storedAuth } from './auth'
 import { leaveEndedSession } from './leave-session'
 import { periodDataKey } from './periodDataCache'
 
+vi.mock('../embed', () => ({ isEmbedded: vi.fn() }))
 vi.mock('./auth', () => ({ auth: { value: {} }, logout: vi.fn(), storedAuth: vi.fn() }))
 
-const location = { assign: vi.fn(), pathname: '/settings', reload: vi.fn(), search: '?tab=a&b=c' }
+const location = { assign: vi.fn(), pathname: '', reload: vi.fn(), search: '?tab=a&b=c' }
 
 const memoryStorage = (entries: [string, string][]) => {
   const map = new Map(entries)
@@ -27,6 +29,7 @@ const kept = periodDataKey({
   version: '1',
   viewer: 'alice',
 })
+const alice = { token: 'ended', user: 'alice' }
 let storage = memoryStorage([])
 
 beforeEach(() => {
@@ -36,7 +39,10 @@ beforeEach(() => {
   ])
   vi.stubGlobal('window', { location })
   vi.stubGlobal('sessionStorage', storage)
-  auth.value = { token: 'ended', user: 'alice' }
+  location.pathname = '/settings'
+  auth.value = alice
+  vi.mocked(isEmbedded).mockReturnValue(false)
+  vi.mocked(storedAuth).mockReturnValue(alice)
 })
 
 afterEach(() => {
@@ -45,25 +51,54 @@ afterEach(() => {
 })
 
 describe('leaveEndedSession', () => {
-  it('loads the page again as the other account the browser holds, without what the tab kept', () => {
-    vi.mocked(storedAuth).mockReturnValue({ token: 'bobs', user: 'bob' })
-    leaveEndedSession()
+  it.each(['/settings', '/recover'])(
+    'loads %s again with the other session the browser holds, without what the tab kept',
+    (pathname) => {
+      location.pathname = pathname
+      vi.mocked(storedAuth).mockReturnValue({ token: 'bobs', user: 'bob' })
+      leaveEndedSession()
+      expect(location.reload).toHaveBeenCalledOnce()
+      expect(location.assign).not.toHaveBeenCalled()
+      expect(logout).not.toHaveBeenCalled()
+      expect(storage.getItem(kept)).toBeNull()
+      expect(storage.getItem('other')).toBe('stays')
+    },
+  )
+
+  it('knows the ended session when the tab has taken over a newer one since', () => {
+    const newer = { token: 'newer', user: 'alice' }
+    auth.value = newer
+    vi.mocked(storedAuth).mockReturnValue(newer)
+    leaveEndedSession('ended')
     expect(location.reload).toHaveBeenCalledOnce()
-    expect(location.assign).not.toHaveBeenCalled()
     expect(logout).not.toHaveBeenCalled()
-    expect(storage.getItem(kept)).toBeNull()
-    expect(storage.getItem('other')).toBe('stays')
   })
 
   it.each([
-    ['the ended session', { token: 'ended', user: 'alice' }],
+    ['the ended session', alice],
     ['no session', {}],
-    ['another account without a token', { user: 'bob' }],
   ])('signs out and goes to the login page when the browser holds %s', (_case, saved) => {
     vi.mocked(storedAuth).mockReturnValue(saved)
     leaveEndedSession()
     expect(logout).toHaveBeenCalledOnce()
     expect(location.assign).toHaveBeenCalledWith('/login?signed_out=1&next=%2Fsettings%3Ftab%3Da%26b%3Dc')
     expect(location.reload).not.toHaveBeenCalled()
+  })
+
+  it('signs out and loads a page again that needs no session', () => {
+    location.pathname = '/recover'
+    leaveEndedSession()
+    expect(logout).toHaveBeenCalledOnce()
+    expect(location.reload).toHaveBeenCalledOnce()
+    expect(location.assign).not.toHaveBeenCalled()
+  })
+
+  it('only signs out a page in the app, which would get the same session again', () => {
+    vi.mocked(isEmbedded).mockReturnValue(true)
+    location.pathname = '/oauth/authorize'
+    leaveEndedSession()
+    expect(logout).toHaveBeenCalledOnce()
+    expect(location.reload).not.toHaveBeenCalled()
+    expect(location.assign).not.toHaveBeenCalled()
   })
 })

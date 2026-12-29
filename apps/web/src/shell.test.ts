@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
-import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell'
+import {
+  shouldShowGuestBar,
+  shouldShowNav,
+  shouldShowPlanBanner,
+  shouldShowSiteFooter,
+  staysWhenSignedOut,
+} from './shell'
 
 const GUEST_PAGES = [
   '/',
@@ -108,4 +114,15 @@ describe.each([
       expect(shouldShowSiteFooter(path, loggedIn)).toBe(false)
     }
   })
+})
+
+describe('staysWhenSignedOut', () => {
+  test.each([...GUEST_PAGES.filter((path) => path !== '/'), '/privacy', '/terms', '/help', '/changelog'])(
+    '%s is of use without a session',
+    (path) => expect(staysWhenSignedOut(path)).toBe(true),
+  )
+
+  test.each(['/', '/settings', '/challenges', '/oauth/authorize', '/confirm/oidc'])('%s needs one', (path) =>
+    expect(staysWhenSignedOut(path)).toBe(false),
+  )
 })

@@ -215,9 +215,9 @@ function LoginNotices({ oidcError, signedOut }: { oidcError: string | null; sign
       {oidcError && <p class="error oidc-error">{oidcError}</p>}
       {signedOut && (
         <p class="error oidc-error">
-          You were signed out. This happens after &quot;Sign out everywhere&quot;, or when the account&apos;s
-          password is changed, reset or removed. Sign in again. If you were just setting a new password here,
-          try that one first.
+          You were signed out. This happens after 30 days without a visit, after &quot;Sign out
+          everywhere&quot;, or when the account&apos;s password is changed, reset or removed. Sign in again.
+          If you were just setting a new password here, try that one first.
         </p>
       )}
     </>

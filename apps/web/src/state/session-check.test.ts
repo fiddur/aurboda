@@ -83,6 +83,18 @@ describe('createSessionCheck', () => {
     expect(offline.deps.leave).not.toHaveBeenCalled()
   })
 
+  it('stays when the server cannot say, and asks again at the next 401', async () => {
+    const probe = vi.fn(async () => 503).mockResolvedValueOnce(503)
+    const { check, deps } = setup({ probe })
+    check('Bearer tok')
+    await settled()
+    expect(deps.leave).not.toHaveBeenCalled()
+    probe.mockResolvedValueOnce(401)
+    check('Bearer tok')
+    await settled()
+    expect(deps.leave).toHaveBeenCalledOnce()
+  })
+
   it('stays when the token changed while probing', async () => {
     let current: AuthState = { token: 'tok', user: 'alice' }
     const { check, deps } = setup({

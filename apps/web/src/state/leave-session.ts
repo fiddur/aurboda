@@ -1,19 +1,25 @@
+import { isEmbedded } from '../embed'
+import { staysWhenSignedOut } from '../shell'
 import { auth, logout, storedAuth } from './auth'
 import { clearPeriodData } from './periodDataCache'
 
 /**
- * For a tab whose session has ended. When another tab signed in to another account, it loads the page again as
- * that one: taking it over in place would leave the first account's data on a page that acts for the second.
- * Otherwise it signs the browser out and goes to the login page, which comes back here.
+ * For a tab whose session `ended`. When the browser holds another one by now, as after signing in to another
+ * account in another tab, it loads the page again with that: taking it over in place would leave the first
+ * account's data on a page that acts for the second. Otherwise it signs the browser out. A page that visitors
+ * can see then stays, loaded again without the account's data, and any other gives way to the login page,
+ * which comes back here. The app keeps its own session, so a page in it only signs itself out.
  */
-export const leaveEndedSession = (): void => {
-  const saved = storedAuth()
-  if (saved.token && saved.user !== auth.value.user) {
+export const leaveEndedSession = (ended = auth.value.token): void => {
+  if (isEmbedded()) return logout()
+  const held = storedAuth().token
+  if (held && held !== ended) {
     clearPeriodData(() => sessionStorage)
     window.location.reload()
     return
   }
   logout()
-  const next = encodeURIComponent(window.location.pathname + window.location.search)
-  window.location.assign(`/login?signed_out=1&next=${next}`)
+  const { pathname, search } = window.location
+  if (staysWhenSignedOut(pathname)) window.location.reload()
+  else window.location.assign(`/login?signed_out=1&next=${encodeURIComponent(pathname + search)}`)
 }
