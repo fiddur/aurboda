@@ -80,7 +80,7 @@ The same works for Radicale, Baïkal, SOGo and Synology Calendar, with their own
 ### Manual Sync
 
 - **REST:** `POST /api/sync/calendars`
-- **MCP:** `sync_calendars()`
+- **MCP:** `sync_source(provider: "calendar")`
 
 Options:
 

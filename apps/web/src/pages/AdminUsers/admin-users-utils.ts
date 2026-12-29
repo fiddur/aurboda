@@ -144,6 +144,10 @@ export const planUpdateBody = (stored: AdminUserPlan, form: PlanForm): UpdateUse
   }
 }
 
+/** A `retired` row is a call that has a read or write row as well, unless it was refused. */
+export const isUse = ({ kind }: Pick<AdminUserUsageDay, 'kind'>): boolean =>
+  kind === 'read' || kind === 'write'
+
 export interface StackedDays {
   days: string[]
   keys: string[]

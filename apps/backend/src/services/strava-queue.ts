@@ -255,7 +255,7 @@ const createJobHandler = (deps: StravaQueueDeps, boss: PgBoss) => {
  * Receives jobs that exhausted their retry limit. Audit-logs the permanent
  * failure, and for list_activities jobs also marks sync_state as 'error' —
  * otherwise a broken pagination chain leaves the status stuck on 'syncing'
- * and subsequent sync_strava calls return 'already_syncing'.
+ * and subsequent Strava syncs return 'already_syncing'.
  *
  * Errors from updateSyncState are caught and audit-logged rather than
  * re-thrown: this queue has no onward deadLetter, so propagating would just

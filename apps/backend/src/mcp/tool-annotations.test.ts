@@ -65,7 +65,7 @@ describe('toolAnnotations', () => {
   })
 
   test('a sync reaches outside the server', () => {
-    expect(toolAnnotations('sync_garmin')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
+    expect(toolAnnotations('sync_source')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
   })
 
   test('disconnecting is destructive', () => {

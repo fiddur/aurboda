@@ -1055,7 +1055,6 @@ bearer token, so a proxy sees only that path.
 | `get_data_presence`                 | GET    | `/api/dashboard/data-presence`                              | Get data presence                                     |
 | `get_data_sources_overview`         | GET    | `/api/data-sources/overview`                                | Get the data sources overview                         |
 | `get_detected_locations`            | GET    | `/api/locations/detected`                                   | Get detected locations                                |
-| `get_dropbox_folder`                | GET    | `/api/dropbox/folder`                                       | Get the Dropbox import folder                         |
 | `get_event_probability`             | POST   | `/api/correlations/event-probability`                       | Get event probability                                 |
 | `get_exercise_catalog_entry`        | GET    | `/api/exercise-catalog/{key}`                               | Get exercise catalogue entry                          |
 | `get_feed_post`                     | GET    | `/api/feed/{postId}`                                        | Get a post                                            |
@@ -1084,7 +1083,6 @@ bearer token, so a proxy sees only that path.
 | `get_my_email`                      | GET    | `/api/account/email`                                        | Get my email                                          |
 | `get_my_plan`                       | GET    | `/api/account/plan`                                         | Get my plan                                           |
 | `get_named_locations`               | GET    | `/api/locations/named`                                      | Get named locations                                   |
-| `get_nextcloud_connection`          | GET    | `/api/nextcloud`                                            | Get the Nextcloud connection                          |
 | `get_nextcloud_files_folder`        | GET    | `/api/nextcloud/files/folder`                               | Get the Nextcloud folder of activity files            |
 | `get_note`                          | GET    | `/api/notes/{id}`                                           | Get a comment                                         |
 | `get_note_attachment`               | GET    | `/api/notes/{id}/attachments/{attachment_id}`               | Get an entry attachment                               |
@@ -1093,7 +1091,7 @@ bearer token, so a proxy sees only that path.
 | `get_notes`                         | GET    | `/api/notes`                                                | List comments                                         |
 | `get_nutrient_recommendations`      | GET    | `/api/nutrient-recommendations`                             | List nutrient recommendations                         |
 | `get_outbound_sync`                 | GET    | `/api/sync/outbound`                                        | Get pending outbound sync entries                     |
-| `get_outbound_sync_history`         | GET    | `/api/sync/outbound/history`                                | Get outbound sync history                             |
+| `get_outbound_sync`                 | GET    | `/api/sync/outbound/history`                                | Get outbound sync history                             |
 | `get_person`                        | GET    | `/api/people/{id}`                                          | Get a person                                          |
 | `get_places_summary`                | GET    | `/api/locations/places-summary`                             | Places summary                                        |
 | `get_raw_locations`                 | GET    | `/api/locations/raw`                                        | Get raw location points                               |
@@ -1106,6 +1104,8 @@ bearer token, so a proxy sees only that path.
 | `get_shared_exercise`               | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                                 |
 | `get_sign_in_settings`              | GET    | `/api/admin/sign-in-settings`                               | Get sign-in settings                                  |
 | `get_sleep_debt`                    | GET    | `/api/sleep-debt`                                           | Get sleep debt                                        |
+| `get_source_connection`             | GET    | `/api/dropbox/folder`                                       | Get the Dropbox import folder                         |
+| `get_source_connection`             | GET    | `/api/nextcloud`                                            | Get the Nextcloud connection                          |
 | `get_stored_detected_locations`     | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                         |
 | `get_strength_plan`                 | GET    | `/api/strength-plans/{id}`                                  | Get strength plan                                     |
 | `get_strength_score`                | GET    | `/api/activity-types/{name}/strength-score`                 | Get strength score                                    |
@@ -1170,9 +1170,9 @@ bearer token, so a proxy sees only that path.
 | `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue                        |
 | `list_metrics`                      | GET    | `/api/metrics`                                              | List metrics                                          |
 | `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                                    |
-| `list_nextcloud_calendars`          | GET    | `/api/nextcloud/calendars`                                  | List the Nextcloud calendars                          |
-| `list_nextcloud_contacts`           | GET    | `/api/nextcloud/contacts`                                   | List the Nextcloud contacts                           |
-| `list_nextcloud_folders`            | GET    | `/api/nextcloud/files/folders`                              | List the folders in a Nextcloud folder                |
+| `list_nextcloud`                    | GET    | `/api/nextcloud/calendars`                                  | List the Nextcloud calendars                          |
+| `list_nextcloud`                    | GET    | `/api/nextcloud/contacts`                                   | List the Nextcloud contacts                           |
+| `list_nextcloud`                    | GET    | `/api/nextcloud/files/folders`                              | List the folders in a Nextcloud folder                |
 | `list_note_link_suggestions`        | GET    | `/api/notes/link-suggestions`                               | List link suggestions over journal entries            |
 | `list_note_revisions`               | GET    | `/api/notes/{id}/revisions`                                 | List comment revisions                                |
 | `list_note_tags`                    | GET    | `/api/notes/tags`                                           | List journal tags                                     |
@@ -1308,18 +1308,18 @@ bearer token, so a proxy sees only that path.
 | `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post             |
 | `set_dashboard_layout`              | PUT    | `/api/dashboard`                                            | Save dashboard configuration                          |
 | `set_default_food_item_portion`     | PUT    | `/api/food-items/{id}/default-portion`                      | Set default food item portion                         |
-| `set_dropbox_folder`                | PUT    | `/api/dropbox/folder`                                       | Set the Dropbox import folder                         |
 | `set_exercise_timer`                | PUT    | `/api/exercise-timers`                                      | Set an exercise timer                                 |
 | `set_followed_tag_notify`           | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                             |
 | `set_following_notify`              | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                                       |
 | `set_food_item_ingredients`         | PUT    | `/api/food-items/{id}/ingredients`                          | Set food item ingredients                             |
 | `set_food_item_reference`           | PUT    | `/api/food-items/{id}/reference`                            | Set food item reference                               |
 | `set_food_item_sensitivities`       | PUT    | `/api/food-items/{id}/sensitivities`                        | Set food item sensitivities                           |
+| `set_import_folder`                 | PUT    | `/api/dropbox/folder`                                       | Set the Dropbox import folder                         |
+| `set_import_folder`                 | PUT    | `/api/nextcloud/files/folder`                               | Choose the Nextcloud folder of activity files         |
 | `set_item_value_identity`           | PUT    | `/api/activity-types/{name}/item-values/identity`           | Set item value identity                               |
 | `set_media_artist_kind`             | PUT    | `/api/media/artist-kinds`                                   | Set an artist kind                                    |
 | `set_my_email`                      | PUT    | `/api/account/email`                                        | Set my email                                          |
 | `set_nextcloud_calendars`           | PUT    | `/api/nextcloud/calendars`                                  | Choose the Nextcloud calendars to sync                |
-| `set_nextcloud_files_folder`        | PUT    | `/api/nextcloud/files/folder`                               | Choose the Nextcloud folder of activity files         |
 | `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                         |
 | `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                           |
 | `set_scorecard`                     | PUT    | `/api/scorecard`                                            | Set fitness scorecard                                 |
@@ -1339,19 +1339,19 @@ bearer token, so a proxy sees only that path.
 | `stop_activity`                     | POST   | `/api/activities/{id}/stop`                                 | Stop activity timer                                   |
 | `submit_check_in`                   | POST   | `/api/check-ins`                                            | Submit a check-in                                     |
 | `subscribe_withings_push`           | POST   | `/api/auth/withings/subscribe`                              | Retry the Withings push subscription                  |
-| `sync_calendars`                    | POST   | `/api/sync/calendars`                                       | Sync calendars                                        |
-| `sync_dropbox`                      | POST   | `/api/sync/dropbox`                                         | Sync Dropbox activity files                           |
-| `sync_garmin`                       | POST   | `/api/sync/garmin`                                          | Sync Garmin data                                      |
-| `sync_gravl`                        | POST   | `/api/sync/gravl`                                           | Sync Gravl workouts                                   |
-| `sync_home_assistant`               | POST   | `/api/sync/home-assistant`                                  | Sync Home Assistant locations                         |
-| `sync_lastfm`                       | POST   | `/api/sync/lastfm`                                          | Sync Last.fm scrobbles                                |
-| `sync_nextcloud`                    | POST   | `/api/sync/nextcloud`                                       | Sync Nextcloud calendars, contacts and activity files |
-| `sync_oura`                         | POST   | `/api/sync/oura`                                            | Sync Oura data                                        |
-| `sync_rescuetime`                   | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                                  |
-| `sync_strava`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                                |
-| `sync_wahoo`                        | POST   | `/api/sync/wahoo`                                           | Sync Wahoo workouts                                   |
-| `sync_weather`                      | POST   | `/api/sync/weather`                                         | Sync weather                                          |
-| `sync_withings`                     | POST   | `/api/sync/withings`                                        | Sync Withings measurements                            |
+| `sync_source`                       | POST   | `/api/sync/calendars`                                       | Sync calendars                                        |
+| `sync_source`                       | POST   | `/api/sync/dropbox`                                         | Sync Dropbox activity files                           |
+| `sync_source`                       | POST   | `/api/sync/garmin`                                          | Sync Garmin data                                      |
+| `sync_source`                       | POST   | `/api/sync/gravl`                                           | Sync Gravl workouts                                   |
+| `sync_source`                       | POST   | `/api/sync/home-assistant`                                  | Sync Home Assistant locations                         |
+| `sync_source`                       | POST   | `/api/sync/lastfm`                                          | Sync Last.fm scrobbles                                |
+| `sync_source`                       | POST   | `/api/sync/nextcloud`                                       | Sync Nextcloud calendars, contacts and activity files |
+| `sync_source`                       | POST   | `/api/sync/oura`                                            | Sync Oura data                                        |
+| `sync_source`                       | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                                  |
+| `sync_source`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                                |
+| `sync_source`                       | POST   | `/api/sync/wahoo`                                           | Sync Wahoo workouts                                   |
+| `sync_source`                       | POST   | `/api/sync/weather`                                         | Sync weather                                          |
+| `sync_source`                       | POST   | `/api/sync/withings`                                        | Sync Withings measurements                            |
 | `unboost_timeline_post`             | DELETE | `/api/feed/timeline/{id}/boost`                             | Unboost a timeline post                               |
 | `unfollow_actor`                    | DELETE | `/api/feed/following/{id}`                                  | Unfollow an account                                   |
 | `unfollow_tag`                      | DELETE | `/api/feed/followed-tags/{tag}`                             | Unfollow a hashtag                                    |
@@ -1603,7 +1603,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/sync/nextcloud/status`                                |                                          | Get Nextcloud sync status                  |
 | GET    | `/api/sync/oura/status`                                     |                                          | Get Oura sync status                       |
 | GET    | `/api/sync/outbound`                                        | `get_outbound_sync`                      | Get pending outbound sync entries          |
-| GET    | `/api/sync/outbound/history`                                | `get_outbound_sync_history`              | Get outbound sync history                  |
+| GET    | `/api/sync/outbound/history`                                | `get_outbound_sync`                      | Get outbound sync history                  |
 | GET    | `/api/sync/rescuetime/status`                               |                                          | Get RescueTime sync status                 |
 | GET    | `/api/sync/status`                                          | `get_sync_status`                        | Get sync status                            |
 | GET    | `/api/sync/strava/status`                                   |                                          | Get Strava sync status                     |
@@ -1880,19 +1880,19 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/auth/withings/connect`                |                                 | Start connecting Withings                             |
 | POST   | `/api/auth/withings/disconnect`             |                                 | Disconnect Withings                                   |
 | POST   | `/api/auth/withings/subscribe`              | `subscribe_withings_push`       | Retry the Withings push subscription                  |
-| GET    | `/api/dropbox/folder`                       | `get_dropbox_folder`            | Get the Dropbox import folder                         |
-| PUT    | `/api/dropbox/folder`                       | `set_dropbox_folder`            | Set the Dropbox import folder                         |
+| GET    | `/api/dropbox/folder`                       | `get_source_connection`         | Get the Dropbox import folder                         |
+| PUT    | `/api/dropbox/folder`                       | `set_import_folder`             | Set the Dropbox import folder                         |
 | DELETE | `/api/health-bridge/devices/{id}`           | `revoke_health_bridge_device`   | Revoke a Health Bridge device                         |
 | GET    | `/api/home-assistant/entities`              | `list_home_assistant_entities`  | List Home Assistant tracker entities                  |
 | DELETE | `/api/nextcloud`                            | `disconnect_nextcloud`          | Disconnect Nextcloud                                  |
-| GET    | `/api/nextcloud`                            | `get_nextcloud_connection`      | Get the Nextcloud connection                          |
-| GET    | `/api/nextcloud/calendars`                  | `list_nextcloud_calendars`      | List the Nextcloud calendars                          |
+| GET    | `/api/nextcloud`                            | `get_source_connection`         | Get the Nextcloud connection                          |
+| GET    | `/api/nextcloud/calendars`                  | `list_nextcloud`                | List the Nextcloud calendars                          |
 | PUT    | `/api/nextcloud/calendars`                  | `set_nextcloud_calendars`       | Choose the Nextcloud calendars to sync                |
-| GET    | `/api/nextcloud/contacts`                   | `list_nextcloud_contacts`       | List the Nextcloud contacts                           |
+| GET    | `/api/nextcloud/contacts`                   | `list_nextcloud`                | List the Nextcloud contacts                           |
 | POST   | `/api/nextcloud/contacts/links`             | `link_nextcloud_contacts`       | Link Nextcloud contacts to people                     |
 | DELETE | `/api/nextcloud/contacts/links/{person_id}` | `unlink_nextcloud_contact`      | Unlink a person from their Nextcloud contact          |
-| PUT    | `/api/nextcloud/files/folder`               | `set_nextcloud_files_folder`    | Choose the Nextcloud folder of activity files         |
-| GET    | `/api/nextcloud/files/folders`              | `list_nextcloud_folders`        | List the folders in a Nextcloud folder                |
+| PUT    | `/api/nextcloud/files/folder`               | `set_import_folder`             | Choose the Nextcloud folder of activity files         |
+| GET    | `/api/nextcloud/files/folders`              | `list_nextcloud`                | List the folders in a Nextcloud folder                |
 | POST   | `/api/nextcloud/login`                      | `start_nextcloud_login`         | Start signing in to Nextcloud                         |
 | POST   | `/api/nextcloud/login/poll`                 | `poll_nextcloud_login`          | Check a Nextcloud sign-in                             |
 | POST   | `/api/recipe-sites`                         | `add_recipe_site`               | Add recipe site                                       |
@@ -1901,38 +1901,38 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | PATCH  | `/api/recipe-sites/{id}`                    | `update_recipe_site`            | Update recipe site                                    |
 | POST   | `/api/recipe-sites/{id}/connect`            | `connect_recipe_site`           | Start signing in to a recipe site                     |
 | POST   | `/api/recipe-sites/{id}/disconnect`         | `disconnect_recipe_site`        | Sign out of a recipe site                             |
-| POST   | `/api/sync/calendars`                       | `sync_calendars`                | Sync calendars                                        |
+| POST   | `/api/sync/calendars`                       | `sync_source`                   | Sync calendars                                        |
 | DELETE | `/api/sync/calendars/state`                 | `reset_sync_state`              | Reset calendar sync state                             |
 | POST   | `/api/sync/daily-aggregates`                |                                 | Sync daily aggregates                                 |
 | POST   | `/api/sync/deletions`                       |                                 | Sync Health Connect deletions                         |
-| POST   | `/api/sync/dropbox`                         | `sync_dropbox`                  | Sync Dropbox activity files                           |
+| POST   | `/api/sync/dropbox`                         | `sync_source`                   | Sync Dropbox activity files                           |
 | DELETE | `/api/sync/dropbox/state`                   | `reset_sync_state`              | Reset Dropbox sync state                              |
-| POST   | `/api/sync/garmin`                          | `sync_garmin`                   | Sync Garmin data                                      |
+| POST   | `/api/sync/garmin`                          | `sync_source`                   | Sync Garmin data                                      |
 | POST   | `/api/sync/garmin/reprocess-pushes`         | `reprocess_garmin_pushes`       | Process Garmin pushes again                           |
 | DELETE | `/api/sync/garmin/state`                    | `reset_sync_state`              | Reset Garmin sync state                               |
-| POST   | `/api/sync/gravl`                           | `sync_gravl`                    | Sync Gravl workouts                                   |
+| POST   | `/api/sync/gravl`                           | `sync_source`                   | Sync Gravl workouts                                   |
 | DELETE | `/api/sync/gravl/state`                     | `reset_sync_state`              | Reset Gravl sync state                                |
-| POST   | `/api/sync/home-assistant`                  | `sync_home_assistant`           | Sync Home Assistant locations                         |
+| POST   | `/api/sync/home-assistant`                  | `sync_source`                   | Sync Home Assistant locations                         |
 | DELETE | `/api/sync/home-assistant/state`            | `reset_sync_state`              | Reset Home Assistant sync state                       |
-| POST   | `/api/sync/lastfm`                          | `sync_lastfm`                   | Sync Last.fm scrobbles                                |
+| POST   | `/api/sync/lastfm`                          | `sync_source`                   | Sync Last.fm scrobbles                                |
 | DELETE | `/api/sync/lastfm/state`                    | `reset_sync_state`              | Reset Last.fm sync state                              |
 | POST   | `/api/sync/media`                           |                                 | Push media plays                                      |
-| POST   | `/api/sync/nextcloud`                       | `sync_nextcloud`                | Sync Nextcloud calendars, contacts and activity files |
+| POST   | `/api/sync/nextcloud`                       | `sync_source`                   | Sync Nextcloud calendars, contacts and activity files |
 | DELETE | `/api/sync/nextcloud/state`                 | `reset_sync_state`              | Reset Nextcloud sync state                            |
-| POST   | `/api/sync/oura`                            | `sync_oura`                     | Sync Oura data                                        |
+| POST   | `/api/sync/oura`                            | `sync_source`                   | Sync Oura data                                        |
 | DELETE | `/api/sync/oura/state`                      | `reset_sync_state`              | Reset Oura sync state                                 |
 | POST   | `/api/sync/outbound/ack`                    | `ack_outbound_sync`             | Acknowledge outbound sync entries                     |
 | POST   | `/api/sync/outbound/fail`                   |                                 | Report outbound sync failures                         |
 | POST   | `/api/sync/outbound/requeue`                | `requeue_outbound_sync`         | Re-queue an outbound sync entry                       |
-| POST   | `/api/sync/rescuetime`                      | `sync_rescuetime`               | Sync RescueTime data                                  |
+| POST   | `/api/sync/rescuetime`                      | `sync_source`                   | Sync RescueTime data                                  |
 | DELETE | `/api/sync/rescuetime/state`                | `reset_sync_state`              | Reset RescueTime sync state                           |
-| POST   | `/api/sync/strava`                          | `sync_strava`                   | Sync Strava activities                                |
+| POST   | `/api/sync/strava`                          | `sync_source`                   | Sync Strava activities                                |
 | DELETE | `/api/sync/strava/state`                    | `reset_sync_state`              | Reset Strava sync state                               |
-| POST   | `/api/sync/wahoo`                           | `sync_wahoo`                    | Sync Wahoo workouts                                   |
+| POST   | `/api/sync/wahoo`                           | `sync_source`                   | Sync Wahoo workouts                                   |
 | DELETE | `/api/sync/wahoo/state`                     | `reset_sync_state`              | Reset Wahoo sync state                                |
-| POST   | `/api/sync/weather`                         | `sync_weather`                  | Sync weather                                          |
+| POST   | `/api/sync/weather`                         | `sync_source`                   | Sync weather                                          |
 | DELETE | `/api/sync/weather/state`                   | `reset_sync_state`              | Reset weather sync state                              |
-| POST   | `/api/sync/withings`                        | `sync_withings`                 | Sync Withings measurements                            |
+| POST   | `/api/sync/withings`                        | `sync_source`                   | Sync Withings measurements                            |
 | DELETE | `/api/sync/withings/state`                  | `reset_sync_state`              | Reset Withings sync state                             |
 | POST   | `/api/sync/{recordType}`                    |                                 | Sync Health Connect records                           |
 

@@ -1,3 +1,5 @@
+import type { ResettableSyncProvider } from '@aurboda/api-spec'
+
 import {
   clearDropboxCursor,
   clearNextcloudFilesSeen,
@@ -10,24 +12,6 @@ import { resetHomeAssistantSyncState } from '../integrations/home-assistant/sync
 import { resetWeatherSyncState } from '../integrations/open-meteo/sync.ts'
 import { resetStravaSyncState } from '../integrations/strava/sync.ts'
 import { resetWithingsSyncState } from '../integrations/withings/sync.ts'
-
-export const resettableSyncProviders = [
-  'oura',
-  'garmin',
-  'strava',
-  'gravl',
-  'rescuetime',
-  'calendar',
-  'lastfm',
-  'home_assistant',
-  'weather',
-  'dropbox',
-  'withings',
-  'wahoo',
-  'nextcloud',
-] as const
-
-export type ResettableSyncProvider = (typeof resettableSyncProviders)[number]
 
 type Reset = (user: string, dataType?: string) => Promise<void>
 
