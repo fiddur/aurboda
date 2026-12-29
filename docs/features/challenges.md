@@ -207,7 +207,9 @@ last changed. For a metric it is the newest `updated_at` among the contributing 
 (the moment a point's value last changed; daily aggregates such as steps keep one row
 per day at local midnight and are rewritten in place all day, so their `time` would
 always read 00:00), falling back to the point's `time` for rows stored before
-`updated_at` existed. For an activity type it is `MAX(start_time)` of the matching
+`updated_at` existed. A metric worked out from another series (time in a heart rate zone, HRV during sleep,
+activity or awake) goes by the newest reading of that series, also one that falls outside the zone or
+the context and so does not count toward the total. For an activity type it is `MAX(start_time)` of the matching
 activities. The same source filter bounds it as bounds the total. A point stamped
 exactly at `end_ts` is outside the window, so the daily aggregate for the day after the
 last day (stored at that local midnight) never counts toward the total or `last_updated`.
