@@ -12,7 +12,7 @@ import { PeriodDashboardBar } from '../../components/PeriodSwitcher'
 import { RunningActivities } from '../../components/RunningActivities'
 import { ShareDashboardPeriodDialog } from '../../components/ShareDashboardPeriodDialog'
 import { useDashboardDraft } from '../../components/useDashboardDraft'
-import { usePeriodDashboard } from '../../components/usePeriodDashboard'
+import { refetchBoardData, usePeriodDashboard } from '../../components/usePeriodDashboard'
 import { useScrollRestore } from '../../components/useScrollRestore'
 import { offersLogging } from '../../components/widgets/recentActivities'
 import { fetchDashboard, fetchDashboardData, resetDashboard, saveDashboard } from '../../state/api'
@@ -102,7 +102,7 @@ export function Dashboard() {
       await queryClient.cancelQueries({ queryKey: ['dashboard'] })
       writeCachedDashboard(browserStorage, user, data)
       queryClient.setQueryData(['dashboard'], data)
-      void queryClient.invalidateQueries({ queryKey: ['dashboardData', 'home'] })
+      void refetchBoardData(queryClient, 'home')
     },
   })
 
@@ -111,7 +111,7 @@ export function Dashboard() {
     onSuccess: (data) => {
       writeCachedDashboard(browserStorage, user, data)
       queryClient.setQueryData(['dashboard'], data)
-      void queryClient.invalidateQueries({ queryKey: ['dashboardData', 'home'] })
+      void refetchBoardData(queryClient, 'home')
     },
   })
 

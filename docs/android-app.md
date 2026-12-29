@@ -30,16 +30,17 @@ As on the web form, a **When** choice under the activity type decides the rest o
 one button's label. Picking a type chooses the When last used for that type on this device
 (`AddWhenStore`; the web form keeps its own), or Starting now the first time; a choice made by hand
 stays when a type is picked, until a save. A choice counts as used once its entry is queued. Times
-nobody has set are those of the moment a type or a When is chosen, and logging out forgets the
-choices. **Starting now** shows no time fields and its button says **Start timer**: it queues an
-activity that starts at the moment of the tap, has no end and carries `in_progress: true` in its
-data, the same activity `POST /activities/start` would make (see [activity
-timers](features/activity-timers.md)), so a timer starts offline too and is stopped on Home or from
-a timer widget. **Earlier** asks for **Started** (an hour ago) and **Ended** (now) and shows the
-length under them, or "The end is before the start", which then also stops a submit. **A moment**
-asks for one **Time** and sends no end, for something with no length like a coffee or a pill. Both
-say **Add activity**. Pressed with no type, the button says "Choose what you are doing first." After
-a save the When choice stays until a type is picked, and the times go back to their defaults.
+nobody has set are those of the moment a type or a When is chosen or the app is shown again, and
+logging out forgets the choices. **Starting now** shows no time fields and its button says **Start
+timer**: it queues an activity that starts at the moment of the tap, has no end and carries
+`in_progress: true` in its data, the same activity `POST /activities/start` would make (see
+[activity timers](features/activity-timers.md)), so a timer starts offline too and is stopped on
+Home or from a timer widget. **Earlier** asks for **Started** (an hour ago) and **Ended** (now) and
+shows the length under them, or "The end is before the start", which then also stops a submit. **A
+moment** asks for one **Time** and sends no end, for something with no length like a coffee or a
+pill. Both say **Add activity**. Pressed with no type, the button says "Choose what you are doing
+first." After a save the When choice stays until a type is picked, and the times go back to their
+defaults.
 
 As on the web form, the Activity form has **With** and **Comment**, the Comment field folded behind
 **Add a comment** until it is wanted (and folded again after a save). **With** opens a checklist of
