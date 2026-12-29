@@ -42,6 +42,9 @@ A type's page (`/activity-type/<name>`) has two tabs:
   the Activity Types page opens it. Leaving it by a link with unsaved settings or schema changes
   asks first. The parent type can be any type but the type itself and those below it.
 
+The built-in kinds of exercise start with the parent Exercise, and Nap and Rest with Sleep. A parent you
+clear stays cleared.
+
 ### Types made from a name
 
 An import or a tag mapping that names a type you do not have yet creates one from that name:

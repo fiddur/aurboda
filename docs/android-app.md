@@ -269,7 +269,8 @@ embedded page to the More hub, a tab opened from the More hub, a web page opened
 from the Add tab, and the back gesture walking the WebView history all ask; a deep
 link (widget, notification) and logout do not. Only a page on the signed-in
 server's origin is asked. The live strength session uses it, so a tab tap does not
-lose an unsaved session.
+lose an unsaved session, and so does the **Settings & fields** tab of an activity type
+with unsaved changes.
 
 ### Keeping the screen on
 

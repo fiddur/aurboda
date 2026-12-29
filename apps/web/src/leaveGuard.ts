@@ -99,6 +99,9 @@ const install = () => {
   window.addEventListener('beforeunload', onBeforeUnload)
 }
 
+/** For a navigation that is no link click, such as `route()` after a rename: asks if there is something unsaved. */
+export const mayLeave = (): boolean => !current?.unsaved?.() || window.confirm(current.message)
+
 export const setLeaveGuard = (guard: LeaveGuard | undefined): void => {
   install()
   current = guard

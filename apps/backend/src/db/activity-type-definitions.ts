@@ -109,7 +109,7 @@ async function wouldCreateCycle(user: string, typeName: string, candidateParent:
     user,
     `WITH RECURSIVE ancestors AS (
        SELECT name, parent_type FROM activity_type_definitions WHERE name = $1
-       UNION ALL
+       UNION
        SELECT atd.name, atd.parent_type
          FROM activity_type_definitions atd
          JOIN ancestors a ON atd.name = a.parent_type
@@ -126,7 +126,7 @@ export const getDescendantTypes = async (user: string, parentName: string): Prom
     user,
     `WITH RECURSIVE descendants AS (
        SELECT name FROM activity_type_definitions WHERE parent_type = $1
-       UNION ALL
+       UNION
        SELECT atd.name
          FROM activity_type_definitions atd
          JOIN descendants d ON atd.parent_type = d.name
@@ -148,7 +148,7 @@ export const expandActivityTypes = async (user: string, types: string[]): Promis
     user,
     `WITH RECURSIVE tree AS (
        SELECT unnest($1::text[]) AS name
-       UNION ALL
+       UNION
        SELECT atd.name
          FROM activity_type_definitions atd
          JOIN tree t ON atd.parent_type = t.name

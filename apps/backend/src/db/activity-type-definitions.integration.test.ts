@@ -255,6 +255,20 @@ describe('Hierarchical activity types', () => {
     })
   })
 
+  test('types whose parents form a loop are read to an end', async () => {
+    const user = getTestUser()
+    const type = { display_category: 'other' as const, display_name: 'Loop' }
+    await insertActivityTypeDefinition(user, { ...type, name: 'loop_a' })
+    await insertActivityTypeDefinition(user, { ...type, name: 'loop_b', parent_type: 'loop_a' })
+    await insertActivityTypeDefinition(user, { ...type, name: 'loop_c' })
+    await query(user, `UPDATE activity_type_definitions SET parent_type = 'loop_b' WHERE name = 'loop_a'`)
+
+    expect((await expandActivityTypes(user, ['loop_a'])).toSorted()).toEqual(['loop_a', 'loop_b'])
+    expect((await getDescendantTypes(user, 'loop_a')).toSorted()).toEqual(['loop_a', 'loop_b'])
+    const moved = await updateActivityTypeDefinition(user, 'loop_c', { parent_type: 'loop_a' })
+    expect(moved?.parent_type).toBe('loop_a')
+  })
+
   describe('expandAncestorTypes', () => {
     test('includes self and all ancestors of a 3-level chain', async () => {
       const user = getTestUser()

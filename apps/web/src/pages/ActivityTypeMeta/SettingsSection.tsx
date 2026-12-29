@@ -41,6 +41,7 @@ export function SettingsSection({
       setSaveStatus({ status: 'saved' })
       queryClient.invalidateQueries({ queryKey: ['activityTypeDefinitions'] })
       queryClient.invalidateQueries({ queryKey: ['userSettings'] })
+      queryClient.invalidateQueries({ queryKey: ['activity-sessions'] })
       setDraft({})
     },
   })

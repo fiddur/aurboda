@@ -123,6 +123,13 @@ describe('the tabs', () => {
     ])
   })
 
+  it('leads from the sessions to the fields to group them by', async () => {
+    await open('/activity-type/sauna?embed=1')
+    expect(root.querySelector('.sessions-hint a')?.getAttribute('href')).toBe(
+      '/activity-type/sauna?tab=settings&embed=1',
+    )
+  })
+
   it('has the editors alone at ?tab=settings, and keeps embed', async () => {
     await open('/activity-type/sauna?tab=settings&embed=1')
     expect(headings()).toEqual(['Settings', 'Timers', 'Data Schema', 'Rename', 'Merge'])
@@ -207,9 +214,25 @@ describe('the settings', () => {
     expect(address()).toBe('/activity-type/dry_sauna?tab=settings&embed=1')
   })
 
+  it('asks before a rename drops unsaved edits', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await open('/activity-type/sauna?tab=settings')
+    await enter(labelled<HTMLInputElement>('Display Name', 'input'), 'Bastu')
+    await press(button('Rename...'))
+    await enter(root.querySelector<HTMLInputElement>('[placeholder=new_snake_name]')!, 'dry_sauna')
+    await press(button('Rename'))
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(mocks.renameActivityType).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    await press(button('Rename'))
+    expect(mocks.renameActivityType).toHaveBeenCalledOnce()
+  })
+
   it.each([
     ['schema', () => press(button('+ Add Field'))],
     ['settings', () => enter(labelled<HTMLInputElement>('Display Name', 'input'), 'Bastu')],
+    ['timer', () => press(button('+ Add a timer'))],
   ])('asks before a tab switch drops unsaved %s edits', async (_what, edit) => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     await open('/activity-type/sauna?tab=settings')
@@ -220,7 +243,7 @@ describe('the settings', () => {
     await press(tabs()[0])
     expect(confirm).toHaveBeenCalledOnce()
     expect(address()).toBe('/activity-type/sauna?tab=settings')
-    expect(button('Save')).toBeDefined()
+    expect(button('Cancel')).toBeDefined()
 
     confirm.mockReturnValue(true)
     await press(tabs()[0])

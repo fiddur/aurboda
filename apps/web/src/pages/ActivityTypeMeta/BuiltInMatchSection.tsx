@@ -8,6 +8,7 @@ import {
   type CatalogRelation,
   variantDataSummary,
 } from '../../components/activityTypeCatalog'
+import { mayLeave } from '../../leaveGuard'
 import {
   addCatalogFieldsToActivityType,
   type ActivityTypeDefinition,
@@ -113,7 +114,7 @@ function CatalogMergeBlock({
             type="button"
             class="btn-danger"
             disabled={mutation.isPending}
-            onClick={() => mutation.mutate()}
+            onClick={() => mayLeave() && mutation.mutate()}
           >
             {mutation.isPending ? 'Merging...' : `Merge into ${entry.display_name}`}
           </button>

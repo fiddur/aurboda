@@ -1,6 +1,6 @@
 import { TIMER_MAX_PER_TYPE, type TimerInput, timerSummary } from '@aurboda/api-spec'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { TimerEditor } from '../../components/TimerPlayer/TimerEditor'
@@ -18,11 +18,21 @@ import {
 type Editing = { draft: TimerDraft; key: string } | undefined
 
 /** The type's timers with sounds, to add, edit or delete. They are started on the overview. */
-export function TimersSection({ name, typeDef }: { name: string; typeDef: ActivityTypeDefinition }) {
+export function TimersSection({
+  name,
+  typeDef,
+  onEditingChange,
+}: {
+  name: string
+  typeDef: ActivityTypeDefinition
+  onEditingChange: (editing: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const timers = typeDef.timers ?? []
   const [editing, setEditing] = useState<Editing>()
   const [error, setError] = useState('')
+  const isEditing = editing !== undefined
+  useEffect(() => onEditingChange(isEditing), [isEditing, onEditingChange])
 
   const save = useMutation<unknown, Error, TimerInput[]>({
     mutationFn: (next) => updateActivityTypeDefinition(name, { timers: next }),

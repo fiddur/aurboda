@@ -5,7 +5,7 @@ import { useEffect, useState } from 'preact/hooks'
 import type { TypeSettings } from './typeSettings'
 
 import { activityTypeHref, activityTypeTab } from '../../components/activity-type-tab'
-import { setLeaveGuard } from '../../leaveGuard'
+import { mayLeave, setLeaveGuard } from '../../leaveGuard'
 import { type ActivityTypeDefinition, mergeActivityTypeApi, renameActivityType } from '../../state/api'
 import { BuiltInMatchSection } from './BuiltInMatchSection'
 import { DataSchemaSection } from './DataSchemaSection'
@@ -77,7 +77,7 @@ function RenameSection({ name }: { name: string }) {
             type="button"
             class="btn-primary"
             disabled={!valid || renameMutation.isPending}
-            onClick={() => renameMutation.mutate()}
+            onClick={() => mayLeave() && renameMutation.mutate()}
           >
             {renameMutation.isPending ? 'Renaming...' : 'Rename'}
           </button>
@@ -172,7 +172,7 @@ function MergeActivityTypeSection({
             type="button"
             class="btn-danger"
             disabled={!ready || mergeMutation.isPending}
-            onClick={() => mergeMutation.mutate()}
+            onClick={() => mayLeave() && mergeMutation.mutate()}
           >
             {mergeMutation.isPending ? 'Merging...' : `Merge into ${target}`}
           </button>
@@ -214,7 +214,8 @@ export function SettingsTab({
 }) {
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
   const [schemaUnsaved, setSchemaUnsaved] = useState(false)
-  useUnsavedGuard(settingsUnsaved || schemaUnsaved)
+  const [timerOpen, setTimerOpen] = useState(false)
+  useUnsavedGuard(settingsUnsaved || schemaUnsaved || timerOpen)
 
   return (
     <>
@@ -226,7 +227,7 @@ export function SettingsTab({
         onUnsavedChange={setSettingsUnsaved}
       />
 
-      {typeDef && <TimersSection name={name} typeDef={typeDef} />}
+      {typeDef && <TimersSection name={name} typeDef={typeDef} onEditingChange={setTimerOpen} />}
 
       {typeDef && <BuiltInMatchSection typeDef={typeDef} />}
 
