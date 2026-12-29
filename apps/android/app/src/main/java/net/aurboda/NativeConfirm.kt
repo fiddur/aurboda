@@ -16,7 +16,7 @@ sealed class NativeConfirmResult {
   data class Confirmed(val token: String) : NativeConfirmResult()
 
   /**
-   * [code] is one of `cancelled`, `other_account`, `not_linked`, `unsupported`, `replaced` or `failed`;
+   * [code] is one of `cancelled`, `other_account`, `not_linked`, `unsupported`, `no_answer`, `replaced` or `failed`;
    * [username] is the account signed in to when that is the wrong one (`other_account`).
    */
   data class Failed(val code: String, val message: String, val username: String? = null) : NativeConfirmResult()
@@ -84,7 +84,7 @@ private suspend fun providerSignIn(
 ): SignIn {
   val started =
     when (val result = authApi.oidcStart(serverUrl, request.providerId, loginHint = request.loginHint, confirm = true)) {
-      is OidcStartResult.Error -> return SignIn.Failed("failed", result.message)
+      is OidcStartResult.Error -> return SignIn.Failed(result.code, result.message)
       is OidcStartResult.Success -> result
     }
   if (!stillAsked()) return SignIn.Failed("failed", CONFIRM_ACCOUNT_CHANGED_MESSAGE)
@@ -113,7 +113,7 @@ private fun notLinked(): SignIn = SignIn.Failed("not_linked", oidcErrorMessage("
 private suspend fun exchange(authApi: AuthApi, flow: PendingOidcLogin, code: String): SignIn =
   when (val result = authApi.oidcExchange(flow.serverUrl, code, flow.verifier)) {
     is OidcExchangeResult.Success -> SignIn.Done(result.username, result.token)
-    is OidcExchangeResult.Error -> SignIn.Failed("failed", result.message)
+    is OidcExchangeResult.Error -> SignIn.Failed(result.code, result.message)
   }
 
 private suspend fun keep(

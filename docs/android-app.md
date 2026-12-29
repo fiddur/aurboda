@@ -443,10 +443,10 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   signed in when the page asked, and still are, after the same check as for a token a page hands back.
   Only then it answers, through the object's `message` event, with `{"id":"…","token":"…"}`. Otherwise
   the answer is `{"id":"…","error":{"code":"…","message":"…"}}`, the code one of `cancelled`,
-  `other_account` (with the `"username"` that was signed in to), `not_linked`, `unsupported`, `replaced`
-  or `failed`. The latest request wins: the app does not hear of a browser tab that was closed, so
-  pressing a button again starts over, and the request before it is answered `replaced`. The prompt
-  goes on only with the answer to the request it sent last, or with its own password: a session that
+  `other_account` (with the `"username"` that was signed in to), `not_linked`, `unsupported`, `no_answer`
+  (from the server), `replaced` or `failed`. The latest request wins: the app does not hear of a browser
+  tab that was closed, so pressing a button again starts over, and the request before it is answered
+  `replaced`. The prompt goes on only with the answer to the request it sent last, or with its own password: a session that
   comes to the page in another way (`aurboda-native-auth`) answers no open prompt. The object is
   installed like the other three (`installNativeConfirm`, `ui/screens/WebNativeConfirm.kt`), and only the
   signed-in tabs provide it, through `LocalNativeConfirm`. Without it (an older app) the prompt offers
@@ -576,15 +576,19 @@ which completes it (`AuthApi.oidcLinkComplete`) and opens
 `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
 `OidcLogin.deliver` routes each callback by whether the app is signed in and what the pending flow
 is for (`routeOidcCallback`): anything with nowhere to go is dropped, so a later screen shows no
-stale error, together with the pending flow unless that is a link or a confirmation in progress
-(`dropsPendingFlow`): a stray login answer while signed in does not cancel a link.
+stale error, together with the pending flow unless that is a link in progress (`dropsPendingFlow`): a
+stray login answer while signed in does not cancel a link.
 
 A sign-in for the "Confirm it's you" prompt (`AurbodaConfirm`, see
 [the embed contract](#the-embed-contract-web--native)) starts like one from the login screen, with
 `"confirm": true`, and its flow is marked as a confirmation. What comes back is kept together with the flow it
 answers (`OidcLogin.confirmCallback`), and only the request that started that flow reads it
 (`awaitConfirm`). The request ends when another sign-in or link takes the flow's place, after ten
-minutes, or when the app is signed out.
+minutes, or when the app is signed out. A callback does not say which sign-in it came from, so while a
+confirmation is pending it takes any login code, signup code or failure as its answer, for example from
+a browser tab that an earlier press opened. The server refuses such a code, since it does not belong to
+the verifier, and the prompt shows the error; pressing the button again starts over. A link code leaves
+the confirmation alone.
 
 **Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
 can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web

@@ -140,6 +140,7 @@ describe('error texts', () => {
     ['cancelled', 'The passkey was not used. Try again, or pick another way.'],
     ['not_linked', 'That sign-in is not linked to your account. Try again with the one you linked.'],
     ['other_account', 'That belongs to the account bob. Use one that belongs to alice.'],
+    ['no_answer', 'The server did not answer. Try again.'],
     ['replaced', null],
     ['unsupported', 'From the app.'],
     ['failed', 'From the app.'],

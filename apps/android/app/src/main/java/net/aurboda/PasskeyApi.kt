@@ -102,7 +102,7 @@ internal fun passkeyOtherSiteError(rpId: String?, serverUrl: String): PasskeyLog
 sealed class PasskeyLoginResult {
   data class Success(val username: String, val token: String) : PasskeyLoginResult()
 
-  /** [code] is `cancelled`, `unsupported` or `failed`, as in [PasskeyCreateResult.Failed]. */
+  /** [code] is `cancelled`, `unsupported`, `no_answer` ([requestErrorCode]) or `failed`. */
   data class Error(
     val message: String,
     val helpUrl: String? = null,
@@ -169,7 +169,7 @@ class PasskeyApi(
       throw e
     } catch (e: Exception) {
       Log.e(TAG, "Passkey login failed: ${e.message}", e)
-      PasskeyLoginResult.Error(e.message ?: "Passkey login failed")
+      PasskeyLoginResult.Error(e.message ?: "Passkey login failed", code = requestErrorCode(e))
     }
   }
 

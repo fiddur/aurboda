@@ -169,7 +169,10 @@ class AppState(
         credentialsVersion++
     }
 
-    /** The stored token was replaced by one an embedded page handed back (a password change, or Sign out everywhere). */
+    /**
+     * The stored token was replaced: by one an embedded page handed back (a password change, say), or by a new
+     * sign-in to confirm who is there ([confirmNatively]).
+     */
     fun onTokenReplaced(isAdmin: Boolean) {
         credentialsVersion++
         this.isAdmin = isAdmin

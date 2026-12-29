@@ -78,6 +78,8 @@ export const appErrorText = (
   switch (code) {
     case 'cancelled':
       return PASSKEY_UNUSED
+    case 'no_answer':
+      return NO_ANSWER
     case 'not_linked':
       return 'That sign-in is not linked to your account. Try again with the one you linked.'
     case 'other_account':

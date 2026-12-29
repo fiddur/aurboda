@@ -107,6 +107,19 @@ class OidcLoginTest {
     }
 
     @Test
+    fun `a confirmation takes what another sign-in brings back as its answer, and not a link code`() {
+        for (callback in listOf(OidcCallback.Code("other"), OidcCallback.SignupCode("s"), OidcCallback.Failure("failed"))) {
+            OidcLogin.pending.start("https://aurboda.example", "an earlier one", OidcIntent.Confirm)
+            val flow = OidcLogin.pending.start("https://aurboda.example", "verifier", OidcIntent.Confirm)
+            OidcLogin.deliver(OidcCallback.LinkCode("l"), signedIn = true)
+            assertEquals("$callback", flow, OidcLogin.pending.peek())
+            OidcLogin.deliver(callback, signedIn = true)
+            assertEquals(OidcConfirmAnswer(flow, callback), OidcLogin.confirmCallback.value)
+            assertNull("$callback", OidcLogin.pending.peek())
+        }
+    }
+
+    @Test
     fun `ending a confirmation leaves the flow and the answer of a newer one`() {
         val first = OidcLogin.pending.start("https://aurboda.example", "first", OidcIntent.Confirm)
         val second = OidcLogin.pending.start("https://aurboda.example", "second", OidcIntent.Confirm)

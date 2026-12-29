@@ -266,6 +266,23 @@ class AuthApiOidcTest {
     }
 
     @Test
+    fun `a server that does not answer, or has only a proxy's page or half an answer, is told apart from its errors`() = runTest {
+        fun answering(engine: MockEngine) = AuthApi(HttpClient(engine) { install(ContentNegotiation) { json(appJson) } })
+        val silent = listOf(
+            answering(MockEngine { throw java.io.IOException("offline") }),
+            answering(MockEngine { respond("<h1>Bad gateway</h1>", HttpStatusCode.BadGateway, headersOf(HttpHeaders.ContentType, "text/html")) }),
+            authApi(HttpStatusCode.OK, """{"succ""", mutableListOf()),
+        )
+        for (api in silent) {
+            val server = "https://a.example"
+            assertEquals("no_answer", (api.oidcStart(server, "google", confirm = true) as OidcStartResult.Error).code)
+            assertEquals("no_answer", (api.oidcLinkStart(server, "token", "google") as OidcStartResult.Error).code)
+            assertEquals("no_answer", (api.oidcExchange(server, "c", "v") as OidcExchangeResult.Error).code)
+            assertEquals("no_answer", (api.oidcSignup(server, "c", "v", "ada", null) as OidcExchangeResult.Error).code)
+        }
+    }
+
+    @Test
     fun `oidcExchange sends the code with the verifier and returns the session`() = runTest {
         val seen = mutableListOf<Seen>()
         val api = authApi(

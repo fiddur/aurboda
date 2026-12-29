@@ -343,9 +343,9 @@ export type NativeConfirmRequest =
   | { method: 'provider'; provider_id: string; login_hint?: string }
 
 export interface NativeConfirmError {
-  /** `cancelled`, `other_account`, `not_linked`, `unsupported`, `replaced` or `failed`. */
+  /** `cancelled`, `other_account`, `not_linked`, `unsupported`, `no_answer`, `replaced` or `failed`. */
   code: string
-  /** The text the app wants shown. */
+  /** What the app says of it, for a code that has no text of its own here. */
   message: string
   /** The account that was signed in to, when it is another one (`other_account`). */
   username?: string

@@ -50,7 +50,9 @@ internal const val LOGIN_FAILED_MESSAGE = "Login failed"
 
 sealed class OidcStartResult {
     data class Success(val authorizationUrl: String, val verifier: String) : OidcStartResult()
-    data class Error(val message: String) : OidcStartResult()
+
+    /** [code] is `no_answer` or `failed` ([requestErrorCode]). */
+    data class Error(val message: String, val code: String = "failed") : OidcStartResult()
 }
 
 /** How signing in goes on for what was typed in the one sign-in field (`POST /auth/login/next`). */
@@ -91,7 +93,9 @@ data class SessionInfo(val username: String, val isAdmin: Boolean)
 
 sealed class OidcExchangeResult {
     data class Success(val username: String, val token: String) : OidcExchangeResult()
-    data class Error(val message: String) : OidcExchangeResult()
+
+    /** [code] is `no_answer` or `failed` ([requestErrorCode]). */
+    data class Error(val message: String, val code: String = "failed") : OidcExchangeResult()
 }
 
 private const val OIDC_START_FAILED_MESSAGE = "The sign-in could not be started"
@@ -258,7 +262,7 @@ class AuthApi(private val httpClient: HttpClient) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Sign-in start failed: ${e.message}", e)
-            OidcStartResult.Error(e.message ?: OIDC_START_FAILED_MESSAGE)
+            OidcStartResult.Error(e.message ?: OIDC_START_FAILED_MESSAGE, requestErrorCode(e))
         }
     }
 
@@ -284,7 +288,7 @@ class AuthApi(private val httpClient: HttpClient) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Link start failed: ${e.message}", e)
-            OidcStartResult.Error(e.message ?: OIDC_START_FAILED_MESSAGE)
+            OidcStartResult.Error(e.message ?: OIDC_START_FAILED_MESSAGE, requestErrorCode(e))
         }
     }
 
@@ -356,7 +360,7 @@ class AuthApi(private val httpClient: HttpClient) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Provider signup failed: ${e.message}", e)
-            OidcExchangeResult.Error(e.message ?: OIDC_SIGNUP_FAILED_MESSAGE)
+            OidcExchangeResult.Error(e.message ?: OIDC_SIGNUP_FAILED_MESSAGE, requestErrorCode(e))
         }
     }
 
@@ -379,7 +383,7 @@ class AuthApi(private val httpClient: HttpClient) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Sign-in exchange failed: ${e.message}", e)
-            OidcExchangeResult.Error(e.message ?: OIDC_NOT_STARTED_MESSAGE)
+            OidcExchangeResult.Error(e.message ?: OIDC_NOT_STARTED_MESSAGE, requestErrorCode(e))
         }
     }
 

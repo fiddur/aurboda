@@ -198,6 +198,7 @@ describe.each([
     ['not_linked', {}, 'That sign-in is not linked to your account. Try again with the one you linked.'],
     ['other_account', { username: 'bob' }, 'That belongs to the account bob. Use one that belongs to alice.'],
     ['other_account', {}, 'That belongs to another account. Use one that belongs to alice.'],
+    ['no_answer', {}, 'The server did not answer. Try again.'],
     ['unsupported', {}, 'The app: unsupported'],
     ['failed', {}, 'The app: failed'],
     ['replaced', {}, undefined],

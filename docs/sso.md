@@ -455,9 +455,11 @@ sign-in could not be completed. Try again."
 The pending flow remembers what it was started for, a sign-in, a link or a confirmation, and
 `OidcLogin.deliver` routes each callback by it: signed out, a login code, a signup code and a failure go
 to the login screen and a link code is dropped; signed in, a link code (or a failure while a link is
-pending) goes to the main screen, the answer to a confirmation goes to the request that waits for it, and
-anything else is dropped rather than kept for the next login screen, with the pending flow unless that is
-a link or a confirmation in progress (`dropsPendingFlow`), so a stray login answer cannot cancel either.
+pending) goes to the main screen, a login code, a signup code or a failure while a confirmation is pending
+goes to the request that waits for it, and anything else is dropped rather than kept for the next login
+screen, with the pending flow unless that is a link in progress (`dropsPendingFlow`), so a stray login
+answer cannot cancel a link. It can end a confirmation, with an error, and pressing the button again starts
+over.
 
 - **Signing up with a provider.** A signup code opens a username step on the login screen, as the
   web's `/signup/oidc` page has it: it shows the provider and email from `GET /auth/oidc/signup-info`,

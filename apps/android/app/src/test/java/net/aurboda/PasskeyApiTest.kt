@@ -14,6 +14,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import io.mockk.coEvery
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -32,17 +33,20 @@ class PasskeyApiTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val credentialManager = mockk<CredentialManager>()
 
-  private val api =
+  private fun api(engine: MockEngine) =
     PasskeyApi(
-      HttpClient(
-        MockEngine {
-          respond(
-            """{"success":true,"options_json":"{\"challenge\":\"abc\",\"rpId\":\"aurboda.example\"}"}""",
-            headers = headersOf(HttpHeaders.ContentType, "application/json"),
-          )
-        },
-      ) { install(ContentNegotiation) { json(appJson) } },
+      HttpClient(engine) { install(ContentNegotiation) { json(appJson) } },
       credentialManagerFactory = { credentialManager },
+    )
+
+  private val api =
+    api(
+      MockEngine {
+        respond(
+          """{"success":true,"options_json":"{\"challenge\":\"abc\",\"rpId\":\"aurboda.example\"}"}""",
+          headers = headersOf(HttpHeaders.ContentType, "application/json"),
+        )
+      },
     )
 
   @Test
@@ -51,6 +55,20 @@ class PasskeyApiTest {
       GetCredentialCancellationException("User cancelled")
     assertEquals(
       PasskeyLoginResult.Error("User cancelled", code = "cancelled"),
+      api.login(context, "https://aurboda.example"),
+    )
+  }
+
+  @Test
+  fun `a server that does not answer is told apart from a phone that fails`() = runTest {
+    assertEquals(
+      PasskeyLoginResult.Error("offline", code = "no_answer"),
+      api(MockEngine { throw IOException("offline") }).login(context, "https://aurboda.example"),
+    )
+    coEvery { credentialManager.getCredential(any<Context>(), any<GetCredentialRequest>()) } throws
+      IllegalStateException("No activity")
+    assertEquals(
+      PasskeyLoginResult.Error("No activity", code = "failed"),
       api.login(context, "https://aurboda.example"),
     )
   }

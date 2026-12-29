@@ -124,7 +124,8 @@ fun routeOidcCallback(
 /**
  * Whether a stray callback takes the pending flow with it. A stray login answer (a code, a signup
  * code or a failure arriving while signed in) leaves a link in progress alone, so the link can still
- * complete; only a pending login goes with it. A confirmation in progress is left alone by all of them.
+ * complete; only a pending login goes with it. To a confirmation in progress none but a link code is a
+ * stray: it takes the others as its answer ([routeOidcCallback]).
  */
 fun dropsPendingFlow(
   callback: OidcCallback,
@@ -214,8 +215,11 @@ object OidcLogin {
   /**
    * Hands [callback] to the login screen, or, while signed in, a link's answer to the main screen and a
    * confirmation's to the request waiting for it ([routeOidcCallback]). Anything else is dropped rather
-   * than left for a later screen, with the pending flow unless that is a link or a confirmation in
-   * progress ([dropsPendingFlow]).
+   * than left for a later screen, with the pending flow unless that is a link in progress
+   * ([dropsPendingFlow]).
+   *
+   * A callback does not say which sign-in it came from, so one of an earlier sign-in also ends a
+   * confirmation in progress. The server refuses its code, which does not belong to the verifier.
    */
   fun deliver(
     callback: OidcCallback,

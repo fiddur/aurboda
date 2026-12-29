@@ -186,6 +186,32 @@ class NativeConfirmTest {
   }
 
   @Test
+  fun `a server that does not answer is told apart, at the start and at the exchange`() = runTest {
+    coEvery { app.api.oidcExchange(server, any(), any()) } returns OidcExchangeResult.Error("offline", "no_answer")
+    assertEquals(failed("no_answer", "offline"), confirmWithProvider(OidcCallback.Code("c")))
+    coEvery { app.api.oidcStart(any(), any(), any(), any(), any()) } returns OidcStartResult.Error("offline", "no_answer")
+    assertEquals(failed("no_answer", "offline"), app.confirm(google))
+    nothingStored()
+    nothingLeft()
+  }
+
+  @Test
+  fun `the app changed account or server while the sign-in was started - no browser opens, and a login since goes on`() =
+    runTest {
+      for ((name, change) in changes) {
+        app.held = CredentialsManager.Credentials(server, "ada", "old")
+        coEvery { app.api.oidcStart(any(), any(), any(), any(), any()) } answers {
+          app.held = change
+          OidcLogin.pending.start(server, "login", OidcIntent.Login)
+          OidcStartResult.Success("https://provider.example/", "verifier")
+        }
+        assertEquals(name, failed("failed", CONFIRM_ACCOUNT_CHANGED_MESSAGE), app.confirm(google))
+        assertEquals(name, emptyList<String>(), app.log)
+        assertEquals(name, "login", OidcLogin.pending.take()?.verifier)
+      }
+    }
+
+  @Test
   fun `without a browser it says so, and nothing is left waiting`() = runTest {
     app.hasBrowser = false
     assertEquals(failed("failed", OIDC_NO_BROWSER_MESSAGE), app.confirm(google))
