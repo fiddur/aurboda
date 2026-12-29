@@ -23,7 +23,7 @@ export const registerSettingsTools = (
 ) => {
   server.tool(
     'get_user_settings',
-    "Get user settings including birth date, effective HR zones, and timezone (tz). The tz field returns the user's time zone, from the phone while tz_follows_device is true or as chosen by hand otherwise — use it as the tz parameter for all other tools that require it.",
+    "Get user settings including birth date, effective HR zones, and timezone (tz). The tz field returns the user's time zone, from the phone while tz_follows_device is true or as chosen by hand otherwise — the tools that take a tz use it when tz is left out.",
     {},
     async () => {
       const result = await getSettingsResponse(user)

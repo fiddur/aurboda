@@ -12,16 +12,26 @@ See README.md for general setup. Specific docs in docs/ directory.
 
 ## API and MCP Parity
 
-The REST API and MCP tools should have the same capabilities:
+The REST API and the MCP tools should have the same capabilities. The shape of the interface is
+fitted to each protocol:
 
-- Every MCP tool should have a corresponding REST API endpoint
-- REST API follows RESTful conventions (GET for queries, POST for mutations, etc.)
+- Whatever can be done over REST should work over MCP, and the other way around. The exceptions
+  are protocol plumbing (`describe_tools`, whose REST equivalent is the OpenAPI document) and
+  part of what needs a signed-in session: some of those operations have no tool, and the tools
+  of the others answer only a session token (`docs/mcp-server.md`, "What needs a signed-in
+  session")
+- REST follows RESTful conventions: a resource per path, a method per operation (GET for queries,
+  POST for mutations, etc.)
+- An MCP tool covers a task, not an endpoint: an assistant reads the whole tool list, so every
+  tool costs all of them. Before adding a tool, extend one that exists, with a parameter or one
+  more value of a parameter (a new data source is a value, not a tool). `MCP_TWINS` maps each
+  tool to the operations it covers, and `MCP_TOOL_COUNT` holds how many there are
+- A tool only reads or only changes, and stays within one token scope: annotations, the read-only
+  gate and API token scopes are decided per tool. See `docs/mcp-server.md`, "Shaping a tool"
 - Shared business logic lives in `apps/backend/src/services/` and is used by both API and MCP
 - Type definitions and schemas live in `packages/api-spec/`
-- Exception: MCP discovery tools (`describe_tools`) are protocol plumbing with no REST
-  twin; REST's equivalent is the OpenAPI document
 
-When adding new features, implement both the MCP tool and REST API endpoint.
+When adding new features, make them available over both.
 
 ## Native (Android) and Web Parity
 
@@ -166,7 +176,8 @@ Row mappers in `db/row-mappers.ts` use type guards with api-spec constants (e.g.
 1. Define the Zod schema in `packages/api-spec/src/schemas/` with `.meta({ id, description })`.
 2. Export it from `schemas/index.ts`.
 3. Build: `pnpm --filter @aurboda/api-spec build`
-4. Import in the REST API router (for validation) and MCP tool (via `.shape`).
+4. Import in the REST API router (for validation) and in the MCP tool (via `.shape`): a new one, or a
+   parameter of an existing one (see [API and MCP Parity](#api-and-mcp-parity)).
 5. Document the route in the OpenAPI spec: in its domain module under
    `packages/api-spec/src/openapi-paths/` (joined into `src/openapi-document.ts` by `mergePaths`;
    `errorResponse()` in `responses.ts` for error statuses). `src/route-coverage.test.ts` fails on a

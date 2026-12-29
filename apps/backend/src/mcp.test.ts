@@ -1,5 +1,6 @@
 import {
   defaultDashboardConfig,
+  isAdminTool,
   isSourceTokenScope,
   MCP_TWINS,
   tokenScopes,
@@ -23,11 +24,12 @@ import type * as MediaSummaryQueries from './services/queries/media-summary.ts'
 import { SESSION_ONLY_MCP_CLIENT_MESSAGE, SESSION_ONLY_MESSAGE } from './api/session-only.ts'
 import { createAuth } from './auth.ts'
 import * as db from './db/index.ts'
-import { createMcpRouter, trimToolCallArguments } from './mcp.ts'
+import { createMcpRouter } from './mcp.ts'
 import {
   isSessionOnlyTool,
   READ_ONLY_CLIENT_INSTRUCTIONS,
   readOnlyClientMessage,
+  SESSION_ONLY_INSTRUCTIONS,
 } from './mcp/api-token-gate.ts'
 import * as activityRecords from './services/activity-records.ts'
 import { API_TOKEN_EXPIRED_MESSAGE, apiTokenScopeMessage } from './services/api-tokens.ts'
@@ -157,6 +159,7 @@ vi.mock('./db', () => ({
   updateActivityTypeDefinition: vi.fn(),
   updateDeductionRule: vi.fn().mockResolvedValue(null),
   upsertActivityTrack: vi.fn().mockResolvedValue(undefined),
+  upsertFoodItem: vi.fn(),
   upsertOAuthToken: vi.fn(),
   upsertSyncState: vi.fn().mockResolvedValue(undefined),
   upsertUserSettings: vi.fn(),
@@ -417,7 +420,7 @@ describe('MCP Server', () => {
         accountPlans: {} as never,
         adminUsers: {} as never,
         autosharePreviewDeps: {} as never,
-        centralDb: {} as never,
+        centralDb: { isAdmin: async () => true } as never,
         changelog: [],
         oidcProviders: {} as never,
         postUpdateResender: {} as never,
@@ -455,14 +458,114 @@ describe('MCP Server', () => {
         }
         return { ...tokens, listed, say, send }
       }
+      const everyTool = () => client(null, everyDep).listed(auth.createToken('alice'))
       const opens = (scopes: string[], tool: string) =>
         tool === 'describe_tools' || toolNeeds(tool)!.every((need) => tokenScopesAllow(scopes, need))
 
-      test('full access is shown every tool, as a session is', async () => {
-        const { listed } = client(null, everyDep)
-        const tools = await listed()
-        expect(tools.toSorted()).toEqual([...Object.keys(MCP_TWINS), 'describe_tools'].toSorted())
-        expect(await listed(auth.createToken('alice'))).toEqual(tools)
+      test('full access is shown every tool a session is, except those that need one', async () => {
+        const every = await everyTool()
+        expect(every.toSorted()).toEqual([...Object.keys(MCP_TWINS), 'describe_tools'].toSorted())
+        expect(await client(null, everyDep).listed()).toEqual(
+          every.filter((tool) => !isSessionOnlyTool(tool)),
+        )
+      })
+
+      test('is not told about a tool that needs a session, and is refused it whatever the arguments', async () => {
+        const { say } = client(null, everyDep)
+        expect(await say('describe_tools', { names: ['set_my_email'] })).toEqual({
+          isError: true,
+          text: 'Unknown tool(s): set_my_email',
+        })
+        expect(await say('set_my_email', { email: 5 })).toEqual({ isError: true, text: SESSION_ONLY_MESSAGE })
+      })
+
+      describe('of someone who is not an admin', () => {
+        const withAdmin = (isAdmin: () => Promise<boolean>) =>
+          client(null, { ...everyDep, centralDb: { isAdmin } as never })
+
+        test('is shown no admin tool, as a session is not', async () => {
+          const { listed } = withAdmin(async () => false)
+          const every = await everyTool()
+          expect(every.filter(isAdminTool)).toContain('list_users')
+          expect(await listed(auth.createToken('alice'))).toEqual(every.filter((tool) => !isAdminTool(tool)))
+          expect((await listed()).filter(isAdminTool)).toEqual([])
+        })
+
+        test('is not told about an admin tool, which refuses it by itself when called by name', async () => {
+          const { say } = withAdmin(async () => false)
+          expect(await say('describe_tools', { names: ['list_users'] })).toEqual({
+            isError: true,
+            text: 'Unknown tool(s): list_users',
+          })
+          const refused = await say('list_users')
+          expect(refused.isError).toBe(true)
+          expect(refused.text).toMatch(/admin/i)
+        })
+
+        test('is what a failure to tell counts as, and the list still answers', async () => {
+          const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+          const { listed } = withAdmin(async () => {
+            throw Object.assign(new Error('connect ECONNREFUSED'), {
+              code: 'ECONNREFUSED',
+              syscall: 'connect',
+            })
+          })
+          const tools = await listed()
+          expect(tools).toContain('query_metrics')
+          expect(tools.filter(isAdminTool)).toEqual([])
+          expect(logged).toHaveBeenCalled()
+        })
+
+        test('is not asked about for a plain tool call', async () => {
+          const isAdmin = vi.fn(async () => true)
+          const { listed, say } = withAdmin(isAdmin)
+          await say('list_metric_catalog')
+          expect(isAdmin).not.toHaveBeenCalled()
+          await listed()
+          expect(isAdmin).toHaveBeenCalledExactlyOnceWith('alice')
+        })
+      })
+
+      test('no tool of the list requires tz', async () => {
+        const [answer] = await client(null, everyDep).send(
+          { id: 1, jsonrpc: '2.0', method: 'tools/list' },
+          auth.createToken('alice'),
+        )
+        const tools = answer!.result.tools as unknown as {
+          inputSchema: { properties?: Record<string, { description?: string }>; required?: string[] }
+          name: string
+        }[]
+        const taking = tools.filter(({ inputSchema }) => inputSchema.properties?.tz)
+        expect(taking.length).toBeGreaterThan(50)
+        expect(taking.filter(({ inputSchema }) => inputSchema.required?.includes('tz'))).toEqual([])
+        expect(
+          taking
+            .filter(({ inputSchema }) => !inputSchema.properties!.tz!.description?.includes("account's own"))
+            .map(({ name }) => name),
+        ).toEqual(['update_user_settings'])
+      })
+
+      test.each([
+        ['at the top level, as they were', { calories: 120, name: 'Oats', protein: 3.2 }],
+        ['in nutrients', { name: 'Oats', nutrients: { calories: 120, protein: 3.2 } }],
+      ])('add_food_item stores the nutrients given %s', async (_name, args) => {
+        const { isError } = await client(null, everyDep).say('add_food_item', args)
+        expect(isError).toBeUndefined()
+        expect(db.upsertFoodItem).toHaveBeenCalledExactlyOnceWith('alice', {
+          calories: 120,
+          name: 'Oats',
+          protein: 3.2,
+        })
+      })
+
+      test('add_food_item refuses a nutrient it does not know', async () => {
+        const answer = await client(null, everyDep).say('add_food_item', {
+          name: 'Oats',
+          nutrients: { protien: 3.2 },
+        })
+        expect(answer.isError).toBe(true)
+        expect(answer.text).toContain('protien')
+        expect(db.upsertFoodItem).not.toHaveBeenCalled()
       })
 
       test.each(
@@ -487,7 +590,7 @@ describe('MCP Server', () => {
         'is refused every tool outside %j by name, whatever the arguments',
         async (scopes) => {
           const { calls, rows, send } = client(scopes, everyDep)
-          const outside = (await client(null, everyDep).listed()).filter((tool) => !opens(scopes, tool))
+          const outside = (await everyTool()).filter((tool) => !opens(scopes, tool))
           for (let at = 0; at < outside.length; at += 20) {
             const tools = outside.slice(at, at + 20)
             const answers = await send(
@@ -599,7 +702,7 @@ describe('MCP Server', () => {
         const errorsOf = (answers: Answer[]) =>
           answers.map(({ result }) => [result.isError, result.content[0]!.text])
 
-        test('with full access is shown every tool', async () => {
+        test('with full access is shown what an API token with full access is', async () => {
           const { listed, pair } = await connected('full')
           expect(await listed(pair.access_token)).toEqual(await client(null, everyDep).listed())
         })
@@ -615,7 +718,7 @@ describe('MCP Server', () => {
 
         test('with read only is refused every other tool by name, as a tool error that says why', async () => {
           const { pair, send } = await connected('read')
-          const outside = (await client(null, everyDep).listed()).filter((tool) => !opens(['read'], tool))
+          const outside = (await everyTool()).filter((tool) => !opens(['read'], tool))
           expect(outside.length).toBeGreaterThan(200)
           for (let at = 0; at < outside.length; at += 20) {
             const tools = outside.slice(at, at + 20)
@@ -643,8 +746,13 @@ describe('MCP Server', () => {
           expect(await instructionsOf('read')).toBe(
             `${await instructionsOf('full')} ${READ_ONLY_CLIENT_INSTRUCTIONS}`,
           )
-          const [answer] = await client(['read']).send(initialize)
+          const { send } = client(['read'])
+          const [answer] = await send(initialize)
           expect(answer).toHaveProperty('result.instructions', await instructionsOf('full'))
+          const [session] = await send(initialize, auth.createToken('alice'))
+          expect(await instructionsOf('full')).toBe(
+            `${(session as unknown as { result: { instructions: string } }).result.instructions} ${SESSION_ONLY_INSTRUCTIONS}`,
+          )
         })
 
         test.each(['', 'write:food', 'read write:food'])(
@@ -1013,75 +1121,6 @@ describe('MCP Server', () => {
       await recorder.flushNow()
 
       expect(recorded).toEqual([])
-    })
-  })
-
-  describe('trimToolCallArguments', () => {
-    test('trims the arguments of a single tools/call', () => {
-      expect(
-        trimToolCallArguments({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { activity_type: 'yoga ', title: ' Flow ' }, name: 'add_activity' },
-        }),
-      ).toEqual({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: { activity_type: 'yoga', title: 'Flow' }, name: 'add_activity' },
-      })
-    })
-
-    test('trims every tools/call in a batch and leaves other messages alone', () => {
-      const initialize = {
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'initialize',
-        params: { clientInfo: { name: ' c ' } },
-      }
-      expect(
-        trimToolCallArguments([
-          initialize,
-          {
-            id: 2,
-            jsonrpc: '2.0',
-            method: 'tools/call',
-            params: { arguments: { q: ' oat ' }, name: 'search' },
-          },
-        ]),
-      ).toEqual([
-        initialize,
-        { id: 2, jsonrpc: '2.0', method: 'tools/call', params: { arguments: { q: 'oat' }, name: 'search' } },
-      ])
-    })
-
-    test('keeps untrimmed keys as sent', () => {
-      expect(
-        trimToolCallArguments({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: {
-            arguments: { content: ' # Title\n', name: ' Rule ', rule_regex: ' ^x ' },
-            name: 'update_article',
-          },
-        }),
-      ).toEqual({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: {
-          arguments: { content: ' # Title\n', name: 'Rule', rule_regex: ' ^x ' },
-          name: 'update_article',
-        },
-      })
-    })
-
-    test('leaves a tools/call without arguments and a non-object body untouched', () => {
-      const noArgs = { id: 1, jsonrpc: '2.0', method: 'tools/call', params: { name: 'get_latest_sleep' } }
-      expect(trimToolCallArguments(noArgs)).toBe(noArgs)
-      expect(trimToolCallArguments(' x ')).toBe(' x ')
     })
   })
 
@@ -3263,6 +3302,31 @@ describe('MCP Server', () => {
       }
     })
 
+    test('update_note takes the updated_at search_notes answered', async () => {
+      const app = createTestApp()
+      const token = auth.createToken('testuser')
+      const updated_at = '2024-01-15T12:00:00.123Z'
+      vi.mocked(mutations.searchNotesForUser).mockResolvedValue({
+        data: [{ id: 'note-1', updated_at } as never],
+        next_cursor: null,
+        success: true,
+      })
+      vi.mocked(mutations.updateNote).mockResolvedValue({ success: true })
+
+      for (const args of [{}, { tz: 'Europe/Stockholm' }]) {
+        const { toolResult } = await callNoteTool(app, token, 'search_notes', args)
+        const [entry] = toolResult.data as { updated_at: string }[]
+        const answer = await callNoteTool(app, token, 'update_note', {
+          content: 'Mine',
+          expected_updated_at: entry!.updated_at,
+          id: '00000000-0000-4000-8000-000000000000',
+        })
+        expect(answer.toolResult).toEqual({ success: true })
+        const expected = vi.mocked(mutations.updateNote).mock.lastCall![2].expected_updated_at
+        expect(new Date(expected!).toISOString()).toBe(updated_at)
+      }
+    })
+
     test('add_note accepts a day entry with a title and tags', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
@@ -3301,12 +3365,13 @@ describe('MCP Server', () => {
         tags: 'travel',
       })
 
-      expect(toolResult).toEqual({ data: [], next_cursor: null, success: true })
+      expect(toolResult).toEqual({ data: [], next_cursor: null, success: true, tz: 'UTC' })
       expect(mutations.searchNotesForUser).toHaveBeenCalledWith('testuser', {
         limit: 5,
         on_this_day: '2026-11-20',
         q: 'walk',
         tags: 'travel',
+        tz: 'UTC',
       })
     })
 
@@ -3333,7 +3398,7 @@ describe('MCP Server', () => {
         })
       const parsed = parseSSEResponse(missing.text) as { result: { content: { text: string }[] } }
       expect(parsed.result.content[0].text).toBe('Journal entry not found')
-      expect(mutations.getJournalNeighbors).toHaveBeenLastCalledWith('testuser', id, undefined)
+      expect(mutations.getJournalNeighbors).toHaveBeenLastCalledWith('testuser', id, 'UTC')
     })
 
     test('list_note_tags and merge_note_tags pass their parameters on', async () => {
@@ -3347,9 +3412,14 @@ describe('MCP Server', () => {
       })
 
       const listed = await callNoteTool(app, token, 'list_note_tags', { entity_types: 'time,activity' })
-      expect(listed.toolResult).toEqual({ data: tags, success: true })
+      expect(listed.toolResult).toEqual({
+        data: [{ count: 2, last_used: '2024-01-15T08:00:00+00:00', tag: 'run' }],
+        success: true,
+        tz: 'UTC',
+      })
       expect(mutations.listNoteTagsForUser).toHaveBeenCalledWith('testuser', {
         entity_types: 'time,activity',
+        tz: 'UTC',
       })
 
       const merged = await callNoteTool(app, token, 'merge_note_tags', { from: ['running'], into: 'run' })
@@ -3397,6 +3467,7 @@ describe('MCP Server', () => {
       expect(mutations.searchNotesForUser).toHaveBeenLastCalledWith('testuser', {
         related_id: personId,
         related_type: 'person',
+        tz: 'UTC',
       })
     })
 

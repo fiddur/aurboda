@@ -470,6 +470,9 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   update_user_settings: ['PATCH /user/settings'],
 }
 
+/** How many tools the backend registers; `mcp-twins.test.ts` holds it, since every assistant reads the whole list. */
+export const MCP_TOOL_COUNT = 451
+
 /** Tools with no REST twin, each with the reason. A parity gap names the issue that tracks it. */
 export const MCP_WITHOUT_TWIN: Readonly<Record<string, string>> = {
   describe_tools: 'MCP discovery plumbing: the REST equivalent is the OpenAPI document',
