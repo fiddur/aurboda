@@ -121,7 +121,7 @@ The training instructions have their own pair, `GET` and `PUT /training-instruct
 
 ## MCP
 
-`list_strength_plans` (`status`), `get_strength_plan` (`id`), `create_strength_plan` (`name`,
+`list_strength_plans` (`status`, or `id` for one plan), `create_strength_plan` (`name`,
 `sets`, `planned_for`, `note`), `update_strength_plan` (`id` and the fields to change, as the
 PATCH, except that an empty string instead of `null` clears `planned_for` or `note`) and
 `delete_strength_plan` (`id`). `get_training_instructions` and `set_training_instructions`

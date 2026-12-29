@@ -154,7 +154,7 @@ import { auditInfo } from './services/audit-log.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { validateAccessToken } from './services/oauth.ts'
-import { defaultPeopleDeps } from './services/people.ts'
+import { defaultPeopleDeps, listPersonPosts } from './services/people.ts'
 import { accountUploadLimiter } from './services/rate-limit.ts'
 import { getUserTimezone } from './services/settings.ts'
 import { isMutatingMcpTool, mcpToolCallNames } from './services/usage-channel.ts'
@@ -209,7 +209,7 @@ interface McpDeps {
   centralDb?: CentralDb
   authorizeApiToken?: ApiTokenAuth['authorizeTools']
   deductionQueue?: DeductionQueue
-  /** Open challenges from followed peers (`discover_challenges`). */
+  /** Open challenges from followed peers (`list_challenges`). */
   discoverChallenges?: DiscoverChallenges
   engineDeps?: DeductionEngineDeps
   feedDeliver?: FeedDeliver
@@ -347,7 +347,8 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
   registerReminderTools(server, user)
   registerCheckInTools(server, user, { ...checkInDeps, activityMutated: deps.onActivityMutated })
   registerTestRunTools(server, user)
-  registerPeopleTools(server, user, defaultPeopleDeps(deps.followActions?.resolve))
+  const peopleDeps = defaultPeopleDeps(deps.followActions?.resolve)
+  registerPeopleTools(server, user, peopleDeps)
   registerMealTools(server, user)
   registerNutrientRecommendationTools(server, user)
   if (deps.centralDb) {
@@ -399,6 +400,7 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
     followActions: deps.followActions,
     threadFederation: deps.threadFederation,
     followerActions: deps.followerActions,
+    listPersonPosts: (owner, personId, limit) => listPersonPosts(peopleDeps, owner, personId, limit),
     previewArticle: deps.previewArticle,
     publicTagActions: deps.publicTagActions,
     reactionActions: deps.reactionActions,

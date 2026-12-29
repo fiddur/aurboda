@@ -1,4 +1,6 @@
 /** Mirrors the REST `/feed` and `/feed/following` capabilities. */
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+
 import {
   createArticleBodySchema,
   createTextPostBodySchema,
@@ -9,16 +11,19 @@ import {
   shareExerciseBodySchema,
   followActorBodySchema,
   followTagBodySchema,
-  followersQuerySchema,
-  hashtagInputSchema,
-  publicTagPostsQuerySchema,
+  type FollowerStatus,
+  type FollowKind,
   iso8601DateTimeSchema,
+  listFollowsToolSchema,
+  listPostsToolSchema,
+  type PostFeed,
   postTagsInputSchema,
   previewArticleBodySchema,
   publishArticleDraftBodySchema,
   replyToPostBodySchema,
   resolveFediverseBodySchema,
   shareActivityBodySchema,
+  type TimelineEntry,
   timelineQuerySchema,
   updateArticleBodySchema,
   updateArticleDraftBodySchema,
@@ -34,6 +39,7 @@ import type { ReactionActions, ReactionResult, ReplyResult } from '../services/f
 import type { ResolveFediverse } from '../services/feed-resolve.ts'
 import type { FollowerActions } from '../services/followers.ts'
 import type { FollowActions } from '../services/following.ts'
+import type { PeopleResult } from '../services/people.ts'
 import type { PublicTagActions } from '../services/public-tags.ts'
 import type { RetroEnrichTrigger } from '../services/timeline-retro-enrich.ts'
 
@@ -107,13 +113,22 @@ import { createTextPostFor } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, parameterError, untakenParameters } from './helpers.ts'
 
 /** Map the `status` filter to the follower-list DB options. */
 const followerStatusFilter = (status: 'accepted' | 'all' | 'pending'): { accepted?: boolean } => {
   if (status === 'pending') return { accepted: false }
   if (status === 'accepted') return { accepted: true }
   return {}
+}
+
+type PostsQuery = Omit<z.output<typeof listPostsToolSchema>, 'feed'>
+
+const postFeedParameters: Record<PostFeed, { needs?: string[]; takes?: string[] }> = {
+  mine: { takes: ['cursor', 'limit'] },
+  person: { needs: ['person_id'], takes: ['limit'] },
+  public_tag: { needs: ['tag'], takes: ['cursor'] },
+  timeline: { takes: ['cursor', 'limit', 'tag'] },
 }
 
 export interface FeedToolsOptions {
@@ -128,11 +143,13 @@ export interface FeedToolsOptions {
   retroEnrichTimeline?: RetroEnrichTrigger
   /** Canonical web origin, to build a shared challenge's public URL (#994). */
   webHost?: string
-  /** The public tag pages (`list_public_tag_posts`); absent, the tool reports none. */
+  /** The posts of a person in the user's own timeline (`list_posts`); absent, the tool reports them unavailable. */
+  listPersonPosts?: (user: string, personId: string, limit?: number) => Promise<PeopleResult<TimelineEntry[]>>
+  /** The public tag pages (`list_posts`); absent, the tool reports none. */
   publicTagActions?: Pick<PublicTagActions, 'page'>
   /** The article preview (`preview_article`), with the chart data it draws from; absent, the tool reports unavailable. */
   previewArticle?: ArticlePreviewer
-  /** The tag actor host: boosts by its accounts are hashtag feeds, left out of `list_feed` counts and `list_feed_post_reactions`. */
+  /** The tag actor host: boosts by its accounts are hashtag feeds, left out of the counts of `list_posts` and `list_feed_post_reactions`. */
   tagActorHost?: () => Promise<string>
   /** How challenge comments are pushed and threads on other servers pulled. */
   threadFederation?: ThreadFederation
@@ -147,6 +164,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     deliver,
     followActions,
     followerActions,
+    listPersonPosts,
     previewArticle,
     publicTagActions,
     reactionActions,
@@ -164,11 +182,9 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   /** Answer a reply with the created post, or the failure as a tool error. */
   const replyResult = (result: ReplyResult) =>
     result.ok ? jsonResponse(result.post) : errorResponse(result.error)
-  server.tool(
-    'list_feed',
-    "List posts you have published to your feed, newest first, with their shared metric selection, series opt-in, and visibility. Pass `cursor` (from a previous call's `next_cursor`) to page.",
-    { ...feedPostsQuerySchema.shape },
-    async ({ cursor, limit }) => {
+  const postsOf: Record<PostFeed, (given: PostsQuery) => Promise<CallToolResult>> = {
+    mine: async (given) => {
+      const { cursor, limit } = feedPostsQuerySchema.parse(given)
       const settings = await getSettings(user).catch(() => null)
       return jsonResponse(
         await getFeedPage(user, limit, cursor, {
@@ -178,11 +194,40 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
         }),
       )
     },
+    person: async ({ limit, person_id = '' }) => {
+      if (!listPersonPosts) return errorResponse('Posts of a person are not available')
+      const result = await listPersonPosts(user, person_id, limit)
+      return result.ok ? jsonResponse({ entries: result.value, success: true }) : errorResponse(result.error)
+    },
+    public_tag: async ({ cursor, tag = '' }) => {
+      const result = publicTagActions ? await publicTagActions.page(tag, cursor) : { ok: false as const }
+      return result.ok ? jsonResponse(result.page) : errorResponse(`No public page for #${tag}`)
+    },
+    timeline: async (given) => {
+      const { cursor, limit, tag } = timelineQuerySchema.parse(given)
+      const page = await getTimelinePage(user, limit, cursor, { origin: webHost, tag })
+      retroEnrichTimeline?.(user)
+      return jsonResponse(page)
+    },
+  }
+
+  server.tool(
+    'list_posts',
+    `List posts, newest first: those you published, your home timeline, a public tag page, or the posts of one of your people. Page with \`cursor\` from the previous call's \`next_cursor\`.
+- mine: the posts you have published to your feed, with their shared metric selection, series opt-in and visibility.
+- timeline: posts received from the actors and hashtags you follow. \`tag\` lists only those carrying that hashtag. Each entry has its \`tags\`; a card boosted by a followed tag actor has \`boosted_by.tag\`, and one linking to a web page may have its preview in \`card\`.
+- public_tag: the public page of \`tag\` (\`/tags/<tag>\`), which only tags the admin configured have: the public posts carrying it that this server's instance actor receives from the tag's actor on the tag actor host, and this server's own.
+- person: the recent posts of the person \`person_id\` that are in your own timeline (only what you already received from their fediverse account), as \`entries\`, without paging. Fails for a person without a handle.`,
+    { ...listPostsToolSchema.shape },
+    async ({ feed, ...given }) => {
+      const problem = parameterError(`feed "${feed}"`, given, postFeedParameters[feed])
+      return problem ? errorResponse(problem) : postsOf[feed](given)
+    },
   )
 
   server.tool(
     'get_feed_post',
-    'Get one of the posts you published to your feed, by its id, at any visibility (also a followers-only one, which has no public page): the same shape as an entry of `list_feed`.',
+    'Get one of the posts you published to your feed, by its id, at any visibility (also a followers-only one, which has no public page): the same shape as an entry of `list_posts` (feed mine).',
     { id: z.string().uuid().describe('Feed post ID') },
     async ({ id }) => {
       const post = await getOwnFeedPost(user, id, {
@@ -454,16 +499,12 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'list_article_drafts',
-    'List your private ARTICLE DRAFTS, most recently saved first, with their content. Drafts are never federated or shown on any feed.',
-    {},
-    async () => jsonResponse({ drafts: (await listArticleDrafts(user)).map(serializeArticleDraft) }),
-  )
-
-  server.tool(
-    'get_article_draft',
-    'Get one private ARTICLE DRAFT by ID, with its full content. The answer carries `warnings` when the article shows readers something sensitive (a meal sensitivity or a person, by name); they never block anything.',
-    { id: z.string().uuid().describe('Draft ID') },
+    'List your private ARTICLE DRAFTS with their full content, most recently saved first, or get one by `id`. Drafts are never federated or shown on any feed. One draft carries `warnings` when the article shows readers something sensitive (a meal sensitivity or a person, by name); they never block anything.',
+    { id: z.string().uuid().optional().describe('Only this draft, with its warnings') },
     async ({ id }) => {
+      if (id === undefined) {
+        return jsonResponse({ drafts: (await listArticleDrafts(user)).map(serializeArticleDraft) })
+      }
       const record = await getArticleDraft(user, id)
       if (!record) return errorResponse('Draft not found')
       return jsonResponse({
@@ -552,45 +593,40 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     },
   )
 
+  const followsOf: Record<FollowKind, (status?: FollowerStatus) => Promise<unknown[]>> = {
+    followers: async (status = 'all') =>
+      (await listFeedFollowers(user, followerStatusFilter(status))).map(serializeFollower),
+    following: async () => (await listFeedFollowing(user)).map(serializeFollowing),
+    tags: async () =>
+      (await listFeedFollowedTags(user)).flatMap((record) => serializeFollowedTag(record) ?? []),
+  }
+
   server.tool(
-    'list_following',
-    'List the people you follow (accepted and pending), with their handle, display name, and acceptance state. Followed hashtags are listed by `list_followed_tags`.',
-    {},
-    async () => {
-      const records = await listFeedFollowing(user)
-      return jsonResponse(records.map(serializeFollowing))
+    'list_follows',
+    `List the accounts you follow, the accounts that follow you, or the hashtags you follow.
+- following: accepted and pending, each with its handle, display name and acceptance state.
+- followers: each with its handle, display name and acceptance state. \`status\` narrows it to \`pending\` follow requests or \`accepted\` followers. Requests are pending only when you have enabled manual follower approval.
+- tags: accepted and pending. Each is the follow of its tag actor (e.g. \`running@tags.pub\`) and has a \`notify_on_post\` bell (on by default) for new posts arriving through it, which \`set_followed_tag_notify\` changes.`,
+    { ...listFollowsToolSchema.shape },
+    async ({ kind, status }) => {
+      const untaken = untakenParameters(`kind "${kind}"`, { status }, kind === 'followers' ? ['status'] : [])
+      return untaken ? errorResponse(untaken) : jsonResponse(await followsOf[kind](status))
     },
   )
 
   server.tool(
-    'list_timeline',
-    'List your home timeline: posts received from the actors and hashtags you follow, newest first. Pass `cursor` (from a previous call) to page, and `tag` to list only posts carrying that hashtag. Each entry has its `tags`; a card boosted by a followed tag actor has `boosted_by.tag`, and one linking to a web page may have its preview in `card`.',
-    { ...timelineQuerySchema.shape },
-    async ({ cursor, limit, tag }) => {
-      const page = await getTimelinePage(user, limit, cursor, { origin: webHost, tag })
-      retroEnrichTimeline?.(user)
-      return jsonResponse(page)
-    },
-  )
-
-  server.tool(
-    'list_public_tag_posts',
-    "List a public tag page (`/tags/<tag>`): the public posts carrying the hashtag, from this server and others, newest first — what this server's instance actor receives from the tag's actor on the tag actor host, plus this server's own public posts with the tag. Only tags the admin configured have a page. Pass `cursor` (from a previous call) to page.",
-    { tag: hashtagInputSchema, ...publicTagPostsQuerySchema.shape },
-    async ({ cursor, tag }) => {
-      const result = publicTagActions ? await publicTagActions.page(tag, cursor) : { ok: false as const }
-      return result.ok ? jsonResponse(result.page) : errorResponse(`No public page for #${tag}`)
-    },
-  )
-
-  server.tool(
-    'get_timeline_replies',
-    "Fetch a bounded snapshot of the replies to one home-timeline post (by the entry's local `id`) from its origin server, with YOUR OWN replies to the same post merged in (`mine: true`). `partial: true` means the fetch budget ran out before the thread did; `fetched: false` means the origin's thread could not be read at all — an empty list then means unknown, not empty.",
-    { id: z.string().uuid() },
+    'get_post_replies',
+    `The replies to one post, by its \`id\`: one of your own feed posts, or an entry of your home timeline.
+- Your own post: a list of the latest 100 comments this instance holds under it, oldest first. These are the replies remote actors delivered to you, without a network fetch. Each is a full timeline entry, so it carries your like and boost state and can itself be replied to with \`reply_to_timeline_post\`.
+- A timeline entry: an object with \`replies\`, a bounded snapshot from the origin server of the post, with YOUR OWN replies to the same post merged in (\`mine: true\`). \`partial: true\` means the fetch budget ran out before the thread did; \`fetched: false\` means the thread could not be read at all, and an empty list then means unknown, not empty.`,
+    { id: z.string().uuid().describe('Feed post ID, or home-timeline entry ID') },
     async ({ id }) => {
-      const entry = await getTimelineEntryById(user, id)
-      if (entry == null) return errorResponse('Not found')
       if (!webHost) return errorResponse('Replies are not available')
+      if ((await getFeedPostById(user, id)) != null) {
+        return jsonResponse(await listOwnPostReplies(user, webHost, id, MAX_POST_REPLIES))
+      }
+      const entry = await getTimelineEntryById(user, id)
+      if (entry == null) return errorResponse('No feed post of yours and no timeline entry has this ID')
       // A boost card stands for the ORIGINAL Note — the same target a like or a
       // reply resolves.
       const result = await withTimeout(
@@ -603,9 +639,9 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'reply_to_timeline_post',
-    "Reply 🗨 to a post in your home timeline, by the entry's local `id` from `list_timeline`. Publishes a reply post (an AS2 `Create{Note}` with `inReplyTo` and a `Mention` of the author) delivered to your followers AND the author's inbox. `visibility` defaults to `unlisted`, the Mastodon convention for replies. Returns the created feed post.",
+    "Reply 🗨 to a post in your home timeline, by the entry's local `id` from `list_posts` (feed timeline). Publishes a reply post (an AS2 `Create{Note}` with `inReplyTo` and a `Mention` of the author) delivered to your followers AND the author's inbox. `visibility` defaults to `unlisted`, the Mastodon convention for replies. Returns the created feed post.",
     {
-      id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_timeline)'),
+      id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)'),
       ...replyToPostBodySchema.shape,
     },
     async ({ id, ...body }) => {
@@ -615,20 +651,9 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   )
 
   server.tool(
-    'get_feed_post_replies',
-    'List the comments this instance holds under one of YOUR feed posts (by feed post id): the latest 100, oldest first. These are the replies remote actors delivered to you — no network fetch. Each is a full timeline entry, so it carries your like/boost state and can itself be replied to with `reply_to_timeline_post`.',
-    { id: z.string().uuid().describe('Feed post ID') },
-    async ({ id }) => {
-      if (!webHost) return errorResponse('Replies are not available')
-      if ((await getFeedPostById(user, id)) == null) return errorResponse('Feed post not found')
-      return jsonResponse(await listOwnPostReplies(user, webHost, id, MAX_POST_REPLIES))
-    },
-  )
-
-  server.tool(
     'like_timeline_post',
-    "Favourite (AS2 `Like`) a post in your home timeline, by the entry's local `id` from `list_timeline`. Delivers the Like to the post author. Idempotent — liking twice changes nothing. Returns the updated entry (`liked: true`).",
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_timeline)') },
+    "Favourite (AS2 `Like`) a post in your home timeline, by the entry's local `id` from `list_posts` (feed timeline). Delivers the Like to the post author. Idempotent — liking twice changes nothing. Returns the updated entry (`liked: true`).",
+    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
     async ({ id }) => {
       if (!reactionActions) return errorResponse('Reactions are not available')
       return reactionResult(await reactionActions.like(user, id))
@@ -638,7 +663,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   server.tool(
     'unlike_timeline_post',
     "Remove your favourite from a home-timeline post (delivers an `Undo{Like}`), by the entry's local `id`. Idempotent — unliking something you never liked changes nothing.",
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_timeline)') },
+    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
     async ({ id }) => {
       if (!reactionActions) return errorResponse('Reactions are not available')
       return reactionResult(await reactionActions.unlike(user, id))
@@ -647,8 +672,8 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'boost_timeline_post',
-    'Boost (AS2 `Announce`, Mastodon "reblog") a post in your home timeline, by the entry\'s local `id` from `list_timeline`. The boost is public and is delivered to your followers AND the post author. Idempotent. Returns the updated entry (`boosted: true`).',
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_timeline)') },
+    'Boost (AS2 `Announce`, Mastodon "reblog") a post in your home timeline, by the entry\'s local `id` from `list_posts` (feed timeline). The boost is public and is delivered to your followers AND the post author. Idempotent. Returns the updated entry (`boosted: true`).',
+    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
     async ({ id }) => {
       if (!reactionActions) return errorResponse('Reactions are not available')
       return reactionResult(await reactionActions.boost(user, id))
@@ -658,7 +683,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   server.tool(
     'unboost_timeline_post',
     "Retract your boost of a home-timeline post (delivers an `Undo{Announce}`), by the entry's local `id`. Idempotent.",
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_timeline)') },
+    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
     async ({ id }) => {
       if (!reactionActions) return errorResponse('Reactions are not available')
       return reactionResult(await reactionActions.unboost(user, id))
@@ -705,8 +730,8 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'unfollow_actor',
-    'Unfollow an actor by the local follow id (from `list_following`). Sends an Undo{Follow} and removes them from your following list.',
-    { id: z.string().uuid().describe('Local follow id (the `id` from list_following)') },
+    'Unfollow an actor by the local follow id (from `list_follows`, kind following). Sends an Undo{Follow} and removes them from your following list.',
+    { id: z.string().uuid().describe('Local follow id (the `id` from list_follows, kind following)') },
     async ({ id }) => {
       if (!followActions) return errorResponse('Following is not available')
       const removed = await followActions.unfollow(user, id)
@@ -716,18 +741,8 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   )
 
   server.tool(
-    'list_followed_tags',
-    'List the hashtags you follow (accepted and pending). Each is the follow of its tag actor (e.g. `running@tags.pub`) and has a `notify_on_post` bell (on by default) for new posts arriving through it, which `set_followed_tag_notify` changes.',
-    {},
-    async () => {
-      const records = await listFeedFollowedTags(user)
-      return jsonResponse(records.flatMap((record) => serializeFollowedTag(record) ?? []))
-    },
-  )
-
-  server.tool(
     'follow_tag',
-    "Follow a hashtag, e.g. `#running`: follows the tag actor `<tag>@<tag actor host>` (default `running@tags.pub`), which boosts every public post it sees carrying that hashtag into your home timeline. Pending until the tag actor accepts; new posts arriving through it notify you until you turn that off with `set_followed_tag_notify`. Filter the timeline to it with `list_timeline`'s `tag`.",
+    'Follow a hashtag, e.g. `#running`: follows the tag actor `<tag>@<tag actor host>` (default `running@tags.pub`), which boosts every public post it sees carrying that hashtag into your home timeline. Pending until the tag actor accepts; new posts arriving through it notify you until you turn that off with `set_followed_tag_notify`. Filter the timeline to it with the `tag` of `list_posts`.',
     { ...followTagBodySchema.shape },
     async ({ tag }) => {
       if (!followActions) return errorResponse('Following is not available')
@@ -766,9 +781,9 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'set_following_notify',
-    'Enable or disable notifications for new posts from a followed actor (by the local follow id from `list_following`).',
+    'Enable or disable notifications for new posts from a followed actor (by the local follow id from `list_follows`, kind following).',
     {
-      id: z.string().uuid().describe('Local follow id (the `id` from list_following)'),
+      id: z.string().uuid().describe('Local follow id (the `id` from list_follows, kind following)'),
       ...updateFollowingBodySchema.shape,
     },
     async ({ id, notify_on_post }) => {
@@ -779,19 +794,9 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   )
 
   server.tool(
-    'list_followers',
-    'List the actors that follow you, with their handle, display name, and acceptance state. Pass `status` to see only `pending` follow requests or only `accepted` followers (default `all`). Requests are pending only when you have enabled manual follower approval.',
-    { ...followersQuerySchema.shape },
-    async ({ status }) => {
-      const records = await listFeedFollowers(user, followerStatusFilter(status))
-      return jsonResponse(records.map(serializeFollower))
-    },
-  )
-
-  server.tool(
     'approve_follower',
-    'Approve a pending follow request by the local follower id (from `list_followers`). Marks them an accepted follower and sends the Accept.',
-    { id: z.string().uuid().describe('Local follower id (the `id` from list_followers)') },
+    'Approve a pending follow request by the local follower id (from `list_follows`, kind followers). Marks them an accepted follower and sends the Accept.',
+    { id: z.string().uuid().describe('Local follower id (the `id` from list_follows, kind followers)') },
     async ({ id }) => {
       if (!followerActions) return errorResponse('Follower management is not available')
       const follower = await followerActions.approve(user, id)
@@ -802,8 +807,8 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'reject_follower',
-    'Reject a pending follow request, or remove an existing follower, by the local follower id (from `list_followers`). Sends a Reject and drops them.',
-    { id: z.string().uuid().describe('Local follower id (the `id` from list_followers)') },
+    'Reject a pending follow request, or remove an existing follower, by the local follower id (from `list_follows`, kind followers). Sends a Reject and drops them.',
+    { id: z.string().uuid().describe('Local follower id (the `id` from list_follows, kind followers)') },
     async ({ id }) => {
       if (!followerActions) return errorResponse('Follower management is not available')
       const removed = await followerActions.reject(user, id)

@@ -36,13 +36,12 @@ const question = {
 }
 
 describe('check-in MCP tools', () => {
-  test('registers the issue’s tools plus get_check_in_form', () => {
+  test('registers the issue’s tools', () => {
     expect([...setup().tools.keys()].sort()).toEqual([
       'add_check_in_form',
       'delete_check_in',
       'delete_check_in_form',
       'get_check_in_adherence',
-      'get_check_in_form',
       'list_check_in_forms',
       'list_check_in_templates',
       'list_due',
@@ -64,13 +63,21 @@ describe('check-in MCP tools', () => {
       schedule: { times: ['08:00'] },
     })
     expect(form.version).toBe(1)
-    expect((await json('get_check_in_form', { id: form.id })).form.id).toBe(form.id)
+    expect((await json('list_check_in_forms', { id: form.id })).form.id).toBe(form.id)
     expect((await json('list_check_in_forms')).forms).toHaveLength(1)
     expect((await json('update_check_in_form', { id: form.id, name: 'Mornings' })).form.name).toBe('Mornings')
     expect((await json('delete_check_in_form', { id: form.id })).form.deleted_at).not.toBeNull()
     expect((await json('list_check_in_forms', { deleted: true })).forms).toHaveLength(1)
+    expect((await json('list_check_in_forms', { id: form.id })).form.deleted_at).not.toBeNull()
     expect((await json('restore_check_in_form', { id: form.id })).form.deleted_at).toBeNull()
-    expect(await call('get_check_in_form', { id: 'nope' })).toMatchObject({ error: true })
+    expect(await call('list_check_in_forms', { id: 'nope' })).toEqual({
+      error: true,
+      text: 'Check-in form not found',
+    })
+    expect(await call('list_check_in_forms', { deleted: true, id: form.id })).toEqual({
+      error: true,
+      text: 'id does not take deleted.',
+    })
   })
 
   test('previews a schedule and refuses an unsupported rule', async () => {

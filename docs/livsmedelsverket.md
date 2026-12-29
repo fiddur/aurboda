@@ -68,8 +68,7 @@ REST:
 MCP:
 
 - `start_livsmedelsverket_import` _(admin-only)_
-- `list_import_jobs` _(admin-only)_
-- `get_import_job` _(admin-only)_
+- `list_import_jobs` _(admin-only)_, with `id` for one job
 
 ## Attribution and license
 

@@ -3190,7 +3190,7 @@ describe('MCP Server', () => {
       return { response, toolResult: JSON.parse(parsed.result.content[0].text) }
     }
 
-    test('registers the note tools including query_notes', async () => {
+    test('registers the note tools', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
@@ -3202,8 +3202,8 @@ describe('MCP Server', () => {
       const names = parsed.result.tools.map((t) => t.name)
 
       expect(names).toContain('add_note')
-      expect(names).toContain('get_notes')
-      expect(names).toContain('query_notes')
+      expect(names).toContain('get_note')
+      expect(names).toContain('search_notes')
       expect(names).toContain('update_note')
       expect(names).toContain('delete_note')
     })
@@ -3243,7 +3243,7 @@ describe('MCP Server', () => {
       })
     })
 
-    test('query_notes lists comments in a time range', async () => {
+    test('search_notes lists the comments in a window of instants, as query_notes did', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
@@ -3261,15 +3261,15 @@ describe('MCP Server', () => {
         },
       ])
 
-      const { response, toolResult } = await callNoteTool(app, token, 'query_notes', {
-        from: '2024-01-15T00:00:00Z',
-        to: '2024-01-15T23:59:59Z',
-        tz: 'UTC',
-      })
+      const window = { from: '2024-01-15T00:00:00Z', to: '2024-01-15T23:59:59Z', tz: 'UTC' }
+      const { response, toolResult } = await callNoteTool(app, token, 'search_notes', window)
 
       expect(response.status).toBe(200)
       expect(toolResult.success).toBe(true)
       expect(toolResult.data).toHaveLength(1)
+      expect((await callNoteTool(app, token, 'query_notes', { ...window, limit: 5 })).toolResult).toEqual(
+        toolResult,
+      )
       expect(mutations.getNotesInRange).toHaveBeenCalledWith(
         'testuser',
         new Date('2024-01-15T00:00:00Z'),
@@ -3279,12 +3279,12 @@ describe('MCP Server', () => {
       )
     })
 
-    test('query_notes and get_note refuse a tz that is not an IANA zone with a tool error', async () => {
+    test('search_notes and get_note refuse a tz that is not an IANA zone with a tool error', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
       for (const [name, args] of [
-        ['query_notes', { from: '2024-01-15T00:00:00Z', to: '2024-01-15T23:59:59Z', tz: 'Mars/Olympus' }],
+        ['search_notes', { from: '2024-01-15T00:00:00Z', to: '2024-01-15T23:59:59Z', tz: 'Mars/Olympus' }],
         ['get_note', { id: '00000000-0000-4000-8000-000000000000', tz: 'Mars/Olympus' }],
       ] as const) {
         const response = await mcpPost(app)
@@ -3294,7 +3294,7 @@ describe('MCP Server', () => {
           result: { content: { text: string }[]; isError?: boolean }
         }
         expect(parsed.result.isError).toBe(true)
-        expect(parsed.result.content[0].text).toContain('Not an IANA timezone')
+        expect(parsed.result.content[0].text).toMatch(/Not an IANA timezone|must be a valid IANA timezone/)
       }
       expect(mutations.getNotesInRange).not.toHaveBeenCalledWith(
         'testuser',
@@ -3320,7 +3320,6 @@ describe('MCP Server', () => {
         'get_note',
         'get_journal_context',
         'get_note_neighbors',
-        'get_note_link_suggestions',
         'list_note_link_suggestions',
         'dismiss_note_link_suggestion',
         'search_notes',
@@ -3328,7 +3327,6 @@ describe('MCP Server', () => {
         'list_note_tags',
         'merge_note_tags',
         'restore_note',
-        'list_deleted_notes',
         'add_note_attachment',
         'get_note_attachment',
         'delete_note_attachment',
@@ -3355,13 +3353,7 @@ describe('MCP Server', () => {
       const parsed = parseSSEResponse(response.text) as { result: { tools: { name: string }[] } }
       const names = parsed.result.tools.map((t) => t.name)
 
-      for (const name of [
-        'list_people',
-        'add_person',
-        'list_important_dates',
-        'list_person_posts',
-        'list_person_activities',
-      ]) {
+      for (const name of ['list_people', 'add_person', 'list_important_dates', 'list_person_activities']) {
         expect(names).toContain(name)
       }
     })
@@ -3595,7 +3587,7 @@ describe('MCP Server', () => {
 
       expect((await callNoteTool(app, token, 'restore_note', { id })).toolResult.success).toBe(true)
       expect((await callNoteTool(app, token, 'list_note_revisions', { id })).toolResult.data).toEqual([])
-      expect((await callNoteTool(app, token, 'list_deleted_notes', {})).toolResult.data).toEqual([])
+      expect((await callNoteTool(app, token, 'search_notes', { deleted: true })).toolResult.data).toEqual([])
 
       vi.mocked(mutations.getNoteForUser).mockResolvedValue({ success: true })
       expect((await callNoteTool(app, token, 'get_note', { id, tz: 'UTC' })).toolResult.success).toBe(true)

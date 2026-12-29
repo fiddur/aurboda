@@ -415,7 +415,8 @@ offered in chart sections, not on a period dashboard.
   `get_dashboard_data` give no entry for it. The layout is saved with `PUT /dashboard`
   (`set_dashboard_layout`); the card reads `GET /challenges`, `GET /challenges/participations/mine`,
   `GET /challenges/participations/:id` and `GET /public/:user/:slug` with its `/standings` (MCP:
-  `list_challenges`, `list_joined_challenges`, `get_joined_challenge`, `get_challenge_standings`).
+  `list_challenges` of kind `hosted` and `joined`, and `get_challenge` with `participation_id` or with `id`
+  and `view: "standings"`).
 
 ### Correlation Impact
 

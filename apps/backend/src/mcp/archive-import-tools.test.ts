@@ -1,3 +1,4 @@
+import { ARCHIVE_IMPORT_ITEMS_MAX_LIMIT, ARCHIVE_IMPORTS_MAX_LIMIT } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import type { McpServer } from './helpers.ts'
@@ -28,14 +29,12 @@ const CSV = 'Activity ID,Activity Date,Filename\n1,"Mar 4, 2019, 7:12:34 AM",\n'
 const UNKNOWN = '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
 
 describe('archive import tools', () => {
-  test('registers the eight tools, explaining the flow', () => {
+  test('registers the six tools, explaining the flow', () => {
     const { registered } = setup()
     expect([...registered.keys()].sort()).toEqual([
       'check_archive_import_paths',
       'complete_archive_import',
-      'get_archive_import',
       'import_archive_file',
-      'list_archive_import_items',
       'list_archive_import_sources',
       'list_archive_imports',
       'start_archive_import',
@@ -65,16 +64,39 @@ describe('archive import tools', () => {
     expect(completed).toMatchObject({ counts: { imported: 1 }, status: 'completed' })
     expect(fake.activities).toHaveLength(1)
 
-    expect((await call('get_archive_import', { id: run.id })).data.status).toBe('completed')
+    expect((await call('list_archive_imports', { id: run.id })).data.status).toBe('completed')
     expect((await call('list_archive_imports', { limit: 20 })).data).toHaveLength(1)
-    expect((await call('list_archive_import_items', { id: run.id, limit: 10 })).data).toEqual([
+    expect((await call('list_archive_imports', { id: run.id, items: true, limit: 10 })).data).toEqual([
       expect.objectContaining({ key: 'row:1', outcome: 'imported' }),
     ])
   })
 
   test('answers an unknown import as a tool error', async () => {
     const { call } = setup()
-    expect(await call('get_archive_import', { id: UNKNOWN })).toEqual({ error: 'Import not found' })
+    expect(await call('list_archive_imports', { id: UNKNOWN })).toEqual({ error: 'Import not found' })
+    expect(await call('list_archive_imports', { id: UNKNOWN, items: true })).toEqual({
+      error: 'Import not found',
+    })
     expect(await call('complete_archive_import', { id: UNKNOWN })).toEqual({ error: 'Import not found' })
+  })
+
+  test('list_archive_imports filters the items by outcome and takes more of them than of imports', async () => {
+    const { call } = setup()
+    const run = (await call('start_archive_import', { source: 'strava' })).data
+    const items = { id: run.id, items: true, limit: ARCHIVE_IMPORT_ITEMS_MAX_LIMIT }
+    expect((await call('list_archive_imports', { ...items, outcome: 'failed' })).data).toEqual([])
+    expect((await call('list_archive_imports', { source: 'oura' })).data).toEqual([])
+    expect(await call('list_archive_imports', { limit: ARCHIVE_IMPORTS_MAX_LIMIT + 1 })).toEqual({
+      error: 'limit is at most 50 for a list of imports, and 500 for items.',
+    })
+  })
+
+  test.each([
+    [{ items: true }, 'items needs id.'],
+    [{ outcome: 'failed' }, 'A list of imports does not take outcome.'],
+    [{ id: UNKNOWN, limit: 5, outcome: 'failed' }, 'id without items does not take limit or outcome.'],
+    [{ id: UNKNOWN, items: true, source: 'strava' }, 'items does not take source.'],
+  ])('list_archive_imports refuses %j', async (params, error) => {
+    expect(await setup().call('list_archive_imports', params)).toEqual({ error })
   })
 })
