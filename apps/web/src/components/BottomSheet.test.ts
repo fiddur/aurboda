@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { h, render } from 'preact'
+import { useEffect, useRef } from 'preact/hooks'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -36,6 +37,19 @@ describe('BottomSheet', () => {
     expect(dialog().getAttribute('aria-label')).toBe('Yoga')
     expect(dialog().textContent).toBe('YogaContent')
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('is open when its content first measures itself', () => {
+    const wasOpen = vi.fn()
+    const Measures = () => {
+      const ref = useRef<HTMLParagraphElement>(null)
+      useEffect(() => wasOpen(ref.current?.closest('dialog')?.open), [])
+      return h('p', { ref })
+    }
+    act(() =>
+      render(h(BottomSheet, { children: h(Measures, null), key: 'other', label: 'Yoga', onClose }), root),
+    )
+    expect(wasOpen).toHaveBeenCalledExactlyOnceWith(true)
   })
 
   it('closes from its close button', async () => {

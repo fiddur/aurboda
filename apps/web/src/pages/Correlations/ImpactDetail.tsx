@@ -98,8 +98,9 @@ export function ImpactDetail({
         <>
           {longWindow && (
             <p class="window-note">
-              Part of the change is your daily rhythm. Use Filter sessions → Sleep in the window to leave
-              those sessions out, or tick Compare with days without it.
+              Part of the change is your daily rhythm: a few hours after an evening session is mostly sleep.
+              Use Filter sessions → Sleep in the window to leave such sessions out, or tick Compare with days
+              without it.
             </p>
           )}
           {children}

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 
-import { useEffect, useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 
 import { CloseIcon } from './CloseIcon'
 import './BottomSheet.css'
@@ -18,7 +18,8 @@ export function BottomSheet({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const pressedBackdrop = useRef(false)
 
-  useEffect(() => {
+  // Before the content's own effects, which may measure it: a closed dialog has no width.
+  useLayoutEffect(() => {
     const dialog = dialogRef.current
     if (dialog && !dialog.open) dialog.showModal()
   }, [])
