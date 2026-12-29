@@ -79,6 +79,26 @@ header.app-header {
   background-color: var(--color-chrome-active);
 }
 
+.nav-mobile-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  color: var(--white);
+}
+
+.nav-mobile-back:hover {
+  background-color: var(--color-chrome-hover);
+}
+
+.nav-mobile-back:focus-visible {
+  outline: 2px solid var(--color-cta);
+  outline-offset: -2px;
+}
+
 .nav-mobile-brand {
   display: flex;
   align-items: center;

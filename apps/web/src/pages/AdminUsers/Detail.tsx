@@ -6,6 +6,7 @@ import { DeleteAccountConfirm } from '../../components/DeleteAccountConfirm'
 import { SignOutEverywhere } from '../../components/SignOutEverywhere'
 import { deleteAdminUser, fetchAdminUserUsage, revokeAdminUserSessions } from '../../state/api'
 import { auth } from '../../state/auth'
+import { usePageTitle } from '../../utils/pageTitle'
 import { AdminAccessDenied } from './AccessDenied'
 import { formatBytes, stackDaily } from './admin-users-utils'
 import { PlanEditor } from './PlanEditor'
@@ -59,6 +60,8 @@ export function AdminUserDetail() {
       use: stackDaily(usage.daily, (row) => row.kind !== 'ingest', usage.since, until),
     }
   }, [usage])
+
+  usePageTitle(username)
 
   if (!isAllowed) return <AdminAccessDenied title={username} />
 

@@ -68,6 +68,32 @@ describe('resolveMemberSeries integration', () => {
     expect(Date.now() - new Date(series.last_updated!).getTime()).toBeLessThan(60_000)
   })
 
+  test('metric: HRV by context was last updated when the HRV behind it was', async () => {
+    const user = getTestUser()
+    const hrvSpec: ChallengeSpecFields = {
+      ...metricSpec,
+      aggregation: 'count',
+      pattern: 'hrv_sleep',
+      unit: 'ms',
+    }
+    const window = [new Date('2026-06-01T00:00:00Z'), new Date('2026-06-03T00:00:00Z'), 'UTC'] as const
+    await insertActivity(user, {
+      activity_type: 'sleep',
+      end_time: new Date('2026-06-02T05:00:00Z'),
+      source: 'oura',
+      start_time: new Date('2026-06-01T22:00:00Z'),
+    })
+    expect((await resolveMemberSeries(user, hrvSpec, ...window)).last_updated).toBeNull()
+
+    await insertTimeSeries(user, [
+      { metric: 'hrv_rmssd', source: 'oura', time: new Date('2026-06-02T01:00:00Z'), value: 50 },
+    ])
+
+    const series = await resolveMemberSeries(user, hrvSpec, ...window)
+    expect(series.total).toBe(1)
+    expect(Date.now() - new Date(series.last_updated!).getTime()).toBeLessThan(60_000)
+  })
+
   test('metric: a daily aggregate rewritten in place moves last_updated off midnight', async () => {
     const user = getTestUser()
     const midnight = new Date('2026-06-02T00:00:00Z')

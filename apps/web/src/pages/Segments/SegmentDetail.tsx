@@ -12,6 +12,7 @@ import { SaveStatusIndicator, useSaveStatus } from '../../components/SaveStatusI
 import { deleteSegment, fetchSegment, matchSegment, updateSegment } from '../../state/api'
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY } from '../../theme'
+import { usePageTitle } from '../../utils/pageTitle'
 import { formatDistance, formatPace } from '../EntityDetail/format-utils'
 import { ActivityTypeName } from '../Routes/ActivityTypeName'
 import { formatElapsed } from '../Routes/format'
@@ -190,6 +191,7 @@ export function SegmentDetail() {
     queryFn: () => fetchSegment(id),
     queryKey: ['segment', id],
   })
+  usePageTitle(segment?.name)
   const mapPoints = useMemo(
     () => segment?.points.map((p) => ({ ...p, time: NO_TIME })) ?? [],
     [segment?.points],

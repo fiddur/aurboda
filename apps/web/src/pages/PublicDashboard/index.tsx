@@ -41,6 +41,7 @@ import {
 } from '../../state/api'
 import { auth } from '../../state/auth'
 import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
+import { usePageTitle } from '../../utils/pageTitle'
 import { PublicChallenge } from '../Challenges/PublicChallenge'
 import { PublicExercise } from '../PublicExercise'
 import '../Dashboard/style.css'
@@ -61,6 +62,7 @@ function OwnerSharedDashboard({ username, slug }: { username: string; slug: stri
   })
 
   const share = listQuery.data?.find((d) => d.slug === slug)
+  usePageTitle(share?.name)
 
   const draft = useDashboardDraft(share?.id ?? '', (id, config) => updateSharedDashboard(id, { config }), {
     onError: () => {
@@ -201,6 +203,7 @@ function ReadOnlyDashboard({
   browsing: PeriodBrowsing | null
 }) {
   const shownPeriod = period ? periodLabel(period) : undefined
+  usePageTitle(name)
   return (
     <div class="dashboard public-dashboard">
       <div class="dashboard-header">

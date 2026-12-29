@@ -8,7 +8,7 @@ import type {
   ChartDataBucket,
 } from '@aurboda/api-spec'
 
-import { isKnownTimezone } from '@aurboda/api-spec'
+import { isKnownTimezone, metricDerivedFrom } from '@aurboda/api-spec'
 
 /**
  * Translate a stored challenge spec into a chart-data query and compute a
@@ -169,8 +169,8 @@ const latestMeasuredStart = async (
  *    `time`. Daily aggregates such as steps keep one row per day at local
  *    midnight and are rewritten all day, so `time` alone would always read
  *    "00:00" no matter how often the total moved. Respects the metric's trusted
- *    source filter; HR-zone metrics are computed from heart-rate samples, so
- *    we read the underlying `heart_rate` series instead.
+ *    source filter; a metric computed from another series (HR zones, HRV by
+ *    context) reads that series instead.
  *  - `activity_type`: MAX(start_time) of the matching (non-deleted, current)
  *    activities; with a measure, the latest session that has measured items
  *    (under the item filter), so a session without the filtered exercise is
@@ -184,10 +184,9 @@ const resolveLastDataTime = async (
   end: Date,
 ): Promise<Date | null> => {
   if (spec.source_type === 'metric') {
-    // Same routing as chart-data's queryMetricSource: zone2_weekly is an alias
-    // for zone-2 seconds, and any hr_zone_* metric is derived from heart_rate.
+    // Same routing as chart-data's queryMetricSource: zone2_weekly is an alias for zone-2 seconds.
     const pattern = spec.pattern === 'zone2_weekly' ? 'hr_zone_2_sec' : spec.pattern
-    const metric = /^hr_zone_[0-5]_sec$/.test(pattern) ? 'heart_rate' : pattern
+    const metric = metricDerivedFrom(pattern) ?? pattern
     const sourceFilter = await sourceFilterFor(user, metric)
     const params: unknown[] = [metric, start.toISOString(), end.toISOString()]
     let sourceClause = ''
