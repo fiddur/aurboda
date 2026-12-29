@@ -13,6 +13,7 @@ import {
 } from '../state/api'
 import { OIDC_PRESETS, parseEmailDomains } from '../utils/oidc'
 import { apiErrorText } from '../utils/profile'
+import { copyText } from './share-link'
 
 const DOCS_URL = 'https://github.com/fiddur/aurboda/blob/develop/docs/sso.md'
 
@@ -120,8 +121,32 @@ interface Editing {
   form: ProviderForm
 }
 
+function RedirectUriField({ id, uri, description }: { id: string; uri: string; description?: string }) {
+  const [copied, setCopied] = useState(false)
+
+  const copy = async () => {
+    if (!(await copyText(uri, navigator, (m, t) => window.prompt(m, t), 'Copy the redirect URI:'))) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <div class="form-field">
+      <label for={id}>Redirect URI</label>
+      <div class="invitation-url">
+        <input id={id} type="text" readOnly value={uri} />
+        <button type="button" class="copy-button" onClick={() => void copy()}>
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      {description && <p class="field-description">{description}</p>}
+    </div>
+  )
+}
+
 function ProviderEditor({
   editing,
+  redirectUri,
   error,
   saving,
   set,
@@ -130,6 +155,7 @@ function ProviderEditor({
   onCancel,
 }: {
   editing: Editing
+  redirectUri: string
   error: string | null
   saving: boolean
   set: <K extends keyof ProviderForm>(key: K, value: ProviderForm[K]) => void
@@ -205,6 +231,15 @@ function ProviderEditor({
           />
         </div>
       </div>
+      <RedirectUriField
+        id="oidc-form-redirect-uri"
+        uri={redirectUri}
+        description={
+          form.preset === 'google'
+            ? 'In your OAuth client at Google, of type Web application, add this under Authorized redirect URIs.'
+            : 'Register this address with the provider.'
+        }
+      />
       <div class="form-field">
         <label for="oidc-client-id">Client id</label>
         <div class="api-key-input-row">
@@ -280,14 +315,11 @@ function ProviderEditor({
   )
 }
 
-/** The admin's single sign-on (OpenID Connect) providers: list, add, edit, delete. */
-export function OidcProvidersAdmin() {
+function LoadedProviders({ providers, redirectUri }: { providers: OidcProvider[]; redirectUri: string }) {
   const queryClient = useQueryClient()
-  const { data } = useQuery({ queryFn: fetchAdminOidcProviders, queryKey: ['adminOidcProviders'] })
   const [editing, setEditing] = useState<Editing | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [copied, setCopied] = useState(false)
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['adminOidcProviders'] })
@@ -365,38 +397,9 @@ export function OidcProvidersAdmin() {
     }
   }
 
-  const copyRedirect = async () => {
-    if (!data?.redirect_uri) return
-    await navigator.clipboard.writeText(data.redirect_uri)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  const providers = data?.providers ?? []
-
   return (
-    <div class="oidc-providers-admin">
-      <h3>Sign-in providers (OpenID Connect)</h3>
-      <p class="section-description">
-        Let people log in, link their account and, if you allow it, sign up with an account they have
-        elsewhere (Google, Microsoft, GitLab, Keycloak…). Register the redirect URI below with the provider,
-        then add its client id and secret here.{' '}
-        <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
-          Setup per provider
-        </a>
-      </p>
-
-      {data && (
-        <div class="form-field">
-          <label for="oidc-redirect-uri">Redirect URI</label>
-          <div class="invitation-url">
-            <input id="oidc-redirect-uri" type="text" readOnly value={data.redirect_uri} />
-            <button type="button" class="copy-button" onClick={() => void copyRedirect()}>
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-        </div>
-      )}
+    <>
+      <RedirectUriField id="oidc-redirect-uri" uri={redirectUri} />
 
       {providers.length > 0 ? (
         <ul class="relay-list">
@@ -437,6 +440,7 @@ export function OidcProvidersAdmin() {
       {editing && (
         <ProviderEditor
           editing={editing}
+          redirectUri={redirectUri}
           error={error}
           saving={saving}
           set={set}
@@ -450,6 +454,42 @@ export function OidcProvidersAdmin() {
       )}
 
       {!editing && error && <p class="error">{error}</p>}
+    </>
+  )
+}
+
+/** The admin's single sign-on (OpenID Connect) providers: list, add, edit, delete. */
+export function OidcProvidersAdmin() {
+  const { data, error, isFetching, refetch } = useQuery({
+    queryFn: fetchAdminOidcProviders,
+    queryKey: ['adminOidcProviders'],
+  })
+
+  return (
+    <div class="oidc-providers-admin">
+      <h3>Sign-in providers (OpenID Connect)</h3>
+      <p class="section-description">
+        Let people log in, link their account and, if you allow it, sign up with an account they have
+        elsewhere (Google, Microsoft, GitLab, Keycloak…). Register the redirect URI below with the provider,
+        then add its client id and secret here.{' '}
+        <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
+          Setup per provider
+        </a>
+      </p>
+
+      {error && (
+        <p class="error" role="alert">
+          {data
+            ? 'The list below may be out of date, since it could not be loaded again.'
+            : 'The sign-in providers and the redirect URI could not be loaded.'}{' '}
+          <button type="button" disabled={isFetching} onClick={() => void refetch()}>
+            {isFetching ? 'Trying…' : 'Try again'}
+          </button>
+        </p>
+      )}
+      {!data && !error && <p class="field-description">Loading…</p>}
+
+      {data && <LoadedProviders providers={data.providers} redirectUri={data.redirect_uri} />}
     </div>
   )
 }
