@@ -192,6 +192,7 @@ class AppState(
 
     fun logout(notice: String? = null) {
         CredentialsManager.clearCredentials(context)
+        AddWhenStore.clear(context)
         loginNotice = notice
         currentTab = MainTab.Home
         moreDestination = null

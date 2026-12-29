@@ -1,10 +1,11 @@
-import type { RecentActivity } from '@aurboda/api-spec'
+import type { DashboardSection, RecentActivity } from '@aurboda/api-spec'
 
 import { describe, expect, it } from 'vitest'
 
 import {
   emptyMessage,
   fallbackGlyph,
+  offersLogging,
   recentActivitiesQuery,
   recentActivitiesTitle,
   rowFigures,
@@ -17,6 +18,33 @@ const row = (extra: Partial<RecentActivity> = {}): RecentActivity => ({
   start_time: '2026-11-21T17:57:00.000Z',
   type_name: 'Running',
   ...extra,
+})
+
+describe('offersLogging', () => {
+  const section = (window?: 'latest' | 'today', extra: Partial<DashboardSection> = {}): DashboardSection => ({
+    id: 's',
+    title: 'Section',
+    type: 'charts',
+    widgets: [
+      { config: { limit: 5, window }, id: 'w', type: 'recent_activities' },
+    ] as DashboardSection['widgets'],
+    ...extra,
+  })
+
+  it('is true for a rolling board that lists the activities of today', () => {
+    expect(offersLogging({ sections: [section('latest'), section('today')] })).toBe(true)
+    expect(offersLogging({ sections: [section()] })).toBe(true)
+  })
+
+  it('is false without that card', () => {
+    expect(offersLogging({ sections: [] })).toBe(false)
+    expect(offersLogging({ sections: [section('latest')] })).toBe(false)
+  })
+
+  it('is false when the card is in a collapsed section or on a period board', () => {
+    expect(offersLogging({ sections: [section('today', { collapsed: true })] })).toBe(false)
+    expect(offersLogging({ period: { granularity: 'week' }, sections: [section('today')] })).toBe(false)
+  })
 })
 
 describe('recentActivitiesTitle', () => {

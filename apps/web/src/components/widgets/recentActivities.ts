@@ -1,4 +1,5 @@
 import type {
+  DashboardConfig,
   RecentActivitiesConfig,
   RecentActivitiesQuery,
   RecentActivity,
@@ -16,8 +17,19 @@ import {
 
 export type RecentActivitiesCardConfig = Partial<RecentActivitiesConfig>
 
+export const listsToday = (config: RecentActivitiesCardConfig): boolean =>
+  (config.window ?? 'today') === 'today'
+
+/** Whether one of the board's shown cards offers its owner to log an activity. */
+export const offersLogging = ({ period, sections }: Pick<DashboardConfig, 'period' | 'sections'>): boolean =>
+  !period &&
+  sections.some(
+    ({ collapsed, widgets }) =>
+      !collapsed && widgets.some((w) => w.type === 'recent_activities' && listsToday(w.config)),
+  )
+
 export const recentActivitiesTitle = (config: RecentActivitiesCardConfig, period: boolean): string =>
-  config.title || (!period && (config.window ?? 'today') === 'today' ? 'Today' : 'Latest activities')
+  config.title || (!period && listsToday(config) ? 'Today' : 'Latest activities')
 
 export const recentActivitiesQuery = (
   config: RecentActivitiesCardConfig,

@@ -15,6 +15,7 @@ import { createPasskey } from '../utils/passkeyCreate'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
 import { clearPeriodData } from './periodDataCache'
+import { clearWhenModes } from './whenMemory'
 
 /**
  * An axios error carries the request, password included, so only a fixed
@@ -227,6 +228,7 @@ export const logout = () => {
   }
   clearCachedDashboards(() => localStorage)
   clearPeriodData(() => sessionStorage)
+  clearWhenModes()
   auth.value = {}
 }
 
