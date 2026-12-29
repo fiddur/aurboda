@@ -230,13 +230,21 @@ describe('sync_source', () => {
 
   test.each([
     ['dropbox', { full_resync: true }, `provider "dropbox" does not take full_resync. ${START_OVER}`],
-    ['wahoo', { start_date: '2024-01-01' }, `provider "wahoo" does not take start_date. ${START_OVER}`],
+    [
+      'wahoo',
+      { start_date: '2024-01-01' },
+      'provider "wahoo" does not take start_date. It always reads what is not imported yet, from the whole history.',
+    ],
     [
       'nextcloud',
       { full_resync: true, start_date: '2024-01-01' },
       `provider "nextcloud" does not take full_resync or start_date. ${START_OVER}`,
     ],
-    ['calendar', { start_date: '2024-01-01' }, `provider "calendar" does not take start_date. ${START_OVER}`],
+    [
+      'calendar',
+      { start_date: '2024-01-01' },
+      'provider "calendar" does not take start_date. It always reads the whole calendar.',
+    ],
     [
       'strava',
       { start_date: '2024-01-01' },

@@ -144,7 +144,7 @@ export const planUpdateBody = (stored: AdminUserPlan, form: PlanForm): UpdateUse
   }
 }
 
-/** A `retired` row is a call that has a read or write row as well, unless it was refused. */
+/** A `retired` row is a call that has a read or write row as well, unless the scopes of its token refused it. */
 export const isUse = ({ kind }: Pick<AdminUserUsageDay, 'kind'>): boolean =>
   kind === 'read' || kind === 'write'
 

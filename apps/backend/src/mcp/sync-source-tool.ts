@@ -280,11 +280,16 @@ const sources: Record<ResettableSyncProvider, SourceSync> = {
   },
 }
 
-/** A reset leaves Strava's last sync time, so there it would not start over. */
-const startOverHint = (provider: ResettableSyncProvider): string =>
-  provider === 'strava'
-    ? 'To read everything again, use full_resync.'
-    : 'To start over, call reset_sync_state for it and sync again.'
+const START_OVER = 'To start over, call reset_sync_state for it and sync again.'
+
+/** What to do instead, for each source that does not take every parameter. A reset does not start all of them over. */
+const INSTEAD: Partial<Record<ResettableSyncProvider, string>> = {
+  calendar: 'It always reads the whole calendar.',
+  dropbox: START_OVER,
+  nextcloud: START_OVER,
+  strava: 'To read everything again, use full_resync.',
+  wahoo: 'It always reads what is not imported yet, from the whole history.',
+}
 
 const DESCRIPTION = `Sync data now from Oura, Garmin, Strava, Gravl, RescueTime, Last.fm, Withings, Wahoo, Dropbox, Nextcloud, Home Assistant, calendars or the weather service.
 The same as the POST /sync/ route of the source. A sync continues from the last one. A first sync, and a \`full_resync\`, reaches back as far as given below, or to \`start_date\`; a later sync without \`full_resync\` does not use \`start_date\`, except for weather. A parameter that the provider does not take is an error.
@@ -312,7 +317,7 @@ export const registerSyncSourceTool = (server: McpServer, user: string, deps: Sy
       const { run, takes } = sources[provider]
       const given = { full_resync: full_resync || undefined, start_date }
       const untaken = untakenParameters(`provider "${provider}"`, given, takes)
-      if (untaken) return errorResponse(`${untaken} ${startOverHint(provider)}`)
+      if (untaken) return errorResponse(`${untaken} ${INSTEAD[provider]}`)
       try {
         return await run(user, deps, {
           fullResync: full_resync,
