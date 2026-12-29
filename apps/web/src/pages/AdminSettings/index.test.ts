@@ -65,3 +65,26 @@ it('the Last.fm key is saved when its field is left, not when the window loses t
   act(() => field.blur())
   await vi.waitFor(() => expect(errors()).toEqual([expect.stringContaining(REFUSAL)]))
 })
+
+it('a Last.fm key typed while the one before is being saved stays', async () => {
+  let saved: () => void = () => {}
+  const get = axios.defaults.adapter as (config: InternalAxiosRequestConfig) => Promise<unknown>
+  axios.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+    if (config.method === 'get') return get(config) as never
+    await new Promise<void>((resolve) => (saved = resolve))
+    return { config, data: {}, headers: {}, status: 200, statusText: '' }
+  }
+  const field = root.querySelector<HTMLInputElement>('#lastfm-api-key')!
+  const type = (text: string) => {
+    field.focus()
+    field.value = text
+    act(() => void field.dispatchEvent(new Event('input', { bubbles: true })))
+  }
+  type('key')
+  act(() => field.blur())
+  await settle()
+  type('newer')
+  saved()
+  await settle()
+  expect(field.value).toBe('newer')
+})

@@ -27,6 +27,38 @@ const saveError = (err: unknown): string =>
       ? err.message
       : 'Failed to save'
 
+/**
+ * A text field that is saved on its own, one save at a time: a value given while another one is on its
+ * way is sent after it, so the last one is what the server ends up with. `send` gets null for an empty field.
+ */
+const useSavedField = (stored: string, send: (value: string | null) => Promise<void>) => {
+  const [typed, setTyped] = useState<string | null>(null)
+  const wanted = useRef<string | null>(null)
+  const saving = useRef<Promise<void> | null>(null)
+  const value = typed ?? stored
+  const trimmed = value.trim()
+
+  const run = async (): Promise<void> => {
+    const sent = wanted.current
+    try {
+      await send(sent || null)
+    } catch (error) {
+      if (wanted.current === sent) throw error
+    }
+    if (wanted.current !== sent) return run()
+    setTyped((now) => (now?.trim() === sent ? null : now))
+  }
+  const save = () => {
+    wanted.current = trimmed
+    saving.current ??= run().finally(() => {
+      wanted.current = null
+      saving.current = null
+    })
+    return saving.current
+  }
+  return { isChanged: () => trimmed !== (wanted.current ?? stored), save, setTyped, typed, value }
+}
+
 /** "Verified", or "Not verified" with a button to send the link again. */
 function EmailVerificationLine({ state }: { state: EmailState | undefined }) {
   const queryClient = useQueryClient()
@@ -85,51 +117,29 @@ export function ProfileSettings() {
   const { data: settings } = useQuery({ queryFn: fetchUserSettings, queryKey: ['userSettings'] })
   const { data: emailData } = useQuery({ queryFn: fetchMyEmail, queryKey: ['myEmail'] })
 
-  const [displayName, setDisplayName] = useState<string | null>(null)
-  const [email, setEmail] = useState<string | null>(null)
-  const emailBeingSaved = useRef<string | null>(null)
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const storedName = settings?.display_name ?? ''
-  const storedEmail = emailData?.email ?? ''
-  const nameValue = displayName ?? storedName
-  const emailValue = email ?? storedEmail
+  const name = useSavedField(settings?.display_name ?? '', async (display_name) => {
+    queryClient.setQueryData(['userSettings'], await updateUserSettings({ display_name }))
+  })
+  const email = useSavedField(emailData?.email ?? '', async (address) => {
+    queryClient.setQueryData(['myEmail'], await updateMyEmail({ email: address }))
+  })
   const holdText = recoveryHoldText(emailData)
 
-  const save = async (run: () => Promise<void>) => {
+  const save = async (field: { save: () => Promise<void> }) => {
     setStatus({ status: 'saving' })
     try {
-      await run()
+      await field.save()
       setStatus({ status: 'saved', time: new Date() })
     } catch (err) {
       setStatus({ error: saveError(err), status: 'error' })
     }
   }
 
-  const onNameBlur = () => {
-    const trimmed = nameValue.trim()
-    if (trimmed === storedName) return
-    void save(async () => {
-      const result = await updateUserSettings({ display_name: trimmed || null })
-      queryClient.setQueryData(['userSettings'], result)
-      setDisplayName((now) => (now?.trim() === trimmed ? null : now))
-    })
-  }
-
-  const saveEmail = (field: HTMLInputElement) => {
-    const trimmed = emailValue.trim()
-    if (trimmed === storedEmail || trimmed === emailBeingSaved.current) return
-    if (!field.checkValidity()) {
-      setStatus({ error: 'Not a valid email address', status: 'error' })
-      return
-    }
-    emailBeingSaved.current = trimmed
-    void save(async () => {
-      const result = await updateMyEmail({ email: trimmed || null })
-      queryClient.setQueryData(['myEmail'], result)
-      setEmail((now) => (now?.trim() === trimmed ? null : now))
-    }).finally(() => {
-      emailBeingSaved.current = null
-    })
+  const saveEmail = (input: HTMLInputElement) => {
+    if (!email.isChanged()) return
+    if (input.checkValidity()) void save(email)
+    else setStatus({ error: 'Not a valid email address', status: 'error' })
   }
 
   return (
@@ -141,9 +151,11 @@ export function ProfileSettings() {
           type="text"
           autoComplete="name"
           maxLength={100}
-          value={nameValue}
-          onInput={(e) => setDisplayName((e.target as HTMLInputElement).value)}
-          onBlur={onNameBlur}
+          value={name.value}
+          onInput={(e) => name.setTyped((e.target as HTMLInputElement).value)}
+          onBlur={() => {
+            if (name.isChanged()) void save(name)
+          }}
         />
         <p class="field-description">Shown on your profile and posts. Leave empty to show your username.</p>
       </div>
@@ -155,8 +167,8 @@ export function ProfileSettings() {
           type="email"
           autoComplete="email"
           maxLength={254}
-          value={emailValue}
-          onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+          value={email.value}
+          onInput={(e) => email.setTyped((e.target as HTMLInputElement).value)}
           onBlur={(e) => {
             if (wasLeft(e)) saveEmail(e.currentTarget)
           }}
@@ -164,8 +176,8 @@ export function ProfileSettings() {
             if (e.key === 'Enter') saveEmail(e.currentTarget)
           }}
         />
-        {email === null && <EmailVerificationLine key={emailData?.email ?? ''} state={emailData} />}
-        {email === null && holdText && <p class="email-status">{holdText}</p>}
+        {email.typed === null && <EmailVerificationLine key={emailData?.email ?? ''} state={emailData} />}
+        {email.typed === null && holdText && <p class="email-status">{holdText}</p>}
         <p class="field-description">
           Private: only you and the server&apos;s admins see it. Saves when you leave the field or press
           Enter.{' '}
