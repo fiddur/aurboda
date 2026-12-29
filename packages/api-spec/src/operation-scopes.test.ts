@@ -5,6 +5,7 @@ import { isBearerOperation, operationKey, operationsOf } from './endpoint-audien
 import { MCP_TWINS, MCP_WITHOUT_TWIN } from './mcp-twins.ts'
 import { openApiDocument } from './openapi-document.ts'
 import {
+  isAdminTool,
   operationNeed,
   OPERATIONS_BY_SCOPE,
   OWN_GATE_OPERATIONS,
@@ -274,5 +275,25 @@ describe('operationNeed', () => {
   it('keeps every operation apart when the names of the parameters are gone', () => {
     const anonymous = bearerOperations.map((operation) => operation.replaceAll(/\{\w+\}/g, '{}'))
     assert.equal(new Set(anonymous).size, bearerOperations.length)
+  })
+})
+
+describe('isAdminTool', () => {
+  it('is a tool with every twin under /admin/', () => {
+    for (const tool of ['list_users', 'delete_user', 'add_oidc_provider', 'resend_post_updates']) {
+      assert.equal(isAdminTool(tool), true, tool)
+    }
+    for (const tool of ['get_my_plan', 'describe_tools', 'no_such_tool', 'constructor']) {
+      assert.equal(isAdminTool(tool), false, tool)
+    }
+  })
+
+  it('is every tool that needs the admin scope', () => {
+    const needAdmin = Object.keys(MCP_TWINS).filter((tool) => toolNeeds(tool)?.includes('admin'))
+    assert.ok(needAdmin.length > 0)
+    assert.deepEqual(
+      needAdmin.filter((tool) => !isAdminTool(tool)),
+      [],
+    )
   })
 })

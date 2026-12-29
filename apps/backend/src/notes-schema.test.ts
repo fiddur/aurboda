@@ -126,6 +126,7 @@ describe('updateNoteBodySchema', () => {
 
   test('expected_updated_at must be an instant', () => {
     ok(updateNoteBodySchema.safeParse({ content: 'x', expected_updated_at: '2024-01-15T08:00:00.123Z' }))
+    ok(updateNoteBodySchema.safeParse({ content: 'x', expected_updated_at: '2024-01-15T09:00:00.123+01:00' }))
     refused(updateNoteBodySchema.safeParse({ content: 'x', expected_updated_at: 'yesterday' }))
   })
 })

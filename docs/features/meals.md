@@ -255,7 +255,7 @@ Food items & portions:
 - `match_recipe_ingredients` -- the ingredient lines of a recipe with the foods they may be, see [Recipes](recipes.md#working-it-out-from-the-ingredients)
 - `list_recent_recipes` -- the imported recipes used last, see [Recipes](recipes.md#recent-recipes)
 - `list_recipe_sites` / `add_recipe_site` / `update_recipe_site` / `remove_recipe_site` / `list_recipe_site_suggestions` -- the recipe sites the person keeps; `connect_recipe_site` / `disconnect_recipe_site` -- sign in to and out of a Byggvir collection, for private recipes; `search_recipes` -- search those that can be searched, see [Recipes](recipes.md#recipe-sites)
-- `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD
+- `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD; the nutrients go in one object, `nutrients` (`{ "calories": 120, "protein": 3.2 }`), where REST has them at the top level
 - `duplicate_food_item` -- copy a food item (per-user or central) into a fresh editable per-user `"<name> (copy)"`, including ingredients, portions, reference, and sensitivities
 - `list_food_item_portions` -- list a food's portions
 - `add_food_item_portion` / `update_food_item_portion` / `delete_food_item_portion` -- portion CRUD (per-user OR central food, soft pointer)

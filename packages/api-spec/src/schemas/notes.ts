@@ -476,7 +476,7 @@ export const updateNoteBodySchema = z
       description:
         "New end time, or null to clear it and make the comment a point in time. Only for a comment with `entity_type: 'time'` (or a 'day' entry given a start_time).",
     }),
-    expected_updated_at: iso8601DateTimeSchema.optional().meta({
+    expected_updated_at: z.iso.datetime({ offset: true }).optional().meta({
       description:
         'The `updated_at` the change was based on. When the comment has changed since, nothing is written and the answer is a 409 carrying the current comment.',
     }),
