@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { CONFIRM_REQUIRED_CODE } from '../confirm.ts'
 import { baseResponseSchema } from './common.ts'
 
 export const confirmationProviderSchema = z
@@ -37,3 +38,16 @@ export const confirmationResponseSchema = baseResponseSchema
   })
 
 export type ConfirmationResponse = z.infer<typeof confirmationResponseSchema>
+
+export const confirmRequiredResponseSchema = z
+  .object({
+    code: z.literal(CONFIRM_REQUIRED_CODE),
+    error: z.string().meta({ description: 'What went wrong, as a message to show' }),
+    success: z.literal(false),
+  })
+  .meta({
+    description: 'The answer (403) to a session that has to confirm who it is first',
+    id: 'ConfirmRequiredResponse',
+  })
+
+export type ConfirmRequiredResponse = z.infer<typeof confirmRequiredResponseSchema>

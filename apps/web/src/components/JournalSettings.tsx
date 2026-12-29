@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
-import { fetchUserSettings, updateUserSettings } from '../state/api'
+import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
@@ -25,7 +25,7 @@ export function JournalSettings() {
       queryClient.setQueryData(['userSettings'], result)
       setStatus({ status: 'saved', time: new Date() })
     } catch (err) {
-      setStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+      setStatus({ error: requestErrorMessage(err, 'Failed to save'), status: 'error' })
     } finally {
       setSaving(null)
     }

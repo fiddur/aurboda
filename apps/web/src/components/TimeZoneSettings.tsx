@@ -3,7 +3,7 @@ import type { UpdateSettingsInput } from '@aurboda/api-spec'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
-import { fetchUserSettings, updateUserSettings } from '../state/api'
+import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { browserTimezone } from '../utils/browserTimezone'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
@@ -43,7 +43,7 @@ export function TimeZoneSettings() {
       queryClient.setQueryData(['userSettings'], result)
       setStatus({ status: 'saved', time: new Date() })
     } catch (err) {
-      setStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+      setStatus({ error: requestErrorMessage(err, 'Failed to save'), status: 'error' })
     }
   }
 

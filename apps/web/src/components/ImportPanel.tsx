@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { type ImportJob, listImportJobsApi, startLivsmedelsverketImportApi } from '../state/api'
+import {
+  type ImportJob,
+  listImportJobsApi,
+  requestErrorMessage,
+  startLivsmedelsverketImportApi,
+} from '../state/api'
 import './ImportPanel.css'
 
 const POLL_INTERVAL_MS = 2_000
@@ -99,7 +104,7 @@ export function ImportPanel() {
       </p>
       {latest && <JobStatus job={latest} />}
       {startMutation.error && (
-        <p class="import-error">Failed to start: {(startMutation.error as Error).message}</p>
+        <p class="import-error">Failed to start: {requestErrorMessage(startMutation.error, 'try again')}</p>
       )}
     </div>
   )

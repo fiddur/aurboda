@@ -3,7 +3,7 @@ import type { NotificationTypeSetting, SetNotificationPreferenceBody } from '@au
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { fetchNotificationTypes, setNotificationPreference } from '../state/api'
+import { fetchNotificationTypes, requestErrorMessage, setNotificationPreference } from '../state/api'
 import { GoalStreakTimes } from './GoalStreakTimes'
 import { groupNotificationSettings } from './notifications'
 import { PushSettings } from './PushSettings'
@@ -34,7 +34,7 @@ export function NotificationSettings() {
     mutationFn: ({ type, patch }: { type: string; patch: SetNotificationPreferenceBody }) =>
       setNotificationPreference(type, patch),
     onError: (err) => {
-      setStatus({ error: err instanceof Error ? err.message : 'Could not save', status: 'error' })
+      setStatus({ error: requestErrorMessage(err, 'Could not save'), status: 'error' })
       void queryClient.invalidateQueries({ queryKey: TYPES_KEY })
     },
     onMutate: ({ type, patch }) => {

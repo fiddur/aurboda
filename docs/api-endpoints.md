@@ -423,6 +423,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/archive-imports/{id}/complete`                        | `user`   | Complete archive import                               |
 | POST   | `/api/archive-imports/{id}/files`                           | `user`   | Import archive file                                   |
 | GET    | `/api/archive-imports/{id}/items`                           | `user`   | List archive import items                             |
+| GET    | `/api/auth/confirmation`                                    | `user`   | See whether my session is confirmed                   |
 | POST   | `/api/auth/dropbox/complete`                                | `user`   | Finish connecting Dropbox                             |
 | GET    | `/api/auth/dropbox/connect`                                 | `user`   | Start connecting Dropbox                              |
 | POST   | `/api/auth/dropbox/disconnect`                              | `user`   | Disconnect Dropbox                                    |
