@@ -1,4 +1,4 @@
-/** Other ways history comes in, each on a page of its own: the Import section's cards besides the archive imports. */
+/** Other ways history comes in, each on a page of its own: the Import history tab's cards besides the archive imports. */
 export interface ImportLink {
   id: string
   name: string

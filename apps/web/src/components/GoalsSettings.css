@@ -1,50 +1,11 @@
-.add-goal-button {
-  background: var(--color-primary);
-  color: var(--white);
-  border: none;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-
-.add-goal-button:hover:not(:disabled) {
-  background: var(--color-primary-hover);
-}
-
-.add-goal-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.add-goal-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
 .save-status {
   font-size: 0.85rem;
   margin: 0.5rem 0;
   padding: 0.25rem 0;
 }
 
-.save-status.saving {
-  color: var(--neutral-l53);
-}
-
-.save-status.saved {
-  color: var(--green-l49);
-}
-
 .save-status.error {
   color: var(--red-l58);
-}
-
-.no-goals {
-  color: var(--neutral-l53);
-  font-style: italic;
-  padding: 1rem 0;
 }
 
 .goals-list {
@@ -66,10 +27,6 @@
 
 .goal-row.invalid {
   border: 2px solid var(--red-l58);
-}
-
-.goal-row.new {
-  border: 2px dashed var(--color-accent);
 }
 
 .goal-row.dragging {
@@ -95,10 +52,6 @@
   cursor: grabbing;
 }
 
-.goal-row.new .drag-handle {
-  visibility: hidden;
-}
-
 .field-error input {
   border-color: var(--red-l58) !important;
   background-color: var(--red-l58-a5);
@@ -117,7 +70,8 @@
   gap: 0.25rem;
 }
 
-.goal-field label {
+.goal-field label,
+.goal-field-label {
   font-size: 0.75rem;
   color: var(--color-text-muted-3);
   font-weight: 500;

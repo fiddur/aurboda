@@ -2411,6 +2411,7 @@ const main = async () => {
     onActivityDetailSynced,
     onHrSettingsChanged,
     onNamedLocationsChanged,
+    isReadOnly,
     onTrackWritten,
     relayActions,
     onProfileChanged,

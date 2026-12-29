@@ -1,6 +1,5 @@
 import {
   type ActivityMeasure,
-  activityMeasureUnits,
   exerciseMuscleGroups,
   exerciseMuscleInfo,
   type MeasureGoal,
@@ -25,8 +24,6 @@ interface MeasureGoalFieldsProps {
   /** The activity types with list items to measure. */
   types: ActivityTypeDefinition[]
   onEdit: (edit: (goal: MeasureGoal) => MeasureGoal) => void
-  onBoundChange: (field: 'min' | 'max', value: string) => void
-  onBoundBlur: () => void
 }
 
 const selectValue = (e: Event): string => (e.target as HTMLSelectElement).value
@@ -90,18 +87,10 @@ function MuscleGroupField({ goal, onEdit, path }: { goal: MeasureGoal; onEdit: G
   )
 }
 
-export function MeasureGoalFields({
-  goal,
-  types,
-  onEdit,
-  onBoundChange,
-  onBoundBlur,
-}: MeasureGoalFieldsProps) {
+export function MeasureGoalFields({ goal, types, onEdit }: MeasureGoalFieldsProps) {
   const definition = types.find((t) => t.name === goal.activity_type)
   const filter = measureFilter(definition)
   const musclePath = muscleFilterPath(definition?.data_schema, 'set_count')
-  const unit = activityMeasureUnits[goal.measure]
-  const boundError = goal.min === undefined && goal.max === undefined ? 'field-error' : ''
   const typeKnown = types.some((t) => t.name === goal.activity_type)
 
   return (
@@ -148,36 +137,6 @@ export function MeasureGoalFields({
           <option value="max">Max</option>
           <option value="sum">Sum</option>
         </select>
-      </div>
-
-      <div class={`goal-field min-field ${boundError}`}>
-        <label>Min</label>
-        <div class="input-with-unit">
-          <input
-            type="number"
-            step="any"
-            value={goal.min ?? ''}
-            onInput={(e) => onBoundChange('min', (e.target as HTMLInputElement).value)}
-            onBlur={onBoundBlur}
-            placeholder="-"
-          />
-          <span class="unit">{unit}</span>
-        </div>
-      </div>
-
-      <div class={`goal-field max-field ${boundError}`}>
-        <label>Max</label>
-        <div class="input-with-unit">
-          <input
-            type="number"
-            step="any"
-            value={goal.max ?? ''}
-            onInput={(e) => onBoundChange('max', (e.target as HTMLInputElement).value)}
-            onBlur={onBoundBlur}
-            placeholder="-"
-          />
-          <span class="unit">{unit}</span>
-        </div>
       </div>
     </>
   )

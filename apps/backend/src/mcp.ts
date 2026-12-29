@@ -142,7 +142,7 @@ import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
 import { registerWeatherTools } from './mcp/weather-tools.ts'
-import { type AccountGate, safeRefusal } from './services/account-gate.ts'
+import { type AccountGate, safeIsReadOnly, safeRefusal } from './services/account-gate.ts'
 import { apiTokenToolMessage, bearerErrorOf } from './services/api-tokens.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { auditInfo } from './services/audit-log.ts'
@@ -300,7 +300,10 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
 
   const engineDeps = deps.engineDeps ?? createDefaultEngineDeps()
 
-  registerQueryTools(server, user, deps.sync)
+  const { accountGate } = deps
+  const isReadOnly = async (username: string) =>
+    !!accountGate && (await safeIsReadOnly(accountGate, username))
+  registerQueryTools(server, user, isReadOnly, deps.sync)
   registerMediaArtistKindTools(server, user)
   registerMetricTools(server, user)
   registerActivityTools(server, user, deps.onActivityMutated)

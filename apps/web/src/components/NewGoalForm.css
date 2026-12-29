@@ -1,0 +1,57 @@
+.new-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.new-goal-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.new-goal-kind legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-muted-3);
+}
+
+.new-goal-kind label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.new-goal-kind label:has(:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.new-goal-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.new-goal .validation-error,
+.new-goal .duration-help {
+  margin: 0;
+}
+
+@media (max-width: 639px) {
+  .new-goal-fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

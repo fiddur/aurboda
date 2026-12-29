@@ -2,7 +2,8 @@ import { useLocation } from 'preact-iso'
 import { useEffect } from 'preact/hooks'
 
 import { ensureStatusLoaded, officialFeedEnabled } from '../state/auth'
-import { helpTabHref, helpTabs } from './help-tabs'
+import { helpTabs } from './help-tabs'
+import { tabHref } from './tab-href'
 
 export function HelpTabs() {
   const { path, query } = useLocation()
@@ -16,7 +17,7 @@ export function HelpTabs() {
       {helpTabs(officialFeedEnabled.value).map((tab) => (
         <a
           key={tab.path}
-          href={helpTabHref(tab.path, query)}
+          href={tabHref(tab.path, query)}
           class={tab.path === path ? 'tab tab--active' : 'tab'}
           aria-current={tab.path === path ? 'page' : undefined}
         >

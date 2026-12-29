@@ -156,7 +156,7 @@ A sign-in started in the Android app consents in the phone's browser, so it fini
 ## Data Export Import
 
 Without an Oura membership, which the API needs, the history can still come in from the data export of the Oura
-membership hub: **Data sources → Import → Oura**, linked from the Oura Ring page. It stores the same records the
+membership hub: **Data sources → Import history → Oura**, linked from the Oura Ring page. It stores the same records the
 sync stores, through the same processing, and skips those already synced. See
 [data-import.md](data-import.md#oura).
 
