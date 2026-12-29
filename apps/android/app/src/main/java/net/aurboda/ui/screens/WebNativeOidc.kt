@@ -3,21 +3,12 @@ package net.aurboda.ui.screens
 import android.webkit.WebView
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.webkit.WebViewCompat
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /** The page's `window.AurbodaOidc`; must match `NATIVE_OIDC_BRIDGE` in apps/web/src/embed.ts. */
 internal const val NATIVE_OIDC_BRIDGE = "AurbodaOidc"
 
-/** `OIDC_PROVIDER_ID_RE` in packages/api-spec/src/schemas/oidc.ts. */
-private val PROVIDER_ID_RE = Regex("^[a-z][a-z0-9_-]{1,30}$")
-
 private const val MAX_INVITATION_LENGTH = 512
-
-/** `EMAIL_MAX_LENGTH` in packages/api-spec/src/schemas/profile.ts: a login hint is the email typed. */
-private const val MAX_LOGIN_HINT_LENGTH = 254
 
 /** A provider sign-in an embedded page asks the app to run in a browser tab, keeping the verifier itself. */
 sealed class NativeOidcRequest {
@@ -37,24 +28,6 @@ sealed class NativeOidcRequest {
  */
 val LocalNativeOidc = staticCompositionLocalOf<((NativeOidcRequest) -> Unit)?> { null }
 
-private fun JsonObject.string(key: String): String? =
-    (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
-/** Absent or null is a null field; a value that is not a string of at most [maxLength] fails the request. */
-private sealed class OptionalField {
-    data class Value(val value: String?) : OptionalField()
-
-    data object Invalid : OptionalField()
-}
-
-private fun JsonObject.optionalString(key: String, maxLength: Int): OptionalField =
-    when (this[key]) {
-        null, JsonNull -> OptionalField.Value(null)
-        else ->
-            string(key)?.takeIf { it.length <= maxLength }?.let { OptionalField.Value(it.trim().ifEmpty { null }) }
-                ?: OptionalField.Invalid
-    }
-
 /**
  * The request in a message, or null unless it came from the main frame of [baseOrigin] and is
  * `{"action":"link","provider_id":…,"login_hint":…?}` or
@@ -67,8 +40,7 @@ internal fun nativeOidcRequest(
     isMainFrame: Boolean,
     baseOrigin: String,
 ): NativeOidcRequest? {
-    if (!isMainFrame || !sameOrigin(sourceOrigin, baseOrigin) || data == null) return null
-    val message = runCatching { Json.parseToJsonElement(data) }.getOrNull() as? JsonObject ?: return null
+    val message = bridgeMessage(data, sourceOrigin, isMainFrame, baseOrigin) ?: return null
     val providerId = message.string("provider_id")?.takeIf { PROVIDER_ID_RE.matches(it) } ?: return null
     val loginHint =
         when (val hint = message.optionalString("login_hint", MAX_LOGIN_HINT_LENGTH)) {

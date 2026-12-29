@@ -157,10 +157,11 @@ class AppState(
         get() = credentialsVersion.let { CredentialsManager.getCredentials(context) }
 
     fun onLoginSuccess() {
+        // Before the server is cleared: a composition in between would close a signup that has none.
+        currentScreen = AppScreen.Main
         pendingServerUrl = null
         signupServerUrl = null
         loginNotice = null
-        currentScreen = AppScreen.Main
     }
 
     /** The stored token may have been renewed: on resume by [SessionRenewalWorker] since, or just now by the app. */
@@ -168,7 +169,10 @@ class AppState(
         credentialsVersion++
     }
 
-    /** The stored token was replaced by one an embedded page handed back (a password change, or Sign out everywhere). */
+    /**
+     * The stored token was replaced: by one an embedded page handed back (a password change, say), or by a new
+     * sign-in to confirm who is there ([confirmNatively]).
+     */
     fun onTokenReplaced(isAdmin: Boolean) {
         credentialsVersion++
         this.isAdmin = isAdmin

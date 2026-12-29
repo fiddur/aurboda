@@ -30,7 +30,8 @@ and links through a browser tab and finishes each itself.
 **Admin settings → Sign-in** holds everything about how people get in: the
 [password switch](#password-sign-in), the [switch](#the-admin-switch) for providers found from the
 email, and **Sign-in providers (OpenID Connect)**, which lists the providers and shows the
-**redirect URI**, the one URL to register with every provider:
+**redirect URI**, the one URL to register with every provider (the form for adding or editing one shows it
+too):
 
 ```
 <API_BASE_URL>/auth/oidc/callback      e.g. https://aurboda.example.com/api/auth/oidc/callback
@@ -72,7 +73,7 @@ marked **Found from an email**; those can only be enabled, disabled,
    `openid`, `email` and `profile` scopes; publish it when you want anyone with a Google account
    to be able to log in, not just test users).
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Web
-   application**. Under **Authorized redirect URIs** add the redirect URI from the admin page.
+   application**. Under **Authorized redirect URIs** add the redirect URI that **Add Google** shows.
 4. Copy the client id and secret into **Add Google** and save.
 
 To limit it to a Google Workspace, list the Workspace's domain under allowed email domains.
@@ -378,7 +379,8 @@ sentence when an account verified the email after the code was issued.
 When the web asks to "Confirm it's you", someone with a linked provider can sign in there once more.
 **Continue with …** opens the provider in a new tab, which closes when it is done, and the page that
 asked goes on by itself. **Continue in this tab** does the same without a new tab and comes back to
-that page. In the app, pages do not offer a provider for this yet.
+that page. In the Android app the button opens the provider in a browser tab, and the page goes on when
+the app has signed you in again ([In the Android app](#in-the-android-app)).
 
 Each prompt goes on by itself only after its own sign-in. If you confirm in another tab, or log out and
 in again there, an open prompt offers **Go on** instead, and nothing is sent until you press it.
@@ -451,12 +453,14 @@ code is useless without the verifier, which only the app that called start has
 stopped the app while the browser was open, the verifier is gone with it and the app says "The
 sign-in could not be completed. Try again."
 
-The pending flow remembers what it was started for, a sign-in or a link, and `OidcLogin.deliver`
-routes each callback by it: signed out, a login code, a signup code and a failure go to the login
-screen and a link code is dropped; signed in, a link code (or a failure while a link is pending)
-goes to the main screen and anything else is dropped rather than kept for the next login screen,
-with the pending flow unless that is a link in progress (`dropsPendingFlow`), so a stray login
-answer cannot cancel a link.
+The pending flow remembers what it was started for, a sign-in, a link or a confirmation, and
+`OidcLogin.deliver` routes each callback by it: signed out, a login code, a signup code and a failure go
+to the login screen and a link code is dropped; signed in, a link code (or a failure while a link is
+pending) goes to the main screen, a login code, a signup code or a failure while a confirmation is pending
+goes to the request that waits for it, and anything else is dropped rather than kept for the next login
+screen, with the pending flow unless that is a link in progress (`dropsPendingFlow`), so a stray login
+answer cannot cancel a link. It can end a confirmation, with an error, and pressing the button again starts
+over.
 
 - **Signing up with a provider.** A signup code opens a username step on the login screen, as the
   web's `/signup/oidc` page has it: it shows the provider and email from `GET /auth/oidc/signup-info`,
@@ -476,6 +480,10 @@ answer cannot cancel a link.
   `login_hint`. An app without the object gets "To link a sign-in provider, open Aurboda in a
   browser and go to Settings." instead of the buttons. The app refuses an authorization URL that is
   not http(s) like a failed start.
+- **Confirming it's you.** A page that asks to "Confirm it's you" asks the app through the
+  `AurbodaConfirm` object. The app starts the sign-in with `{"client": "app", "confirm": true}`, keeps the
+  new session if it is for the same account, and lets the page go on. In an app without the object the
+  prompt offers only the password.
 
 ## REST and MCP
 

@@ -1,5 +1,8 @@
 package net.aurboda
 
+import io.ktor.client.call.NoTransformationFoundException
+import io.ktor.serialization.ContentConvertException
+import java.io.IOException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -14,6 +17,16 @@ fun classifyHttpStatus(status: Int): HttpOutcome =
     status == 402 -> HttpOutcome.ReadOnly
     status >= 500 || status == 408 || status == 429 -> HttpOutcome.Retryable
     else -> HttpOutcome.Failed
+  }
+
+/**
+ * The code for a request that ended in [e]: `no_answer` when nothing came back that the server itself
+ * said (no connection, or the page of a proxy in front of it), else `failed`.
+ */
+internal fun requestErrorCode(e: Exception): String =
+  when (e) {
+    is IOException, is NoTransformationFoundException, is ContentConvertException -> "no_answer"
+    else -> "failed"
   }
 
 const val SESSION_REFUSED_MESSAGE =
