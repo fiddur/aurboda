@@ -32,16 +32,8 @@ export interface SessionConfirmationsApi {
   /** Gives the token hashed `to` the row of the one hashed `from`, unless that ended by `now`. An existing row of `to` stays. */
   copySessionConfirmation: (from: string, to: string, now: Date) => Promise<void>
   getSessionConfirmation: (tokenHash: string) => Promise<SessionConfirmationRow | null>
-  /**
-   * Stores a wait and calls `tell` as one step: when that rejects, there is no wait. False, calling nothing, when the
-   * token has a row that did not end by `now`; a second start of one token waits for the first. `tell` must not use the
-   * central database: this holds one of its few connections meanwhile.
-   */
-  startConfirmationWait: (
-    row: SessionConfirmationRow,
-    now: Date,
-    tell: () => Promise<void>,
-  ) => Promise<boolean>
+  /** Stores a wait. False, changing nothing, when the token has a row that did not end by `now`. */
+  startConfirmationWait: (row: SessionConfirmationRow, now: Date) => Promise<boolean>
   /** Deletes the waits of an account, running or over, and leaves the rows of its sign-ins. */
   endConfirmationWaits: (username: string) => Promise<void>
 }
@@ -108,21 +100,19 @@ export const createSessionConfirmationsApi = (
     )
   },
 
-  startConfirmationWait: ({ confirmed_from, confirmed_until, token_hash, username }, now, tell) =>
-    withTransaction(async (tx) => {
-      const { rows } = await tx.query(
-        `INSERT INTO session_confirmations (token_hash, username, confirmed_from, confirmed_until)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (token_hash) DO UPDATE SET
-           username = EXCLUDED.username,
-           confirmed_from = EXCLUDED.confirmed_from,
-           confirmed_until = EXCLUDED.confirmed_until
-         WHERE session_confirmations.confirmed_until <= $5
-         RETURNING token_hash`,
-        [token_hash, username, confirmed_from, confirmed_until, now],
-      )
-      if (rows.length === 0) return false
-      await tell()
-      return true
-    }),
+  startConfirmationWait: async ({ confirmed_from, confirmed_until, token_hash, username }, now) => {
+    const client = await getClient()
+    const { rows } = await client.query(
+      `INSERT INTO session_confirmations (token_hash, username, confirmed_from, confirmed_until)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (token_hash) DO UPDATE SET
+         username = EXCLUDED.username,
+         confirmed_from = EXCLUDED.confirmed_from,
+         confirmed_until = EXCLUDED.confirmed_until
+       WHERE session_confirmations.confirmed_until <= $5
+       RETURNING token_hash`,
+      [token_hash, username, confirmed_from, confirmed_until, now],
+    )
+    return rows.length > 0
+  },
 })

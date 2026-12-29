@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
+import {
+  listNotificationsPage,
+  type NotificationsPage,
+  notificationStore,
+} from '../services/notifications.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
 import {
@@ -233,6 +238,35 @@ describe('Notifications Integration Tests', () => {
       expect(await markAllNotificationsRead(user)).toBe(2)
       expect(await unread()).toEqual([fresh, recent])
       expect(await countUnreadNotifications(user)).toBe(2)
+    })
+
+    test('a confirm_wait row of the last three days is on the first page, however many are newer', async () => {
+      const user = getTestUser()
+      const HOUR = 3_600_000
+      const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString()
+      const wait = { type: 'confirm_wait' }
+      const old = await insertAt(user, ago(73), wait)
+      const recent = await insertAt(user, ago(71), wait)
+      const fresh = await insertAt(user, ago(40), wait)
+      const others: string[] = []
+      for (let nth = 0; nth < 25; nth++) others.unshift(await insertAt(user, ago(30 - nth)))
+      const page = (params: Partial<Parameters<typeof listNotificationsPage>[2]> = {}) =>
+        listNotificationsPage(notificationStore, user, { limit: 20, ...params })
+      const ids = ({ notifications }: NotificationsPage) => notifications.map(({ id }) => id)
+
+      const first = await page()
+      expect(ids(first)).toEqual([fresh, recent, ...others.slice(0, 20)])
+      expect(first.unread_count).toBe(28)
+      const second = await page({ cursor: first.next_cursor! })
+      expect(ids(second)).toEqual([...others.slice(20), old])
+      expect(second.next_cursor).toBeNull()
+
+      const poll = { push_only: true, unread_only: true }
+      expect(ids(await page({ ...poll, after: ago(72) }))).toEqual([fresh, recent, ...others.slice(0, 20)])
+      expect(ids(await page({ ...poll, after: ago(50) }))).toEqual([fresh, ...others.slice(0, 20)])
+      expect(ids(await page({ ...poll, after: ago(20.5) }))).toEqual(others.slice(0, 15))
+      expect(ids(await page({ ids: [recent, others[3]].join(',') }))).toEqual([others[3], recent])
+      expect(ids(await page({ limit: 1 }))).toEqual([fresh, recent, others[0]])
     })
 
     test('markNotificationsReadByType marks the unread rows of that type only and returns the count', async () => {

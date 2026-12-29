@@ -37,7 +37,7 @@ const setup = (failing: Partial<SessionConfirmationsApi> = {}) => {
       token_hash: hashSessionToken(token),
       username,
     }
-    await store.startConfirmationWait(row, new Date(clock.now), async () => {})
+    await store.startConfirmationWait(row, new Date(clock.now))
     return token
   }
   return { auth, clock, confirmations, log, rows, store, waiting }

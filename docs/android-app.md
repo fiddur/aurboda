@@ -181,7 +181,8 @@ WorkManager job, every 15 minutes, that reads `GET /notifications?push_only=true
 after a stored high-water mark. The pure, unit-tested `decideCentralNotifications`
 (`CentralNotifications.kt`) picks the notifications created after the mark; the first run only
 records it, so turning delivery on doesn't dump the backlog (the old post poller's mark seeds
-it after an upgrade, so nothing that arrived since its last run is lost). After a background
+it after an upgrade, so nothing that arrived since its last run is lost). One poll shows the newest
+8 of them, and with those every `confirm_wait` (`notificationsOfOnePoll`). After a background
 sync succeeds, `SyncWorker` asks for one extra poll a minute later (`NotificationWorker.checkSoon`):
 an auto-share announces itself shortly after the activity lands and shares after the rule's
 wait, 10 minutes by default, which is shorter than the poll interval. The periodic poll and

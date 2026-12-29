@@ -131,14 +131,35 @@ describe('starting a wait', () => {
     expect(new Set(keys).size).toBe(2)
   })
 
-  test('twice at once is one wait, told once', async () => {
-    const { start, told } = setup()
-    expect(await Promise.all([start('alice', 'token-a'), start('alice', 'token-a')])).toEqual([
-      { ok: true },
-      { ok: true },
-    ])
+  test('the account is told before the wait is stored', async () => {
+    const { raise, rows, start, store } = setup()
+    const waits: number[] = []
+    raise.mockImplementationOnce(async () => {
+      waits.push(rows.size)
+      return {}
+    })
+    vi.spyOn(store, 'startConfirmationWait')
+    await start('alice', 'token-a')
+    expect(waits).toEqual([0])
+    expect(store.startConfirmationWait).toHaveBeenCalledTimes(1)
+    expect(raise.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(store.startConfirmationWait).mock.invocationCallOrder[0],
+    )
+  })
+
+  test('twice at once is one wait, told once, however long the telling takes', async () => {
+    const { raise, rows, start, told } = setup()
+    let stored: (row: object) => void = () => {}
+    raise.mockReturnValueOnce(new Promise((resolve) => (stored = resolve)))
+    const starts = [start('alice', 'token-a')]
+    await vi.waitFor(() => expect(raise).toHaveBeenCalledTimes(1))
+    starts.push(start('alice', 'token-a'))
+    await settled()
+    stored({})
+    expect(await Promise.all(starts)).toEqual([{ ok: true }, { ok: true }])
     await settled()
     expect(told()).toEqual([1, 1, 1])
+    expect(rows.size).toBe(1)
   })
 })
 
@@ -164,7 +185,7 @@ describe('the limit of an account', () => {
     expect(await start('alice', 'a')).toEqual({ ok: true })
   })
 
-  test('is not used by a start that failed, or that another request had made already', async () => {
+  test('is not used by a start whose notice failed, or that joined another', async () => {
     const { raise, start } = setup()
     raise.mockRejectedValueOnce(new Error('database gone'))
     await expect(start('alice', 'a')).rejects.toThrow('database gone')
@@ -190,6 +211,32 @@ describe('when something fails', () => {
     await expect(start('alice', 'token-a')).rejects.toThrow(message)
     await settled()
     expect(rows.size).toBe(0)
+    expect(told()).toEqual([1, 0, 0])
+  })
+
+  test('the wait is not stored: the start fails, counts towards the limit, and can be tried again', async () => {
+    const { rows, start, store, told } = setup()
+    vi.spyOn(store, 'startConfirmationWait').mockRejectedValueOnce(new Error('central database gone'))
+    await expect(start('alice', 'token-a')).rejects.toThrow('central database gone')
+    await settled()
+    expect(rows.size).toBe(0)
+    expect(told()).toEqual([1, 0, 0])
+    for (const token of ['token-a', 'token-b']) expect(await start('alice', token)).toEqual({ ok: true })
+    expect((await start('alice', 'token-c')).ok).toBe(false)
+  })
+
+  test('another process stored a wait of the session meanwhile: that one stays, and no mail is sent', async () => {
+    const { raise, rows, start, told } = setup()
+    const other = {
+      confirmed_from: new Date(T0 + 3 * DAY),
+      confirmed_until: new Date(T0 + 6 * DAY),
+      token_hash: hashSessionToken('token-a'),
+      username: 'alice',
+    }
+    raise.mockImplementationOnce(async () => rows.set(other.token_hash, other))
+    expect(await start('alice', 'token-a')).toEqual({ ok: true })
+    await settled()
+    expect([...rows.values()]).toEqual([other])
     expect(told()).toEqual([1, 0, 0])
   })
 

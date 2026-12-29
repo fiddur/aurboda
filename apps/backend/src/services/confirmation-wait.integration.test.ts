@@ -8,7 +8,7 @@ import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
 import { getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
 import { createConfirmationWait } from './confirmation-wait.ts'
-import { notifier, setNotificationPushEnqueuer } from './notifications.ts'
+import { notifier, type RaiseNotificationInput, setNotificationPushEnqueuer } from './notifications.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 const CENTRAL_CONNECTIONS = 2
@@ -42,31 +42,39 @@ afterAll(async () => {
   await stopTestDb()
 })
 
-// Each start holds a central connection until the notice is stored. Should storing it take one too, these wait
-// for each other for ever.
-test('more starts at once than there are central connections are all told and stored', async () => {
+test('starts that take long to tell the account leave the central database free, and all are stored', async () => {
   const user = getTestUser()
   const enqueuePush = vi.fn(() => new Promise<void>(() => {}))
   setNotificationPushEnqueuer(enqueuePush)
+  let release: () => void = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  const raise = vi.fn(async (username: string, notice: RaiseNotificationInput) => {
+    await released
+    return notifier.raise(username, notice)
+  })
   let now = Date.now()
   const { start } = createConfirmationWait({
     audit: async () => {},
     limiter: { giveBack: () => {}, take: () => ({ allowed: true }) },
     now: () => new Date(now++),
-    raise: notifier.raise,
+    raise,
     sendAccountEmail: async () => 'not_configured',
     store: centralDb,
   })
   const tokens = Array.from({ length: STARTS }, (_, nth) => `token-${nth}`)
+  const waits = async () =>
+    (await centralPool.query('SELECT count(*)::int AS waits FROM session_confirmations')).rows
 
-  const started = await Promise.all(tokens.map((token) => start(user, token)))
+  const starts = tokens.map((token) => start(user, token))
+  await vi.waitFor(() => expect(raise).toHaveBeenCalledTimes(STARTS))
+  expect(await waits()).toEqual([{ waits: 0 }])
+  release()
 
-  expect(started).toEqual(tokens.map(() => ({ ok: true })))
+  expect(await Promise.all(starts)).toEqual(tokens.map(() => ({ ok: true })))
   expect(await countUnreadNotifications(user)).toBe(STARTS)
   expect(await listNotifications(user, { limit: 1 })).toMatchObject([
     { in_app: true, push: true, read_at: null, type: 'confirm_wait' },
   ])
   expect(enqueuePush).toHaveBeenCalledTimes(STARTS)
-  const { rows } = await centralPool.query('SELECT count(*)::int AS waits FROM session_confirmations')
-  expect(rows).toEqual([{ waits: STARTS }])
+  expect(await waits()).toEqual([{ waits: STARTS }])
 })

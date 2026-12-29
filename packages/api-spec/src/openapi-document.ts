@@ -4396,7 +4396,7 @@ export const openApiDocument = createDocument({
       '/notifications': {
         get: {
           description:
-            'The newest notifications first, keyset-paginated. By default the in-app ones (the bell); `push_only` lists those meant for push delivery instead, which a device poller reads with `unread_only` and `after` (its high-water mark). `unread_count` always counts every unread in-app notification.',
+            'The newest notifications first, keyset-paginated. By default the in-app ones (the bell); `push_only` lists those meant for push delivery instead, which a device poller reads with `unread_only` and `after` (its high-water mark). The first page starts with every `confirm_wait` of the last three days that the filters allow, on top of `limit`. `unread_count` always counts every unread in-app notification.',
           requestParams: { query: notificationsQuerySchema },
           responses: {
             200: {

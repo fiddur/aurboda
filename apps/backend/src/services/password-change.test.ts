@@ -34,7 +34,6 @@ const setup = ({
         username: 'alice',
       },
       NOW,
-      async () => {},
     )
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
   const deps = {

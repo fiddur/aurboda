@@ -533,6 +533,7 @@ export type NotificationsPage = Required<
   Pick<NotificationsResponse, 'next_cursor' | 'notifications' | 'unread_count'>
 >
 
+/** The first page holds those that come first on top of its `limit`, and no other page repeats them. */
 export const listNotificationsPage = async (
   store: NotificationStore,
   user: string,
@@ -541,14 +542,20 @@ export const listNotificationsPage = async (
   },
 ): Promise<NotificationsPage> => {
   const cursor = decodeKeysetCursor(params.cursor)
-  const [rows, unreadCount] = await Promise.all([
+  const ids = params.ids?.split(',')
+  const filters = {
+    after: params.after === undefined ? undefined : new Date(params.after),
+    push_only: params.push_only,
+    unread_only: params.unread_only,
+  }
+  const [first, rows, unreadCount] = await Promise.all([
+    cursor || ids ? [] : store.list(user, { ...filters, comes_first: true, limit: null }),
     store.list(user, {
-      after: params.after === undefined ? undefined : new Date(params.after),
+      ...filters,
       before: cursor && { created_at: cursor.ts, id: cursor.id },
-      ids: params.ids?.split(','),
+      comes_first: ids ? undefined : false,
+      ids,
       limit: params.limit + 1,
-      push_only: params.push_only,
-      unread_only: params.unread_only,
     }),
     store.countUnread(user),
   ])
@@ -557,7 +564,7 @@ export const listNotificationsPage = async (
   const last = page[page.length - 1]
   return {
     next_cursor: hasMore && last ? encodeKeysetCursor(last.cursor_ts, last.id) : null,
-    notifications: page.map(serializeNotification),
+    notifications: [...first, ...page].map(serializeNotification),
     unread_count: unreadCount,
   }
 }

@@ -150,9 +150,9 @@ passkey or forgotten the password, the prompt offers two more ways under **Can't
 - **Start the wait** lets this one browser or app go on without confirming, three days later and then for three days. Stay
   logged in there meanwhile.
 
-The account is told as soon as a wait starts: with a [notification](features/notifications.md) in the app and as push, which
-cannot be switched off and stays unread for the three days, and by email at a verified address. Without the notification
-there is no wait. The audit log records "Asked to go on without confirming". A verified email address is the surest way to
+The account is told of every wait: with a [notification](features/notifications.md) in the app and as push, and by email at a
+verified address. The notification cannot be switched off, and for the three days it stays unread and on top of the list.
+It is stored before the wait, so there is no wait without it. The audit log records "Asked to go on without confirming". A verified email address is the surest way to
 hear of it, also when you are logged in nowhere else.
 
 **Signing in to the account ends every wait**, with a password, a passkey, a provider or a recovery link, and so does

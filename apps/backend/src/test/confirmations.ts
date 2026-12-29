@@ -15,7 +15,6 @@ import {
 /** The central table in memory, with the same rules as the SQL. */
 export const createMemoryConfirmationStore = () => {
   const rows = new Map<string, SessionConfirmationRow>()
-  let lastStart: Promise<unknown> = Promise.resolve()
   const store: SessionConfirmationsApi = {
     copySessionConfirmation: async (from, to, now) => {
       const row = rows.get(from)
@@ -32,16 +31,11 @@ export const createMemoryConfirmationStore = () => {
       if (!rows.has(row.token_hash)) rows.set(row.token_hash, row)
       for (const [hash, { confirmed_until }] of rows) if (confirmed_until <= now) rows.delete(hash)
     },
-    startConfirmationWait: (row, now, tell) => {
-      const start = lastStart.then(async () => {
-        const before = rows.get(row.token_hash)
-        if (before && before.confirmed_until > now) return false
-        await tell()
-        rows.set(row.token_hash, row)
-        return true
-      })
-      lastStart = start.catch(() => {})
-      return start
+    startConfirmationWait: async (row, now) => {
+      const before = rows.get(row.token_hash)
+      if (before && before.confirmed_until > now) return false
+      rows.set(row.token_hash, row)
+      return true
     },
   }
   return { rows, store }
