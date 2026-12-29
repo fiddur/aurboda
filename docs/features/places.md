@@ -74,7 +74,8 @@ its first visit starts at the queried range rather than at a fix. Detail pages a
 
 A visit to a named location with activity creation on becomes a `location_visit` activity, keyed on
 the place and the start of the visit: the past week's visits are written after GPS fixes arrive,
-and a range's visits whenever `GET /locations` is asked about it. A range that opens in the middle
+and a range's visits whenever `GET /locations` is asked about it, except for a
+[read-only account](../admin.md#what-read-only-blocks-and-allows). A range that opens in the middle
 of a stay sees only the rest of it, so its first visit is left out when the last fix before the
 range, up to a week earlier, was at the same place; once a whole stay is written, the activities
 made earlier from parts of it are removed (#2177).

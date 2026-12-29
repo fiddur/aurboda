@@ -20,7 +20,7 @@ const queryMediaPlays = (): ToolHandler => {
       tools.set(name, handler)
     },
   } as unknown as McpServer
-  registerQueryTools(server, 'tester')
+  registerQueryTools(server, 'tester', async () => false)
   return tools.get('query_media_plays')!
 }
 
