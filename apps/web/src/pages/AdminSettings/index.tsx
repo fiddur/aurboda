@@ -662,7 +662,7 @@ function IntegrationsSection() {
     try {
       const result = await updateAdminSettings({ lastfm_api_key: lastfmApiKey })
       queryClient.setQueryData(['adminSettings'], result)
-      setLastfmApiKey('')
+      setLastfmApiKey((now) => (now === lastfmApiKey ? '' : now))
       setLastfmSaveStatus({ status: 'saved', time: new Date() })
     } catch (err) {
       setLastfmSaveStatus({ error: getErrorMessage(err), status: 'error' })

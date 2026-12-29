@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 
 import {
   fetchMyEmail,
@@ -87,6 +87,7 @@ export function ProfileSettings() {
 
   const [displayName, setDisplayName] = useState<string | null>(null)
   const [email, setEmail] = useState<string | null>(null)
+  const emailBeingSaved = useRef<string | null>(null)
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
   const storedName = settings?.display_name ?? ''
   const storedEmail = emailData?.email ?? ''
@@ -110,22 +111,24 @@ export function ProfileSettings() {
     void save(async () => {
       const result = await updateUserSettings({ display_name: trimmed || null })
       queryClient.setQueryData(['userSettings'], result)
-      setDisplayName(null)
+      setDisplayName((now) => (now?.trim() === trimmed ? null : now))
     })
   }
 
-  const onEmailBlur = (e: FocusEvent) => {
-    if (!wasLeft(e)) return
+  const saveEmail = (field: HTMLInputElement) => {
     const trimmed = emailValue.trim()
-    if (trimmed === storedEmail) return
-    if (!(e.target as HTMLInputElement).checkValidity()) {
+    if (trimmed === storedEmail || trimmed === emailBeingSaved.current) return
+    if (!field.checkValidity()) {
       setStatus({ error: 'Not a valid email address', status: 'error' })
       return
     }
+    emailBeingSaved.current = trimmed
     void save(async () => {
       const result = await updateMyEmail({ email: trimmed || null })
       queryClient.setQueryData(['myEmail'], result)
-      setEmail(null)
+      setEmail((now) => (now?.trim() === trimmed ? null : now))
+    }).finally(() => {
+      emailBeingSaved.current = null
     })
   }
 
@@ -154,12 +157,18 @@ export function ProfileSettings() {
           maxLength={254}
           value={emailValue}
           onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-          onBlur={onEmailBlur}
+          onBlur={(e) => {
+            if (wasLeft(e)) saveEmail(e.currentTarget)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') saveEmail(e.currentTarget)
+          }}
         />
         {email === null && <EmailVerificationLine key={emailData?.email ?? ''} state={emailData} />}
         {email === null && holdText && <p class="email-status">{holdText}</p>}
         <p class="field-description">
-          Private: only you and the server&apos;s admins see it.{' '}
+          Private: only you and the server&apos;s admins see it. Saves when you leave the field or press
+          Enter.{' '}
           {emailData?.email_enabled
             ? 'Once you confirm it with the emailed link, it lets you reset your password or recover a lost passkey. A password reset signs you out everywhere else, the Android app included; API tokens and MCP connections keep working.'
             : 'This server does not send email yet; once it does, a confirmed address lets you reset your password or recover a lost passkey.'}
