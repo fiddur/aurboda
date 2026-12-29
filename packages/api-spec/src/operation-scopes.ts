@@ -613,9 +613,12 @@ const needsByOperation = (): ReadonlyMap<string, TokenNeed> =>
 export const operationNeed = (method: string, template: string): TokenNeed =>
   needsByOperation().get(needKey(method, template)) ?? 'unlisted'
 
+const twinsOf = (tool: string): readonly string[] | undefined =>
+  Object.hasOwn(MCP_TWINS, tool) ? MCP_TWINS[tool] : undefined
+
 /** What an MCP tool asks for: what each of its REST twins does. Null for a tool with none. */
 export const toolNeeds = (tool: string): readonly TokenNeed[] | null => {
-  const twins = Object.hasOwn(MCP_TWINS, tool) ? MCP_TWINS[tool] : undefined
+  const twins = twinsOf(tool)
   if (!twins) return null
   const found = new Set(
     twins.map((operation): TokenNeed => {
@@ -625,4 +628,10 @@ export const toolNeeds = (tool: string): readonly TokenNeed[] | null => {
     }),
   )
   return found.size === 0 ? null : [...found]
+}
+
+/** Whether a tool is for admins only: every one of its REST twins is under `/admin/`. */
+export const isAdminTool = (tool: string): boolean => {
+  const twins = twinsOf(tool) ?? []
+  return twins.length > 0 && twins.every((operation) => operation.split(' ')[1]?.startsWith('/admin/'))
 }

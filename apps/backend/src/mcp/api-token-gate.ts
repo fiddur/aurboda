@@ -1,3 +1,5 @@
+import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
+
 import { SESSION_ONLY_TOOLS, type TokenNeed, tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
 
 import type { McpServer } from './helpers.ts'
@@ -23,11 +25,19 @@ const sessionOnlyTools = new Set<string>(SESSION_ONLY_TOOLS)
 
 export const isSessionOnlyTool = (name: string): boolean => sessionOnlyTools.has(name)
 
+/** Leaves the tool out of the list, and answers a call by name with the message. */
+const refuseTool = (tool: RegisteredTool, message: string): void => {
+  const result = { content: [{ text: message, type: 'text' as const }], isError: true }
+  tool.update({ callback: async () => result })
+  // The SDK checks the arguments first where there is a schema, and would complain about those instead.
+  tool.inputSchema = undefined
+  unlistTool(tool)
+}
+
 /** For a request whose credential is not a session token: the REST twin of these tools is `sessionOnly`. */
 export const refuseSessionOnlyTools = (server: McpServer, message: string): void => {
-  const result = { content: [{ text: message, type: 'text' as const }], isError: true }
   for (const [name, tool] of Object.entries(registeredTools(server))) {
-    if (sessionOnlyTools.has(name)) tool.update({ callback: async () => result })
+    if (sessionOnlyTools.has(name)) refuseTool(tool, message)
   }
 }
 
@@ -57,12 +67,7 @@ export const limitTools = (
   if (scopes === null) return
   for (const [name, tool] of Object.entries(registeredTools(server))) {
     const missing = missingToolNeed(scopes, name)
-    if (missing === null) continue
-    const result = { content: [{ text: messageOf(missing), type: 'text' as const }], isError: true }
-    tool.update({ callback: async () => result })
-    // The SDK checks the arguments first where there is a schema, and would complain about those instead.
-    tool.inputSchema = undefined
-    unlistTool(tool)
+    if (missing !== null) refuseTool(tool, messageOf(missing))
   }
 }
 
@@ -76,3 +81,6 @@ export const readOnlyClientMessage = (need: TokenNeed): string =>
     : `This connection is read only and may not do this. To let it do more, ${RECONNECT_HINT}`
 
 export const READ_ONLY_CLIENT_INSTRUCTIONS = `This connection is read only: the tools that change something are not listed. To let it do more, its owner has to ${RECONNECT_HINT}`
+
+export const SESSION_ONLY_INSTRUCTIONS =
+  'Deleting an account, downloading the whole database, changing the recovery email, pairing a Health Bridge iPhone and changing the sign-in settings can only be done signed in to Aurboda itself, so no tool is listed for them.'

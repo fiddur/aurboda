@@ -136,6 +136,27 @@ const callTool = async (handler: ToolHandler, params: Record<string, unknown>) =
   return result.content[0].text
 }
 
+describe('MCP add_food_item and update_food_item', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+
+  test('hand the nutrients to the database flat', async () => {
+    const { server, tools } = buildFakeServer()
+    registerFoodItemTools(server, 'testuser', fakeCentral())
+    setUserFoodItem(async () => userItem(id))
+    vi.mocked(dbBarrel.updateFoodItem).mockResolvedValue(userItem(id))
+
+    await callTool(tools.get('add_food_item')!, { name: 'Oats', nutrients: { calories: 370, protein: 13 } })
+    expect(dbBarrel.upsertFoodItem).toHaveBeenLastCalledWith('testuser', {
+      calories: 370,
+      name: 'Oats',
+      protein: 13,
+    })
+
+    await callTool(tools.get('update_food_item')!, { icon: null, id, nutrients: { fat: 7 } })
+    expect(dbBarrel.updateFoodItem).toHaveBeenLastCalledWith('testuser', id, { fat: 7, icon: null })
+  })
+})
+
 describe('MCP delete_food_item', () => {
   const id = '11111111-1111-4111-8111-111111111111'
 

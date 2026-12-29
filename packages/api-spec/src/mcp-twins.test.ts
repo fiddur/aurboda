@@ -5,7 +5,7 @@ import * as path from 'node:path'
 import { after, describe, it } from 'node:test'
 
 import { discoverMcpTools } from './mcp-tools.ts'
-import { MCP_TWINS, MCP_WITHOUT_TWIN } from './mcp-twins.ts'
+import { MCP_TOOL_COUNT, MCP_TWINS, MCP_WITHOUT_TWIN } from './mcp-twins.ts'
 import { openApiDocument } from './openapi-document.ts'
 import { BACKEND_SRC, specEntries } from './route-coverage.ts'
 import { SESSION_ONLY_OPERATIONS, SESSION_ONLY_TOOLS } from './session-only.ts'
@@ -26,6 +26,16 @@ describe('MCP tools against their REST twins', () => {
       [],
       `src/mcp-tools.ts could not read the backend's MCP tools:\n${list(discovery.problems)}\n` +
         'Register each tool once, with a literal name, or teach the scanner the new shape.',
+    )
+  })
+
+  it('are as many as MCP_TOOL_COUNT says', () => {
+    assert.equal(
+      tools.size,
+      MCP_TOOL_COUNT,
+      `The backend registers ${tools.size} MCP tools and MCP_TOOL_COUNT (src/mcp-twins.ts) says ${MCP_TOOL_COUNT}.\n` +
+        'Before adding a tool, see whether an existing one can take it with a parameter or one more value of a ' +
+        'parameter (docs/mcp-server.md, "Shaping a tool"). Then change the number.',
     )
   })
 
