@@ -48,6 +48,7 @@ import { validateBody, validateQuery } from '../validation.ts'
 
 export const createLocationsRouter = (
   authMiddleware: AnyMiddleware,
+  isReadOnly: (user: string) => Promise<boolean>,
   onNamedLocationsChanged?: NamedLocationsChanged,
 ): TypedRouter => {
   const router = typedRouter()
@@ -60,9 +61,8 @@ export const createLocationsRouter = (
       const { start, end, last_known_hours } = req.query
       const user = req.user!
 
-      const places = await queryLocations(user, new Date(start), new Date(end), {
-        lastKnownHours: last_known_hours,
-      })
+      const options = { lastKnownHours: last_known_hours }
+      const places = await queryLocations(user, new Date(start), new Date(end), options, isReadOnly)
       res.json({ data: places, success: true })
     },
   )

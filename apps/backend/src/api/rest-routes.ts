@@ -297,6 +297,8 @@ interface RestRoutesDeps {
   /** Fire-and-forget: recompute activity features after HR zones, birth date or maf_hr change. */
   onHrSettingsChanged: HrSettingsChanged
   onNamedLocationsChanged: NamedLocationsChanged
+  /** Whether the account's plan ended, so that nothing new is stored for it. */
+  isReadOnly: (user: string) => Promise<boolean>
   dataExport: { exporter: DumpExporter; requestDumpLink: DumpLinkIssuer; tokens: ExportTokens }
   /** How handles typed in an article's prose resolve to mentions, shared with the MCP tools. */
   articleMentions: ArticleMentionDeps
@@ -378,6 +380,7 @@ export const mountRestRouters = ({
   onProfileChanged,
   onHrSettingsChanged,
   onNamedLocationsChanged,
+  isReadOnly,
   retroEnrichTimeline,
   liveHub,
   ouraWebhookManager,
@@ -447,7 +450,7 @@ export const mountRestRouters = ({
     '/autoshare-rules',
     createAutoshareRulesRouter(authMiddleware, autosharePreviewDeps, skipAutoshare),
   )
-  httpd.use('/locations', createLocationsRouter(authMiddleware, onNamedLocationsChanged))
+  httpd.use('/locations', createLocationsRouter(authMiddleware, isReadOnly, onNamedLocationsChanged))
   httpd.use(
     '/home-assistant',
     createHomeAssistantRouter(authMiddleware, { client: homeAssistant, getSettings }),

@@ -87,7 +87,12 @@ import {
   tzJsonResponse,
 } from './helpers.ts'
 
-export const registerQueryTools = (server: McpServer, user: string, sync?: SyncProvider) => {
+export const registerQueryTools = (
+  server: McpServer,
+  user: string,
+  isReadOnly: (user: string) => Promise<boolean>,
+  sync?: SyncProvider,
+) => {
   server.tool(
     'query_metrics',
     'Query health metrics for a time range. Returns time series data with timestamps and values. To page through single measurements without knowing when they are, use list_measurements.',
@@ -555,9 +560,8 @@ kinds (comma-separated music, spoken, video, unsorted) narrows what is counted; 
     'Query location/place visits for a time range. Returns places visited with names, coordinates, duration, and source (named, detected, owntracks or home_assistant region, or unknown). With last_known_hours, a range that starts before its first GPS fix gets the place of the last earlier fix, marked inferred_from.',
     { ...locationsQuerySchema.shape, tz: tzSchema },
     async ({ end, last_known_hours, start, tz }) => {
-      const places = await queryLocations(user, new Date(start), new Date(end), {
-        lastKnownHours: last_known_hours,
-      })
+      const options = { lastKnownHours: last_known_hours }
+      const places = await queryLocations(user, new Date(start), new Date(end), options, isReadOnly)
       return tzJsonResponse({ data: places, success: true }, tz)
     },
   )

@@ -1396,6 +1396,18 @@ describe('MCP Server', () => {
       expect(accountGate.refusal).not.toHaveBeenCalled()
     })
 
+    test('query_locations learns whether it may store the visits', async () => {
+      vi.mocked(queries.queryLocations).mockResolvedValue([])
+      await callTool('expired', 'query_locations', {
+        end: '2026-10-08T00:00:00Z',
+        start: '2026-10-07T00:00:00Z',
+        tz: 'UTC',
+      })
+
+      const isReadOnly = vi.mocked(queries.queryLocations).mock.lastCall![4]
+      expect(await Promise.all(['expired', 'alice'].map(isReadOnly))).toEqual([true, false])
+    })
+
     test('runs mutating tools for an account that is not read-only', async () => {
       vi.mocked(mutations.deleteNoteById).mockResolvedValue({ success: true } as never)
 
@@ -2345,9 +2357,13 @@ describe('MCP Server', () => {
       expect(response.toolResult.data[0].name).toBe('Office')
       expect(response.toolResult.data[0].source).toBe('named')
       expect(response.toolResult.data[1].name).toBe('Gym')
-      expect(queries.queryLocations).toHaveBeenCalledWith('testuser', expect.any(Date), expect.any(Date), {
-        lastKnownHours: undefined,
-      })
+      expect(queries.queryLocations).toHaveBeenCalledWith(
+        'testuser',
+        expect.any(Date),
+        expect.any(Date),
+        { lastKnownHours: undefined },
+        expect.any(Function),
+      )
     })
 
     test('passes last_known_hours through', async () => {
@@ -2367,6 +2383,7 @@ describe('MCP Server', () => {
         new Date('2024-01-15T10:05:00Z'),
         new Date('2024-01-15T10:25:00Z'),
         { lastKnownHours: 6 },
+        expect.any(Function),
       )
     })
 
