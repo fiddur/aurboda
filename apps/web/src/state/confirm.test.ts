@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { AuthState, NewSession } from './auth'
 
-import { CONFIRM_CANCELLED_MESSAGE, createConfirmRetry, markSessionUser } from './confirm'
+import { CONFIRM_CANCELLED_MESSAGE, createConfirmRetry, createSessionWatch, markSessionUser } from './confirm'
 import { createSessionCheck } from './session-check'
 import { createSessionRenewal } from './session-renewal'
 
@@ -585,5 +585,125 @@ describe('together with the renewal of the session', () => {
     expect((await slow).data).toEqual({ token: 'new' })
     expect(ask).toHaveBeenCalledTimes(1)
     expect(tokens()).toEqual(['old', 'old+', 'old+', 'new', 'new'])
+  })
+})
+
+describe('a prompt that watches what the browser has stored', () => {
+  const watch = (saved: AuthState = session('old')) => {
+    const browser = { saved }
+    const confirmed = new Set<string>()
+    const found = vi.fn()
+    const unanswered = vi.fn()
+    const isConfirmed = vi.fn(async (token: string) => confirmed.has(token))
+    const look = createSessionWatch({
+      found,
+      isConfirmed,
+      refused: 'old',
+      stored: () => browser.saved,
+      unanswered,
+      user: 'alice',
+    })
+    return { browser, confirmed, found, isConfirmed, look, unanswered }
+  }
+
+  it('finds the session another tab confirmed, as it is stored', async () => {
+    const { browser, confirmed, found, look } = watch()
+    confirmed.add('new')
+    browser.saved = { ...session('new'), token_renewed_at: NOW }
+    await look()
+    expect(found).toHaveBeenCalledExactlyOnceWith({ ...session('new'), token_renewed_at: NOW })
+  })
+
+  it.each([
+    ['the one that was refused', session('old')],
+    ['one of another account', session('new', 'bob')],
+    ['none', {}],
+  ])('asks the server nothing about %s', async (_label, saved) => {
+    const { confirmed, found, isConfirmed, look } = watch(saved)
+    confirmed.add('new').add('old')
+    await look()
+    expect(isConfirmed).not.toHaveBeenCalled()
+    expect(found).not.toHaveBeenCalled()
+  })
+
+  it('does not take a renewed session for a confirmed one, and asks about each once', async () => {
+    const { browser, confirmed, found, isConfirmed, look } = watch(session('renewed'))
+    await Promise.all([look(), look()])
+    await look()
+    expect(isConfirmed).toHaveBeenCalledExactlyOnceWith('renewed')
+    expect(found).not.toHaveBeenCalled()
+    confirmed.add('new')
+    browser.saved = session('new')
+    await look()
+    expect(found).toHaveBeenCalledExactlyOnceWith(session('new'))
+  })
+
+  it.each([
+    ['renewed is found with its new token', session('newer'), [[session('newer')]]],
+    ['ended by signing in to another account is not found', session('newer', 'bob'), []],
+    ['ended by signing out is not found', {}, []],
+  ])('one that is meanwhile %s', async (_label, next, expected) => {
+    const { browser, confirmed, found, isConfirmed, look } = watch(session('new'))
+    confirmed.add('new').add('newer')
+    isConfirmed.mockImplementationOnce(async () => {
+      browser.saved = next
+      return true
+    })
+    await look()
+    expect(found.mock.calls).toEqual(expected)
+  })
+
+  it('that was replaced and is stored again is found', async () => {
+    const { browser, confirmed, found, isConfirmed, look } = watch(session('new'))
+    confirmed.add('new').add('newer')
+    const storing = (token: string) => async () => {
+      browser.saved = session(token)
+      return true
+    }
+    isConfirmed.mockImplementationOnce(storing('newer')).mockImplementationOnce(storing('new'))
+    await look()
+    expect(found).toHaveBeenCalledExactlyOnceWith(session('new'))
+  })
+
+  it('says when the server does not answer, and asks again at the next look', async () => {
+    const { confirmed, found, isConfirmed, look, unanswered } = watch(session('new'))
+    confirmed.add('new')
+    isConfirmed.mockRejectedValueOnce(new Error('Network Error'))
+    await look()
+    expect(unanswered).toHaveBeenCalledTimes(1)
+    expect(found).not.toHaveBeenCalled()
+    await look()
+    expect(found).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes on in every tab that asks, with one request each, from one sign-in elsewhere', async () => {
+    const browser = { ...session('old') }
+    const tabs = [1, 2].map(() => {
+      const tab = setup({ browser, confirmed: ['new'] })
+      tab.state.browser = browser
+      let look = async () => {}
+      tab.ask.mockImplementation(
+        (user) =>
+          new Promise((resolve) => {
+            look = createSessionWatch({
+              found: resolve,
+              isConfirmed: async (token) => tab.serverConfirmed.has(token),
+              refused: tab.state.tab.token,
+              stored: () => tab.state.browser,
+              unanswered: () => {},
+              user,
+            })
+          }),
+      )
+      return { ...tab, look: () => look() }
+    })
+    const answers = tabs.map((tab) => tab.send())
+    await vi.waitFor(() => tabs.forEach((tab) => expect(tab.ask).toHaveBeenCalledTimes(1)))
+    for (const tab of tabs) {
+      tab.state.browser = session('new')
+      await tab.look()
+    }
+    expect((await Promise.all(answers)).map(({ status }) => status)).toEqual([200, 200])
+    for (const tab of tabs) expect(tab.sent.map(({ token }) => token)).toEqual(['old', 'new'])
   })
 })

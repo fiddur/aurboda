@@ -113,6 +113,39 @@ export const takeLoginNext = (storage = browserStorage()): string | null => {
   }
 }
 
+const CONFIRM_HERE_KEY = 'aurboda_confirm_here'
+
+const tabStorage = (): VerifierStorage | null => {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Keeps, for this tab alone, whether it goes back to a page (`takeLoginNext`) after confirming with a
+ * provider. A new tab gets a copy of what the tab that opened it keeps, so each start says it anew.
+ */
+export const rememberConfirmHere = (here: boolean, storage = tabStorage()): void => {
+  try {
+    if (here) storage?.setItem(CONFIRM_HERE_KEY, '1')
+    else storage?.removeItem(CONFIRM_HERE_KEY)
+  } catch {
+    // Without storage the page says that the tab can be closed.
+  }
+}
+
+export const takeConfirmHere = (storage = tabStorage()): boolean => {
+  try {
+    const here = storage?.getItem(CONFIRM_HERE_KEY) === '1'
+    storage?.removeItem(CONFIRM_HERE_KEY)
+    return here
+  } catch {
+    return false
+  }
+}
+
 /**
  * Whether the URL is http(s): the browser is sent to a provider's sign-in URL, and the provider's
  * discovery document is not to be trusted with anything else (a `javascript:` URL, say).

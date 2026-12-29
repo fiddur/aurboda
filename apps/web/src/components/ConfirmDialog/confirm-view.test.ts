@@ -11,17 +11,22 @@ import {
 
 const refusal = 'Log out, log in again.'
 const provider = { display_name: 'Google', id: 'google', login_hint: null }
-const page = { embedded: false, passkeys: true, refusal }
+const page = { embedded: false, otherAccount: false, passkeys: true, refusal }
 const app = { ...page, embedded: true }
+const bobs = { ...page, otherAccount: true }
 const ways = { passkey: false, password: false, providers: [] as (typeof provider)[] }
 
 describe('confirmView', () => {
   it.each([
     ['only a password', { ...ways, password: true }, page, ['password']],
     ['only a passkey', { ...ways, passkey: true }, page, ['passkey']],
-    ['only a provider', { ...ways, providers: [provider] }, page, refusal],
-    ['every way', { passkey: true, password: true, providers: [provider] }, page, ['password', 'passkey']],
-    ['a passkey, with passwords off', { ...ways, passkey: true, providers: [provider] }, page, ['passkey']],
+    ['only a provider', { ...ways, providers: [provider] }, page, ['Google']],
+    [
+      'every way',
+      { passkey: true, password: true, providers: [provider] },
+      page,
+      ['password', 'passkey', 'Google'],
+    ],
     ['no usable way', ways, page, refusal],
     [
       'a passkey, in a browser without',
@@ -39,16 +44,32 @@ describe('confirmView', () => {
       'a passkey and a provider, in a browser without passkeys',
       { ...ways, passkey: true, providers: [provider] },
       { ...page, passkeys: false },
-      refusal,
+      ['Google'],
     ],
     ['a password, in the app', { ...ways, passkey: true, password: true }, app, ['password']],
     ['a passkey, in the app', { ...ways, passkey: true }, app, APP_CANNOT_ASK],
     ['a provider, in the app', { ...ways, providers: [provider] }, app, APP_CANNOT_ASK],
+    [
+      'every way, while the browser holds another account',
+      { passkey: true, password: true, providers: [provider] },
+      bobs,
+      ['password', 'passkey'],
+    ],
+    [
+      'only a provider, while the browser holds another account',
+      { ...ways, providers: [provider] },
+      bobs,
+      refusal,
+    ],
     ['ways the server did not say', null, page, ['password', 'passkey']],
     ['ways the server did not say, in the app', null, app, ['password']],
   ])('%s', (_label, given, here, expected) => {
     const view = confirmView(given, here)
-    const offered = [view.password && 'password', view.passkey && 'passkey'].filter(Boolean)
+    const offered = [
+      view.password && 'password',
+      view.passkey && 'passkey',
+      ...view.providers.map(({ display_name }) => display_name),
+    ].filter(Boolean)
     expect(view.note ?? offered).toEqual(expected)
     if (view.note) expect(offered).toEqual([])
   })

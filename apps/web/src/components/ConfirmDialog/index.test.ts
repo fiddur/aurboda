@@ -8,12 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = await vi.hoisted(async () => {
   const { signal }: { signal: typeof createSignal } = await import('@preact/signals')
+  const auth = signal<{ token?: string; user?: string }>({})
   return {
-    auth: signal<{ token?: string; user?: string }>({}),
+    auth,
     fetchConfirmation: vi.fn(),
     isEmbedded: vi.fn(() => false),
     requestPasskeySession: vi.fn(),
     requestPasswordSession: vi.fn(),
+    storedAuth: vi.fn(() => auth.value),
   }
 })
 vi.mock('../../embed', () => mocks)
@@ -46,8 +48,18 @@ const type = (text: string) => {
   field().value = text
 }
 
-const ask = async (ways: object = { passkey: true, password: true, providers: [] }) => {
-  mocks.fetchConfirmation.mockResolvedValue(ways)
+const google = { display_name: 'Google', id: 'google', login_hint: null }
+const link = (text: string) => [...root.querySelectorAll('a')].find((a) => a.textContent?.includes(text))
+
+/** The server says of the tokens in `confirmed` that they are. */
+const ask = async (
+  ways: object = { passkey: true, password: true, providers: [] },
+  confirmed = new Set<string>(),
+) => {
+  mocks.fetchConfirmation.mockImplementation(async (token: string) => ({
+    ...ways,
+    confirmed_until: confirmed.has(token) ? '2027-01-01T00:00:00.000Z' : null,
+  }))
   const answered = vi.fn()
   act(() => void askToConfirm('alice', REFUSAL).then(answered))
   await settle()
@@ -75,6 +87,7 @@ afterEach(() => {
   root.remove()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  mocks.storedAuth.mockReset()
 })
 
 it('is not there, and asks the server nothing, until it is needed', async () => {
@@ -161,6 +174,157 @@ describe('with a passkey', () => {
   })
 })
 
+describe('with a linked provider', () => {
+  const ONLY = { passkey: false, password: false, providers: [google] }
+  const WAITING = 'Finish in the new tab. This page goes on by itself.'
+  const status = () => root.querySelector('[role=status]')?.textContent
+  const click = (text: string) => act(() => void link(text)!.click())
+  /** Another tab stores `session`; this one hears of it. */
+  const storeElsewhere = async (session: object, heard: Event = new StorageEvent('storage')) => {
+    mocks.storedAuth.mockReturnValue(session)
+    act(() => void (heard.type === 'visibilitychange' ? document : window).dispatchEvent(heard))
+    await settle()
+  }
+
+  it('opens it in a new tab, and says so', async () => {
+    const answered = await ask(ONLY)
+    const opens = link('Google')!
+    expect(document.activeElement).toBe(opens)
+    expect(opens.textContent).toBe('Continue with Google (opens in a new tab)')
+    expect([opens.getAttribute('href'), opens.target, opens.rel]).toEqual([
+      '/confirm/oidc?provider=google',
+      '_blank',
+      'opener',
+    ])
+    expect(status()).toBe('')
+    expect(link('Continue in this tab')).toBeUndefined()
+
+    click('Google')
+    expect(status()).toBe(WAITING)
+    expect(link('Continue in this tab')!.getAttribute('href')).toBe('/confirm/oidc?provider=google&here=1')
+    expect(root.textContent).toContain('What you typed here and did not save will be lost.')
+    expect(dialog()?.open).toBe(true)
+    expect(answered).not.toHaveBeenCalled()
+  })
+
+  it('leaves the other ways usable meanwhile', async () => {
+    const answered = await ask({ passkey: true, password: true, providers: [google] })
+    expect(document.activeElement).toBe(field())
+    click('Google')
+    mocks.requestPasswordSession.mockResolvedValue({ session: alice })
+    type('secret')
+    await press('Confirm')
+    expect(answered).toHaveBeenCalledExactlyOnceWith(alice)
+  })
+
+  it('does not open for an Enter that is still held down', async () => {
+    await ask(ONLY)
+    const enter = (repeat: boolean) =>
+      new KeyboardEvent('keydown', { cancelable: true, key: 'Enter', repeat })
+    expect(link('Google')!.dispatchEvent(enter(true))).toBe(false)
+    expect(link('Google')!.dispatchEvent(enter(false))).toBe(true)
+  })
+
+  it('can go on in this tab, which leaves the page and remembers it', async () => {
+    const items = new Map<string, string>()
+    vi.stubGlobal('localStorage', { setItem: (key: string, value: string) => void items.set(key, value) })
+    history.replaceState(null, '', '/settings?tab=2#tokens')
+    const answered = await ask(ONLY)
+    click('Google')
+    click('Continue in this tab')
+    await settle()
+    expect([...items.values()]).toEqual(['/settings?tab=2#tokens'])
+    expect(window.location.pathname + window.location.search).toBe('/confirm/oidc?provider=google&here=1')
+    expect(answered).toHaveBeenCalledExactlyOnceWith(null)
+  })
+
+  it.each([
+    ['at once', new StorageEvent('storage')],
+    ['when the window gets the focus', new FocusEvent('focus')],
+    ['when the tab is shown', new Event('visibilitychange')],
+  ])('goes on %s with the session another tab confirmed', async (_label, heard) => {
+    const answered = await ask(ONLY, new Set(['new']))
+    click('Google')
+    await storeElsewhere({ ...alice, token_renewed_at: 5 }, heard)
+    expect(answered).toHaveBeenCalledExactlyOnceWith({ ...alice, token_renewed_at: 5 })
+    expect(dialog()).toBeNull()
+  })
+
+  it('stays open, with what was typed, for a session that was only renewed, and asks about it once', async () => {
+    const answered = await ask({ ...ONLY, password: true }, new Set(['new']))
+    type('sec')
+    mocks.fetchConfirmation.mockClear()
+    await storeElsewhere({ token: 'renewed', user: 'alice' })
+    await storeElsewhere({ token: 'renewed', user: 'alice' }, new FocusEvent('focus'))
+    expect(mocks.fetchConfirmation).toHaveBeenCalledExactlyOnceWith('renewed')
+    expect(field().value).toBe('sec')
+    expect(answered).not.toHaveBeenCalled()
+    await storeElsewhere(alice)
+    expect(answered).toHaveBeenCalledExactlyOnceWith(alice)
+  })
+
+  it.each([
+    ['another account', { token: 'new', user: 'bob' }],
+    ['nobody', {}],
+  ])('is not offered, and not waited for, while the browser holds %s', async (_label, session) => {
+    const answered = await ask(ONLY, new Set(['new']))
+    mocks.fetchConfirmation.mockClear()
+    await storeElsewhere(session)
+    expect(link('Google')).toBeUndefined()
+    expect(alertText()).toBe(REFUSAL)
+    expect(mocks.fetchConfirmation).not.toHaveBeenCalled()
+    await storeElsewhere({ token: 'old', user: 'alice' })
+    expect(link('Google')).toBeDefined()
+    expect(answered).not.toHaveBeenCalled()
+  })
+
+  it('says when the server does not answer, and asks again when the window gets the focus', async () => {
+    const answered = await ask(ONLY, new Set(['new']))
+    click('Google')
+    mocks.fetchConfirmation.mockRejectedValueOnce(new Error('Network Error'))
+    await storeElsewhere(alice)
+    expect(alertText()).toBe('The server did not answer. Try again.')
+    expect(answered).not.toHaveBeenCalled()
+    await storeElsewhere(alice, new FocusEvent('focus'))
+    expect(answered).toHaveBeenCalledExactlyOnceWith(alice)
+  })
+
+  it.each([
+    ['Cancel', () => button('Cancel').click()],
+    ['going to another page', () => route('/goals')],
+    ['leaving the site', () => window.dispatchEvent(new Event('pagehide'))],
+  ])('is not waited for after %s', async (_label, leave) => {
+    const answered = await ask(ONLY, new Set(['new']))
+    click('Google')
+    act(leave)
+    await settle()
+    mocks.fetchConfirmation.mockClear()
+    await storeElsewhere(alice)
+    await storeElsewhere(alice, new FocusEvent('focus'))
+    await storeElsewhere(alice, new Event('visibilitychange'))
+    expect(mocks.fetchConfirmation).not.toHaveBeenCalled()
+    expect(answered).toHaveBeenCalledExactlyOnceWith(null)
+  })
+
+  it('changes nothing any more when Cancel comes before the server’s word on the session', async () => {
+    const answered = await ask(ONLY)
+    let reply: (result: object) => void = () => {}
+    mocks.fetchConfirmation.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)))
+    await storeElsewhere(alice)
+    await press('Cancel')
+    reply({ ...ONLY, confirmed_until: '2027-01-01T00:00:00.000Z' })
+    await settle()
+    expect(answered).toHaveBeenCalledExactlyOnceWith(null)
+  })
+})
+
+it('answers by itself when another tab confirmed as it opened', async () => {
+  mocks.auth.value = alice
+  const answered = await ask(undefined, new Set(['new']))
+  expect(answered).toHaveBeenCalledExactlyOnceWith(alice)
+  expect(dialog()).toBeNull()
+})
+
 describe('closing', () => {
   it.each([
     ['Cancel', () => button('Cancel').click()],
@@ -214,6 +378,29 @@ describe('closing', () => {
     await settle()
     expect(answered).toHaveBeenCalledExactlyOnceWith(null)
     expect(dialog()).toBeNull()
+  })
+
+  it.each([
+    ['going to another page', () => route('/goals')],
+    [
+      'the browser’s Back',
+      () => {
+        history.replaceState(null, '', '/goals')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      },
+    ],
+  ])('by %s gives no focus back to a field of the page that is left', async (_label, leave) => {
+    const leftBehind = document.body.appendChild(document.createElement('input'))
+    leftBehind.focus()
+    await ask()
+    // jsdom does not give the focus back, as a browser does here.
+    const closeNatively = vi.spyOn(HTMLDialogElement.prototype, 'close')
+    act(leave)
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(closeNatively).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(document.body)
+    leftBehind.remove()
   })
 
   it.each([
@@ -297,12 +484,8 @@ it.each([
   expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel'])
 })
 
-it('shows the server’s text when only a provider is linked', async () => {
-  await ask({
-    passkey: false,
-    password: false,
-    providers: [{ display_name: 'X', id: 'x', login_hint: null }],
-  })
+it('shows the server’s text when there is no way', async () => {
+  await ask({ passkey: false, password: false, providers: [] })
   expect(alertText()).toBe(REFUSAL)
   expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel'])
 })

@@ -12,8 +12,10 @@ import {
   nextFromQuery,
   oidcErrorMessage,
   parseEmailDomains,
+  rememberConfirmHere,
   rememberLoginNext,
   rememberOidcVerifier,
+  takeConfirmHere,
   takeLoginNext,
   takeOidcVerifier,
   unlinkedProviders,
@@ -150,6 +152,23 @@ describe('rememberLoginNext and takeLoginNext', () => {
     expect(() => rememberLoginNext('/x', throwing)).not.toThrow()
     expect(takeLoginNext(throwing)).toBeNull()
     expect(takeLoginNext(null)).toBeNull()
+  })
+})
+
+describe('rememberConfirmHere and takeConfirmHere', () => {
+  test('is taken once, and each start says it anew', () => {
+    const storage = memoryStorage()
+    rememberConfirmHere(true, storage)
+    expect(takeConfirmHere(storage)).toBe(true)
+    expect(takeConfirmHere(storage)).toBe(false)
+    rememberConfirmHere(true, storage)
+    rememberConfirmHere(false, storage)
+    expect(takeConfirmHere(storage)).toBe(false)
+  })
+
+  test('no storage means the tab that was opened', () => {
+    rememberConfirmHere(true, null)
+    expect(takeConfirmHere(null)).toBe(false)
   })
 })
 

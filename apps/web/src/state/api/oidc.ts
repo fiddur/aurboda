@@ -2,6 +2,7 @@ import type {
   AddOidcProviderBody,
   DeleteOidcProviderResponse,
   BaseResponse,
+  ConfirmationProvider,
   LoginNextBody,
   LoginNextResponse,
   OidcDiscoverResponse,
@@ -14,6 +15,7 @@ import type {
   OidcPublicProvidersResponse,
   OidcSignupBody,
   OidcSignupInfoResponse,
+  OidcStartBody,
   OidcStartResponse,
   SignInSettings,
   SignInSettingsResponse,
@@ -67,6 +69,19 @@ export const startOidcLogin = async (
   const response = await axios.post<OidcStartResponse>(
     `${API_URL}/auth/oidc/${encodeURIComponent(providerId)}/start`,
     { ...(invitation ? { invitation } : {}), ...(loginHint ? { login_hint: loginHint } : {}) },
+  )
+  return authorizationUrl(response.data)
+}
+
+/** The sign-in of someone who is signed in already, which comes back to `/confirm/oidc`. */
+export const startOidcConfirm = async ({
+  id,
+  login_hint,
+}: Pick<ConfirmationProvider, 'id' | 'login_hint'>): Promise<string> => {
+  const body: OidcStartBody = { confirm: true, ...(login_hint ? { login_hint } : {}) }
+  const response = await axios.post<OidcStartResponse>(
+    `${API_URL}/auth/oidc/${encodeURIComponent(id)}/start`,
+    body,
   )
   return authorizationUrl(response.data)
 }

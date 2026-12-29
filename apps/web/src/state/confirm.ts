@@ -154,3 +154,51 @@ export const createConfirmRetry = ({
     return confirm_user && confirm_user === current().user ? retry(error, error.config, confirm_user) : null
   }
 }
+
+export interface SessionWatchDeps {
+  user: string
+  /** The token the tab has as its prompt opens, which was refused. */
+  refused: string | undefined
+  /** What this browser holds; another tab may have changed it. */
+  stored: () => AuthState
+  isConfirmed: (token: string) => Promise<boolean>
+  found: (session: NewSession) => void
+  /** The server did not say whether a session is confirmed. The next look asks again. */
+  unanswered: () => void
+}
+
+/**
+ * For as long as a prompt is open: each look takes the session this browser has stored, and hands it to
+ * `found` when another tab has confirmed it. A new token alone does not say so, since a session is also
+ * renewed; the server is asked once for each. One that was replaced meanwhile, as by its own renewal,
+ * is not handed over: the one in its place is looked at.
+ */
+export const createSessionWatch = ({
+  user,
+  refused,
+  stored,
+  isConfirmed,
+  found,
+  unanswered,
+}: SessionWatchDeps): (() => Promise<void>) => {
+  /** The tokens that are of no use here, or that the server is being asked about. */
+  const passed = new Set([refused])
+
+  const look = async (): Promise<void> => {
+    const saved = stored()
+    const { token } = saved
+    if (!token || saved.user !== user || passed.has(token)) return
+    passed.add(token)
+    try {
+      if (!(await isConfirmed(token))) return
+    } catch {
+      passed.delete(token)
+      unanswered()
+      return
+    }
+    passed.delete(token)
+    if (stored().token !== token) return look()
+    found({ ...saved, token, user })
+  }
+  return look
+}

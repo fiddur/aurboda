@@ -46,6 +46,15 @@ export interface SignInFailure {
   reason?: 'no_answer' | 'passkey_unused'
 }
 
+/** The session this browser has stored, which another tab may have changed. */
+export const storedAuth = (): AuthState => {
+  try {
+    return JSON.parse(localStorage.getItem('auth') ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+
 const withNativeAuth = (fallback: AuthState): AuthState => readNativeAuth() ?? fallback
 
 const embedded = isEmbedded()

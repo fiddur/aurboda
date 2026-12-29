@@ -163,6 +163,23 @@ describe('createOidcClient against a fake issuer', () => {
     await expect(strict.discover(issuer, 'c', 's', { dynamic: true })).rejects.toThrow(/https/)
   })
 
+  test('sends max_age only when asked to', async () => {
+    const { issuer } = await startIssuer(null)
+    const provider = await oidcClient().discover(issuer, 'c', 's', { dynamic: true })
+    const maxAge = async (maxAgeSeconds?: number) =>
+      new URL(
+        await provider.authorizationUrl({
+          codeVerifier: 'v'.repeat(43),
+          maxAgeSeconds,
+          nonce: 'n',
+          redirectUri: 'https://aurboda.test/api/auth/oidc/callback',
+          state: 's',
+        }),
+      ).searchParams.get('max_age')
+    expect(await maxAge(60)).toBe('60')
+    expect(await maxAge()).toBeNull()
+  })
+
   test('sends login_hint, and refuses an authorization endpoint that is not http(s)', async () => {
     const good = await startIssuer(null)
     const provider = await oidcClient().discover(good.issuer, 'c', 's', { dynamic: true })

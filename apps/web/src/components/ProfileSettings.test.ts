@@ -11,7 +11,9 @@ const api = vi.hoisted(() => ({
   updateMyEmail: vi.fn(async ({ email }: { email: string | null }) => ({ email, verified: false })),
   updateUserSettings: vi.fn(async ({ display_name }: { display_name: string | null }) => ({ display_name })),
 }))
+const { auth } = vi.hoisted(() => ({ auth: { value: { user: 'alice' } } }))
 vi.mock('../state/api', () => api)
+vi.mock('../state/auth', () => ({ auth }))
 
 import { ProfileSettings } from './ProfileSettings'
 
@@ -19,6 +21,7 @@ const root = document.createElement('div')
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))))
 
 beforeEach(async () => {
+  auth.value = { user: 'alice' }
   document.body.append(root)
   act(() => render(h(QueryClientProvider, { client: new QueryClient() }, h(ProfileSettings, null)), root))
   await settle()
@@ -96,12 +99,69 @@ describe('the email address', () => {
     expect(api.updateMyEmail).not.toHaveBeenCalled()
     expect(root.textContent).toContain('Not a valid email address')
   })
+
+  it('that is not one keeps its error when the save before it ends', async () => {
+    const requests = answerLater(api.updateMyEmail)
+    type('new@example.org')
+    leave()
+    type('new')
+    leave()
+    requests[0]!.resolve({ email: 'new@example.org', verified: false })
+    await settle()
+    expect(root.textContent).toContain('Not a valid email address')
+    expect(root.textContent).not.toContain('Saved')
+    expect(field().value).toBe('new')
+  })
 })
 
-describe.each([
+const FIELDS = [
   ['email address', EMAIL, api.updateMyEmail, 'email', 'typo@example.org', 'old@example.org'],
   ['display name', '#display-name', api.updateUserSettings, 'display_name', 'Allice', 'Alice'],
-])('while the %s is being saved', (_label, id, update, key, wrong, stored) => {
+] as const
+
+describe.each(FIELDS)('the %s', (_label, id, update, key, wrong, stored) => {
+  const sent = () => vi.mocked(update).mock.calls.map(([body]) => (body as Answer)[key])
+
+  it.each([
+    ['is not sent when it is the stored one', stored, []],
+    ['is sent as null when its field is emptied', '', [null]],
+    ['is sent without the spaces around it', `  ${wrong} `, [wrong]],
+  ])('%s', async (_case, typed, expected) => {
+    type(typed, id)
+    leave(id)
+    await settle()
+    expect(sent()).toEqual(expected)
+  })
+
+  it('that waits is not sent once the account has changed', async () => {
+    const requests = answerLater(update)
+    type(wrong, id)
+    leave(id)
+    type(`${wrong}x`, id)
+    leave(id)
+    auth.value = { user: 'bob' }
+    requests[0]!.resolve({ [key]: wrong })
+    await settle()
+    expect(sent()).toEqual([wrong])
+    expect(field(id).value).not.toBe(`${wrong}x`)
+  })
+
+  it('that waits is not sent for the next account when the one before it is refused, and the error shows', async () => {
+    const requests = answerLater(update)
+    type(wrong, id)
+    leave(id)
+    type(`${wrong}x`, id)
+    leave(id)
+    auth.value = { user: 'bob' }
+    requests[0]!.reject(new Error('Refused'))
+    await settle()
+    expect(sent()).toEqual([wrong])
+    expect(root.textContent).toContain('Refused')
+    expect(field(id).value).not.toBe(`${wrong}x`)
+  })
+})
+
+describe.each(FIELDS)('while the %s is being saved', (_label, id, update, key, wrong, stored) => {
   const sent = () => vi.mocked(update).mock.calls.map(([body]) => (body as Answer)[key])
 
   it('what is typed stays, and is saved when the field is left', async () => {

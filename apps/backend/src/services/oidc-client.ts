@@ -16,6 +16,8 @@ export interface OidcAuthorizationParams {
   nonce: string
   codeVerifier: string
   loginHint?: string
+  /** Asks the provider to check who it is again when that was longer ago. Whether it did is not checked. */
+  maxAgeSeconds?: number
 }
 
 export interface OidcProviderClient {
@@ -23,7 +25,7 @@ export interface OidcProviderClient {
   /** Trades the code in `callbackUrl` and validates the ID token (signature, iss, aud, exp, nonce). */
   exchange: (
     callbackUrl: URL,
-    checks: Omit<OidcAuthorizationParams, 'redirectUri' | 'loginHint'>,
+    checks: Pick<OidcAuthorizationParams, 'state' | 'nonce' | 'codeVerifier'>,
   ) => Promise<OidcIdentity>
 }
 
@@ -168,7 +170,14 @@ export const createOidcClient = ({
             url.protocol === 'http:' ? { execute: [client.allowInsecureRequests] } : undefined,
           )
       return {
-        authorizationUrl: async ({ redirectUri: redirect, state, nonce, codeVerifier, loginHint }) =>
+        authorizationUrl: async ({
+          redirectUri: redirect,
+          state,
+          nonce,
+          codeVerifier,
+          loginHint,
+          maxAgeSeconds,
+        }) =>
           checkedAuthorizationUrl(
             client.buildAuthorizationUrl(config, {
               code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
@@ -179,6 +188,7 @@ export const createOidcClient = ({
               scope: 'openid email profile',
               state,
               ...(loginHint ? { login_hint: loginHint } : {}),
+              ...(maxAgeSeconds === undefined ? {} : { max_age: String(maxAgeSeconds) }),
             }),
             httpAllowed,
           ),

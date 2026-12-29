@@ -1103,6 +1103,109 @@ describe('OIDC flow service', () => {
     })
   })
 
+  describe('confirming it is you', () => {
+    const CONFIRM = `${WEB}/confirm/oidc`
+    const confirmStart = { confirm: true, intent: 'login' } as const
+    const appConfirmStart = { ...confirmStart, client: 'app' } as const
+    const linkAda = (memory: ReturnType<typeof setup>['memory']) =>
+      memory.store.insertOidcLink({
+        email: null,
+        issuer: 'https://accounts.google.com',
+        provider_id: 'google',
+        subject: 'sub-1',
+        username: 'ada',
+      })
+
+    test.each([
+      ['the web', confirmStart, 'confirm'],
+      ['the app', appConfirmStart, 'app_confirm'],
+    ])(
+      '%s asks the provider to check again and keeps on the flow what it is for',
+      async (_n, start, client) => {
+        const { authorizationUrl, memory, service } = setup()
+        await service.start('google', start)
+        expect(authorizationUrl).toHaveBeenCalledWith(expect.objectContaining({ maxAgeSeconds: 60 }))
+        expect([...memory.flows.values()]).toMatchObject([{ client, intent: 'login' }])
+      },
+    )
+
+    test.each([
+      ['a login', { intent: 'login' }, null],
+      ['a login of the app', { client: 'app', intent: 'login' }, 'app'],
+      ['a link', { intent: 'link', username: 'ada' }, null],
+    ] as const)('%s does not', async (_name, start, client) => {
+      const { authorizationUrl, memory, service } = setup()
+      await service.start('google', start)
+      expect(authorizationUrl.mock.lastCall![0]).toMatchObject({ maxAgeSeconds: undefined })
+      expect([...memory.flows.values()]).toMatchObject([{ client }])
+    })
+
+    test('a linked identity comes back to the confirm page with a code that trades for a confirmed session', async () => {
+      const { confirmations, memory, service, startAndCallback, verifier } = setup()
+      await linkAda(memory)
+      const location = await startAndCallback(confirmStart)
+      expect(location).toMatch(new RegExp(`^${CONFIRM}#code=`))
+      expect(await service.exchange(fragmentCode(location), verifier())).toMatchObject({
+        ok: true,
+        username: 'ada',
+      })
+      expect(await confirmations.confirmedUntil('ada', 'session-ada')).toEqual(
+        new Date(T0.getTime() + 30 * 60_000),
+      )
+    })
+
+    test.each([
+      ['the web', confirmStart, `${CONFIRM}?oidc_error=not_linked`],
+      ['the app', appConfirmStart, 'net.aurboda.oidc://callback?error=not_linked'],
+    ])('an identity that is not linked never leads to a new account (%s)', async (_name, start, expected) => {
+      const { memory, startAndCallback } = setup({ providers: [provider({ allow_signup: true })] })
+      memory.setSignupMode('open')
+      expect(await startAndCallback(start)).toBe(expected)
+      memory.setSignupMode('closed')
+      expect(await startAndCallback(start)).toBe(expected)
+      expect(memory.store.saveOidcCode).not.toHaveBeenCalled()
+    })
+
+    test('the app gets the code of a linked identity as after a login', async () => {
+      const { memory, startAndCallback } = setup()
+      await linkAda(memory)
+      expect(await startAndCallback(appConfirmStart)).toMatch(/^net\.aurboda\.oidc:\/\/callback\?code=/)
+    })
+
+    test.each([
+      ['the provider refusing', 'failed', {}, { error: 'access_denied' }],
+      [
+        'an email outside the allowed domains',
+        'domain_not_allowed',
+        { allowed_email_domains: ['example.org'] },
+        {},
+      ],
+    ])('%s ends on the confirm page as %s', async (_name, error, providerOverrides, extra) => {
+      const { startAndCallback } = setup({ providers: [provider(providerOverrides)] })
+      expect(await startAndCallback(confirmStart, extra)).toBe(`${CONFIRM}?oidc_error=${error}`)
+    })
+
+    test('a sign-in that took too long ends on the confirm page as expired', async () => {
+      const { advance, authorizationUrl, service } = setup()
+      await service.start('google', confirmStart)
+      const { state } = authorizationUrl.mock.lastCall![0]
+      advance(10 * 60 * 1000 + 1)
+      expect(await service.callback(new URLSearchParams({ code: 'c', state }))).toBe(
+        `${CONFIRM}?oidc_error=expired`,
+      )
+    })
+
+    test('a server of the previous version, during a deploy, takes either flow for a login of the web', async () => {
+      const { memory, service } = setup()
+      await service.start('google', confirmStart)
+      await service.start('google', appConfirmStart)
+      for (const { client, intent } of memory.flows.values()) {
+        expect(intent).toBe('login')
+        expect(client).not.toBe('app')
+      }
+    })
+  })
+
   describe('links', () => {
     const linked = async (loginMethods: number) => {
       const s = setup({ loginMethods })

@@ -150,6 +150,7 @@ export const createOidcRouter = (
     async (req, res) => {
       const result = await oidc.start(req.params.provider, {
         client: req.body.client,
+        confirm: req.body.confirm,
         intent: 'login',
         invitation: req.body.invitation,
         login_hint: req.body.login_hint,
