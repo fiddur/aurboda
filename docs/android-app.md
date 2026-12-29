@@ -415,7 +415,7 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
   `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
   Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
-  buttons.
+  buttons. A Settings page signed in to another account than the app's asks for no link either.
 - **Passkeys are created through a third object.** The WebView has no WebAuthn, so a page asks the
   app to create a passkey with `window.AurbodaPasskey.postMessage(…)` (`createPasskeyNatively` in
   `embed.ts`, used by `createPasskey` in `utils/passkeyCreate.ts`): **Sign up with passkey** on the

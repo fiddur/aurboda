@@ -271,7 +271,7 @@ import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
 import { announceAutoshareWindow, evaluateAutoshareWindow } from './services/autoshare.ts'
 import { backfillMealFoodItemNames } from './services/backfill-meal-food-item-names.ts'
-import { createAdminSay, createBearerUser } from './services/bearer-user.ts'
+import { createAdminSay, createBearerUser, sessionUser } from './services/bearer-user.ts'
 import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
@@ -1171,6 +1171,7 @@ const main = async () => {
     createSessionToken: (user: string, issuedAt: Date) => confirmations.signIn(user, { issuedAt }),
     getPasswordLogin: centralDb.getPasswordLogin,
     hasAccountRow: async (user: string) => (await centralDb.getUserAccount(user)) !== null,
+    isSignedIn: (token: string) => sessionUser(auth, token) !== null,
     mailer,
     sessionsEnded: sessionsValidFrom.set,
     setPassword: (user: string, password: string) => setUserPassword(userDb, user, password),

@@ -13,11 +13,12 @@ import {
 } from '../db/index.ts'
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
 import { createAccountRecovery, hashEmailLinkToken } from './account-recovery.ts'
+import { sessionUser } from './bearer-user.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
 import { createPasswordChange, createPasswordRemoval } from './password-change.ts'
 import { createTokenBucketLimiter } from './rate-limit.ts'
 import { createSessionConfirmations } from './session-confirmations.ts'
-import { createSessionRevocation } from './session-revocation.ts'
+import { createSessionRevocation, endSessions } from './session-revocation.ts'
 import { createSessionsValidFrom } from './sessions-valid-from.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -420,6 +421,7 @@ describe('user_accounts.sessions_valid_from', () => {
       createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
+      isSignedIn: (token) => sessionUser(auth, token) !== null,
       mailer: { sendAccountEmail: async () => 'sent' },
       passwordSignIn: async () => true,
       sessionsEnded: cache.set,
@@ -428,7 +430,8 @@ describe('user_accounts.sessions_valid_from', () => {
     })
     const attempt = () => ({ allowed: true as const, inconclusive: () => {}, succeeded: () => {} })
 
-    const result = await change('alice', { current_password: 'old password', new_password: 'new' }, attempt)
+    const body = { current_password: 'old password', new_password: 'new' }
+    const result = await change('alice', body, attempt, oldSession)
     if (!result.ok) throw new Error(`change failed: ${result.error}`)
     expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
     expect(auth.getUsernameFromToken(result.token)).toBe('alice')
@@ -437,6 +440,36 @@ describe('user_accounts.sessions_valid_from', () => {
     const elsewhere = await freshAuth()
     expect(() => elsewhere.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
     expect(elsewhere.getUsernameFromToken(result.token)).toBe('alice')
+  })
+
+  test('a password change whose session is signed out while the password is saved leaves no session to it', async () => {
+    const { auth, cache, confirmations, oldSession } = await signedInAlice()
+    const ending = { sessionsEnded: cache.set, setSessionsValidFrom: centralDb.setSessionsValidFrom }
+    const createSessionToken = vi.fn((username: string, issuedAt: Date) =>
+      confirmations.signIn(username, { issuedAt }),
+    )
+    const change = createPasswordChange({
+      ...ending,
+      audit: async () => {},
+      checkPassword: async () => true,
+      createSessionToken,
+      getPasswordLogin: centralDb.getPasswordLogin,
+      hasAccountRow: async () => true,
+      isSignedIn: (token) => sessionUser(auth, token) !== null,
+      mailer: { sendAccountEmail: async () => 'sent' },
+      passwordSignIn: async () => true,
+      setPassword: async () => void (await endSessions(ending, 'alice')),
+    })
+    const attempt = () => ({ allowed: true as const, inconclusive: () => {}, succeeded: () => {} })
+
+    const body = { current_password: 'old password', new_password: 'new' }
+    expect(await change('alice', body, attempt, oldSession)).toEqual({
+      error: 'signed_out',
+      ok: false,
+      saved: true,
+    })
+    expect(createSessionToken).not.toHaveBeenCalled()
+    expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
   })
 
   test('signing out everywhere refuses the older sessions, here and in another process, and keeps the end of the confirmation', async () => {
@@ -477,6 +510,7 @@ describe('user_accounts.sessions_valid_from', () => {
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       hasOtherWayIn: async () => true,
+      isSignedIn: (token) => sessionUser(auth, token) !== null,
       mailer: { sendAccountEmail: async () => 'sent' },
       newPassword: () => 'random',
       passwordSignIn: async () => true,
@@ -505,6 +539,7 @@ describe('user_accounts.sessions_valid_from', () => {
       createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
+      isSignedIn: (token) => sessionUser(auth, token) !== null,
       mailer: { sendAccountEmail: async () => 'sent' },
       passwordSignIn: async () => true,
       sessionsEnded: cache.set,
@@ -512,7 +547,7 @@ describe('user_accounts.sessions_valid_from', () => {
       setSessionsValidFrom: centralDb.setSessionsValidFrom,
     })
     const attempt = () => ({ allowed: true as const, inconclusive: () => {}, succeeded: () => {} })
-    expect(await change('alice', { current_password: 'x', new_password: 'y' }, attempt)).toEqual({
+    expect(await change('alice', { current_password: 'x', new_password: 'y' }, attempt, oldSession)).toEqual({
       error: 'no_password',
       ok: false,
     })

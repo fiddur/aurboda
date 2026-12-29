@@ -44,6 +44,14 @@ const VERIFICATION_FAILURES: Record<
 
 export const WRONG_CURRENT_PASSWORD_ERROR = 'The current password is wrong'
 
+export const SIGNED_OUT_ERROR = 'You were signed out meanwhile, so nothing was changed. Sign in again.'
+
+export const PASSWORD_CHANGED_SIGNED_OUT_ERROR =
+  'The password was changed, but you were signed out meanwhile. Sign in with the new password.'
+
+export const PASSWORD_REMOVED_SIGNED_OUT_ERROR =
+  'The password was removed, but you were signed out meanwhile. Sign in with a passkey or a sign-in provider.'
+
 export const PASSWORD_CHANGE_OFF_ERROR =
   'Password sign-in is turned off on this server, so the password cannot be changed.'
 
@@ -130,8 +138,11 @@ export const createAccountRouter = (
       validateBody(changePasswordBodySchema),
       async (req, res) => {
         const user = req.user!
-        const result = await accountPassword.change(user, req.body, () =>
-          accountPassword.beginAttempt(req, user),
+        const result = await accountPassword.change(
+          user,
+          req.body,
+          () => accountPassword.beginAttempt(req, user),
+          askingToken(req),
         )
         if (result.ok) return res.json({ success: true, token: result.token })
         if (result.error === 'rate_limited') {
@@ -146,6 +157,10 @@ export const createAccountRouter = (
         }
         if (result.error === 'no_account') {
           return res.status(409).json({ error: NO_ACCOUNT_RECORD_ERROR, success: false })
+        }
+        if (result.error === 'signed_out') {
+          const error = result.saved ? PASSWORD_CHANGED_SIGNED_OUT_ERROR : SIGNED_OUT_ERROR
+          return res.status(401).json({ error, success: false })
         }
         res.status(401).json({ error: WRONG_CURRENT_PASSWORD_ERROR, success: false })
       },
@@ -171,6 +186,10 @@ export const createAccountRouter = (
         }
         if (result.error === 'wrong_password') {
           return res.status(401).json({ error: WRONG_CURRENT_PASSWORD_ERROR, success: false })
+        }
+        if (result.error === 'signed_out') {
+          const error = result.saved ? PASSWORD_REMOVED_SIGNED_OUT_ERROR : SIGNED_OUT_ERROR
+          return res.status(401).json({ error, success: false })
         }
         const conflicts = {
           no_account: NO_ACCOUNT_RECORD_ERROR,

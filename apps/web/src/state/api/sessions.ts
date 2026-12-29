@@ -3,7 +3,8 @@ import type { SessionInfoResponse, SessionTokenResponse } from '@aurboda/api-spe
 import axios from 'axios'
 
 import { API_URL } from '../../config'
-import { auth } from '../auth'
+import { isEmbedded } from '../../embed'
+import { auth, type AuthState, storedAuth } from '../auth'
 
 export const getSession = async (): Promise<SessionInfoResponse> => {
   const response = await axios.get<SessionInfoResponse>(`${API_URL}/auth/session`, {
@@ -22,14 +23,26 @@ export const renewSessionToken = async (token: string): Promise<string> => {
   return response.data.token
 }
 
+/**
+ * Takes over the session that ended the one `user` asked with. Not when the account changed meanwhile, here
+ * or in another tab: that would undo it.
+ */
+export const replaceSession = (
+  user: string | undefined,
+  session: Pick<AuthState, 'token' | 'token_renewed_at'> & Partial<Pick<AuthState, 'confirmed_for'>>,
+): void => {
+  if (auth.value.user !== user || (!isEmbedded() && storedAuth().user !== user)) return
+  auth.value = { ...auth.value, ...session }
+}
+
 /** Ends every other session of the account; the token it answers replaces the one held, which no longer works. */
 export const signOutEverywhere = async (): Promise<string> => {
-  const { token } = auth.value
+  const { token, user } = auth.value
   const response = await axios.post<SessionTokenResponse>(
     `${API_URL}/auth/sessions/revoke-all`,
     {},
     { headers: { Authorization: `Bearer ${token}` } },
   )
-  auth.value = { ...auth.value, token: response.data.token, token_renewed_at: Date.now() }
+  replaceSession(user, { token: response.data.token, token_renewed_at: Date.now() })
   return response.data.token
 }

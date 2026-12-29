@@ -42,6 +42,15 @@ export const bearerToken = (header: unknown): string | null =>
 export const askingToken = (req: Pick<Request, 'headers'>): string =>
   bearerToken(req.headers.authorization) ?? ''
 
+/** Whose valid session token this is, or null. */
+export const sessionUser = (auth: Pick<Auth, 'getUsernameFromToken'>, token: string): string | null => {
+  try {
+    return auth.getUsernameFromToken(token)
+  } catch {
+    return null
+  }
+}
+
 export const isApiTokenRequest = (req: Request): boolean => {
   const token = bearerToken(req.headers.authorization)
   return token !== null && isApiToken(token)
@@ -77,11 +86,8 @@ export const createBearerUser = ({ apiTokens, auth }: BearerAuthDeps): BearerAut
       const found = await apiTokens.find(token)
       return found && { found, kind: 'api_token' }
     }
-    try {
-      return { kind: 'session', user: auth.getUsernameFromToken(token) }
-    } catch {
-      return null
-    }
+    const user = sessionUser(auth, token)
+    return user === null ? null : { kind: 'session', user }
   }
 
   const credentialOf = (req: Request): Promise<Credential> => {

@@ -98,8 +98,9 @@ the account's other sessions (below), records "Password changed in Settings; oth
 out" in the audit log and mails "Your Aurboda password was changed" to a verified address.
 
 Over the API it is `POST /account/password` `{ current_password, new_password }`, which answers
-`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
-sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
+`{ success, token }`: `401` for a wrong current password, or when the session was ended while the
+request ran (the error says whether the password was changed by then), `409` for an account without a
+password sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
 then only says so), `429` after too many failed sign-ins. It needs a signed-in session: an API token
 is refused with `403`, and there is no MCP tool. A read-only account can change its password.
 
@@ -115,7 +116,7 @@ removed; other sessions signed out" in the audit log and mails "Your Aurboda pas
 to a verified address.
 
 Over the API it is `DELETE /account/password` `{ current_password }`, which answers
-`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
+`{ success, token }`: `401` for a wrong current password or a session ended meanwhile, as above, `409` for an account without a password
 sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
 change it needs a signed-in session and has no MCP tool.
 
