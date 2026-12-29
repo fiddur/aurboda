@@ -4,8 +4,10 @@ import type { MetricCatalogGroup, StoredMetricCatalogEntry } from './metric-cata
 
 import { searchFold } from '../search-fold.ts'
 import {
+  aurbodaOnlyMetrics,
   contextualHrvMetrics,
   createDataResponseSchema,
+  cumulativeMetrics,
   type CustomMetricDefinition,
   type DataSource,
   hrZoneMetrics,
@@ -209,6 +211,16 @@ export const ownedMeasurementSources: Partial<Record<DataSource, MeasurementOwne
 
 export const measurementOwnerOf = (source: string): MeasurementOwner | undefined =>
   Object.hasOwn(ownedMeasurementSources, source) ? ownedMeasurementSources[source as DataSource] : undefined
+
+/**
+ * A synced value of a metric that is counted per day (steps, distance, floors). A value of the user's own is taken for
+ * the whole day, so a synced one, which may be a minute of it, cannot become one by an edit.
+ */
+export const isSyncedDayCount = (metric: string, source: string): boolean =>
+  source !== 'aurboda' &&
+  isValidMetric(metric) &&
+  cumulativeMetrics.includes(metric) &&
+  !aurbodaOnlyMetrics.includes(metric)
 
 export const metricOriginSchema = z.enum(['built_in', 'custom', 'no_definition']).meta({
   description:

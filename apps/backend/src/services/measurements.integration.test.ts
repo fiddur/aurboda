@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import {
   deleteTimeSeriesPoint,
+  getDailyAggregateValue,
   getNotesByEntityIds,
   getTimeSeriesWithSource,
   insertCustomMetricDefinition,
@@ -351,6 +352,74 @@ describe('measurements', () => {
           { new_value: 2600 },
         ),
       ).toMatchObject({ error: expect.stringContaining('is read from garmin only'), error_code: 'invalid' })
+    })
+
+    test('leaves a synced value of a metric counted per day alone, which can be deleted', async () => {
+      const user = getTestUser()
+      const minutes = ['08:00', '08:01', '08:02'].map((time) => ({
+        metric: 'steps',
+        source: 'polar' as const,
+        time: at(time),
+        value: 100,
+      }))
+      await insertTimeSeries(user, minutes)
+
+      expect(await updateMeasurement(user, 'steps', minutes[0]!, { new_value: 40 })).toEqual({
+        error: '"steps" is counted per day, so a synced value cannot be changed. It can be deleted.',
+        error_code: 'invalid',
+        ok: false,
+      })
+      expect(await getDailyAggregateValue(user, 'steps', at('12:00'))).toBe(300)
+
+      await deleteMetric(user, 'steps', at('08:00'), 'polar')
+      expect(await getDailyAggregateValue(user, 'steps', at('12:00'))).toBe(200)
+    })
+
+    test('counts the user’s own daily total where it was moved to, and as it was changed', async () => {
+      const user = getTestUser()
+      await addMetric(user, { metric: 'steps', time: at('00:00'), value: 12_000 })
+      const own = { source: 'aurboda', time: at('00:00') }
+
+      await updateMeasurement(user, 'steps', own, { new_value: 8000 })
+      expect(await getDailyAggregateValue(user, 'steps', at('12:00'))).toBe(8000)
+
+      await updateMeasurement(user, 'steps', own, { new_time: '2026-03-02T00:00:00Z' })
+      expect(await getDailyAggregateValue(user, 'steps', at('12:00'))).toBeNull()
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2026-03-02T12:00:00Z'))).toBe(8000)
+    })
+
+    test('refuses a source the metric is not read from', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'calories_total', source: 'garmin', time: at('00:00'), value: 2500 },
+      ])
+      expect(
+        await updateMeasurement(
+          user,
+          'calories_total',
+          { source: 'garmin', time: at('00:00') },
+          { new_value: 2600 },
+        ),
+      ).toMatchObject({ error: '"calories_total" is not read from garmin.', error_code: 'invalid' })
+    })
+
+    test('of two edits to one free time, one is refused and keeps its place', async () => {
+      const user = getTestUser()
+      await addMetric(user, { metric: 'weight', time: at('08:00'), value: 70 })
+      await addMetric(user, { metric: 'weight', time: at('09:00'), value: 80 })
+
+      const move = (time: string) =>
+        updateMeasurement(
+          user,
+          'weight',
+          { source: 'aurboda', time: at(time) },
+          { new_time: '2026-03-01T10:00:00Z' },
+        )
+      const results = await Promise.all([move('08:00'), move('09:00')])
+
+      expect(results.filter((result) => result.ok)).toHaveLength(1)
+      expect(results.find((result) => !result.ok)).toMatchObject({ error_code: 'conflict' })
+      expect((await stored(user, 'weight')).map(({ value }) => value).toSorted()).toEqual([70, 80])
     })
 
     test('refuses an empty change, and a measurement that is not there', async () => {

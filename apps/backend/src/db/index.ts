@@ -142,6 +142,7 @@ export {
   getMetricEnds,
   getMetricSources,
   getStoredMetricNames,
+  insertMeasurement,
   lockMeasurement,
   type MeasurementCursor,
   type MeasurementRow,

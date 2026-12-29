@@ -220,7 +220,7 @@ export const registerMetricTools = (server: McpServer, user: string) => {
 
   server.tool(
     'update_metric',
-    "Edit one measurement, given by metric name, time and source as list_measurements answers them: new_value, new_time or both. The edited value is stored as the user's own (source aurboda), also when it was synced, and takes the measurement's place together with its notes. Refused for a metric Aurboda calculates or works out from another one, and for a value of a lab report, a check-in or a test, which is changed there. To change a metric's definition use update_custom_metric.",
+    "Edit one measurement, given by metric name, time and source as list_measurements answers them: new_value, new_time or both. The edited value is stored as the user's own (source aurboda), also when it was synced, and takes the measurement's place together with its notes. Refused for a metric Aurboda calculates or works out from another one, for a value of a lab report, a check-in or a test, which is changed there, and for synced steps, distance and floors, which are counted per day (those can be deleted). To change a metric's definition use update_custom_metric.",
     {
       metric: z.string().describe(metricDescription),
       new_time: z.string().optional().describe('New time of the measurement in ISO 8601 format'),

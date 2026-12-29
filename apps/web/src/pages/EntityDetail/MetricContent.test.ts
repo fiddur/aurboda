@@ -58,7 +58,12 @@ beforeEach(() => {
   mocks.fetchCustomMetrics.mockResolvedValue([])
   mocks.fetchMetricCatalog.mockResolvedValue({ entries: [], groups: [], version: '' })
   mocks.fetchMetricTimeSeriesWithSource.mockImplementation(async (metric: string) =>
-    ['withings', 'aurboda', 'lab_report'].map((source) => ({ metric, source, time, value: 72.4 })),
+    ['withings', 'aurboda', 'lab_report', 'health_connect_aggregate'].map((source) => ({
+      metric,
+      source,
+      time,
+      value: 72.4,
+    })),
   )
   mocks.updateMeasurement.mockResolvedValue({ id: idOf('weight', 'aurboda'), success: true })
   mocks.deleteMetricPoint.mockResolvedValue(undefined)
@@ -120,6 +125,23 @@ describe('MetricContent', () => {
     expect(root.querySelectorAll('button')).toHaveLength(0)
     expect(root.textContent).toContain('This value comes from a lab report.')
     expect([...root.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toContain('/reports')
+  })
+
+  it('offers only to delete a synced value of a metric counted per day', async () => {
+    await show('steps', 'health_connect_aggregate')
+    expect(root.querySelector('.btn-edit')).toBeNull()
+    expect(button('Delete')).toBeDefined()
+    expect(root.textContent).toContain('counted per day, so a synced value cannot be changed')
+
+    await show('steps', 'aurboda')
+    expect(root.querySelector('.btn-edit')).not.toBeNull()
+  })
+
+  it('says that calories may be calculated again', async () => {
+    await show('calories_active', 'aurboda')
+    expect(root.textContent).not.toContain('Aurboda calculates calories')
+    await edit()
+    expect(root.textContent).toContain('Aurboda calculates calories from your heart rate')
   })
 
   it('says that a measurement does not exist, and leads to the ones that do', async () => {

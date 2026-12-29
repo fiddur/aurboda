@@ -64,6 +64,11 @@ link to the measurements around it.
 - A value Aurboda **calculates** cannot be changed or deleted. A value that belongs to a
   [lab report](lab-reports.md), a [check-in](check-ins.md) or a [test](tests.md) is changed there, and
   its page links to them.
+- **Steps, distance and floors** are counted per day, and a value of your own is taken for the whole day.
+  So only your own can be edited, not a synced one, which may be a single minute. A synced one can be
+  deleted, and then no longer counts, in goals and the daily summary either.
+- **Active and total calories** are [calculated from your heart rate](calories.md), but can be given by hand
+  as well. When they are calculated again, that replaces a value you edited, and one you deleted is back.
 - A metric read from one chosen provider only ([calories](calories.md#calories-from-a-provider)) cannot
   be edited while it is, since a value of yours would not show.
 

@@ -9,6 +9,7 @@ import { EntityActions } from './EntityActions'
 import { MetricDetail } from './MetricDetail'
 import {
   draftChanges,
+  isRecalculated,
   type MetricDraft,
   metricDraftOf,
   type MetricEditing,
@@ -25,27 +26,37 @@ export const MetricContent = ({ entityId }: { entityId: string }) => {
   return <MetricEntityContent key={entityId} entityId={entityId} entity={entity} />
 }
 
+const editableNote = (metric: string, source: string): string | undefined => {
+  if (isRecalculated(metric)) {
+    return 'Aurboda calculates calories from your heart rate, and may replace your value when it does so again.'
+  }
+  return source === 'aurboda' ? undefined : 'Saving stores your own value in its place.'
+}
+
 const EditingNote = ({
   editing,
   isEditing,
+  metric,
   source,
 }: {
   editing: MetricEditing
   isEditing: boolean
+  metric: string
   source: string
 }) => {
-  if (editing === 'editable') {
-    return isEditing && source !== 'aurboda' ? (
-      <p class="metric-entity-note">Saving stores your own value in its place.</p>
-    ) : null
+  if (typeof editing === 'object') {
+    return (
+      <p class="metric-entity-note">
+        This value comes from {editing.label}. <a href={editing.path}>Change it there.</a>
+      </p>
+    )
   }
-  return editing === 'calculated' ? (
-    <p class="metric-entity-note">Calculated by Aurboda.</p>
-  ) : (
-    <p class="metric-entity-note">
-      This value comes from {editing.label}. <a href={editing.path}>Change it there.</a>
-    </p>
-  )
+  const note = {
+    calculated: 'Calculated by Aurboda.',
+    editable: isEditing ? editableNote(metric, source) : undefined,
+    only_deletable: 'This is counted per day, so a synced value cannot be changed. You can delete it.',
+  }[editing]
+  return note ? <p class="metric-entity-note">{note}</p> : null
 }
 
 const MetricEntityContent = ({ entityId, entity }: { entityId: string; entity: MetricEntity }) => {
@@ -97,7 +108,7 @@ const MetricEntityContent = ({ entityId, entity }: { entityId: string; entity: M
 
   return (
     <>
-      {point && editing === 'editable' && (
+      {point && (editing === 'editable' || editing === 'only_deletable') && (
         <EntityActions
           entityType="metric"
           entityId={`${entity.time}|${metric}|${point.source}`}
@@ -107,7 +118,7 @@ const MetricEntityContent = ({ entityId, entity }: { entityId: string; entity: M
             route(metricMeasurementsHref(metric, time), true)
             void invalidateMeasurements(queryClient)
           }}
-          canEdit={true}
+          canEdit={editing === 'editable'}
           isMerged={false}
           isEditing={draft !== null}
           onStartEditing={() => {
@@ -139,7 +150,9 @@ const MetricEntityContent = ({ entityId, entity }: { entityId: string; entity: M
         draft={draft}
         onDraftChange={setDraft}
       />
-      {point && <EditingNote editing={editing} isEditing={draft !== null} source={point.source} />}
+      {point && (
+        <EditingNote editing={editing} isEditing={draft !== null} metric={metric} source={point.source} />
+      )}
       <p class="metric-entity-note">
         <a href={metricMeasurementsHref(metric, time, { toTheMinute: true })}>
           Other measurements around this time

@@ -1,5 +1,8 @@
 import {
+  aurbodaOnlyMetrics,
   isComputedMetric,
+  isSyncedDayCount,
+  isValidMetric,
   type MeasurementOwner,
   measurementOwnerOf,
   metricDerivedFrom,
@@ -34,12 +37,16 @@ export const pointOfEntity = <T extends { source: string; time: Date }>(
       point.time.getTime() === new Date(time).getTime() && (source === undefined || point.source === source),
   ) ?? null
 
-export type MetricEditing = 'editable' | 'calculated' | MeasurementOwner
+export type MetricEditing = 'editable' | 'only_deletable' | 'calculated' | MeasurementOwner
 
 export const metricEditing = (metric: string, source: string): MetricEditing =>
   isComputedMetric(metric) || metricDerivedFrom(metric)
     ? 'calculated'
-    : (measurementOwnerOf(source) ?? 'editable')
+    : (measurementOwnerOf(source) ?? (isSyncedDayCount(metric, source) ? 'only_deletable' : 'editable'))
+
+/** Aurboda calculates it from the heart rate and replaces what is stored, but it can be given by hand as well. */
+export const isRecalculated = (metric: string): boolean =>
+  isValidMetric(metric) && aurbodaOnlyMetrics.includes(metric)
 
 export interface MetricDraft {
   /** yyyy-MM-ddTHH:mm, as a datetime-local input has it. */

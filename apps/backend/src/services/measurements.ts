@@ -1,5 +1,6 @@
 import {
   getMetricUnit,
+  isSyncedDayCount,
   type MeasurementsPage,
   type MeasurementsQuery,
   MEASUREMENTS_DEFAULT_LIMIT,
@@ -13,6 +14,7 @@ import {
   getMeasurementsPage,
   getMetricEnds,
   getMetricSources,
+  insertMeasurement,
   insertTimeSeries,
   lockMeasurement,
   type MeasurementCursor,
@@ -39,7 +41,7 @@ export const MEASUREMENT_NOT_FOUND = 'Measurement not found'
 export const MEASUREMENT_TIME_TAKEN = 'There is already a value of yours at that time.'
 
 /** The source of the values the user gives by hand. */
-const OWN_SOURCE = 'aurboda'
+const OWN_SOURCE = 'aurboda' as const
 
 /** At most 17 digits of microseconds: more could be a time PostgreSQL does not have. */
 const CURSOR_RE = /^(-?\d{1,17})\|(.+)$/s
@@ -126,6 +128,10 @@ const updateRefusal = (
   if (readFrom && !readFrom.includes(OWN_SOURCE)) {
     return `"${metric}" is read from ${readFrom.join(', ')} only, so a value of yours would not be shown.`
   }
+  if (readFrom && !readFrom.includes(source)) return `"${metric}" is not read from ${source}.`
+  if (isSyncedDayCount(metric, source)) {
+    return `"${metric}" is counted per day, so a synced value cannot be changed. It can be deleted.`
+  }
   return undefined
 }
 
@@ -156,16 +162,14 @@ export const updateMeasurement = async (
       const rangeError =
         changes.new_value === undefined ? null : validateCustomMetricRange(customMetrics, metric, value)
       if (rangeError) return refuse(rangeError)
+      const own = { metric, source: OWN_SOURCE, time: newTime, unit: stored.unit, value }
       if (moved) {
-        if (await lockMeasurement(tx, metric, newTime, OWN_SOURCE)) {
-          return refuse(MEASUREMENT_TIME_TAKEN, 'conflict')
-        }
+        if (!(await insertMeasurement(tx, own))) return refuse(MEASUREMENT_TIME_TAKEN, 'conflict')
         await deleteTimeSeriesPoint(tx, metric, time, source)
         await reanchorNotes(tx, 'metric', [oldId], newId)
+      } else {
+        await insertTimeSeries(tx, [own])
       }
-      await insertTimeSeries(tx, [{ metric, source: OWN_SOURCE, time: newTime, unit: stored.unit, value }], {
-        revive_deleted: true,
-      })
       return { ok: true, value: { unit: stored.unit, value } }
     },
   )

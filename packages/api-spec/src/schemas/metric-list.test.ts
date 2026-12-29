@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import { contextualHrvMetrics, hrZoneMetrics, validMetrics } from './common.ts'
 import { metricCatalogGroups } from './metric-catalog.ts'
 import {
+  isSyncedDayCount,
   measurementOwnerOf,
   metricDerivedFrom,
   metricListGroups,
@@ -88,5 +89,15 @@ describe('measurementOwnerOf', () => {
     assert.deepEqual(measurementOwnerOf('lab_report'), { label: 'a lab report', path: '/reports' })
     assert.equal(measurementOwnerOf('oura'), undefined)
     assert.equal(measurementOwnerOf('constructor'), undefined)
+  })
+})
+
+describe('isSyncedDayCount', () => {
+  it('holds for what is synced of a metric counted per day', () => {
+    assert.equal(isSyncedDayCount('steps', 'polar'), true)
+    assert.equal(isSyncedDayCount('floors_climbed', 'health_connect_aggregate'), true)
+    assert.equal(isSyncedDayCount('steps', 'aurboda'), false)
+    assert.equal(isSyncedDayCount('calories_active', 'garmin'), false)
+    assert.equal(isSyncedDayCount('weight', 'withings'), false)
   })
 })

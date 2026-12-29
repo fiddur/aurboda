@@ -56,6 +56,12 @@ describe('metricEditing', () => {
     expect(metricEditing('fitness_score', 'aurboda')).toBe('calculated')
   })
 
+  it('leaves a synced value of a metric counted per day to be deleted only', () => {
+    expect(metricEditing('steps', 'polar')).toBe('only_deletable')
+    expect(metricEditing('distance', 'health_connect_aggregate')).toBe('only_deletable')
+    expect(metricEditing('steps', 'aurboda')).toBe('editable')
+  })
+
   it('points at the record a value belongs to', () => {
     expect(metricEditing('ldl_cholesterol', 'lab_report')).toMatchObject({ path: '/reports' })
   })

@@ -9,6 +9,7 @@ import {
   getMetricEnds,
   getMetricSources,
   getStoredMetricNames,
+  insertMeasurement,
   lockMeasurement,
   type MeasurementRow,
 } from './measurements.ts'
@@ -228,6 +229,25 @@ describe('measurements', () => {
       expect(await lock()).toEqual({ unit: 'kg', value: 70 })
       await deleteTimeSeriesPoint(user, 'weight', at('08:00'), 'withings')
       expect(await lock()).toBeUndefined()
+    })
+  })
+
+  describe('insertMeasurement', () => {
+    test('stores at a free time and over a deleted point, never over a live one', async () => {
+      const user = getTestUser()
+      const insert = (value: number, unit = 'kg') =>
+        withUserTransaction(user, (tx) =>
+          insertMeasurement(tx, { metric: 'weight', source: 'aurboda', time: at('08:00'), unit, value }),
+        )
+      const row = async () => (await query(user, 'SELECT value, unit, deleted_at FROM time_series')).rows
+
+      expect(await insert(70)).toBe(true)
+      expect(await insert(71)).toBe(false)
+      expect(await row()).toEqual([{ deleted_at: null, unit: 'kg', value: 70 }])
+
+      await deleteTimeSeriesPoint(user, 'weight', at('08:00'), 'aurboda')
+      expect(await insert(72, 'lb')).toBe(true)
+      expect(await row()).toEqual([{ deleted_at: null, unit: 'lb', value: 72 }])
     })
   })
 

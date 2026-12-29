@@ -260,7 +260,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     patch: {
       description:
-        "Edit one measurement, addressed by its time and source: its value, its time or both. The edited value is stored as the user's own (source `aurboda`), whatever the source was, and takes the measurement's place together with its notes. Refused for a metric Aurboda calculates or works out from another one, and for a value that belongs to a lab report, a check-in or a test, which is changed there.",
+        "Edit one measurement, addressed by its time and source: its value, its time or both. The edited value is stored as the user's own (source `aurboda`), whatever the source was, and takes the measurement's place together with its notes. Refused for a metric Aurboda calculates or works out from another one, for a value that belongs to a lab report, a check-in or a test, which is changed there, and for synced steps, distance and floors, which are counted per day (those can be deleted).",
       requestBody: { content: { 'application/json': { schema: updateMeasurementBodySchema } } },
       requestParams: { path: metricPathSchema, query: measurementKeyQuerySchema },
       responses: {

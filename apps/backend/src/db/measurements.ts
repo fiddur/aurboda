@@ -2,6 +2,8 @@
  * Single measurements of `time_series`, and the list of what it holds. The table can hold tens of millions of
  * rows, so nothing here counts or scans them: each read is a bounded number of steps in one of its indexes.
  */
+import type { DataSource } from '@aurboda/api-spec'
+
 import type { Queryable } from './pool.ts'
 
 import { query } from './connection.ts'
@@ -152,6 +154,22 @@ export const getMeasurementsPage = async (
     params,
   )
   return result.rows
+}
+
+/** Stores the point where there is none, or only a deleted one; false, and nothing written, where one is live. */
+export const insertMeasurement = async (
+  tx: Queryable,
+  point: { metric: string; source: DataSource; time: Date; unit: string; value: number },
+): Promise<boolean> => {
+  const result = await query(
+    tx,
+    `INSERT INTO time_series (time, metric, value, unit, source) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (time, metric, source) DO UPDATE SET
+       value = EXCLUDED.value, unit = EXCLUDED.unit, updated_at = NOW(), deleted_at = NULL
+     WHERE time_series.deleted_at IS NOT NULL`,
+    [point.time, point.metric, point.value, point.unit, point.source],
+  )
+  return (result.rowCount ?? 0) > 0
 }
 
 /** The live point of this key, locked until the transaction ends; undefined when there is none. */
