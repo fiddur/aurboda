@@ -321,8 +321,8 @@ dashboard's bar, trend and combined chart cards. It takes no `pattern`.
 **What is counted** is what [search](#finding-entries) lists: the live thread roots of the
 chosen types (free-standing `time` and `day` entries by default) whose parent is live;
 replies never count. An entry falls in the bucket of its anchor -- a `day` entry the start
-of its date, a timed one its `start_time` -- in `tz` (UTC when omitted; the web app sends
-the browser's zone).
+of its date, a timed one its `start_time` -- in `tz` (when omitted UTC, over
+MCP your timezone; the web app sends the browser's zone).
 
 - `aggregation=count` counts entries; `sum` sums the words written, counted in the entry's
   own text (not its title or replies), an empty entry 0. `mean` and `max` are refused.

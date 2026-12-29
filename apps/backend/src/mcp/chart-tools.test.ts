@@ -27,6 +27,26 @@ const buildTool = (name: string): ToolHandler => {
 const call = async (params: Record<string, unknown>, tool = 'get_chart_first_day') =>
   JSON.parse((await buildTool(tool)(params)).content[0].text)
 
+describe('MCP query_chart_data', () => {
+  const params = { bucket_size: '1d', pattern: 'weight', source_type: 'metric' }
+
+  test.each([
+    ["the user's zone when tz is absent", {}, 'Europe/Oslo', '2026-12-29T00:00:00+01:00'],
+    ['the zone asked for', { tz: 'UTC' }, 'UTC', '2026-12-28T23:00:00+00:00'],
+  ])('lays the buckets and says when they start in %s', async (_name, given, tz, bucket_start) => {
+    vi.mocked(getChartData).mockReset()
+    vi.mocked(getChartData).mockResolvedValue({
+      buckets: [{ bucket_start: '2026-12-28T23:00:00.000Z', value: 80 }],
+    })
+    expect(await call({ ...params, ...given }, 'query_chart_data')).toEqual({
+      data: { buckets: [{ bucket_start, value: 80 }] },
+      success: true,
+      tz,
+    })
+    expect(vi.mocked(getChartData).mock.calls[0]).toEqual(['tester', expect.objectContaining({ tz })])
+  })
+})
+
 describe('MCP get_chart_first_day', () => {
   beforeEach(() => {
     vi.mocked(getChartFirstDay).mockReset()

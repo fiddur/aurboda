@@ -285,15 +285,27 @@ export const sharedFoodItemOverrideResponseSchema = createDataResponseSchema(
 
 export type SharedFoodItemOverrideResponse = z.infer<typeof sharedFoodItemOverrideResponseSchema>
 
+const toolNutrientsSchema = nutrientFieldsSchema.strict().optional().meta({
+  description:
+    'Amounts per default quantity, by nutrient, e.g. { calories: 120, protein: 3.2, carbs: 20 }. describe_tools lists every name with its unit.',
+})
+
+const addFoodItemFieldsSchema = z.object({
+  default_quantity: z.number().optional().meta({ description: 'Default quantity' }),
+  default_unit: z.string().max(100).optional().meta({ description: 'Default unit' }),
+  icon: z.string().optional().meta({ description: 'Icon (emoji or image URL)' }),
+  name: z.string().min(1).max(255).meta({ description: 'Food item name' }),
+  source: z.string().max(50).optional().meta({ description: 'Data source' }),
+})
+
 export const addFoodItemBodySchema = nutrientFieldsSchema
-  .extend({
-    default_quantity: z.number().optional().meta({ description: 'Default quantity' }),
-    default_unit: z.string().max(100).optional().meta({ description: 'Default unit' }),
-    icon: z.string().optional().meta({ description: 'Icon (emoji or image URL)' }),
-    name: z.string().min(1).max(255).meta({ description: 'Food item name' }),
-    source: z.string().max(50).optional().meta({ description: 'Data source' }),
-  })
+  .extend(addFoodItemFieldsSchema.shape)
   .meta({ description: 'Create a canonical food item', id: 'AddFoodItemBody' })
+
+/** `AddFoodItemBody` for the MCP tool: some 80 more top-level parameters would weigh on every tool list. */
+export const addFoodItemToolSchema = addFoodItemFieldsSchema
+  .extend({ nutrients: toolNutrientsSchema })
+  .meta({ description: 'Input for creating a canonical food item over MCP', id: 'AddFoodItemToolInput' })
 
 export type AddFoodItemBody = z.infer<typeof addFoodItemBodySchema>
 
@@ -304,14 +316,23 @@ export type AddFoodItemBody = z.infer<typeof addFoodItemBodySchema>
  * Use the dedicated `PUT /food-items/:id/default-portion` endpoint (or the
  * `set_default_food_item_portion` MCP tool) instead.
  */
+const updateFoodItemFieldsSchema = z.object({
+  default_quantity: z.number().nullable().optional(),
+  default_unit: z.string().max(100).nullable().optional(),
+  icon: z.string().max(2048).nullable().optional(),
+  name: z.string().min(1).max(255).optional(),
+})
+
 export const updateFoodItemBodySchema = nutrientFieldsSchema
-  .extend({
-    default_quantity: z.number().nullable().optional(),
-    default_unit: z.string().max(100).nullable().optional(),
-    icon: z.string().max(2048).nullable().optional(),
-    name: z.string().min(1).max(255).optional(),
-  })
+  .extend(updateFoodItemFieldsSchema.shape)
   .meta({ description: 'Update a food item — only provided fields are changed', id: 'UpdateFoodItemBody' })
+
+export const updateFoodItemToolSchema = updateFoodItemFieldsSchema
+  .extend({ nutrients: toolNutrientsSchema })
+  .meta({
+    description: 'Input for updating a food item over MCP: only provided fields are changed',
+    id: 'UpdateFoodItemToolInput',
+  })
 
 export type UpdateFoodItemBody = z.infer<typeof updateFoodItemBodySchema>
 
