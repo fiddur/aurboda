@@ -46,6 +46,10 @@ describe('type guards', () => {
     expect(parseDataSource('lastfm')).toBe('lastfm')
   })
 
+  test('parseDataSource reads a source that only a later release writes', () => {
+    expect(parseDataSource('sleep_as_android')).toBe('sleep_as_android')
+  })
+
   test('parseDataSource throws on invalid source', () => {
     expect(() => parseDataSource('invalid')).toThrow('Invalid DataSource')
   })
