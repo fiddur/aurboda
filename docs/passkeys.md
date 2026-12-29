@@ -20,7 +20,8 @@ never leave that device — the server only stores the public key.
   1Password, Samsung Pass, etc.). Signing up with a passkey and
   **Add a passkey** in Settings work in the app too, through the same
   Credential Manager (see
-  [Creating passkeys in the Android app](#creating-passkeys-in-the-android-app)).
+  [Creating passkeys in the Android app](#creating-passkeys-in-the-android-app)). So does **Use a
+  passkey** when a page asks to "Confirm it's you".
 - **Cross-platform**: A passkey registered from the web on the same
   domain is also offered to the Android app via Digital Asset Links.
 - **Where something wants a password**: OwnTracks, for one, signs in with

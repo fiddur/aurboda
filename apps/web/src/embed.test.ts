@@ -2,20 +2,26 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
   AUTH_HANDBACK_BRIDGE,
+  canConfirmNatively,
   canCreatePasskeyNatively,
   canHandBackAuth,
   canStartNativeOidc,
   computeEmbedded,
   computePlayStoreBuild,
+  confirmNatively,
   createPasskeyNatively,
   handBackAuthToNative,
   initialAuth,
   isNativePasskeyError,
   NATIVE_AUTH_EVENT,
+  NATIVE_CONFIRM_BRIDGE,
+  NATIVE_CONFIRM_PROVIDER_TIMEOUT_MS,
   NATIVE_OIDC_BRIDGE,
   NATIVE_PASSKEY_BRIDGE,
-  type NativePasskeyBridge,
+  NATIVE_PASSKEY_TIMEOUT_MS,
+  type NativeReplyBridge,
   parseNativeAuth,
+  parseNativeConfirmReply,
   parseNativePasskeyReply,
   readNativeAuth,
   startNativeOidc,
@@ -279,31 +285,35 @@ describe('parseNativePasskeyReply', () => {
   })
 })
 
+type Listener = (event: { data: unknown }) => void
+
+/** The app's end of an object it answers through, with [answer] as its reply to each request. */
+const fakeBridge = <Request extends { id: string }>(answer?: (request: Request) => unknown) => {
+  const listeners = new Set<Listener>()
+  const posted: Request[] = []
+  const reply = (message: unknown) => {
+    for (const listener of listeners) listener({ data: JSON.stringify(message) })
+  }
+  const bridge: NativeReplyBridge = {
+    addEventListener: (_type, listener) => void listeners.add(listener),
+    postMessage: (message) => {
+      const request = JSON.parse(message) as Request
+      posted.push(request)
+      if (answer) queueMicrotask(() => reply(answer(request)))
+    },
+    removeEventListener: (_type, listener) => void listeners.delete(listener),
+  }
+  return { bridge, listeners, posted, reply }
+}
+
 describe('createPasskeyNatively', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  type Listener = (event: { data: unknown }) => void
-
   const fakeApp = (answer?: (request: { id: string; options_json: string }) => unknown) => {
-    const listeners = new Set<Listener>()
-    const posted: { id: string; options_json: string }[] = []
-    const bridge: NativePasskeyBridge = {
-      addEventListener: (_type, listener) => void listeners.add(listener),
-      postMessage: (message) => {
-        const request = JSON.parse(message) as { id: string; options_json: string }
-        posted.push(request)
-        if (answer) {
-          const reply = answer(request)
-          queueMicrotask(() => {
-            for (const listener of [...listeners]) listener({ data: JSON.stringify(reply) })
-          })
-        }
-      },
-      removeEventListener: (_type, listener) => void listeners.delete(listener),
-    }
-    return { listeners, posted, target: { AurbodaPasskey: bridge } }
+    const { bridge, ...app } = fakeBridge(answer)
+    return { ...app, target: { AurbodaPasskey: bridge } }
   }
 
   test('posts the options with a valid id and resolves with the response for that id', async () => {
@@ -344,7 +354,7 @@ describe('createPasskeyNatively', () => {
   })
 
   test('falls back to onmessage when the object has no listeners', async () => {
-    const bridge: NativePasskeyBridge = {
+    const bridge: NativeReplyBridge = {
       onmessage: null,
       postMessage: (message) => {
         const { id } = JSON.parse(message) as { id: string }
@@ -367,5 +377,147 @@ describe('createPasskeyNatively', () => {
 
   test('the object name matches the one the Android app installs', () => {
     expect(NATIVE_PASSKEY_BRIDGE).toBe('AurbodaPasskey')
+  })
+})
+
+describe('parseNativeConfirmReply', () => {
+  test('reads the token with its account, or the error with the account it names', () => {
+    expect(parseNativeConfirmReply('{"id":"r1","token":"t","username":"ada"}', 'r1')).toEqual({
+      token: 't',
+      username: 'ada',
+    })
+    expect(
+      parseNativeConfirmReply(
+        '{"id":"r1","error":{"code":"other_account","message":"m","username":"bob"}}',
+        'r1',
+      ),
+    ).toEqual({ error: { code: 'other_account', message: 'm', username: 'bob' } })
+    expect(
+      parseNativeConfirmReply(
+        '{"id":"r1","error":{"code":"other_account","message":"m","username":7}}',
+        'r1',
+      ),
+    ).toEqual({ error: { code: 'other_account', message: 'm' } })
+  })
+
+  test('ignores a reply to another request, and anything malformed', () => {
+    expect(parseNativeConfirmReply('{"id":"r2","token":"t","username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"token":"t","username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":"","username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":7,"username":"ada"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":"t"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","token":"t","username":7}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1","error":{"code":"failed"}}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('{"id":"r1"}', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('not json', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply('null', 'r1')).toBeNull()
+    expect(parseNativeConfirmReply({ id: 'r1', token: 't', username: 'ada' }, 'r1')).toBeNull()
+  })
+})
+
+describe('confirmNatively', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  type Request = { id: string; method: string; provider_id?: string; login_hint?: string }
+  const fakeApp = (answer?: (request: Request) => unknown) => {
+    const { bridge, ...app } = fakeBridge(answer)
+    return { ...app, target: { AurbodaConfirm: bridge } }
+  }
+
+  test('asks for a passkey under an id of its own, and answers with the token', async () => {
+    const { listeners, posted, target } = fakeApp(({ id }) => ({ id, token: 't', username: 'ada' }))
+    await expect(confirmNatively({ method: 'passkey' }, target)).resolves.toEqual({
+      token: 't',
+      username: 'ada',
+    })
+    await confirmNatively({ method: 'passkey' }, target)
+    expect(posted[0]).toEqual({ id: posted[0].id, method: 'passkey' })
+    expect(posted[0].id).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+    expect(posted[1].id).not.toBe(posted[0].id)
+    expect(listeners.size).toBe(0)
+  })
+
+  test('asks for a provider, with the email when there is one', async () => {
+    const { posted, target } = fakeApp(({ id }) => ({ id, token: 't', username: 'ada' }))
+    await confirmNatively({ login_hint: 'a@b.se', method: 'provider', provider_id: 'google' }, target)
+    await confirmNatively({ method: 'provider', provider_id: 'work' }, target)
+    expect(posted).toEqual([
+      { id: posted[0].id, login_hint: 'a@b.se', method: 'provider', provider_id: 'google' },
+      { id: posted[1].id, method: 'provider', provider_id: 'work' },
+    ])
+  })
+
+  test.each(['cancelled', 'other_account', 'not_linked', 'unsupported', 'replaced', 'failed'])(
+    'answers with the app error %s',
+    async (code) => {
+      const { target } = fakeApp(({ id }) => ({ error: { code, message: 'm' }, id }))
+      await expect(confirmNatively({ method: 'passkey' }, target)).resolves.toEqual({
+        error: { code, message: 'm' },
+      })
+    },
+  )
+
+  test('hears only the reply to its own request', async () => {
+    const { listeners, posted, reply, target } = fakeApp()
+    const answers: unknown[] = []
+    const first = confirmNatively({ method: 'passkey' }, target).then((answer) =>
+      answers.push(['first', answer]),
+    )
+    const second = confirmNatively({ method: 'passkey' }, target).then((answer) =>
+      answers.push(['second', answer]),
+    )
+    reply({ id: 'someone-else', token: 'x', username: 'ada' })
+    reply({ id: posted[1].id, token: 't2', username: 'ada' })
+    await second
+    expect(answers).toEqual([['second', { token: 't2', username: 'ada' }]])
+    expect(listeners.size).toBe(1)
+    reply({ id: posted[0].id, token: 't1', username: 'ada' })
+    await first
+    expect(answers[1]).toEqual(['first', { token: 't1', username: 'ada' }])
+    expect(listeners.size).toBe(0)
+  })
+
+  test.each([
+    ['a passkey', { method: 'passkey' } as const, NATIVE_PASSKEY_TIMEOUT_MS],
+    [
+      'a provider, as long as the server waits for it',
+      { method: 'provider', provider_id: 'google' } as const,
+      NATIVE_CONFIRM_PROVIDER_TIMEOUT_MS,
+    ],
+  ])('says when the app did not answer in time for %s', async (_label, request, timeoutMs) => {
+    vi.useFakeTimers()
+    const { listeners, target } = fakeApp()
+    const answered = vi.fn()
+    void confirmNatively(request, target).then(answered)
+    await vi.advanceTimersByTimeAsync(timeoutMs - 1)
+    expect(answered).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answered).toHaveBeenCalledExactlyOnceWith({
+      error: { code: 'failed', message: 'The app did not answer in time. Try again.' },
+    })
+    expect(listeners.size).toBe(0)
+  })
+
+  test('says when the app cannot be asked', async () => {
+    const throws = () => {
+      throw new Error('gone')
+    }
+    await expect(
+      confirmNatively({ method: 'passkey' }, { AurbodaConfirm: { postMessage: throws } }),
+    ).resolves.toMatchObject({ error: { code: 'failed' } })
+    await expect(confirmNatively({ method: 'passkey' }, {})).resolves.toMatchObject({
+      error: { code: 'unsupported' },
+    })
+  })
+
+  test('canConfirmNatively tells whether the app object is there', () => {
+    expect(canConfirmNatively({ AurbodaConfirm: { postMessage: () => {} } })).toBe(true)
+    expect(canConfirmNatively({})).toBe(false)
+  })
+
+  test('the object name matches the one the Android app installs', () => {
+    expect(NATIVE_CONFIRM_BRIDGE).toBe('AurbodaConfirm')
   })
 })

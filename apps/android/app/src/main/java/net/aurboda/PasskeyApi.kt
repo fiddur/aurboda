@@ -18,9 +18,12 @@ import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -50,14 +53,14 @@ internal fun passkeyRpId(requestJson: String): String? =
  */
 internal fun passkeyLoginError(e: GetCredentialException, rpId: String?, serverUrl: String): PasskeyLoginResult.Error {
   val base = e.message?.takeIf { it.isNotBlank() } ?: "Passkey unavailable"
-  when (e) {
+  return when (e) {
     is GetCredentialCancellationException,
-    is GetCredentialInterruptedException,
-    is NoCredentialException,
+    is GetCredentialInterruptedException -> PasskeyLoginResult.Error(base, code = "cancelled")
+    is NoCredentialException -> PasskeyLoginResult.Error(base)
     is GetCredentialProviderConfigurationException,
-    is GetCredentialUnsupportedException -> return PasskeyLoginResult.Error(base)
+    is GetCredentialUnsupportedException -> PasskeyLoginResult.Error(base, code = "unsupported")
+    else -> PasskeyLoginResult.Error(withAssetLinksHelp(base, rpId, serverUrl), helpUrl = PASSKEY_DOCS_URL)
   }
-  return PasskeyLoginResult.Error(withAssetLinksHelp(base, rpId, serverUrl), helpUrl = PASSKEY_DOCS_URL)
 }
 
 /** [base] followed by where a self-hoster's asset-links file must be for the app to be accepted. */
@@ -98,9 +101,22 @@ internal fun passkeyOtherSiteError(rpId: String?, serverUrl: String): PasskeyLog
   )
 }
 
+private const val PASSKEY_LOGIN_FAILED_MESSAGE = "Passkey login failed"
+
+/** The server's own words in the [body] of a refusal. Without any, something else answered in its place. */
+private fun passkeyRefusal(body: String): PasskeyLoginResult.Error =
+  errorBodyMessage(body)?.let { PasskeyLoginResult.Error(it) }
+    ?: PasskeyLoginResult.Error(PASSKEY_LOGIN_FAILED_MESSAGE, code = "no_answer")
+
 sealed class PasskeyLoginResult {
   data class Success(val username: String, val token: String) : PasskeyLoginResult()
-  data class Error(val message: String, val helpUrl: String? = null) : PasskeyLoginResult()
+
+  /** [code] is `cancelled`, `unsupported`, `no_answer` ([requestErrorCode]) or `failed`. */
+  data class Error(
+    val message: String,
+    val helpUrl: String? = null,
+    val code: String = "failed",
+  ) : PasskeyLoginResult()
 }
 
 /**
@@ -124,12 +140,13 @@ class PasskeyApi(
     var rpId: String? = null
     return try {
       // /auth/options expects an empty body — see schema (always discoverable).
-      val optionsResp = httpClient.post("$base/api/webauthn/auth/options") {
+      val optionsAnswer = httpClient.post("$base/api/webauthn/auth/options") {
         contentType(ContentType.Application.Json)
         setBody(JsonObject(emptyMap()))
-      }.body<WebAuthnAuthOptionsResponse>()
+      }
+      if (!optionsAnswer.status.isSuccess()) return passkeyRefusal(optionsAnswer.bodyAsText())
 
-      val requestJson = optionsResp.optionsJson
+      val requestJson = optionsAnswer.body<WebAuthnAuthOptionsResponse>().optionsJson
       rpId = passkeyRpId(requestJson)
       if (!passkeyRpMatchesServer(rpId, base)) return passkeyOtherSiteError(rpId, base)
 
@@ -143,11 +160,13 @@ class PasskeyApi(
         return PasskeyLoginResult.Error("Unexpected credential type: ${credential.type}")
       }
 
-      val verifyResp = httpClient.post("$base/api/webauthn/auth/verify") {
+      val verifyAnswer = httpClient.post("$base/api/webauthn/auth/verify") {
         contentType(ContentType.Application.Json)
         setBody(WebAuthnAuthVerifyBody(responseJson = credential.authenticationResponseJson))
-      }.body<WebAuthnAuthVerifyResponse>()
+      }
+      if (!verifyAnswer.status.isSuccess()) return passkeyRefusal(verifyAnswer.bodyAsText())
 
+      val verifyResp = verifyAnswer.body<WebAuthnAuthVerifyResponse>()
       val token = verifyResp.token
       val username = verifyResp.username
       if (verifyResp.verified && token != null && username != null) {
@@ -158,9 +177,11 @@ class PasskeyApi(
     } catch (e: GetCredentialException) {
       Log.e(TAG, "Credential Manager error: ${e.message}", e)
       passkeyLoginError(e, rpId, base)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(TAG, "Passkey login failed: ${e.message}", e)
-      PasskeyLoginResult.Error(e.message ?: "Passkey login failed")
+      PasskeyLoginResult.Error(e.message ?: PASSKEY_LOGIN_FAILED_MESSAGE, code = requestErrorCode(e))
     }
   }
 

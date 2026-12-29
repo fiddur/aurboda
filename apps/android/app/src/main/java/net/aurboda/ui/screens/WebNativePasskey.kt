@@ -7,7 +7,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -16,8 +15,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** The page's `window.AurbodaPasskey`; must match `NATIVE_PASSKEY_BRIDGE` in apps/web/src/embed.ts. */
 internal const val NATIVE_PASSKEY_BRIDGE = "AurbodaPasskey"
-
-private val REQUEST_ID_RE = Regex("^[A-Za-z0-9_-]{1,64}$")
 
 private const val MAX_OPTIONS_LENGTH = 16_384
 
@@ -32,9 +29,6 @@ data class NativePasskeyRequest(val id: String, val optionsJson: String)
  */
 val LocalNativePasskey = staticCompositionLocalOf<(suspend (optionsJson: String) -> PasskeyCreateResult)?> { null }
 
-private fun JsonObject.stringField(key: String): String? =
-    (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
 /**
  * The request in a message, or null unless it came from the main frame of [baseOrigin] and is
  * `{"id":…,"options_json":…}` with an id of 1 to 64 of `[A-Za-z0-9_-]` and options that are a JSON
@@ -46,10 +40,9 @@ internal fun nativePasskeyRequest(
     isMainFrame: Boolean,
     baseOrigin: String,
 ): NativePasskeyRequest? {
-    if (!isMainFrame || !sameOrigin(sourceOrigin, baseOrigin) || data == null) return null
-    val message = runCatching { Json.parseToJsonElement(data) }.getOrNull() as? JsonObject ?: return null
-    val id = message.stringField("id")?.takeIf { REQUEST_ID_RE.matches(it) } ?: return null
-    val optionsJson = message.stringField("options_json")?.takeIf { it.length <= MAX_OPTIONS_LENGTH } ?: return null
+    val message = bridgeMessage(data, sourceOrigin, isMainFrame, baseOrigin) ?: return null
+    val id = message.string("id")?.takeIf { REQUEST_ID_RE.matches(it) } ?: return null
+    val optionsJson = message.string("options_json")?.takeIf { it.length <= MAX_OPTIONS_LENGTH } ?: return null
     if (runCatching { Json.parseToJsonElement(optionsJson) }.getOrNull() !is JsonObject) return null
     return NativePasskeyRequest(id, optionsJson)
 }
