@@ -77,10 +77,10 @@ when the start sound plays.
 
 ### Where they are set
 
-Timers belong to the **activity type**: the **Timers** section of the type's page
-(`/activity-type/<name>`) lists them with **Start**, **Edit** and **Delete**, and **Add a timer**
-opens the editor. A type holds at most 5. There is no timers page and no menu entry. The editor
-has:
+Timers belong to the **activity type**: the **Timers** section on the **Settings & fields** tab of
+the type's page (`/activity-type/<name>?tab=settings`) lists them with **Edit** and **Delete**, and
+**Add a timer** opens the editor. A type holds at most 5. There is no timers page and no menu entry.
+The editor has:
 
 - **Name** (optional; without one the timer is shown by its summary, e.g. "12 min · gong every 2 min").
 - **Count-in** in seconds (0 to 300), and **tick the last 3 s**.
@@ -92,7 +92,8 @@ has:
   counting).
 - **Vibrate** with each sound, where the device can.
 
-A timer is started from its type's page, from the Add page (with **Starting now** and a type that
+A timer is started from the **Overview & sessions** tab of its type's page, which lists the type's
+timers with **Start** when it has any, from the Add page (with **Starting now** and a type that
 has timers, chips offer **No timer** and each timer; the default is No timer, and the form's title,
 notes, people and fields go with the activity), and from a tile of the
 [Activity timers card](dashboard.md#activity-timers) set to run it.
@@ -130,7 +131,7 @@ plays at a time on a page.
 - **A timer stopped elsewhere** (another tab or device) is released from the page's running strip,
   sounds and all, once the running list no longer has it.
 - **After a reload**, a running timer shows "Sounds paused · Resume" on its row of the running strip,
-  on the card's tile and on its type's page; Resume (a tap, which a browser needs before it plays sound)
+  on the card's tile and on its type's overview; Resume (a tap, which a browser needs before it plays sound)
   plays the cues still ahead.
 - **Stopping or discarding** the activity on the page, from the player, the running strip, the card or
   the activity page, silences its sounds.
