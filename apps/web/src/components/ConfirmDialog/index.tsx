@@ -1,11 +1,11 @@
 import { signal } from '@preact/signals'
+import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { isEmbedded } from '../../embed'
 import { fetchConfirmation } from '../../state/api/confirmation'
 import {
   auth,
-  cancelPasskeyCeremony,
   type NewSession,
   requestPasskeySession,
   requestPasswordSession,
@@ -30,6 +30,9 @@ interface Prompt {
 
 type Way = 'password' | 'passkey'
 
+/** A quick answer comes before this, and then nothing flashes by. */
+const LOADING_AFTER_MS = 300
+
 const prompt = signal<Prompt | null>(null)
 let lastId = 0
 
@@ -48,22 +51,26 @@ function PromptDialog({ user, refusal, answer }: Prompt) {
   const dialog = useRef<HTMLDialogElement>(null)
   const password = useRef<HTMLInputElement>(null)
   const passkey = useRef<HTMLButtonElement>(null)
-  const closed = useRef(false)
+  const closed = useRef(new AbortController())
   const [view, setView] = useState<ConfirmView | null>(null)
+  const [slow, setSlow] = useState(false)
   const [checking, setChecking] = useState<Way | null>(null)
   const [error, setError] = useState<{ way: Way; text: string } | null>(null)
   const signedInAs = auth.value.user
+  const { path } = useLocation()
+  const openedOn = useRef(path)
 
   const close = (session: NewSession | null) => {
-    if (closed.current) return
-    closed.current = true
-    if (checking === 'passkey' && !session) void cancelPasskeyCeremony()
+    if (closed.current.signal.aborted) return
+    closed.current.abort()
     dialog.current?.close()
     answer(session)
   }
 
   useEffect(() => {
     dialog.current?.showModal()
+    // Not the first button, which is Cancel until the ways are known: Enter may still be held down.
+    dialog.current?.focus()
     const here = { embedded: isEmbedded(), passkeys: 'PublicKeyCredential' in window, refusal }
     fetchConfirmation().then(
       (ways) => setView(confirmView(ways, here)),
@@ -72,8 +79,18 @@ function PromptDialog({ user, refusal, answer }: Prompt) {
   }, [])
 
   useEffect(() => {
-    if (signedInAs !== user) close(null)
-  }, [signedInAs])
+    if (signedInAs !== user || path !== openedOn.current) close(null)
+  }, [signedInAs, path])
+
+  useEffect(() => {
+    const leave = () => close(null)
+    window.addEventListener('popstate', leave)
+    const timer = setTimeout(() => setSlow(true), LOADING_AFTER_MS)
+    return () => {
+      window.removeEventListener('popstate', leave)
+      clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     const field = password.current ?? passkey.current
@@ -123,6 +140,7 @@ function PromptDialog({ user, refusal, answer }: Prompt) {
     <dialog
       ref={dialog}
       class="confirm-dialog"
+      tabIndex={-1}
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-text"
       onClose={() => close(null)}
@@ -132,6 +150,11 @@ function PromptDialog({ user, refusal, answer }: Prompt) {
         This step matters for the safety of your account. Sign in once more to go on. You won't be asked again
         for 30 minutes.
       </p>
+      {!view && (
+        <p class="confirm-dialog-loading" role="status">
+          {slow && 'Loading…'}
+        </p>
+      )}
       {view?.note && <p role="alert">{view.note}</p>}
       {view?.password && (
         <form onSubmit={onSubmit}>
@@ -168,7 +191,9 @@ function PromptDialog({ user, refusal, answer }: Prompt) {
           type="button"
           class={view.password ? 'btn-secondary' : 'btn-primary'}
           aria-disabled={checking === 'password'}
-          onClick={() => void check('passkey', requestPasskeySession, passkeyErrorText)}
+          onClick={() =>
+            void check('passkey', () => requestPasskeySession(closed.current.signal), passkeyErrorText)
+          }
         >
           Use a passkey
         </button>

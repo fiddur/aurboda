@@ -10,6 +10,10 @@
   overscroll-behavior: contain;
 }
 
+.confirm-dialog:focus {
+  outline: none;
+}
+
 .confirm-dialog::backdrop {
   background: var(--black-a50);
 }
@@ -27,6 +31,14 @@
 
 .confirm-dialog h2 {
   font-size: 1.25rem;
+}
+
+/* As high as the password form, which mostly takes its place. */
+.confirm-dialog-loading {
+  display: grid;
+  place-content: center;
+  min-height: 8.5rem;
+  color: var(--color-text-muted);
 }
 
 .confirm-dialog label {

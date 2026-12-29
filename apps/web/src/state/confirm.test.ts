@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AuthState, NewSession } from './auth'
 
 import { CONFIRM_CANCELLED_MESSAGE, createConfirmRetry, markSessionUser } from './confirm'
+import { createSessionCheck } from './session-check'
 import { createSessionRenewal } from './session-renewal'
 
 const REFUSAL = 'Confirm it’s you first.'
@@ -24,8 +25,10 @@ const setup = ({
   const state = { browser, tab }
   const serverConfirmed = new Set(confirmed)
   const sent: { token: string; config: InternalAxiosRequestConfig }[] = []
+  const serverAnswer = (token: string): Answer =>
+    serverConfirmed.has(token) ? { data: { token }, status: 200 } : refused
   const answer = vi.fn((token: string, _config: InternalAxiosRequestConfig): Answer | Promise<Answer> =>
-    serverConfirmed.has(token) ? { data: { token }, status: 200 } : refused,
+    serverAnswer(token),
   )
   const client = axios.create({
     adapter: async (config) => {
@@ -71,6 +74,7 @@ const setup = ({
     handBackToApp,
     send,
     sent,
+    serverAnswer,
     serverConfirmed,
     state,
     store,
@@ -253,10 +257,10 @@ describe('a token that was there already', () => {
     expect(tokens()).toEqual(['old', 'from-tab-2', 'new'])
   })
 
-  it('that fails in another way ends it there', async () => {
+  it.each([401, 500])('that fails in another way (%s) ends it there', async (status) => {
     const { answer, ask, send, tokens } = setup({ browser: session('from-tab-2') })
-    answer.mockReturnValueOnce(refused).mockReturnValueOnce({ data: { error: 'Broken' }, status: 500 })
-    expect((await failure(send())).response?.status).toBe(500)
+    answer.mockReturnValueOnce(refused).mockReturnValueOnce({ data: { error: 'Broken' }, status })
+    expect((await failure(send())).response?.status).toBe(status)
     expect(ask).not.toHaveBeenCalled()
     expect(tokens()).toEqual(['old', 'from-tab-2'])
   })
@@ -318,6 +322,131 @@ describe('another account', () => {
   })
 })
 
+describe('the tab changing account while a request is tried with another token', () => {
+  it('ends it there, also when a prompt was answered meanwhile', async () => {
+    const { answer, ask, send, state, tokens } = setup({ browser: session('from-tab-2') })
+    const second = deferred<Answer>()
+    answer.mockReturnValueOnce(refused).mockReturnValueOnce(second.promise)
+    const error = failure(send('/slow'))
+    await vi.waitFor(() => expect(tokens()).toEqual(['old', 'from-tab-2']))
+    await send('/other')
+    state.tab = state.browser = session('bobs', 'bob')
+    second.resolve(refused)
+    expect((await error).response?.data.error).toBe(REFUSAL)
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(tokens()).toEqual(['old', 'from-tab-2', 'from-tab-2', 'new'])
+  })
+})
+
+describe('a tab that did not store its confirmed session, since the browser holds another account', () => {
+  const bob = session('bobs', 'bob')
+  const again = (rig: ReturnType<typeof setup>, token = 'new-2') =>
+    rig.ask.mockImplementationOnce(async () => {
+      rig.serverConfirmed.add(token)
+      return session(token)
+    })
+
+  it.each([
+    ['another account', bob],
+    ['none', {}],
+  ])('goes on with it without asking again, and never stores it (%s)', async (_label, browser) => {
+    const { ask, send, state, store, tokens } = setup({ browser, tab: session('old') })
+    for (const url of ['/a', '/b', '/c']) expect((await send(url)).data).toEqual({ token: 'new' })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(tokens()).toEqual(['old', 'new', 'old', 'new', 'old', 'new'])
+    expect(store).not.toHaveBeenCalled()
+    expect(state).toEqual({ browser, tab: session('old') })
+  })
+
+  it('uses it for a request refused after the prompt was answered', async () => {
+    const { answer, ask, send, tokens } = setup({ browser: bob, tab: session('old') })
+    const late = deferred<Answer>()
+    answer.mockReturnValueOnce(late.promise)
+    const slow = send('/slow')
+    await send('/fast')
+    late.resolve(refused)
+    expect((await slow).data).toEqual({ token: 'new' })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(tokens()).toEqual(['old', 'old', 'new', 'new'])
+  })
+
+  it('asks once its half hour is over, and does not try it any more', async () => {
+    const rig = setup({ browser: bob, tab: session('old') })
+    await rig.send()
+    rig.serverConfirmed.clear()
+    rig.ask.mockResolvedValueOnce(null)
+    expect((await failure(rig.send())).message).toBe(CONFIRM_CANCELLED_MESSAGE)
+    again(rig)
+    expect((await rig.send()).data).toEqual({ token: 'new-2' })
+    expect((await rig.send()).data).toEqual({ token: 'new-2' })
+    expect(rig.ask).toHaveBeenCalledTimes(3)
+    expect(rig.tokens().slice(2)).toEqual(['old', 'new', 'old', 'new-2', 'old', 'new-2'])
+  })
+
+  it('gives the caller any other error of a request sent with it, and keeps it', async () => {
+    const { answer, ask, send, tokens } = setup({ browser: bob, tab: session('old') })
+    await send()
+    answer.mockReturnValueOnce(refused).mockReturnValueOnce({ data: { error: 'Taken' }, status: 409 })
+    expect((await failure(send())).response?.data.error).toBe('Taken')
+    expect((await send()).data).toEqual({ token: 'new' })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(tokens().slice(2)).toEqual(['old', 'new', 'old', 'new'])
+  })
+
+  it('sends a request three times at most', async () => {
+    const rig = setup({ browser: bob, tab: session('old') })
+    await rig.send()
+    rig.answer.mockReturnValue(refused)
+    again(rig)
+    expect((await failure(rig.send())).response?.data.error).toBe(REFUSAL)
+    expect(rig.tokens().slice(2)).toEqual(['old', 'new', 'new-2'])
+  })
+
+  it('asks when that session has ended, and stays signed in', async () => {
+    const rig = setup({ browser: bob, tab: session('old') })
+    const ended = new Set<string>()
+    rig.answer.mockImplementation((token) =>
+      ended.has(token) ? { data: { error: 'unauthenticated' }, status: 401 } : rig.serverAnswer(token),
+    )
+    const probe = vi.fn(async () => 401)
+    const signOut = vi.fn()
+    const checkSession = createSessionCheck({
+      adopt: signOut,
+      currentToken: () => rig.state.tab.token,
+      embedded: () => false,
+      probe,
+      signOut,
+      storedToken: () => rig.state.browser.token,
+    })
+    rig.client.interceptors.response.use(undefined, (error: AxiosError) => {
+      if (error.response?.status === 401) checkSession(error.config?.headers.Authorization)
+      return Promise.reject(error)
+    })
+    await rig.send()
+    ended.add('new')
+    again(rig)
+    expect((await rig.send()).data).toEqual({ token: 'new-2' })
+    expect((await rig.send()).data).toEqual({ token: 'new-2' })
+    expect(rig.tokens().slice(2)).toEqual(['old', 'new', 'new-2', 'old', 'new-2'])
+    expect(probe).not.toHaveBeenCalled()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(rig.state.tab).toEqual(session('old'))
+  })
+
+  it.each([
+    ['another account', session('carols', 'carol')],
+    ['the same account', session('old-2')],
+  ])('forgets it when the tab signs out and in to %s', async (_label, next) => {
+    const rig = setup({ browser: bob, tab: session('old') })
+    await rig.send()
+    rig.state.tab = next
+    rig.ask.mockResolvedValueOnce(null)
+    await failure(rig.send())
+    expect(rig.ask).toHaveBeenLastCalledWith(next.user, REFUSAL)
+    expect(rig.tokens().slice(2)).toEqual([next.token])
+  })
+})
+
 describe('embedded in the app', () => {
   it('keeps the new session in the page and hands it to the app', async () => {
     const { handBackToApp, send, state } = setup({ embedded: true })
@@ -347,6 +476,19 @@ describe('embedded in the app', () => {
     await send()
     expect(tokens()).toEqual(['old', 'new'])
     expect(state.tab).toEqual(session('new'))
+  })
+
+  it('is enough for a request refused later, while the app still has the old token', async () => {
+    const { answer, ask, send, state, tokens } = setup({ embedded: true })
+    const late = deferred<Answer>()
+    answer.mockReturnValueOnce(late.promise)
+    const slow = send('/slow')
+    await send('/fast')
+    expect(state.browser).toEqual(session('old'))
+    late.resolve(refused)
+    expect((await slow).data).toEqual({ token: 'new' })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(tokens()).toEqual(['old', 'old', 'new', 'new'])
   })
 
   it('hands nothing to an app from a browser tab', async () => {

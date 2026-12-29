@@ -390,7 +390,8 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   username or token, the signup page) gets no auth bridge either.
 - **Tokens come back through one channel.** A page that gets a new session token hands it to the
   app with `window.AurbodaAuthHandback.postMessage('{"token":"…"}')` (`handBackAuthToNative`):
-  after a password change or **Sign out everywhere** on the Settings page, and after signing up. The object is installed with
+  after a password change or **Sign out everywhere** on the Settings page, after signing up, and after
+  the "Confirm it's you" prompt, which signs in once more with the password. The object is installed with
   `WebViewCompat.addWebMessageListener` for the server's origin only, and the app takes a message
   only from the main frame of that origin (`handbackToken`, `ui/screens/WebAuthHandback.kt`). It
   then checks the token with `GET /api/auth/session` before storing it: signed in, only a token for
@@ -399,8 +400,8 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   signup), the account the server names is signed in. There is no `addJavascriptInterface`
   fallback: that API is reachable from every frame of every origin and cannot tell which one
   called. A WebView without `WEB_MESSAGE_LISTENER` gets no hand-back: the Settings page then says
-  the app will ask to sign in again and does not show **Sign out everywhere**, and the login screen
-  offers no **Create an account**.
+  the app will ask to sign in again and does not show **Sign out everywhere**, the login screen
+  offers no **Create an account**, and a session from the prompt is only used by the page that asked.
 - **Provider sign-ins go through a second object.** A page asks the app to run a provider sign-in
   in a browser tab with `window.AurbodaOidc.postMessage(…)` (`startNativeOidc` in `embed.ts`):
   `{"action":"link","provider_id":"…"}` from the Settings page, or

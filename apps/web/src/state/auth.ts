@@ -321,12 +321,16 @@ const passkeyLoginError = (error: unknown): string => {
   return axiosError.response?.data?.error ?? friendlyWebAuthnError(error, 'Passkey login failed')
 }
 
-/** Asks for a passkey without touching the session this browser has. */
-export const requestPasskeySession = async (): Promise<{ session: NewSession } | SignInFailure> => {
+/** Asks for a passkey without touching the session this browser has. `calledOff` ends it, or keeps it from starting. */
+export const requestPasskeySession = async (
+  calledOff?: AbortSignal,
+): Promise<{ session: NewSession } | SignInFailure> => {
   try {
     // Lazy-import to keep the WebAuthn dep out of the bundle for users who never use passkeys.
-    const { startAuthentication } = await import('@simplewebauthn/browser')
+    const { startAuthentication, WebAuthnAbortService } = await import('@simplewebauthn/browser')
     const optionsJSON = await passkeyOptions()
+    calledOff?.throwIfAborted()
+    calledOff?.addEventListener('abort', () => WebAuthnAbortService.cancelCeremony())
     return await verifyPasskey(await startAuthentication({ optionsJSON }))
   } catch (error) {
     logAuthFailure('Passkey login failed', error)

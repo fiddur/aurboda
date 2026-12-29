@@ -10,8 +10,8 @@ declare module 'axios' {
   interface AxiosRequestConfig {
     /** The account whose session the request was sent with (`markSessionUser`). */
     confirm_user?: string
-    /** Set on a request that is sent again: 1 with a token that was there already, 2 after a confirmation. */
-    confirm_step?: 1 | 2
+    /** Set on a request that is sent again: a further refusal is not answered with a prompt of its own. */
+    confirm_resent?: boolean
   }
 }
 
@@ -58,8 +58,8 @@ export interface ConfirmRetryDeps {
 
 /**
  * For a request the server refused until the user confirms who they are: asks, takes over the new
- * session and sends the request again. Requests refused meanwhile share one prompt. It first tries a
- * token this browser got since the request was sent, since another tab or request may have confirmed.
+ * session and sends the request again. Requests refused meanwhile share one prompt. It first tries
+ * another token of this account that is at hand, since another tab or request may have confirmed.
  * Null for any other error.
  */
 export const createConfirmRetry = ({
@@ -72,10 +72,14 @@ export const createConfirmRetry = ({
   resend,
 }: ConfirmRetryDeps) => {
   let asking: Promise<NewSession | null> | null = null
-  let confirmed: NewSession | null = null
+  /**
+   * The last confirmed session, and the token the tab had then. A tab that still has that token did not
+   * take the session over (see `adopt`) and uses it from here; signing out or in ends that.
+   */
+  let confirmed: (NewSession & { tabToken: string | undefined }) | null = null
 
   const adopt = (session: NewSession) => {
-    confirmed = session
+    confirmed = { ...session, tabToken: current().token }
     if (embedded()) {
       store(session)
       handBackToApp(session.token)
@@ -100,40 +104,52 @@ export const createConfirmRetry = ({
 
   const otherToken = (user: string, refused: unknown): string | undefined => {
     const saved = stored()
-    if (saved.token && saved.user === user && refused !== bearer(saved.token)) {
-      if (current().token !== saved.token) store(saved)
-      return saved.token
-    }
     const { token } = current()
-    return refused === bearer(token) ? undefined : token
+    const other = [
+      saved.user === user ? saved.token : undefined,
+      confirmed?.tabToken === token ? confirmed?.token : undefined,
+      token,
+    ].find((candidate) => candidate && refused !== bearer(candidate))
+    if (other && other === saved.token && other !== token) store(saved)
+    return other
   }
+
+  /** Whether `token`, just tried, is of no use here: refused too, or of a session beside the tab's own that has ended. */
+  const isSpent = (token: string, error: unknown): boolean =>
+    isRefusal(error) ||
+    (axios.isAxiosError(error) && error.response?.status === 401 && token !== current().token)
 
   const retry = async (
     refusal: Refusal,
     config: InternalAxiosRequestConfig,
     user: string,
   ): Promise<AxiosResponse> => {
-    const send = (token: string, confirm_step: 1 | 2) =>
-      resend({ ...config, confirm_step, headers: config.headers.concat({ Authorization: bearer(token) }) })
+    const send = (token: string) =>
+      resend({
+        ...config,
+        confirm_resent: true,
+        headers: config.headers.concat({ Authorization: bearer(token) }),
+      })
 
     const other = otherToken(user, config.headers.get('Authorization'))
     if (other) {
       const before = confirmed
       try {
-        return await send(other, 1)
+        return await send(other)
       } catch (error) {
-        if (!isRefusal(error) || current().user !== user) throw error
+        if (!isSpent(other, error) || current().user !== user) throw error
       }
-      if (confirmed && confirmed !== before && confirmed.user === user) return send(confirmed.token, 2)
+      if (confirmed?.token === other) confirmed = null
+      if (confirmed && confirmed !== before && confirmed.user === user) return send(confirmed.token)
     }
 
     const session = await confirm(user, refusal.response.data.error)
     if (session?.user !== user) throw cancelled(refusal)
-    return send(session.token, 2)
+    return send(session.token)
   }
 
   return (error: unknown): Promise<AxiosResponse> | null => {
-    if (!isRefusal(error) || !error.config || error.config.confirm_step) return null
+    if (!isRefusal(error) || !error.config || error.config.confirm_resent) return null
     const { confirm_user } = error.config
     return confirm_user && confirm_user === current().user ? retry(error, error.config, confirm_user) : null
   }

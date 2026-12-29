@@ -2,6 +2,7 @@
 import type { signal as createSignal } from '@preact/signals'
 
 import { h, render } from 'preact'
+import { LocationProvider, useLocation } from 'preact-iso'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,20 +10,28 @@ const mocks = await vi.hoisted(async () => {
   const { signal }: { signal: typeof createSignal } = await import('@preact/signals')
   return {
     auth: signal<{ token?: string; user?: string }>({}),
-    cancelPasskeyCeremony: vi.fn(async () => {}),
     fetchConfirmation: vi.fn(),
+    isEmbedded: vi.fn(() => false),
     requestPasskeySession: vi.fn(),
     requestPasswordSession: vi.fn(),
   }
 })
+vi.mock('../../embed', () => mocks)
 vi.mock('../../state/auth', () => mocks)
 vi.mock('../../state/api/confirmation', () => mocks)
 
+import { APP_CANNOT_ASK, BROWSER_WITHOUT_PASSKEYS } from './confirm-view'
 import { askToConfirm, ConfirmDialog } from './index'
 
 const REFUSAL = 'Log out, log in again.'
 const alice = { is_admin: false, token: 'new', user: 'alice' }
 const root = document.createElement('div')
+
+let route: ReturnType<typeof useLocation>['route']
+const Page = () => {
+  route = useLocation().route
+  return h(ConfirmDialog, null)
+}
 
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))))
 const dialog = () => root.querySelector('dialog')
@@ -57,9 +66,11 @@ beforeEach(() => {
   vi.stubGlobal('PublicKeyCredential', class {})
   mocks.auth.value = { token: 'old', user: 'alice' }
   document.body.append(root)
-  act(() => render(h(ConfirmDialog, null), root))
+  history.replaceState(null, '', '/settings')
+  act(() => render(h(LocationProvider, null, h(Page, null)), root))
 })
 afterEach(() => {
+  if (dialog()) act(() => button('Cancel').click())
   render(null, root)
   root.remove()
   vi.unstubAllGlobals()
@@ -70,6 +81,26 @@ it('is not there, and asks the server nothing, until it is needed', async () => 
   await settle()
   expect(root.innerHTML).toBe('')
   expect(mocks.fetchConfirmation).not.toHaveBeenCalled()
+})
+
+describe('until the ways to confirm are known', () => {
+  const LOADING = () => root.querySelector('[role=status]')?.textContent
+
+  it('has the focus itself, so Enter cancels nothing, and says it is loading when that takes a while', async () => {
+    let answer: (ways: object) => void = () => {}
+    mocks.fetchConfirmation.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    act(() => void askToConfirm('alice', REFUSAL))
+    await settle()
+    expect(document.activeElement).toBe(dialog())
+    expect(LOADING()).toBe('')
+    await vi.waitFor(() => expect(LOADING()).toBe('Loading…'))
+    expect(document.activeElement).toBe(dialog())
+
+    answer({ passkey: false, password: true, providers: [] })
+    await settle()
+    expect(LOADING()).toBeUndefined()
+    expect(document.activeElement).toBe(field())
+  })
 })
 
 describe('with a password', () => {
@@ -154,12 +185,46 @@ describe('closing', () => {
     expect(dialog()).toBeNull()
   })
 
-  it('ends a passkey prompt the browser still shows', async () => {
+  it.each([
+    ['Cancel', () => button('Cancel').click()],
+    ['Escape', () => dialog()!.close()],
+    [
+      'signing out',
+      () => {
+        mocks.auth.value = {}
+      },
+    ],
+  ])('by %s calls off a passkey that was asked for', async (_label, close) => {
     await ask()
     mocks.requestPasskeySession.mockReturnValue(new Promise(() => {}))
     await press('Use a passkey')
-    await press('Cancel')
-    expect(mocks.cancelPasskeyCeremony).toHaveBeenCalledTimes(1)
+    const [signal] = mocks.requestPasskeySession.mock.calls[0] as [AbortSignal]
+    expect(signal.aborted).toBe(false)
+    act(close)
+    await settle()
+    expect(signal.aborted).toBe(true)
+  })
+
+  it.each([
+    ['going to another page', () => route('/goals')],
+    ['the browser’s Back', () => window.dispatchEvent(new PopStateEvent('popstate'))],
+  ])('by %s answers null', async (_label, leave) => {
+    const answered = await ask()
+    act(leave)
+    await settle()
+    expect(answered).toHaveBeenCalledExactlyOnceWith(null)
+    expect(dialog()).toBeNull()
+  })
+
+  it.each([
+    ['in the address', () => history.replaceState(null, '', '/settings?tab=2#tokens')],
+    ['through the router', () => route('/settings?tab=2', true)],
+  ])('is not what a page does that writes its own query %s', async (_label, rewrite) => {
+    const answered = await ask()
+    act(rewrite)
+    await settle()
+    expect(answered).not.toHaveBeenCalled()
+    expect(dialog()?.open).toBe(true)
   })
 
   it('gives focus back to the button that was pressed, once it is enabled', async () => {
@@ -184,6 +249,16 @@ it('offers both ways when the server does not say which there are', async () => 
     'Use a passkey',
     'Cancel',
   ])
+})
+
+it.each([
+  ['the app', () => void mocks.isEmbedded.mockReturnValueOnce(true), APP_CANNOT_ASK],
+  ['a browser without passkeys', () => void vi.unstubAllGlobals(), BROWSER_WITHOUT_PASSKEYS],
+])('says what to do instead when %s cannot ask for the only way', async (_label, here, text) => {
+  here()
+  await ask({ passkey: true, password: false, providers: [] })
+  expect(alertText()).toBe(text)
+  expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel'])
 })
 
 it('shows the server’s text when only a provider is linked', async () => {
