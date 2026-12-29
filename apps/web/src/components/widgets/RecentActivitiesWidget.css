@@ -82,15 +82,3 @@ a.recent-activities-row:focus-visible {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.recent-activities-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem 1rem;
-}
-
-.recent-activities-log {
-  font-size: 0.875rem;
-  color: var(--color-accent);
-}

@@ -1,10 +1,31 @@
 package net.aurboda
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 enum class AddWhen { Now, Earlier, Moment }
+
+/** The mode for a picked type: the one chosen by hand, else the one last used for it, else Starting now. */
+fun whenModeFor(
+    type: String,
+    stored: Map<String, AddWhen>,
+    pickedByHand: Boolean,
+    current: AddWhen,
+): AddWhen = if (pickedByHand) current else stored[type] ?: AddWhen.Now
+
+fun encodeWhenModes(modes: Map<String, AddWhen>): String =
+    JsonObject(modes.mapValues { (_, mode) -> JsonPrimitive(mode.name) }).toString()
+
+/** The modes [encodeWhenModes] wrote, without those this version does not know; empty for anything else. */
+fun decodeWhenModes(stored: String?): Map<String, AddWhen> {
+    val element = stored?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
+    val names = element as? JsonObject ?: return emptyMap()
+    return names.entries.mapNotNull { (type, name) ->
+        AddWhen.entries.firstOrNull { JsonPrimitive(it.name) == name }?.let { type to it }
+    }.toMap()
+}
 
 const val ADD_EARLIER_DEFAULT_MILLIS = 60 * 60_000L
 

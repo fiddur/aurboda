@@ -62,6 +62,7 @@ import net.aurboda.ActivityDataInput
 import net.aurboda.ActivityTypeDefinition
 import net.aurboda.ACTIVITY_PEOPLE_MAX
 import net.aurboda.AddWhen
+import net.aurboda.AddWhenStore
 import net.aurboda.CatalogActivityType
 import net.aurboda.CatalogMetric
 import net.aurboda.CustomMetricDefinition
@@ -123,6 +124,7 @@ import net.aurboda.sendAndSettlePendingEntry
 import net.aurboda.sendPendingActivity
 import net.aurboda.skippedEditNotice
 import net.aurboda.skippedRetryNotice
+import net.aurboda.whenModeFor
 import net.aurboda.withInProgress
 import java.time.Instant
 import java.time.LocalDate
@@ -1055,6 +1057,7 @@ private fun AddActivityTab(
     var selectedType by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var whenMode by remember { mutableStateOf(AddWhen.Now) }
+    var whenPickedByHand by remember { mutableStateOf(false) }
     var startTimeMillis by remember { mutableLongStateOf(nowEpochMillis() - ADD_EARLIER_DEFAULT_MILLIS) }
     var endTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
     var momentMillis by remember { mutableLongStateOf(nowEpochMillis()) }
@@ -1136,11 +1139,18 @@ private fun AddActivityTab(
             selectedType = selectedType,
             onTypeSelected = { newType ->
                 selectedType = newType
+                whenMode = whenModeFor(newType, AddWhenStore.load(context), whenPickedByHand, whenMode)
                 structuredData = emptyMap()
             },
         )
 
-        AddWhenChoice(selected = whenMode, onSelected = { whenMode = it })
+        AddWhenChoice(
+            selected = whenMode,
+            onSelected = {
+                whenMode = it
+                whenPickedByHand = true
+            },
+        )
 
         when (whenMode) {
             AddWhen.Now -> AddHelperText("A timer starts when you press the button. Stop it on Home or from a timer widget.")
@@ -1289,6 +1299,7 @@ private fun AddActivityTab(
                     created_at = epochMillisToIso(nowEpochMillis()),
                 )
                 addPendingEntry(context, pendingEntry, claim = true)
+                AddWhenStore.remember(context, selectedType, whenMode)
                 val adoptsCatalogType = activityTypes.none { it.name == selectedType } &&
                     activityTypeCatalog.any { it.name == selectedType }
 
@@ -1335,6 +1346,7 @@ private fun AddActivityTab(
                             if (adoptsCatalogType) loadActivityTypes()
                             isError = false
                             selectedType = ""
+                            whenPickedByHand = false
                             title = ""
                             val resetAt = nowEpochMillis()
                             startTimeMillis = resetAt - ADD_EARLIER_DEFAULT_MILLIS

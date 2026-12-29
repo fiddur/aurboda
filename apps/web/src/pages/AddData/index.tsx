@@ -53,6 +53,7 @@ import {
   type WhenMode,
   type WhenTimes,
 } from './when'
+import { readWhenModes, rememberWhenMode, whenModeFor } from './whenMemory'
 import './style.css'
 
 type Tab = 'activity' | 'metric'
@@ -434,6 +435,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const [activityType, setActivityType] = useState<ActivityType>('')
   const [typeMissing, setTypeMissing] = useState(false)
   const [when, setWhen] = useState<WhenMode>(() => initialWhen(prefill))
+  const [whenChosen, setWhenChosen] = useState(() => initialWhen(prefill) !== 'now')
   const [times, setTimes] = useState<WhenTimes>(() => initialTimes(prefill, new Date()))
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
@@ -470,12 +472,19 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const pickType = (type: string) => {
     setActivityType(type)
     setTypeMissing(false)
+    if (!whenChosen) setWhen(whenModeFor(type, readWhenModes()))
     setStructuredData({})
     setListData({})
     setTimerId(undefined)
   }
 
+  const chooseWhen = (mode: WhenMode) => {
+    setWhen(mode)
+    setWhenChosen(true)
+  }
+
   const resetForm = () => {
+    setWhenChosen(false)
     setError('')
     setTitle('')
     setNotes('')
@@ -503,6 +512,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
       setError('A timer is already playing on this page: stop it first.')
       return
     }
+    rememberWhenMode(activityType, 'now')
     setSuccess({ text: 'Timer started: the activity is logged from the start sound.' })
     resetForm()
   }
@@ -523,6 +533,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
         mode === 'now'
           ? await startActivity(body)
           : await addActivity({ ...body, ...activityTimes(mode, times) })
+      rememberWhenMode(activityType, mode)
       if (comment.trim() && result.data?.id) {
         try {
           await addEntityComment('activity', result.data.id, comment.trim())
@@ -583,7 +594,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
         typeDefsLoaded={typeDefsQuery.isSuccess}
       />
 
-      <WhenControl mode={when} onChange={setWhen} />
+      <WhenControl mode={when} onChange={chooseWhen} />
       <WhenFields mode={when} times={times} onChange={setTimes} />
       <TimerChips choices={timers} selected={timer?.id} onPick={setTimerId} />
 
