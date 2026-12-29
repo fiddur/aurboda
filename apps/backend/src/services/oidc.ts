@@ -132,7 +132,7 @@ export interface OidcServiceDeps {
   ) => Promise<void>
   usernameTaken: (username: string) => Promise<boolean>
   loginMethods: LoginMethodCounter
-  createSessionToken: (username: string) => string
+  createSessionToken: (username: string) => Promise<string>
   startEmailVerification?: (username: string) => void
   redirectUri: string
   webHost: string
@@ -405,7 +405,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       return {
         is_admin: await store.isAdmin(record.username),
         ok: true,
-        token: deps.createSessionToken(record.username),
+        token: await deps.createSessionToken(record.username),
         username: record.username,
       }
     },

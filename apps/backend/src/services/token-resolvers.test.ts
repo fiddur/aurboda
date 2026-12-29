@@ -25,7 +25,6 @@ describe('the places that resolve a credential', () => {
     const reads =
       /\bheaders\??\.authorization\b|\bheaders\??\.?\[\s*['"`]authorization['"`]\s*\]|\.(?:get|header)\(\s*['"`]authorization['"`]\s*\)|\bauthorization\b[^{}]*\}\s*=\s*\w+\.headers\b|\bheaders\s*:\s*\{[^{}]*\bauthorization\s*[,}]|\brawHeaders\b/i
     expect(filesWith(reads), HOW_TO_ADD).toEqual([
-      'api/auth-routes.ts',
       'api/middleware.ts',
       'api/rate-limit-middleware.ts',
       'api/scoped-auth.ts',
@@ -34,6 +33,13 @@ describe('the places that resolve a credential', () => {
       'integrations/scrobble-receiver/listenbrainz-router.ts',
       'mcp.ts',
       'services/bearer-user.ts',
+    ])
+  })
+
+  test('ask for the token of a request only where a session is swapped or read about', () => {
+    expect(filesWith(/\baskingToken\(/), HOW_TO_ADD).toEqual([
+      'api/auth-routes.ts',
+      'routes/account-router.ts',
     ])
   })
 

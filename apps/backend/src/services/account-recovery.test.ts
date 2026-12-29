@@ -10,6 +10,7 @@ import type { UserAccount } from './central-user-accounts.ts'
 import type { MailMessage } from './email-templates.ts'
 import type { SendResult } from './email.ts'
 
+import { createTestConfirmations } from '../test/confirmations.ts'
 import { createAccountRecovery, hashEmailLinkToken } from './account-recovery.ts'
 import { createTokenBucketLimiter } from './rate-limit.ts'
 
@@ -102,7 +103,13 @@ const setup = ({
   const sessionsEnded = vi.fn((_username: string, _validFrom: Date) => {
     writesInTransaction.push('sessionsEnded')
   })
-  const createSessionToken = vi.fn((username: string, _issuedAt?: Date) => `session-for-${username}`)
+  const confirmations = createTestConfirmations({
+    auth: { createToken: (username) => `session-for-${username}` },
+    now,
+  })
+  const createSessionToken = vi.fn((username: string, issuedAt?: Date) =>
+    confirmations.signIn(username, { issuedAt }),
+  )
   const audit = vi.fn(async () => {})
   const pruneAuditLog = vi.fn(async (_username: string) => {})
   const recovery = createAccountRecovery({
@@ -139,6 +146,7 @@ const setup = ({
     audit,
     centralDb,
     clearFailedLogins,
+    confirmations,
     createSessionToken,
     pruneAuditLog,
     recovery,
@@ -332,6 +340,16 @@ describe('completeRecovery', () => {
     expect(sessionsEnded).toHaveBeenCalledWith('alice', validFrom)
     expect(writesInTransaction).toEqual(['sessionsEnded', 'setSessionsValidFrom', 'commit'])
     expect(createSessionToken).toHaveBeenCalledWith('alice', new Date(T0 + 1))
+  })
+
+  test.each([
+    ['with a password', 'new secret'],
+    ['without one', undefined],
+  ])('confirms the session it starts, %s', async (_kind, newPassword) => {
+    const { confirmations, recovery } = await requested()
+    const completed = await recovery.completeRecovery('token-1', newPassword)
+    if (!completed.ok) throw new Error('recovery failed')
+    expect(await confirmations.confirmedUntil('alice', completed.token)).toEqual(new Date(T0 + 30 * 60_000))
   })
 
   test('without a password: ends no sessions', async () => {

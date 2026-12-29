@@ -16,6 +16,7 @@ import { createAccountRecovery, hashEmailLinkToken } from './account-recovery.ts
 import { type CentralDb, createCentralDb } from './central-db.ts'
 import { createPasswordChange, createPasswordRemoval } from './password-change.ts'
 import { createTokenBucketLimiter } from './rate-limit.ts'
+import { createSessionConfirmations } from './session-confirmations.ts'
 import { createSessionRevocation } from './session-revocation.ts'
 import { createSessionsValidFrom } from './sessions-valid-from.ts'
 
@@ -62,7 +63,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  await centralPool.query('TRUNCATE TABLE account_email_tokens, user_accounts')
+  await centralPool.query('TRUNCATE TABLE account_email_tokens, session_confirmations, user_accounts')
 })
 
 const inAnHour = () => new Date(Date.now() + 3_600_000)
@@ -359,9 +360,10 @@ describe('user_accounts.sessions_valid_from', () => {
     const cache = createSessionsValidFrom({ list: centralDb.listSessionsValidFrom })
     await cache.refresh()
     const auth = createAuth(SECRET, { sessionsValidFrom: cache.get })
+    const confirmations = createSessionConfirmations({ auth, store: centralDb })
     const oldSession = auth.createToken('alice', { issuedAt: new Date(Date.now() - 1000) })
     expect(auth.getUsernameFromToken(oldSession)).toBe('alice')
-    return { auth, cache, oldSession }
+    return { auth, cache, confirmations, oldSession }
   }
 
   const freshAuth = async () => {
@@ -371,12 +373,12 @@ describe('user_accounts.sessions_valid_from', () => {
   }
 
   test('a password reset refuses the older sessions, here and in another process, and the new one works', async () => {
-    const { auth, cache, oldSession } = await signedInAlice()
+    const { auth, cache, confirmations, oldSession } = await signedInAlice()
     const recovery = createAccountRecovery({
       audit: async () => {},
       centralDb,
       clearFailedLogins: () => {},
-      createSessionToken: (username, issuedAt) => auth.createToken(username, { issuedAt }),
+      createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       isValidUsername: () => true,
       mailer: { isConfigured: async () => true, send: async () => ({ ok: true }) },
       newToken: () => 'reset-token',
@@ -403,6 +405,7 @@ describe('user_accounts.sessions_valid_from', () => {
     if (!completed.ok) throw new Error('recovery failed')
     expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
     expect(auth.getUsernameFromToken(completed.token)).toBe('alice')
+    expect(await confirmations.confirmedUntil('alice', completed.token)).toBeInstanceOf(Date)
 
     const elsewhere = await freshAuth()
     expect(() => elsewhere.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
@@ -410,11 +413,11 @@ describe('user_accounts.sessions_valid_from', () => {
   })
 
   test('a password change refuses the older sessions, here and in another process, and the new one works', async () => {
-    const { auth, cache, oldSession } = await signedInAlice()
+    const { auth, cache, confirmations, oldSession } = await signedInAlice()
     const change = createPasswordChange({
       audit: async () => {},
       checkPassword: async (_username, password) => password === 'old password',
-      createSessionToken: (username, issuedAt) => auth.createToken(username, { issuedAt }),
+      createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       mailer: { sendAccountEmail: async () => 'sent' },
@@ -429,16 +432,18 @@ describe('user_accounts.sessions_valid_from', () => {
     if (!result.ok) throw new Error(`change failed: ${result.error}`)
     expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
     expect(auth.getUsernameFromToken(result.token)).toBe('alice')
+    expect(await confirmations.confirmedUntil('alice', result.token)).toBeInstanceOf(Date)
 
     const elsewhere = await freshAuth()
     expect(() => elsewhere.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
     expect(elsewhere.getUsernameFromToken(result.token)).toBe('alice')
   })
 
-  test('signing out everywhere refuses the older sessions, here and in another process', async () => {
-    const { auth, cache, oldSession } = await signedInAlice()
+  test('signing out everywhere refuses the older sessions, here and in another process, and keeps the end of the confirmation', async () => {
+    const { auth, cache, confirmations, oldSession } = await signedInAlice()
     const { signOutEverywhere } = createSessionRevocation({
       audit: async () => {},
+      carryOver: confirmations.carryOver,
       createToken: auth.createToken,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       sessionsEnded: cache.set,
@@ -446,9 +451,14 @@ describe('user_accounts.sessions_valid_from', () => {
       userExists: async () => true,
     })
 
-    const result = await signOutEverywhere('alice', () => true)
+    const asking = await confirmations.signIn('alice')
+    const confirmedUntil = await confirmations.confirmedUntil('alice', asking)
+    expect(confirmedUntil).toBeInstanceOf(Date)
+
+    const result = await signOutEverywhere('alice', () => true, asking)
     if (!result.ok) throw new Error(`sign out failed: ${result.error}`)
     expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
+    expect(await confirmations.confirmedUntil('alice', result.token)).toEqual(confirmedUntil)
 
     const elsewhere = await freshAuth()
     expect(() => elsewhere.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
@@ -456,17 +466,20 @@ describe('user_accounts.sessions_valid_from', () => {
   })
 
   test('removing the password marks it unused and refuses the older sessions', async () => {
-    const { auth, cache, oldSession } = await signedInAlice()
+    const { auth, cache, confirmations, oldSession } = await signedInAlice()
     const setPassword = vi.fn(async () => {})
     const remove = createPasswordRemoval({
       audit: async () => {},
+      carryOver: confirmations.carryOver,
       checkPassword: async (_username, password) => password === 'old password',
-      createSessionToken: (username, issuedAt) => auth.createToken(username, { issuedAt }),
+      createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
+      createToken: auth.createToken,
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       hasOtherWayIn: async () => true,
       mailer: { sendAccountEmail: async () => 'sent' },
       newPassword: () => 'random',
+      passwordSignIn: async () => true,
       sessionsEnded: cache.set,
       setPassword,
       setPasswordLogin: centralDb.setPasswordLogin,
@@ -474,21 +487,22 @@ describe('user_accounts.sessions_valid_from', () => {
     })
     const attempt = () => ({ allowed: true as const, inconclusive: () => {}, succeeded: () => {} })
 
-    const result = await remove('alice', { current_password: 'old password' }, attempt)
+    const result = await remove('alice', { current_password: 'old password' }, attempt, oldSession)
     if (!result.ok) throw new Error(`removal failed: ${result.error}`)
     expect(setPassword).toHaveBeenCalledWith('alice', 'random')
     expect(await centralDb.getPasswordLogin('alice')).toBe(false)
     expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
     expect(auth.getUsernameFromToken(result.token)).toBe('alice')
+    expect(await confirmations.confirmedUntil('alice', result.token)).toBeInstanceOf(Date)
   })
 
   test('an account without a password sign-in cannot change one', async () => {
-    const { auth, cache, oldSession } = await signedInAlice()
+    const { auth, cache, confirmations, oldSession } = await signedInAlice()
     await centralDb.setPasswordLogin('alice', false)
     const change = createPasswordChange({
       audit: async () => {},
       checkPassword: async () => true,
-      createSessionToken: (username, issuedAt) => auth.createToken(username, { issuedAt }),
+      createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       mailer: { sendAccountEmail: async () => 'sent' },

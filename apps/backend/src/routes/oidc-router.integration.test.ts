@@ -28,6 +28,7 @@ import { createLoginNext } from '../services/login-next.ts'
 import { createDiscoveryCache, createOidcClient } from '../services/oidc-client.ts'
 import { createOidcDiscovery, WEBFINGER_ISSUER_REL } from '../services/oidc-discovery.ts'
 import { createOidcService } from '../services/oidc.ts'
+import { createTestConfirmations } from '../test/confirmations.ts'
 import { getTestDbClient, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { createOidcRouter } from './oidc-router.ts'
 
@@ -284,7 +285,9 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         }
         return result
       },
-      createSessionToken: (username) => `session-${username}`,
+      createSessionToken: createTestConfirmations({
+        auth: { createToken: (username) => `session-${username}` },
+      }).signIn,
       discardAccount: async (username) => {
         await accounts.deleteUserAccount(username)
       },

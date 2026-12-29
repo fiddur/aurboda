@@ -313,11 +313,14 @@ describe('POST /account/password', () => {
         return { ok: true, token: 'new-session' }
       })
       const { app, beginAttempt } = buildPasswordApp(vi.fn<PasswordChanger>(), remove)
-      const res = await supertest(app).delete('/account/password').send(removal)
+      const res = await supertest(app)
+        .delete('/account/password')
+        .set('Authorization', 'Bearer old-session')
+        .send(removal)
 
       expect(res.status).toBe(200)
       expect(res.body).toEqual({ success: true, token: 'new-session' })
-      expect(remove).toHaveBeenCalledWith('alice', removal, expect.any(Function))
+      expect(remove).toHaveBeenCalledWith('alice', removal, expect.any(Function), 'old-session')
       expect(beginAttempt).toHaveBeenCalledWith(expect.anything(), 'alice')
     })
 

@@ -50,7 +50,7 @@ export interface AccountSignupDeps {
   /** Whether a Postgres role of that name exists. */
   roleExists: (username: string) => Promise<boolean>
   makeNewUserDb: (username: string, password: string) => Promise<void>
-  createToken: (username: string) => string
+  createToken: (username: string) => Promise<string>
   signupBudget: SignupBudget
   signupProfile: SignupProfileDeps
   notifyAdmins: (username: string) => void
@@ -129,7 +129,7 @@ export const createAccount = async (
     display_name: input.display_name,
     email: input.email,
   })
-  const token = deps.createToken(username)
+  const token = await deps.createToken(username)
 
   let isAdmin = false
   if ((await deps.centralDb.getAdminCount()) === 0) {

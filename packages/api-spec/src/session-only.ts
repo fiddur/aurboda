@@ -4,10 +4,12 @@
  * the whole account, send its notifications to a browser, end an account, or change the server's settings
  * or who can sign in to it. They need a signed-in session. A request with an API token is refused with
  * 403, and an API token or a connected MCP client is refused their MCP twins, since what they do would
- * outlive the revocation of the credential that asked for it. The backend's `sessionOnly` guard enforces
- * the 403 and the OpenAPI generator documents it.
+ * outlive the revocation of the credential that asked for it. `GET /auth/confirmation` changes nothing: it is
+ * here because its answer is about the session that asks. The backend's `sessionOnly` guard enforces the 403
+ * and the OpenAPI generator documents it.
  */
 export const SESSION_ONLY_OPERATIONS = [
+  'GET /auth/confirmation',
   'GET /auth/token',
   'POST /auth/session/renew',
   'POST /auth/sessions/revoke-all',

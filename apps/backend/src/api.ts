@@ -421,6 +421,7 @@ import { safeFetchGet } from './services/safe-fetch.ts'
 import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
 import { defaultScrobbleStoreDeps, type Scrobble, storeScrobbles } from './services/scrobbles.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
+import { createConfirmationWays, createSessionConfirmations } from './services/session-confirmations.ts'
 import { createSessionRevocation } from './services/session-revocation.ts'
 import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
 import { getSettings } from './services/settings.ts'
@@ -1100,8 +1101,9 @@ const main = async () => {
 
   const mailer = createMailer({ centralDb })
   const passwordSignIn = () => readPasswordSignIn(centralDb)
+  const countPasskeys = async (user: string) => (await getWebAuthnCredentialsForUser(user)).length
   const passwordOnly = createPasswordOnlyAccounts({
-    countPasskeys: async (user) => (await getWebAuthnCredentialsForUser(user)).length,
+    countPasskeys,
     listUsers: () => listUserNames(userDb),
     store: centralDb,
   })
@@ -1112,11 +1114,19 @@ const main = async () => {
       console.error('⚠️ Counting passkeys at startup failed:', error)
     }
   })
+  const confirmations = createSessionConfirmations({ auth, store: centralDb })
+  const confirmationWays = createConfirmationWays({
+    countPasskeys,
+    emailConfigured: mailer.isConfigured,
+    isValidUsername,
+    passwordSignIn,
+    store: centralDb,
+  })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
     clearFailedLogins: rateLimits.failedLogins.clear,
-    createSessionToken: (user, issuedAt) => auth.createToken(user, { issuedAt }),
+    createSessionToken: (user, issuedAt) => confirmations.signIn(user, { issuedAt }),
     isValidUsername,
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
@@ -1150,7 +1160,7 @@ const main = async () => {
         throw error
       }
     },
-    createSessionToken: (user: string, issuedAt: Date) => auth.createToken(user, { issuedAt }),
+    createSessionToken: (user: string, issuedAt: Date) => confirmations.signIn(user, { issuedAt }),
     getPasswordLogin: centralDb.getPasswordLogin,
     hasAccountRow: async (user: string) => (await centralDb.getUserAccount(user)) !== null,
     mailer,
@@ -1163,12 +1173,16 @@ const main = async () => {
     change: createPasswordChange({ ...passwordDeps, passwordSignIn }),
     remove: createPasswordRemoval({
       ...passwordDeps,
+      carryOver: confirmations.carryOver,
+      createToken: auth.createToken,
       hasOtherWayIn: passwordOnly.hasOtherWayIn,
+      passwordSignIn,
       setPasswordLogin: centralDb.setPasswordLogin,
     }),
   }
   const sessionRevocation = createSessionRevocation({
     audit: (user, message, details) => auditInfo(user, 'auth', message, details),
+    carryOver: confirmations.carryOver,
     createToken: auth.createToken,
     hasAccountRow: passwordDeps.hasAccountRow,
     sessionsEnded: passwordDeps.sessionsEnded,
@@ -1179,7 +1193,7 @@ const main = async () => {
 
   const loginMethods = createLoginMethodCounter({
     countOidcLinks: centralDb.countOidcLinks,
-    countPasskeys: async (user) => (await getWebAuthnCredentialsForUser(user)).length,
+    countPasskeys,
     getPasswordLogin: centralDb.getPasswordLogin,
   })
   const oidcRedirect = oidcRedirectUri(apiBaseUrl)
@@ -1203,8 +1217,8 @@ const main = async () => {
   })
   const { signupBudget } = rateLimits
   const signupDeps = accountSignupDeps({
-    auth,
     centralDb,
+    confirmations,
     invitationAuth,
     signupBudget,
     startEmailVerification,
@@ -1233,7 +1247,7 @@ const main = async () => {
       auditAdmins: (level, message, details, exclude) =>
         adminAudit(level, 'auth', message, details, { exclude }),
       createAccount: (input) => createAccount(signupDeps, input),
-      createSessionToken: (user) => auth.createToken(user),
+      createSessionToken: (user) => confirmations.signIn(user),
       discardAccount: async (user) => {
         await dropUserDb(userDb, user)
         signupBudget.giveBack()
@@ -2175,6 +2189,8 @@ const main = async () => {
     authMiddleware,
     centralDb,
     clearApiTokenNotice: clearApiTokenNotice(notifier),
+    confirmations,
+    confirmationWays,
     failedLogins: rateLimits.failedLogins,
     invitationAuth,
     passwordOnly,
@@ -2362,7 +2378,7 @@ const main = async () => {
     apiBaseUrl,
     garminPushUrl: garminPushUrl(apiBaseUrl, sessionSecret),
     infoPagesIndexable: infoPagesRule.indexable,
-    auth,
+    confirmations,
     authMiddleware,
     androidApp,
     centralDb,

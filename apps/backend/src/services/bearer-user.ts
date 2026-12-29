@@ -38,6 +38,10 @@ const BEARER_PREFIX_LENGTH = 'bearer '.length
 export const bearerToken = (header: unknown): string | null =>
   typeof header !== 'string' || /^basic /i.test(header) ? null : header.slice(BEARER_PREFIX_LENGTH)
 
+/** The token a request carries, or an empty text. It says nothing about who asks: use it behind `sessionOnly`. */
+export const askingToken = (req: Pick<Request, 'headers'>): string =>
+  bearerToken(req.headers.authorization) ?? ''
+
 export const isApiTokenRequest = (req: Request): boolean => {
   const token = bearerToken(req.headers.authorization)
   return token !== null && isApiToken(token)

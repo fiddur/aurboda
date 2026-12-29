@@ -30,10 +30,10 @@ import {
 } from '@aurboda/api-spec'
 import { randomBytes, randomUUID } from 'node:crypto'
 
-import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginMethodCounter } from '../services/login-methods.ts'
+import type { SessionConfirmations } from '../services/session-confirmations.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
 
@@ -56,8 +56,8 @@ const USERNAME_REGEX = /^[a-z][a-z0-9_]{2,30}$/
 interface WebAuthnRouterDeps {
   authMiddleware: AnyMiddleware
   webAuthn: WebAuthnService
-  auth: Auth
   centralDb: CentralDb
+  confirmations: Pick<SessionConfirmations, 'signIn'>
   invitationAuth: InvitationAuth
   signupBudget: SignupBudget
   userDb: Client
@@ -72,8 +72,8 @@ interface WebAuthnRouterDeps {
 export const createWebAuthnRouter = ({
   authMiddleware,
   webAuthn,
-  auth,
   centralDb,
+  confirmations,
   invitationAuth,
   signupBudget,
   userDb,
@@ -288,7 +288,7 @@ export const createWebAuthnRouter = ({
         raiseBestEffort: notifier.raiseBestEffort,
       })(username)
 
-      const token = auth.createToken(username)
+      const token = await confirmations.signIn(username)
       res.json({
         is_admin: isAdmin,
         success: true,
@@ -367,7 +367,7 @@ export const createWebAuthnRouter = ({
           res.status(401).json({ error: 'Verification failed', success: false, verified: false })
           return
         }
-        const token = auth.createToken(result.user)
+        const token = await confirmations.signIn(result.user)
         const isAdmin = await centralDb.isAdmin(result.user)
         res.json({
           is_admin: isAdmin,

@@ -8,7 +8,6 @@ import type { ChangelogRelease } from '@aurboda/api-spec'
 import type { Express, Request } from 'express'
 import type { Client } from 'pg'
 
-import type { Auth } from '../auth.ts'
 import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { DetailSyncedCallback, TrackWrittenCallback } from '../integrations/garmin/sync.ts'
 import type { HomeAssistantClient } from '../integrations/home-assistant/client.ts'
@@ -53,6 +52,7 @@ import type { PublicTagActions } from '../services/public-tags.ts'
 import type { SyncProvider } from '../services/queries/index.ts'
 import type { SignupBudget, TokenBucketLimiter } from '../services/rate-limit.ts'
 import type { RelayActions } from '../services/relays.ts'
+import type { SessionConfirmations } from '../services/session-confirmations.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { HrSettingsChanged, ProfileChanged } from '../services/settings.ts'
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
@@ -250,7 +250,7 @@ interface RestRoutesDeps {
   engineDeps: DeductionEngineDeps
   deductionQueue: DeductionQueue | null
   ouraWebhookManager: OuraWebhookManager
-  auth: Auth
+  confirmations: Pick<SessionConfirmations, 'signIn'>
   webAuthn: WebAuthnService
   /** Sign-in through OpenID Connect providers and the admin's management of them. */
   oidc: {
@@ -381,7 +381,7 @@ export const mountRestRouters = ({
   retroEnrichTimeline,
   liveHub,
   ouraWebhookManager,
-  auth,
+  confirmations,
   webAuthn,
   oidc,
   loginMethods,
@@ -651,9 +651,9 @@ export const mountRestRouters = ({
   httpd.use(
     '/webauthn',
     createWebAuthnRouter({
-      auth,
       authMiddleware,
       centralDb,
+      confirmations,
       invitationAuth,
       loginMethods,
       recordPasskeyCount,

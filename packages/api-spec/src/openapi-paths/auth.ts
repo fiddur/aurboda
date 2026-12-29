@@ -2,6 +2,7 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
+import { CONFIRMATION_MINUTES } from '../confirm.ts'
 import {
   authTokenResponseSchema,
   sessionInfoResponseSchema,
@@ -17,6 +18,7 @@ import {
   updateApiTokenBodySchema,
 } from '../schemas/api-tokens.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
+import { confirmationResponseSchema } from '../schemas/confirmation.ts'
 import {
   loginNextBodySchema,
   loginNextResponseSchema,
@@ -278,6 +280,21 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Who is signed in',
+      tags: ['Auth'],
+    },
+  },
+  '/auth/confirmation': {
+    get: {
+      description: `Until when this session counts as confirmed, and the ways the account has to confirm it. Every sign-in confirms the session it starts for ${CONFIRMATION_MINUTES} minutes: with a password, a passkey or a sign-in provider, by signing up, with a recovery link, and by changing or removing the password. Renewing a session, signing out everywhere, and removing the password while the admin has password sign-in off hand on what is left, with the same end. A token from \`GET /auth/token\` is not confirmed. No MCP twin: it is about the caller's own session.`,
+      responses: {
+        200: {
+          content: { 'application/json': { schema: confirmationResponseSchema } },
+          description: 'The end of the confirmation, and the ways to confirm',
+        },
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'See whether my session is confirmed',
       tags: ['Auth'],
     },
   },

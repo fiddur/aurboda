@@ -69,7 +69,7 @@ export interface AccountRecoveryDeps {
   setPassword: (username: string, password: string, accounts: AccountsInTokenTransaction) => Promise<void>
   /** The admin's switch; off, a recovery link only signs in. */
   passwordSignIn: () => Promise<boolean>
-  createSessionToken: (username: string, issuedAt?: Date) => string
+  createSessionToken: (username: string, issuedAt?: Date) => Promise<string>
   /** Tells this process at once that sessions issued before `validFrom` are no longer valid. */
   sessionsEnded: (username: string, validFrom: Date) => void
   clearFailedLogins: (username: string) => void
@@ -86,6 +86,12 @@ export interface AccountRecoveryDeps {
 
 const isVerified = (account: UserAccount | null): account is UserAccount & { email: string } =>
   !!account?.email && !!account.email_verified_at
+
+/** Whether a recovery link may go to the account's address at `at`: verified, and not held after a change. */
+export const isRecoverable = (
+  account: UserAccount | null,
+  at: Date,
+): account is UserAccount & { email: string } => isVerified(account) && !activeRecoveryHold(account, at)
 
 export const createAccountRecovery = ({
   centralDb,
@@ -105,9 +111,6 @@ export const createAccountRecovery = ({
   newToken = newEmailLinkToken,
   log = console,
 }: AccountRecoveryDeps): AccountRecovery => {
-  const isRecoverable = (account: UserAccount | null): account is UserAccount & { email: string } =>
-    isVerified(account) && !activeRecoveryHold(account, now())
-
   const issue = async (
     username: string,
     purpose: AccountEmailTokenPurpose,
@@ -155,7 +158,7 @@ export const createAccountRecovery = ({
         async (consumed, accounts) => {
           if (!isValidUsername(consumed.username)) return
           const found = await accounts.getUserAccount(consumed.username)
-          if (!isRecoverable(found) || found.email !== consumed.email) return
+          if (!isRecoverable(found, now()) || found.email !== consumed.email) return
           if (newPassword !== undefined) {
             await setPassword(found.username, newPassword, accounts)
             // As in a password change: no await between the time and refusing older tokens here.
@@ -180,9 +183,9 @@ export const createAccountRecovery = ({
       return {
         is_admin: await centralDb.isAdmin(username),
         ok: true,
-        token: recovered.validFrom
+        token: await (recovered.validFrom
           ? createSessionToken(username, sessionAfter(recovered.validFrom))
-          : createSessionToken(username),
+          : createSessionToken(username)),
         username,
       }
     },
@@ -191,7 +194,7 @@ export const createAccountRecovery = ({
       try {
         if (!(await mailer.isConfigured())) return
         const account = await findAccount(identifier)
-        if (isRecoverable(account)) await sendRecoveryLink(account)
+        if (isRecoverable(account, now())) await sendRecoveryLink(account)
       } catch {
         log.error('⚠️ An account recovery request failed')
       }

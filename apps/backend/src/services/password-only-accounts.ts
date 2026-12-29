@@ -1,5 +1,7 @@
 import type { CentralDb } from './central-db.ts'
 
+import { enabledLinkedProviders } from './linked-providers.ts'
+
 export const ANY_PASSWORD_ONLY_TTL_MS = 60_000
 const REFRESH_CONCURRENCY = 5
 
@@ -57,16 +59,12 @@ export const createPasswordOnlyAccounts = ({
     return count
   }
 
-  const hasEnabledLink = async (username: string) => {
-    const links = await store.listOidcLinksForUser(username)
-    const ids = [...new Set(links.map((link) => link.provider_id))]
-    const providers = await Promise.all(ids.map((id) => store.getOidcProvider(id)))
-    return providers.some((provider) => provider?.enabled === true)
-  }
-
   const hasOtherWayIn = async (username: string) => {
-    const [passkeys, linked] = await Promise.all([countPasskeys(username), hasEnabledLink(username)])
-    return passkeys > 0 || linked
+    const [passkeys, linked] = await Promise.all([
+      countPasskeys(username),
+      enabledLinkedProviders(store, username),
+    ])
+    return passkeys > 0 || linked.length > 0
   }
 
   const recordPasskeyCount = async (username: string) => {

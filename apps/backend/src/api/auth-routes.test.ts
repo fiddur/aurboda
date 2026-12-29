@@ -9,9 +9,12 @@ import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { SessionConfirmations } from '../services/session-confirmations.ts'
+
 import { httpError, isHttpError } from '../http-error.ts'
 import { plainTokenHash } from '../services/api-token-hash.ts'
 import { createSignupBudget, createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
+import { createMemoryConfirmationStore, createTestConfirmations } from '../test/confirmations.ts'
 import { createFakeApiTokensDb } from '../test/fake-api-tokens-db.ts'
 import { createRateLimits, mountRateLimits, type RateLimits } from './rate-limit-middleware.ts'
 
@@ -53,9 +56,19 @@ const createFailedLogins = (now: () => number = Date.now) =>
     uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, now),
   }).failedLogins
 
+const confirmationWays = async () => ({
+  passkey: false,
+  password: true,
+  providers: [],
+  recovery_email: false,
+})
+
+const auth = { createToken: vi.fn(() => 'signed-token') }
+
 const buildApp = ({
   androidApp = null,
   blogUsername = null,
+  confirmations = createTestConfirmations({ auth }),
   limits,
   failedLogins = createFailedLogins(),
   signupMode = 'closed',
@@ -66,6 +79,7 @@ const buildApp = ({
 }: {
   androidApp?: AndroidApp | null
   blogUsername?: string | null
+  confirmations?: SessionConfirmations
   /** Mounts these limits ahead of the routes, as the server does. */
   limits?: RateLimits
   failedLogins?: ReturnType<typeof createFailedLogins>
@@ -81,7 +95,7 @@ const buildApp = ({
 
   registerAuthRoutes({
     androidApp,
-    auth: { createToken: vi.fn(() => 'signed-token') } as never,
+    auth: auth as never,
     authMiddleware: ((_req: express.Request, _res: express.Response, next: express.NextFunction) =>
       next()) as never,
     centralDb: {
@@ -98,6 +112,8 @@ const buildApp = ({
       setUserEmail,
     } as never,
     clearApiTokenNotice: async () => {},
+    confirmations,
+    confirmationWays,
     failedLogins,
     httpd,
     invitationAuth: {} as never,
@@ -260,6 +276,35 @@ describe('POST /login', () => {
     expect(response.status).toBe(200)
     expect(response.body.token).toBe('signed-token')
     expect(db.loginToUserDb).toHaveBeenCalledWith('alice', 'secret')
+  })
+
+  test('confirms the session it starts', async () => {
+    const confirmations = createTestConfirmations({ auth })
+    const response = await supertest(buildApp({ confirmations }))
+      .post('/login')
+      .send({ password: 'secret', username: 'alice' })
+    expect(await confirmations.confirmedUntil('alice', response.body.token)).toBeInstanceOf(Date)
+  })
+
+  test('answers as before when the confirmation cannot be recorded, and logs that', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const confirmations = createTestConfirmations({
+      auth,
+      store: {
+        ...createMemoryConfirmationStore().store,
+        saveSessionConfirmation: async () => {
+          throw pgError('42P01', 'relation "session_confirmations" does not exist')
+        },
+      },
+    })
+    const response = await supertest(buildApp({ confirmations }))
+      .post('/login')
+      .send({ password: 'secret', username: 'alice' })
+
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({ is_admin: false, token: 'signed-token' })
+    expect(consoleError).toHaveBeenCalledTimes(1)
+    consoleError.mockRestore()
   })
 
   test('trims the username but sends the password exactly as typed', async () => {
@@ -560,6 +605,18 @@ describe('POST /signup', () => {
     })
   })
 
+  test('confirms the session it starts', async () => {
+    vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
+    const confirmations = createTestConfirmations({ auth })
+
+    const response = await supertest(buildApp({ confirmations, signupMode: 'open' }))
+      .post('/signup')
+      .send({ password: 'secret', username: 'alice' })
+
+    expect(response.status).toBe(200)
+    expect(await confirmations.confirmedUntil('alice', response.body.token)).toBeInstanceOf(Date)
+  })
+
   test('starts the account on a trial while billing is enabled', async () => {
     vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
 
@@ -786,6 +843,8 @@ describe('API tokens', () => {
       }) as never,
       centralDb: { ...centralDb, deleteApiToken, isAdmin: async (name: string) => name === 'root' } as never,
       clearApiTokenNotice,
+      confirmations: {} as never,
+      confirmationWays,
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,
@@ -1142,6 +1201,8 @@ describe('GET /auth/session', () => {
       }) as never,
       centralDb: { isAdmin: vi.fn(async (username: string) => admins.includes(username)) } as never,
       clearApiTokenNotice: async () => {},
+      confirmations: {} as never,
+      confirmationWays,
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,
