@@ -63,6 +63,11 @@ export const completeAccountRecovery = async (
   return response.data
 }
 
+/** Typing the password confirmed the new session for this, so it no longer answers a prompt (`confirmed_for`). */
+const keepSignedIn = (token: string) => {
+  auth.value = { ...auth.value, confirmed_for: undefined, token, token_renewed_at: undefined }
+}
+
 /**
  * Changes the password and ends every other session; the answer's token replaces the one held, which
  * no longer works.
@@ -72,7 +77,7 @@ export const changeMyPassword = async (body: ChangePasswordBody): Promise<Change
   const response = await axios.post<ChangePasswordResponse>(`${API_URL}/account/password`, body, {
     headers: { Authorization: `Bearer ${token}` },
   })
-  auth.value = { ...auth.value, token: response.data.token, token_renewed_at: undefined }
+  keepSignedIn(response.data.token)
   return response.data
 }
 
@@ -83,6 +88,6 @@ export const removeMyPassword = async (body: RemovePasswordBody): Promise<Change
     data: body,
     headers: { Authorization: `Bearer ${token}` },
   })
-  auth.value = { ...auth.value, token: response.data.token, token_renewed_at: undefined }
+  keepSignedIn(response.data.token)
   return response.data
 }

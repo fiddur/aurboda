@@ -2,19 +2,21 @@ import axios from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { auth } from '../auth'
-import { changeMyPassword } from './account-email'
+import { changeMyPassword, removeMyPassword } from './account-email'
 import { getSession, renewSessionToken, signOutEverywhere } from './sessions'
 
-vi.mock('axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('axios', () => ({ default: { delete: vi.fn(), get: vi.fn(), post: vi.fn() } }))
 vi.mock('../../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../auth', () => ({ auth: { value: {} } }))
 
 const headers = { headers: { Authorization: 'Bearer old' } }
 
 beforeEach(() => {
-  vi.mocked(axios.post)
-    .mockReset()
-    .mockResolvedValue({ data: { success: true, token: 'new' } })
+  for (const request of [axios.delete, axios.post]) {
+    vi.mocked(request)
+      .mockReset()
+      .mockResolvedValue({ data: { success: true, token: 'new' } })
+  }
   auth.value = { is_admin: true, token: 'old', token_renewed_at: 5, user: 'alice' }
 })
 
@@ -29,10 +31,11 @@ describe('getSession', () => {
 
 describe('signOutEverywhere', () => {
   it('keeps this browser signed in with the token it answers, stamped as just renewed', async () => {
+    auth.value = { ...auth.value, confirmed_for: 'a' }
     const before = Date.now()
     expect(await signOutEverywhere()).toBe('new')
     expect(axios.post).toHaveBeenCalledWith('http://api.test/auth/sessions/revoke-all', {}, headers)
-    expect(auth.value).toMatchObject({ is_admin: true, token: 'new', user: 'alice' })
+    expect(auth.value).toMatchObject({ confirmed_for: 'a', is_admin: true, token: 'new', user: 'alice' })
     expect(auth.value.token_renewed_at).toBeGreaterThanOrEqual(before)
   })
 
@@ -51,9 +54,13 @@ describe('renewSessionToken', () => {
   })
 })
 
-describe('changeMyPassword', () => {
-  it('stores the token without the stamp of the one before, so it is due', async () => {
-    await changeMyPassword({ current_password: 'a', new_password: 'b' })
-    expect(auth.value).toEqual({ is_admin: true, token: 'new', token_renewed_at: undefined, user: 'alice' })
+describe('changeMyPassword and removeMyPassword', () => {
+  it.each([
+    ['a change', () => changeMyPassword({ current_password: 'a', new_password: 'b' })],
+    ['a removal', () => removeMyPassword({ current_password: 'a' })],
+  ])('stores the token of %s as due, and as the answer to no prompt', async (_label, act) => {
+    auth.value = { ...auth.value, confirmed_for: 'a' }
+    await act()
+    expect(auth.value).toEqual({ is_admin: true, token: 'new', user: 'alice' })
   })
 })

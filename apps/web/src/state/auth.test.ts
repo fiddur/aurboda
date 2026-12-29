@@ -14,7 +14,12 @@ const { cancelCeremony, startAuthentication } = vi.hoisted(() => ({
   cancelCeremony: vi.fn(),
   startAuthentication: vi.fn(),
 }))
-vi.mock('@simplewebauthn/browser', () => ({ startAuthentication, WebAuthnAbortService: { cancelCeremony } }))
+vi.mock('@simplewebauthn/browser', () => ({
+  browserSupportsWebAuthnAutofill: async () => true,
+  startAuthentication,
+  WebAuthnAbortService: { cancelCeremony },
+}))
+vi.mock('../utils/passkeyCreate', () => ({ createPasskey: async () => '{}' }))
 vi.mock('../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../embed', async (importOriginal) => ({
   ...(await importOriginal<typeof Embed>()),
@@ -89,7 +94,7 @@ describe('auth failure logging', () => {
 })
 
 describe('a new session', () => {
-  const mine = { token: 'mine', user: 'alice' }
+  const mine = { confirmed_for: 'a', token: 'mine', token_renewed_at: 5, user: 'alice' }
   const closed = Object.assign(new Error('The operation was not allowed.'), { name: 'NotAllowedError' })
   const passkeyAnswers = (verify: unknown) => {
     vi.mocked(axios.post)
@@ -101,6 +106,7 @@ describe('a new session', () => {
 
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(axios.post).mockReset()
     startAuthentication.mockReset()
     cancelCeremony.mockReset()
     state.auth.value = mine
@@ -123,14 +129,26 @@ describe('a new session', () => {
     expect(state.auth.value).toBe(mine)
   })
 
-  it('is stored by the login page’s own calls', async () => {
+  it.each([
+    ['a password', () => state.login('bob', PASSWORD), { addLoginMethod: false, success: true }],
+    ['a passkey', () => state.loginWithPasskey(), { success: true }],
+    ['a passkey from the autofill', () => state.loginWithPasskeyAutofill(), { status: 'signed_in' }],
+    ['a sign-up', () => state.signup('bob', PASSWORD), { success: true }],
+    ['a sign-up with a passkey', () => state.signupWithPasskey('bob'), { success: true }],
+  ])('of %s takes the place of the one before, with nothing left of that', async (_label, signIn, answer) => {
+    startAuthentication.mockResolvedValue({ id: 'credential' })
+    vi.mocked(axios.post).mockImplementation(async (url: string) => ({
+      data: url.endsWith('/options')
+        ? { options_json: '{}' }
+        : { is_admin: true, token: 'new', username: 'bob', verified: true },
+    }))
+    expect(await signIn()).toEqual(answer)
+    expect(state.auth.value).toEqual({ is_admin: true, token: 'new', user: 'bob' })
+  })
+
+  it('tells the login page when to offer another way to sign in', async () => {
     vi.mocked(axios.post).mockResolvedValueOnce({ data: { add_login_method: true, token: 'new' } })
     expect(await state.login('alice', PASSWORD)).toEqual({ addLoginMethod: true, success: true })
-    expect(state.auth.value).toEqual({ is_admin: undefined, token: 'new', user: 'alice' })
-
-    passkeyAnswers(verified)
-    expect(await state.loginWithPasskey()).toEqual({ success: true })
-    expect(state.auth.value).toEqual({ is_admin: true, token: 'new', user: 'bob' })
   })
 
   it.each([

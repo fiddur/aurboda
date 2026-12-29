@@ -8,7 +8,7 @@
 const ACCOUNT_LINK_PAGES = ['/recover-request', '/recover', '/verify-email', '/login/oidc', '/signup/oidc']
 
 /** Focused screens shown on their own, signed in or not: no navigation, guest bar, plan banner or footer. */
-const STANDALONE_PAGES = ['/oauth/authorize']
+const STANDALONE_PAGES = ['/oauth/authorize', '/confirm/oidc']
 
 const isStandalonePage = (path: string): boolean => STANDALONE_PAGES.includes(path)
 

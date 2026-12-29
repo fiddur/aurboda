@@ -96,13 +96,16 @@ describe('shouldShowPlanBanner', () => {
   })
 })
 
-describe('the MCP consent page', () => {
+describe.each([
+  ['the MCP consent page', '/oauth/authorize'],
+  ['the page that confirms with a provider', '/confirm/oidc'],
+])('%s', (_label, path) => {
   test('stands alone, signed in or not', () => {
     for (const loggedIn of [false, true]) {
-      expect(shouldShowNav('/oauth/authorize', loggedIn)).toBe(false)
-      expect(shouldShowGuestBar('/oauth/authorize', loggedIn)).toBe(false)
-      expect(shouldShowPlanBanner('/oauth/authorize', loggedIn)).toBe(false)
-      expect(shouldShowSiteFooter('/oauth/authorize', loggedIn)).toBe(false)
+      expect(shouldShowNav(path, loggedIn)).toBe(false)
+      expect(shouldShowGuestBar(path, loggedIn)).toBe(false)
+      expect(shouldShowPlanBanner(path, loggedIn)).toBe(false)
+      expect(shouldShowSiteFooter(path, loggedIn)).toBe(false)
     }
   })
 })

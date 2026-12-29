@@ -21,7 +21,7 @@ import { lazyPage } from './lazyPage.js'
 import { NotFound } from './pages/_404.jsx'
 import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
 import { renewSessionToken } from './state/api/sessions.js'
-import { auth, type AuthState, logout } from './state/auth.js'
+import { auth, logout, storedAuth } from './state/auth.js'
 import { createConfirmRetry, markSessionUser } from './state/confirm.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
@@ -50,6 +50,7 @@ const Chart = lazyPage(() => import('./pages/Chart/index.jsx'), 'Chart')
 const CheckIns = lazyPage(() => import('./pages/CheckIns/index.jsx'), 'CheckIns')
 const CheckInEditor = lazyPage(() => import('./pages/CheckIns/Editor.jsx'), 'CheckInEditor')
 const CheckInFill = lazyPage(() => import('./pages/CheckIns/FillIn.jsx'), 'CheckInFill')
+const ConfirmOidc = lazyPage(() => import('./pages/ConfirmOidc/index.jsx'), 'ConfirmOidc')
 const Correlations = lazyPage(() => import('./pages/Correlations/index.jsx'), 'Correlations')
 const Dashboards = lazyPage(() => import('./pages/Dashboards/index.jsx'), 'Dashboards')
 const Data = lazyPage(() => import('./pages/Data/index.jsx'), 'Data')
@@ -224,6 +225,7 @@ function AppShell() {
             <Route path="/oauth/authorize" component={OAuthAuthorize} />
             <Route path="/signup/oidc" component={SignupOidc} />
             <Route path="/settings/oidc-link" component={LinkOidc} />
+            <Route path="/confirm/oidc" component={ConfirmOidc} />
             <Route path="/recover-request" component={RecoverRequest} />
             <Route path="/recover" component={Recover} />
             <Route path="/verify-email" component={VerifyEmail} />
@@ -349,14 +351,6 @@ export function App() {
 }
 
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
-
-const storedAuth = (): AuthState => {
-  try {
-    return JSON.parse(localStorage.getItem('auth') ?? '{}') ?? {}
-  } catch {
-    return {}
-  }
-}
 
 const checkSession = createSessionCheck({
   adopt: () => {

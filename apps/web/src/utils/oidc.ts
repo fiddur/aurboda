@@ -18,7 +18,7 @@ const ERROR_MESSAGES: Record<OidcErrorCode, string> = {
 /** The readable message for an `?oidc_error=` code, or null when there is none. */
 export const oidcErrorMessage = (code: string | undefined): string | null => {
   if (!code) return null
-  return code in ERROR_MESSAGES ? ERROR_MESSAGES[code as OidcErrorCode] : ERROR_MESSAGES.failed
+  return Object.hasOwn(ERROR_MESSAGES, code) ? ERROR_MESSAGES[code as OidcErrorCode] : ERROR_MESSAGES.failed
 }
 
 /** The one-time code the server put in the URL fragment (`#code=…`), or null. */
@@ -72,9 +72,18 @@ export const takeOidcVerifier = (storage = browserStorage()): string | null => {
 
 const LOGIN_NEXT_KEY = 'aurboda_login_next'
 
-/** An internal path to go to after login, or null: never another site (`//host` included). */
+const isOwnSite = (path: string): boolean => {
+  const { origin } = window.location
+  try {
+    return new URL(path, origin).origin === origin
+  } catch {
+    return false
+  }
+}
+
+/** An internal path to go to after login, or null: never another site, however it is spelled (`//host`, `/\host`). */
 export const internalPath = (path: string | null | undefined): string | null =>
-  path && path.startsWith('/') && !path.startsWith('//') ? path : null
+  path?.startsWith('/') && isOwnSite(path) ? path : null
 
 /** Where the login and sign-up pages go once signed in: their `?next=` when internal, else the start page. */
 export const nextFromQuery = (next: string | undefined): string => internalPath(next) ?? '/'
@@ -102,15 +111,20 @@ export const rememberLoginNext = (next: string, storage = browserStorage()): voi
   }
 }
 
-/** The remembered path to go to after a provider login, removed as it is read; only an internal one. */
-export const takeLoginNext = (storage = browserStorage()): string | null => {
+/** The remembered path to go to after a provider login; only an internal one. */
+export const loginNext = (storage = browserStorage()): string | null => {
   try {
-    const next = storage?.getItem(LOGIN_NEXT_KEY) ?? null
-    storage?.removeItem(LOGIN_NEXT_KEY)
-    return internalPath(next)
+    return internalPath(storage?.getItem(LOGIN_NEXT_KEY))
   } catch {
     return null
   }
+}
+
+/** `loginNext`, removed as it is read. */
+export const takeLoginNext = (storage = browserStorage()): string | null => {
+  const next = loginNext(storage)
+  rememberLoginNext('/', storage)
+  return next
 }
 
 /**

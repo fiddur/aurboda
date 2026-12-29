@@ -1,4 +1,8 @@
+import type { ComponentChildren, Ref, RefObject } from 'preact'
+
+import { OIDC_CONFIRM_PATH } from '@aurboda/api-spec'
 import { signal } from '@preact/signals'
+import axios from 'axios'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
@@ -10,19 +14,26 @@ import {
   requestPasskeySession,
   requestPasswordSession,
   type SignInFailure,
+  storedAuth,
 } from '../../state/auth'
+import { createSessionWatch } from '../../state/confirm'
+import { rememberLoginNext } from '../../utils/oidc'
+import { newId } from '../../utils/uuid'
 import {
   type ConfirmView,
   confirmView,
+  NO_ANSWER,
   otherAccountText,
   passkeyErrorText,
   passwordErrorText,
+  type Ways,
 } from './confirm-view'
 import { type FocusTarget, giveFocusBack } from './focus-back'
 import './style.css'
 
 interface Prompt {
-  id: number
+  /** Goes with the link to a provider and comes back with the session of that sign-in, which answers no other prompt. */
+  id: string
   user: string
   refusal: string
   answer: (session: NewSession | null) => void
@@ -34,12 +45,11 @@ type Way = 'password' | 'passkey'
 const LOADING_AFTER_MS = 300
 
 const prompt = signal<Prompt | null>(null)
-let lastId = 0
 
 /** Opens the prompt; resolves to a new session of `user`, or null when it was cancelled. `refusal` is the server's text. */
 export const askToConfirm = (user: string, refusal: string): Promise<NewSession | null> =>
   new Promise((resolve) => {
-    const id = ++lastId
+    const id = newId()
     const answer = (session: NewSession | null) => {
       if (prompt.value?.id === id) prompt.value = null
       resolve(session)
@@ -47,55 +57,298 @@ export const askToConfirm = (user: string, refusal: string): Promise<NewSession 
     prompt.value = { answer, id, refusal, user }
   })
 
-function PromptDialog({ user, refusal, answer }: Prompt) {
+const ErrorText = ({ way, children }: { way: string; children: ComponentChildren }) => (
+  <p class="confirm-dialog-error" role="alert" id={`confirm-dialog-${way}-error`}>
+    {children}
+  </p>
+)
+
+function Loading() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), LOADING_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  return (
+    <p class="confirm-dialog-loading" role="status">
+      {slow && 'Loading…'}
+    </p>
+  )
+}
+
+const confirmPage = (provider: string, how: { prompt: string } | { here: '1' }): string =>
+  `${OIDC_CONFIRM_PATH}?${new URLSearchParams({ provider, ...how })}`
+
+const rememberThisPage = () => {
+  const { hash, pathname, search } = window.location
+  rememberLoginNext(pathname + search + hash)
+}
+
+/** The Enter that brought the prompt up may still be held down as the link gets the focus. */
+const keepHeldEnterOut = (e: KeyboardEvent) => {
+  if (e.key === 'Enter' && e.repeat) e.preventDefault()
+}
+
+/** Each opens in a tab of its own, so that the page under the prompt keeps what was typed there. */
+function ProviderWays({
+  prompt: promptId,
+  view: { passkey, password, providers },
+  first,
+  waitingFor,
+  unanswered,
+  onPress,
+}: {
+  prompt: string
+  view: ConfirmView
+  first: Ref<HTMLAnchorElement>
+  /** The provider that was opened last. */
+  waitingFor: string | null
+  unanswered: boolean
+  onPress: (providerId: string) => void
+}) {
+  if (providers.length === 0) return null
+  return (
+    <>
+      {providers.map(({ display_name, id }, index) => (
+        <a
+          key={id}
+          ref={index === 0 ? first : undefined}
+          class={password || passkey ? 'btn-secondary' : 'btn-primary'}
+          href={confirmPage(id, { prompt: promptId })}
+          target="_blank"
+          rel="opener"
+          onClick={() => onPress(id)}
+          onKeyDown={keepHeldEnterOut}
+        >
+          Continue with {display_name}
+          <span class="confirm-dialog-hidden"> (opens in a new tab)</span>
+        </a>
+      ))}
+      <p class="confirm-dialog-waiting" role="status">
+        {waitingFor && 'Finish in the new tab. This page goes on by itself.'}
+      </p>
+      {waitingFor && unanswered && <ErrorText way="provider">{NO_ANSWER}</ErrorText>}
+      {waitingFor && (
+        <p class="confirm-dialog-here">
+          No new tab?{' '}
+          <a href={confirmPage(waitingFor, { here: '1' })} onClick={rememberThisPage}>
+            Continue in this tab
+          </a>
+          <br />
+          What you typed here and did not save will be lost.
+        </p>
+      )}
+    </>
+  )
+}
+
+function PasswordWay({
+  user,
+  field,
+  error,
+  checking,
+  onSubmit,
+}: {
+  user: string
+  field: RefObject<HTMLInputElement>
+  error: string | undefined
+  checking: Way | null
+  onSubmit: (password: string) => void
+}) {
+  const submit = (e: Event) => {
+    e.preventDefault()
+    onSubmit(field.current?.value ?? '')
+  }
+  return (
+    <form onSubmit={submit}>
+      <input
+        class="confirm-dialog-hidden"
+        name="username"
+        type="text"
+        autoComplete="username"
+        value={user}
+        readOnly
+        tabIndex={-1}
+        aria-hidden="true"
+      />
+      <label for="confirm-dialog-password">Password for {user}</label>
+      <input
+        ref={field}
+        id="confirm-dialog-password"
+        name="password"
+        type="password"
+        required
+        autoComplete="current-password"
+        aria-invalid={!!error}
+        aria-describedby={error && 'confirm-dialog-password-error'}
+      />
+      {error && <ErrorText way="password">{error}</ErrorText>}
+      <button type="submit" class="btn-primary" aria-disabled={checking === 'passkey'}>
+        {checking === 'password' ? 'Checking…' : 'Confirm'}
+      </button>
+    </form>
+  )
+}
+
+/** In the place of the ways, when this browser's session was confirmed for something else. */
+function GoOn({ goOn, unanswered }: { goOn: () => Promise<void>; unanswered: boolean }) {
+  const [checking, setChecking] = useState(false)
+  const press = async () => {
+    setChecking(true)
+    await goOn()
+    setChecking(false)
+  }
+  return (
+    <>
+      <p id="confirm-dialog-text" role="alert">
+        You have confirmed it's you in another tab. Go on with what you started here?
+      </p>
+      <button type="button" class="btn-primary" onClick={press}>
+        {checking ? 'Checking…' : 'Go on'}
+      </button>
+      {unanswered && <ErrorText way="go-on">{NO_ANSWER}</ErrorText>}
+    </>
+  )
+}
+
+const isConfirmed = async (token: string): Promise<boolean> => {
+  try {
+    return !!(await fetchConfirmation(token)).confirmed_until
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 401) return false
+    throw error
+  }
+}
+
+/** What the prompt has to know of the session this browser has stored, which another tab may change. */
+const useStoredSession = ({
+  id,
+  user,
+  embedded,
+  isClosed,
+  found,
+}: Pick<Prompt, 'id' | 'user'> & {
+  embedded: boolean
+  isClosed: () => boolean
+  found: (session: NewSession) => void
+}) => {
+  const [otherAccount, setOtherAccount] = useState(false)
+  const [offered, setOffered] = useState(false)
+  const [unanswered, setUnanswered] = useState(false)
+  const [watch] = useState(() =>
+    createSessionWatch({
+      found,
+      id,
+      isConfirmed: (token) => {
+        setUnanswered(false)
+        return isConfirmed(token)
+      },
+      offer: setOffered,
+      refused: auth.value.token,
+      stored: () => (isClosed() ? {} : storedAuth()),
+      unanswered: () => setUnanswered(true),
+      user,
+    }),
+  )
+
+  useEffect(() => {
+    if (embedded) return
+    const onChange = () => {
+      setOtherAccount(storedAuth().user !== user)
+      void watch.look()
+    }
+    onChange()
+    window.addEventListener('storage', onChange)
+    window.addEventListener('focus', onChange)
+    document.addEventListener('visibilitychange', onChange)
+    return () => {
+      window.removeEventListener('storage', onChange)
+      window.removeEventListener('focus', onChange)
+      document.removeEventListener('visibilitychange', onChange)
+    }
+  }, [])
+
+  return { goOn: watch.goOn, offered, otherAccount, setUnanswered, unanswered }
+}
+
+function PromptDialog({ id, user, refusal, answer, onLeave }: Prompt & { onLeave: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const password = useRef<HTMLInputElement>(null)
   const passkey = useRef<HTMLButtonElement>(null)
+  const provider = useRef<HTMLAnchorElement>(null)
   const closed = useRef(new AbortController())
-  const [view, setView] = useState<ConfirmView | null>(null)
-  const [slow, setSlow] = useState(false)
+  const [place] = useState(() => ({ embedded: isEmbedded(), passkeys: 'PublicKeyCredential' in window }))
+  /** Undefined until the server has answered. */
+  const [ways, setWays] = useState<Ways | null>()
   const [checking, setChecking] = useState<Way | null>(null)
   const [error, setError] = useState<{ way: Way; text: string } | null>(null)
+  const [waitingFor, setWaitingFor] = useState<string | null>(null)
   const signedInAs = auth.value.user
   const { path } = useLocation()
-  const openedOn = useRef(path)
+  const openedOn = useRef(window.location.pathname)
 
   const close = (session: NewSession | null) => {
     if (closed.current.signal.aborted) return
     closed.current.abort()
-    dialog.current?.close()
+    // Closing gives the focus back. In a page that is being left, a field that saves when it is left would
+    // then save as the page goes, and ask again.
+    if (window.location.pathname === openedOn.current) dialog.current?.close()
+    else onLeave()
     answer(session)
   }
+
+  const { goOn, offered, otherAccount, setUnanswered, unanswered } = useStoredSession({
+    embedded: place.embedded,
+    found: close,
+    id,
+    isClosed: () => closed.current.signal.aborted,
+    user,
+  })
+  /** What was started here comes first; should it fail, the offer still stands. */
+  const offering = offered && !checking
+  const view = ways === undefined ? null : confirmView(ways, { ...place, otherAccount, refusal })
 
   useEffect(() => {
     dialog.current?.showModal()
     // Not the first button, which is Cancel until the ways are known: Enter may still be held down.
     dialog.current?.focus()
-    const here = { embedded: isEmbedded(), passkeys: 'PublicKeyCredential' in window, refusal }
-    fetchConfirmation().then(
-      (ways) => setView(confirmView(ways, here)),
-      () => setView(confirmView(null, here)),
+    const mine = auth.value
+    fetchConfirmation(mine.token).then(
+      (answered) => {
+        // Another tab confirmed, and this one took its session over, while the request was refused.
+        if (answered.confirmed_until && mine.token) close({ ...mine, token: mine.token, user })
+        else setWays(answered)
+      },
+      () => setWays(null),
     )
   }, [])
 
   useEffect(() => {
-    if (signedInAs !== user || path !== openedOn.current) close(null)
+    if (signedInAs !== user || window.location.pathname !== openedOn.current) close(null)
   }, [signedInAs, path])
 
   useEffect(() => {
     const leave = () => close(null)
     window.addEventListener('popstate', leave)
-    const timer = setTimeout(() => setSlow(true), LOADING_AFTER_MS)
+    // A page that is gone can come back as it was, prompt and all, with the browser's Back.
+    window.addEventListener('pagehide', leave)
     return () => {
       window.removeEventListener('popstate', leave)
-      clearTimeout(timer)
+      window.removeEventListener('pagehide', leave)
     }
   }, [])
 
+  const focusFirstWay = () =>
+    (password.current ?? passkey.current ?? provider.current ?? dialog.current)?.focus()
+
   useEffect(() => {
-    const field = password.current ?? passkey.current
-    field?.focus()
-  }, [view])
+    if (!offering) focusFirstWay()
+  }, [ways, offering])
+
+  useEffect(() => {
+    // What had the focus is gone. "Go on" does not get it, since a key meant for something else would press it.
+    if (!dialog.current?.contains(document.activeElement)) focusFirstWay()
+  }, [otherAccount, offering])
 
   useEffect(() => {
     if (error?.way !== 'password') return
@@ -123,18 +376,7 @@ function PromptDialog({ user, refusal, answer }: Prompt) {
     })
   }
 
-  const onSubmit = (e: Event) => {
-    e.preventDefault()
-    const typed = password.current?.value ?? ''
-    void check('password', () => requestPasswordSession(user, typed), passwordErrorText)
-  }
-
-  const alert = (way: Way) =>
-    error?.way === way && (
-      <p class="confirm-dialog-error" role="alert" id={`confirm-dialog-${way}-error`}>
-        {error.text}
-      </p>
-    )
+  const errorOf = (way: Way) => (error?.way === way ? error.text : undefined)
 
   return (
     <dialog
@@ -146,59 +388,63 @@ function PromptDialog({ user, refusal, answer }: Prompt) {
       onClose={() => close(null)}
     >
       <h2 id="confirm-dialog-title">Confirm it's you</h2>
-      <p id="confirm-dialog-text">
-        This step matters for the safety of your account. Sign in once more to go on. You won't be asked again
-        for 30 minutes.
-      </p>
-      {!view && (
-        <p class="confirm-dialog-loading" role="status">
-          {slow && 'Loading…'}
-        </p>
+      {offering ? (
+        <GoOn
+          goOn={() => {
+            setError(null)
+            return goOn()
+          }}
+          unanswered={unanswered}
+        />
+      ) : (
+        <>
+          <p id="confirm-dialog-text">
+            This step matters for the safety of your account. Sign in once more to go on. You won't be asked
+            again for 30 minutes.
+          </p>
+          {!view && <Loading />}
+          {view?.note && <p role="alert">{view.note}</p>}
+          {view?.password && (
+            <PasswordWay
+              user={user}
+              field={password}
+              error={errorOf('password')}
+              checking={checking}
+              onSubmit={(typed) =>
+                void check('password', () => requestPasswordSession(user, typed), passwordErrorText)
+              }
+            />
+          )}
+          {view?.passkey && (
+            <button
+              ref={passkey}
+              type="button"
+              class={view.password ? 'btn-secondary' : 'btn-primary'}
+              aria-disabled={checking === 'password'}
+              onClick={() =>
+                void check('passkey', () => requestPasskeySession(closed.current.signal), passkeyErrorText)
+              }
+            >
+              Use a passkey
+            </button>
+          )}
+          {errorOf('passkey') && <ErrorText way="passkey">{errorOf('passkey')}</ErrorText>}
+          {view && (
+            <ProviderWays
+              prompt={id}
+              view={view}
+              first={provider}
+              waitingFor={waitingFor}
+              unanswered={unanswered}
+              onPress={(providerId) => {
+                setWaitingFor(providerId)
+                setError(null)
+                setUnanswered(false)
+              }}
+            />
+          )}
+        </>
       )}
-      {view?.note && <p role="alert">{view.note}</p>}
-      {view?.password && (
-        <form onSubmit={onSubmit}>
-          <input
-            class="confirm-dialog-username"
-            name="username"
-            type="text"
-            autoComplete="username"
-            value={user}
-            readOnly
-            tabIndex={-1}
-            aria-hidden="true"
-          />
-          <label for="confirm-dialog-password">Password for {user}</label>
-          <input
-            ref={password}
-            id="confirm-dialog-password"
-            name="password"
-            type="password"
-            required
-            autoComplete="current-password"
-            aria-invalid={error?.way === 'password'}
-            aria-describedby={error?.way === 'password' ? 'confirm-dialog-password-error' : undefined}
-          />
-          {alert('password')}
-          <button type="submit" class="btn-primary" aria-disabled={checking === 'passkey'}>
-            {checking === 'password' ? 'Checking…' : 'Confirm'}
-          </button>
-        </form>
-      )}
-      {view?.passkey && (
-        <button
-          ref={passkey}
-          type="button"
-          class={view.password ? 'btn-secondary' : 'btn-primary'}
-          aria-disabled={checking === 'password'}
-          onClick={() =>
-            void check('passkey', () => requestPasskeySession(closed.current.signal), passkeyErrorText)
-          }
-        >
-          Use a passkey
-        </button>
-      )}
-      {alert('passkey')}
       <button type="button" class="btn-secondary" onClick={() => close(null)}>
         Cancel
       </button>
@@ -232,5 +478,5 @@ export function ConfirmDialog() {
     if (!open) giveFocusBack(lastFocused.current, () => document.activeElement === document.body)
   }, [open])
 
-  return open && <PromptDialog key={open.id} {...open} />
+  return open && <PromptDialog key={open.id} {...open} onLeave={() => (lastFocused.current = null)} />
 }

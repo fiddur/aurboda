@@ -321,6 +321,9 @@ export type OidcClient = z.infer<typeof oidcClientSchema>
 /** Where the callback sends a sign-in the app started. Android's intent filter claims this scheme and host. */
 export const OIDC_APP_CALLBACK_URL = 'net.aurboda.oidc://callback'
 
+/** The web page a start with `confirm` comes back to. */
+export const OIDC_CONFIRM_PATH = '/confirm/oidc'
+
 const oidcLoginHintSchema = z.string().trim().min(1).max(EMAIL_MAX_LENGTH).meta({
   description:
     'The email the visitor typed, passed to the provider as `login_hint` so its sign-in starts with that account',
@@ -329,6 +332,10 @@ const oidcLoginHintSchema = z.string().trim().min(1).max(EMAIL_MAX_LENGTH).meta(
 export const oidcStartBodySchema = z
   .object({
     client: oidcClientSchema.optional(),
+    confirm: z.boolean().optional().meta({
+      description:
+        "The person is signed in and confirms it's them: the provider is asked to check again, and the answer comes back to the confirm page, or to the app with `client: app`, and never leads to a new account",
+    }),
     invitation: invitationTokenSchema
       .optional()
       .meta({ description: 'The invitation token, carried to a signup on an invite-only server' }),

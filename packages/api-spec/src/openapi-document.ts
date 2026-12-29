@@ -6445,7 +6445,7 @@ export const openApiDocument = createDocument({
       '/auth/oidc/{provider}/start': {
         post: {
           description:
-            "Begin a login (or a signup, when the provider allows it) through a provider: returns the provider's authorization URL to send the browser to. Authorization Code with PKCE; the state, nonce and verifier stay on the server.",
+            "Begin a login (or a signup, when the provider allows it) through a provider: returns the provider's authorization URL to send the browser to. Authorization Code with PKCE; the state, nonce and verifier stay on the server. With `confirm`, someone who is signed in signs in once more to confirm it's them: the provider is sent `max_age`, and an identity that is not linked ends as not_linked instead of a new account.",
           requestBody: { content: { 'application/json': { schema: oidcStartBodySchema } } },
           requestParams: { path: z.object({ provider: z.string().meta({ description: 'Provider id' }) }) },
           responses: {
@@ -6470,7 +6470,7 @@ export const openApiDocument = createDocument({
       '/auth/oidc/callback': {
         get: {
           description:
-            'The one redirect URI registered with every provider. Always answers with a 302: to the web, /login/oidc#code=… after a login, /signup/oidc#code=… for a new account, /settings/oidc-link#code=… for a link, or /login?oidc_error=<code> (/settings?oidc_error=<code> for a link) when it fails. A flow the Android app started goes to net.aurboda.oidc://callback instead: ?code=… after a login, ?signup_code=… for a new account, ?link_code=… for a link, or ?error=<code>. Nothing is signed in or linked here: the browser that started the flow trades the code together with the verifier its start answered with, and the session token never travels in a URL.',
+            'The one redirect URI registered with every provider. Always answers with a 302: to the web, /login/oidc#code=… after a login, /signup/oidc#code=… for a new account, /settings/oidc-link#code=… for a link, or /login?oidc_error=<code> (/settings?oidc_error=<code> for a link) when it fails. A start with `confirm` leads to /confirm/oidc#code=… or /confirm/oidc?oidc_error=<code>. A flow the Android app started goes to net.aurboda.oidc://callback instead: ?code=… after a login, ?signup_code=… for a new account, ?link_code=… for a link, or ?error=<code>. Nothing is signed in or linked here: the browser that started the flow trades the code together with the verifier its start answered with, and the session token never travels in a URL.',
           requestParams: { query: oidcCallbackQuerySchema },
           responses: { 302: { description: 'Redirect to the web' } },
           summary: 'Provider redirect target',

@@ -344,7 +344,9 @@ cached for an hour.
 `POST /auth/oidc/discover` with `{ "email" }` answers `{ "found": true, "provider": { … } }` (the
 provider in the login page's shape) or `{ "found": false }`, 403 when the
 [switch](#the-admin-switch) is off and 429 over the lookup limits. Both starts take an optional
-`login_hint`, the email the visitor typed, which goes to the provider unchanged.
+`login_hint`, the email the visitor typed, which goes to the provider unchanged. The start of a login
+takes an optional `confirm`, for someone who is signed in already
+([Confirming it's you](#confirming-its-you)).
 
 The provider redirects to `GET /auth/oidc/callback`, which always answers with a redirect to the
 web, never with a session:
@@ -356,6 +358,8 @@ web, never with a session:
 | A link flow got its identity      | `/settings/oidc-link#code=…` (the code lasts 5 min) |
 | Anything failed (login or signup) | `/login?oidc_error=<code>`                          |
 | Anything failed (link)            | `/settings?oidc_error=<code>#sign-in-providers`     |
+| A linked identity confirms        | `/confirm/oidc#code=…` (the code lasts 60 s)        |
+| Anything failed (confirming)      | `/confirm/oidc?oidc_error=<code>`                   |
 
 A flow the Android app started goes back to the app instead, to
 `net.aurboda.oidc://callback?code=…`, `?signup_code=…`, `?link_code=…` or `?error=<code>` (see
@@ -368,6 +372,23 @@ from the signed-in account for a link, which then lands on `/settings?oidc=linke
 Error codes: `failed`, `expired`, `domain_not_allowed`, `not_linked`, `signup_closed`,
 `already_linked`, `email_in_use`. `POST /auth/oidc/signup` answers 409 with the `email_in_use`
 sentence when an account verified the email after the code was issued.
+
+### Confirming it's you
+
+When the web asks to "Confirm it's you", someone with a linked provider can sign in there once more.
+**Continue with …** opens the provider in a new tab, which closes when it is done, and the page that
+asked goes on by itself. **Continue in this tab** does the same without a new tab and comes back to
+that page. In the app, pages do not offer a provider for this yet.
+
+Each prompt goes on by itself only after its own sign-in. If you confirm in another tab, or log out and
+in again there, an open prompt offers **Go on** instead, and nothing is sent until you press it.
+
+- The start carries `{"confirm": true}`, and the provider is sent `max_age=60`: check again who it is
+  unless you signed in there within the last minute. The server does not check that the provider did, so
+  one that ignores `max_age` may let you through without asking.
+- An identity that is not linked here ends as `not_linked`. It never leads to a new account, also when
+  the provider allows sign-up.
+- The new session takes the place of the one in the browser only when both are of the same account.
 
 ### How a sign-in is tied to your browser
 
@@ -416,6 +437,7 @@ The callback sends an app flow to `net.aurboda.oidc://callback` rather than to t
 | No account is linked and the provider does not allow signup                     | `net.aurboda.oidc://callback?error=not_linked`      |
 | No account is linked and the signup mode refuses (closed, or no invitation)     | `net.aurboda.oidc://callback?error=signup_closed`   |
 | A link the app started got its identity                                         | `net.aurboda.oidc://callback?link_code=…` (5 min)   |
+| A sign-in with `confirm` whose identity is not linked                           | `net.aurboda.oidc://callback?error=not_linked`      |
 | Anything else failed                                                            | `net.aurboda.oidc://callback?error=<code>`          |
 | The flow expired or is unknown (nothing says it is the app's)                   | the web's `/login?oidc_error=expired`               |
 

@@ -9,6 +9,7 @@ import {
   updateMyEmail,
   updateUserSettings,
 } from '../state/api'
+import { auth } from '../state/auth'
 import {
   canResendVerification,
   type EmailState,
@@ -27,36 +28,52 @@ const saveError = (err: unknown): string =>
       ? err.message
       : 'Failed to save'
 
+interface FieldSave {
+  text: string
+  user: string | undefined
+}
+
 /**
  * A text field that is saved on its own, one save at a time: a value given while another one is on its
- * way is sent after it, so the last one is what the server ends up with. `send` gets null for an empty field.
+ * way is sent after it, so the last one is what the server ends up with. A waiting value is not sent once
+ * the account has changed. `send` gets null for an empty field.
  */
 const useSavedField = (stored: string, send: (value: string | null) => Promise<void>) => {
   const [typed, setTyped] = useState<string | null>(null)
-  const wanted = useRef<string | null>(null)
+  const wanted = useRef<FieldSave | null>(null)
   const saving = useRef<Promise<void> | null>(null)
   const value = typed ?? stored
   const trimmed = value.trim()
 
-  const run = async (): Promise<void> => {
-    const sent = wanted.current
-    try {
-      await send(sent || null)
-    } catch (error) {
-      if (wanted.current === sent) throw error
+  const run = async (save: FieldSave): Promise<void> => {
+    const waiting = (): FieldSave | null => {
+      const next = wanted.current
+      if (!next || next.user !== auth.value.user) return null
+      return next.text === save.text && next.user === save.user ? null : next
     }
-    if (wanted.current !== sent) return run()
-    setTyped((now) => (now?.trim() === sent ? null : now))
+    const accountChanged = () => save.user !== auth.value.user
+    try {
+      await send(save.text || null)
+    } catch (error) {
+      if (!waiting()) {
+        if (accountChanged()) setTyped(null)
+        throw error
+      }
+    }
+    const next = waiting()
+    if (next) return run(next)
+    setTyped((now) => (now?.trim() === save.text || accountChanged() ? null : now))
   }
   const save = () => {
-    wanted.current = trimmed
-    saving.current ??= run().finally(() => {
+    const asked = { text: trimmed, user: auth.value.user }
+    wanted.current = asked
+    saving.current ??= run(asked).finally(() => {
       wanted.current = null
       saving.current = null
     })
     return saving.current
   }
-  return { isChanged: () => trimmed !== (wanted.current ?? stored), save, setTyped, typed, value }
+  return { isChanged: () => trimmed !== (wanted.current?.text ?? stored), save, setTyped, typed, value }
 }
 
 /** "Verified", or "Not verified" with a button to send the link again. */
@@ -126,11 +143,15 @@ export function ProfileSettings() {
   })
   const holdText = recoveryHoldText(emailData)
 
+  /** Counts what was given to save: a save that ends says "Saved" only when nothing came after it. */
+  const given = useRef(0)
+
   const save = async (field: { save: () => Promise<void> }) => {
+    const turn = ++given.current
     setStatus({ status: 'saving' })
     try {
       await field.save()
-      setStatus({ status: 'saved', time: new Date() })
+      if (turn === given.current) setStatus({ status: 'saved', time: new Date() })
     } catch (err) {
       setStatus({ error: saveError(err), status: 'error' })
     }
@@ -138,8 +159,12 @@ export function ProfileSettings() {
 
   const saveEmail = (input: HTMLInputElement) => {
     if (!email.isChanged()) return
-    if (input.checkValidity()) void save(email)
-    else setStatus({ error: 'Not a valid email address', status: 'error' })
+    if (input.checkValidity()) {
+      void save(email)
+      return
+    }
+    given.current++
+    setStatus({ error: 'Not a valid email address', status: 'error' })
   }
 
   return (

@@ -154,3 +154,94 @@ export const createConfirmRetry = ({
     return confirm_user && confirm_user === current().user ? retry(error, error.config, confirm_user) : null
   }
 }
+
+export interface SessionWatchDeps {
+  /** The prompt's id, which a session of its own sign-in carries (`confirmed_for`). */
+  id: string
+  user: string
+  /** The token the tab has as its prompt opens, which was refused. */
+  refused: string | undefined
+  /** What this browser holds; another tab may have changed it. */
+  stored: () => AuthState
+  isConfirmed: (token: string) => Promise<boolean>
+  /** The prompt is answered: its request goes on with this session. */
+  found: (session: NewSession) => void
+  /** Whether there is a session that was confirmed for something else, so that the person here has to say "Go on". */
+  offer: (offered: boolean) => void
+  /** The server did not say whether a session is confirmed. The next look, or "Go on", asks again. */
+  unanswered: () => void
+}
+
+/**
+ * For as long as a prompt is open: each look takes the session this browser has stored, and asks the
+ * server whether it is confirmed, once for each, since a session is also stored when it was only renewed.
+ * One that the prompt's own sign-in confirmed answers it. Any other was confirmed for something else, by
+ * someone who may have left this prompt unanswered on purpose, so it is only offered. A session that was
+ * replaced meanwhile, as by its own renewal, does not count: the one in its place is looked at.
+ */
+export const createSessionWatch = ({
+  id,
+  user,
+  refused,
+  stored,
+  isConfirmed,
+  found,
+  offer,
+  unanswered,
+}: SessionWatchDeps) => {
+  /** The tokens that are of no use here, or that the server is being asked about. */
+  const passed = new Set([refused])
+  let offered = false
+  let goingOn: Promise<void> | null = null
+
+  const storedSession = (): NewSession | null => {
+    const { token, ...saved } = stored()
+    return token && saved.user === user ? { ...saved, token, user } : null
+  }
+
+  const look = async (): Promise<void> => {
+    const session = storedSession()
+    if (!session || passed.has(session.token)) return
+    const own = session.confirmed_for === id
+    if (offered && !own) return
+    passed.add(session.token)
+    try {
+      if (!(await isConfirmed(session.token))) return
+    } catch {
+      passed.delete(session.token)
+      unanswered()
+      return
+    }
+    passed.delete(session.token)
+    if (stored().token !== session.token) return look()
+    if (own) return found(session)
+    offered = true
+    offer(true)
+  }
+
+  const takeOffered = async (): Promise<void> => {
+    const session = storedSession()
+    let confirmed: boolean
+    try {
+      confirmed = session !== null && (await isConfirmed(session.token))
+    } catch {
+      unanswered()
+      return
+    }
+    if (session && stored().token !== session.token) return takeOffered()
+    if (session && confirmed) return found(session)
+    if (session) passed.add(session.token)
+    offered = false
+    offer(false)
+  }
+
+  /** The person goes on with what was offered: the session stored now, if the server still says that it is confirmed. */
+  const goOn = (): Promise<void> => {
+    goingOn ??= takeOffered().finally(() => {
+      goingOn = null
+    })
+    return goingOn
+  }
+
+  return { goOn, look }
+}

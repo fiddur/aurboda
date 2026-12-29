@@ -45,11 +45,12 @@
   font-weight: 500;
 }
 
-/* For password managers, which fill and save the username with the password; not shown. */
-.confirm-dialog-username {
+/* The username, for password managers, which fill and save it with the password; and words for screen readers. */
+.confirm-dialog-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
+  overflow: hidden;
   clip-path: inset(50%);
   opacity: 0;
   pointer-events: none;
@@ -66,8 +67,28 @@
   border-radius: 4px;
 }
 
-.confirm-dialog button {
+.confirm-dialog button,
+.confirm-dialog a[class^='btn-'] {
   min-height: 44px;
+}
+
+.confirm-dialog a[class^='btn-'] {
+  box-sizing: border-box;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  text-decoration: none;
+}
+
+/* There from the start, so that screen readers say what comes into it; empty it takes no row of the grid. */
+.confirm-dialog-waiting:empty {
+  position: absolute;
+}
+
+.confirm-dialog-here a {
+  display: inline-block;
+  padding-block: 0.5rem;
+  color: var(--color-accent);
 }
 
 .confirm-dialog button[aria-disabled='true'] {

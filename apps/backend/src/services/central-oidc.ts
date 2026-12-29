@@ -172,6 +172,9 @@ export interface OidcLinkInput {
 
 export type OidcIntent = 'login' | 'link'
 
+/** The `confirm` ones sign someone in once more who is signed in already. */
+export type OidcFlowClient = OidcClient | 'confirm' | 'app_confirm'
+
 export interface OidcFlowRecord {
   state_hash: string
   provider_id: string
@@ -182,8 +185,8 @@ export interface OidcFlowRecord {
   invitation: string | null
   /** sha256 of the verifier `start` handed to the browser that began the flow. */
   verifier_hash: string
-  /** Null for the web; 'app' sends the callback to the app's custom scheme. */
-  client: OidcClient | null
+  /** Null for the web; the app's send the callback to its custom scheme, and `confirm` to the confirm page. */
+  client: OidcFlowClient | null
   created_at: Date
 }
 
