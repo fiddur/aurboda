@@ -2,10 +2,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { query } from '../db/connection.ts'
 import { insertCustomMetricDefinition } from '../db/custom-metrics.ts'
-import { addActivityPeople, insertActivity, insertNote, insertPerson } from '../db/index.ts'
+import {
+  addActivityPeople,
+  insertActivity,
+  insertNote,
+  insertPerson,
+  upsertUserSettings,
+} from '../db/index.ts'
 import { deleteTimeSeriesPoint, insertTimeSeries } from '../db/time-series.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { firstPeriodWeight, getTrend } from './trends.ts'
+import { dayKeysEndingAt } from './day-keys.ts'
+import { calculateMetricTrend, computeEma, firstPeriodWeight, getTrend } from './trends.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -142,6 +149,177 @@ describe('getTrend metric integration', () => {
       expect(result.missing_days).toBe('skip')
       expect(result.current_value).toBeGreaterThan(70)
       expect(result.current_value).toBeLessThan(72)
+    })
+  })
+
+  describe('computeEma against the SQL', () => {
+    const lastDay = '2026-04-30'
+    const end = new Date(`${lastDay}T12:00:00Z`)
+    const halfLife = 15
+    const lookback = 40
+    const warmup = 45
+    const days = dayKeysEndingAt(end, lookback + warmup + 1, 'UTC')
+    // Gaps of different lengths, the first value inside the warm-up and none on the last days.
+    const daily = new Map(
+      days.flatMap((day, i) =>
+        i >= 12 && i < 80 && i % 7 < 3 ? [[day, 50 + ((i * 13) % 29)] as const] : [],
+      ),
+    )
+    const emptiedDay = days.find((day, i) => i > 60 && !daily.has(day))!
+    const flagged = [
+      {
+        activity_id: '00000000-0000-4000-8000-000000000001',
+        activity_type: 'gathering',
+        end: new Date(`${emptiedDay}T18:00:00Z`),
+        start: new Date(`${emptiedDay}T08:00:00Z`),
+      },
+    ]
+
+    test.each([
+      { aggregation: 'mean', missing: 'zero', multiplier: 1 },
+      { aggregation: 'mean', missing: 'skip', multiplier: 1 },
+      { aggregation: 'sum', missing: 'zero', multiplier: 7 },
+      { aggregation: 'sum', missing: 'skip', multiplier: 7 },
+    ] as const)(
+      'the same $aggregation series, missing days $missing',
+      async ({ aggregation, missing, multiplier }) => {
+        const user = getTestUser()
+        await insertTimeSeries(
+          user,
+          [...daily].map(([day, value]) => ({
+            metric: 'weight',
+            source: 'aurboda',
+            time: new Date(`${day}T12:00:00Z`),
+            value,
+          })),
+        )
+        for (const windows of [[], flagged]) {
+          const { history } = await calculateMetricTrend(
+            user,
+            'weight',
+            halfLife,
+            lookback,
+            'weekly',
+            aggregation,
+            missing,
+            'UTC',
+            lastDay,
+            windows,
+          )
+          const computed = computeEma(daily, days, halfLife, multiplier, {
+            displayStartIdx: warmup,
+            firstDay: [...daily.keys()][0],
+            missing,
+            skippedDays: new Set(windows.length > 0 ? [emptiedDay] : []),
+          })
+
+          expect(history).toHaveLength(lookback + 1)
+          expect(computed.map((p) => p.date)).toEqual(history.map((p) => p.date))
+          computed.forEach((p, i) => expect(p.value).toBeCloseTo(history[i].value, 6))
+        }
+      },
+    )
+  })
+
+  describe('metrics worked out when they are read', () => {
+    const end = new Date('2026-03-15T12:00:00Z')
+    const zoneTwo = { hr_zone_start: { 1: 100, 2: 120, 3: 140, 4: 160, 5: 180 } }
+    /** `minutes` of heart rate a sample a minute from `start`. */
+    const heartRate = (start: string, minutes: number, value: number) =>
+      Array.from({ length: minutes }, (_, i) => ({
+        metric: 'heart_rate' as const,
+        source: 'garmin' as const,
+        time: new Date(new Date(start).getTime() + i * 60_000),
+        value,
+      }))
+    const trendOf = (pattern: string, extra: Record<string, unknown> = {}) =>
+      getTrend(getTestUser(), {
+        display_period: 'daily',
+        end,
+        lookback_days: 7,
+        pattern,
+        source_type: 'metric',
+        tz: 'UTC',
+        ...extra,
+      })
+    const valueOn = (history: { date: string; value: number }[], date: string) =>
+      history.find((p) => p.date === date)?.value
+
+    test('a heart-rate zone: its seconds per day, a day without samples as zero, from the first heart rate', async () => {
+      const user = getTestUser()
+      await upsertUserSettings(user, zoneTwo)
+      await insertTimeSeries(user, [
+        ...heartRate('2026-03-11T08:00:00Z', 30, 130),
+        ...heartRate('2026-03-11T08:30:00Z', 10, 90),
+        ...heartRate('2026-03-13T08:00:00Z', 10, 130),
+      ])
+
+      const result = await trendOf('hr_zone_2_sec', { aggregation: 'sum' })
+
+      expect(result).toMatchObject({ display_unit: 'sec per day', missing_days: 'zero' })
+      expect(result.history.map((p) => p.date)).toEqual(
+        ['11', '12', '13', '14', '15'].map((day) => `2026-03-${day}`),
+      )
+      expect(result.history[0].value).toBeCloseTo(1800, 6)
+      const weight = 2 ** (-1 / 15)
+      expect(result.history[1].value).toBeCloseTo((1800 * weight) / (1 + weight), 2)
+      expect(result.history[2].value).toBeCloseTo((600 + 1800 * weight ** 2) / (1 + weight + weight ** 2), 2)
+      expect(result.current_value).toBe(result.history.at(-1)?.value)
+
+      const skipping = await trendOf('hr_zone_2_sec', { aggregation: 'sum', missing_days: 'skip' })
+      expect(valueOn(skipping.history, '2026-03-12')).toBeCloseTo(1800, 6)
+      const count = await trendOf('hr_zone_2_sec', { aggregation: 'count' })
+      expect(count.history[0].value).toBeCloseTo(40, 6)
+      const allTime = await trendOf('hr_zone_2_sec', { aggregation: 'sum', lookback_days: 0 })
+      expect(allTime.lookback_days).toBe(4)
+      expect(allTime.history).toEqual(result.history)
+    })
+
+    test('hrv_sleep: the HRV during sleep only, a night without samples skipped', async () => {
+      const user = getTestUser()
+      for (const day of ['11', '13']) {
+        await insertActivity(user, {
+          activity_type: 'sleep',
+          end_time: new Date(`2026-03-${day}T06:00:00Z`),
+          source: 'oura',
+          start_time: new Date(`2026-03-${day}T00:30:00Z`),
+        })
+      }
+      await insertTimeSeries(
+        user,
+        (
+          [
+            ['2026-03-09T12:00:00Z', 15],
+            ['2026-03-11T02:00:00Z', 40],
+            ['2026-03-11T03:00:00Z', 60],
+            ['2026-03-11T12:00:00Z', 10],
+            ['2026-03-13T02:00:00Z', 80],
+          ] as const
+        ).map(([time, value]) => ({ metric: 'hrv_rmssd', source: 'oura', time: new Date(time), value })),
+      )
+
+      const result = await trendOf('hrv_sleep')
+
+      expect(result).toMatchObject({ aggregation: 'mean', display_unit: 'ms', missing_days: 'skip' })
+      expect(result.history[0]).toEqual({ date: '2026-03-11', value: 50 })
+      expect(valueOn(result.history, '2026-03-12')).toBeCloseTo(50, 6)
+      const weight = 2 ** (-2 / 15)
+      expect(valueOn(result.history, '2026-03-13')).toBeCloseTo((80 + 50 * weight) / (1 + weight), 3)
+
+      const count = await trendOf('hrv_sleep', { aggregation: 'count' })
+      expect(count.history[0]).toEqual({ date: '2026-03-09', value: 0 })
+      const sum = await trendOf('hrv_sleep', { aggregation: 'sum' })
+      expect(sum.history[0].value).toBeCloseTo(100, 6)
+      expect((await trendOf('hrv_awake')).history[0]).toEqual({ date: '2026-03-09', value: 15 })
+      expect((await trendOf('hrv_activity')).history).toEqual([])
+    })
+
+    test('no samples of the metric behind it, no points', async () => {
+      for (const pattern of ['hr_zone_2_sec', 'hrv_sleep']) {
+        for (const missing_days of ['skip', 'zero']) {
+          expect(await trendOf(pattern, { missing_days })).toMatchObject({ current_value: 0, history: [] })
+        }
+      }
     })
   })
 

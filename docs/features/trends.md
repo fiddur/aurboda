@@ -53,7 +53,11 @@ Built-in amount metrics are steps, distance, floors climbed, calories (active, b
 
 The **Missing days** option overrides the kind for one trend: **Auto (by metric kind)**, **Count as zero** or **Skip** (`missing_days: 'zero' | 'skip'` in the API, the `get_trend` MCP tool, chart URLs and dashboard trend widgets). The trend result echoes the value it used as `missing_days`.
 
-A metric trend leaves out the samples inside activities flagged `exclude_from_baseline` (a festival, a retreat), and a day left without samples by that is skipped rather than counted as zero; `include_flagged: true` keeps them. See [Flagged windows](../correlations.md#flagged-windows-exclude_from_baseline).
+A metric trend leaves out the samples inside activities flagged `exclude_from_baseline` (a festival, a retreat), and a day left without samples by that is skipped rather than counted as zero; `include_flagged: true` keeps them. See [Flagged windows](../correlations.md#flagged-windows-exclude_from_baseline). A heart-rate zone's trend always keeps them.
+
+#### Metrics worked out when they are read
+
+The time in heart-rate zones (`hr_zone_<n>_sec`) and HRV by context (`hrv_sleep`, `hrv_activity`, `hrv_awake`) have no measurements of their own, but have a trend like any other metric. Each day's value is worked out from the metric behind them: a zone's seconds from that day's heart rate and your zones (**Count** counts the heart-rate samples), HRV by context from the `hrv_rmssd` samples taken during sleep, during activities or in neither. A zero-filled trend, and "All time", start at the first sample of the metric behind them. The Chart Explorer's bars show them too, in every bucket size.
 
 Before Count was real for metrics, a metric trend saved with **Count** rendered as **Average** (and the Chart page saved Count by default). Existing metric trend goals and dashboard trend widgets saved as Count were therefore rewritten to Average by a one-off migration, so they keep showing what they showed before.
 
@@ -132,7 +136,7 @@ Every tag's overview page (`/tag/:tagKey`) shows a trend section with a mini cha
 
 ### Metric Meta Pages
 
-Every metric's overview page (`/metric/:metricName`) shows, for a [catalogue](metric-catalog.md#how-to-measure) metric that has them, how to measure it with links to more, and a trend section with a mini chart of that metric's smoothed value. Uses a 15-day half-life and daily display by default, with an adjustable lookback period. Below it are [all the metric's measurements](metric-types.md#finding-one-measurement).
+Every metric's overview page (`/metric/:metricName`) starts with a trend section with a mini chart of that metric's smoothed value. Uses a 15-day half-life and daily display by default, with an adjustable lookback period. Below it are, for a [catalogue](metric-catalog.md#how-to-measure) metric that has them, how to measure it with links to more, and [all the metric's measurements](metric-types.md#finding-one-measurement).
 
 ### Screentime Category Detail
 

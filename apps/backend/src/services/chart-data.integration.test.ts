@@ -311,6 +311,79 @@ describe('chart data local-time buckets', () => {
   })
 })
 
+describe('chart data for HRV by context', () => {
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test('hrv_sleep charts only the samples during sleep, per local day and week', async () => {
+    const user = getTestUser()
+    // Nights around local midnight (CET): Sun 1 to Mon 2, and Mon 2 to Tue 3 February 2026.
+    for (const [start, end] of [
+      ['2026-02-01T22:00:00Z', '2026-02-02T06:00:00Z'],
+      ['2026-02-02T22:00:00Z', '2026-02-03T06:00:00Z'],
+    ]) {
+      await insertActivity(user, {
+        activity_type: 'sleep',
+        end_time: new Date(end),
+        source: 'oura',
+        start_time: new Date(start),
+      })
+    }
+    await insertTimeSeries(
+      user,
+      (
+        [
+          ['2026-02-01T22:30:00Z', 30],
+          ['2026-02-01T23:30:00Z', 40],
+          ['2026-02-02T03:00:00Z', 60],
+          ['2026-02-02T12:00:00Z', 10],
+          ['2026-02-03T03:00:00Z', 80],
+        ] as const
+      ).map(([time, value]) => ({
+        metric: 'hrv_rmssd',
+        source: 'oura' as const,
+        time: new Date(time),
+        value,
+      })),
+    )
+    const chart = async (
+      aggregation: 'count' | 'max' | 'mean' | 'sum',
+      bucket_size: '1d' | '1w',
+      pattern = 'hrv_sleep',
+    ) =>
+      (
+        await getChartData(user, {
+          aggregation,
+          bucket_size,
+          end: '2026-02-10T00:00:00Z',
+          pattern,
+          source_type: 'metric',
+          start: '2026-01-20T00:00:00Z',
+          tz: 'Europe/Stockholm',
+        })
+      ).buckets
+    const [sunday, monday, tuesday] = ['2026-01-31', '2026-02-01', '2026-02-02'].map(
+      (day) => `${day}T23:00:00.000Z`,
+    )
+
+    expect(await chart('mean', '1d')).toEqual([
+      { bucket_start: sunday, value: 30 },
+      { bucket_start: monday, value: 50 },
+      { bucket_start: tuesday, value: 80 },
+    ])
+    expect(await chart('mean', '1w')).toEqual([
+      { bucket_start: '2026-01-25T23:00:00.000Z', value: 30 },
+      { bucket_start: monday, value: 60 },
+    ])
+    expect((await chart('sum', '1w'))[1]).toMatchObject({ value: 180 })
+    expect((await chart('count', '1w'))[1]).toMatchObject({ value: 3 })
+    expect((await chart('max', '1w'))[1]).toMatchObject({ value: 80 })
+    expect(await chart('mean', '1d', 'hrv_awake')).toEqual([{ bucket_start: monday, value: 10 }])
+    expect(await chart('mean', '1d', 'hrv_activity')).toEqual([])
+  })
+})
+
 describe('chart data over list-item measures', () => {
   beforeEach(async () => {
     await cleanTestDb()
