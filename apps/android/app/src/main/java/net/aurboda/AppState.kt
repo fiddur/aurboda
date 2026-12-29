@@ -157,10 +157,11 @@ class AppState(
         get() = credentialsVersion.let { CredentialsManager.getCredentials(context) }
 
     fun onLoginSuccess() {
+        // Before the server is cleared: a composition in between would close a signup that has none.
+        currentScreen = AppScreen.Main
         pendingServerUrl = null
         signupServerUrl = null
         loginNotice = null
-        currentScreen = AppScreen.Main
     }
 
     /** The stored token may have been renewed: on resume by [SessionRenewalWorker] since, or just now by the app. */
