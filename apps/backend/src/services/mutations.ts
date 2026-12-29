@@ -227,6 +227,15 @@ export const enqueueMetricOutboundDelete = async (
  */
 const OUTBOUND_SOURCES: ReadonlySet<string> = new Set(['aurboda', 'aurboda_gap_fill', 'check_in'])
 
+/** What follows a soft-deleted measurement outside `time_series`: its Health Connect record and bridge samples. */
+export const releaseDeletedMeasurement = async (
+  user: string,
+  { metric, source, time }: { metric: string; source: string; time: Date },
+): Promise<void> => {
+  if (OUTBOUND_SOURCES.has(source)) await enqueueMetricOutboundDelete(user, [{ metric, time }])
+  if (source === APPLE_HEALTH_SOURCE) await deleteHealthBridgeStreamSamplesAt(user, metric, time)
+}
+
 /** Soft-deletes one measurement by metric, time and source. */
 export async function deleteMetric(
   user: string,
@@ -239,8 +248,7 @@ export async function deleteMetric(
     return { deleted: false, error: computedError, metric, success: false, time: time.toISOString() }
   }
   const deleted = await deleteTimeSeriesPoint(user, metric, time, source)
-  if (deleted && OUTBOUND_SOURCES.has(source)) await enqueueMetricOutboundDelete(user, [{ metric, time }])
-  if (deleted && source === APPLE_HEALTH_SOURCE) await deleteHealthBridgeStreamSamplesAt(user, metric, time)
+  if (deleted) await releaseDeletedMeasurement(user, { metric, source, time })
 
   return {
     deleted,
@@ -300,7 +308,9 @@ export async function addMetric(
 
   const adopt = resolved.adopt && resolved.entry ? [catalogMetricDefinition(resolved.entry)] : []
   const written = await writeWithCatalogAdoption(user, adopt, (tx) =>
-    insertTimeSeries(tx, [{ metric, source: 'aurboda', time: input.time, unit, value }]),
+    insertTimeSeries(tx, [{ metric, source: 'aurboda', time: input.time, unit, value }], {
+      revive_deleted: true,
+    }),
   )
   if ('error' in written) return refuse(written.error, metric, unit)
 

@@ -13,6 +13,7 @@ import {
   variantDataSummary,
 } from '../../components/activityTypeCatalog'
 import { IconPreview } from '../../components/IconPreview'
+import { TypeGroup } from '../../components/TypeGroup'
 import {
   addActivityTypeDefinition,
   fetchActivityTypeCatalog,
@@ -26,7 +27,7 @@ import {
   displayCategoryOptions,
 } from '../../utils/displayCategories'
 import '../../components/page-layout.css'
-import './style.css'
+import './style.scss'
 
 const catalogQuery = {
   queryFn: fetchActivityTypeCatalog,
@@ -277,57 +278,6 @@ function TypeRow({ def }: { def: ActivityTypeDefinition }) {
   )
 }
 
-function CategoryGroup({ category, types }: { category: string; types: ActivityTypeDefinition[] }) {
-  const [collapsed, setCollapsed] = useState(false)
-  const label = DISPLAY_CATEGORY_LABELS[category] ?? category
-
-  return (
-    <div class="at-group">
-      <button type="button" class="at-group-header" onClick={() => setCollapsed(!collapsed)}>
-        <span class={`at-group-chevron ${collapsed ? 'collapsed' : ''}`}>&#9660;</span>
-        <span class="at-group-label">{label}</span>
-        <span class="at-group-count">{types.length}</span>
-      </button>
-      {!collapsed && (
-        <div class="at-group-list">
-          {types.map((def) => (
-            <TypeRow key={def.name} def={def} />
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function CatalogGroup({
-  name,
-  entries,
-  startCollapsed,
-}: {
-  name: string
-  entries: ActivityTypeCatalogEntry[]
-  startCollapsed: boolean
-}) {
-  const [collapsed, setCollapsed] = useState(startCollapsed)
-
-  return (
-    <div class="at-group">
-      <button type="button" class="at-group-header" onClick={() => setCollapsed(!collapsed)}>
-        <span class={`at-group-chevron ${collapsed ? 'collapsed' : ''}`}>&#9660;</span>
-        <span class="at-group-label">{name}</span>
-        <span class="at-group-count">{entries.length}</span>
-      </button>
-      {!collapsed && (
-        <div class="at-group-list">
-          {entries.map((entry) => (
-            <CatalogEntryRow key={entry.name} entry={entry} meta={entry.name} buttonLabel="Add" />
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function CatalogSection({ catalog, search }: { catalog: ActivityTypeCatalogResult; search: string }) {
   const groups = useMemo(
     () => groupCatalogEntries({ ...catalog, entries: catalog.entries.filter((e) => !e.in_use) }, search),
@@ -343,12 +293,16 @@ function CatalogSection({ catalog, search }: { catalog: ActivityTypeCatalogResul
       </p>
       <div class="at-container">
         {groups.map((group) => (
-          <CatalogGroup
+          <TypeGroup
             key={group.key}
             name={group.name}
-            entries={group.entries}
+            count={group.entries.length}
             startCollapsed={group.key === 'symptoms'}
-          />
+          >
+            {group.entries.map((entry) => (
+              <CatalogEntryRow key={entry.name} entry={entry} meta={entry.name} buttonLabel="Add" />
+            ))}
+          </TypeGroup>
         ))}
       </div>
     </section>
@@ -429,7 +383,15 @@ export function ActivityTypes() {
       ) : (
         <div class="at-container">
           {grouped.map(({ category, types }) => (
-            <CategoryGroup key={category} category={category} types={types} />
+            <TypeGroup
+              key={category}
+              name={DISPLAY_CATEGORY_LABELS[category] ?? category}
+              count={types.length}
+            >
+              {types.map((def) => (
+                <TypeRow key={def.name} def={def} />
+              ))}
+            </TypeGroup>
           ))}
         </div>
       )}

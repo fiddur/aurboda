@@ -128,6 +128,7 @@ const Media = lazyPage(() => import('./pages/Media/index.jsx'), 'Media')
 const MediaArtist = lazyPage(() => import('./pages/Media/Artist.jsx'), 'MediaArtist')
 const MediaKinds = lazyPage(() => import('./pages/Media/Kinds.jsx'), 'MediaKinds')
 const MetricMeta = lazyPage(() => import('./pages/MetricMeta/index.jsx'), 'MetricMeta')
+const MetricTypes = lazyPage(() => import('./pages/MetricTypes/index.jsx'), 'MetricTypes')
 const Notifications = lazyPage(() => import('./pages/Notifications/index.jsx'), 'Notifications')
 const RecipeSites = lazyPage(() => import('./pages/RecipeSites/index.jsx'), 'RecipeSites')
 const Reminders = lazyPage(() => import('./pages/Reminders/index.jsx'), 'Reminders')
@@ -307,6 +308,7 @@ function AppShell() {
             <Route path="/data-sources/import/cronometer" component={CronometerImport} />
             <Route path="/data-sources/import/:source" component={ArchiveImport} />
             <Route path="/activity-types" component={ActivityTypes} />
+            <Route path="/metric-types" component={MetricTypes} />
             <Route path="/deduction-rules/:id" component={DeductionRuleDetail} />
             <Route path="/deduction-rules" component={DeductionRules} />
             <Route path="/screentime-categories/:id" component={CategoryDetail} />

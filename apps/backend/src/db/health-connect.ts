@@ -1025,15 +1025,15 @@ export const processDailyAggregates = async (
 
 /**
  * One value per day from the trusted cumulative sources: the daily-total sources' value when the day has
- * one, else the sum of the import sources' live deltas.
+ * one, else the sum of the import sources' deltas.
  */
 const DAILY_CUMULATIVE_VALUE = `COALESCE(
     MAX(value) FILTER (WHERE source = ANY($4)),
-    SUM(value) FILTER (WHERE source = ANY($5) AND deleted_at IS NULL)
+    SUM(value) FILTER (WHERE source = ANY($5))
   )`
 
 /**
- * How a day's value of `metric` is read, its parameters from $4 on. A calorie metric's day is the sum of its live
+ * How a day's value of `metric` is read, its parameters from $4 on. A calorie metric's day is the sum of its
  * rows from the user's energy sources: Aurboda's per-minute rows, or the chosen provider's one row a day.
  */
 const dailyValueOf = async (
@@ -1044,7 +1044,7 @@ const dailyValueOf = async (
     ? {
         params: [await energySourcesFor(user, [metric])],
         value: 'SUM(value)',
-        where: 'source = ANY($4) AND deleted_at IS NULL',
+        where: 'source = ANY($4)',
       }
     : {
         params: [dailyTotalCumulativeSources, importCumulativeSources, cumulativeSources],
@@ -1066,7 +1066,7 @@ export const getDailyAggregateValue = async (
   const result = await query(
     user,
     `SELECT ${daily.value} AS value FROM time_series
-     WHERE metric = $1 AND ${daily.where}
+     WHERE metric = $1 AND ${daily.where} AND deleted_at IS NULL
      AND time >= $2 AND time < $3`,
     [metric, start, end, ...daily.params],
   )
@@ -1078,8 +1078,7 @@ export const getDailyAggregateValue = async (
 /**
  * `getDailyAggregateValue` for every day in `tz` from `start`'s day through `end`'s day, in one query.
  * Days without a value are absent. Each day is `[local midnight, next local midnight)` in `tz`, so a
- * 23- or 25-hour day keeps all its hours. Like the single-day version it reads daily-total rows whatever
- * their `deleted_at`, and the import sources' deltas only while live.
+ * 23- or 25-hour day keeps all its hours.
  */
 export const getDailyAggregateValues = async (
   user: string,
@@ -1097,7 +1096,7 @@ export const getDailyAggregateValues = async (
     user,
     `SELECT date_trunc('day', time, $${tzParam}::text) AS day, ${daily.value} AS value
        FROM time_series
-      WHERE metric = $1 AND ${daily.where}
+      WHERE metric = $1 AND ${daily.where} AND deleted_at IS NULL
         AND time >= $2 AND time < $3
       GROUP BY 1
       ORDER BY 1`,

@@ -267,6 +267,22 @@ describe('Health Connect Integration Tests', () => {
       expect(await getDailyAggregateValue(user, 'steps', new Date('2016-05-01T12:00:00Z'))).toBe(200)
     })
 
+    test('a deleted daily total does not count, and a live one of the day does', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'health_connect_aggregate', time: new Date('2024-01-15'), value: 12_000 },
+        { metric: 'steps', source: 'aurboda', time: new Date('2024-01-15T09:00:00Z'), value: 8000 },
+      ])
+      const noon = new Date('2024-01-15T12:00:00Z')
+      expect(await getDailyAggregateValue(user, 'steps', noon)).toBe(12_000)
+
+      await deleteTimeSeriesPoint(user, 'steps', new Date('2024-01-15'), 'health_connect_aggregate')
+      expect(await getDailyAggregateValue(user, 'steps', noon)).toBe(8000)
+
+      await deleteTimeSeriesPoint(user, 'steps', new Date('2024-01-15T09:00:00Z'), 'aurboda')
+      expect(await getDailyAggregateValue(user, 'steps', noon)).toBeNull()
+    })
+
     test("a daily-total source's value wins over an import's deltas for the same day", async () => {
       const user = getTestUser()
       await insertTimeSeries(user, [
@@ -538,7 +554,6 @@ describe('Health Connect Integration Tests', () => {
         steps('2024-01-14T22:00:00Z', 2500, 'aurboda'),
         steps('2024-01-15T00:00:00Z', 222, 'health_connect_aggregate'),
       ])
-      // Neither version filters deleted_at
       await deleteTimeSeriesPoint(user, 'steps', new Date('2024-01-13T07:00:00Z'), 'health_connect_aggregate')
 
       const start = new Date('2024-01-10T15:00:00Z')
@@ -554,7 +569,7 @@ describe('Health Connect Integration Tests', () => {
       expect([...actual.entries()]).toEqual([
         ['2024-01-10', 7000],
         ['2024-01-12', 4000],
-        ['2024-01-13', 6000],
+        ['2024-01-13', 3000],
         ['2024-01-14', 2500],
       ])
     })
