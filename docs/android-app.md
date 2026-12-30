@@ -96,9 +96,8 @@ address, also when nothing waits but a widget on the home screen was set up at t
 counted, moved and deleted with them, and so are the readings of the [phone sensors](#phone-sensors), which it counts
 apart ("1 entry and 40 sensor readings wait for …"). A treadmill session is the account's that was signed in when the
 belt started. If the app was signed out then, it is the account's that is signed in when the session ends, or last was
-(`CredentialsManager.lastAccount`:
-signing out removes the token and keeps the server and the user name). A session that was not logged
-automatically is the account's that logs it on the **Live** screen. What a version that did not name the account left queued goes to the account signed in at the update
+(`CredentialsManager.lastAccount`: signing out removes the token and keeps the server and the user name). Its note on
+the **Live** screen is the same account's. What a version that did not name the account left queued goes to the account signed in at the update
 or, with none, to the first one to sign in after it.
 
 Like the web Add data form, the Add tab offers the built-in catalogues. The activity type picker lists
@@ -824,7 +823,9 @@ are stored every five seconds, so they survive the system killing the service.
 The Live screen, also with Bluetooth off, keeps a note for a day for each session of a minute or more
 of movement that was not logged because the switch was off, until **Log it** logs it through the same
 queue or **Dismiss** removes the note. A logged session is confirmed by a note too, which the next
-session's end, **Dismiss** or a day removes.
+session's end, **Dismiss** or a day removes. A note names the account its session belongs to and is
+shown to, and logged for, that one only. One an older version left goes to the account signed in, or
+that last was.
 
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
@@ -840,6 +841,16 @@ and tried again at the next minute, up to 6 hours of it; a backlog is written an
 Treadmill readings go to the backend only: writing the speed to Health Connect would need the
 `WRITE_SPEED` permission, which has to be declared in the Play Console first, so its card has no
 **Enable HC**.
+
+**Whose a sample is.** One run of the service belongs to one account, the one signed in when it started, or
+that last was, and sends only while the app is signed in to it. When another account signs in, the service ends
+as at a stop, except that what it has not sent is not sent any more, and starts anew with the same sensors
+(`SensorService.restart`). So the samples not yet sent, the beats an HRV is computed from, the charts, the step
+counts and the account's open treadmill session never go over to the next one. A sign-out alone, or the same account signing in
+again, leaves the service running; while signed out nothing goes to the backend and nothing is kept for later, but heart
+rate, HRV and steps still go to Health Connect. A stored treadmill session of another account, left by a process the
+system killed, ends when the service starts. The sensors, their auto-reconnect and **Log activity
+automatically** are the phone's, whoever is signed in.
 
 A sensor with auto-reconnect on is reconnected with backoff after a drop, and after a reboot or
 when Bluetooth comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect**, **Stop All

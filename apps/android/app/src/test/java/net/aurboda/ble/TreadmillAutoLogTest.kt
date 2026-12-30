@@ -1,6 +1,7 @@
 package net.aurboda.ble
 
 import kotlinx.serialization.json.JsonPrimitive
+import net.aurboda.AccountName
 import net.aurboda.alice
 import net.aurboda.carol
 import org.junit.Assert.assertEquals
@@ -305,6 +306,7 @@ class TreadmillAutoLogTest {
     logged: Boolean,
     fastMillis: Long = 0,
     distanceMeters: Double = 1_204.0,
+    account: AccountName? = null,
   ) = TreadmillSessionOutcome(
     start_millis = start,
     end_millis = start + 600_000,
@@ -312,6 +314,7 @@ class TreadmillAutoLogTest {
     fast_millis = fastMillis,
     distance_meters = distanceMeters,
     logged = logged,
+    account = account,
   )
 
   @Test
@@ -322,11 +325,12 @@ class TreadmillAutoLogTest {
 
   @Test
   fun `the outcome carries the session and whether it was logged`() {
-    val session = finished(movingMillis = 600_000, fastMillis = 300_000, distanceMeters = 1_204.0)
+    val session = finished(movingMillis = 600_000, fastMillis = 300_000, distanceMeters = 1_204.0).copy(account = alice.account)
+    val missed = outcome(logged = false, fastMillis = 300_000, account = alice.account)
 
-    assertEquals(outcome(logged = true, fastMillis = 300_000), treadmillSessionOutcome(session, logged = true))
-    assertEquals(outcome(logged = false, fastMillis = 300_000), treadmillSessionOutcome(session, logged = false))
-    assertEquals(session, outcome(logged = false, fastMillis = 300_000).finished())
+    assertEquals(missed.copy(logged = true), treadmillSessionOutcome(session, logged = true))
+    assertEquals(missed, treadmillSessionOutcome(session, logged = false))
+    assertEquals(session, missed.finished())
   }
 
   @Test
@@ -362,6 +366,9 @@ class TreadmillAutoLogTest {
     val latest = outcome(logged = true).later(2_000_000)
 
     assertEquals(listOf(missed, latest), outcomesAfterSession(listOf(missed, logged), latest, latest.end_millis))
+
+    val others = logged.copy(account = alice.account)
+    assertEquals(listOf(others, latest), outcomesAfterSession(listOf(others, logged), latest, latest.end_millis))
   }
 
   @Test

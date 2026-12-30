@@ -52,7 +52,10 @@ data class FinishedTreadmillSession(
   val account: AccountName?,
 )
 
-/** What was done with a session that qualified for an activity. [logged] means queued, not yet sent. */
+/**
+ * What was done with a session that qualified for an activity. [logged] means queued, not yet sent. [account] is the
+ * only one it is shown to and logged for: null in one an older version stored, until [TreadmillAutoLogPrefs.claimOutcomes].
+ */
 @Serializable
 data class TreadmillSessionOutcome(
   val start_millis: Long,
@@ -61,6 +64,7 @@ data class TreadmillSessionOutcome(
   val fast_millis: Long,
   val distance_meters: Double,
   val logged: Boolean,
+  val account: AccountName? = null,
 )
 
 data class AutoLogStep(
@@ -178,6 +182,12 @@ fun onTreadmillGone(
 
 fun onTreadmillsGone(sessions: Map<String, TreadmillSession>): AutoLogSteps = sessions.eachAfter { onTreadmillGone(it) }
 
+/** Ends the stored sessions of others than [account], whose belt would carry them on. */
+fun onTreadmillsRestored(
+  sessions: Map<String, TreadmillSession>,
+  account: AccountName?,
+): AutoLogSteps = sessions.eachAfter { if (it.account == null || it.account == account) AutoLogStep(it) else onTreadmillGone(it) }
+
 fun earliestStart(sessions: Map<String, TreadmillSession>): Long? = sessions.values.minOfOrNull { it.start_millis }
 
 fun treadmillActivityType(finished: FinishedTreadmillSession): String =
@@ -214,6 +224,7 @@ fun treadmillSessionOutcome(
       fast_millis = finished.fast_millis,
       distance_meters = finished.distance_meters,
       logged = logged,
+      account = finished.account,
     )
   }
 
@@ -224,7 +235,7 @@ fun TreadmillSessionOutcome.finished() =
     moving_millis = moving_millis,
     fast_millis = fast_millis,
     distance_meters = distance_meters,
-    account = null,
+    account = account,
   )
 
 /** The outcome once the user logs it, with the activity to queue. Null when it is logged already. */
@@ -243,12 +254,12 @@ fun shownOutcomes(
     .filter { nowMillis - it.end_millis <= AUTO_LOG_OUTCOME_SHOWN_MS }
     .sortedBy { it.end_millis }
 
-/** Sessions still to log are kept, while only the latest logged one is confirmed. */
+/** Sessions still to log are kept, while of each account's logged ones only the latest is confirmed. */
 fun outcomesAfterSession(
   outcomes: List<TreadmillSessionOutcome>,
   ended: TreadmillSessionOutcome,
   nowMillis: Long,
-): List<TreadmillSessionOutcome> = shownOutcomes(outcomes, nowMillis).filterNot { it.logged } + ended
+): List<TreadmillSessionOutcome> = shownOutcomes(outcomes, nowMillis).filterNot { it.logged && it.account == ended.account } + ended
 
 /** Null when [missed] is logged already or no longer in [outcomes], so a second tap logs nothing. */
 fun outcomesAfterLogging(
@@ -382,6 +393,15 @@ object TreadmillAutoLogPrefs {
     val shown = shownOutcomes(stored, nowMillis)
     if (shown.size != stored.size) saveOutcomes(context, shown)
     return shown
+  }
+
+  /** Gives [account] the outcomes that name none. */
+  fun claimOutcomes(
+    context: Context,
+    account: AccountName,
+  ) {
+    val stored = outcomes(context)
+    if (stored.any { it.account == null }) saveOutcomes(context, stored.map { it.copy(account = it.account ?: account) })
   }
 
   /** Returns the call that stops it, which holds the listener: SharedPreferences keeps listeners only weakly. */

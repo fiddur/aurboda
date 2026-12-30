@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import net.aurboda.ble.SensorService
+import net.aurboda.ble.TreadmillAutoLogPrefs
 import net.aurboda.phonesensors.movePhoneSensorReadings
 import net.aurboda.widget.changeWidgetAccount
 import net.aurboda.widget.refreshDataWidgets
@@ -56,6 +58,7 @@ object CredentialsManager {
         val before = lastAccount(context)
         claimUnnamedMarks(context, before ?: account)
         movePhoneSensorReadings(context, from = null, to = before ?: account)
+        TreadmillAutoLogPrefs.claimOutcomes(context, before ?: account)
         before?.let { showWidgetsOf(context, it) }
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
@@ -65,7 +68,10 @@ object CredentialsManager {
             apply()
         }
         if (account != signedIn?.account) clearAccountNotifications(context)
-        if (account != before) clearCachedLists(context)
+        if (account != before) {
+            clearCachedLists(context)
+            SensorService.restart(context)
+        }
         changeWidgetAccount(context, account)
         claimUnnamedEntries(context) { account }
         if (account != signedIn?.account) refreshDataWidgets(context, atOnce = true)

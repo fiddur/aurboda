@@ -35,10 +35,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import net.aurboda.AccountName
 import net.aurboda.CredentialsManager
 import net.aurboda.MainActivity
 import net.aurboda.R
@@ -194,8 +196,13 @@ private data class HrvSyncBody(
 /**
  * Keeps connections alive in the background, buffers HR samples, syncs to backend every 5 seconds,
  * and writes what the backend took to Health Connect once a minute, in one batched call.
+ *
+ * All it holds is of one account, the one signed in when it was created, or that last was: [restart] when that changes.
  */
 class SensorService : Service() {
+  /** Null while nobody is known, or the store could not be read. */
+  @Volatile private var account: AccountName? = null
+
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private val connectionManagers = mutableMapOf<String, BleConnectionManager>()
   private val deviceJobs = mutableMapOf<String, List<Job>>() // Jobs per device address
@@ -243,6 +250,7 @@ class SensorService : Service() {
     super.onCreate()
     Log.d(TAG, "Service created")
     createNotificationChannel()
+    account = CredentialsManager.lastAccount(this)
     restoreTreadmillSessions()
   }
 
@@ -319,6 +327,7 @@ class SensorService : Service() {
     super.onDestroy()
     Log.d(TAG, "Service destroyed")
     cleanup()
+    updateState { SensorServiceState() }
     serviceScope.cancel()
   }
 
@@ -817,9 +826,10 @@ class SensorService : Service() {
     val sessions = TreadmillAutoLogPrefs.openSessions(this)
     treadmillSessions = sessions
     storedTreadmillSessions = sessions
+    applyAutoLogSteps(onTreadmillsRestored(sessions, account))
     publishTreadmillSessionStart()
     // No sensor may connect again, and only the loop's tick ends a session the belt has left.
-    if (sessions.isNotEmpty()) startSyncLoop()
+    if (treadmillSessions.isNotEmpty()) startSyncLoop()
   }
 
   private fun applyAutoLogSteps(steps: AutoLogSteps) {
@@ -845,7 +855,8 @@ class SensorService : Service() {
     storedTreadmillSessions = treadmillSessions
   }
 
-  private fun logTreadmillActivity(finished: FinishedTreadmillSession) {
+  private fun logTreadmillActivity(ended: FinishedTreadmillSession) {
+    val finished = ended.copy(account = ended.account ?: CredentialsManager.lastAccount(this))
     val enabled = TreadmillAutoLogPrefs.isEnabled(this)
     val outcome = treadmillSessionOutcome(finished, logged = enabled) ?: return
     val stored = TreadmillAutoLogPrefs.outcomes(this)
@@ -1052,13 +1063,19 @@ class SensorService : Service() {
     }
   }
 
+  /** Null as well when another account is signed in by now. */
+  private fun credentials(): CredentialsManager.Credentials? {
+    if (account == null) account = CredentialsManager.lastAccount(this)
+    return CredentialsManager.getCredentials(this)?.takeIf { it.account == account }
+  }
+
   /** [deviceInfo] is passed in on stop, where the connections are closed before the upload runs. */
   private suspend fun syncHeartRateToBackend(
     samples: List<HeartRateSample>,
     deviceInfo: LiveDeviceInfo? = heartRateDeviceInfo(),
   ): Boolean {
     val credentials =
-      CredentialsManager.getCredentials(this) ?: run {
+      credentials() ?: run {
         Log.w(TAG, "No credentials, skipping backend sync")
         return true // Don't block on missing credentials
       }
@@ -1107,7 +1124,7 @@ class SensorService : Service() {
 
   private suspend fun syncSpeedToBackend(samples: List<SpeedSample>): Boolean {
     val credentials =
-      CredentialsManager.getCredentials(this) ?: run {
+      credentials() ?: run {
         Log.w(TAG, "No credentials, skipping backend sync")
         return true // Don't block on missing credentials
       }
@@ -1149,7 +1166,7 @@ class SensorService : Service() {
     source: String = "ble-footpod",
   ): Boolean {
     val credentials =
-      CredentialsManager.getCredentials(this) ?: run {
+      credentials() ?: run {
         Log.w(TAG, "No credentials, skipping backend sync")
         return true // Don't block on missing credentials
       }
@@ -1219,7 +1236,7 @@ class SensorService : Service() {
     timestamp: Instant,
   ) {
     val credentials =
-      CredentialsManager.getCredentials(this) ?: run {
+      credentials() ?: run {
         Log.w(TAG, "No credentials, skipping HRV backend sync")
         return
       }
@@ -1553,8 +1570,9 @@ class SensorService : Service() {
     flushOnStop(syncLoop, heartRate, speed, heartRateDevice)
   }
 
+  /** Once destroyed it has nothing more to say: what was under way would write into the next service's state. */
   private fun updateState(update: (SensorServiceState) -> SensorServiceState) {
-    _serviceState.value = update(_serviceState.value)
+    if (serviceScope.isActive) _serviceState.value = update(_serviceState.value)
   }
 
   companion object {
@@ -1633,6 +1651,21 @@ class SensorService : Service() {
           action = ACTION_AUTO_RECONNECT
         }
       context.startForegroundService(intent)
+    }
+
+    /** For another account than the one whose readings it holds: a new service, with the same sensors. */
+    fun restart(context: Context) {
+      val state = serviceState.value
+      try {
+        context.stopService(Intent(context, SensorService::class.java))
+        if (!state.isRunning) return
+        val saved = AutoReconnectPrefs.getDevicesToReconnect(context).map { it.address }
+        if (saved.isNotEmpty()) autoReconnect(context)
+        (state.connectedDevices.keys + state.connectingDevices - saved.toSet()).forEach { connect(context, it) }
+        if (state.phoneStepCounterActive) startPhoneStepCounter(context)
+      } catch (e: RuntimeException) {
+        Log.w(TAG, "The sensors did not start again for the new account", e)
+      }
     }
 
     fun toggleAutoReconnect(
