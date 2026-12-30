@@ -2,45 +2,76 @@ import type { Goal } from '@aurboda/api-spec'
 
 import { useState } from 'preact/hooks'
 
+import type { ActivityTypeDefinition } from '../state/api'
+
 import { newId } from '../utils/uuid'
-import { newMetricGoal, validateGoal, withFieldValue } from './goalEditing'
-import { DurationHelp, GoalFields } from './GoalFields'
+import { GoalCurrentValue } from './GoalCurrentValue'
+import { newMetricGoal, newTrendGoal } from './goalEditing'
+import { DurationHelp, GoalFields, GoalFormErrors } from './GoalFields'
 import { newMeasureGoal } from './measureGoalEdits'
+import { useGoalDraft } from './useGoalDraft'
 import { useMeasurableTypes } from './useMeasurableTypes'
-import './GoalsSettings.css'
 import './NewGoalForm.css'
 
-function GoalKind({ goal, onChange }: { goal: Goal; onChange: (goal: Goal) => void }) {
-  const measurable = useMeasurableTypes()
-  const isMeasure = goal.goal_type === 'measure'
-  const nothingToMeasure = measurable.length === 0 && !isMeasure
-  const chooseMeasure = () => {
-    const measureGoal = newMeasureGoal(measurable, goal.id)
-    if (measureGoal) onChange(measureGoal)
+type GoalKind = Goal['goal_type']
+
+const KINDS: { hint: string; kind: GoalKind; label: string }[] = [
+  {
+    hint: 'A total over a rolling window, such as steps in 7 days',
+    kind: 'metric',
+    label: 'Metric',
+  },
+  {
+    hint: 'The best or the total of a measure, such as your heaviest bench press in 30 days',
+    kind: 'measure',
+    label: 'Activity measure',
+  },
+  { hint: 'A moving average, such as runs per month', kind: 'trend', label: 'Trend' },
+]
+
+const newGoalOf = (kind: GoalKind, measurable: ActivityTypeDefinition[], id: string): Goal | undefined => {
+  switch (kind) {
+    case 'metric':
+      return newMetricGoal(id)
+    case 'measure':
+      return newMeasureGoal(measurable, id)
+    case 'trend':
+      return newTrendGoal(id)
   }
+}
+
+function GoalKindField({ goal, onChange }: { goal: Goal; onChange: (goal: Goal) => void }) {
+  const measurable = useMeasurableTypes()
+  const [left, setLeft] = useState<Partial<Record<GoalKind, Goal>>>({})
+  const choose = (kind: GoalKind) => {
+    const next = left[kind] ?? newGoalOf(kind, measurable, goal.id)
+    if (!next) return
+    setLeft({ ...left, [goal.goal_type]: goal })
+    onChange(next)
+  }
+  const nothingToMeasure = measurable.length === 0 && goal.goal_type !== 'measure' && !left.measure
   return (
-    <fieldset class="new-goal-kind">
-      <legend>Set a target for</legend>
-      <label>
-        <input
-          type="radio"
-          name="goal-kind"
-          checked={!isMeasure}
-          onChange={() => onChange(newMetricGoal(goal.id))}
-        />
-        Metric
-      </label>
-      <label title={nothingToMeasure ? 'No activity type has list items to measure' : undefined}>
-        <input
-          type="radio"
-          name="goal-kind"
-          checked={isMeasure}
-          disabled={nothingToMeasure}
-          onChange={chooseMeasure}
-        />
-        Activity measure
-      </label>
-    </fieldset>
+    <div>
+      <fieldset class="new-goal-kind">
+        <legend>Set a target for</legend>
+        {KINDS.map(({ kind, label }) => {
+          const disabled = kind === 'measure' && nothingToMeasure
+          return (
+            <label key={kind} title={disabled ? 'No activity type has list items to measure' : undefined}>
+              <input
+                type="radio"
+                name="goal-kind"
+                checked={goal.goal_type === kind}
+                disabled={disabled}
+                onChange={() => choose(kind)}
+              />
+              {label}
+            </label>
+          )
+        })}
+      </fieldset>
+      <p class="new-goal-kind-hint">{KINDS.find(({ kind }) => kind === goal.goal_type)?.hint}</p>
+    </div>
   )
 }
 
@@ -53,10 +84,8 @@ interface NewGoalFormProps {
 }
 
 export function NewGoalForm({ initialGoal, isSaving, saveError, onCreate, onCancel }: NewGoalFormProps) {
-  const [goal, setGoal] = useState<Goal>(() => initialGoal ?? newMetricGoal(newId()))
-  const [showErrors, setShowErrors] = useState(false)
-  const [showDurationHelp, setShowDurationHelp] = useState(false)
-  const error = validateGoal(goal)
+  const draft = useGoalDraft(() => initialGoal ?? newMetricGoal(newId()))
+  const { error, goal } = draft
 
   return (
     <form
@@ -66,22 +95,14 @@ export function NewGoalForm({ initialGoal, isSaving, saveError, onCreate, onCanc
         e.preventDefault()
         if (!error && !isSaving) onCreate(goal)
       }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') setShowErrors(true)
-      }}
+      onKeyDown={draft.onKeyDown}
     >
-      {goal.goal_type !== 'trend' && <GoalKind goal={goal} onChange={setGoal} />}
-      <div class="new-goal-fields">
-        <GoalFields
-          goal={goal}
-          showErrors={showErrors}
-          onInput={(field, value) => setGoal((g) => withFieldValue(g, field, value))}
-          onBlur={() => setShowErrors(true)}
-          onEdit={setGoal}
-          onToggleWindowHelp={() => setShowDurationHelp((shown) => !shown)}
-        />
+      <GoalKindField goal={goal} onChange={draft.setGoal} />
+      <div class="goal-fields">
+        <GoalFields {...draft.fields} />
       </div>
-      {showDurationHelp && <DurationHelp />}
+      {draft.showWindowHelp && <DurationHelp />}
+      <GoalCurrentValue goal={goal} />
       <div class="create-panel-actions">
         <button type="submit" class="btn-primary" disabled={error !== null || isSaving}>
           {isSaving ? 'Creating…' : 'Create goal'}
@@ -90,17 +111,7 @@ export function NewGoalForm({ initialGoal, isSaving, saveError, onCreate, onCanc
           Cancel
         </button>
       </div>
-      {/* Below the buttons: leaving a field shows it, and it must not move the button being pressed. */}
-      {showErrors && error && (
-        <p class="validation-error" role="alert">
-          {error}
-        </p>
-      )}
-      {saveError && (
-        <p class="validation-error" role="alert">
-          {saveError}
-        </p>
-      )}
+      <GoalFormErrors errors={[draft.shownError, saveError]} />
     </form>
   )
 }

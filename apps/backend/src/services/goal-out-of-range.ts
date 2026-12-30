@@ -1,4 +1,4 @@
-import { getMetricDisplayName, type GoalProgress, goalStatus } from '@aurboda/api-spec'
+import { type GoalProgress, goalStatus } from '@aurboda/api-spec'
 
 import type { GoalRangeStateRecord, NotificationRecord } from '../db/types.ts'
 
@@ -48,11 +48,6 @@ export const goalRangeWindowDay = (p: GoalProgress, now: Date, tz: string): stri
 export const goalOutOfRangeDedupeKey = (goalId: string, day: string): string =>
   `goal_out_of_range:${goalId}:${day}`
 
-const goalRangeLabel = (p: GoalProgress): string =>
-  p.goal_type === 'trend' && p.source_type === 'metric' && !p.measure
-    ? getMetricDisplayName(p.pattern)
-    : toWidgetProgress(p).title
-
 const metricValueText = (unit: string, v: number): string => {
   switch (unit) {
     case 'sec': {
@@ -78,7 +73,7 @@ const goalValueText = (p: GoalProgress, v: number): string => {
 }
 
 export const goalOutOfRangeText = (p: GoalProgress): { title: string } => {
-  const label = goalRangeLabel(p)
+  const label = toWidgetProgress(p).title
   const maxText = goalValueText(p, p.max ?? 0)
   const valueText = goalValueText(p, p.current)
   return {

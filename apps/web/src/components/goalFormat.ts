@@ -1,7 +1,18 @@
-import { type Goal, type GoalProgress, measureGoalTitle, metricUnits } from '@aurboda/api-spec'
+import {
+  activityMeasureUnits,
+  type Goal,
+  type GoalPreviewResponse,
+  type GoalProgress,
+  metricUnits,
+  toDisplayName,
+  type TrendGoal,
+  trendGoalTitle,
+} from '@aurboda/api-spec'
 
 import { formatMeasure, measureGoalLabel } from '../utils/measures'
 import { metricLabels } from '../utils/metricLabels'
+import { getDisplayUnit } from './goalEditing'
+import { trendAggregationOf } from './trendGoalEdits'
 
 export const formatValue = (metric: string, value: number): string => {
   const unit = metricUnits[metric as keyof typeof metricUnits]
@@ -53,9 +64,7 @@ export const goalFormat = (progress: GoalProgress): GoalFormat => {
       return {
         format: (v) =>
           progress.measure ? formatMeasure(progress.measure, v) : `${v.toFixed(2)} ${progress.display_unit}`,
-        label: progress.measure
-          ? measureGoalTitle(progress.measure, progress.filter_value, progress.pattern)
-          : progress.pattern,
+        label: trendGoalTitle(progress),
         losingTomorrow: '',
         windowLabel: progress.display_period,
       }
@@ -82,12 +91,53 @@ export const goalFormat = (progress: GoalProgress): GoalFormat => {
 export const goalLabel = (goal: Goal): string => {
   switch (goal.goal_type) {
     case 'trend':
-      return goal.measure ? measureGoalTitle(goal.measure, goal.filter_value, goal.pattern) : goal.pattern
+      return trendGoalTitle(goal)
     case 'metric':
       return metricLabels[goal.metric] ?? goal.metric
     case 'measure':
-      return measureGoalLabel(goal)
+      return measureGoalLabel(goal, toDisplayName(goal.activity_type))
   }
+}
+
+const TREND_PERIODS: Record<TrendGoal['display_period'], string> = {
+  daily: 'per day',
+  monthly: 'per month',
+  weekly: 'per week',
+}
+
+const trendDetail = (goal: TrendGoal): string => {
+  if (goal.measure) return 'Decaying best'
+  const aggregation = trendAggregationOf(goal)
+  if (aggregation === 'mean') return 'Average'
+  const total = goal.source_type === 'metric' ? 'Total' : 'Hours'
+  return `${aggregation === 'count' ? 'Count' : total} ${TREND_PERIODS[goal.display_period]}`
+}
+
+/** What the goal's value is, in one line. */
+export const goalDetail = (goal: Goal): string => {
+  switch (goal.goal_type) {
+    case 'metric':
+      return 'Total over the window'
+    case 'measure':
+      return goal.aggregation === 'max' ? 'Best in the window' : 'Total in the window'
+    case 'trend':
+      return `${trendDetail(goal)}, ${goal.half_life_days}-day half-life`
+  }
+}
+
+const twoDecimals = (value: number): string => value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+
+/** The current value in the unit the goal's Min and Max are typed in. */
+export const goalCurrentText = (
+  goal: Goal,
+  { current, unit }: Pick<GoalPreviewResponse, 'current' | 'unit'>,
+): string => {
+  if (goal.goal_type === 'trend') return `${twoDecimals(current)} ${unit}`.trim()
+  if (goal.goal_type === 'measure') {
+    return `${twoDecimals(current)} ${activityMeasureUnits[goal.measure]}`.trim()
+  }
+  const inSeconds = metricUnits[goal.metric] === 'sec'
+  return `${twoDecimals(inSeconds ? Math.floor(current / 60) : current)} ${getDisplayUnit(goal.metric)}`.trim()
 }
 
 /** Formats a goal's history values; `unit` is the history's, which trends display with. */

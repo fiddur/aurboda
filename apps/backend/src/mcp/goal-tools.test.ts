@@ -4,19 +4,23 @@ import type { McpServer } from './helpers.ts'
 
 import { registerSettingsTools } from './settings-tools.ts'
 
-vi.mock('../services/goals.ts', () => ({ getGoalsProgress: vi.fn(async () => [{ current: 3 }]) }))
+vi.mock('../services/goals.ts', () => ({
+  getGoalPreview: vi.fn(async () => ({ current: 3.2, unit: 'per month' })),
+  getGoalsProgress: vi.fn(async () => [{ current: 3 }]),
+}))
 vi.mock('../services/goal-streaks.ts', () => ({ getGoalStreaks: vi.fn(async () => [{ completed_days: 4 }]) }))
 vi.mock('../services/goal-history.ts', () => ({ getGoalHistory: vi.fn() }))
 
 const { getGoalHistory } = await import('../services/goal-history.ts')
 const { getGoalStreaks } = await import('../services/goal-streaks.ts')
-const { getGoalsProgress } = await import('../services/goals.ts')
+const { getGoalPreview, getGoalsProgress } = await import('../services/goals.ts')
 
 type ToolHandler = (
   params: Record<string, unknown>,
 ) => Promise<{ content: { text: string }[]; isError?: boolean }>
 
 const ID = '6f1c3b2a-4d5e-4f60-8a7b-9c0d1e2f3a4b'
+const GOAL = { goal_type: 'trend', pattern: 'running', source_type: 'activity_type' }
 
 const getGoals = async (params: Record<string, unknown> = {}) => {
   const tools = new Map<string, ToolHandler>()
@@ -50,13 +54,25 @@ describe('get_goals', () => {
     expect(getGoalHistory).toHaveBeenLastCalledWith('alice', ID, { bucket: 'month', lookback_days: 365 })
   })
 
+  test('answers the current value of a goal that is not saved', async () => {
+    expect(await getGoals({ goal: GOAL, view: 'preview' })).toEqual({
+      current: 3.2,
+      success: true,
+      unit: 'per month',
+    })
+    expect(getGoalPreview).toHaveBeenLastCalledWith('alice', GOAL)
+  })
+
   test.each([
     [{ id: ID }, 'view "progress" does not take id.'],
     [{ lookback_days: 7, view: 'streaks' }, 'view "streaks" does not take lookback_days.'],
     [{ bucket: 'month', view: 'history' }, 'view "history" needs id.'],
+    [{ goal: GOAL }, 'view "progress" does not take goal.'],
+    [{ view: 'preview' }, 'view "preview" needs goal.'],
+    [{ goal: GOAL, id: ID, view: 'preview' }, 'view "preview" does not take id.'],
   ])('refuses %j before it reads anything', async (params, error) => {
     expect(await getGoals(params)).toEqual({ error })
-    for (const read of [getGoalsProgress, getGoalStreaks, getGoalHistory]) {
+    for (const read of [getGoalPreview, getGoalsProgress, getGoalStreaks, getGoalHistory]) {
       expect(read).not.toHaveBeenCalled()
     }
   })

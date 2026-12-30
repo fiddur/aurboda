@@ -166,7 +166,7 @@ Hovering a dot (tapping it on a touch screen) shows the session's title or value
 
 ### Chart menu
 
-Charts in the Chart Explorer and on an exercise's page have a ⋮ menu with **Open in Chart Explorer** (not shown in the explorer itself), **Add to dashboard** and **Set a goal**. Set a goal opens the Goals page with a new goal prefilled from the chart (a trend goal for a trend, a measure goal for a measure's bars), so only the target is left to type.
+Charts in the Chart Explorer and on an exercise's page have a ⋮ menu with **Open in Chart Explorer** (not shown in the explorer itself), **Add to dashboard** and **Set a goal**. Set a goal opens a dialog with the goal that measures what the chart shows and its current value, so only the target is left to type; see [Goals: From a chart](goals.md#from-a-chart).
 
 ## What Data It Needs
 

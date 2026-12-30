@@ -6,7 +6,7 @@ import type { MergedActivity } from '../db/types.ts'
 
 import * as db from '../db/index.ts'
 import * as customMetrics from './custom-metrics.ts'
-import { getGoalsProgress, measureGoalValues, toWidgetProgress } from './goals.ts'
+import { getGoalPreview, getGoalsProgress, measureGoalValues, toWidgetProgress } from './goals.ts'
 import * as measureSeries from './queries/activity-measure-series.ts'
 import * as settings from './settings.ts'
 import * as trends from './trends.ts'
@@ -476,7 +476,7 @@ describe('toWidgetProgress', () => {
     const result = await widgetProgress('testuser')
 
     expect(result).toHaveLength(1)
-    expect(result[0].title).toBe('alcohol')
+    expect(result[0].title).toBe('Alcohol')
     expect(result[0].current).toBe(0.5)
     expect(result[0].max).toBe(0.7)
     expect(result[0].unit).toBe('per month')
@@ -584,7 +584,7 @@ describe('toWidgetProgress', () => {
     expect(widget).not.toHaveProperty('streak_needed_today')
   })
 
-  test('measure and trend titles are unchanged by a streak', () => {
+  test('measure and trend titles are in words and unchanged by a streak', () => {
     const trend: GoalProgress = {
       current: 0.5,
       display_period: 'monthly',
@@ -598,7 +598,7 @@ describe('toWidgetProgress', () => {
     expect(toWidgetProgress(trend, { days: 3, state: 'on_target' })).toMatchObject({
       streak_days: 3,
       streak_state: 'on_target',
-      title: 'alcohol',
+      title: 'Alcohol',
     })
     const measure: GoalProgress = {
       activity_type: 'strength_training',
@@ -853,5 +853,71 @@ describe('measure goal progress', () => {
 
       expect(widget).toMatchObject({ current: 0, title: 'Chest · Sets' })
     })
+  })
+})
+
+describe('getGoalPreview', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-02-02T12:00:00Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test("a metric: the window's total in the storage unit, whatever goals are saved", async () => {
+    vi.mocked(db.getDailyAggregateValues).mockImplementation(
+      fakeDailyValues({ '2026-01-20': 9000, '2026-02-01': 1000, '2026-02-02': 4672 }),
+    )
+
+    expect(await getGoalPreview('testuser', { goal_type: 'metric', metric: 'steps', window: '7d' })).toEqual({
+      current: 5672,
+      unit: 'count',
+    })
+    expect(settings.getEffectiveGoals).not.toHaveBeenCalled()
+  })
+
+  test("a measure: the window's best in the measure's unit", async () => {
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValue([])
+    vi.mocked(measureSeries.queryMeasuredActivities).mockResolvedValue([
+      measured('2026-01-20T17:00:00Z', { e1rm: 95 }),
+      measured('2026-01-25T17:00:00Z', { e1rm: 98 }),
+    ])
+
+    expect(
+      await getGoalPreview('testuser', {
+        activity_type: 'strength_training',
+        aggregation: 'max',
+        goal_type: 'measure',
+        measure: 'e1rm',
+        window: '30d',
+      }),
+    ).toEqual({ current: 98, unit: 'kg' })
+  })
+
+  test('a trend: its value in the display unit', async () => {
+    vi.mocked(trends.getTrend).mockResolvedValue({
+      aggregation: 'count',
+      current_value: 3.2,
+      display_period: 'monthly',
+      display_unit: 'per month',
+      half_life_days: 15,
+      history: [],
+      lookback_days: 90,
+      pattern: 'running',
+      source_type: 'activity_type',
+    })
+
+    expect(
+      await getGoalPreview('testuser', {
+        display_period: 'monthly',
+        goal_type: 'trend',
+        half_life_days: 15,
+        pattern: 'running',
+        source_type: 'activity_type',
+      }),
+    ).toEqual({ current: 3.2, unit: 'per month' })
   })
 })

@@ -489,6 +489,7 @@
     "POST /food-items/{id}/merge",
     "POST /food-items/{id}/portions",
     "POST /food-items/{id}/resnapshot-meals",
+    "POST /goals/preview",
     "POST /health-bridge/pairings",
     "POST /icons",
     "POST /locations/detected/promote",

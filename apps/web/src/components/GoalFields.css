@@ -1,55 +1,26 @@
-.save-status {
-  font-size: 0.85rem;
-  margin: 0.5rem 0;
-  padding: 0.25rem 0;
-}
-
-.save-status.error {
-  color: var(--red-l58);
-}
-
-.goals-list {
+.goal-fields,
+.goal-target-fields {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.goal-row {
-  display: flex;
-  gap: 0.75rem;
-  align-items: flex-end;
-  padding: 0.75rem;
-  background: var(--bg-secondary, var(--color-surface-sunken-2));
-  border-radius: 8px;
   flex-wrap: wrap;
-  position: relative;
+  align-items: flex-end;
+  gap: 0.75rem;
 }
 
-.goal-row.invalid {
-  border: 2px solid var(--red-l58);
+/* Wraps to a line of its own as a whole, so that Min and Max stay side by side. */
+.goal-target-fields {
+  flex: 3 1 18rem;
+  min-width: 0;
 }
 
-.goal-row.dragging {
-  opacity: 0.5;
+.goal-current {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
 }
 
-.goal-row.drag-over {
-  border-top: 2px solid var(--color-accent);
-}
-
-.drag-handle {
-  cursor: grab;
-  padding: 0.5rem 0.25rem;
-  color: var(--color-text-subtle-2);
-  font-size: 1rem;
-  letter-spacing: -2px;
-  user-select: none;
-  display: flex;
-  align-items: center;
-}
-
-.drag-handle:active {
-  cursor: grabbing;
+.goal-field-text {
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
 }
 
 .field-error input {
@@ -59,9 +30,9 @@
 
 .validation-error {
   width: 100%;
+  margin: 0;
   color: var(--red-l58);
   font-size: 0.8rem;
-  margin-top: 0.25rem;
 }
 
 .goal-field {
@@ -82,15 +53,6 @@
   min-width: 120px;
 }
 
-.metric-field select {
-  padding: 0.5rem;
-  border: 1px solid var(--neutral-l80);
-  border-radius: 4px;
-  font-size: 0.9rem;
-  width: 100%;
-  background: var(--white);
-}
-
 .measure-field {
   flex: 1;
   min-width: 120px;
@@ -100,6 +62,7 @@
   min-width: 80px;
 }
 
+.metric-field select,
 .measure-field select {
   padding: 0.5rem;
   border: 1px solid var(--neutral-l80);
@@ -109,10 +72,11 @@
   background: var(--white);
 }
 
+/* Room for the input and the longest word of a trend's unit, "per month"; the unit wraps below that. */
 .min-field,
 .max-field {
   flex: 1;
-  min-width: 80px;
+  min-width: 8.5rem;
 }
 
 .window-field {
@@ -136,7 +100,9 @@
 }
 
 .input-with-unit input {
-  width: 100%;
+  box-sizing: border-box;
+  flex: 1 1 5rem;
+  min-width: 5rem;
   padding: 0.5rem;
   border: 1px solid var(--neutral-l80);
   border-radius: 4px;
@@ -144,6 +110,7 @@
 }
 
 .input-with-unit .unit {
+  flex: 0 1 auto;
   font-size: 0.8rem;
   color: var(--color-text-muted-3);
   min-width: 2rem;
@@ -169,25 +136,10 @@
   background: var(--neutral-l40);
 }
 
-.delete-goal-button {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font-size: 1.2rem;
-  padding: 0.5rem;
-  opacity: 0.6;
-  transition: opacity 0.2s;
-}
-
-.delete-goal-button:hover {
-  opacity: 1;
-}
-
 .duration-help {
   background: var(--bg-secondary, var(--color-surface-sunken-2));
   border-radius: 8px;
   padding: 1rem;
-  margin-top: 1rem;
   font-size: 0.85rem;
 }
 
@@ -231,16 +183,13 @@
 }
 
 @media (max-width: 639px) {
-  .goal-row {
+  .goal-fields,
+  .goal-target-fields {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .goal-field {
-    width: 100%;
-  }
-
-  .delete-goal-button {
-    align-self: flex-end;
+  .goal-target-fields {
+    flex: none;
   }
 }

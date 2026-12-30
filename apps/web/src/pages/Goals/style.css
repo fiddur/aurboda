@@ -27,6 +27,114 @@
   color: var(--color-accent);
 }
 
+.goals-empty {
+  color: var(--color-text-muted);
+}
+
+.goals-order-error {
+  color: var(--red-l58);
+}
+
+.goals-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.goal-card-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.goal-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.goal-edit,
+.goal-editor-actions button {
+  flex-shrink: 0;
+  min-height: 36px;
+}
+
+.goal-card-row .goal-edit {
+  padding: 0.4rem 0.8rem;
+}
+
+.goal-explore {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: 0.9rem;
+  color: var(--color-accent);
+}
+
+.goal-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  padding: 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.goal-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.goal-editor-delete {
+  margin-left: auto;
+}
+
+.goal-editor-delete .confirm-inline {
+  flex-wrap: wrap;
+}
+
+.goal-card-row.reordering {
+  cursor: grab;
+  border-top: 2px solid transparent;
+}
+
+.goal-card-row.reordering:active {
+  cursor: grabbing;
+}
+
+.goal-card-row.dragging {
+  opacity: 0.5;
+}
+
+.goal-card-row.drag-over {
+  border-top-color: var(--color-accent);
+}
+
+.goal-drag-handle {
+  padding: 0.5rem 0.25rem;
+  color: var(--color-text-subtle-2);
+  letter-spacing: -2px;
+  user-select: none;
+}
+
+.goal-move-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.25rem;
+}
+
+.goal-move-buttons button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
 .goal-card {
   display: block;
   color: inherit;
@@ -45,15 +153,13 @@
 }
 
 .goal-card[aria-expanded='true'] .goal-progress {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
   box-shadow: 0 0 0 1px var(--color-accent);
 }
 
 .goal-history-panel {
   background: var(--bg-secondary, var(--color-surface-sunken-2));
-  border-top: 1px solid var(--neutral-l87);
-  border-radius: 0 0 8px 8px;
+  border-radius: 8px;
+  margin-top: 0.5rem;
   padding: 0.75rem 1rem 1rem;
   min-width: 0;
 }
@@ -113,10 +219,6 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .goal-history-panel {
-    border-top-color: var(--neutral-l27);
-  }
-
   .range-toggle,
   .range-toggle button {
     border-color: var(--neutral-l33);
@@ -124,6 +226,19 @@
 }
 
 @media (max-width: 639px) {
+  /* Leaves room for both buttons beside the title on a phone. */
+  .goals-page .create-panel-header {
+    column-gap: 0.5rem;
+  }
+
+  .goals-page .create-panel-header .btn-secondary {
+    padding-inline: 0.75rem;
+  }
+
+  .goal-move-buttons {
+    flex-direction: column;
+  }
+
   .range-toggle {
     display: flex;
   }

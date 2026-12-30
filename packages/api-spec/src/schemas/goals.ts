@@ -10,7 +10,7 @@
 
 import { z } from 'zod'
 
-import { activityMeasureSchema } from './activity-measures.ts'
+import { activityMeasureSchema, measureGoalTitle } from './activity-measures.ts'
 import {
   chartFilterFieldSchema,
   MUSCLE_GROUP_FILTER_NEEDS_GROUP,
@@ -18,7 +18,13 @@ import {
   muscleGroupFilterWithoutGroup,
   muscleGroupFilterWithoutSummedMeasure,
 } from './chart-data.ts'
-import { activityTypeSchema, baseResponseSchema, metricTypeSchema } from './common.ts'
+import {
+  activityTypeSchema,
+  baseResponseSchema,
+  getMetricDisplayName,
+  metricTypeSchema,
+  toDisplayName,
+} from './common.ts'
 import { trendMeasureShape, trendDisplayPeriodSchema, trendSourceTypeSchema } from './trends.ts'
 
 /**
@@ -78,15 +84,16 @@ export const parseDuration = (duration: string): ParsedDuration => {
 export const isCalendarBasedUnit = (unit: DurationUnit): boolean =>
   unit === 'd' || unit === 'w' || unit === 'M'
 
-export const metricGoalSchema = z
-  .object({
-    goal_type: z.literal('metric').default('metric').meta({ description: 'Goal type discriminant' }),
-    id: z.string().uuid().meta({ description: 'Unique identifier for the goal' }),
-    max: z.number().positive().optional().meta({ description: 'Maximum target value' }),
-    metric: metricTypeSchema.meta({ description: 'Metric to track' }),
-    min: z.number().positive().optional().meta({ description: 'Minimum target value' }),
-    window: durationStringSchema.default('7d').meta({ description: 'Rolling window duration' }),
-  })
+const metricGoalObject = z.object({
+  goal_type: z.literal('metric').default('metric').meta({ description: 'Goal type discriminant' }),
+  id: z.string().uuid().meta({ description: 'Unique identifier for the goal' }),
+  max: z.number().positive().optional().meta({ description: 'Maximum target value' }),
+  metric: metricTypeSchema.meta({ description: 'Metric to track' }),
+  min: z.number().positive().optional().meta({ description: 'Minimum target value' }),
+  window: durationStringSchema.default('7d').meta({ description: 'Rolling window duration' }),
+})
+
+export const metricGoalSchema = metricGoalObject
   .refine((data) => data.min !== undefined || data.max !== undefined, {
     message: 'At least one of min or max must be specified',
   })
@@ -97,23 +104,24 @@ export const metricGoalSchema = z
 
 export type MetricGoal = z.infer<typeof metricGoalSchema>
 
-export const trendGoalSchema = z
-  .object({
-    aggregation: z.enum(['count', 'sum', 'mean']).optional().meta({
-      description: 'How to aggregate source data. Defaults to count for activity types and mean for metrics.',
-    }),
-    display_period: trendDisplayPeriodSchema
-      .default('monthly')
-      .meta({ description: 'Display period for the trend value' }),
-    goal_type: z.literal('trend').meta({ description: 'Goal type discriminant' }),
-    half_life_days: z.number().positive().default(15).meta({ description: 'EMA half-life in days' }),
-    id: z.string().uuid().meta({ description: 'Unique identifier for the goal' }),
-    max: z.number().optional().meta({ description: 'Maximum target value' }),
-    min: z.number().optional().meta({ description: 'Minimum target value' }),
-    pattern: z.string().meta({ description: 'Activity type name, metric name, or category path' }),
-    source_type: goalTrendSourceTypeSchema.meta({ description: 'Type of data source for the trend' }),
-    ...trendMeasureShape,
-  })
+const trendGoalObject = z.object({
+  aggregation: z.enum(['count', 'sum', 'mean']).optional().meta({
+    description: 'How to aggregate source data. Defaults to count for activity types and mean for metrics.',
+  }),
+  display_period: trendDisplayPeriodSchema
+    .default('monthly')
+    .meta({ description: 'Display period for the trend value' }),
+  goal_type: z.literal('trend').meta({ description: 'Goal type discriminant' }),
+  half_life_days: z.number().positive().default(15).meta({ description: 'EMA half-life in days' }),
+  id: z.string().uuid().meta({ description: 'Unique identifier for the goal' }),
+  max: z.number().optional().meta({ description: 'Maximum target value' }),
+  min: z.number().optional().meta({ description: 'Minimum target value' }),
+  pattern: z.string().meta({ description: 'Activity type name, metric name, or category path' }),
+  source_type: goalTrendSourceTypeSchema.meta({ description: 'Type of data source for the trend' }),
+  ...trendMeasureShape,
+})
+
+export const trendGoalSchema = trendGoalObject
   .refine((data) => data.min !== undefined || data.max !== undefined, {
     message: 'At least one of min or max must be specified',
   })
@@ -127,6 +135,19 @@ export const trendGoalSchema = z
 
 export type TrendGoal = z.infer<typeof trendGoalSchema>
 
+const trendSourceTitle = ({ pattern, source_type }: Pick<TrendGoal, 'pattern' | 'source_type'>): string => {
+  if (source_type === 'metric') return getMetricDisplayName(pattern)
+  if (source_type === 'productivity_category') return pattern
+  return toDisplayName(pattern)
+}
+
+export const trendGoalTitle = ({
+  filter_value,
+  measure,
+  ...source
+}: Pick<TrendGoal, 'filter_value' | 'measure' | 'pattern' | 'source_type'>): string =>
+  measure ? measureGoalTitle(measure, filter_value, trendSourceTitle(source)) : trendSourceTitle(source)
+
 export const measureGoalAggregationSchema = z.enum(['max', 'sum']).meta({
   id: 'MeasureGoalAggregation',
   description: 'How the measure is combined over the window: the best session (max) or the total (sum)',
@@ -134,7 +155,7 @@ export const measureGoalAggregationSchema = z.enum(['max', 'sum']).meta({
 
 export type MeasureGoalAggregation = z.infer<typeof measureGoalAggregationSchema>
 
-const measureGoalShape = {
+const measureGoalObject = z.object({
   activity_type: activityTypeSchema.meta({ description: 'Activity type whose sessions are measured' }),
   aggregation: measureGoalAggregationSchema
     .default('max')
@@ -153,33 +174,40 @@ const measureGoalShape = {
   measure: activityMeasureSchema.meta({ description: 'The list-item measure the goal is on' }),
   min: z.number().positive().optional().meta({ description: 'Minimum target value' }),
   window: durationStringSchema.default('30d').meta({ description: 'Rolling window duration' }),
-}
+})
 
-export const measureGoalSchema = z
-  .object(measureGoalShape)
-  .refine((data) => data.min !== undefined || data.max !== undefined, {
-    message: 'At least one of min or max must be specified',
-  })
-  .refine((data) => data.min === undefined || data.max === undefined || data.min <= data.max, {
-    message: 'Min must be less than or equal to max',
-  })
-  .refine((data) => (data.filter_field === undefined) === (data.filter_value === undefined), {
-    message: 'filter_field and filter_value must be given together',
-    path: ['filter_value'],
-  })
-  .refine((data) => !muscleGroupFilterWithoutGroup(data.filter_field, data.filter_value), {
-    message: MUSCLE_GROUP_FILTER_NEEDS_GROUP,
-    path: ['filter_value'],
-  })
-  .refine((data) => !muscleGroupFilterWithoutSummedMeasure(data.filter_field, data.measure), {
-    message: MUSCLE_GROUP_FILTER_NEEDS_SUMMED_MEASURE,
-    path: ['measure'],
-  })
-  .meta({
-    description:
-      'Measure goal: the best (max) or total (sum) of a list-item measure over the sessions of an activity type in a rolling window, optionally for one item value such as an exercise, or one muscle group',
-    id: 'MeasureGoal',
-  })
+const withMeasureFilterChecks = <
+  T extends z.ZodType<Pick<z.output<typeof measureGoalObject>, 'filter_field' | 'filter_value' | 'measure'>>,
+>(
+  schema: T,
+): T =>
+  schema
+    .refine((data) => (data.filter_field === undefined) === (data.filter_value === undefined), {
+      message: 'filter_field and filter_value must be given together',
+      path: ['filter_value'],
+    })
+    .refine((data) => !muscleGroupFilterWithoutGroup(data.filter_field, data.filter_value), {
+      message: MUSCLE_GROUP_FILTER_NEEDS_GROUP,
+      path: ['filter_value'],
+    })
+    .refine((data) => !muscleGroupFilterWithoutSummedMeasure(data.filter_field, data.measure), {
+      message: MUSCLE_GROUP_FILTER_NEEDS_SUMMED_MEASURE,
+      path: ['measure'],
+    })
+
+export const measureGoalSchema = withMeasureFilterChecks(
+  measureGoalObject
+    .refine((data) => data.min !== undefined || data.max !== undefined, {
+      message: 'At least one of min or max must be specified',
+    })
+    .refine((data) => data.min === undefined || data.max === undefined || data.min <= data.max, {
+      message: 'Min must be less than or equal to max',
+    }),
+).meta({
+  description:
+    'Measure goal: the best (max) or total (sum) of a list-item measure over the sessions of an activity type in a rolling window, optionally for one item value such as an exercise, or one muscle group',
+  id: 'MeasureGoal',
+})
 
 export type MeasureGoal = z.infer<typeof measureGoalSchema>
 
@@ -190,6 +218,64 @@ export const goalSchema = z
   })
 
 export type Goal = z.infer<typeof goalSchema>
+
+/** A window further back would start in a year of fewer than four digits, which day keys cannot hold. */
+const MAX_WINDOW_MS = 1000 * 365 * 86_400_000
+
+// Zod runs this also on a value that is no duration, which parseDuration throws on.
+const reachesTooFar = (window: string): boolean =>
+  durationStringSchema.safeParse(window).success && parseDuration(window).ms > MAX_WINDOW_MS
+
+const withinDates = <T extends z.ZodType<string>>(window: T): T =>
+  window.refine((value) => !reachesTooFar(value), {
+    message: 'The window is longer than 1000 years',
+  })
+
+const idAndTargets = { id: true, max: true, min: true } as const
+
+const metricGoalPreviewSchema = metricGoalObject
+  .omit(idAndTargets)
+  .extend({ window: withinDates(metricGoalObject.shape.window) })
+  .meta({ description: 'A metric goal without its ID and targets', id: 'MetricGoalPreview' })
+
+const trendGoalPreviewSchema = trendGoalObject
+  .omit(idAndTargets)
+  .extend({
+    half_life_days: trendGoalObject.shape.half_life_days
+      .refine(Number.isInteger, { message: 'The half-life must be whole days' })
+      .meta({ description: 'EMA half-life in whole days' }),
+    pattern: trendGoalObject.shape.pattern.min(1),
+  })
+  .meta({ description: 'A trend goal without its ID and targets', id: 'TrendGoalPreview' })
+
+const measureGoalPreviewSchema = withMeasureFilterChecks(
+  measureGoalObject.omit(idAndTargets).extend({ window: withinDates(measureGoalObject.shape.window) }),
+).meta({ description: 'A measure goal without its ID and targets', id: 'MeasureGoalPreview' })
+
+export const goalPreviewBodySchema = z
+  .discriminatedUnion('goal_type', [
+    metricGoalPreviewSchema,
+    trendGoalPreviewSchema,
+    measureGoalPreviewSchema,
+  ])
+  .meta({
+    description: 'What a goal measures, without its ID and targets: the goal need not be saved',
+    id: 'GoalPreviewBody',
+  })
+
+export type GoalPreviewBody = z.infer<typeof goalPreviewBodySchema>
+
+export const goalPreviewResponseSchema = baseResponseSchema
+  .extend({
+    current: z.number().meta({ description: 'The value a goal with this definition would have now' }),
+    unit: z.string().meta({
+      description:
+        "Unit of the value: the metric's storage unit, the measure's unit, or the trend's display unit such as 'per month'",
+    }),
+  })
+  .meta({ id: 'GoalPreviewResponse' })
+
+export type GoalPreviewResponse = z.infer<typeof goalPreviewResponseSchema>
 
 export const goalsSchema = z.array(goalSchema).meta({
   description: 'List of goals',
@@ -373,7 +459,7 @@ export const goalHistoryQuerySchema = z
 
 export type GoalHistoryQuery = z.infer<typeof goalHistoryQuerySchema>
 
-export const goalViews = ['progress', 'streaks', 'history'] as const
+export const goalViews = ['progress', 'streaks', 'history', 'preview'] as const
 
 export type GoalView = (typeof goalViews)[number]
 
@@ -381,6 +467,9 @@ export const getGoalsToolSchema = z
   .object({
     bucket: goalHistoryBucketSchema.optional().meta({
       description: 'Only for history: one entry per day (default) or per month',
+    }),
+    goal: goalPreviewBodySchema.optional().meta({
+      description: 'Only for preview, which needs it: what the goal would measure, without ID, min and max',
     }),
     id: z.string().uuid().optional().meta({
       description: 'Only for history, which needs it: the goal ID, from the progress view',
@@ -391,7 +480,7 @@ export const getGoalsToolSchema = z
     }),
     view: z.enum(goalViews).optional().meta({
       description:
-        'progress (default): every goal now; streaks: days in a row on target; history: one goal per past day or month',
+        'progress (default): every goal now; streaks: days in a row on target; history: one goal per past day or month; preview: the current value of a goal that is not saved',
     }),
   })
   .meta({ description: 'Input for reading goals over MCP', id: 'GetGoalsToolInput' })

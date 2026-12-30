@@ -3,7 +3,12 @@ import type { ZodOpenApiPathsObject } from 'zod-openapi'
 import { z } from 'zod'
 
 import { timeWeightedAveragesNote } from '../schemas/common.ts'
-import { goalStreaksResponseSchema, widgetGoalsProgressResponseSchema } from '../schemas/goals.ts'
+import {
+  goalPreviewBodySchema,
+  goalPreviewResponseSchema,
+  goalStreaksResponseSchema,
+  widgetGoalsProgressResponseSchema,
+} from '../schemas/goals.ts'
 import {
   measurementsQuerySchema,
   measurementsResponseSchema,
@@ -42,6 +47,25 @@ const customMetricPathSchema = z.object({
 })
 
 export const paths: ZodOpenApiPathsObject = {
+  '/goals/preview': {
+    post: {
+      description:
+        'The current value of a goal that is not saved, computed as the progress of a saved one is: send what the goal measures, without its ID, min and max. Nothing is stored.',
+      requestBody: { content: { 'application/json': { schema: goalPreviewBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: goalPreviewResponseSchema } },
+          description: 'The current value and its unit',
+        },
+        400: errorResponse(
+          'Invalid body: an unknown kind of goal, a window that is not a duration or is longer than 1000 years, a trend without a pattern, or a filter without its value',
+        ),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Preview the value of a goal',
+      tags: ['Goals'],
+    },
+  },
   '/goals/progress/widget': {
     get: {
       description:

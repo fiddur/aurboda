@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { createSettingsRouter } from './settings-router.ts'
 
 const store = vi.hoisted(() => ({
+  previewed: [] as { definition: unknown; user: string }[],
   renamed: [] as { name: string; tagKey: string; user: string }[],
   settings: {} as Record<string, unknown>,
 }))
@@ -63,6 +64,14 @@ vi.mock('../services/goal-streaks.ts', () => ({
   getWidgetGoalsProgress: async () => [],
 }))
 
+vi.mock('../services/goals.ts', () => ({
+  getGoalPreview: async (user: string, definition: unknown) => {
+    store.previewed.push({ definition, user })
+    return { current: 3.2, unit: 'per month' }
+  },
+  getGoalsProgress: async () => [],
+}))
+
 const auth: RequestHandler = (req, _res, next) => {
   req.user = 'tester'
   next()
@@ -71,6 +80,7 @@ const auth: RequestHandler = (req, _res, next) => {
 const app = () => express().use(express.json()).use(createSettingsRouter(auth))
 
 beforeEach(() => {
+  store.previewed = []
   store.renamed = []
   store.settings = {}
 })
@@ -387,6 +397,47 @@ describe('GET /goals/streaks', () => {
       ],
       success: true,
     })
+  })
+})
+
+describe('POST /goals/preview', () => {
+  const preview = (body: Record<string, unknown>) => supertest(app()).post('/goals/preview').send(body)
+
+  test('answers the current value of a goal that is not saved', async () => {
+    const res = await preview({ goal_type: 'trend', pattern: 'running', source_type: 'activity_type' })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ current: 3.2, success: true, unit: 'per month' })
+    expect(store.previewed).toEqual([
+      {
+        definition: {
+          display_period: 'monthly',
+          goal_type: 'trend',
+          half_life_days: 15,
+          pattern: 'running',
+          source_type: 'activity_type',
+        },
+        user: 'tester',
+      },
+    ])
+  })
+
+  test.each([
+    ['a window that is not a duration', { goal_type: 'metric', metric: 'steps', window: 'a week' }],
+    ['a window that no date can hold', { goal_type: 'metric', metric: 'steps', window: '99999999d' }],
+    ['a trend without a pattern', { goal_type: 'trend', pattern: '', source_type: 'activity_type' }],
+    [
+      'a filter without its value',
+      {
+        activity_type: 'strength_training',
+        filter_field: 'sets.exercise',
+        goal_type: 'measure',
+        measure: 'e1rm',
+      },
+    ],
+  ])('refuses %s', async (_what, body) => {
+    const res = await preview(body)
+    expect(res.status).toBe(400)
+    expect(store.previewed).toEqual([])
   })
 })
 

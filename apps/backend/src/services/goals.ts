@@ -6,6 +6,7 @@ import {
   type CustomMetricDefinition,
   getMetricDisplayName,
   type Goal,
+  type GoalPreviewBody,
   type GoalStreak,
   isCalendarBasedUnit,
   type MeasureGoal,
@@ -18,6 +19,7 @@ import {
   type MetricType,
   type TrendGoal,
   type TrendGoalProgress,
+  trendGoalTitle,
   type WidgetGoalProgress,
 } from '@aurboda/api-spec'
 
@@ -265,6 +267,20 @@ export const goalsProgressIn = async (
 export const getGoalsProgress = async (user: string): Promise<GoalProgress[]> =>
   goalsProgressIn(user, await getGoalsContext(user))
 
+/** The progress of a goal that is not saved: the ID and target only make it a goal, neither is part of the value. */
+export const getGoalPreview = async (
+  user: string,
+  definition: GoalPreviewBody,
+): Promise<{ current: number; unit: string }> => {
+  const goal: Goal = { ...definition, id: '', min: 1 }
+  const tz = await getUserTimezone(user)
+  const [progress] = await goalsProgressIn(user, { goals: [goal], now: new Date(), tz })
+  return {
+    current: progress.current,
+    unit: progress.goal_type === 'trend' ? progress.display_unit : progress.unit,
+  }
+}
+
 const widgetStreakFields = (streak: GoalStreak | undefined) =>
   streak
     ? {
@@ -282,7 +298,7 @@ export const toWidgetProgress = (p: GoalProgress, streak?: GoalStreak): WidgetGo
       losing_tomorrow: 0,
       max: p.max,
       min: p.min,
-      title: p.measure ? measureGoalTitle(p.measure, p.filter_value, p.pattern) : p.pattern,
+      title: trendGoalTitle(p),
       unit: p.display_unit,
       ...widgetStreakFields(streak),
     }

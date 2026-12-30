@@ -4,14 +4,18 @@ import {
   type Goal,
   type GoalTrendSourceType,
   isSummedActivityMeasure,
+  type MetricGoal,
+  type MetricType,
   muscleGroupBreakdownPath,
   muscleGroupFilter,
   type TrendDisplayPeriod,
   type TrendGoal,
+  validMetrics,
 } from '@aurboda/api-spec'
 
 import { EMA_HALF_LIFE_DEFAULT, MEASURE_HALF_LIFE_DEFAULT } from '../utils/half-life'
 import { defaultAggregation } from '../utils/measures'
+import { isGoalWindow } from './goalEditing'
 
 type TrendAggregation = NonNullable<TrendGoal['aggregation']>
 
@@ -31,6 +35,7 @@ export type GoalPrefill =
       measure?: ActivityMeasure
     } & ItemFilter)
   | ({ new: 'measure'; activity_type: string; measure: ActivityMeasure } & ItemFilter)
+  | { new: 'metric'; metric: MetricType; window: string }
 
 const SOURCE_TYPES: readonly string[] = [
   'tag',
@@ -46,6 +51,7 @@ const filterOf = ({ filter_field, filter_value }: ItemFilter): Required<ItemFilt
 
 /** The Goals page with a new goal prefilled from a chart; the user types the target there. */
 export const goalsHref = (prefill: GoalPrefill): string => {
+  if (prefill.new === 'metric') return `/goals?${new URLSearchParams(prefill).toString()}`
   const params = new URLSearchParams({ new: prefill.new })
   const set = (key: string, value: string | number | undefined) => {
     if (value !== undefined && value !== '') params.set(key, String(value))
@@ -102,9 +108,20 @@ const trendGoalFromQuery = (query: Record<string, string>, id: string): TrendGoa
   }
 }
 
-/** The goal a Goals URL asks to prefill (`new=trend` or `new=measure`), without a target. */
+const metricGoalFromQuery = ({ metric, window }: Record<string, string>, id: string): Goal | undefined =>
+  (validMetrics as readonly string[]).includes(metric ?? '')
+    ? {
+        goal_type: 'metric',
+        id,
+        metric: metric as MetricGoal['metric'],
+        window: isGoalWindow(window ?? '') ? window! : '7d',
+      }
+    : undefined
+
+/** The goal a Goals URL asks to prefill (`new=trend`, `new=measure` or `new=metric`), without a target. */
 export const goalFromQuery = (query: Record<string, string>, id: string): Goal | undefined => {
   if (query.new === 'trend') return trendGoalFromQuery(query, id)
+  if (query.new === 'metric') return metricGoalFromQuery(query, id)
   if (query.new !== 'measure') return undefined
   const measure = parseMeasure(query.measure)
   if (!measure || !query.activity_type) return undefined
@@ -123,3 +140,7 @@ export const goalFromQuery = (query: Record<string, string>, id: string): Goal |
     window: onMuscleGroup ? '7d' : '30d',
   }
 }
+
+/** The goal a `goalsHref` link prefills. */
+export const goalFromHref = (href: string, id: string): Goal | undefined =>
+  goalFromQuery(Object.fromEntries(new URLSearchParams(href.split('?')[1])), id)

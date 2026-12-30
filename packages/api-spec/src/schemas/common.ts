@@ -577,6 +577,13 @@ export const metricLabels: Record<string, string> = {
 
 export const getMetricDisplayName = (metric: string): string => metricLabels[metric] ?? metric
 
+/** A snake_case name in words: `strength_training` is `Strength Training`. */
+export const toDisplayName = (name: string): string =>
+  name
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+
 export const isValidMetricOrCustom = (
   metric: string,
   customMetrics: CustomMetricDefinition[] = [],

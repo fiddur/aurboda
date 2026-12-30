@@ -230,12 +230,12 @@ describe('goalOutOfRangeText', () => {
     )
   })
 
-  test('a trend goal not from a metric keeps its pattern', () => {
+  test('a trend goal not from a metric names its source in words', () => {
     expect(
       goalOutOfRangeText(
         rhrTrend(5, { display_unit: 'per week', max: 4, pattern: 'coffee', source_type: 'activity_type' }),
       ).title,
-    ).toBe('coffee: 5 per week, over your 4 per week')
+    ).toBe('Coffee: 5 per week, over your 4 per week')
   })
 
   test('equal rounded texts leave out the value', () => {
