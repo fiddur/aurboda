@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, RefObject } from 'preact'
 
 import { useId, useLayoutEffect, useRef } from 'preact/hooks'
 
@@ -18,13 +18,27 @@ interface CreatePanelProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   status?: string
+  /** Further header buttons, beside the one that opens the panel. */
+  actions?: ComponentChildren
+  /** The button that opens the panel, for a page that moves the focus to it. */
+  buttonRef?: RefObject<HTMLButtonElement>
   children: ComponentChildren
 }
 
 /** A page's heading with a button that opens a form right under it. */
-export function CreatePanel({ title, action, open, onOpenChange, status, children }: CreatePanelProps) {
+export function CreatePanel({
+  title,
+  action,
+  open,
+  onOpenChange,
+  status,
+  actions,
+  buttonRef,
+  children,
+}: CreatePanelProps) {
   const panelId = useId()
-  const button = useRef<HTMLButtonElement>(null)
+  const ownButton = useRef<HTMLButtonElement>(null)
+  const button = buttonRef ?? ownButton
   const panel = useRef<HTMLElement>(null)
   const wasOpen = useRef(false)
 
@@ -43,6 +57,7 @@ export function CreatePanel({ title, action, open, onOpenChange, status, childre
         <span class="create-panel-status" role="status">
           {status}
         </span>
+        {actions}
         <button
           ref={button}
           type="button"

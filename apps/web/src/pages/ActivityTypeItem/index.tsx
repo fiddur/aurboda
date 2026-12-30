@@ -266,10 +266,14 @@ const MeasureChart = ({
                 }
           }
           goalHref={goalsHref({ activity_type: item.name, ...filter, measure, new: 'measure' })}
+          extraGoals={
+            withLine
+              ? [{ href: goalsHref({ ...trend, new: 'trend' }), label: 'Set a trend goal' }]
+              : undefined
+          }
           extraLinks={
             withLine
               ? [
-                  { href: goalsHref({ ...trend, new: 'trend' }), label: 'Set a trend goal' },
                   {
                     href: buildChartUrl({ ...trend, chart_type: 'trend', lookback_days: lookbackDays }),
                     label: 'Open trend in Chart Explorer',

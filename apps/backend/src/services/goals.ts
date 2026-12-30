@@ -6,6 +6,8 @@ import {
   type CustomMetricDefinition,
   getMetricDisplayName,
   type Goal,
+  type GoalPreviewBody,
+  type GoalPreviewResponse,
   type GoalStreak,
   isCalendarBasedUnit,
   type MeasureGoal,
@@ -18,6 +20,7 @@ import {
   type MetricType,
   type TrendGoal,
   type TrendGoalProgress,
+  trendGoalTitle,
   type WidgetGoalProgress,
 } from '@aurboda/api-spec'
 
@@ -192,6 +195,18 @@ const computeMeasureGoalProgress = async (
   }
 }
 
+const trendPatternName = (
+  { pattern, source_type }: TrendGoal,
+  customMetrics: CustomMetricDefinition[],
+  definitions: ActivityTypeDefinition[],
+): string => {
+  const named =
+    source_type === 'metric'
+      ? customMetrics.find((metric) => metric.name === pattern)?.description
+      : definitions.find((definition) => definition.name === pattern)?.display_name
+  return named || trendGoalTitle({ pattern, source_type })
+}
+
 /**
  * Compute progress for a trend goal (EMA value, or the decaying best of a measure).
  */
@@ -199,6 +214,7 @@ const computeTrendGoalProgress = async (
   user: string,
   goal: TrendGoal,
   customMetrics: CustomMetricDefinition[],
+  definitions: ActivityTypeDefinition[],
   tz: string,
 ): Promise<TrendGoalProgress> => {
   const trend = await getTrend(user, {
@@ -227,6 +243,7 @@ const computeTrendGoalProgress = async (
     measure: goal.measure,
     min: goal.min,
     pattern: goal.pattern,
+    pattern_name: trendPatternName(goal, customMetrics, definitions),
     source_type: goal.source_type,
   }
 }
@@ -250,12 +267,14 @@ export const goalsProgressIn = async (
 
   const [customMetrics, definitions] = await Promise.all([
     goals.some((goal) => goal.goal_type === 'trend') ? getCustomMetrics(user) : [],
-    goals.some((goal) => goal.goal_type === 'measure') ? getActivityTypeDefinitions(user) : [],
+    goals.some((goal) => goal.goal_type !== 'metric') ? getActivityTypeDefinitions(user) : [],
   ])
 
   return Promise.all(
     goals.map((goal) => {
-      if (goal.goal_type === 'trend') return computeTrendGoalProgress(user, goal, customMetrics, tz)
+      if (goal.goal_type === 'trend') {
+        return computeTrendGoalProgress(user, goal, customMetrics, definitions, tz)
+      }
       if (goal.goal_type === 'measure') return computeMeasureGoalProgress(user, goal, definitions, tz, now)
       return computeMetricGoalProgress(user, goal, tz, now)
     }),
@@ -264,6 +283,21 @@ export const goalsProgressIn = async (
 
 export const getGoalsProgress = async (user: string): Promise<GoalProgress[]> =>
   goalsProgressIn(user, await getGoalsContext(user))
+
+/** The progress of a goal that is not saved: the ID and target only make it a goal, neither is part of the value. */
+export const getGoalPreview = async (
+  user: string,
+  definition: GoalPreviewBody,
+): Promise<Pick<GoalPreviewResponse, 'current' | 'title' | 'unit'>> => {
+  const goal: Goal = { ...definition, id: '', min: 1 }
+  const tz = await getUserTimezone(user)
+  const [progress] = await goalsProgressIn(user, { goals: [goal], now: new Date(), tz })
+  return {
+    current: progress.current,
+    title: toWidgetProgress(progress).title,
+    unit: progress.goal_type === 'trend' ? progress.display_unit : progress.unit,
+  }
+}
 
 const widgetStreakFields = (streak: GoalStreak | undefined) =>
   streak
@@ -282,7 +316,7 @@ export const toWidgetProgress = (p: GoalProgress, streak?: GoalStreak): WidgetGo
       losing_tomorrow: 0,
       max: p.max,
       min: p.min,
-      title: p.measure ? measureGoalTitle(p.measure, p.filter_value, p.pattern) : p.pattern,
+      title: trendGoalTitle(p),
       unit: p.display_unit,
       ...widgetStreakFields(streak),
     }

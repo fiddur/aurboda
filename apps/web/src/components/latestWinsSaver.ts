@@ -10,7 +10,7 @@ export interface LatestWinsSaver<T> {
  */
 export const createLatestWinsSaver = <T, R>(
   save: (value: T) => Promise<R>,
-  handlers: { onIdle: (last: R) => void; onError: (error: unknown) => void },
+  handlers: { onIdle?: (last: R) => void; onError: (error: unknown) => void },
 ): LatestWinsSaver<T> => {
   let busy = false
   let queued: { value: T } | null = null
@@ -26,7 +26,7 @@ export const createLatestWinsSaver = <T, R>(
           return
         }
         busy = false
-        handlers.onIdle(result)
+        handlers.onIdle?.(result)
       },
       (error: unknown) => {
         queued = null

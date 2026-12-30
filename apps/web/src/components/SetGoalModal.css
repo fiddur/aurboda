@@ -1,0 +1,77 @@
+/* Covers the screen, so that a click on the dialog itself is a click beside the box. It sits in a chart's
+   title row, whose text styles stop here. */
+.set-goal-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
+
+.set-goal-dialog[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.set-goal-dialog::backdrop {
+  background: var(--black-a50);
+}
+
+:is(html, main):has(.set-goal-dialog[open]) {
+  overflow: hidden;
+}
+
+.set-goal-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.set-goal-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 1.25rem 1.5rem;
+  overflow-y: auto;
+}
+
+.set-goal-label {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.set-goal-detail {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+.set-goal-footer {
+  flex-wrap: wrap;
+}
+
+.set-goal-created {
+  align-items: center;
+}
+
+.set-goal-created .add-to-dash-success {
+  margin: 0;
+  padding: 0.5rem;
+}

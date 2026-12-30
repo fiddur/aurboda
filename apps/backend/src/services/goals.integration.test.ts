@@ -1,3 +1,4 @@
+import { goalPreviewBodySchema } from '@aurboda/api-spec'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { insertActivity, insertGoal, insertTimeSeries } from '../db/index.ts'
@@ -5,7 +6,7 @@ import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-te
 import { dayKey, dayStartInTz, shiftDayKey } from './day-keys.ts'
 import { getGoalHistory } from './goal-history.ts'
 import { getGoalStreaks } from './goal-streaks.ts'
-import { getGoalsProgress } from './goals.ts'
+import { getGoalPreview, getGoalsProgress } from './goals.ts'
 import { loadExerciseEntryResolver, setItemValueIdentity } from './item-value-identities.ts'
 import { muscleGroupWeights, round2 } from './muscle-group-measures.ts'
 import { firstPeriodWeight } from './trends.ts'
@@ -130,6 +131,78 @@ describe('goal streaks integration', () => {
       expect(await getGoalStreaks(user, now)).toEqual([
         { completed_days: 3, id: goalId, streak: { days: 3, state: 'on_target' } },
       ])
+    })
+  })
+})
+
+describe('goal preview integration', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  const id = '00000000-0000-4000-8000-000000002736'
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000)
+
+  test('a trend: the progress of the same goal once stored', async () => {
+    const user = getTestUser()
+    for (const days of [1, 4, 9]) {
+      await insertActivity(user, {
+        activity_type: 'running',
+        end_time: new Date(daysAgo(days).getTime() + 3_600_000),
+        source: 'aurboda',
+        start_time: daysAgo(days),
+      })
+    }
+    const definition = {
+      aggregation: 'count' as const,
+      display_period: 'monthly' as const,
+      goal_type: 'trend' as const,
+      half_life_days: 7,
+      pattern: 'running',
+      source_type: 'activity_type' as const,
+    }
+
+    const preview = await getGoalPreview(user, definition)
+    await insertGoal(user, { ...definition, id, min: 8 })
+    const [progress] = await getGoalsProgress(user)
+
+    expect(preview.current).toBeGreaterThan(0)
+    expect(preview).toEqual({ current: progress.current, title: 'Running', unit: 'per month' })
+  })
+
+  test('a metric total: the progress of the same goal once stored', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(user, [
+      { metric: 'steps', source: 'health_connect_aggregate', time: daysAgo(2), value: 9_000 },
+      { metric: 'steps', source: 'health_connect_aggregate', time: daysAgo(12), value: 5_000 },
+    ])
+    const definition = { goal_type: 'metric' as const, metric: 'steps' as const, window: '7d' }
+
+    const preview = await getGoalPreview(user, definition)
+    await insertGoal(user, { ...definition, id, min: 70_000 })
+    const [progress] = await getGoalsProgress(user)
+
+    expect(preview).toEqual({ current: 9_000, title: 'Steps', unit: 'count' })
+    expect(preview.current).toBe(progress.current)
+  })
+
+  test('the longest window that is let through is one that dates can hold', async () => {
+    const window = '365000d'
+    expect(goalPreviewBodySchema.safeParse({ goal_type: 'metric', metric: 'steps', window }).success).toBe(
+      true,
+    )
+    expect(await getGoalPreview(getTestUser(), { goal_type: 'metric', metric: 'steps', window })).toEqual({
+      current: 0,
+      title: 'Steps',
+      unit: 'count',
     })
   })
 })
