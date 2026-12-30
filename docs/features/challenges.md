@@ -756,6 +756,11 @@ value and are not posted; so does the first result of a test, and a weighing tha
 it worth more points. A value that goes down and up again is not posted twice. When an announced value is
 corrected downwards, the next gain is measured from the corrected one.
 
+What is posted is a change of the points, as the standings show them, and those can rise without a new result.
+A muscle group's score is the mean of up to three lifts from the last 90 days, for example, so it can rise on
+the day the weakest of them is too old, and a weighing that is synced late or corrected gives the results
+after it other points.
+
 **When:** once an improvement has stood unchanged for 20 minutes, so two tests of one session are one post
 and a typing mistake that is corrected is none. At most one post per challenge and day, in the member's
 time zone; what comes after it that day is posted from 08:00 the next, also a set that is added to a session
