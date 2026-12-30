@@ -16,9 +16,9 @@ would notice gets no line.
 - **Pin your pages to the top of the menu.** Up to six, in the order you pin them, in the web app and on the More tab of the Android app. [Read more](docs/features/menu.md#pinning-pages)
 - **Tell Aurboda what you track.** Pick from seven areas and the menu hides the pages of those you leave out, which you can change at any time under Customize menu. [Read more](docs/features/menu.md#choosing-by-what-you-track)
 - **Switch between the Timeline and a list.** The Timeline and the Data page have a switch between them that keeps the day you are on. [Read more](docs/features/timeline.md#timeline-and-list)
-- **Sharing a browser keeps your things yours.** A workout with unsaved sets is offered only to the account it is from, and Log out asks first while one is under way. [Read more](docs/features/strength-logging.md#what-is-stored-on-the-device)
+- **Sharing a browser keeps your things yours.** A workout with unsaved sets is offered only to the account it is from, and Log out on the workout's own page asks first. [Read more](docs/features/strength-logging.md#what-is-stored-on-the-device)
 - **Your AI assistant has fewer tools to choose from.** About 80 fewer, as related ones have become one, and the old names keep working. [Read more](docs/mcp-server.md#old-tool-names)
-- **Update before you use the new challenges.** An older Android app cannot read your list of challenges once one of them is in it, and a friend on an older server cannot join one.
+- **Update before you use the new challenges.** The Challenge widget of an older Android app stops loading once one of them is in your list, and a friend on an older server cannot join one.
 - **Smaller fixes.** Links from a journal entry, an activity or an artist open the Timeline on the right dates, and a workout you finished on another device no longer blocks a new one.
 
 ## 2026-12-29.2
