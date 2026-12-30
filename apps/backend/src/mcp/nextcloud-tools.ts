@@ -1,8 +1,9 @@
 import {
   linkNextcloudContactsBodySchema,
+  listNextcloudToolSchema,
   nextcloudFoldersQuerySchema,
+  type NextcloudListKind,
   setNextcloudCalendarsBodySchema,
-  setNextcloudFilesFolderBodySchema,
   startNextcloudLoginBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
@@ -11,29 +12,39 @@ import type { NextcloudService } from '../services/nextcloud.ts'
 
 import { NextcloudApiError, NextcloudInputError } from '../integrations/nextcloud/errors.ts'
 import { CONTACT_LINK_NOT_FOUND } from '../services/nextcloud-contacts.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 
 export type NextcloudToolService = Omit<NextcloudService, 'isConnected' | 'syncNow'>
 
-export const registerNextcloudTools = (server: McpServer, user: string, nextcloud?: NextcloudToolService) => {
-  const answer = async (run: (service: NextcloudToolService) => Promise<unknown>) => {
-    if (!nextcloud) return errorResponse('Nextcloud integration is not available on this server.')
-    try {
-      return jsonResponse(await run(nextcloud))
-    } catch (error) {
-      if (error instanceof NextcloudInputError || error instanceof NextcloudApiError) {
-        return errorResponse(error.message)
-      }
-      throw error
+/** Runs `run`, with a refusal by Nextcloud, or of what was asked of it, as a tool error. */
+export const answerFromNextcloud = async <Service>(
+  nextcloud: Service | undefined,
+  run: (service: Service) => Promise<unknown>,
+) => {
+  if (!nextcloud) return errorResponse('Nextcloud integration is not available on this server.')
+  try {
+    return jsonResponse(await run(nextcloud))
+  } catch (error) {
+    if (error instanceof NextcloudInputError || error instanceof NextcloudApiError) {
+      return errorResponse(error.message)
     }
+    throw error
   }
+}
 
-  server.tool(
-    'get_nextcloud_connection',
-    'Whether a Nextcloud account is connected, its server and login name, and a sign-in that is waiting to be finished. Asks nothing of Nextcloud. The same as GET /nextcloud.',
-    {},
-    () => answer((service) => service.getConnection(user)),
-  )
+const lists: Record<
+  NextcloudListKind,
+  (service: NextcloudToolService, user: string, path?: string) => Promise<unknown>
+> = {
+  calendars: (service, user) => service.listCalendars(user),
+  contacts: (service, user) => service.listContacts(user),
+  folders: (service, user, path) =>
+    service.listFolders(user, nextcloudFoldersQuerySchema.parse({ path }).path),
+}
+
+export const registerNextcloudTools = (server: McpServer, user: string, nextcloud?: NextcloudToolService) => {
+  const answer = (run: (service: NextcloudToolService) => Promise<unknown>) =>
+    answerFromNextcloud(nextcloud, run)
 
   server.tool(
     'start_nextcloud_login',
@@ -57,29 +68,28 @@ export const registerNextcloudTools = (server: McpServer, user: string, nextclou
   )
 
   server.tool(
-    'list_nextcloud_calendars',
-    'List the calendars of the connected Nextcloud account, each with whether it is synced, and for a synced one the calendar name its events carry, when it was last read and why it failed. A synced one that is no longer on Nextcloud has `missing`. The same as GET /nextcloud/calendars.',
-    {},
-    () => answer((service) => service.listCalendars(user)),
+    'list_nextcloud',
+    `List what is on the connected Nextcloud account now: its calendars, contacts or folders. The same as GET /nextcloud/calendars, /nextcloud/contacts and /nextcloud/files/folders.
+- calendars: each with whether it is synced, and for a synced one the calendar name its events carry, when it was last read and why it failed. A synced one that is no longer on Nextcloud has \`missing\`.
+- contacts: those in every address book, each with its birthday and other dates, the \`person\` it is linked to, or else the \`suggested_person\` of the same name. An address book that could not be read has an \`error\`.
+- folders: those directly in the folder \`path\`, by name, to find the one to import activity files from; without \`path\`, those at the top of the files.`,
+    { ...listNextcloudToolSchema.shape },
+    async ({ kind, path }) => {
+      const untaken = untakenParameters(`kind "${kind}"`, { path }, kind === 'folders' ? ['path'] : [])
+      return untaken ? errorResponse(untaken) : answer((service) => lists[kind](service, user, path))
+    },
   )
 
   server.tool(
     'set_nextcloud_calendars',
-    'Choose which Nextcloud calendars are synced, by `href` from list_nextcloud_calendars. The list is the whole selection: a calendar left out is no longer synced, and its events stay. Call sync_nextcloud afterwards to read them now. The same as PUT /nextcloud/calendars.',
+    'Choose which Nextcloud calendars are synced, by `href` from list_nextcloud (kind calendars). The list is the whole selection: a calendar left out is no longer synced, and its events stay. Call sync_source (provider nextcloud) afterwards to read them now. The same as PUT /nextcloud/calendars.',
     { ...setNextcloudCalendarsBodySchema.shape },
     ({ hrefs }) => answer((service) => service.setCalendars(user, hrefs)),
   )
 
   server.tool(
-    'list_nextcloud_contacts',
-    'List the contacts in every address book of the connected Nextcloud account as Nextcloud has them now, each with its birthday and other dates, the `person` it is linked to, or else the `suggested_person` of the same name. An address book that could not be read has an `error`. The same as GET /nextcloud/contacts.',
-    {},
-    () => answer((service) => service.listContacts(user)),
-  )
-
-  server.tool(
     'link_nextcloud_contacts',
-    "Link Nextcloud contacts, by `addressbook_href` and `uid` from list_nextcloud_contacts, each to the person `person_id` or, without one, to a new person with the contact's name. The birthday and dates of the contact are added to the person right away, and later syncs carry changes from Nextcloud; a date the person already has, or that is changed in Aurboda afterwards, is left alone, and nothing is ever written to Nextcloud. `notify_days_before` sets a reminder on what this adds. A contact that cannot be linked is in `failed` with the reason. The same as POST /nextcloud/contacts/links.",
+    "Link Nextcloud contacts, by `addressbook_href` and `uid` from list_nextcloud (kind contacts), each to the person `person_id` or, without one, to a new person with the contact's name. The birthday and dates of the contact are added to the person right away, and later syncs carry changes from Nextcloud; a date the person already has, or that is changed in Aurboda afterwards, is left alone, and nothing is ever written to Nextcloud. `notify_days_before` sets a reminder on what this adds. A contact that cannot be linked is in `failed` with the reason. The same as POST /nextcloud/contacts/links.",
     { ...linkNextcloudContactsBodySchema.shape },
     (params) => answer((service) => service.linkContacts(user, params)),
   )
@@ -102,26 +112,5 @@ export const registerNextcloudTools = (server: McpServer, user: string, nextclou
     'The folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders; null when none is chosen. Asks nothing of Nextcloud. The same as GET /nextcloud/files/folder.',
     {},
     () => answer((service) => service.getFilesFolder(user)),
-  )
-
-  server.tool(
-    'list_nextcloud_folders',
-    'List the folders directly in a folder of the connected Nextcloud account, by name, to find the one to import activity files from; without `path`, those at the top of their files. The same as GET /nextcloud/files/folders.',
-    { ...nextcloudFoldersQuerySchema.shape },
-    ({ path }) => answer((service) => service.listFolders(user, path)),
-  )
-
-  server.tool(
-    'set_nextcloud_files_folder',
-    'Choose the one folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders, by a path such as `/Sport/Rides` (`/` for all files, null to import none). Another folder is read from the start, and a file imported before is recognised by its content. Activities already imported stay, and nothing is ever written to Nextcloud. Call sync_nextcloud afterwards to read it now. The same as PUT /nextcloud/files/folder.',
-    { ...setNextcloudFilesFolderBodySchema.shape },
-    ({ folder_path }) => answer((service) => service.setFilesFolder(user, folder_path)),
-  )
-
-  server.tool(
-    'sync_nextcloud',
-    'Sync the chosen Nextcloud calendars, each that changed since the last sync and each at least once a day, the contacts that people are linked to, and the new and changed activity files in the chosen folder. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider nextcloud). The same as POST /sync/nextcloud.',
-    {},
-    () => answer(async (service) => ({ status: await service.startSync(user), success: true })),
   )
 }

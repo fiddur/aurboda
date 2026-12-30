@@ -8,7 +8,7 @@ import { deleteAdminUser, fetchAdminUserUsage, revokeAdminUserSessions } from '.
 import { auth } from '../../state/auth'
 import { usePageTitle } from '../../utils/pageTitle'
 import { AdminAccessDenied } from './AccessDenied'
-import { formatBytes, stackDaily } from './admin-users-utils'
+import { formatBytes, isUse, stackDaily } from './admin-users-utils'
 import { PlanEditor } from './PlanEditor'
 import { StackedDailyChart } from './StackedDailyChart'
 import './style.css'
@@ -57,7 +57,7 @@ export function AdminUserDetail() {
     const until = todayUtc()
     return {
       ingest: stackDaily(usage.daily, (row) => row.kind === 'ingest', usage.since, until),
-      use: stackDaily(usage.daily, (row) => row.kind !== 'ingest', usage.since, until),
+      use: stackDaily(usage.daily, isUse, usage.since, until),
     }
   }, [usage])
 

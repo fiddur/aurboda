@@ -160,22 +160,22 @@ The app password is stored on the server and never shown by the API.
 
 ### REST and MCP
 
-| What                                  | REST                                                                                   | MCP                                            |
-| ------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Read the connection                   | `GET /api/nextcloud`                                                                   | `get_nextcloud_connection`                     |
-| Start signing in                      | `POST /api/nextcloud/login` `{ "server_url": "https://cloud.example.org" }`            | `start_nextcloud_login`                        |
-| Ask whether the sign-in is finished   | `POST /api/nextcloud/login/poll`                                                       | `poll_nextcloud_login`                         |
-| Disconnect, or drop a waiting sign-in | `DELETE /api/nextcloud`                                                                | `disconnect_nextcloud`                         |
-| List the calendars                    | `GET /api/nextcloud/calendars`                                                         | `list_nextcloud_calendars`                     |
-| Choose the calendars                  | `PUT /api/nextcloud/calendars` `{ "hrefs": ["/remote.php/dav/calendars/anna/work/"] }` | `set_nextcloud_calendars`                      |
-| List the contacts                     | `GET /api/nextcloud/contacts`                                                          | `list_nextcloud_contacts`                      |
-| Link contacts to people               | `POST /api/nextcloud/contacts/links`                                                   | `link_nextcloud_contacts`                      |
-| Unlink a person                       | `DELETE /api/nextcloud/contacts/links/{person_id}`                                     | `unlink_nextcloud_contact`                     |
-| Read the folder of activity files     | `GET /api/nextcloud/files/folder`                                                      | `get_nextcloud_files_folder`                   |
-| Choose it, or none (`null`)           | `PUT /api/nextcloud/files/folder` `{ "folder_path": "/Sport/Rides" }`                  | `set_nextcloud_files_folder`                   |
-| List the folders in a folder          | `GET /api/nextcloud/files/folders?path=/Sport`                                         | `list_nextcloud_folders`                       |
-| Sync now                              | `POST /api/sync/nextcloud`                                                             | `sync_nextcloud`                               |
-| Sync status                           | `GET /api/sync/nextcloud/status`                                                       | `get_sync_status` with `provider: "nextcloud"` |
+| What                                  | REST                                                                                   | MCP                                                  |
+| ------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Read the connection                   | `GET /api/nextcloud`                                                                   | `get_source_connection` with `provider: "nextcloud"` |
+| Start signing in                      | `POST /api/nextcloud/login` `{ "server_url": "https://cloud.example.org" }`            | `start_nextcloud_login`                              |
+| Ask whether the sign-in is finished   | `POST /api/nextcloud/login/poll`                                                       | `poll_nextcloud_login`                               |
+| Disconnect, or drop a waiting sign-in | `DELETE /api/nextcloud`                                                                | `disconnect_nextcloud`                               |
+| List the calendars                    | `GET /api/nextcloud/calendars`                                                         | `list_nextcloud` with `kind: "calendars"`            |
+| Choose the calendars                  | `PUT /api/nextcloud/calendars` `{ "hrefs": ["/remote.php/dav/calendars/anna/work/"] }` | `set_nextcloud_calendars`                            |
+| List the contacts                     | `GET /api/nextcloud/contacts`                                                          | `list_nextcloud` with `kind: "contacts"`             |
+| Link contacts to people               | `POST /api/nextcloud/contacts/links`                                                   | `link_nextcloud_contacts`                            |
+| Unlink a person                       | `DELETE /api/nextcloud/contacts/links/{person_id}`                                     | `unlink_nextcloud_contact`                           |
+| Read the folder of activity files     | `GET /api/nextcloud/files/folder`                                                      | `get_nextcloud_files_folder`                         |
+| Choose it, or none (`null`)           | `PUT /api/nextcloud/files/folder` `{ "folder_path": "/Sport/Rides" }`                  | `set_import_folder` with `provider: "nextcloud"`     |
+| List the folders in a folder          | `GET /api/nextcloud/files/folders?path=/Sport`                                         | `list_nextcloud` with `kind: "folders"`              |
+| Sync now                              | `POST /api/sync/nextcloud`                                                             | `sync_source` with `provider: "nextcloud"`           |
+| Sync status                           | `GET /api/sync/nextcloud/status`                                                       | `get_sync_status` with `provider: "nextcloud"`       |
 
 Choosing calendars replaces the whole selection and does not start a sync by itself; neither does choosing a
 folder. A `folder_path` starts with `/`, which alone is all files, and must be a folder in Nextcloud.

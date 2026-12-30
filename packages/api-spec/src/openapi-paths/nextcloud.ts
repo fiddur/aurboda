@@ -59,7 +59,7 @@ export const paths: ZodOpenApiPathsObject = {
     }),
     get: operation({
       description:
-        'Whether a Nextcloud account is connected, its server and login name, and a sign-in that is waiting to be finished. Asks nothing of Nextcloud. The same as the get_nextcloud_connection MCP tool.',
+        'Whether a Nextcloud account is connected, its server and login name, and a sign-in that is waiting to be finished. Asks nothing of Nextcloud. The same as the get_source_connection MCP tool with `provider` nextcloud.',
       ok: 'The connection',
       response: nextcloudConnectionResponseSchema,
       summary: 'Get the Nextcloud connection',
@@ -68,7 +68,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/nextcloud/calendars': {
     get: operation({
       description:
-        'The calendars of the connected Nextcloud account as Nextcloud lists them now, each with whether it is synced; task lists, subscriptions and deleted calendars are left out. A synced calendar that is no longer on Nextcloud is listed last with `missing`. The same as the list_nextcloud_calendars MCP tool.',
+        'The calendars of the connected Nextcloud account as Nextcloud lists them now, each with whether it is synced; task lists, subscriptions and deleted calendars are left out. A synced calendar that is no longer on Nextcloud is listed last with `missing`. The same as the list_nextcloud MCP tool with `kind` calendars.',
       errors: { 400: errorResponse('Nextcloud is not connected'), 502: upstreamError() },
       ok: 'The calendars',
       response: nextcloudCalendarsResponseSchema,
@@ -90,7 +90,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/nextcloud/contacts': {
     get: operation({
       description:
-        'The contacts in every address book of the connected Nextcloud account as Nextcloud has them now, each with its birthday and other dates, the person it is linked to, or else the person of the same name to link it to. An address book that could not be read has an `error` and the others are listed all the same. The same as the list_nextcloud_contacts MCP tool.',
+        'The contacts in every address book of the connected Nextcloud account as Nextcloud has them now, each with its birthday and other dates, the person it is linked to, or else the person of the same name to link it to. An address book that could not be read has an `error` and the others are listed all the same. The same as the list_nextcloud MCP tool with `kind` contacts.',
       errors: { 400: errorResponse('Nextcloud is not connected'), 502: upstreamError() },
       ok: 'The contacts and their address books',
       response: nextcloudContactsResponseSchema,
@@ -135,7 +135,7 @@ export const paths: ZodOpenApiPathsObject = {
     put: operation({
       body: setNextcloudFilesFolderBodySchema,
       description:
-        'Choose the one folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders, or null to import none. Another folder is read from the start, and a file that was imported before is recognised by its content. Activities already imported stay, and nothing is ever written to Nextcloud. Does not start a sync; use `POST /sync/nextcloud`. The same as the set_nextcloud_files_folder MCP tool.',
+        'Choose the one folder in Nextcloud whose FIT, GPX and TCX files are imported as activities, with its subfolders, or null to import none. Another folder is read from the start, and a file that was imported before is recognised by its content. Activities already imported stay, and nothing is ever written to Nextcloud. Does not start a sync; use `POST /sync/nextcloud`. The same as the set_import_folder MCP tool with `provider` nextcloud.',
       errors: {
         400: errorResponse('Nextcloud is not connected, or has no such folder'),
         502: upstreamError(),
@@ -149,7 +149,7 @@ export const paths: ZodOpenApiPathsObject = {
     get: {
       ...operation({
         description:
-          'The folders directly in a folder of the connected Nextcloud account, by name, to browse to the one to import activity files from. The same as the list_nextcloud_folders MCP tool.',
+          'The folders directly in a folder of the connected Nextcloud account, by name, to browse to the one to import activity files from. The same as the list_nextcloud MCP tool with `kind` folders.',
         errors: {
           400: errorResponse('Nextcloud is not connected, or has no such folder'),
           502: upstreamError(),

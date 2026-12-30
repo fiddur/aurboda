@@ -7,6 +7,7 @@ import {
   formatBytes,
   formatPerDay,
   formatRelative,
+  isUse,
   nextSort,
   planForm,
   planLabel,
@@ -34,6 +35,7 @@ const user = (username: string, overrides: Partial<AdminUserOverview> = {}): Adm
   last_api_at: null,
   last_ui_at: null,
   pre_existing: false,
+  retired_tools_30d: [],
   storage_bytes: null,
   use: { android: idle, api: idle, mcp: idle, web: idle },
   username,
@@ -137,6 +139,21 @@ describe('stackDaily', () => {
         { garmin: 5, oura: 1 },
       ],
     })
+  })
+
+  test('leaves calls by an old tool name out of the use, where they are a read or write already', () => {
+    const result = stackDaily(
+      [
+        { channel: 'mcp', count: 3, day: '2026-11-06', items: 0, kind: 'write' },
+        { channel: 'web', count: 1, day: '2026-11-06', items: 0, kind: 'read' },
+        { channel: 'sync_oura', count: 3, day: '2026-11-06', items: 0, kind: 'retired' },
+        { channel: 'oura', count: 2, day: '2026-11-06', items: 10, kind: 'ingest' },
+      ],
+      isUse,
+      '2026-11-06',
+      '2026-11-06',
+    )
+    expect(result.rows).toEqual([{ mcp: 3, web: 1 }])
   })
 
   test('sums reads and writes of a channel on the same day', () => {

@@ -310,6 +310,20 @@ export const nextcloudFoldersQuerySchema = z
 
 export type NextcloudFoldersQuery = z.infer<typeof nextcloudFoldersQuerySchema>
 
+export const nextcloudListKinds = ['calendars', 'contacts', 'folders'] as const
+
+export type NextcloudListKind = (typeof nextcloudListKinds)[number]
+
+export const listNextcloudToolSchema = z
+  .object({
+    kind: z.enum(nextcloudListKinds).meta({ description: 'What to list' }),
+    path: nextcloudFolderPathSchema.optional().meta({
+      description:
+        'Only for folders: the folder to look in, such as /Sport (default / for the top of the files)',
+    }),
+  })
+  .meta({ description: 'Input for listing what is on Nextcloud over MCP', id: 'ListNextcloudToolInput' })
+
 export const nextcloudFolderSchema = z
   .object({
     name: z.string(),
