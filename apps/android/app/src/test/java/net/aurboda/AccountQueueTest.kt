@@ -133,9 +133,11 @@ class AccountQueueTest {
     assertNull(CredentialsManager.lastAccount(context))
     signIn(alice)
     assertEquals(alice.account, CredentialsManager.lastAccount(context))
+    assertEquals(alice.account, CredentialsManager.signedInAccount(context))
 
     signOut()
     assertEquals(alice.account, CredentialsManager.lastAccount(context))
+    assertNull(CredentialsManager.signedInAccount(context))
     assertNull(CredentialsManager.getCredentials(context))
 
     signIn(carol)
@@ -149,6 +151,7 @@ class AccountQueueTest {
     addPendingEntry(context, entry("old", null))
     KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
     assertThrows(GeneralSecurityException::class.java) { CredentialsManager.getCredentials(context) }
+    assertNull(CredentialsManager.signedInAccount(context))
 
     context.onCreate()
     val run = queueTreadmillActivity(context, PendingActivityPayload("treadmill", "2026-11-01T08:00:00Z"), account = null)

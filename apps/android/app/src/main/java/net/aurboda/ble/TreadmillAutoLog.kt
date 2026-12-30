@@ -29,7 +29,7 @@ const val TREADMILL_WALK_TYPE = "walking"
  * [last_active_millis] is the last moving reading, or the first zero right after one. The activity
  * ends there, so the pause that ends a session is never part of it. A zero that follows a dropout
  * does not count: the belt may have stopped at any time in the gap. [account] is the one signed in
- * when the belt started, and null in a session an older version stored.
+ * when the belt started: null with nobody signed in, and in a session an older version stored.
  */
 @Serializable
 data class TreadmillSession(

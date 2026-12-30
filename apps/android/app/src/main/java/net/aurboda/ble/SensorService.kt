@@ -795,7 +795,7 @@ class SensorService : Service() {
           val kmh = reading.speedKmh ?: return@collect
           applyAutoLogSteps(
             onTreadmillSpeed(treadmillSessions, deviceAddress, reading.timestamp.toEpochMilli(), kmh) {
-              CredentialsManager.lastAccount(this@SensorService)
+              CredentialsManager.signedInAccount(this@SensorService)
             },
           )
           synchronized(bufferLock) {

@@ -105,13 +105,21 @@ object CredentialsManager {
      * Null as well when the store cannot be read, since the app's start asks for it.
      */
     fun lastAccount(context: Context): AccountName? =
-        try {
+        accountOrNull {
             val prefs = getEncryptedPrefs(context)
             val serverUrl = prefs.getString(KEY_SERVER_URL, null)
             val username = prefs.getString(KEY_USERNAME, null)
             if (serverUrl != null && username != null) accountName(serverUrl, username) else null
+        }
+
+    /** Null with nobody signed in, and when the store cannot be read. */
+    fun signedInAccount(context: Context): AccountName? = accountOrNull { getCredentials(context)?.account }
+
+    private inline fun accountOrNull(read: () -> AccountName?): AccountName? =
+        try {
+            read()
         } catch (e: Exception) {
-            Log.w(TAG, "Reading the last account failed", e)
+            Log.w(TAG, "Reading the account failed", e)
             null
         }
 
