@@ -693,7 +693,9 @@ export const recentActivitiesQuerySchema = z
 
 export type RecentActivitiesQuery = z.infer<typeof recentActivitiesQuerySchema>
 
-export const recentActivitiesFilterSchema = z.object(recentActivitiesFilterShape)
+export const recentActivitiesFilterSchema = z
+  .object(recentActivitiesFilterShape)
+  .meta({ description: 'Which recent activities to list, with the defaults', id: 'RecentActivitiesFilter' })
 
 /** Without defaults, so that a filter given together with window `running` can be refused. */
 export const getRecentActivitiesToolSchema = z

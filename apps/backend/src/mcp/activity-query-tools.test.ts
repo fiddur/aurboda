@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { McpServer } from './helpers.ts'
 
 const queries = vi.hoisted(() => ({
+  computeActivityDetailMetrics: vi.fn(),
+  getActivityFullDetail: vi.fn(),
   getActivityNeighbors: vi.fn(),
   getRecentActivities: vi.fn(),
   queryActivities: vi.fn(),
   queryActivityItemHistory: vi.fn(),
   queryTags: vi.fn(),
 }))
-const { getActivityById, listRunningActivities } = vi.hoisted(() => ({
+const { activityShowsTrack, getActivityById, listRunningActivities } = vi.hoisted(() => ({
+  activityShowsTrack: vi.fn(),
   getActivityById: vi.fn(),
   listRunningActivities: vi.fn(),
 }))
@@ -22,6 +25,26 @@ vi.mock('../db/index.ts', async (importOriginal) => ({
 vi.mock('../services/queries/index.ts', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...queries,
+}))
+vi.mock('../services/activity-features.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  firstActivityFeatures: vi.fn(async () => null),
+}))
+vi.mock('../services/activity-people.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  activityPeopleOf: vi.fn(async () => []),
+}))
+vi.mock('../services/notes.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  listJournalEntryRefs: vi.fn(async () => []),
+}))
+vi.mock('../services/segments.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  activitySegmentEfforts: vi.fn(async () => []),
+}))
+vi.mock('../services/tracks.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  activityShowsTrack,
 }))
 vi.mock('../services/activity-timers.ts', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -123,6 +146,30 @@ describe('get_activity', () => {
       error: 'Activity not found',
     })
     expect(getActivityById).toHaveBeenCalledWith('alice', ID, true)
+  })
+
+  test.each([
+    [{}, { includeGps: true, metrics: undefined }],
+    [
+      { include_gps: false, metrics: 'heart_rate, power' },
+      { includeGps: false, metrics: ['heart_rate', 'power'] },
+    ],
+  ])('the detail view reads the series that %j asks for', async (params, options) => {
+    const window = { data: { avg_hr: 140 }, end_time: new Date(RANGE.end), start_time: new Date(RANGE.start) }
+    getActivityById.mockResolvedValue({ ...window, activity_type: 'running', id: ID, source: 'garmin' })
+    queries.computeActivityDetailMetrics.mockResolvedValue({ max_hr: 171 })
+    queries.getActivityFullDetail.mockResolvedValue({ metrics: {} })
+    activityShowsTrack.mockResolvedValue(true)
+
+    expect(await call('get_activity', { id: ID, ...params })).toMatchObject({
+      data: { activity_type: 'running', data: window.data, has_track: true, id: ID, max_hr: 171 },
+      success: true,
+    })
+    expect(queries.getActivityFullDetail).toHaveBeenCalledWith(
+      'alice',
+      expect.objectContaining({ ...window, id: ID }),
+      options,
+    )
   })
 
   test.each([

@@ -264,7 +264,8 @@ export type ScreenTimeView = (typeof screenTimeViews)[number]
 export const queryScreenTimeToolSchema = timeRangeQuerySchema
   .extend({
     bucket: bucketSizeSchema.optional().meta({
-      description: 'Only for buckets, which needs it: the bucket size, {number}{unit}, e.g. 15m, 1h or 1d',
+      description:
+        'Only for buckets, which needs it: the bucket size, {number}{unit} where unit is s (seconds), m (minutes), h (hours), d (days), w (weeks) or M (months), e.g. 15m',
     }),
     limit: uncategorizedAppsQuerySchema.shape.limit.unwrap().optional().meta({
       description:

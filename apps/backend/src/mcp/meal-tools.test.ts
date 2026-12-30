@@ -91,7 +91,7 @@ describe('query_frequent_foods', () => {
 
   test.each([
     [{ kind: 'meals' }, 'kind "meals" needs meal_type.'],
-    [{ kind: 'meals', limit: 21, meal_type: 'lunch' }, 'Too big: expected number to be <=20'],
+    [{ kind: 'meals', limit: 21, meal_type: 'lunch' }, 'Too big: expected number to be <=20 at limit'],
   ])('refuses %j', async (params, error) => {
     expect(await frequentFoods(params)).toBe(error)
     expect(queryFrequentMeals).not.toHaveBeenCalled()
