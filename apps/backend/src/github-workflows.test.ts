@@ -33,7 +33,7 @@ const inspect = (source: string) => {
 
 const directory = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url))
 interface Job {
-  steps?: { name?: string; run?: string; uses?: string; with?: { key?: string; path?: string } }[]
+  steps?: { id?: string; run?: string; uses?: string; with?: Record<string, unknown> }[]
 }
 const jobsOf = (source: string) => Object.entries<Job>(parseDocument(source).toJS().jobs)
 
@@ -85,17 +85,27 @@ describe('.github/workflows', () => {
         workflow.jobs.map(([job, { steps = [] }]) => ({ name: `${workflow.name} ${job}`, steps })),
       )
       .filter(({ steps }) => steps.some(({ run }) => /gradlew .*Test\b/.test(run ?? '')))
-    const cache = (steps: Job['steps'], action: string) =>
-      steps?.find(({ uses }) => uses?.startsWith(`actions/cache/${action}@`))?.with
+    const using = (action: string) =>
+      jobs.map(({ steps }) => steps.find(({ uses }) => uses?.startsWith(`${action}@`)))
 
     expect(jobs.map(({ name }) => name)).toEqual([
       'android-emulator.yml emulator',
       'android.yml test',
       'ci.yml android',
     ])
-    const [first, ...others] = jobs.map(({ steps }) => cache(steps, 'restore'))
-    expect(first?.key).toMatch(/^android-tests-/)
-    for (const other of others) expect(other).toEqual(first)
-    expect(jobs.map(({ steps }) => cache(steps, 'save')?.path)).toEqual([undefined, undefined, first?.path])
+    for (const gradle of using('gradle/actions/setup-gradle')) {
+      expect(gradle?.with).toEqual({ 'cache-disabled': true, 'cache-provider': 'basic' })
+    }
+    const [first, ...others] = using('actions/cache/restore')
+    expect(first?.with?.key).toMatch(/^android-tests-/)
+    for (const other of others) expect(other?.with).toEqual(first?.with)
+
+    const id = others.at(-1)?.id
+    expect(id).toBeDefined()
+    expect(using('actions/cache/save').map((save) => save?.with)).toEqual([
+      undefined,
+      undefined,
+      { key: `\${{ steps.${id}.outputs.cache-primary-key }}`, path: first?.with?.path },
+    ])
   })
 })

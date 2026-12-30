@@ -206,10 +206,13 @@ jobs:
         run: ./gradlew assembleGithubDebug assemblePlayDebug assembleFdroidDebug
 
       # Only develop writes it, since pull requests read what the default branch has. The emulator's tests
-      # are built for what they download.
+      # are started for what they download, their runner too, and end there: this job has no device.
       - name: Complete what the Android tests download
         if: github.ref == 'refs/heads/develop' && steps.android-tests.outputs.cache-hit != 'true'
-        run: ./gradlew assembleGithubDebugAndroidTest && ./gradlew --stop
+        run: |
+          ./gradlew connectedGithubDebugAndroidTest 2>&1 | tee "$RUNNER_TEMP/connected.log"
+          grep -q 'No connected devices!' "$RUNNER_TEMP/connected.log"
+          ./gradlew --stop
 
       - name: Save what the Android tests download
         if: github.ref == 'refs/heads/develop' && steps.android-tests.outputs.cache-hit != 'true'
