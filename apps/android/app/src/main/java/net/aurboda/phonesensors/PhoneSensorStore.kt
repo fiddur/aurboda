@@ -138,7 +138,7 @@ fun movePhoneSensorReadings(
   from: AccountName?,
   to: AccountName,
 ) = synchronized(queueLock) {
-  if (listOf(QUEUE_KEY, LATEST_KEY).any { prefs(context).contains(keyOf(from, it)) }) {
+  if (from != to && listOf(QUEUE_KEY, LATEST_KEY).any { prefs(context).contains(keyOf(from, it)) }) {
     val queue = loadPhoneSensorQueue(context, from) + loadPhoneSensorQueue(context, to)
     val latest = loadLatestReadings(context, from).values + loadLatestReadings(context, to).values
     saveReadings(

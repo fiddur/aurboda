@@ -48,8 +48,8 @@ fun WaitingEntriesSection(account: AccountName) {
   fun load(): List<WaitingEntries> {
     val waiting =
       waitingForOthers(getPendingEntries(context), ActivityTimerStore.waitingFor(context), waitingPhoneSensorReadings(context), account)
-    val onlySettings = accountsWithWidgetSettings(context).filter { it.username == account.username } - waiting.map { it.account }.toSet()
-    return waiting + onlySettings.map { WaitingEntries(it, count = 0) }
+    val onlySettings = accountsWithWidgetSettings(context).filter { it.username == account.username }
+    return waiting + (onlySettings - account - waiting.map { it.account }.toSet()).map { WaitingEntries(it, count = 0) }
   }
   var waiting by remember(account) { mutableStateOf(load()) }
 

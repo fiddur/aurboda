@@ -187,13 +187,14 @@ class PhoneSensorAccountTest {
   }
 
   @Test
-  fun `one account's readings neither push out another's nor go with them`() {
+  fun `one account's readings neither push out another's nor go with them, and stay when moved to itself`() {
     addPhoneSensorReadings(context, carol.account, listOf(reading(-1.0)))
     addPhoneSensorReadings(context, alice.account, (0..PHONE_SENSOR_QUEUE_CAP).map { reading(it.toDouble()) })
 
     assertEquals(mapOf(alice.account to PHONE_SENSOR_QUEUE_CAP, carol.account to 1), waitingPhoneSensorReadings(context))
     assertEquals(1.0, queued(alice.account).first(), 0.0)
 
+    movePhoneSensorReadings(context, from = carol.account, to = carol.account)
     removePhoneSensorReadings(context, alice.account)
     assertEquals(null to -1.0, latestShownTo(alice.account) to latestShownTo(carol.account))
     assertEquals(mapOf(carol.account to 1), waitingPhoneSensorReadings(context))

@@ -63,5 +63,10 @@ class PhoneSensorsCardTest {
     record(carol.account, 56.0)
     composeTestRule.waitForIdle()
     assertShown("56 lx", "1 reading waiting to be sent")
+    assertNotShown("once recording is on")
+
+    savePhoneSensorSettings(context, PhoneSensorSettings(enabled = false))
+    composeTestRule.waitForIdle()
+    assertShown("1 reading waiting to be sent, once recording is on")
   }
 }

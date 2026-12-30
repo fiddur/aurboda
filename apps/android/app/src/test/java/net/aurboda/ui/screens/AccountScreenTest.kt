@@ -227,6 +227,18 @@ class AccountScreenTest {
         composeTestRule.runOnIdle { assertEquals(2, readingsWaiting("https://aurboda.net", "ada")) }
     }
 
+    @Test
+    fun `the signed-in account's own settings are not offered after another one's sign-in was cut short`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val widget = placeMetricWidget()
+        showWidgetsOf(context, accountName("https://aurboda.net", "ada"))
+        saveMetricWidgetConfig(context, widget, SparklineCardConfig(metric = "steps"))
+        showWidgetsOf(context, accountName("https://aurboda.net", "alice"))
+        showAccountAndType("https://aurboda.net")
+
+        composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
+    }
+
     private fun queuedFor() =
         getPendingEntries(ApplicationProvider.getApplicationContext<android.app.Application>()).map { it.account?.username }
 }

@@ -59,8 +59,9 @@ already sent stay.
 - If more than one account is used on the phone, the settings are shared: recording goes on, for the
   account that is signed in, until somebody turns it off. A reading belongs to the account that was
   signed in when it was taken, or that last was. What could not be sent waits for that account and
-  goes out with the first reading after it has signed in again. **More → Account & server** says how
-  many readings wait for another account.
+  goes out with the first reading after it has signed in again. If recording was turned off meanwhile,
+  that is once it is on again; the card says so. **More → Account & server** says how many readings
+  wait for another account.
 - Recording resumes after a reboot or an app update, and when the app is opened after the system
   stopped it. When the system stops the app, recording (not only the sound level) can stay stopped
   until Aurboda is opened or the phone restarts: Android refuses to start a foreground service from

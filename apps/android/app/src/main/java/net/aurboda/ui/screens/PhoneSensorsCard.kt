@@ -234,18 +234,19 @@ fun PhoneSensorsCard(account: AccountName) {
           }
         }
 
-        if (state.queued > 0) {
-          Text(
-            if (state.queued == 1) "1 reading waiting to be sent" else "${state.queued} readings waiting to be sent",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-
         Text(
           "Android shows a notification while this is on. An idle phone may take readings less often.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+      }
+
+      if (state.queued > 0) {
+        val waiting = if (state.queued == 1) "1 reading waiting to be sent" else "${state.queued} readings waiting to be sent"
+        Text(
+          if (settings.enabled) waiting else "$waiting, once recording is on",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }

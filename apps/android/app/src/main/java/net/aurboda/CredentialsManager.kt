@@ -118,8 +118,9 @@ object CredentialsManager {
 
     /**
      * The account signed in now, or that last was: what the app keeps while signed out is still that one's.
-     * Null as well when the store cannot be read, since the app's start asks for it.
+     * Null as well when the store cannot be read, since the app's start asks for it. Waits for a sign-in under way.
      */
+    @Synchronized
     fun lastAccount(context: Context): AccountName? =
         accountOrNull {
             val prefs = getEncryptedPrefs(context)
