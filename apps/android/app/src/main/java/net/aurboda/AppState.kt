@@ -289,7 +289,7 @@ class AppState(
         val creds = credentials ?: return
         val settings = fetchMenuSettings(httpClient, creds.apiUrl, creds.authToken) ?: return
         val now = credentials
-        if (now?.serverUrl != creds.serverUrl || now?.username != creds.username) return
+        if (now == null || now.serverUrl != creds.serverUrl || now.username != creds.username) return
         setMenuSettingsFrom(settings)
         MenuSettingsStore.save(context, creds, settings.copy(isAdmin = isAdmin))
     }
