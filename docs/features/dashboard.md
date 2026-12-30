@@ -24,7 +24,7 @@ inline.
   yet. Once answered it says "Your menu is tailored", with a link to change it.
 - **The wearable step** counts Garmin, Oura, Strava, Gravl, Withings, Wahoo, Health Bridge and Dropbox, Nextcloud once a
   folder of activity files is chosen, and any completed [import](../data-import.md).
-- **Log your first activity or meal** shows while neither a wearable nor the Android app brings data, or once it is done.
+- **Log your first activity or meal** shows only while neither a wearable nor the Android app brings data.
 - **Steps for pages you hid are left out** and do not count: the computer step without Screen time, the friend step
   without Feed, Challenges and Dashboards.
 
