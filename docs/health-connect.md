@@ -271,9 +271,14 @@ counts whole UTC days. 0 turns it off.
   Types most people do not record daily get at least 2 × N days: workouts, mindfulness sessions, weight and
   other body measurements, blood pressure, blood glucose, body temperature, basal metabolic rate, VO₂ max,
   meals and drinks.
+- **What a notification names:** the types over that limit, and the app's other daily types that stopped within
+  two days of them, are past N days and have a limit of at most 2 × N. A type that stopped later than those named
+  can bring a second notification; one that did not, and passes a longer limit afterwards, does not.
 - **When it counts as quiet:** from its newest record, or from when that arrived if that is later.
 - **What raises nothing:**
   - Fewer than 3 days with new Health Connect data since it stopped. The phone is then off or not syncing.
+    Readings the Aurboda app takes from a Bluetooth sensor count as new data too, so this alert still comes when
+    the app has lost its access to Health Connect but records a sensor.
   - Data that was already over when it arrived, such as an import of old history.
   - Anything quiet for more than 2 × N + 30 days.
   - What Aurboda itself wrote, and types not named here or below. Menstruation, cervical mucus, ovulation

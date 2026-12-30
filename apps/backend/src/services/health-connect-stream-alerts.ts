@@ -6,7 +6,7 @@ import type { HealthConnectStream, HealthConnectStreams } from '../db/index.ts'
 import type { Notifier, RaiseNotificationInput } from './notifications.ts'
 
 import { getHealthConnectStreams } from '../db/index.ts'
-import { dayKey, dayStartInTz, shiftDayKey } from './day-keys.ts'
+import { dayKey, daysBetween, dayStartInTz, shiftDayKey } from './day-keys.ts'
 import { getSettingsResponse } from './settings.ts'
 import { sourceInfo } from './sync-alerts.ts'
 
@@ -15,7 +15,6 @@ const MIN_BASELINE_DAYS = 7
 const MIN_LATER_ARRIVAL_DAYS = 3
 const TOGETHER_DAYS = 2
 const DEDUPE_APP_LENGTH = 200
-const DAY_MS = 24 * 60 * 60 * 1000
 
 interface WatchedType {
   label: string
@@ -90,8 +89,6 @@ interface WatchedStream {
   limit: number
 }
 
-const dayNumber = (key: string): number => Date.parse(`${key}T00:00:00Z`) / DAY_MS
-const daysBetween = (from: string, to: string): number => dayNumber(to) - dayNumber(from)
 const laterDay = (a: string, b: string | null): string => (b !== null && b > a ? b : a)
 
 const maxQuietDays = (days: number): number => 2 * days + 30
@@ -138,6 +135,12 @@ const watchStream = (
   return { app, last_day, limit, quiet, quiet_since, record_type }
 }
 
+const isStopped = ({ limit, quiet }: WatchedStream): boolean => quiet >= limit
+
+/** A daily type past the set days but not yet its own, somewhat longer limit: named along with one that stopped. */
+const isStoppedWithAnother = ({ limit, quiet, record_type }: WatchedStream, days: number): boolean =>
+  quiet >= days && limit <= 2 * days && !watchedTypes.get(record_type)?.occasional
+
 const stoppedTogether = (streams: WatchedStream[]): WatchedStream[][] => {
   const clusters: WatchedStream[][] = []
   for (const stream of streams.toSorted((a, b) => a.quiet_since.localeCompare(b.quiet_since))) {
@@ -155,7 +158,10 @@ const stoppedInApp = (
   streams: WatchedStream[],
   { arrivalDays, days }: { arrivalDays: string[]; days: number },
 ): StoppedStreams[] =>
-  stoppedTogether(streams.filter(({ limit, quiet }) => quiet >= limit)).flatMap((stale): StoppedStreams[] => {
+  stoppedTogether(
+    streams.filter((stream) => isStopped(stream) || isStoppedWithAnother(stream, days)),
+  ).flatMap((stale): StoppedStreams[] => {
+    if (!stale.some(isStopped)) return []
     const { app, quiet_since } = stale.at(-1)!
     // Either it stops too, or it delivers, within two days; waiting keeps one stop to one notification.
     const mayJoin = streams.some(

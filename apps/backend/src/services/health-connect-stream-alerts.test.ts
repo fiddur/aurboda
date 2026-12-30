@@ -199,6 +199,22 @@ describe('stoppedStreams', () => {
       ).toMatchObject([{ quiet_since: ago(7), record_types: ['HeartRateRecord', 'WeightRecord'] }])
     })
 
+    it('name a daily type whose own limit is a little longer', () => {
+      const oneLongGap = (last: number) => {
+        const recent = stream('OxygenSaturationRecord', last)
+        return { ...recent, days: [ago(last + 23), ...recent.days] }
+      }
+      const both = { record_types: ['HeartRateRecord', 'OxygenSaturationRecord'] }
+      expect(stopped([oneLongGap(7)])).toEqual([])
+      expect(stopped([oneLongGap(7), stream('HeartRateRecord', 7)])).toMatchObject([both])
+      expect(stopped([oneLongGap(7), stream('HeartRateRecord', 8)])).toMatchObject([both])
+    })
+
+    it('leave out a daily type that is often away for longer', () => {
+      const irregular = stream('OxygenSaturationRecord', 7, { count: 8, every: 8 })
+      expect(types(stopped([irregular, stream('HeartRateRecord', 7)]))).toEqual([['HeartRateRecord']])
+    })
+
     it('keep their day whether or not a weekly type between two records is quiet too', () => {
       const heartRate = stream('HeartRateRecord', 9)
       const weekly = { count: 9, every: 7 }

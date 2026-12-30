@@ -703,7 +703,7 @@ export const updateSettingsInputSchema = z
       .optional()
       .meta({
         description:
-          'Per data source, after how many days without new data a sync_stale notification is raised (0 turns it off for that source; a key set to null goes back to its default, 3 days for pulled sources and 7 for pushed ones). Keys left out keep their value; set the whole field to null to reset every source.',
+          'Per data source, after how many days without new data a sync_stale notification is raised (0 turns it off for that source; a key set to null goes back to its default, 3 days for pulled sources and 7 for pushed ones). Keys left out keep their value; set the whole field to null to reset every source. For android_app it is also how long one app may send none of a type of data it usually writes to Health Connect.',
       }),
     home_assistant_url: homeAssistantUrlSchema.nullable().optional().meta({
       description: 'Home Assistant base URL, as reachable from the Aurboda server (set to null to clear)',
@@ -1013,7 +1013,8 @@ export const userSettingsResponseSchema = baseResponseSchema
       .record(staleAlertSourceIdSchema, syncStaleDaysValueSchema)
       .default(effectiveSyncStaleDays({}))
       .meta({
-        description: 'Effective days without new data before sync_stale is raised, per data source (0 = off)',
+        description:
+          'Effective days without new data before sync_stale is raised, per data source (0 = off); android_app also covers one app or type of data in Health Connect',
       }),
     sex: biologicalSexSchema
       .nullable()
