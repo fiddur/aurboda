@@ -10,9 +10,12 @@ class SavedNavigationTest {
         MoreDestination.Web("/settings#notifications"),
         MoreDestination.Web("/chart?metric=steps"),
         MoreDestination.Web("https://other.example/challenges/1"),
+        MoreDestination.Add,
+        MoreDestination.Sync,
         MoreDestination.Live,
         MoreDestination.Account,
     )
+    private val tabs = listOf<MainTab>(MainTab.Home, MainTab.More) + destinations.map { MainTab.Place(it) }
 
     @Test
     fun `every More destination comes back from its saved form`() {
@@ -27,7 +30,7 @@ class SavedNavigationTest {
 
     @Test
     fun `every tab comes back without a destination`() {
-        MainTab.entries.forEach { assertEquals(it to null, restoredNavigation(savedNavigation(it, null))) }
+        tabs.forEach { assertEquals(it to null, restoredNavigation(savedNavigation(it, null))) }
     }
 
     @Test
@@ -41,6 +44,15 @@ class SavedNavigationTest {
     fun `an unknown or missing tab is Home without a destination`() {
         assertEquals(MainTab.Home to null, restoredNavigation(listOf("Gone", "live")))
         assertEquals(MainTab.Home to null, restoredNavigation(emptyList()))
+        assertEquals(MainTab.Home to null, restoredNavigation(listOf("place:nonsense", "")))
+    }
+
+    @Test
+    fun `the tab names of an app from before the tabs could be chosen are Home`() {
+        listOf("Add", "Feed", "Sync").forEach {
+            assertEquals(MainTab.Home to null, restoredNavigation(listOf(it, "")))
+        }
+        assertEquals(MainTab.More to MoreDestination.Live, restoredNavigation(listOf("More", "live")))
     }
 
     @Test
@@ -54,6 +66,8 @@ class SavedNavigationTest {
 
     @Test
     fun `a destination is dropped on any tab but More`() {
-        assertEquals(MainTab.Feed to null, restoredNavigation(listOf("Feed", "live")))
+        val feed = MainTab.Place(MoreDestination.Web("/feed"))
+        assertEquals(feed to null, restoredNavigation(savedNavigation(feed, MoreDestination.Live)))
+        assertEquals(MainTab.Home to null, restoredNavigation(savedNavigation(MainTab.Home, MoreDestination.Live)))
     }
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonObject
+import net.aurboda.api.menu.defaultAppTabs
 import net.aurboda.api.models.AddMetricBody
 import net.aurboda.api.models.AddMetricResponse
 import net.aurboda.api.models.MenuSettingsResponse
@@ -50,11 +51,16 @@ data class WidgetGoalsProgressResponse(
     @SerialName(value = "goals") val goals: List<WidgetGoalProgress>,
 )
 
-/** What the menus need from the user's settings: the hidden and pinned pages and, when the server says, whether the user is an admin. */
+/**
+ * What the menus need from the user's settings: the hidden and pinned pages, the places on the bottom bar and,
+ * when the server says, whether the user is an admin.
+ */
+@Serializable
 data class MenuSettings(
-    val hiddenPages: List<String>,
-    val isAdmin: Boolean?,
-    val pinnedPages: List<String> = emptyList(),
+    @SerialName(value = "hidden_pages") val hiddenPages: List<String>,
+    @SerialName(value = "is_admin") val isAdmin: Boolean?,
+    @SerialName(value = "pinned_pages") val pinnedPages: List<String> = emptyList(),
+    @SerialName(value = "app_tabs") val appTabs: List<String> = defaultAppTabs,
 )
 
 /**
@@ -80,6 +86,7 @@ suspend fun fetchMenuSettings(httpClient: HttpClient, apiUrl: String, authToken:
                 hiddenPages = settings.hiddenPages ?: emptyList(),
                 isAdmin = settings.isAdmin,
                 pinnedPages = settings.pinnedPages ?: emptyList(),
+                appTabs = settings.appTabs ?: defaultAppTabs,
             )
         } else {
             Log.w("DataApi", "Menu settings returned ${response.status}")

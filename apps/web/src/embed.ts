@@ -18,6 +18,8 @@ declare global {
     AurbodaPasskey?: NativeReplyBridge
     /** Page-to-app sign-in to confirm who is there, injected by the Android app for its server's origin only (see WebNativeConfirm.kt). */
     AurbodaConfirm?: NativeReplyBridge
+    /** Page-to-app word that the menu settings changed, installed by the Android app for its server's pages only (see WebMenuChanged.kt). */
+    AurbodaMenu?: { changed: () => void }
   }
 }
 
@@ -148,6 +150,15 @@ export function initialAuth(embedded: boolean, native: EmbedAuth | null, saved: 
     return isRecord(parsed) ? (parsed as EmbedAuth) : {}
   } catch {
     return {}
+  }
+}
+
+/** Lets the Android app read the menu settings again, so its bottom bar follows a change at once; nothing in a browser. */
+export const tellAppMenuChanged = (): void => {
+  try {
+    window.AurbodaMenu?.changed()
+  } catch {
+    // The app reads the settings again on its next resume or tap on a tab.
   }
 }
 

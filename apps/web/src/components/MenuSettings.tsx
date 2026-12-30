@@ -1,8 +1,10 @@
 import { useState } from 'preact/hooks'
 
+import { isEmbedded } from '../embed'
 import { requestErrorMessage } from '../state/api'
 import { auth } from '../state/auth'
 import { useScrollToHash } from '../utils/useScrollToHash'
+import { AppTabsSettings } from './AppTabsSettings'
 import { FOCUS_QUESTION, FocusPicker, useFocusTailoring } from './FocusPicker'
 import { menuSettingsView } from './menu-settings'
 import { MAX_PINNED_PAGES, type MenuSwitch, toggleHiddenPage, togglePinnedPage } from './nav-links'
@@ -34,7 +36,7 @@ function SettingText({ item }: { item: MenuSwitch }) {
 export function MenuSettings() {
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
   const settings = useMenuSettings()
-  const { hidden, loaded, loading, pinned } = settings
+  const { appTabs, hidden, loaded, loading, pinned } = settings
   useScrollToHash(SECTION_ID, !loading)
   const save = useSaveMenuSettings({
     onError: (err) => setStatus({ error: requestErrorMessage(err, 'Could not save'), status: 'error' }),
@@ -43,7 +45,8 @@ export function MenuSettings() {
   const focus = useFocusTailoring(settings, {
     onSaved: () => setStatus({ status: 'saved', time: new Date() }),
   })
-  const view = menuSettingsView(hidden, pinned, !!auth.value.is_admin)
+  const isAdmin = !!auth.value.is_admin
+  const view = menuSettingsView(hidden, pinned, isAdmin)
 
   const submit = (patch: MenuSettingsPatch) => {
     setStatus({ status: 'saving' })
@@ -52,6 +55,11 @@ export function MenuSettings() {
 
   const toggle = (path: string) => (e: Event) =>
     submit({ hidden_pages: toggleHiddenPage(hidden, path, (e.target as HTMLInputElement).checked) })
+
+  const appTabsSettings = (
+    <AppTabsSettings tabs={appTabs} hidden={hidden} isAdmin={isAdmin} loaded={loaded} onSave={submit} />
+  )
+  const inApp = isEmbedded()
 
   return (
     <SettingsSection
@@ -64,6 +72,7 @@ export function MenuSettings() {
         <h4 class="menu-group-title">{FOCUS_QUESTION}</h4>
         <FocusPicker focus={focus} loaded={loaded} />
       </div>
+      {inApp && appTabsSettings}
       <p class="menu-pinned-count">
         Pinned: {view.pinnedCount} of {MAX_PINNED_PAGES}. Pinned pages show at the top of the menu.
       </p>
@@ -106,6 +115,7 @@ export function MenuSettings() {
           ))}
         </div>
       ))}
+      {!inApp && appTabsSettings}
     </SettingsSection>
   )
 }

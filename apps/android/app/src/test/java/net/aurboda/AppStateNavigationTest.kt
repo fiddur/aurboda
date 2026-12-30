@@ -3,6 +3,7 @@ package net.aurboda
 import android.content.Intent
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
+import net.aurboda.ui.screens.selectedTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,21 +19,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class AppStateNavigationTest {
+    private val feed = MainTab.Place(MoreDestination.Web("/feed"))
+
     private fun appState(
         initialTab: MainTab = MainTab.Home,
         initialMoreDestination: MoreDestination? = null,
+        menu: MenuSettings? = null,
     ) = AppState(
         context = ApplicationProvider.getApplicationContext(),
         initialScreen = AppScreen.Main,
         initialTab = initialTab,
         initialMoreDestination = initialMoreDestination,
+        menu = menu,
     )
+
+    private fun menuOf(vararg appTabs: String, hidden: List<String> = emptyList()) =
+        MenuSettings(hiddenPages = hidden, isAdmin = null, appTabs = appTabs.toList())
 
     @Test
     fun `selecting a tab makes it current`() {
         val state = appState()
-        state.selectTab(MainTab.Feed)
-        assertEquals(MainTab.Feed, state.currentTab)
+        state.selectTab(feed)
+        assertEquals(feed, state.currentTab)
     }
 
     @Test
@@ -45,16 +53,65 @@ class AppStateNavigationTest {
     @Test
     fun `switching to another tab is not a reselection`() {
         val state = appState(initialTab = MainTab.Home)
-        state.selectTab(MainTab.Feed)
+        state.selectTab(feed)
         assertEquals(0, state.tabReselections)
     }
 
     @Test
     fun `a deep link to the current tab does not reload it`() {
-        val state = appState(initialTab = MainTab.Feed)
-        state.open(DeepLink(MainTab.Feed))
-        assertEquals(MainTab.Feed, state.currentTab)
+        val state = appState(initialTab = feed)
+        state.open(DeepLink(feed))
+        assertEquals(feed, state.currentTab)
         assertEquals(0, state.tabReselections)
+    }
+
+    @Test
+    fun `a deep link to Feed or Add goes to its tab`() {
+        for (place in listOf(feed, MainTab.Place(MoreDestination.Add))) {
+            val state = appState()
+            state.open(DeepLink(place))
+            assertEquals(place, state.currentTab)
+            assertNull(state.moreDestination)
+        }
+    }
+
+    @Test
+    fun `a deep link to a place that is not on the bar opens it inside More`() {
+        val menus = listOf(menuOf("/meals"), menuOf("/add", "/feed", hidden = listOf("/add", "/feed")))
+        for (menu in menus) {
+            for (place in listOf(feed, MainTab.Place(MoreDestination.Add))) {
+                val state = appState(menu = menu)
+                state.open(DeepLink(place))
+                assertEquals(MainTab.More, state.currentTab)
+                assertEquals(place.destination, state.moreDestination)
+                assertEquals(0, state.morePageLinks)
+            }
+        }
+    }
+
+    @Test
+    fun `the bar starts with the stored settings and follows new ones`() {
+        assertEquals(listOf("Home", "Add", "Feed", "Sync", "More"), appState().bottomBar.map { it.label })
+        val state = appState(menu = menuOf("/strength", "/meals", hidden = listOf("/meals")))
+        assertEquals(listOf("Home", "Strength", "More"), state.bottomBar.map { it.label })
+
+        state.setMenuSettingsFrom(menuOf("app:sync", "/meals"))
+        assertEquals(listOf("Home", "Sync", "Meals", "More"), state.bottomBar.map { it.label })
+
+        state.setMenuSettingsFrom(null)
+        assertEquals(listOf("app:sync", "/meals"), state.appTabs)
+    }
+
+    @Test
+    fun `a tab taken off the bar stays current until another is chosen`() {
+        val state = appState(initialTab = feed)
+        state.setMenuSettingsFrom(menuOf("/meals"))
+        assertEquals(feed, state.currentTab)
+        assertEquals(MainTab.More, selectedTab(state.bottomBar, state.currentTab))
+
+        state.selectTab(MainTab.More)
+        assertEquals(MainTab.More, state.currentTab)
+        assertNull(state.moreDestination)
     }
 
     @Test
@@ -143,9 +200,9 @@ class AppStateNavigationTest {
     fun `a running deep link to a plain tab just selects it`() {
         val state = appState(initialTab = MainTab.More, initialMoreDestination = MoreDestination.Live)
 
-        state.open(DeepLink(MainTab.Feed))
+        state.open(DeepLink(feed))
 
-        assertEquals(MainTab.Feed, state.currentTab)
+        assertEquals(feed, state.currentTab)
         // The More sub-page is left as it was (tapping More clears it, as always).
         assertEquals(MoreDestination.Live, state.moreDestination)
     }
@@ -167,7 +224,7 @@ class AppStateNavigationTest {
     fun `a deep link to a plain tab or the More hub is not a page link`() {
         val state = appState(initialTab = MainTab.More)
 
-        state.open(DeepLink(MainTab.Feed))
+        state.open(DeepLink(feed))
         state.open(DeepLink(MainTab.More))
         state.openMoreDestination(MoreDestination.Web("/goals"))
 
@@ -177,9 +234,9 @@ class AppStateNavigationTest {
     @Test
     fun `deepLinkFrom decodes the launch extras`() {
         assertEquals(DeepLink(MainTab.More, "/goals"), deepLinkFrom(MainActivity.TAB_MORE, "/goals"))
-        assertEquals(DeepLink(MainTab.Feed), deepLinkFrom(MainActivity.TAB_FEED, null))
+        assertEquals(DeepLink(feed), deepLinkFrom(MainActivity.TAB_FEED, null))
         // A More path only means something with the More tab.
-        assertEquals(DeepLink(MainTab.Add), deepLinkFrom(MainActivity.TAB_ADD, "/goals"))
+        assertEquals(DeepLink(MainTab.Place(MoreDestination.Add)), deepLinkFrom(MainActivity.TAB_ADD, "/goals"))
         assertNull(deepLinkFrom(null, "/goals"))
         assertNull(deepLinkFrom("bogus", null))
     }

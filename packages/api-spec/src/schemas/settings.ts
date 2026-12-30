@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { defaultFeedTags, maxPostTags } from '../hashtags.ts'
-import { MAX_PINNED_PAGES } from '../menu.ts'
+import { DEFAULT_APP_TABS, MAX_APP_TABS, MAX_PINNED_PAGES } from '../menu.ts'
 import {
   baseResponseSchema,
   dateOnlySchema,
@@ -348,6 +348,25 @@ export const pinnedPagesSchema = z
     id: 'PinnedPages',
   })
 
+export const appTabsSchema = z
+  .array(
+    z
+      .string()
+      .regex(/^(\/|app:)/, 'A tab is a menu path starting with / or an app screen starting with app:')
+      .max(200)
+      .meta({
+        description:
+          'A menu path, e.g. /meals, or a screen of the app: app:sync (Sync), app:live (Live sensors) or app:account (Account & server)',
+        example: '/meals',
+      }),
+  )
+  .max(MAX_APP_TABS)
+  .meta({
+    description:
+      "The places on the Android app's bottom bar, in order, between Home, which is always first, and More, which is always last and lists everything else. An entry that is no such place, and a repeat, is dropped when saved.",
+    id: 'AppTabs',
+  })
+
 export const ffmiIgnoredSourcesSchema = z.array(z.string().min(1).max(50)).max(20).meta({
   description:
     'Sources whose body fat and lean body mass values the fat-free mass index leaves out, e.g. a scale whose body fat estimate jumps from day to day; weight and height count from every source.',
@@ -490,6 +509,12 @@ const strengthWeightStepInputSchema = z
 
 export const updateSettingsInputSchema = z
   .object({
+    app_tabs: appTabsSchema
+      .nullable()
+      .optional()
+      .meta({
+        description: `The places on the Android app's bottom bar between Home and More, in order, at most ${MAX_APP_TABS}: menu paths and the app's own screens app:sync, app:live and app:account, e.g. ["/add", "/meals", "app:sync"]; the whole list is replaced ([] leaves only Home and More, null goes back to the usual ones)`,
+      }),
     birth_date: birthDateSchema.nullable().optional().meta({
       description: 'Birth date (set to null to clear)',
     }),
@@ -789,6 +814,10 @@ export type GarminDataSources = z.infer<typeof garminDataSourcesSchema>
 
 export const userSettingsResponseSchema = baseResponseSchema
   .extend({
+    app_tabs: appTabsSchema.default([...DEFAULT_APP_TABS]).meta({
+      description:
+        "The places on the Android app's bottom bar between Home and More, in order; one that is also in hidden_pages does not show there",
+    }),
     birth_date: z.string().nullable().default(null).meta({ description: 'Birth date in YYYY-MM-DD format' }),
     calendars: calendarsSchema.default([]).meta({
       description:
@@ -1052,6 +1081,10 @@ export type UserSettingsResponse = z.infer<typeof userSettingsResponseSchema>
 
 export const menuSettingsResponseSchema = baseResponseSchema
   .extend({
+    app_tabs: appTabsSchema.default([...DEFAULT_APP_TABS]).meta({
+      description:
+        "The places on the Android app's bottom bar between Home and More, in order; one that is also in hidden_pages does not show there",
+    }),
     hidden_pages: hiddenPagesSchema.default([]).meta({
       description:
         'Menu paths hidden from the menus (empty = every page shows); Home, Settings, Help, Notifications and the admin pages always show',
@@ -1067,7 +1100,7 @@ export const menuSettingsResponseSchema = baseResponseSchema
   })
   .meta({
     description:
-      'What the menus need from the user settings: the hidden and pinned pages and whether you are an admin',
+      "What the menus need from the user settings: the hidden and pinned pages, the places on the Android app's bottom bar and whether you are an admin",
     id: 'MenuSettingsResponse',
   })
 

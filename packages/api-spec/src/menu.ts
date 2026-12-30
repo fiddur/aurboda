@@ -236,6 +236,13 @@ export const APP_ONLY_LINKS: NavLink[] = [
   { href: '/audit-log', label: 'Audit log', icon: '📋', description: 'Recent syncs, imports and errors.' },
 ]
 
+/** Screens only the Android app has; `app:` keeps them apart from the paths of web pages. */
+export const APP_SCREENS: NavLink[] = [
+  { href: 'app:sync', label: 'Sync', icon: '🔄' },
+  { href: 'app:live', label: 'Live sensors', icon: '📡' },
+  { href: 'app:account', label: 'Account & server', icon: '👤' },
+]
+
 /** Menu paths that are never hidden, whatever `hidden_pages` says; everything under `/admin` too. */
 export const MENU_ALWAYS_SHOWN = ['/', '/settings', '/help', '/notifications', '/admin'] as const
 
@@ -271,4 +278,31 @@ export const PINNABLE_MENU_PATHS: readonly string[] = NAV_SECTIONS.flatMap((sect
 export const keepPinnableMenuPaths = (paths: readonly string[]): string[] => {
   const pinnable = new Set(PINNABLE_MENU_PATHS)
   return [...new Set(paths)].filter((path) => pinnable.has(path))
+}
+
+export const MAX_APP_TABS = 4
+
+/** The places between Home and More on the Android app's bottom bar until the user chooses (`app_tabs`). */
+export const DEFAULT_APP_TABS: readonly string[] = ['/add', '/feed', 'app:sync']
+
+/** What the Android app's bottom bar can hold, grouped as the picker in Settings lists it. */
+export const APP_TAB_GROUPS: { id: string; label: string; links: NavLink[] }[] = [
+  {
+    id: 'main',
+    label: 'Main',
+    links: [...NAV_TOP_LINKS.filter((link) => link.href !== '/'), NOTIFICATIONS_LINK],
+  },
+  ...NAV_SECTIONS.map(({ id, label, links }) => ({ id, label, links })),
+  { id: 'other', label: 'Other', links: [...APP_SCREENS, SETTINGS_LINK, HELP_LINK, ...APP_ONLY_LINKS] },
+]
+
+/** The entries `app_tabs` can hold, the admin-only one included. */
+export const APP_TAB_PATHS: readonly string[] = APP_TAB_GROUPS.flatMap((group) => group.links).map(
+  (link) => link.href,
+)
+
+/** `entries` without the ones the bottom bar cannot hold, and without repeats. */
+export const keepAppTabs = (entries: readonly string[]): string[] => {
+  const known = new Set(APP_TAB_PATHS)
+  return [...new Set(entries)].filter((entry) => known.has(entry))
 }

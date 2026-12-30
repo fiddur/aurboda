@@ -18,6 +18,7 @@ import androidx.test.espresso.web.webdriver.Locator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import net.aurboda.api.menu.notificationsLink
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assume.assumeTrue
@@ -29,8 +30,9 @@ import org.junit.runner.RunWith
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
  * opens every bottom tab and one embedded page, rotates the activity on that page, follows a link
- * inside it and recreates the activity there, signs out everywhere else on it, then has its token refused,
- * with a screenshot after each step. Its instrumentation arguments name the server and the user; without them it is skipped.
+ * inside it and recreates the activity there, signs out everywhere else on it, puts another page on the bottom
+ * bar there and opens it, then has its token refused, with a screenshot after each step. Its instrumentation
+ * arguments name the server and the user; without them it is skipped.
  */
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {
@@ -74,7 +76,9 @@ class SmokeTest {
 
     staysOnThePageWhenRotated()
     staysOnThePageWhenRecreated()
-    staysSignedInWhenSigningOutEverywhere(EmulatorApi(serverUrl.trimEnd('/')))
+    val api = EmulatorApi(serverUrl.trimEnd('/'))
+    staysSignedInWhenSigningOutEverywhere(api)
+    choosesTheTabs(api)
     signedOutByTheServer()
   }
 
@@ -127,6 +131,37 @@ class SmokeTest {
     assertEquals(401, api.send("GET", "/auth/session", token = before).status)
     steps.screenshot("signed-out-everywhere-else")
   }
+
+  /** On the Settings page, whose picker the bar follows without the page being left. */
+  private fun choosesTheTabs(api: EmulatorApi) {
+    val feedPicker = "[...document.querySelectorAll('.app-tab select')].find(function(s){return s.value==='/feed'})"
+    steps.inPage {
+      val chosen = steps.runInPage(
+        "var s=$feedPicker;if(!s||s.disabled)return false;" +
+          "s.value='/strength';s.dispatchEvent(new Event('change',{bubbles:true}));return true",
+      )
+      check(chosen == "true") { "the picker of Tab 3 is not ready" }
+    }
+    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { isOnTheBar("Strength") && !isOnTheBar("Feed") }
+    assertMoreSelected()
+    steps.screenshot("tabs-chosen")
+
+    compose.onNode(hasText("Strength") and hasClickAction()).performClick()
+    steps.settle()
+    compose.onNode(hasText("Strength") and isSelected()).assertExists()
+    steps.assertPageUrlContains("/strength")
+    steps.screenshot("chosen-tab")
+
+    api.expect(
+      "PATCH",
+      "/user/settings",
+      JSONObject().put("app_tabs", JSONObject.NULL),
+      token = storedCredentials().authToken,
+    )
+  }
+
+  private fun isOnTheBar(label: String): Boolean =
+    compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
 
   private fun rotateTo(requested: Int, expected: Int) {
     compose.activityRule.scenario.onActivity { it.requestedOrientation = requested }

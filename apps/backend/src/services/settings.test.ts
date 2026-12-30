@@ -846,6 +846,29 @@ describe('validateAndUpdateSettings', () => {
     expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {}, ['pinned_pages'])
   })
 
+  test('drops app tabs the bottom bar cannot hold, and repeats, keeping the order', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', {
+      app_tabs: ['app:sync', '/', '/meals', 'app:sync'],
+    })
+
+    expect(result.success).toBe(true)
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { app_tabs: ['app:sync', '/meals'] }, [])
+  })
+
+  test('goes back to the usual app tabs with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { app_tabs: null })
+
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {}, ['app_tabs'])
+  })
+
   test('forgets the remembered report import mapping with null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({})
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})

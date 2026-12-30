@@ -486,6 +486,7 @@ export interface CalendarConfig {
 }
 
 export interface UserSettings {
+  app_tabs?: string[] // Places on the Android app's bottom bar, in order (unset = DEFAULT_APP_TABS)
   birth_date?: string // YYYY-MM-DD
   calendars?: CalendarConfig[] // Calendar ICS URL configurations
   dashboard?: DashboardConfig

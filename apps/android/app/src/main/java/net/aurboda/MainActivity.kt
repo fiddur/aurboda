@@ -61,7 +61,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.aurboda.ui.screens.DestinationPage
 import net.aurboda.ui.screens.LocalAuthHandback
+import net.aurboda.ui.screens.LocalMenuChanged
 import net.aurboda.ui.screens.LocalNativeConfirm
 import net.aurboda.ui.screens.LocalNativeOidc
 import net.aurboda.ui.screens.LocalNativePasskey
@@ -71,8 +73,9 @@ import net.aurboda.ui.screens.LocalWebLeaveGuard
 import net.aurboda.ui.screens.PhoneSensorsCard
 import net.aurboda.ui.screens.WebLeaveGuard
 import net.aurboda.ui.screens.canHandBackAuth
-import net.aurboda.ui.screens.embeddedPageUrl
 import net.aurboda.ui.screens.openInBrowserTab
+import net.aurboda.ui.screens.places
+import net.aurboda.ui.screens.unreadBadgeTab
 import net.aurboda.ui.theme.AurbodaAppTheme
 import net.aurboda.update.SelfUpdate
 import net.aurboda.widget.challengeWidgetUrls
@@ -148,7 +151,7 @@ class MainActivity : ComponentActivity() {
     setContent {
       AurbodaAppShell {
         AutoEnablePostNotifications()
-        AurbodaApp(initialTab = link?.tab, initialMorePath = link?.morePath, deepLinkEvent = runningDeepLink)
+        AurbodaApp(initialLink = link, deepLinkEvent = runningDeepLink)
       }
     }
   }
@@ -300,11 +303,10 @@ private suspend fun finishOidcLink(
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun AurbodaApp(
-  initialTab: MainTab? = null,
-  initialMorePath: String? = null,
+  initialLink: DeepLink? = null,
   deepLinkEvent: DeepLinkEvent? = null,
 ) {
-  val appState = rememberAppState(initialTab = initialTab, initialMorePath = initialMorePath)
+  val appState = rememberAppState(initialLink)
   LaunchedEffect(deepLinkEvent) { deepLinkEvent?.let { appState.open(it.link) } }
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -370,6 +372,10 @@ fun AurbodaApp(
         )
       }
     }
+
+  val menuChanged: () -> Unit = remember(appState, ktorHttpClient) {
+    { scope.launch { appState.refreshMenuSettings(ktorHttpClient) } }
+  }
 
   val sessionRefused by remember(context) { sessionRefusedFlow(context) }.collectAsState()
   LaunchedEffect(sessionRefused) {
@@ -451,69 +457,52 @@ fun AurbodaApp(
           LocalNativeOidc provides nativeOidc,
           LocalNativePasskey provides nativePasskey,
           LocalNativeConfirm provides nativeConfirm,
+          LocalMenuChanged provides menuChanged,
         ) {
+          val page: @Composable (MoreDestination, Modifier) -> Unit = { destination, modifier ->
+            DestinationPage(
+              destination = destination,
+              credentials = credentials,
+              isAdmin = appState.isAdmin,
+              onOpenWebPage = { path ->
+                guarded {
+                  appState.selectTab(MainTab.More)
+                  appState.openMoreDestination(MoreDestination.Web(path))
+                }
+              },
+              onServerUrlChange = { newUrl -> appState.changeServerUrl(newUrl) },
+              onLogout = { appState.logout() },
+              modifier = modifier,
+            )
+          }
           net.aurboda.ui.screens.MainScreen(
+            items = appState.bottomBar,
             currentTab = appState.currentTab,
             onTabSelected = { tab ->
               guarded {
                 appState.selectTab(tab)
                 // Any tab: the page being left, Home's guide or Settings, may have tailored the menu.
                 scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
-                if (tab == MainTab.More) {
+                // Also from any tab while Notifications is one: it may be the page just read.
+                if (tab == MainTab.More || unreadBadgeTab(appState.bottomBar) != MainTab.More) {
                   scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
                 }
               }
             },
             unreadNotifications = appState.unreadNotifications,
-            hiddenPages = appState.hiddenPages,
             homeContent = { modifier ->
-              key(appState.tabReselections) {
-                net.aurboda.ui.screens.EmbeddedWebScreen(
-                  url = embeddedPageUrl(credentials.serverUrl, "/"),
-                  baseUrl = credentials.serverUrl,
-                  username = credentials.username,
-                  authToken = credentials.authToken,
-                  isAdmin = appState.isAdmin,
-                  modifier = modifier,
-                )
-              }
+              key(appState.tabReselections) { page(MoreDestination.Web("/"), modifier) }
             },
-            syncContent = { modifier ->
-              HealthConnectScreen(
-                apiUrl = credentials.apiUrl,
-                username = credentials.username,
-                authToken = credentials.authToken,
-                modifier = modifier,
-              )
-            },
-            addContent = { modifier ->
-              net.aurboda.ui.screens.AddDataScreen(
-                apiUrl = credentials.apiUrl,
-                authToken = credentials.authToken,
-                modifier = modifier,
-                onOpenWebPage = { path ->
-                  guarded {
-                    appState.selectTab(MainTab.More)
-                    appState.openMoreDestination(MoreDestination.Web(path))
-                  }
-                },
-              )
-            },
-            feedContent = { modifier ->
-              key(appState.tabReselections) {
-                net.aurboda.ui.screens.EmbeddedWebScreen(
-                  url = embeddedPageUrl(credentials.serverUrl, "/feed"),
-                  baseUrl = credentials.serverUrl,
-                  username = credentials.username,
-                  authToken = credentials.authToken,
-                  isAdmin = appState.isAdmin,
-                  modifier = modifier,
-                )
+            placeContent = { destination, modifier ->
+              // Only a web page is loaded anew by a second tap: a half-filled native form survives it.
+              if (destination is MoreDestination.Web) {
+                key(destination.path, appState.tabReselections) { page(destination, modifier) }
+              } else {
+                page(destination, modifier)
               }
             },
             moreContent = { modifier ->
               net.aurboda.ui.screens.MoreScreen(
-                credentials = credentials,
                 destination = appState.moreDestination,
                 onSelect = { destination -> appState.openMoreDestination(destination) },
                 onBack = {
@@ -523,17 +512,16 @@ fun AurbodaApp(
                     scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
                   }
                 },
-                onOpenWebPage = { path -> appState.openMoreDestination(MoreDestination.Web(path)) },
+                page = page,
                 onOpenTab = { tab -> guarded { appState.selectTab(tab) } },
                 openSections = appState.openMenuSections,
                 onToggleSection = { id -> appState.toggleMenuSection(id) },
                 unreadNotifications = appState.unreadNotifications,
                 hiddenPages = appState.hiddenPages,
                 pinnedPages = appState.pinnedPages,
-                isAdmin = appState.isAdmin,
+                onBar = appState.bottomBar.places(),
+                isAdmin = appState.isAdmin == true,
                 webPageLinks = appState.morePageLinks,
-                onServerUrlChange = { newUrl -> appState.changeServerUrl(newUrl) },
-                onLogout = { appState.logout() },
                 modifier = modifier,
               )
             },

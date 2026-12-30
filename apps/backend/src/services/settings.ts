@@ -1,12 +1,14 @@
 import {
   activityIconKey,
   blankToNull,
+  DEFAULT_APP_TABS,
   defaultGoals,
   defaultSearchIndexing,
   effectiveStrengthWeightStep,
   effectiveSyncStaleDays,
   type Goal,
   isKnownTimezone,
+  keepAppTabs,
   keepHideableMenuPaths,
   keepPinnableMenuPaths,
   type HrZoneSecs,
@@ -238,6 +240,7 @@ export const getTagMappings = async (
 }
 
 const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
+  app_tabs: true,
   birth_date: true,
   calendars: true,
   dashboard: true,
@@ -310,6 +313,7 @@ const withDefaults = (settings: UserSettings) =>
 export const getMenuSettings = async (user: string): Promise<MenuSettingsResponse> => {
   const [settings, isAdmin] = await Promise.all([getSettings(user), getCentralDb().isAdmin(user)])
   return {
+    app_tabs: settings.app_tabs ?? [...DEFAULT_APP_TABS],
     hidden_pages: settings.hidden_pages ?? [],
     is_admin: isAdmin,
     pinned_pages: settings.pinned_pages ?? [],
@@ -519,6 +523,7 @@ const applyUpdate = (
 }
 
 const dropUnknownMenuPaths = (updates: Partial<UserSettings>): void => {
+  if (updates.app_tabs) updates.app_tabs = keepAppTabs(updates.app_tabs)
   if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
   if (updates.pinned_pages) updates.pinned_pages = keepPinnableMenuPaths(updates.pinned_pages)
 }

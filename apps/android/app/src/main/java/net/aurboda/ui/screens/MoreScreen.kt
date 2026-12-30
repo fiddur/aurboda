@@ -29,11 +29,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import net.aurboda.BuildConfig
-import net.aurboda.CredentialsManager
 import net.aurboda.MainTab
 import net.aurboda.MoreDestination
 import net.aurboda.api.menu.NavLink
 import net.aurboda.api.menu.appOnlyLinks
+import net.aurboda.api.menu.appScreens
 import net.aurboda.api.menu.customizeMenuLink
 import net.aurboda.api.menu.helpLink
 import net.aurboda.api.menu.menuAlwaysShown
@@ -80,64 +80,75 @@ fun embeddedPageUrl(serverUrl: String, path: String, channel: String = BuildConf
     return "$base$separator${flags.joinToString("&")}$fragment"
 }
 
-private fun NavLink.toMoreItem(): MoreItem = MoreItem(label, MoreDestination.Web(href), icon, adminOnly)
-
-private val NOTIFICATIONS_DESTINATION = MoreDestination.Web(notificationsLink.href)
+private fun List<NavLink>.toMoreItems(): List<MoreItem> = mapNotNull { link ->
+    destinationForHref(link.href)?.let { MoreItem(link.label, it, link.icon, link.adminOnly) }
+}
 
 /**
- * The "More" hub contents: everything not on the bottom bar. The sections are the
- * web menu's, from the shared definition (`packages/api-spec/src/menu.ts`, generated
- * as `net.aurboda.api.menu`), admin-only pages included ([visibleMoreMenu] drops them
- * for non-admins); around them sit the app's own entries. Web entries open the page
- * embedded; Live and Account stay native.
+ * The "More" hub contents: every place there is, admin-only ones and those on the bottom bar included
+ * ([visibleMoreMenu] leaves out what does not show). The sections are the web menu's, from the shared
+ * definition (`packages/api-spec/src/menu.ts`, generated as `net.aurboda.api.menu`); around them sit the
+ * app's own entries. Web entries open the page embedded; Add, Sync, Live and Account are native.
  */
 val moreMenu: MoreMenu = MoreMenu(
-    top = listOf(notificationsLink.toMoreItem()),
+    top = listOf(notificationsLink).toMoreItems() + navTopLinks.filter { it.href != "/" }.toMoreItems(),
     sections = navSections.map { section ->
         MoreSection(
             id = section.id,
             label = section.label,
             icon = section.icon,
-            items = section.links.map { it.toMoreItem() },
+            items = section.links.toMoreItems(),
         )
     },
-    bottom = listOf(helpLink.toMoreItem(), settingsLink.toMoreItem()) +
-        appOnlyLinks.map { it.toMoreItem() } +
-        listOf(
-            MoreItem("Live sensors", MoreDestination.Live, "📡"),
-            MoreItem("Account & server", MoreDestination.Account, "👤"),
-        ),
+    bottom = (listOf(helpLink, settingsLink) + appOnlyLinks + appScreens).toMoreItems(),
 )
+
+/** Listed in the hub only while they are not on the bottom bar; every other entry stays, tab or not. */
+private val LISTED_ONLY_OFF_THE_BAR = setOf<MoreDestination>(MoreDestination.Add, MoreDestination.Sync)
 
 fun isPageHidden(path: String, hiddenPages: Collection<String>): Boolean =
     path !in menuAlwaysShown && !path.startsWith("/admin/") && path in hiddenPages
 
-private fun List<MoreItem>.visible(hiddenPages: Collection<String>, isAdmin: Boolean): List<MoreItem> =
+/** The path `hidden_pages` names a destination by; null for the app's own screens, which are never hidden. */
+private fun MoreDestination.menuPath(): String? =
+    when (this) {
+        is MoreDestination.Web -> path
+        MoreDestination.Add -> "/add"
+        MoreDestination.Sync, MoreDestination.Live, MoreDestination.Account -> null
+    }
+
+private fun List<MoreItem>.visible(
+    hiddenPages: Collection<String>,
+    isAdmin: Boolean,
+    onBar: Collection<MoreDestination>,
+): List<MoreItem> =
     filterNot { item ->
-        val destination = item.destination
+        val path = item.destination.menuPath()
         (item.adminOnly && !isAdmin) ||
-            (destination is MoreDestination.Web && isPageHidden(destination.path, hiddenPages))
+            (path != null && isPageHidden(path, hiddenPages)) ||
+            (item.destination in LISTED_ONLY_OFF_THE_BAR && item.destination in onBar)
     }
 
 /**
- * [menu] without the web pages in [hiddenPages], without the admin-only pages unless [isAdmin], and
- * without sections left empty; native screens always stay. The [pinnedPages] that are left in a section
- * show pinned too, in that order.
+ * [menu] without the pages in [hiddenPages], without the admin-only pages unless [isAdmin], without Add and
+ * Sync while they are [onBar], and without sections left empty; the app's own screens cannot be hidden.
+ * The [pinnedPages] that are left in a section show pinned too, in that order.
  */
 fun visibleMoreMenu(
     menu: MoreMenu,
     hiddenPages: Collection<String>,
     isAdmin: Boolean = false,
     pinnedPages: List<String> = emptyList(),
+    onBar: Collection<MoreDestination> = emptySet(),
 ): MoreMenu {
     val sections = menu.sections
-        .map { it.copy(items = it.items.visible(hiddenPages, isAdmin)) }
+        .map { it.copy(items = it.items.visible(hiddenPages, isAdmin, onBar)) }
         .filter { it.items.isNotEmpty() }
     val pages = sections.flatMap { it.items }
     return MoreMenu(
-        top = menu.top.visible(hiddenPages, isAdmin),
+        top = menu.top.visible(hiddenPages, isAdmin, onBar),
         sections = sections,
-        bottom = menu.bottom.visible(hiddenPages, isAdmin),
+        bottom = menu.bottom.visible(hiddenPages, isAdmin, onBar),
         pinned = pinnedPages.distinct().mapNotNull { path ->
             pages.firstOrNull { it.destination == MoreDestination.Web(path) }
         },
@@ -174,48 +185,35 @@ fun customizeMenuLabel(hiddenPages: Collection<String>): String {
 }
 
 /**
- * The "More" tab: a hub listing every screen not on the bottom bar. Selecting an
- * entry pushes it in place (embedded web page, or the native Live / Account
- * screens); the system back gesture returns to the hub — after any embedded page
- * has exhausted its own WebView history (EmbeddedWebScreen owns that inner
- * BackHandler, which is composed after this one so it takes precedence).
+ * The "More" tab: a hub listing the places there are. Selecting an entry pushes it in place, drawn by
+ * [page]; one that is on the bottom bar ([onBar]) goes to its tab instead ([onOpenTab]). The system back
+ * gesture returns to the hub — after any embedded page has exhausted its own WebView history
+ * (EmbeddedWebScreen owns that inner BackHandler, which is composed after this one so it takes precedence).
  *
  * [destination] is hoisted into `AppState` so the bottom bar can pop back to the
  * hub when More is tapped while a sub-page is showing. [webPageLinks] is
- * `AppState.morePageLinks`: the [webPage] is keyed on it and the path, since it
+ * `AppState.morePageLinks`: a web page is keyed on it and the path, since it
  * loads its URL only when built, so a deep link rebuilds it (also for the page
  * already showing).
  */
 @Composable
 fun MoreScreen(
-    credentials: CredentialsManager.Credentials,
     destination: MoreDestination?,
     onSelect: (MoreDestination) -> Unit,
     onBack: () -> Unit,
-    onServerUrlChange: (String) -> Unit,
-    onLogout: () -> Unit,
+    page: @Composable (MoreDestination, Modifier) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenWebPage: (String) -> Unit = {},
     onOpenTab: (MainTab) -> Unit = {},
     openSections: Set<String> = emptySet(),
     onToggleSection: (String) -> Unit = {},
     unreadNotifications: Int = 0,
     hiddenPages: List<String> = emptyList(),
     pinnedPages: List<String> = emptyList(),
-    isAdmin: Boolean? = null,
+    onBar: Collection<MoreDestination> = emptySet(),
+    isAdmin: Boolean = false,
     webPageLinks: Int = 0,
-    webPage: @Composable (url: String, modifier: Modifier) -> Unit = { url, pageModifier ->
-        EmbeddedWebScreen(
-            url = url,
-            baseUrl = credentials.serverUrl,
-            username = credentials.username,
-            authToken = credentials.authToken,
-            isAdmin = isAdmin,
-            modifier = pageModifier,
-        )
-    },
 ) {
-    when (val dest = destination) {
+    when (destination) {
         null ->
             MoreHub(
                 onSelect = onSelect,
@@ -225,28 +223,16 @@ fun MoreScreen(
                 unreadNotifications = unreadNotifications,
                 hiddenPages = hiddenPages,
                 pinnedPages = pinnedPages,
-                isAdmin = isAdmin == true,
+                onBar = onBar,
+                isAdmin = isAdmin,
                 modifier = modifier,
             )
         else -> {
             BackHandler { onBack() }
-            when (dest) {
-                is MoreDestination.Web ->
-                    key(dest.path, webPageLinks) {
-                        webPage(embeddedPageUrl(credentials.serverUrl, dest.path), modifier)
-                    }
-
-                MoreDestination.Live -> LiveScreen(modifier = modifier)
-
-                MoreDestination.Account ->
-                    AccountScreen(
-                        username = credentials.username,
-                        serverUrl = credentials.serverUrl,
-                        onServerUrlChange = onServerUrlChange,
-                        onLogout = onLogout,
-                        onChooseNotificationKinds = { onOpenWebPage("/settings#notifications") },
-                        modifier = modifier,
-                    )
+            if (destination is MoreDestination.Web) {
+                key(destination.path, webPageLinks) { page(destination, modifier) }
+            } else {
+                page(destination, modifier)
             }
         }
     }
@@ -261,14 +247,14 @@ private fun MoreHub(
     unreadNotifications: Int,
     hiddenPages: List<String>,
     pinnedPages: List<String>,
+    onBar: Collection<MoreDestination>,
     isAdmin: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val menu = visibleMoreMenu(moreMenu, hiddenPages, isAdmin, pinnedPages)
+    val menu = visibleMoreMenu(moreMenu, hiddenPages, isAdmin, pinnedPages, onBar)
     val openItem: (MoreItem) -> Unit = { item ->
         val destination = item.destination
-        val tab = (destination as? MoreDestination.Web)?.let { mainTabForPath(it.path) }
-        if (tab != null) onOpenTab(tab) else onSelect(destination)
+        if (destination in onBar) onOpenTab(MainTab.Place(destination)) else onSelect(destination)
     }
     val badge = { item: MoreItem ->
         if (item.destination == NOTIFICATIONS_DESTINATION && unreadNotifications > 0) unreadNotifications else 0
