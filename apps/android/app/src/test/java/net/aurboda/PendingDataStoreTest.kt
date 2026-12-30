@@ -61,11 +61,11 @@ class PendingDataStoreTest {
             waitingForOthers(queue, carol.account),
         )
         assertEquals(
-            "2 entries wait for alice on aurboda.example. They are sent once alice signs in there on this phone.",
+            "2 entries wait for alice on aurboda.example. They can be sent once alice signs in there on this phone.",
             waitingEntriesText(WaitingEntries(alice.account, 2)),
         )
         assertEquals(
-            "1 entry waits for alice on http://192.168.1.5:8080. It is sent once alice signs in there on this phone.",
+            "1 entry waits for alice on http://192.168.1.5:8080. It can be sent once alice signs in there on this phone.",
             waitingEntriesText(WaitingEntries(aliceAtHome, 1)),
         )
     }

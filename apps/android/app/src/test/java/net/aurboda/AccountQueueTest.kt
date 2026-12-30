@@ -144,17 +144,20 @@ class AccountQueueTest {
 
   @Test
   @Config(application = AurbodaApplication::class)
-  fun `with a store that cannot be read the app still starts, and a finished run is queued without an account`() {
+  fun `with a store that cannot be read the app still starts, and a finished run waits without an account until it can`() {
     signIn(carol)
     addPendingEntry(context, entry("old", null))
     KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
     assertThrows(GeneralSecurityException::class.java) { CredentialsManager.getCredentials(context) }
 
     context.onCreate()
-    val run = queueTreadmillActivity(context, PendingActivityPayload("treadmill", "2026-11-01T08:00:00Z"))
+    val run = queueTreadmillActivity(context, PendingActivityPayload("treadmill", "2026-11-01T08:00:00Z"), account = null)
     releasePendingEntry(run.id)
 
     assertEquals(listOf("old", run.id), queued(null))
+
+    claimUnnamedEntries(context) { carol.account }
+    assertEquals(listOf("old", run.id), queued(carol.account))
   }
 
   @Test

@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import net.aurboda.alice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,7 +56,7 @@ class TreadmillAutoLogPrefsTest {
 
   @Test
   fun `the open sessions are kept until they are cleared`() {
-    val sessions = mapOf("AA:01" to session, "AA:02" to session.copy(start_millis = 5_000))
+    val sessions = mapOf("AA:01" to session, "AA:02" to session.copy(start_millis = 5_000, account = alice.account))
 
     TreadmillAutoLogPrefs.saveOpenSessions(context, sessions)
     assertEquals(sessions, TreadmillAutoLogPrefs.openSessions(context))

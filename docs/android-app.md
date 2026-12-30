@@ -87,13 +87,15 @@ by Retry or by the background sync shows up or goes away without leaving the tab
 
 **Whose an entry is.** An entry names the account it was added for (`PendingEntry.account`: the server's
 address and the user name) and is listed and sent only while the app is signed in to that account. After a
-sign-out it waits on the phone, also while another account is signed in, and goes out once its own account is
-signed in again. **Account & server** says how many entries wait for which other account, never what is in them,
-with **Delete**. When the user name is the signed-in one and only the server's address differs, **Move to this
-account** is there too, for a server that got another address. A treadmill session that ends while the app is
-signed out is the last account's (`CredentialsManager.lastAccount`: signing out removes the token and keeps the
-server and the user name). What a version that did not name the account left queued goes to the account signed in
-at the update or, with none, to the first one to sign in after it.
+sign-out it waits on the phone, also while another account is signed in. Once its own account is signed in again
+it is back in the list, and the next background sync or **Retry** sends it. **Account & server** says how many
+entries wait for which other account, never what is in them, with **Delete**. When the user name is the signed-in
+one and only the server's address differs, **Move to this account** is there too, for a server that got another
+address. A treadmill session is the account's that was signed in when the belt started or, if the app was signed
+out then, the last account's (`CredentialsManager.lastAccount`: signing out removes the token and keeps the
+server and the user name); a session that was not logged automatically is the account's that logs it on the
+**Live** screen. What a version that did not name the account left queued goes to the account signed in at the update
+or, with none, to the first one to sign in after it.
 
 Like the web Add data form, the Add tab offers the built-in catalogues. The activity type picker lists
 the [activity type catalogue](features/activity-type-catalog.md)'s types not in use yet under

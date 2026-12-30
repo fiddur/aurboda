@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import net.aurboda.AccountName
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
 import net.aurboda.PendingActivityOutcome
@@ -21,16 +22,20 @@ import net.aurboda.removePendingEntry
 import net.aurboda.sendPendingActivity
 import java.time.Instant
 
-/** Queued with the claim held: the caller sends it with [sendQueuedTreadmillActivity], which releases it. */
+/**
+ * Queued with the claim held: the caller sends it with [sendQueuedTreadmillActivity], which releases it.
+ * Without an [account] it is the last account's.
+ */
 fun queueTreadmillActivity(
   context: Context,
   payload: PendingActivityPayload,
+  account: AccountName?,
 ): PendingEntry {
   val entry =
     PendingEntry(
       data = PendingPayload.Activity(payload),
       created_at = Instant.now().toString(),
-      account = CredentialsManager.lastAccount(context),
+      account = account ?: CredentialsManager.lastAccount(context),
     )
   addPendingEntry(context, entry, claim = true)
   return entry

@@ -230,6 +230,8 @@ class SyncWorker(
    * @return non-null when the server's answer ends the whole run, with the rest of the queue kept.
    */
   private suspend fun processPendingData(credentials: CredentialsManager.Credentials, reporter: SyncProgressReporter): SyncStop? {
+    // One queued while the credential store could not be read names nobody yet.
+    claimUnnamedEntries(applicationContext) { credentials.account }
     val queue = pendingQueueOf(getPendingEntries(applicationContext, credentials.account))
     val entries = queue.toSend
     if (entries.isEmpty()) {

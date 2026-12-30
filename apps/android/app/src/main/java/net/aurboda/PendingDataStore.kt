@@ -152,9 +152,9 @@ fun waitingEntriesText(waiting: WaitingEntries): String {
     val username = waiting.account.username
     val owner = "$username on ${waiting.account.server_url.removePrefix("https://")}"
     return if (waiting.count == 1) {
-        "1 entry waits for $owner. It is sent once $username signs in there on this phone."
+        "1 entry waits for $owner. It can be sent once $username signs in there on this phone."
     } else {
-        "${waiting.count} entries wait for $owner. They are sent once $username signs in there on this phone."
+        "${waiting.count} entries wait for $owner. They can be sent once $username signs in there on this phone."
     }
 }
 
