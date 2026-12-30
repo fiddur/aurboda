@@ -61,14 +61,17 @@ export interface SyncSourceDeps {
   withings?: WithingsClient
 }
 
-type SyncParameter = 'full_resync' | 'start_date'
+const WINDOW = ['full_resync', 'start_date'] as const
 
-interface SourceSync {
-  takes: readonly SyncParameter[]
+type SourceSync = {
   run: (user: string, deps: SyncSourceDeps, options: SyncOptions) => Promise<CallToolResult>
-}
+} & (
+  | { takes: typeof WINDOW }
+  /** `instead` is what to do for the parameter it does not take. A reset does not start every source over. */
+  | { instead: string; takes: readonly ['full_resync'] | readonly [] }
+)
 
-const WINDOW: readonly SyncParameter[] = ['full_resync', 'start_date']
+const START_OVER = 'To start over, call reset_sync_state for it and sync again.'
 
 const failure = (provider: ResettableSyncProvider, error: unknown): string =>
   toolErrorMessage(`sync_source ${provider}`, error)
@@ -112,6 +115,7 @@ const syncWeatherByDefault = (user: string, options?: SyncOptions) =>
 
 const sources: Record<ResettableSyncProvider, SourceSync> = {
   calendar: {
+    instead: 'It always reads the whole calendar.',
     run: async (user) => {
       const { calendars } = await getSettings(user)
       if (!calendars || calendars.length === 0) {
@@ -135,6 +139,7 @@ const sources: Record<ResettableSyncProvider, SourceSync> = {
   },
 
   dropbox: {
+    instead: START_OVER,
     run: async (user, { dropbox }) =>
       dropbox
         ? startedAnswer(dropbox.startSync(user))
@@ -211,6 +216,7 @@ const sources: Record<ResettableSyncProvider, SourceSync> = {
   },
 
   nextcloud: {
+    instead: START_OVER,
     run: (user, { nextcloud }) =>
       answerFromNextcloud(nextcloud, async (service) => ({
         status: await service.startSync(user),
@@ -240,6 +246,7 @@ const sources: Record<ResettableSyncProvider, SourceSync> = {
   },
 
   strava: {
+    instead: 'To read everything again, use full_resync.',
     run: async (user, { stravaQueue }, { fullResync }) => {
       if (!stravaQueue) return errorResponse('Strava integration is not configured on this server.')
       if (!(await getOAuthToken(user, 'strava'))?.access_token) {
@@ -253,6 +260,7 @@ const sources: Record<ResettableSyncProvider, SourceSync> = {
   },
 
   wahoo: {
+    instead: 'It always reads what is not imported yet, from the whole history.',
     run: async (user, { wahoo }) =>
       wahoo
         ? startedAnswer(wahoo.startSync(user))
@@ -280,17 +288,6 @@ const sources: Record<ResettableSyncProvider, SourceSync> = {
   },
 }
 
-const START_OVER = 'To start over, call reset_sync_state for it and sync again.'
-
-/** What to do instead, for each source that does not take every parameter. A reset does not start all of them over. */
-const INSTEAD: Partial<Record<ResettableSyncProvider, string>> = {
-  calendar: 'It always reads the whole calendar.',
-  dropbox: START_OVER,
-  nextcloud: START_OVER,
-  strava: 'To read everything again, use full_resync.',
-  wahoo: 'It always reads what is not imported yet, from the whole history.',
-}
-
 const DESCRIPTION = `Sync data now from Oura, Garmin, Strava, Gravl, RescueTime, Last.fm, Withings, Wahoo, Dropbox, Nextcloud, Home Assistant, calendars or the weather service.
 The same as the POST /sync/ route of the source. A sync continues from the last one. A first sync, and a \`full_resync\`, reaches back as far as given below, or to \`start_date\`; a later sync without \`full_resync\` does not use \`start_date\`, except for weather. A parameter that the provider does not take is an error.
 strava, dropbox, wahoo and nextcloud run in the background: the answer is syncing or already_syncing (or queued, or not_connected), and get_sync_status with the same provider follows them. The others answer when they are done.
@@ -314,12 +311,12 @@ export const registerSyncSourceTool = (server: McpServer, user: string, deps: Sy
     DESCRIPTION,
     { ...syncSourceToolSchema.shape },
     async ({ full_resync, provider, start_date }) => {
-      const { run, takes } = sources[provider]
+      const source = sources[provider]
       const given = { full_resync: full_resync || undefined, start_date }
-      const untaken = untakenParameters(`provider "${provider}"`, given, takes)
-      if (untaken) return errorResponse(`${untaken} ${INSTEAD[provider]}`)
+      const untaken = untakenParameters(`provider "${provider}"`, given, source.takes)
+      if (untaken) return errorResponse('instead' in source ? `${untaken} ${source.instead}` : untaken)
       try {
-        return await run(user, deps, {
+        return await source.run(user, deps, {
           fullResync: full_resync,
           startDate: start_date ? new Date(start_date) : undefined,
         })

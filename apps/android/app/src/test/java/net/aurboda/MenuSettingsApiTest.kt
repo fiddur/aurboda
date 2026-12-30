@@ -39,15 +39,31 @@ class MenuSettingsApiTest {
         """{"success":true,"birth_date":"1980-01-01","calendars":[],"dashboard":null,
            "goals":[{"goal_type":"metric","id":"a0000001-0000-4000-8000-000000000001","metric":"hr_zone_2_sec","min":9000,"window":"7d"}],
            "hr_zone_start":{"1":100,"2":120,"3":140,"4":160,"5":180},"hr_zone_start_source":"default",
-           "hidden_pages":["/meals"],"is_admin":true,"item_icons":{},"rescue_time_key":"secret",
+           "hidden_pages":["/meals"],"is_admin":true,"item_icons":{},"pinned_pages":["/feed","/goals"],"rescue_time_key":"secret",
            "garmin_connected":false,"oura_connected":false,"strava_connected":false}"""
 
     @Test
     fun `reads the menu settings with the token`() = runTest {
         val seen = mutableListOf<Pair<String, String?>>()
-        val http = client(seen) { HttpStatusCode.OK to """{"success":true,"hidden_pages":["/meals"],"is_admin":true}""" }
-        assertEquals(MenuSettings(listOf("/meals"), true), fetchMenuSettings(http, api, "tok"))
+        val http = client(seen) {
+            HttpStatusCode.OK to
+                """{"success":true,"hidden_pages":["/meals"],"is_admin":true,"pinned_pages":["/feed","/goals"]}"""
+        }
+        assertEquals(
+            MenuSettings(hiddenPages = listOf("/meals"), isAdmin = true, pinnedPages = listOf("/feed", "/goals")),
+            fetchMenuSettings(http, api, "tok"),
+        )
         assertEquals(listOf("$api/user/settings/menu" to "Bearer tok"), seen)
+    }
+
+    @Test
+    fun `a server from before pinning has no pinned pages`() = runTest {
+        val seen = mutableListOf<Pair<String, String?>>()
+        val http = client(seen) { HttpStatusCode.OK to """{"success":true,"hidden_pages":["/meals"],"is_admin":true}""" }
+        assertEquals(
+            MenuSettings(hiddenPages = listOf("/meals"), isAdmin = true, pinnedPages = emptyList()),
+            fetchMenuSettings(http, api, "tok"),
+        )
     }
 
     @Test
@@ -56,7 +72,10 @@ class MenuSettingsApiTest {
         val http = client(seen) { url ->
             if (url.endsWith("/menu")) HttpStatusCode.NotFound to """{"error":"Not found"}""" else HttpStatusCode.OK to fullSettings
         }
-        assertEquals(MenuSettings(listOf("/meals"), true), fetchMenuSettings(http, api, "tok"))
+        assertEquals(
+            MenuSettings(hiddenPages = listOf("/meals"), isAdmin = true, pinnedPages = listOf("/feed", "/goals")),
+            fetchMenuSettings(http, api, "tok"),
+        )
         assertEquals(listOf("$api/user/settings/menu" to "Bearer tok", "$api/user/settings" to "Bearer tok"), seen)
     }
 

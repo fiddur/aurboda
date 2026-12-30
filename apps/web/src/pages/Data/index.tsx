@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks'
 import type { DataItem, ItemType } from './dataItem'
 
 import { DateNav } from '../../components/DateNav'
+import { DayViewSwitch } from '../../components/DayViewSwitch'
 import {
   fetchActivities,
   fetchBucketedMetrics,
@@ -398,6 +399,7 @@ export const Data = () => {
   return (
     <div class="page page--full data-page">
       <div class="data-sidebar">
+        <DayViewSwitch current="list" date={dateStr} />
         <DateNav value={dateStr} onChange={handleDateChange} dateFormat="EEE MMM d, yyyy" />
         {hasTimeFilter && (
           <div class="data-time-filter">

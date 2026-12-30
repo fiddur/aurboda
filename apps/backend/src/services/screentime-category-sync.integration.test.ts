@@ -7,6 +7,7 @@ import {
   getScreentimeCategoryById,
   insertActivityTypeDefinition,
   insertScreentimeCategory,
+  updateActivityTypeDefinition,
 } from '../db/index.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { createCategory, modifyCategory, moveCategoryToParent } from './screentime-categories.ts'
@@ -218,6 +219,33 @@ describe('screentime category → activity type sync', () => {
     await moveCategoryToParent(user, reading.id, loud.id)
 
     expect((await getActivityTypeDefinition(user, 'reading'))!.parent_type).toBe('loud')
+  })
+
+  test('moving a category keeps a parent set by hand that runs the other way', async () => {
+    const user = getTestUser()
+    const quiet = await createCategory(user, { name: ['Quiet'], rule_type: 'none' })
+    const loud = await createCategory(user, { name: ['Loud'], rule_type: 'none' })
+    await updateActivityTypeDefinition(user, 'quiet', { parent_type: 'loud' })
+
+    await moveCategoryToParent(user, loud.id, quiet.id)
+
+    expect((await getScreentimeCategoryById(user, loud.id))!.name).toEqual(['Quiet', 'Loud'])
+    expect((await getActivityTypeDefinition(user, 'loud'))!.parent_type).toBeUndefined()
+    expect((await getActivityTypeDefinition(user, 'quiet'))!.parent_type).toBe('loud')
+  })
+
+  test('moving a category where that would close a loop takes its type out of the old parent', async () => {
+    const user = getTestUser()
+    await createCategory(user, { name: ['Hobby'], rule_type: 'none' })
+    const quiet = await createCategory(user, { name: ['Quiet'], rule_type: 'none' })
+    const reading = await createCategory(user, { name: ['Hobby', 'Reading'], rule_type: 'none' })
+    expect((await getActivityTypeDefinition(user, 'reading'))!.parent_type).toBe('hobby')
+    await updateActivityTypeDefinition(user, 'quiet', { parent_type: 'reading' })
+
+    await moveCategoryToParent(user, reading.id, quiet.id)
+
+    expect((await getActivityTypeDefinition(user, 'reading'))!.parent_type).toBeUndefined()
+    expect((await getActivityTypeDefinition(user, 'quiet'))!.parent_type).toBe('reading')
   })
 
   test('concurrent ensureCategoryHasType calls do not error', async () => {

@@ -5,6 +5,7 @@ import { useMemo, useState } from 'preact/hooks'
 
 import type { ActivityTypeDefinition } from '../../state/api'
 
+import { activityTypeHref } from '../../components/activity-type-tab'
 import {
   catalogFieldSummary,
   catalogSuggestionRows,
@@ -258,12 +259,19 @@ function TypeRow({ def }: { def: ActivityTypeDefinition }) {
     <div class="at-row" id={def.name}>
       <div class="at-info">
         <span class="at-color-dot" style={{ background: def.color }} />
-        <a href={`/activity-type/${def.name}`} class="at-display-name">
+        <a href={activityTypeHref(def.name)} class="at-display-name">
           {def.display_name}
         </a>
         <span class="at-name-muted">{def.name}</span>
       </div>
       <div class="at-actions">
+        <a
+          href={activityTypeHref(def.name, { tab: 'settings' })}
+          class="at-edit"
+          aria-label={`Edit ${def.display_name}`}
+        >
+          Edit
+        </a>
         <label class="at-toggle">
           <input
             type="checkbox"

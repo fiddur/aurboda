@@ -22,11 +22,29 @@ Custom activity types can be created on the **Activity Types** page (`/activity-
 | `color`            | Hex color for timeline rendering (e.g., `#ef4444`)                                                                                           |
 | `icon`             | Optional emoji or icon identifier                                                                                                            |
 | `show_on_timeline` | Whether activities of this type appear on the timeline (default: true)                                                                       |
+| `parent_type`      | Optional name of an existing type this one is a kind of; the parent's sessions include its sub-types'                                        |
 
 `display_name` and `display_category` are required, except for a name from the
 [activity type catalogue](activity-type-catalog.md): `POST /activity-types` (or
 `add_activity_type`) with only that name creates the type from its catalogue definition, and any
 field you give overrides the catalogue's.
+
+### The type's page
+
+A type's page (`/activity-type/<name>`) has two tabs:
+
+- **Overview & sessions**, the default: the trend, the timers to start, the
+  [sessions](#sessions-overview), the exercises and muscle groups of a type that has them, and links
+  to the charts. Its name on the Activity Types page and the type badge on an activity open this tab.
+- **Settings & fields** (`?tab=settings`): the display name, icon, color, category, parent type and
+  timeline switch, the [timers](#timers), the
+  [data schema](#data-schema-and-categorical-fields), and renaming or merging the type. **Edit** on
+  the Activity Types page opens it. Leaving it by a link, renaming and merging ask first when
+  settings, schema changes or an open timer are unsaved. The parent type can be any type but the
+  type itself and those below it; merging a type into one below it puts that one in its place.
+
+The built-in kinds of exercise start with the parent Exercise, and Nap and Rest with Sleep. A parent you
+clear stays cleared.
 
 ### Types made from a name
 
@@ -178,7 +196,7 @@ seeded on new databases and filled in on existing ones when the type has no sche
 still exactly an earlier built-in version (before `exercise` was marked categorical, or before
 `set_type`, `rpe`, `rir`, `distance` and `note` were declared) is upgraded in place. Any other
 schema counts as edited and is kept: the built-in schema can be extended (e.g. with a `tempo` item
-field) on the type's page or with `update_activity_type`. Clearing it entirely does not stick, though: a
+field) on the type's **Settings & fields** tab or with `update_activity_type`. Clearing it entirely does not stick, though: a
 `strength_training` type without a schema gets `sets` back on the next deploy, so to drop a field
 edit the schema rather than remove it. The built-in `meditation` and `guided_breathing` types get
 their fields from the [activity type catalogue](activity-type-catalog.md) the same way: filled in
@@ -478,16 +496,17 @@ chart. A trend takes no muscle filter, so switching to the trend drops it.
 
 ## Timers
 
-The type page's **Timers** section holds the type's timers with sounds (at most 5): a count-in, a
-start sound, interval bells, a length with an end sound, and whether the activity stops at the
-length. Each is started from there, from the Add page or from the Activity timers card, and logs an
-activity of the type from the start sound; while one runs the section shows its player. See
+The **Timers** section of the type page's **Settings & fields** tab holds the type's timers with
+sounds (at most 5): a count-in, a start sound, interval bells, a length with an end sound, and
+whether the activity stops at the length. Each is started from the **Overview & sessions** tab, the
+Add page or the Activity timers card, and logs an activity of the type from the start sound; while
+one runs the overview shows its player. See
 [Timers with sounds](activity-timers.md#timers-with-sounds). Renaming a type keeps its timers; a
 merge target keeps its own, and takes the source's when it has none.
 
 ## Sessions Overview
 
-The activity type page (`/activity-type/<name>`) lists the type's sessions (descendant types
+The **Overview & sessions** tab of the activity type page (`/activity-type/<name>`) lists the type's sessions (descendant types
 included) with their length, average and maximum heart rate, minutes in HR zone 3 or higher, a
 box plot of the heart-rate samples and the zone mix. All box plots on a page share one bpm axis,
 so rows compare at a glance.

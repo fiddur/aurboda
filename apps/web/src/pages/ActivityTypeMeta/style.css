@@ -131,6 +131,18 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 20%, transparent);
 }
 
+.activity-type-meta-field-hint {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.activity-type-meta-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
 .activity-type-meta-icon-row {
   display: flex;
   align-items: center;
@@ -367,6 +379,10 @@
   flex-wrap: wrap;
 }
 
+.activity-type-meta-schema-scroll {
+  overflow-x: auto;
+}
+
 .activity-type-meta-schema-table {
   width: 100%;
   border-collapse: collapse;
@@ -394,6 +410,7 @@
   background: transparent;
   color: inherit;
   width: 100%;
+  min-width: 6rem;
   box-sizing: border-box;
 }
 
@@ -640,6 +657,7 @@
 
 .activity-type-meta-log-session {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   min-height: 44px;
   margin-bottom: 1rem;

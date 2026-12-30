@@ -57,6 +57,7 @@ class MoreScreenTest {
             assertEquals(web.links.map { it.href }, app.items.map { it.path() })
             assertEquals(web.links.map { it.label }, app.items.map { it.label })
             assertEquals(web.links.map { it.adminOnly }, app.items.map { it.adminOnly })
+            assertEquals(web.links.map { it.icon }, app.items.map { it.icon })
         }
     }
 
@@ -115,10 +116,85 @@ class MoreScreenTest {
         assertTrue(paths.contains("/reports"))
     }
 
+    private fun pinnedPaths(pinned: List<String>, hidden: List<String> = emptyList(), isAdmin: Boolean = false) =
+        visibleMoreMenu(moreMenu, hidden, isAdmin, pinned).pinned.map { it.path() }
+
+    @Test
+    fun `pinned pages show in the order they were pinned, with their icons, and stay in their sections`() {
+        val menu = visibleMoreMenu(moreMenu, emptyList(), pinnedPages = listOf("/strength", "/meals", "/strength"))
+        assertEquals(listOf("/strength", "/meals"), menu.pinned.map { it.path() })
+        assertEquals(listOf("Strength", "Meals"), menu.pinned.map { it.label })
+        assertTrue(menu.pinned.all { !it.icon.isNullOrEmpty() })
+        val inSections = menu.sections.flatMap { it.items }.map { it.path() }
+        assertTrue(inSections.containsAll(listOf("/strength", "/meals")))
+    }
+
+    @Test
+    fun `nothing is pinned until the user pins`() {
+        assertTrue(moreMenu.pinned.isEmpty())
+        assertTrue(visibleMoreMenu(moreMenu, emptyList()).pinned.isEmpty())
+    }
+
+    @Test
+    fun `a hidden or unknown page and one outside the sections do not show pinned`() {
+        val pinned = listOf("/meals", "/no-such-page", "/settings", "/audit-log", "/feed")
+        assertEquals(listOf("/feed"), pinnedPaths(pinned, hidden = listOf("/meals")))
+    }
+
+    @Test
+    fun `a pinned admin page shows only to admins`() {
+        assertEquals(listOf("/meals"), pinnedPaths(listOf("/admin", "/meals")))
+        assertEquals(listOf("/admin", "/meals"), pinnedPaths(listOf("/admin", "/meals"), isAdmin = true))
+    }
+
     @Test
     fun `a section whose entries are all hidden disappears`() {
         val menu = visibleMoreMenu(moreMenu, listOf("/feed", "/dashboards", "/challenges"))
         assertFalse(menu.sections.any { it.id == "sharing" })
+    }
+
+    private fun entries(hidden: List<String>, isAdmin: Boolean = false, pinned: List<String> = emptyList()) =
+        moreEntries(visibleMoreMenu(moreMenu, hidden, isAdmin, pinned)).map { entry ->
+            when (entry) {
+                is MoreEntry.Section -> entry.section.id
+                is MoreEntry.Page -> entry.item.path()
+            }
+        }
+
+    @Test
+    fun `every section is listed as a section when nothing is hidden`() {
+        assertEquals(navSections.map { it.id }, entries(emptyList()))
+    }
+
+    @Test
+    fun `a section left with one page is that page's row, with its icon`() {
+        val hidden = listOf("/feed", "/challenges")
+        assertEquals(listOf("log", "training", "explore", "/dashboards", "setup"), entries(hidden))
+        val page = moreEntries(visibleMoreMenu(moreMenu, hidden)).filterIsInstance<MoreEntry.Page>().single()
+        assertEquals("Dashboards", page.item.label)
+        assertFalse(page.item.icon.isNullOrEmpty())
+    }
+
+    @Test
+    fun `a section left with one page is not listed when that page shows pinned`() {
+        val hidden = listOf("/feed", "/challenges")
+        assertEquals(listOf("log", "training", "explore", "setup"), entries(hidden, pinned = listOf("/dashboards")))
+        assertEquals(navSections.map { it.id }, entries(emptyList(), pinned = listOf("/dashboards")))
+    }
+
+    @Test
+    fun `a section left with only the admin page is a row for admins and nothing for others`() {
+        val hidden = navSections.single { it.id == "setup" }.links.map { it.href }
+        assertEquals("/admin", entries(hidden, isAdmin = true).last())
+        assertEquals("sharing", entries(hidden).last())
+    }
+
+    @Test
+    fun `the customize entry counts the hidden pages as the web's Settings does`() {
+        assertEquals("Customize menu", customizeMenuLabel(emptyList()))
+        // The same list and number as in the web's menu-settings.test.ts.
+        val hidden = listOf("/add", "/meals", "/audit-log", "/admin", "/settings", "/no-such-page", "/meals")
+        assertEquals("Customize menu (3 hidden)", customizeMenuLabel(hidden))
     }
 
     @Test

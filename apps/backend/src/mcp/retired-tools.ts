@@ -1,3 +1,5 @@
+import { iso8601DateTimeSchema } from '@aurboda/api-spec'
+
 type ToolArguments = Record<string, unknown>
 
 export interface RetiredTool {
@@ -29,6 +31,12 @@ const need =
     ...Object.fromEntries(needed.map((name) => [name, old[name] ?? null])),
     ...keep(...names)(old),
   })
+
+/** It took instants only. `search_notes` reads two dates as a search, which leaves out the comments on entities. */
+const notesWindow = ({ from, to, ...others }: ToolArguments): ToolArguments => {
+  const [start, end] = [from, to].map((value) => iso8601DateTimeSchema.safeParse(value).data)
+  return need(['from', 'to'], 'include_context', 'needs_text', 'tz')({ ...others, from: start, to: end })
+}
 
 const syncWindow = keep('full_resync', 'start_date')
 
@@ -130,7 +138,7 @@ export const RETIRED_TOOLS: Readonly<Record<string, RetiredTool>> = {
     {},
     need(['bucket'], 'end', 'exclude', 'exclude_flagged', 'metrics', 'start', 'tz'),
   ),
-  query_notes: mergedInto('search_notes', {}, need(['from', 'to'], 'include_context', 'needs_text', 'tz')),
+  query_notes: mergedInto('search_notes', {}, notesWindow),
   query_overnight_stays: mergedInto(
     'get_places_summary',
     { view: 'overnight_stays' },
