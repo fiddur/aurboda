@@ -41,6 +41,43 @@ metric to Metric types. That page is also the link's address, so it can be opene
 which is `parentPathFor` in `apps/web/src/components/nav-links.ts`; a page names itself, and the page above where its address does not tell, with `usePageTitle`
 (`apps/web/src/utils/pageTitle.ts`). The Android app shows its own bar instead.
 
+### The bar at the bottom of a narrow screen
+
+When you are signed in, a narrow screen (60em, about 960 px, or less) also has a bar at the bottom, within reach of a thumb:
+
+- **Home** and the **Timeline**.
+- **Add** (+), which opens [Quick capture](#quick-capture).
+- **A page of yours**: the first page you [pinned](#pinning-pages) that is not hidden. Without a pin it is Strength, then
+  Meals, then Feed, the first of them that is not [hidden](#choosing-which-pages-show). A hidden Timeline gives its place
+  to the next page the same way, and a place nothing is left for goes away.
+- **Menu**, which opens the same menu as ☰.
+
+The bar is not there while you are in a workout (`/strength/live`, `/strength/log`, `/strength/hold` and
+`/strength/session/:id`), and a running test, the full-screen Timeline and the exercise picker hide it. Dialogs, sheets and
+the open menu lie over it. The on-screen keyboard covers it. The pages are chosen by `bottomBarLinks` in
+`apps/web/src/components/nav-links.ts`, and where the bar shows by `shouldShowBottomBar` in `apps/web/src/shell.ts`.
+
+A page keeps clear of the bar by itself: the CSS property `--bottom-bar-height` (the safe area of the phone included) is
+set only while there is a bar, and the page content ends that far up. Something fixed to the bottom of the screen
+adds it to its own `bottom`.
+
+The [Android app](../android-app.md#navigation) has its own bottom bar and an Add tab, so its embedded pages never show this one.
+
+### Quick capture
+
+The sheet that **Add** opens, over whatever page you are on. A part with nothing to show is left out:
+
+- **Running**: the [activity timers](activity-timers.md) running now, with Stop and Discard.
+- **Start a timer**: the types on the [Activity timers cards](dashboard.md#activity-timers) of your Home dashboard, at most
+  eight, without those that run. A tap does what the card does: it stops the card's other timers and starts the type, with
+  its sounds if the card has a timer chosen for it, and a card with **Log with one tap** logs a moment. The sheet stays
+  open and says what was logged, with a link to **Add details**.
+- **Check-ins due**: how many [check-ins](check-ins.md) are due now. With one, the link goes straight to its form.
+- **Meal**, **Strength**, **Journal** and **Check-in**, each to where you log it, without the pages you hid.
+- **All options**, the Add page, unless you hid it.
+
+It closes with ✕, Escape, a tap beside it, or any link in it.
+
 ## Pinning pages
 
 Up to six pages can be pinned to the top of the menu, right under Home and Add, so the ones you use every day are one
@@ -76,7 +113,8 @@ can hide the rest, and someone who uses everything keeps it all. Every switch sa
 
 - **It removes the menu link, nothing else.** The page still opens from its address and from links
   on other pages, its data stays, syncs keep running, and the REST API and MCP tools are unchanged.
-- **The menus that follow it:** the web sidebar (expanded and collapsed), the phone menu (☰), and in
+- **The menus that follow it:** the web sidebar (expanded and collapsed), the phone menu (☰), the
+  [bar at the bottom](#the-bar-at-the-bottom-of-a-narrow-screen) with its Quick capture, and in
   the [Android app](../android-app.md#navigation) the More tab and the bottom bar.
 - **Sections go when they are empty.** Hiding Feed, Dashboards and Challenges removes the whole
   **Sharing** section, and so for any section whose pages are all hidden.
