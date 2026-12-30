@@ -60,7 +60,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => render(null, root))
   root.remove()
-  mocks.auth.value.token = 'token'
+  mocks.auth.value = { token: 'token', user: 'maja' }
   mocks.embedded = false
   mocks.sheetGone = false
   mocks.menu = { hidden: [], loaded: true, loading: false, pinned: [] }
@@ -129,6 +129,24 @@ describe('its buttons', () => {
     })
     expect(button('Add')?.getAttribute('aria-expanded')).toBe('true')
     await act(() => root.querySelector<HTMLButtonElement>('.capture button')?.click())
+    expect(root.querySelector('.capture')).toBeNull()
+  })
+
+  it('keep the sheet for as long as the account is the same, and give the next one a sheet of its own', async () => {
+    await open('/verify-email')
+    await act(() => button('Add')?.click())
+    await vi.waitFor(async () => {
+      await flush()
+      expect(root.querySelector('.capture')).not.toBeNull()
+    })
+    const signedIn = async (auth: { token: string; user: string }) => {
+      mocks.auth.value = auth
+      await open('/verify-email')
+    }
+    await signedIn({ token: 'renewed', user: 'maja' })
+    expect(root.querySelector('.capture')).not.toBeNull()
+    await signedIn({ token: 'other', user: 'nils' })
+    expect(bar()).not.toBeNull()
     expect(root.querySelector('.capture')).toBeNull()
   })
 

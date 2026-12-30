@@ -382,7 +382,8 @@ export function Signup() {
     const params = new URLSearchParams(query)
     return params.get('invite') ?? undefined
   }, [query])
-  const next = nextFromQuery(query.next)
+  // Read once: going there changes the query before this page is gone.
+  const [next] = useState(() => nextFromQuery(query.next))
 
   useEffect(() => {
     ensureStatusLoaded()

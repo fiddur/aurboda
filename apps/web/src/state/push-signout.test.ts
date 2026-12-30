@@ -70,8 +70,8 @@ describe('forgetBrowserPush', () => {
 })
 
 describe('dropPushOfNobody', () => {
-  it('unsubscribes a browser nobody is signed in to', async () => {
-    vi.mocked(storedAuth).mockReturnValue({})
+  it.each([{}, { session_ended: true as const }])('unsubscribes a browser that holds %o', async (held) => {
+    vi.mocked(storedAuth).mockReturnValue(held)
     await dropPushOfNobody()
     expect(browserPush.unsubscribe).toHaveBeenCalledOnce()
   })

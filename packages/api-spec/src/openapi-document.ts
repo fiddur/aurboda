@@ -4442,7 +4442,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            'Subscribe a browser: the body is its `PushSubscription` JSON. The subscription counts until the session that makes this request is ended. Subscribing the same endpoint again updates it. The endpoint must be an HTTPS URL on a public address. A user keeps at most 20 subscriptions; past that one whose session has ended is dropped, else the one that has gone longest without a push.',
+            'Subscribe a browser: the body is its `PushSubscription` JSON. The browser gets pushes until the session that makes this request is ended. Subscribing the same endpoint again updates it. The endpoint must be an HTTPS URL on a public address. A user keeps at most 20 subscriptions; past that one whose session has ended is dropped, else the one that has gone longest without a push.',
           requestBody: { content: { 'application/json': { schema: addPushSubscriptionBodySchema } } },
           responses: {
             200: {
