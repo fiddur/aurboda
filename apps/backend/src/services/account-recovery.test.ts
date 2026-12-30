@@ -107,7 +107,7 @@ const setup = ({
     auth: { createToken: (username) => `session-for-${username}` },
     now,
   })
-  const createSessionToken = vi.fn((username: string, issuedAt?: Date) =>
+  const createSessionToken = vi.fn((username: string, issuedAt: Date) =>
     confirmations.signIn(username, { issuedAt }),
   )
   const audit = vi.fn(async () => {})
@@ -357,6 +357,16 @@ describe('completeRecovery', () => {
     expect((await recovery.completeRecovery('token-1')).ok).toBe(true)
     expect(txAccounts.setSessionsValidFrom).not.toHaveBeenCalled()
     expect(sessionsEnded).not.toHaveBeenCalled()
+  })
+
+  test('without a password: the session counts from before the link was checked', async () => {
+    const { advance, centralDb, createSessionToken, recovery, txAccounts } = await requested()
+    txAccounts.getUserAccount.mockImplementationOnce(async (username) => {
+      advance(1000)
+      return centralDb.getUserAccount(username)
+    })
+    expect((await recovery.completeRecovery('token-1')).ok).toBe(true)
+    expect(createSessionToken).toHaveBeenCalledExactlyOnceWith('alice', new Date(T0))
   })
 
   test('a refused link ends no sessions', async () => {

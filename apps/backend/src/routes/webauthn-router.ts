@@ -67,6 +67,7 @@ interface WebAuthnRouterDeps {
   recordPasskeyCount?: (username: string) => Promise<void>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
+  now?: () => Date
 }
 
 export const createWebAuthnRouter = ({
@@ -80,6 +81,7 @@ export const createWebAuthnRouter = ({
   loginMethods,
   recordPasskeyCount,
   startEmailVerification,
+  now = () => new Date(),
 }: WebAuthnRouterDeps): TypedRouter => {
   const router = typedRouter()
 
@@ -362,12 +364,13 @@ export const createWebAuthnRouter = ({
       }
 
       try {
+        const checkedFrom = now()
         const result = await webAuthn.verifyAuthentication(response)
         if (!result.verified || !result.user) {
           res.status(401).json({ error: 'Verification failed', success: false, verified: false })
           return
         }
-        const token = await confirmations.signIn(result.user)
+        const token = await confirmations.signIn(result.user, { issuedAt: checkedFrom })
         const isAdmin = await centralDb.isAdmin(result.user)
         res.json({
           is_admin: isAdmin,

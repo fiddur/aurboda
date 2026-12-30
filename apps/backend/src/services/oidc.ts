@@ -137,7 +137,7 @@ export interface OidcServiceDeps {
   ) => Promise<void>
   usernameTaken: (username: string) => Promise<boolean>
   loginMethods: LoginMethodCounter
-  createSessionToken: (username: string) => Promise<string>
+  createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   startEmailVerification?: (username: string) => void
   redirectUri: string
   webHost: string
@@ -287,10 +287,11 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     kind: OidcCodeKind,
     provider: OidcProviderRecord,
     identity: OidcIdentity,
-    fields: { username: string | null; invitation: string | null; verifier_hash: string },
+    fields: Pick<OidcCodeRecord, 'answered_at' | 'invitation' | 'username' | 'verifier_hash'>,
   ): Promise<string> => {
     const code = randomToken()
     await store.saveOidcCode({
+      answered_at: fields.answered_at,
       code_hash: hashOidcSecret(code),
       created_at: now(),
       email: identity.email ?? null,
@@ -353,9 +354,11 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     provider: OidcProviderRecord,
     flow: OidcFlowRecord,
     identity: OidcIdentity,
+    answeredAt: Date,
   ) => {
     if (!flow.username) return returnTo(flow).error('failed')
     const code = await issueCode('link', provider, identity, {
+      answered_at: answeredAt,
       invitation: null,
       username: flow.username,
       verifier_hash: flow.verifier_hash,
@@ -367,12 +370,14 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     provider: OidcProviderRecord,
     flow: OidcFlowRecord,
     identity: OidcIdentity,
+    answeredAt: Date,
   ) => {
     const address = returnTo(flow)
     const existing = await store.getOidcLinkBySubject(identity.iss, identity.sub)
     if (existing) {
       await store.recordOidcLogin(existing.id, identity.email ?? null, now())
       const code = await issueCode('login', provider, identity, {
+        answered_at: answeredAt,
         invitation: null,
         username: existing.username,
         verifier_hash: flow.verifier_hash,
@@ -389,6 +394,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       return address.error('email_in_use')
     }
     const code = await issueCode('signup', provider, identity, {
+      answered_at: answeredAt,
       invitation: flow.invitation,
       username: null,
       verifier_hash: flow.verifier_hash,
@@ -398,6 +404,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
   return {
     callback: async (params) => {
+      const answeredAt = now()
       const state = params.get('state')
       if (!state) return loginError('expired')
       const flow = await store.takeOidcFlow(hashOidcSecret(state))
@@ -417,8 +424,8 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       if (!emailDomainAllowed(provider, identity)) return fail('domain_not_allowed')
 
       return flow.intent === 'link'
-        ? issueLinkCode(provider, flow, identity)
-        : completeLogin(provider, flow, identity)
+        ? issueLinkCode(provider, flow, identity, answeredAt)
+        : completeLogin(provider, flow, identity, answeredAt)
     },
 
     completeLink: async (username, code, verifier) => {
@@ -455,7 +462,8 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       return {
         is_admin: await store.isAdmin(record.username),
         ok: true,
-        token: await deps.createSessionToken(record.username),
+        // Counts from the provider's answer, so sessions ended since then end this one too.
+        token: await deps.createSessionToken(record.username, record.answered_at ?? record.created_at),
         username: record.username,
       }
     },
