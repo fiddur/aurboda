@@ -34,6 +34,7 @@ import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginMethodCounter } from '../services/login-methods.ts'
 import type { SessionConfirmations } from '../services/session-confirmations.ts'
+import type { WaysIn } from '../services/ways-in.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
 
@@ -44,6 +45,7 @@ import { dropUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { insertWebAuthnCredential } from '../db/webauthn.ts'
 import { recordNewAccount } from '../services/account-plan.ts'
 import { signupGateRefusal } from '../services/account-signup.ts'
+import { askingToken } from '../services/bearer-user.ts'
 import { LAST_LOGIN_METHOD_ERROR } from '../services/login-methods.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { type SignupBudget, tooManySignupsMessage } from '../services/rate-limit.ts'
@@ -61,6 +63,7 @@ interface WebAuthnRouterDeps {
   invitationAuth: InvitationAuth
   signupBudget: SignupBudget
   userDb: Client
+  waysIn: Pick<WaysIn, 'changeSignedIn'>
   /** Refuses deleting the last passkey of an account that has no other way to log in. */
   loginMethods?: LoginMethodCounter
   /** Stores the account's passkey count in the central database after a change. */
@@ -78,6 +81,7 @@ export const createWebAuthnRouter = ({
   invitationAuth,
   signupBudget,
   userDb,
+  waysIn,
   loginMethods,
   recordPasskeyCount,
   startEmailVerification,
@@ -415,20 +419,23 @@ export const createWebAuthnRouter = ({
     authMiddleware,
     sessionOnly,
     async (req, res) => {
-      if (loginMethods && (await loginMethods(req.user!)) <= 1) {
-        const credentials = await webAuthn.listCredentials(req.user!)
-        if (credentials.some((credential) => credential.credential_id === req.params.id)) {
-          res.status(409).json({ error: LAST_LOGIN_METHOD_ERROR, success: false })
+      const user = req.user!
+      await waysIn.changeSignedIn(user, askingToken(req), async () => {
+        if (loginMethods && (await loginMethods(user)) <= 1) {
+          const credentials = await webAuthn.listCredentials(user)
+          if (credentials.some((credential) => credential.credential_id === req.params.id)) {
+            res.status(409).json({ error: LAST_LOGIN_METHOD_ERROR, success: false })
+            return
+          }
+        }
+        const ok = await webAuthn.deleteCredential(user, req.params.id)
+        if (!ok) {
+          res.status(404).json({ error: 'Credential not found', success: false })
           return
         }
-      }
-      const ok = await webAuthn.deleteCredential(req.user!, req.params.id)
-      if (!ok) {
-        res.status(404).json({ error: 'Credential not found', success: false })
-        return
-      }
-      await passkeysChanged(req.user!)
-      res.json({ success: true })
+        await passkeysChanged(user)
+        res.json({ success: true })
+      })
     },
   )
 

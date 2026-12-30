@@ -101,7 +101,8 @@ Over the API it is `POST /account/password` `{ current_password, new_password }`
 `{ success, token }`: `401` for a wrong current password, or when the session was ended while the
 request ran (the error says whether the password was changed by then), `409` for an account without a
 password sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
-then only says so), `429` after too many failed sign-ins. It needs a signed-in session: an API token
+then only says so), `429` after too many failed sign-ins, `503` when
+[another change](#one-change-at-a-time) is still being saved. It needs a signed-in session: an API token
 is refused with `403`, and there is no MCP tool. A read-only account can change its password.
 
 ## Removing your password
@@ -117,8 +118,23 @@ to a verified address.
 
 Over the API it is `DELETE /account/password` `{ current_password }`, which answers
 `{ success, token }`: `401` for a wrong current password or a session ended meanwhile, as above, `409` for an account without a password
-sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
-change it needs a signed-in session and has no MCP tool.
+sign-in and for one whose password is its only way in, `429` after too many failed sign-ins, `503` when
+[another change](#one-change-at-a-time) is still being saved. Like a change it needs a signed-in session
+and has no MCP tool.
+
+## One change at a time
+
+Changes to how an account signs in run one after the other for each account: setting, changing or removing
+the password, deleting a passkey, and unlinking a provider. So the check that another way in is left always
+sees the result of the change before it.
+
+A change waits up to 10 seconds for its turn, then it answers `503` and changes nothing: try again. One whose
+session was ended while it waited answers `401` and changes nothing either. A reset by email goes before the
+changes that wait in Settings; when it has to give up, its link stays unused. Signing in, adding a passkey or a
+provider, and **Sign out everywhere** never wait.
+
+The order is kept in the backend process, so it is not shared between the two versions that run during a
+deploy. A change that hangs keeps the others out for a minute at most; after that they can go ahead.
 
 ## How long a session lasts
 

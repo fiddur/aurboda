@@ -479,6 +479,7 @@ import {
   startUsageFlushing,
 } from './services/usage-recorder.ts'
 import { createWahooService } from './services/wahoo.ts'
+import { createWaysIn } from './services/ways-in.ts'
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
@@ -1132,6 +1133,7 @@ const main = async () => {
     passwordSignIn,
     store: centralDb,
   })
+  const waysIn = createWaysIn({ auth })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
@@ -1148,6 +1150,7 @@ const main = async () => {
       await accounts.setPasswordLogin(user, true)
     },
     verificationLimiter: createTokenBucketLimiter(RATE_LIMITS.verification_mails, Date.now),
+    waysIn,
     webHost,
   })
   const accountEmail: AccountEmailDeps = {
@@ -1190,6 +1193,7 @@ const main = async () => {
       passwordSignIn,
       setPasswordLogin: centralDb.setPasswordLogin,
     }),
+    waysIn,
   }
   const sessionRevocation = createSessionRevocation({
     audit: (user, message, details) => auditInfo(user, 'auth', message, details),
@@ -2444,6 +2448,7 @@ const main = async () => {
     oidc,
     loginMethods,
     recordPasskeyCount: passwordOnly.recordPasskeyCount,
+    waysIn,
     webHost,
     webIndexPath,
     wellKnown,

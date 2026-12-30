@@ -57,6 +57,7 @@ import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { HrSettingsChanged, ProfileChanged } from '../services/settings.ts'
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 import type { RetroEnrichTrigger } from '../services/timeline-retro-enrich.ts'
+import type { WaysIn } from '../services/ways-in.ts'
 import type { WebPush } from '../services/web-push.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
@@ -266,6 +267,7 @@ interface RestRoutesDeps {
   loginMethods: LoginMethodCounter
   /** Stores an account's passkey count in the central database after a change. */
   recordPasskeyCount: (username: string) => Promise<void>
+  waysIn: WaysIn
   wellKnown: WellKnownConfig
   userDb: Client
   feedDeliver: FeedDeliver
@@ -389,6 +391,7 @@ export const mountRestRouters = ({
   oidc,
   loginMethods,
   recordPasskeyCount,
+  waysIn,
   wellKnown,
   userDb,
 }: RestRoutesDeps): void => {
@@ -429,6 +432,7 @@ export const mountRestRouters = ({
       clientIp: oidc.clientIp,
       discovery: oidc.discovery,
       loginNext: oidc.loginNext,
+      waysIn,
     }),
   )
   httpd.use('/reports', createReportsRouter(authMiddleware))
@@ -663,6 +667,7 @@ export const mountRestRouters = ({
       signupBudget,
       startEmailVerification,
       userDb,
+      waysIn,
       webAuthn,
     }),
   )

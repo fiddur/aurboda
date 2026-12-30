@@ -36,17 +36,20 @@ describe('the places that resolve a credential', () => {
     ])
   })
 
-  test('ask for the token of a request only where a session is swapped or read about', () => {
+  test('ask for the token of a request only where a session is swapped, read about or checked again', () => {
     expect(filesWith(/\baskingToken\(/), HOW_TO_ADD).toEqual([
       'api/auth-routes.ts',
       'routes/account-router.ts',
+      'routes/oidc-router.ts',
+      'routes/webauthn-router.ts',
     ])
   })
 
-  test('ask whether a session has ended only where one is swapped', () => {
+  test('ask whether a session has ended only where one is swapped or changes a way in', () => {
     expect(filesWith(/\bisSignedIn\(/), HOW_TO_ADD).toEqual([
       'api/auth-routes.ts',
       'services/password-change.ts',
+      'services/ways-in.ts',
     ])
   })
 

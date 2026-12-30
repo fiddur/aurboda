@@ -328,8 +328,9 @@ An account created through a provider has a password nobody knows. Setting one t
 
 The ways into an account are its password (unless the account was created through a provider and
 no password was set since), each passkey and each provider link. Unlinking a provider and deleting
-a passkey are refused while it is the last one, and so is removing the password. `GET
-/account/oidc/links` returns the count as `login_methods`.
+a passkey are refused while it is the last one, and so is removing the password. Two of these at once run
+[one after the other](account-recovery.md#one-change-at-a-time), so the second counts what the first left.
+`GET /account/oidc/links` returns the count as `login_methods`.
 
 ## How it works
 
