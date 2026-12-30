@@ -15,7 +15,9 @@ import {
   createChallenge,
   insertActivity,
   insertTimeSeries,
+  listChallengeMembers,
   upsertChallengeMember,
+  upsertUserSettings,
 } from '../db/index.ts'
 import { createRolePool, type UserDb } from '../db/pool.ts'
 import {
@@ -27,7 +29,9 @@ import {
   type TestDatabase,
 } from '../test/db-test-helper.ts'
 import { fetchMemberData } from './challenge-federation.ts'
+import { getOwnChallengeTests } from './challenge-scorecard.ts'
 import { getChallengeStandings } from './challenge-standings.ts'
+import { scorecardTemplates } from './scorecard/templates.ts'
 
 vi.mock('./challenge-federation.ts', async (importActual) => {
   const actual = await importActual<typeof FederationModule>()
@@ -72,6 +76,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'resting_heart_rate',
+        scorecard: null,
         source_type: 'metric',
         unit: 'bpm',
       },
@@ -152,6 +157,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'resting_heart_rate',
+        scorecard: null,
         source_type: 'metric',
         unit: 'bpm',
       },
@@ -203,6 +209,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },
@@ -247,6 +254,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },
@@ -292,6 +300,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'resting_heart_rate',
+        scorecard: null,
         source_type: 'metric',
         unit: 'bpm',
       },
@@ -335,15 +344,16 @@ describe('getChallengeStandings integration', () => {
       filter_value: null,
       measure: null,
       pattern: 'strength_score',
+      scorecard: null,
       source_type: 'metric',
       unit: '%',
     }
 
-    const hosted = async (spec: ChallengeSpecFields) => {
+    const hosted = async (spec: ChallengeSpecFields, end_ts: Date = end) => {
       const user = getTestUser()
       const challenge = await createChallenge(user, {
         announce_winner: true,
-        end_ts: end,
+        end_ts,
         is_public: true,
         name: 'Strength improvement',
         spec,
@@ -397,6 +407,9 @@ describe('getChallengeStandings integration', () => {
       expect(read(fresh)).toEqual(expected)
       expect(fresh[0].buckets).toEqual([{ bucket_start: '2026-06-10T00:00:00.000Z', value: 5 }])
 
+      expect(fresh[0].breakdown?.[0]).toEqual({ baseline: 60, current: 63, id: 'chest' })
+      expect(fresh[2].breakdown?.[0]).toEqual({ baseline: null, current: null, id: 'chest' })
+
       const cached = await getChallengeStandings(user, challenge)
       expect(read(cached)).toEqual(expected)
       expect(fetchMemberData).toHaveBeenCalledTimes(1)
@@ -422,6 +435,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: 'Push-up',
         measure: 'max_reps',
         pattern: 'strength_training',
+        scorecard: null,
         source_type: 'activity_type',
       })
       vi.mocked(fetchMemberData).mockResolvedValueOnce({
@@ -444,6 +458,124 @@ describe('getChallengeStandings integration', () => {
       const stale = await getChallengeStandings(user, challenge, { refresh: true })
       expect(read(stale)).toEqual(expected)
       expect(stale[1].stale).toBe(true)
+    })
+
+    describe('over an assessment', () => {
+      const { areas, name } = scorecardTemplates[0]
+      const spec: ChallengeSpecFields = {
+        ...improvementSpec,
+        aggregation: 'change',
+        pattern: 'scorecard',
+        scorecard: { areas, name },
+        source_type: 'scorecard',
+        unit: 'points',
+      }
+      const hang = (who: string, time: string, seconds: number) =>
+        insertActivity(who, {
+          activity_type: 'strength_training',
+          data: { sets: [{ exercise: 'Dead Hang', set_type: 'normal', time: seconds }] },
+          end_time: new Date(new Date(time).getTime() + 3_600_000),
+          source: 'aurboda',
+          start_time: new Date(time),
+        })
+      const vo2 = (who: string, time: string, value: number) =>
+        insertTimeSeries(who, [{ metric: 'vo2_max', source: 'manual', time: new Date(time), value }])
+      const testOf = (standing: ChallengeStanding, id: string) => standing.breakdown?.find((t) => t.id === id)
+
+      beforeEach(() => {
+        vi.mocked(fetchMemberData).mockResolvedValue({
+          aggregation: 'change',
+          baseline: 50,
+          breakdown: [
+            { baseline: 60, current: 500, id: 'vo2_max' },
+            { baseline: 10, current: 20, id: 'my_secret_test' },
+          ],
+          buckets: [],
+          current: 51,
+          last_updated: null,
+          source_type: 'scorecard',
+          success: true,
+          total: 1,
+        })
+      })
+
+      test('ranks by points gained and shows the tests of the card, whoever has a scorecard', async () => {
+        const user = getTestUser()
+        await upsertUserSettings(user, { sex: 'male' })
+        await vo2(user, '2026-05-01T08:00:00Z', 40)
+        await vo2(user, '2026-06-10T08:00:00Z', 45)
+        await hang(user, '2026-05-10T17:00:00Z', 30)
+        await hang(user, '2026-06-05T17:00:00Z', 45)
+        await hang('other', '2026-06-02T17:00:00Z', 45)
+        await hang('other', '2026-06-20T17:00:00Z', 60)
+        const challenge = await hosted(spec)
+
+        const standings = await getChallengeStandings(user, challenge)
+        expect(read(standings)).toEqual([
+          [user, 1.41, 6.56, 7.97],
+          ['remote-bob', 1, 50, 51],
+          ['other', 0.78, 2.34, 3.12],
+        ])
+        expect(testOf(standings[0], 'vo2_max')).toEqual({ baseline: 80, current: 90, id: 'vo2_max' })
+        expect(testOf(standings[0], 'dead_hang')).toEqual({ baseline: 50, current: 75, id: 'dead_hang' })
+        expect(testOf(standings[0], 'push_ups')).toEqual({ baseline: null, current: null, id: 'push_ups' })
+        expect(standings[0].buckets).toEqual([
+          { bucket_start: '2026-06-05T00:00:00.000Z', value: 0.78 },
+          { bucket_start: '2026-06-10T00:00:00.000Z', value: 0.63 },
+        ])
+        expect(standings[1].breakdown).toEqual([{ baseline: 60, current: 200, id: 'vo2_max' }])
+      })
+
+      test('keeps a local member until something it follows from changes', async () => {
+        const user = getTestUser()
+        await hang(user, '2026-05-10T17:00:00Z', 30)
+        const challenge = await hosted(spec)
+        const cacheOf = async () =>
+          (await listChallengeMembers(user, challenge.id)).find((m) => m.local_user === user)
+
+        const standingOf = async () =>
+          (await getChallengeStandings(user, challenge)).find((s) => s.display_name === user)
+
+        const first = await standingOf()
+        const stored = await cacheOf()
+        expect(stored).toMatchObject({ cached_breakdown: first?.breakdown, cached_total: 0 })
+        expect(await standingOf()).toEqual(first)
+        expect((await cacheOf())?.last_fetched_at).toEqual(stored?.last_fetched_at)
+
+        await hang(user, '2026-06-05T17:00:00Z', 45)
+        expect((await standingOf())?.total).toBe(0.78)
+        expect((await cacheOf())?.cache_stamp).not.toBe(stored?.cache_stamp)
+      })
+
+      test('a member sees their own results on the tests, and nobody else theirs', async () => {
+        const user = getTestUser()
+        await vo2(user, '2026-06-10T08:00:00Z', 45)
+        await hang(user, '2026-05-10T17:00:00Z', 30)
+        await hang(user, '2026-06-05T17:00:00Z', 45)
+        const challenge = await hosted(spec)
+        const own = (who: string) =>
+          getOwnChallengeTests({
+            challengeUrl: `https://local/u/${user}/${challenge.slug}`,
+            now: new Date('2026-06-15T00:00:00Z'),
+            user: who,
+            webHost: 'https://local',
+          })
+
+        const result = await own(user)
+        const rows = result.ok ? result.areas.flatMap((area) => area.rows) : []
+        expect(rows).toHaveLength(19)
+        expect(rows.find((row) => row.id === 'dead_hang')).toMatchObject({
+          current_points: 75,
+          points: 75,
+          start_points: 50,
+          unit: 's',
+          value: 45,
+        })
+        const vo2Row = rows.find((row) => row.id === 'vo2_max')
+        expect(vo2Row).toMatchObject({ missing: ['sex'], value: 45 })
+        expect(vo2Row).not.toHaveProperty('current_points')
+        expect(await own('other')).toMatchObject({ ok: false, status: 404 })
+      })
     })
   })
 })

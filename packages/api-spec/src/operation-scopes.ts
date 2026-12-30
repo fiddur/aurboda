@@ -56,6 +56,7 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'POST /autoshare-rules/preview',
     'GET /challenges',
     'GET /challenges/discover',
+    'GET /challenges/own-tests',
     'GET /challenges/participations/mine',
     'GET /challenges/participations/{id}',
     'GET /challenges/preview',

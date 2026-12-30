@@ -1,6 +1,7 @@
 /** Reads what an improvement challenge is measured on: metric readings, or the records of one exercise. */
 import {
   type ActivityMeasure,
+  type ChallengeBreakdownItem,
   type ChallengeEffectiveBucketSize,
   recordMeasures,
   strengthScoreGroups,
@@ -14,6 +15,7 @@ import { getTimeBucketStarts, getTimeSeriesWithSource } from '../db/index.ts'
 import { normalizeItemValue } from './activity-measures.ts'
 import {
   baselineSince,
+  compositeBreakdown,
   compositeReadings,
   type Improvement,
   improvementSeries,
@@ -47,7 +49,7 @@ const strengthReadings = async (
   user: string,
   metric: string,
   { end, start }: ImprovementWindow,
-  now: number,
+  now: Date,
 ): Promise<Reading[]> => {
   const rows = await getTimeSeriesWithSource(
     user,
@@ -56,28 +58,42 @@ const strengthReadings = async (
     end,
   )
   return rows.map(({ time, value }) => ({
-    time: new Date(Math.min(time.getTime() + HALF_DAY_MS - 1, now)),
+    time: new Date(Math.min(time.getTime() + HALF_DAY_MS - 1, now.getTime())),
     value,
   }))
+}
+
+export interface ImprovementReadings {
+  /** What the overall strength score is made of: the muscle groups */
+  breakdown?: ChallengeBreakdownItem[]
+  readings: Reading[]
 }
 
 const metricReadings = async (
   user: string,
   metric: string,
   window: ImprovementWindow,
-): Promise<Reading[]> => {
-  // One clock for all groups: today's rows are read as of now, and the groups are matched by time.
-  const now = Date.now()
+  now: Date,
+): Promise<ImprovementReadings> => {
   if (metric === strengthScoreMetricOf()) {
     const groups = await Promise.all(
-      strengthScoreGroups.map((group) => strengthReadings(user, strengthScoreMetricOf(group), window, now)),
+      strengthScoreGroups.map(async (id) => ({
+        id,
+        readings: await strengthReadings(user, strengthScoreMetricOf(id), window, now),
+      })),
     )
-    return compositeReadings(groups, window.start)
+    return {
+      breakdown: compositeBreakdown(groups, window),
+      readings: compositeReadings(
+        groups.map(({ readings }) => readings),
+        window.start,
+      ),
+    }
   }
   if ((strengthScoreMetrics as readonly string[]).includes(metric)) {
-    return strengthReadings(user, metric, window, now)
+    return { readings: await strengthReadings(user, metric, window, now) }
   }
-  return getTimeSeriesWithSource(user, metric, baselineSince(window.start), window.end)
+  return { readings: await getTimeSeriesWithSource(user, metric, baselineSince(window.start), window.end) }
 }
 
 /**
@@ -119,9 +135,12 @@ export const loadImprovementReadings = async (
   user: string,
   spec: ChallengeSpecFields,
   window: ImprovementWindow,
-): Promise<Reading[]> => {
-  if (spec.source_type === 'metric') return metricReadings(user, spec.pattern, window)
-  return isRecordMeasure(spec.measure) ? recordReadings(user, spec, spec.measure, window) : []
+  now: Date,
+): Promise<ImprovementReadings> => {
+  if (spec.source_type === 'metric') return metricReadings(user, spec.pattern, window, now)
+  return {
+    readings: isRecordMeasure(spec.measure) ? await recordReadings(user, spec, spec.measure, window) : [],
+  }
 }
 
 export const scoreImprovement = async (

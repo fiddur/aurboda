@@ -33,6 +33,7 @@ import { bannerUrlFor } from '../services/challenge-banner.ts'
 import { joinChallenge, leaveChallenge, previewChallenge } from '../services/challenge-federation.ts'
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
 import { announcementPending } from '../services/challenge-results.ts'
+import { challengeCardError, getOwnChallengeTests } from '../services/challenge-scorecard.ts'
 import { serializeParticipation, specToApi, toSpecFields } from '../services/challenge-spec.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'
 import {
@@ -124,7 +125,7 @@ export const registerChallengeTools = (
 
   server.tool(
     'list_challenges',
-    `List challenges (federated competitions on a metric or activity type over a date span): those you host, those you joined, or open ones hosted by people you follow.
+    `List challenges (federated competitions on a metric, an activity type or the tests of a fitness scorecard over a date span): those you host, those you joined, or open ones hosted by people you follow.
 - hosted (default): those you host.
 - joined: those you joined, on this or another Aurboda instance: name, host, window and spec. A challenge hosted on this instance shows its current name, window and scoring; one hosted elsewhere refreshes its name from the host every few hours.
 - open: ongoing or upcoming public challenges hosted by people you follow, on this or any Aurboda instance, that you have not joined, as \`challenges\` (ongoing first, soonest to end), with how many servers did not answer in \`peers_unreachable\`. Join one with join_challenge and its share_url.`,
@@ -159,14 +160,21 @@ export const registerChallengeTools = (
     }
   }
 
+  const ownTestsAt = async (challengeUrl: string) => {
+    if (!deps.webHost) return errorResponse(NO_FEDERATION)
+    const result = await getOwnChallengeTests({ challengeUrl, now: new Date(), user, webHost: deps.webHost })
+    return result.ok ? jsonResponse({ areas: result.areas }) : errorResponse(result.error)
+  }
+
   server.tool(
     'get_challenge',
     `Get one challenge: one you host (with its standings or members), one you joined, or any by its URL without joining it. Give exactly one of id, participation_id and challenge_url.
 - id, view challenge (default): name, spec, date range, visibility, share URL and banner.
-- id, view standings: each member's series per bucket and score (the cumulative total, the best bucket for a max challenge, or the improvement in percent for pct_change, with the start value in baseline and the value now in current; a null baseline is no result yet, ranked last), with the bucket size the series were aggregated with. Remote members come from a cache of up to five minutes, flagged stale when the last fetch failed; refresh fetches every one of them again.
+- id, view standings: each member's series per bucket and score (the cumulative total, the best bucket for a max challenge, the improvement in percent for pct_change, or the points gained for change, with the start value in baseline and the value now in current; a null baseline is no result yet, ranked last; breakdown has the points per test or muscle group), with the bucket size the series were aggregated with. Remote members come from a cache of up to five minutes, flagged stale when the last fetch failed; refresh fetches every one of them again.
 - id, view members: the members on this and other instances: id, display name, profile URL and whether they are active or withdrew. Remove one with remove_challenge_member.
 - participation_id: your participation, the host's page URL and, when the host can be read, the challenge and its standings as the host's page shows them.
-- challenge_url: name, host, window and what it counts, as join_challenge would join it. Works for challenges on this or another Aurboda instance.`,
+- challenge_url: name, host, window and what it counts, as join_challenge would join it. Works for challenges on this or another Aurboda instance.
+- challenge_url, view own_tests: your own results on the tests of an assessment challenge (one on a scorecard) you host or have joined: value, points at the start and now, what is missing and what has expired. Only you are shown them.`,
     { ...getChallengeToolSchema.shape },
     async ({ challenge_url, id, participation_id, refresh, view }) => {
       const chosen = Object.entries({ challenge_url, id, participation_id }).filter(
@@ -176,13 +184,16 @@ export const registerChallengeTools = (
         return errorResponse('Give exactly one of id, participation_id and challenge_url.')
       }
       if (id === undefined) {
-        const untaken = untakenParameters(chosen[0]![0], { refresh, view }, [])
+        const ownTests = challenge_url !== undefined && view === 'own_tests'
+        const untaken = untakenParameters(chosen[0]![0], { refresh, view }, ownTests ? ['view'] : [])
         if (untaken) return errorResponse(untaken)
+        if (ownTests) return ownTestsAt(challenge_url)
         return participation_id === undefined
           ? challengeAt(challenge_url!)
           : joinedChallenge(participation_id)
       }
       const shown = view ?? 'challenge'
+      if (shown === 'own_tests') return errorResponse('view "own_tests" is taken only with challenge_url.')
       const untaken = untakenParameters(
         `view "${shown}"`,
         { refresh },
@@ -209,9 +220,11 @@ export const registerChallengeTools = (
 
   server.tool(
     'create_challenge',
-    'Create a challenge you host. You are automatically a member. Times are ISO 8601 instants; pick start_ts at the first day midnight and end_ts at the midnight after the last day (in the given timezone). For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value take it over one exercise: most push-ups in a month is measure total_reps with aggregation sum, the most push-ups in one set is measure max_reps with aggregation max (the best bucket wins), both with filter_field sets.exercise and filter_value Push-ups. To let people of any level compete, aggregation pct_change with unit % scores each member by how much they improved, in percent of their own start value (from the 90 days before start_ts, else their first day in the challenge): on the metrics strength_score, strength_score_<group> and vo2_max, or on one exercise with measure e1rm, max_weight, max_time or max_reps and filter_field sets.exercise.',
+    'Create a challenge you host. You are automatically a member. Times are ISO 8601 instants; pick start_ts at the first day midnight and end_ts at the midnight after the last day (in the given timezone). For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value take it over one exercise: most push-ups in a month is measure total_reps with aggregation sum, the most push-ups in one set is measure max_reps with aggregation max (the best bucket wins), both with filter_field sets.exercise and filter_value Push-ups. To let people of any level compete, aggregation pct_change with unit % scores each member by how much they improved, in percent of their own start value (from the 90 days before start_ts, else their first day in the challenge): on the metrics strength_score, strength_score_<group> and vo2_max, or on one exercise with measure e1rm, max_weight, max_time or max_reps and filter_field sets.exercise. For a fitness assessment give source_type scorecard, pattern scorecard, aggregation change, unit points and a scorecard (from get_scorecard or list_scorecard_templates): each member is scored by the points gained on its tests, whether or not they use that scorecard themselves. Its tests can not read a custom metric or an exercise given by name.',
     { ...createChallengeBodySchema.shape },
     async (params) => {
+      const cardError = challengeCardError(params.spec)
+      if (cardError) return errorResponse(cardError)
       const record = await createChallenge(user, {
         announce_winner: params.announce_winner,
         end_ts: new Date(params.end_ts),
@@ -238,6 +251,8 @@ export const registerChallengeTools = (
     'Update a hosted challenge (name, spec, date range, visibility, announce_winner). Only provided fields change. The spec, dates and timezone are frozen once someone from another instance has joined: a different value is refused then, an unchanged one passes.',
     { id: z.string().uuid().describe('Challenge ID'), ...updateChallengeBodySchema.shape },
     async ({ id, ...body }) => {
+      const cardError = body.spec ? challengeCardError(body.spec) : null
+      if (cardError) return errorResponse(cardError)
       const result = await updateHostedChallenge(
         user,
         id,

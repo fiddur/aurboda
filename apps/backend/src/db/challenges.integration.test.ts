@@ -48,6 +48,7 @@ const spec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -186,16 +187,23 @@ describe('Challenges integration', () => {
     const reportedUpdate = new Date('2026-06-02T09:30:00.000Z')
     await updateChallengeMemberCache(user, m1.id, {
       baseline: 62,
+      breakdown: [{ baseline: 60, current: 72, id: 'chest' }],
       buckets: [{ bucket_start: '2026-06-01T00:00:00.000Z', value: 1000 }],
       current: 71.5,
       dataLastUpdated: reportedUpdate,
       error: null,
+      stamp: 'stamp-1',
       total: 1000,
     })
     members = await listChallengeMembers(user, c.id)
     const cached = members.find((m) => m.id === m1.id)
     expect(cached?.cached_total).toBe(1000)
-    expect(cached).toMatchObject({ cached_baseline: 62, cached_current: 71.5 })
+    expect(cached).toMatchObject({
+      cache_stamp: 'stamp-1',
+      cached_baseline: 62,
+      cached_breakdown: [{ baseline: 60, current: 72, id: 'chest' }],
+      cached_current: 71.5,
+    })
     expect(cached?.cached_buckets).toEqual([{ bucket_start: '2026-06-01T00:00:00.000Z', value: 1000 }])
     expect(cached?.last_fetched_at).not.toBeNull()
     // data_last_updated is the member-reported data time, independent of the fetch time.
@@ -508,6 +516,7 @@ describe('Challenges integration', () => {
       filter_value: 'Push-ups',
       measure: 'max_reps',
       pattern: 'Strength',
+      scorecard: null,
       source_type: 'activity_type',
       unit: 'reps',
     }
@@ -586,6 +595,7 @@ describe('Challenges integration', () => {
       filter_value: 'Push-ups',
       measure: 'max_reps',
       pattern: 'strength',
+      scorecard: null,
       source_type: 'activity_type',
       unit: 'reps',
     }

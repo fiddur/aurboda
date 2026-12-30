@@ -10,7 +10,7 @@
  */
 import type { ChallengeAggregation, ChallengeTimeStatus } from '@aurboda/api-spec'
 
-import { formatPercentChange } from '@aurboda/api-spec'
+import { formatChange } from '@aurboda/api-spec'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
@@ -212,9 +212,8 @@ const formatTotal = (
   total: number,
   { aggregation, unit }: Pick<OgChallengeDetails, 'aggregation' | 'unit'>,
 ): string =>
-  aggregation === 'pct_change'
-    ? formatPercentChange(total)
-    : `${total.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${unit}`.trimEnd()
+  formatChange(aggregation, total) ??
+  `${total.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${unit}`.trimEnd()
 
 const standingRow = (
   member: OgChallengeMember & { total: number },

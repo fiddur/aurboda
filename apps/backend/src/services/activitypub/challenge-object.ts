@@ -15,7 +15,7 @@
  */
 import type { ChallengeResult, ChallengeResultEntry, ChallengeShare } from '@aurboda/api-spec'
 
-import { formatPercentChange } from '@aurboda/api-spec'
+import { formatChange } from '@aurboda/api-spec'
 
 import { challengeWinners } from '../challenge-results.ts'
 import { escapeXml } from '../charts/chart-svg.ts'
@@ -65,11 +65,9 @@ export const identityToActorUri = (identityBaseUrl: string): string | null => {
 
 const medal = (rank: number): string => (rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`)
 
-/** A whole number with grouping and its unit, or an improvement as `+14.2%`; locale-independent (this is federated content). */
+/** A whole number with grouping and its unit, or a change as `+14.2%` or `+4.2 points`; locale-independent (this is federated content). */
 const formatTotal = (total: number, { aggregation, unit }: ChallengeResult): string =>
-  aggregation === 'pct_change'
-    ? formatPercentChange(total)
-    : `${Math.round(total).toLocaleString('en-US')} ${escapeXml(unit)}`
+  formatChange(aggregation, total) ?? `${Math.round(total).toLocaleString('en-US')} ${escapeXml(unit)}`
 
 /** `a`, `a and b`, `a, b and c`. */
 const joinNames = (names: string[]): string =>

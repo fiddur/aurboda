@@ -8,11 +8,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 
 import { fetchChallengeThreadAsViewer, fetchJoinedChallenge, leaveChallenge } from '../../state/api'
+import { auth } from '../../state/auth'
 import { usePageTitle } from '../../utils/pageTitle'
 import '../PublicDashboard/style.css'
 import { ChallengeThread } from './ChallengeThread'
 import { ChallengeView } from './ChallengeView'
 import { hostPageLink } from './joined-link'
+import { ownProfileUrl } from './own-tests'
+import { OwnTests } from './OwnTests'
 import { formatChallengeWindow } from './race-series'
 import { describeSpecWithUnit } from './spec-label'
 import './style.css'
@@ -88,6 +91,13 @@ export function JoinedChallenge() {
   }
 
   const hostLink = hostPageLink(data.host_page_url)
+  const ownTests = (
+    <OwnTests
+      challengeUrl={participation.challenge_url}
+      endTs={participation.end_ts}
+      spec={participation.spec}
+    />
+  )
   const actions = (
     <>
       {hostLink && (
@@ -114,11 +124,14 @@ export function JoinedChallenge() {
           loading={false}
           attribution={<span class="public-attribution">{participation.host_identity}</span>}
           actions={actions}
+          ownTests={ownTests}
+          you={ownProfileUrl(window.location.origin, auth.value.user)}
         />
       ) : (
         <>
           <ParticipationSummary participation={participation} />
           <div class="challenge-view-actions">{actions}</div>
+          {ownTests}
         </>
       )}
 

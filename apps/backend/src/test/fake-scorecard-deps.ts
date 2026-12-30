@@ -3,6 +3,7 @@ import { type ScorecardDefinition, scorecardDefinitionSchema } from '@aurboda/ap
 import type { ScorecardRecord } from '../db/index.ts'
 
 import { loadExerciseCatalog } from '../services/exercise-catalog.ts'
+import { loadMetricCatalog } from '../services/metric-catalog.ts'
 import { createScorecardService, type ScorecardStore } from '../services/scorecard/index.ts'
 
 export const SCORECARD_NOW = new Date('2026-06-15T12:00:00Z')
@@ -66,6 +67,7 @@ export const fakeScorecardService = (store: ScorecardStore = memoryScorecardStor
       subjectAt: () => ({ sex: 'male' }),
       unitOf: () => 'mL/kg/min',
     }),
+    metricCatalog: loadMetricCatalog,
     now: () => SCORECARD_NOW,
     store,
     templates: () => [],

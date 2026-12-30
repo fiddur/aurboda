@@ -24,6 +24,7 @@ const metricSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -114,6 +115,7 @@ describe('resolveMemberSeries integration', () => {
       filter_value: null,
       measure: null,
       pattern: 'steps',
+      scorecard: null,
       source_type: 'metric',
       unit: 'steps',
     }
@@ -155,6 +157,7 @@ describe('resolveMemberSeries integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },

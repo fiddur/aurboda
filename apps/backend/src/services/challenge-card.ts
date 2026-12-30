@@ -9,6 +9,7 @@ import {
   compareScores,
   getMetricDisplayName,
   measureSpecLabel,
+  type ScorecardDefinition,
   standingScore,
 } from '@aurboda/api-spec'
 
@@ -29,6 +30,7 @@ export interface ResolvedChallenge {
     aggregation: ChallengeAggregation
     measure?: ActivityMeasure | null
     filter_value?: string | null
+    scorecard?: Pick<ScorecardDefinition, 'name'> | null
   }
   start_ts: string
   end_ts: string
@@ -89,8 +91,10 @@ const measuredLabel = (spec: ResolvedChallenge['spec']): string => {
   return measureSpecLabel(spec.measure, spec.filter_value, humanizeActivityType(spec.pattern))
 }
 
-const measureLabel = (spec: ResolvedChallenge['spec']): string =>
-  spec.aggregation === 'pct_change' ? `${measuredLabel(spec)} · improvement` : measuredLabel(spec)
+const measureLabel = (spec: ResolvedChallenge['spec']): string => {
+  if (spec.scorecard) return `${spec.scorecard.name} · points gained`
+  return spec.aggregation === 'pct_change' ? `${measuredLabel(spec)} · improvement` : measuredLabel(spec)
+}
 
 export const describeChallenge = (resolved: ResolvedChallenge, now: Date): ChallengeDescription => {
   const { end_ts, spec, start_ts, timezone } = resolved

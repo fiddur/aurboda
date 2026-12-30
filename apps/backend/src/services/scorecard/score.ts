@@ -65,7 +65,8 @@ const round = (v: number, decimals: number): number => {
   return Math.round(v * f) / f
 }
 
-const weaker = (a: number, b: number, better: Better): number =>
+/** Of two values, the worse one: what a paired row is worth. */
+export const weaker = (a: number, b: number, better: Better): number =>
   better === 'higher' ? Math.min(a, b) : Math.max(a, b)
 
 interface RowValue {

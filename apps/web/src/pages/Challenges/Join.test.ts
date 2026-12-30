@@ -1,29 +1,28 @@
 // @vitest-environment jsdom
-import type { ChallengePreview } from '@aurboda/api-spec'
+import type { ChallengePreview, ScorecardDefinition } from '@aurboda/api-spec'
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { h, render } from 'preact'
+import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   auth: { value: { token: 'fake-token' as string | undefined } },
+  fetchScorecard: vi.fn(),
   joinChallengeByUrl: vi.fn(),
   previewChallenge: vi.fn(),
   query: {} as Record<string, string>,
+  setScorecard: vi.fn(),
 }))
 
-// react-query's own build imports React, which only the bundler maps to Preact.
-vi.mock('@tanstack/react-query', () => ({
-  useMutation: ({ mutationFn }: { mutationFn: () => unknown }) => ({ mutate: () => mutationFn() }),
-  useQuery: ({ enabled, queryFn }: { enabled: boolean; queryFn: () => unknown }) => ({
-    data: enabled ? queryFn() : undefined,
-  }),
-}))
 vi.mock('preact-iso', () => ({ useLocation: () => ({ query: mocks.query }) }))
 vi.mock('../../state/auth', () => ({ auth: mocks.auth }))
 vi.mock('../../state/api', () => ({
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+  fetchScorecard: mocks.fetchScorecard,
   joinChallengeByUrl: mocks.joinChallengeByUrl,
   previewChallenge: mocks.previewChallenge,
+  setScorecard: mocks.setScorecard,
 }))
 
 import { ChallengeJoin } from './Join'
@@ -41,14 +40,56 @@ const preview = {
 } as unknown as ChallengePreview
 
 const root = document.createElement('div')
-const show = () => render(h(ChallengeJoin, {}), root)
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+const show = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  act(() => render(h(QueryClientProvider, { client }, h(ChallengeJoin, {})), root))
+}
+const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))))
+const buttons = () => [...root.querySelectorAll('button')].map((b) => b.textContent)
+const click = async (text: string) => {
+  act(() => [...root.querySelectorAll('button')].find((b) => b.textContent === text)!.click())
+  await settle()
+}
+
+const card: ScorecardDefinition = {
+  areas: [
+    {
+      id: 'heart',
+      name: 'Heart',
+      rows: [
+        {
+          better: 'higher',
+          id: 'vo2',
+          name: 'VO2 max',
+          reference: { value: 50 },
+          source: { metric: 'vo2_max', pick: 'latest', type: 'metric' },
+          window_months: 12,
+        },
+      ],
+    },
+  ],
+  name: 'Our tests',
+}
+const assessment = {
+  ...preview,
+  spec: {
+    aggregation: 'change',
+    bucket_size: 'auto',
+    pattern: 'scorecard',
+    scorecard: card,
+    source_type: 'scorecard',
+    unit: 'points',
+  },
+}
 
 describe('ChallengeJoin', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.auth.value.token = 'fake-token'
-    mocks.previewChallenge.mockReturnValue(preview)
+    mocks.previewChallenge.mockResolvedValue(preview)
+    // Never settles, so that no test navigates.
+    mocks.joinChallengeByUrl.mockReturnValue(new Promise(() => {}))
+    mocks.fetchScorecard.mockResolvedValue({ restorable: false, scorecard: null })
   })
 
   afterEach(() => render(null, root))
@@ -63,7 +104,7 @@ describe('ChallengeJoin', () => {
     expect(root.querySelector('h1')?.textContent).toBe('December steps')
     expect(mocks.joinChallengeByUrl).not.toHaveBeenCalled()
 
-    root.querySelector('button')?.click()
+    await click('Join')
     expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url)
   })
 
@@ -74,7 +115,7 @@ describe('ChallengeJoin', () => {
     expect(root.querySelector('.challenge-sharing-note')).toBeNull()
     render(null, root)
 
-    mocks.previewChallenge.mockReturnValue({
+    mocks.previewChallenge.mockResolvedValue({
       ...preview,
       spec: { ...preview.spec, aggregation: 'pct_change', pattern: 'strength_score', unit: '%' },
     })
@@ -84,6 +125,36 @@ describe('ChallengeJoin', () => {
     expect(note?.textContent).toContain('your start value and your current value of Strength Score')
     const button = root.querySelector('button')!
     expect(note!.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('an assessment shows its tests and what is shared, and can bring its scorecard along', async () => {
+    mocks.query = { challenge: url }
+    mocks.previewChallenge.mockResolvedValue(assessment)
+    mocks.joinChallengeByUrl.mockResolvedValue({})
+    mocks.setScorecard.mockRejectedValue(new Error('Server is away'))
+    show()
+    await settle()
+    await settle()
+    expect(root.querySelector('.challenge-card-tests')?.textContent).toBe('1 test in 1 areaHeart: VO2 max')
+    expect(root.querySelector('.challenge-sharing-note')?.textContent).toContain('your points on each test')
+    expect(buttons()).toEqual(['Join', 'Join and use this as my scorecard'])
+
+    await click('Join and use this as my scorecard')
+    expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url)
+    expect(mocks.setScorecard.mock.calls[0][0]).toEqual(card)
+    expect(root.querySelector('[role=alert]')?.textContent).toBe(
+      'You have joined, but the scorecard could not be saved: Server is away Go to the challenge',
+    )
+  })
+
+  test('the scorecard is not offered to someone who has one', async () => {
+    mocks.query = { challenge: url }
+    mocks.previewChallenge.mockResolvedValue(assessment)
+    mocks.fetchScorecard.mockResolvedValue({ restorable: false, scorecard: { areas: [], name: 'Mine' } })
+    show()
+    await settle()
+    await settle()
+    expect(buttons()).toEqual(['Join'])
   })
 
   test('logged out, it reads nothing and links to login and back', async () => {

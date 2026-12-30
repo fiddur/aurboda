@@ -2,6 +2,7 @@ import {
   quantChallengeDocumentSchema,
   quantChallengeEntrySchema,
   quantStandingsSchema,
+  scorecardDefinitionSchema,
 } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
@@ -36,6 +37,7 @@ const stepsSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -47,6 +49,7 @@ const bestSetSpec: ChallengeSpecFields = {
   filter_value: 'Push-ups',
   measure: 'max_reps',
   pattern: 'strength_training',
+  scorecard: null,
   source_type: 'activity_type',
   unit: 'reps',
 }
@@ -82,7 +85,9 @@ const challenge = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord =>
 const member = (overrides: Partial<ChallengeMemberRecord>): ChallengeMemberRecord => ({
   actor: null,
   actor_verified_at: null,
+  cache_stamp: null,
   cached_baseline: null,
+  cached_breakdown: null,
   cached_buckets: null,
   cached_current: null,
   cached_total: null,
@@ -223,29 +228,29 @@ describe('buckets and samples', () => {
   })
 })
 
-describe('entries', () => {
-  const participation: ChallengeParticipationRecord = {
-    challenge_url: 'https://qs.example/u/freja/nov',
-    created_at: START,
-    data_token: 'tok',
-    end_ts: END,
-    host_checked_at: null,
-    challenge_object_uri: null,
-    host_actor_uri: null,
-    thread_attendees: [],
-    thread_audiences: [],
-    thread_synced_at: null,
-    thread_url: null,
-    host_identity: 'https://qs.example/u/freja',
-    id: 'p1',
-    name: 'November steps',
-    protocol: null,
-    spec: stepsSpec,
-    start_ts: START,
-    status: 'active',
-    timezone: 'Europe/Stockholm',
-  }
+const participation: ChallengeParticipationRecord = {
+  challenge_url: 'https://qs.example/u/freja/nov',
+  created_at: START,
+  data_token: 'tok',
+  end_ts: END,
+  host_checked_at: null,
+  challenge_object_uri: null,
+  host_actor_uri: null,
+  thread_attendees: [],
+  thread_audiences: [],
+  thread_synced_at: null,
+  thread_url: null,
+  host_identity: 'https://qs.example/u/freja',
+  id: 'p1',
+  name: 'November steps',
+  protocol: null,
+  spec: stepsSpec,
+  start_ts: START,
+  status: 'active',
+  timezone: 'Europe/Stockholm',
+}
 
+describe('entries', () => {
   test('a member entry echoes the metric and scoring, with day samples', () => {
     const entry = buildEntryDocument(participation, {
       buckets: [{ bucket_start: '2026-11-01T23:00:00.000Z', value: 8412 }],
@@ -374,6 +379,65 @@ describe('entries', () => {
       { spec: bestSetSpec, start_ts: START },
     )
     expect(data).not.toHaveProperty('measure')
+  })
+})
+
+describe('an assessment on the wire', () => {
+  const card = scorecardDefinitionSchema.parse({
+    areas: [
+      {
+        id: 'a',
+        name: 'A',
+        rows: [
+          {
+            id: 'vo2',
+            name: 'VO2 max',
+            reference: { value: 50 },
+            source: { metric: 'vo2_max', type: 'metric' },
+          },
+        ],
+      },
+    ],
+    name: 'Card',
+  })
+  const spec: ChallengeSpecFields = {
+    ...stepsSpec,
+    aggregation: 'change',
+    pattern: 'scorecard',
+    scorecard: card,
+    source_type: 'scorecard',
+    unit: 'points',
+  }
+  const breakdown = [{ baseline: 80, current: 90, id: 'vo2' }]
+
+  test('the entry carries the change, the breakdown and how it was scored, both ways', () => {
+    const entry = buildEntryDocument(
+      { ...participation, spec },
+      { baseline: 80, breakdown, buckets: [], current: 90, last_updated: null, total: 10 },
+    )
+    expect(quantChallengeEntrySchema.parse(entry)).toEqual(entry)
+    expect(entry).toMatchObject({
+      aurboda: { aggregation: 'change', breakdown, sourceType: 'scorecard' },
+      metric: 'aurboda:scorecard',
+      scoring: 'change',
+      unit: 'points',
+    })
+    expect(entryToMemberData(entry, { spec, start_ts: START })).toMatchObject({
+      aggregation: 'change',
+      baseline: 80,
+      breakdown,
+      current: 90,
+      source_type: 'scorecard',
+      total: 10,
+    })
+  })
+
+  test('the document carries the scorecard, and is listed only for a reader that names the scoring', () => {
+    const doc = buildChallengeListItem(challenge({ spec }), ctx)
+    expect(quantChallengeDocumentSchema.parse(doc)).toEqual(doc)
+    expect(doc.aurboda?.spec.scorecard).toEqual(card)
+    expect(scoringsKnownTo('sum,count,max,percentChange')(spec)).toBe(false)
+    expect(scoringsKnownTo('sum,count,max,percentChange,change')(spec)).toBe(true)
   })
 })
 

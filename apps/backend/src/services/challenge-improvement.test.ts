@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { compositeReadings, improvementSeries, type Reading } from './challenge-improvement.ts'
+import {
+  compositeBreakdown,
+  compositeReadings,
+  improvementSeries,
+  type Reading,
+} from './challenge-improvement.ts'
 
 const start = new Date('2026-06-01T00:00:00Z')
 const end = new Date('2026-06-15T00:00:00Z')
@@ -213,5 +218,30 @@ describe('compositeReadings', () => {
   it('is empty without a reading, one older than 90 days included', () => {
     expect(compositeReadings([[], []], start)).toEqual([])
     expect(compositeReadings([[reading(at('2026-02-01'), 60)]], start)).toEqual([])
+  })
+})
+
+describe('compositeBreakdown', () => {
+  const window = { end, start }
+
+  it('has the start value of the groups in the mean, and what every group has now', () => {
+    const parts = [
+      { id: 'chest', readings: [reading('2026-05-30T12:00:00Z', 60), reading('2026-06-02T12:00:00Z', 70)] },
+      { id: 'back', readings: [reading('2026-05-30T12:00:00Z', 50), reading('2026-06-20T12:00:00Z', 90)] },
+      { id: 'biceps', readings: [reading('2026-06-02T12:00:00Z', 10)] },
+      { id: 'glutes', readings: [] },
+    ]
+    expect(compositeBreakdown(parts, window)).toEqual([
+      { baseline: 60, current: 70, id: 'chest' },
+      { baseline: 50, current: 50, id: 'back' },
+      { baseline: null, current: 10, id: 'biceps' },
+      { baseline: null, current: null, id: 'glutes' },
+    ])
+  })
+
+  it('is empty-handed without a reading', () => {
+    expect(compositeBreakdown([{ id: 'chest', readings: [] }], window)).toEqual([
+      { baseline: null, current: null, id: 'chest' },
+    ])
   })
 })

@@ -9,6 +9,7 @@ import type {
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
+import { assessmentChallengeLinks } from '../../components/challengePrefill'
 import { ChartMenu } from '../../components/charts/ChartMenu'
 import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
 import { scoreChartMenu } from '../../components/charts/scoreChartMenu'
@@ -311,6 +312,7 @@ const HistoryMenu = ({ days }: { days: number }) => {
   return (
     <ChartMenu
       exploreHref={menu.exploreHref}
+      extraLinks={assessmentChallengeLinks}
       widget={(title) => menu.widget(title, newWidgetId())}
       goalHref={menu.goalHref}
       extraWidgets={[

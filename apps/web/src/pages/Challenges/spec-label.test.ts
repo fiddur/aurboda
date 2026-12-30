@@ -3,6 +3,7 @@ import type { ChallengeSpec } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import {
+  changeFormat,
   describeSpec,
   describeSpecWithUnit,
   formatTotal,
@@ -33,7 +34,28 @@ const pushUps = spec({
 const strengthScore = spec({ aggregation: 'pct_change', pattern: 'strength_score', unit: '%' })
 const pushUpsImproved: ChallengeSpec = { ...pushUps, aggregation: 'pct_change', unit: '%' }
 
+const testRow = (id: string) => ({
+  better: 'higher' as const,
+  id,
+  name: id,
+  reference: { value: 10 },
+  source: { metric: 'vo2_max', pick: 'latest' as const, type: 'metric' as const },
+  window_months: 12,
+})
+const assessment = spec({
+  aggregation: 'change',
+  pattern: 'scorecard',
+  scorecard: { areas: [{ id: 'a', name: 'A', rows: [testRow('one'), testRow('two')] }], name: 'Our tests' },
+  source_type: 'scorecard',
+  unit: 'points',
+})
+
 describe('describeSpec', () => {
+  test('an assessment names its scorecard', () => {
+    expect(describeSpec(assessment)).toBe('Our tests · points gained')
+    expect(describeSpecWithUnit(assessment)).toBe('Our tests · points gained')
+  })
+
   test('an improvement names the metric or the record', () => {
     expect(describeSpec(strengthScore)).toBe('Strength Score · improvement')
     expect(describeSpec(pushUpsImproved)).toBe('Push-ups · most reps in a set · improvement')
@@ -88,6 +110,7 @@ describe('totalHeader', () => {
     expect(totalHeader({ ...pushUps, aggregation: 'sum', measure: 'total_reps' })).toBe('Total')
     expect(totalHeader(spec({}))).toBe('Total (steps)')
     expect(totalHeader(pushUpsImproved)).toBe('Change')
+    expect(totalHeader(assessment)).toBe('Change')
   })
 })
 
@@ -139,13 +162,48 @@ describe('standingLabel', () => {
     ).toBe('45 → 48 mL/kg/min')
   })
 
+  test('an assessment: points gained, with the percent and the tests taken where they are known', () => {
+    const breakdown = [{ baseline: 40, current: 48.4, id: 'one' }]
+    expect(standingLabel(assessment, { baseline: 20, breakdown, current: 24.2, total: 4.2 })).toEqual({
+      detail: '+21% · 1 of 2 tests',
+      total: '+4.2 points',
+    })
+    expect(standingLabel(assessment, { baseline: 0, breakdown, current: 4.2, total: 4.2 }).detail).toBe(
+      '1 of 2 tests',
+    )
+    expect(standingLabel(assessment, { baseline: 20, current: 20, total: 0 })).toEqual({
+      detail: '0%',
+      total: '0 points',
+    })
+    expect(standingLabel(assessment, { baseline: null, current: null, total: 0 })).toEqual({
+      detail: 'No result yet',
+      total: '—',
+    })
+  })
+
   test('without a start value there is no result yet', () => {
     expect(standingLabel(strengthScore, { total: 0 })).toEqual({ detail: 'No result yet', total: '—' })
     expect(standingLabel(strengthScore, { baseline: null, current: null, total: 0 }).total).toBe('—')
   })
 })
 
+describe('changeFormat', () => {
+  test('signs the values of a change, in percent or in points', () => {
+    expect(changeFormat('pct_change')?.(4.25)).toBe('+4.3%')
+    expect(changeFormat('change')?.(-4.2)).toBe('−4.2')
+    expect(changeFormat('sum')).toBeUndefined()
+  })
+})
+
 describe('sharingNote', () => {
+  test('says that the points of each test or muscle group are shared', () => {
+    expect(sharingNote(assessment)).toBe(
+      'Shares your points on each test, at the start and now, with everyone who can open the challenge. Your results can be worked out from the points.',
+    )
+    expect(sharingNote(strengthScore)).toMatch(/points on each muscle group, at the start and now/)
+    expect(sharingNote({ ...strengthScore, pattern: 'strength_score_chest' })).not.toMatch(/muscle group/)
+  })
+
   test('says what an improvement shares, and nothing for other challenges', () => {
     expect(sharingNote(pushUps)).toBeUndefined()
     expect(sharingNote(pushUpsImproved)).toBe(

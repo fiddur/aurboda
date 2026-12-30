@@ -51,6 +51,7 @@ const spec = {
   filter_value: null,
   measure: null,
   pattern: 'distance',
+  scorecard: null,
   source_type: 'metric' as const,
   unit: 'km',
 }
@@ -76,7 +77,9 @@ const challenge = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord =>
 const member = (overrides: Partial<ChallengeMemberRecord> = {}): ChallengeMemberRecord => ({
   actor: null,
   actor_verified_at: null,
+  cache_stamp: null,
   cached_baseline: null,
+  cached_breakdown: null,
   cached_buckets: null,
   cached_current: null,
   cached_total: null,

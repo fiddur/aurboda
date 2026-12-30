@@ -74,7 +74,11 @@ fun challengeUnitLabel(unit: String, aggregation: ChallengeAggregation): String 
     if (aggregation == ChallengeAggregation.pct_change) "improvement" else unit
 
 private fun challengeDetail(unit: String, aggregation: ChallengeAggregation): String =
-    if (aggregation == ChallengeAggregation.pct_change) "improvement (%)" else "$unit · ${aggregation.value}"
+    when (aggregation) {
+        ChallengeAggregation.pct_change -> "improvement (%)"
+        ChallengeAggregation.change -> "$unit gained"
+        else -> "$unit · ${aggregation.value}"
+    }
 
 /** A challenge the widget can be pointed at: hosted by the user, or one they joined. */
 data class ChallengePick(
@@ -310,9 +314,13 @@ data class LeaderboardRow(
     val hasResult: Boolean = true,
 )
 
+/** Scored from each member's own start, so nothing is scored without one. The twin of `isChangeAggregation` in `packages/api-spec`. */
+private fun isChange(aggregation: ChallengeAggregation): Boolean =
+    aggregation == ChallengeAggregation.pct_change || aggregation == ChallengeAggregation.change
+
 /** What a member is ranked by, null without a result. The twin of `standingScore` in `packages/api-spec`. */
 private fun standingScore(aggregation: ChallengeAggregation, standing: ChallengeStanding): Double? =
-    if (aggregation == ChallengeAggregation.pct_change && standing.baseline == null) null else standing.total
+    if (isChange(aggregation) && standing.baseline == null) null else standing.total
 
 /**
  * Active members in leaderboard order, each with its member colour and
@@ -505,19 +513,23 @@ fun planChallengeWidgetLayout(
 /** "138,989" — a whole-number total with locale grouping, like the web leaderboard. */
 fun formatChallengeTotal(total: Double): String = NumberFormat.getIntegerInstance().format(total.roundToLong())
 
-/** `+14.2%`, `−3.1%`, `0%`. The twin of `formatPercentChange` in `packages/api-spec`. */
-fun formatPercentChange(value: Double): String {
+/** `+4.2`, `−3.1`, `0`. The twin of `formatSigned` in `packages/api-spec`. */
+fun formatSigned(value: Double): String {
     val tenths = (abs(value) * 10).roundToLong()
     val number = if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
     val sign = if (tenths == 0L) "" else if (value > 0) "+" else "−"
-    return "$sign$number%"
+    return "$sign$number"
 }
 
-/** A row's total: the change of an improvement, "—" while there is none, else the whole number. */
+/** `+14.2%`, `−3.1%`, `0%`. The twin of `formatPercentChange` in `packages/api-spec`. */
+fun formatPercentChange(value: Double): String = "${formatSigned(value)}%"
+
+/** A row's total: the change of an improvement or an assessment, "—" while there is none, else the whole number. */
 fun challengeTotalText(row: LeaderboardRow, aggregation: ChallengeAggregation): String =
     when {
         !row.hasResult -> "—"
         aggregation == ChallengeAggregation.pct_change -> formatPercentChange(row.total)
+        aggregation == ChallengeAggregation.change -> formatSigned(row.total)
         else -> formatChallengeTotal(row.total)
     }
 

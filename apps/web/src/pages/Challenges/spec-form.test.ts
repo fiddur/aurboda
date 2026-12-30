@@ -2,11 +2,13 @@ import { describe, expect, test } from 'vitest'
 
 import {
   aggregationOptions,
+  assessmentForm,
   buildSpec,
   changeSpec as apply,
   defaultUnit,
   emptySpecForm,
   improvementName,
+  isScorable,
   type SpecForm,
   startingForm,
   startingMeasures,
@@ -211,6 +213,54 @@ describe('startingMeasures', () => {
 
   test('keeps the max weight a link came with', () => {
     expect(startingMeasures(['e1rm', 'max_weight'], 'max_weight')).toEqual(['e1rm', 'max_weight'])
+  })
+})
+
+describe('an assessment', () => {
+  const card = {
+    areas: [
+      {
+        id: 'a',
+        name: 'A',
+        rows: [
+          {
+            better: 'higher' as const,
+            id: 'vo2',
+            name: 'VO2 max',
+            reference: { value: 50 },
+            source: { metric: 'vo2_max', pick: 'latest' as const, type: 'metric' as const },
+            window_months: 12,
+          },
+        ],
+      },
+    ],
+    name: 'Our tests',
+  }
+
+  test('waits for its scorecard, then carries it into the spec and lends the challenge its name', () => {
+    const waiting = startingForm({ new: 'assessment' })
+    expect(isScorable(waiting)).toBe(false)
+    expect(improvementName(waiting)).toBe('')
+
+    const form = assessmentForm(card)
+    expect(isScorable(form)).toBe(true)
+    expect(improvementName(form)).toBe('Our tests')
+    expect(buildSpec(form, 'auto')).toEqual({
+      aggregation: 'change',
+      bucket_size: 'auto',
+      pattern: 'scorecard',
+      scorecard: card,
+      source_type: 'scorecard',
+      unit: 'points',
+    })
+  })
+
+  test('is not created on a card without a level to reach', () => {
+    expect(isScorable(assessmentForm({ ...card, areas: [] }))).toBe(false)
+  })
+
+  test('leaves nothing behind in a custom challenge', () => {
+    expect(withKnownScore(assessmentForm(card))).toEqual(emptySpecForm)
   })
 })
 

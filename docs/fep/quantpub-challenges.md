@@ -99,7 +99,7 @@ id convention (§3), never on the type.
 | `joinMode`            | `free` \| `restricted` \| `none` | RECOMMENDED. `restricted`: the host approves; `none`: closed ([FEP-8a8e])  |
 | `quant:metric`        | string                           | REQUIRED. A [FEP-302f] §2.1 key (`steps`, `duration`, …) or `prefix:name`  |
 | `quant:unit`          | UCUM code                        | REQUIRED for an extension key, MUST be omitted or canonical for a bare key; `%` with `percentChange` |
-| `quant:scoring`       | `sum` \| `count` \| `max` \| `percentChange` | REQUIRED. How a member's samples become a score (§5)          |
+| `quant:scoring`       | `sum` \| `count` \| `max` \| `percentChange` \| `change` | REQUIRED. How a member's samples become a score (§5)          |
 | `quant:bucket`        | `1d` (default) \| `1h` \| `7d`   | OPTIONAL. The sample width standings are drawn at ([FEP-302f] §6 syntax)   |
 | `quant:structuredUrl` | URL                              | OPTIONAL. The §3 document, where the id convention does not apply          |
 | `content`             | HTML                             | RECOMMENDED. A readable summary for plain clients                          |
@@ -181,8 +181,8 @@ follow. An `unlisted` challenge is reachable
 by slug only and is not listed.
 
 A reader SHOULD name the scorings it knows in the list request, as
-`?scoring=sum,count,max,percentChange`. A host MUST leave `percentChange`
-challenges out of the list for a reader that does not name it: `sum`, `count`
+`?scoring=sum,count,max,percentChange,change`. A host MUST leave `percentChange` and
+`change` challenges out of the list for a reader that does not name them: `sum`, `count`
 and `max` are the scorings every reader knows. A reader SHOULD skip an item it
 cannot read rather than refuse the list.
 
@@ -387,6 +387,9 @@ condition is 404 too, [FEP-302f] §8.4):
   score, whatever `total` says. RECOMMENDED: `baseline` is the member's latest
   reading, or best result for a metric where only the best counts, in the 90 days
   before `startTime`, else their level at the end of the first day that has one.
+- With `change` the score is the improvement in the challenge's `unit`:
+  `level − baseline`. `baseline`, `current` and the samples work as with
+  `percentChange`, all in that unit, and a `baseline` of 0 is valid.
 - `series` is one [FEP-302f] §6.1 series. `offset` is seconds since the
   challenge `startTime`; a sample covers one `bucket` of the challenge's
   `timezone` starting at that offset, so a day sample's offset is that of the
@@ -398,7 +401,7 @@ condition is 404 too, [FEP-302f] §8.4):
 - `lastUpdated` is when the member's underlying data last changed, or `null`
   when there is none yet; it MUST NOT be the request time.
 - The entry MUST contain nothing outside the window and nothing but the one
-  metric, except the `baseline` of a `percentChange` challenge, which can be older.
+  metric, except the `baseline` of a `percentChange` or `change` challenge, which can be older.
   It is the only thing a challenge ever reads from a member.
 
 The host SHOULD fetch entries at most every few minutes and MUST bound each
@@ -433,7 +436,7 @@ GET {apiBase}/public/{username}/challenges/{slug}/standings
 ```
 
 Members are ordered by `total` with competition ranking (equal totals share a
-rank). With `percentChange` a member also carries `baseline` and `current` from its
+rank). With `percentChange` and `change` a member also carries `baseline` and `current` from its
 entry, and one without a `baseline` has no score: it ranks after every member that
 has one, also one below 0, and SHOULD be shown without a number. `stale` is `true`
 when the latest fetch failed and `total` is last-known. `samples` are the member's
@@ -457,7 +460,7 @@ without is named in the text.
 
 1. **Joining is the member's choice**, and exposes exactly one metric over
    exactly one window, through one URL only the host is told; a `percentChange`
-   challenge also exposes the member's start value, which can be from before the
+   or `change` challenge also exposes the member's start value, which can be from before the
    window, and a joiner SHOULD be told so before joining. Nothing in this
    proposal grants a host, or anyone, access to a member's posts, series or
    other metrics ([FEP-302f] §8).
@@ -494,6 +497,7 @@ proposal's ancestor, Aurboda-to-Aurboda only. The mapping:
 | `GET /public/{user}/{slug}` → `type: "challenge"` | `GET …/challenges/{slug}` → `kind: "challenge"`           |
 | `spec.pattern`, `spec.aggregation`, `spec.unit`   | `metric` (a §2.1 key), `scoring`, canonical unit          |
 | `aggregation: "pct_change"`, `baseline`, `current` | `scoring: "percentChange"`, `baseline`, `current`        |
+| `aggregation: "change"`, `baseline`, `current`    | `scoring: "change"`, `baseline`, `current`                |
 | `join_token`, `POST …/{slug}/members`             | `joinToken`, `POST …/challenges/{slug}/members`           |
 | `identity_base_url`, `display_name`               | `url`, `name`, OPTIONAL `actor`                           |
 | `data_endpoint_url` → `{ total, buckets }`        | `entryUrl` → `kind: "challengeEntry"` with §6.1 samples   |
@@ -509,7 +513,9 @@ standings (§6) — alongside the old protocol, prefers it when joining a host t
 advertises `challenges: true`, and reads either shape from members, so instances
 on either side of the move keep competing. Its documents carry a vendor `aurboda`
 block (the exact spec on a challenge, the measure echo on an entry) that other
-implementations ignore. Of the ActivityPub half, the `Event` object (§2) is served
+implementations ignore. The block on an entry and on a standings member can also hold a `breakdown`,
+`[{ "id", "baseline", "current" }]`: the points per test of a fitness scorecard
+(metric `aurboda:scorecard`), or per muscle group. Of the ActivityPub half, the `Event` object (§2) is served
 at the §2 id convention, with the document's `id` pointing at it; `Join` / `Leave`
 in the inbox (§4.1), `attendees` and `Create{Event}` delivery are not yet
 implemented, nor is `joinMode: restricted`. Comment and share Notes name the
