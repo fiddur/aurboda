@@ -32,6 +32,7 @@ import { createDiscoveryCache, createOidcClient } from '../services/oidc-client.
 import { createOidcDiscovery, WEBFINGER_ISSUER_REL } from '../services/oidc-discovery.ts'
 import { createOidcService } from '../services/oidc.ts'
 import { createConfirmationWays } from '../services/session-confirmations.ts'
+import { createWaysIn } from '../services/ways-in.ts'
 import { createTestConfirmations } from '../test/confirmations.ts'
 import { getTestDbClient, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { createOidcRouter } from './oidc-router.ts'
@@ -347,6 +348,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
           passwordSignIn: async () => true,
           store,
         }),
+        waysIn: createWaysIn({ auth: { getUsernameFromToken: (token) => token.replace('session-', '') } }),
       }),
     )
     return app

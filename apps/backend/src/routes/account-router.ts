@@ -22,6 +22,7 @@ import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountPlans } from '../services/account-plan.ts'
 import type { VerificationSendResult } from '../services/account-recovery.ts'
 import type { PasswordAttempt, PasswordChanger, PasswordRemover } from '../services/password-change.ts'
+import type { WaysIn } from '../services/ways-in.ts'
 
 import { sendTooManyRequests } from '../api/rate-limit-middleware.ts'
 import { sessionOnly } from '../api/session-only.ts'
@@ -29,6 +30,7 @@ import { accountDeletionStatus } from '../services/account-deletion.ts'
 import { type AccountEmailDeps, getAccountEmail, setAccountEmail } from '../services/account-email.ts'
 import { askingToken } from '../services/bearer-user.ts'
 import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
+import { SIGNED_OUT_ERROR } from '../services/ways-in.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
 
@@ -43,8 +45,6 @@ const VERIFICATION_FAILURES: Record<
 }
 
 export const WRONG_CURRENT_PASSWORD_ERROR = 'The current password is wrong'
-
-export const SIGNED_OUT_ERROR = 'You were signed out meanwhile, so nothing was changed. Sign in again.'
 
 export const PASSWORD_CHANGED_SIGNED_OUT_ERROR =
   'The password was changed, but you were signed out meanwhile. Sign in with the new password.'
@@ -65,6 +65,7 @@ export interface AccountPasswordDeps {
   remove: PasswordRemover
   /** Books a failed login for the request's client and the username, as `/login` does. */
   beginAttempt: (req: Request, username: string) => PasswordAttempt
+  waysIn: Pick<WaysIn, 'changeSignedIn'>
 }
 
 export const createAccountRouter = (
@@ -138,11 +139,9 @@ export const createAccountRouter = (
       validateBody(changePasswordBodySchema),
       async (req, res) => {
         const user = req.user!
-        const result = await accountPassword.change(
-          user,
-          req.body,
-          () => accountPassword.beginAttempt(req, user),
-          askingToken(req),
+        const token = askingToken(req)
+        const result = await accountPassword.waysIn.changeSignedIn(user, token, () =>
+          accountPassword.change(user, req.body, () => accountPassword.beginAttempt(req, user), token),
         )
         if (result.ok) return res.json({ success: true, token: result.token })
         if (result.error === 'rate_limited') {
@@ -173,11 +172,9 @@ export const createAccountRouter = (
       validateBody(removePasswordBodySchema),
       async (req, res) => {
         const user = req.user!
-        const result = await accountPassword.remove(
-          user,
-          req.body,
-          () => accountPassword.beginAttempt(req, user),
-          askingToken(req),
+        const token = askingToken(req)
+        const result = await accountPassword.waysIn.changeSignedIn(user, token, () =>
+          accountPassword.remove(user, req.body, () => accountPassword.beginAttempt(req, user), token),
         )
         if (result.ok) return res.json({ success: true, token: result.token })
         if (result.error === 'rate_limited') {
