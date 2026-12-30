@@ -37,6 +37,7 @@ import type {
 } from '../db/index.ts'
 
 import { toWireKey } from './activitypub/quant-wire.ts'
+import { startAndCurrent } from './challenge-breakdown.ts'
 import { effectiveBucketSize, type MemberSeries, specToApi } from './challenge-spec.ts'
 import {
   buildActorUrl,
@@ -165,13 +166,6 @@ export const samplesToBuckets = (
 
 const isActivityMeasure = (value: string | undefined): value is ActivityMeasure =>
   value !== undefined && (activityMeasures as readonly string[]).includes(value)
-
-/** The start and current value, in the measured value's own unit on both sides, so they take no `factor`. */
-const startAndCurrent = (
-  aggregation: ChallengeAggregation,
-  { baseline, current }: { baseline?: number | null; current?: number | null },
-): { baseline?: number | null; current?: number | null } =>
-  isChangeAggregation(aggregation) ? { baseline: baseline ?? null, current: current ?? null } : {}
 
 const fromVendorBlock = (
   vendor: NonNullable<QuantChallengeEntry['aurboda']>,

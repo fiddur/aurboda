@@ -119,7 +119,8 @@ their own start, so a beginner and an experienced lifter can compete.
 - The **level** is the latest reading for a metric, so the score can fall, also below 0. For a record it is
   the best so far, never below the baseline.
 - A stored strength score counts from the end of its day, so a workout on the first day of the challenge is
-  a gain and not part of the start value.
+  a gain and not part of the start value. For a member in another time zone their day counts as the challenge's
+  day of the same date.
 - The **overall strength score** is the mean of the muscle groups the member had a score for at the baseline.
   A group that gets its first score later does not count, so a first curl cannot lower anyone.
 - **Someone without a baseline** has no score: they rank after everyone who has one, also after someone below
@@ -136,7 +137,7 @@ has to match as written. `sum`, `count` and `max` challenges keep matching by na
 
 **What a member shares.** `baseline` and `current`, in the measured value's own unit, are part of the public
 standings next to `total`, so everyone who can open the challenge sees "62 → 71" under "+14.5%". The page you
-join from says so before the Join button. A challenge on the overall strength score also shares the points of
+join from says so before the Join button, and the form says so to you who create one. A challenge on the overall strength score also shares the points of
 each muscle group, at the start and now (`breakdown`), for the [comparison](#the-comparison-table).
 
 ## Assessment challenges
@@ -251,10 +252,10 @@ challenge the same way; other implementations ignore it.
 know. `GET /public/:username/challenges` and the challenges in `GET /public/:username/dashboards` therefore leave
 `percentChange` and `change` challenges out unless the reader names them:
 `?scoring=sum,count,max,percentChange,change`, which discovery and the web app send. Discovery now reads a list
-item by item and skips a challenge it cannot read. Such a server cannot join one either: the member's data has to
-echo the scoring, and otherwise the join is refused with `409` _"Your instance does not support challenges scored
-by improvement; update Aurboda to join"_, or for an assessment challenge _"Your instance does not support
-assessment challenges; update Aurboda to join"_.
+item by item and skips a challenge it cannot read. Such a server cannot join one either: it cannot read the
+challenge, and tells its user so. A server that reads it but answers with data that does not echo the scoring is
+refused with `409` _"Your instance does not support challenges scored by improvement; update Aurboda to join"_, or
+for an assessment challenge _"Your instance does not support assessment challenges; update Aurboda to join"_.
 
 Legacy endpoints (served for instances that predate the QuantPub shape):
 

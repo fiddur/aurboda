@@ -8,6 +8,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
   auth: { value: { token: 'token', user: 'maja' } },
   createChallenge: vi.fn(),
   discoverChallenges: vi.fn(),
@@ -262,6 +263,16 @@ describe('Challenges', () => {
     expect(panel().querySelector('input[placeholder="e.g. steps"]')).not.toBeNull()
   })
 
+  it('says what you share yourself, where it is more than the values of the dates', async () => {
+    await click(button('+ New challenge'))
+    expect(panel().textContent).not.toContain('You take part yourself.')
+    await click(button('Strength score'))
+    expect(panel().textContent).toContain('You take part yourself. Shares your start value')
+    await click(button('Custom'))
+    await choose('Aggregation', 'sum')
+    expect(panel().textContent).not.toContain('You take part yourself.')
+  })
+
   it('opens filled in from a link, and drops it from the address', async () => {
     await visit('/challenges?new=exercise&exercise=Bench%20Press&measure=max_weight&embed=1')
     expect(panel().hidden).toBe(false)
@@ -297,9 +308,12 @@ describe('joining from the list', () => {
     expect(location.pathname + location.search).toBe(joinPage)
   })
 
-  it('leaves it to the join itself to say that a link cannot be read', async () => {
+  it('does not join by a link it cannot read, as it cannot say what joining shares', async () => {
+    const alerted = vi.spyOn(window, 'alert').mockImplementation(() => {})
     await paste(() => Promise.reject(new Error('unreachable')))
-    expect(mocks.joinChallengeByUrl).toHaveBeenCalledWith(url)
+    expect(mocks.joinChallengeByUrl).not.toHaveBeenCalled()
+    expect(alerted).toHaveBeenCalledWith('unreachable')
+    alerted.mockRestore()
   })
 
   it('links a discovered improvement challenge to the join page', async () => {

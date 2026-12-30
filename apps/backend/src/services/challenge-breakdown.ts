@@ -1,11 +1,23 @@
 import {
+  type ChallengeAggregation,
   type ChallengeBreakdownItem,
   challengeBreakdownKind,
+  isChangeAggregation,
   SCORECARD_MAX_POINTS,
   strengthScoreGroups,
 } from '@aurboda/api-spec'
 
 import type { ChallengeSpecFields } from '../db/index.ts'
+
+/**
+ * The start and current value, in the measured value's own unit wherever they are sent. Only a change has them,
+ * so the standings and entries of the other challenges read as before.
+ */
+export const startAndCurrent = (
+  aggregation: ChallengeAggregation,
+  { baseline, current }: { baseline?: number | null; current?: number | null },
+): { baseline?: number | null; current?: number | null } =>
+  isChangeAggregation(aggregation) ? { baseline: baseline ?? null, current: current ?? null } : {}
 
 /** The ids a member's breakdown can have: the tests that give points, or the muscle groups; null without a breakdown. */
 const breakdownIds = (spec: ChallengeSpecFields): readonly string[] | null => {

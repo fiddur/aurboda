@@ -15,7 +15,6 @@ const day = (time: Date): string => time.toISOString().slice(0, 10)
 
 const series = (readings: Reading[], over: Partial<Parameters<typeof improvementSeries>[0]> = {}) =>
   improvementSeries({
-    better: 'higher',
     bucketOf: (time) => `${day(time)}T00:00:00.000Z`,
     dayOf: day,
     end,
@@ -138,19 +137,6 @@ describe('improvementSeries', () => {
       current: 48,
       total: -4,
     })
-  })
-
-  it('counts lower as better when it is', () => {
-    expect(
-      series(
-        [
-          reading('2026-05-20T08:00:00Z', 1500),
-          reading('2026-06-02T08:00:00Z', 1350),
-          reading('2026-06-03T08:00:00Z', 1400),
-        ],
-        { better: 'lower', level: 'best' },
-      ),
-    ).toMatchObject({ baseline: 1500, current: 1350, total: 10 })
   })
 
   it('puts the readings of one bucket together, in a bucket that begins before the start too', () => {

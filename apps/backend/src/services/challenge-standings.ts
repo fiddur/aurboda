@@ -11,13 +11,13 @@
  */
 import type { ChallengeStanding } from '@aurboda/api-spec'
 
-import { compareScores, isChangeAggregation, standingScore } from '@aurboda/api-spec'
+import { compareScores, standingScore } from '@aurboda/api-spec'
 
 import type { ChallengeMemberRecord, ChallengeRecord } from '../db/index.ts'
 
 import { listChallengeMembers, updateChallengeMemberCache } from '../db/index.ts'
 import { isMissingDatabase } from '../db/pg-errors.ts'
-import { knownBreakdown } from './challenge-breakdown.ts'
+import { knownBreakdown, startAndCurrent } from './challenge-breakdown.ts'
 import { fetchMemberData } from './challenge-federation.ts'
 import { memberStamp, resolveMemberSeries, scoreBuckets } from './challenge-spec.ts'
 
@@ -79,19 +79,12 @@ const cachedStanding = (
   last_updated: member.data_last_updated?.toISOString() ?? null,
   stale,
   total: member.cached_total ?? 0,
-  ...startAndCurrent(challenge, member.cached_baseline, member.cached_current),
+  ...startAndCurrent(challenge.spec.aggregation, {
+    baseline: member.cached_baseline,
+    current: member.cached_current,
+  }),
   ...(member.cached_breakdown ? { breakdown: member.cached_breakdown } : {}),
 })
-
-/** Only a change has them, so the standings of the other challenges read as before. */
-const startAndCurrent = (
-  challenge: ChallengeRecord,
-  baseline: number | null | undefined,
-  current: number | null | undefined,
-): Pick<ChallengeStanding, 'baseline' | 'current'> =>
-  isChangeAggregation(challenge.spec.aggregation)
-    ? { baseline: baseline ?? null, current: current ?? null }
-    : {}
 
 export const getChallengeStandings = async (
   hostUser: string,
@@ -157,7 +150,7 @@ export const getChallengeStandings = async (
           last_updated: dataLastUpdated?.toISOString() ?? null,
           stale: false,
           total,
-          ...startAndCurrent(challenge, data.baseline, data.current),
+          ...startAndCurrent(challenge.spec.aggregation, data),
           ...(breakdown ? { breakdown } : {}),
         }
       } catch (error) {

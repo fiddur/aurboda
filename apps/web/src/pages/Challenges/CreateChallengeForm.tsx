@@ -51,6 +51,7 @@ import {
   strengthScoreOptions,
   withKnownScore,
 } from './spec-form'
+import { sharingNote } from './spec-label'
 import './style.css'
 
 const selectValue = (e: Event): string => (e.target as HTMLSelectElement).value
@@ -436,6 +437,7 @@ export function CreateChallengeForm({
   }
 
   const canSubmit = name.trim() && isScorable(form) && !createMutation.isPending
+  const note = isScorable(form) ? sharingNote(buildSpec(form, bucketSize)) : undefined
 
   const handleSubmit = (e: Event) => {
     e.preventDefault()
@@ -513,6 +515,7 @@ export function CreateChallengeForm({
         value={visibility}
         onChange={setVisibility}
       />
+      {note && <p class="challenge-start-note">You take part yourself. {note}</p>}
 
       <label class="challenge-checkbox">
         <input
