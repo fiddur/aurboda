@@ -14,6 +14,8 @@ const open = async (url: string, current: 'timeline' | 'list') => {
   await act(() => render(h(LocationProvider, {}, h(DayViewSwitch, { current, date: '2026-12-01' })), root))
 }
 const links = () => [...root.querySelectorAll('nav[aria-label="Day view"] > a')]
+const press = (link: Element | undefined) =>
+  act(() => void link?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
 const hrefs = () => links().map((a) => a.getAttribute('href'))
 
 beforeEach(() => {
@@ -42,9 +44,9 @@ describe('DayViewSwitch', () => {
 
   it('leaves the address alone when the view shown is pressed', async () => {
     await open('/data?date=2026-12-01&types=yoga', 'list')
-    await act(() => links()[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    await press(links()[1])
     expect(window.location.search).toBe('?date=2026-12-01&types=yoga')
-    await act(() => links()[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    await press(links()[0])
     expect(window.location.pathname).toBe('/timeline')
   })
 
