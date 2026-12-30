@@ -89,7 +89,7 @@ A sign-in started in the Android app consents in the phone's browser, so it fini
 ## How Sync Works
 
 - **REST:** `POST /api/sync/gravl` — `{ "full_resync": true, "start_date": "YYYY-MM-DD" }` optional. The result counts `workouts_processed` (real workouts seen), `activities_enriched` (Health Connect sessions that gained their sets) and `activities_created`; a re-processed Gravl row counts only as processed.
-- **MCP:** `sync_gravl()`
+- **MCP:** `sync_source(provider: "gravl")`
 - **Status:** `GET /api/sync/gravl/status`, `get_sync_status(provider: "gravl")`
 - **Reset:** `DELETE /api/sync/gravl/state`, `reset_sync_state(provider: "gravl")`. Both set the sync state idle, clearing an error, and keep the last sync time, so the next sync continues from it.
 

@@ -79,7 +79,7 @@ describe('guardToolErrors', () => {
 
 describe('toolErrorMessage', () => {
   test('keeps a message written for the caller, unlogged', () => {
-    expect(toolErrorMessage('sync_oura', new Error('Oura is not connected'), 'Sync failed')).toBe(
+    expect(toolErrorMessage('sync_source oura', new Error('Oura is not connected'), 'Sync failed')).toBe(
       'Oura is not connected',
     )
     expect(logged).not.toHaveBeenCalled()
@@ -98,7 +98,7 @@ describe('toolErrorMessage', () => {
   test('logs an Axios error by its stack, without the request it carries', () => {
     const headers = new AxiosHeaders({ Authorization: 'Bearer secret-token' })
     const error = new AxiosError('connect ECONNREFUSED 10.0.3.7:80', 'ECONNREFUSED', { headers })
-    expect(toolErrorMessage('sync_oura', error)).toBe('Internal server error')
-    expect(logged.mock.calls).toEqual([['MCP tool sync_oura failed:', error.stack]])
+    expect(toolErrorMessage('sync_source oura', error)).toBe('Internal server error')
+    expect(logged.mock.calls).toEqual([['MCP tool sync_source oura failed:', error.stack]])
   })
 })

@@ -125,6 +125,7 @@ import { registerRecipeSiteTools } from './mcp/recipe-site-tools.ts'
 import { registerReminderTools } from './mcp/reminder-tools.ts'
 import { registerReportTools } from './mcp/report-tools.ts'
 import { mcpRequestBudgetError } from './mcp/request-budget.ts'
+import { retiredTool } from './mcp/retired-tools.ts'
 import { registerRouteTools } from './mcp/route-tools.ts'
 import { registerScorecardTools } from './mcp/scorecard-tools.ts'
 import { registerScreentimeCategoryTools } from './mcp/screentime-category-tools.ts'
@@ -133,6 +134,7 @@ import { registerSensitivityTools } from './mcp/sensitivity-tools.ts'
 import { registerSettingsTools } from './mcp/settings-tools.ts'
 import { registerSharedDashboardTools } from './mcp/shared-dashboard-tools.ts'
 import { registerSharedExerciseTools } from './mcp/shared-exercise-tools.ts'
+import { registerSourceConnectionTools } from './mcp/source-connection-tools.ts'
 import { registerStrengthPlanTools } from './mcp/strength-plan-tools.ts'
 import { registerSyncTools } from './mcp/sync-tools.ts'
 import { registerTestRunTools } from './mcp/test-run-tools.ts'
@@ -257,7 +259,7 @@ interface McpDeps {
   requestDumpLink?: DumpLinkIssuer
   stravaQueue?: StravaQueue
   sync?: SyncProvider
-  /** The Home Assistant location pull, bound to its deps (`sync_home_assistant`). */
+  /** The Home Assistant location pull, bound to its deps (`sync_source`). */
   syncHomeAssistant?: (
     user: string,
     options?: { fullResync?: boolean; startDate?: Date },
@@ -309,12 +311,14 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
     registerAutoshareRuleTools(server, user, deps.autosharePreviewDeps, deps.skipAutoshare)
   }
   registerNextcloudTools(server, user, deps.nextcloud)
+  registerSourceConnectionTools(server, user, { dropbox: deps.dropbox, nextcloud: deps.nextcloud })
   registerSyncTools(server, user, {
     dropbox: deps.dropbox,
     wahoo: deps.wahoo,
     garmin: deps.garmin,
     gravl: deps.gravl,
     homeAssistant: deps.homeAssistant,
+    nextcloud: deps.nextcloud,
     notifier: deps.onActivityMutated,
     onDetailSynced: deps.onActivityDetailSynced,
     onTrackWritten: deps.onTrackWritten,
@@ -525,6 +529,9 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       return
     }
 
+    for (const name of mcpToolCallNames(req.body)) {
+      if (retiredTool(name)) recordUsage(user, 'retired', name)
+    }
     const body = trimToolCallArguments(mapToolCalls(req.body, currentToolCall))
     const tools = mcpToolCallNames(body).filter((tool) => missingToolNeed(scopes, tool) === null)
     recordUse?.(tools.flatMap((tool) => (isSessionOnlyTool(tool) ? [] : (toolNeeds(tool) ?? []))))

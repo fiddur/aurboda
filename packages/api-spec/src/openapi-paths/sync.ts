@@ -197,7 +197,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/dropbox/folder': {
     get: {
       description:
-        'The Dropbox folder whose activity files are imported (default /Apps/WahooFitness, where the Wahoo app saves rides), whether a Dropbox account is connected, and its email when Dropbox answers. The same as the get_dropbox_folder MCP tool.',
+        'The Dropbox folder whose activity files are imported (default /Apps/WahooFitness, where the Wahoo app saves rides), whether a Dropbox account is connected, and its email when Dropbox answers. The same as the get_source_connection MCP tool with `provider` dropbox.',
       responses: {
         200: {
           content: { 'application/json': { schema: dropboxFolderResponseSchema } },
@@ -210,7 +210,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     put: {
       description:
-        'Choose the Dropbox folder whose activity files (FIT, GPX and TCX, gzipped or not, in it and its subfolders) are imported. Changing it lists the new folder from the start at the next sync; files already imported are recognised by their content and not imported twice. The same as the set_dropbox_folder MCP tool.',
+        'Choose the Dropbox folder whose activity files (FIT, GPX and TCX, gzipped or not, in it and its subfolders) are imported. Changing it lists the new folder from the start at the next sync; files already imported are recognised by their content and not imported twice. The same as the set_import_folder MCP tool with `provider` dropbox.',
       requestBody: { content: { 'application/json': { schema: setDropboxFolderBodySchema } } },
       responses: {
         200: {
@@ -227,7 +227,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/dropbox': {
     post: {
       description:
-        'Import the activity files new in the chosen Dropbox folder since the last sync (on the first sync, every file in it), each through an archive import of the source activity_files, so a pass shows in the import history. The pass runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/dropbox/status`. The same as the sync_dropbox MCP tool.',
+        'Import the activity files new in the chosen Dropbox folder since the last sync (on the first sync, every file in it), each through an archive import of the source activity_files, so a pass shows in the import history. The pass runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/dropbox/status`. The same as the sync_source MCP tool with `provider` dropbox.',
       responses: {
         202: {
           content: { 'application/json': { schema: dropboxSyncResponseSchema } },
@@ -245,7 +245,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/nextcloud': {
     post: {
       description:
-        'Sync the chosen Nextcloud calendars: each that changed since the last sync, and each at least once a day, is read and stored like an ICS calendar. Then the address books with contacts that people are linked to: each that changed is read, and its birthdays and dates are carried to those people. Then the folder of activity files, when one is chosen: each FIT, GPX and TCX file in it or below it that is new or changed goes through an archive import of the source activity_files, one run per sync. Runs in the background: the answer is 202 with `status` syncing, already_syncing when a sync is running already, or not_connected. Follow it with `GET /sync/nextcloud/status`. The same as the sync_nextcloud MCP tool.',
+        'Sync the chosen Nextcloud calendars: each that changed since the last sync, and each at least once a day, is read and stored like an ICS calendar. Then the address books with contacts that people are linked to: each that changed is read, and its birthdays and dates are carried to those people. Then the folder of activity files, when one is chosen: each FIT, GPX and TCX file in it or below it that is new or changed goes through an archive import of the source activity_files, one run per sync. Runs in the background: the answer is 202 with `status` syncing, already_syncing when a sync is running already, or not_connected. Follow it with `GET /sync/nextcloud/status`. The same as the sync_source MCP tool with `provider` nextcloud.',
       responses: {
         202: {
           content: { 'application/json': { schema: nextcloudSyncResponseSchema } },
@@ -264,7 +264,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/wahoo': {
     post: {
       description:
-        "Import the Wahoo workouts not imported yet (on the first sync, the whole history): each workout's FIT file goes through an archive import of the source activity_files, one run per pass, so a pass shows in the import history. A workout Wahoo has no file for yet is tried again for three days. The pass stops early, keeping what it did, when Wahoo's rate limit runs low, and the next pass goes on from there. It runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/wahoo/status`. The same as the sync_wahoo MCP tool.",
+        "Import the Wahoo workouts not imported yet (on the first sync, the whole history): each workout's FIT file goes through an archive import of the source activity_files, one run per pass, so a pass shows in the import history. A workout Wahoo has no file for yet is tried again for three days. The pass stops early, keeping what it did, when Wahoo's rate limit runs low, and the next pass goes on from there. It runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/wahoo/status`. The same as the sync_source MCP tool with `provider` wahoo.",
       responses: {
         202: {
           content: { 'application/json': { schema: wahooSyncResponseSchema } },
@@ -411,7 +411,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/withings': {
     post: {
       description:
-        'Sync body measurements from Withings: weight and body composition, blood pressure, heart rate, SpO2, temperature and VO2 max. Without full_resync it reads what Withings created or changed since a day before the last sync; a first sync or full_resync reads the last 365 days (or from start_date), and the background sync then walks the older history a year at a time. A measurement already in Aurboda, or deleted here, is left as it is. The same as the sync_withings MCP tool.',
+        'Sync body measurements from Withings: weight and body composition, blood pressure, heart rate, SpO2, temperature and VO2 max. Without full_resync it reads what Withings created or changed since a day before the last sync; a first sync or full_resync reads the last 365 days (or from start_date), and the background sync then walks the older history a year at a time. A measurement already in Aurboda, or deleted here, is left as it is. The same as the sync_source MCP tool with `provider` withings.',
       requestBody: { content: { 'application/json': { schema: syncWithingsBodySchema } } },
       responses: {
         200: {

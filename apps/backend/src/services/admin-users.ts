@@ -55,18 +55,18 @@ const iso = (date: Date | null | undefined): string | null => (date ? date.toISO
 const latest = (dates: (Date | null | undefined)[]): Date | null =>
   dates.reduce<Date | null>((max, d) => (d && (!max || d > max) ? d : max), null)
 
+const isUse = (row: Pick<UsageRow, 'kind'>): boolean => row.kind === 'read' || row.kind === 'write'
+
 const channelUse = (
   channel: AdminUsageChannel,
   allTime: UsageSummaryRow[],
   recent: UsageRow[],
 ): AdminUserChannelUse => {
-  const rows = recent.filter((r) => r.channel === channel && r.kind !== 'ingest')
+  const rows = recent.filter((r) => r.channel === channel && isUse(r))
   const sum = (kind: 'read' | 'write') => rows.filter((r) => r.kind === kind).reduce((n, r) => n + r.count, 0)
   return {
     active_days_30d: new Set(rows.map((r) => r.day)).size,
-    last_at: iso(
-      latest(allTime.filter((r) => r.channel === channel && r.kind !== 'ingest').map((r) => r.last_at)),
-    ),
+    last_at: iso(latest(allTime.filter((r) => r.channel === channel && isUse(r)).map((r) => r.last_at))),
     reads_30d: sum('read'),
     writes_30d: sum('write'),
   }
@@ -101,9 +101,7 @@ const buildOverview = (
     adminUsageChannels.map((channel) => [channel, channelUse(channel, allTime, recent)]),
   ) as Record<AdminUsageChannel, AdminUserChannelUse>
   const lastApi = latest(
-    allTime
-      .filter((r) => r.kind !== 'ingest' && (r.channel === 'mcp' || r.channel === 'api'))
-      .map((r) => r.last_at),
+    allTime.filter((r) => isUse(r) && (r.channel === 'mcp' || r.channel === 'api')).map((r) => r.last_at),
   )
 
   return {
@@ -121,6 +119,7 @@ const buildOverview = (
     last_api_at: iso(lastApi),
     last_ui_at: use.web.last_at,
     pre_existing: account?.pre_existing ?? false,
+    retired_tools_30d: [...new Set(recent.filter((r) => r.kind === 'retired').map((r) => r.channel))].sort(),
     storage_bytes: context.storageBytes ?? null,
     use,
     username,

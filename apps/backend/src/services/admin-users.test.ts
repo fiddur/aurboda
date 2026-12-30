@@ -107,6 +107,7 @@ describe('listUsersOverview', () => {
       last_api_at: null,
       last_ui_at: null,
       pre_existing: false,
+      retired_tools_30d: [],
       storage_bytes: null,
       use: {
         android: { active_days_30d: 0, last_at: null, reads_30d: 0, writes_30d: 0 },
@@ -287,6 +288,34 @@ describe('listUsersOverview', () => {
     })
     expect(alice.last_ui_at).toBe('2026-11-06T11:00:00.000Z')
     expect(alice.last_api_at).toBe('2026-11-02T08:00:00.000Z')
+  })
+
+  test('names the old MCP tool names called, and counts them as no use of their own', async () => {
+    const retired = { count: 4, kind: 'retired' as const }
+    const { service } = setup({
+      dailyRows: [
+        daily({ channel: 'mcp', count: 4, kind: 'write' }),
+        daily({ ...retired, channel: 'sync_oura' }),
+        daily({ ...retired, channel: 'sync_garmin', day: '2026-11-01' }),
+        daily({ ...retired, channel: 'sync_garmin' }),
+        daily({ ...retired, channel: 'mcp' }),
+      ],
+      summaryRows: [
+        summary({ channel: 'mcp', kind: 'write', last_at: new Date('2026-11-06T08:00:00Z') }),
+        summary({ ...retired, channel: 'mcp', last_at: new Date('2026-11-06T09:00:00Z') }),
+      ],
+    })
+    const [alice] = await service.listUsersOverview()
+
+    expect(alice.retired_tools_30d).toEqual(['mcp', 'sync_garmin', 'sync_oura'])
+    expect(alice.use.mcp).toEqual({
+      active_days_30d: 1,
+      last_at: '2026-11-06T08:00:00.000Z',
+      reads_30d: 0,
+      writes_30d: 4,
+    })
+    expect(alice.last_api_at).toBe('2026-11-06T08:00:00.000Z')
+    expect(alice.ingest).toMatchObject({ items_30d: 0, sources: [] })
   })
 
   test('last API use is the latest of the mcp and api channels', async () => {

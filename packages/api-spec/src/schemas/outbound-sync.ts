@@ -75,6 +75,20 @@ export const outboundSyncHistoryQuerySchema = z
 
 export type OutboundSyncHistoryQuery = z.infer<typeof outboundSyncHistoryQuerySchema>
 
+export const outboundSyncViews = ['pending', 'history'] as const
+
+export const outboundSyncToolSchema = z
+  .object({
+    limit: outboundSyncHistoryQuerySchema.shape.limit.meta({
+      description: `Max entries to return, at most ${OUTBOUND_SYNC_HISTORY_MAX_LIMIT} (default 100 for pending, 50 for history)`,
+    }),
+    view: z.enum(outboundSyncViews).optional().meta({
+      description:
+        'pending (default): what is still to be written, with total_pending; history: every entry, synced and failed ones too',
+    }),
+  })
+  .meta({ description: 'Input for reading the outbound sync queue over MCP', id: 'OutboundSyncToolInput' })
+
 export const outboundSyncAckItemSchema = z
   .object({
     hc_record_id: z

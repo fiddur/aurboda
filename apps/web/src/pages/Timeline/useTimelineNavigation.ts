@@ -58,6 +58,18 @@ export const openViewFromHash = (): ViewHash => {
   return window.location.hash || isTodayEntry() ? hash : firstHash
 }
 
+/**
+ * Moves the open Timeline at `path` to the view its address asks for, and returns what else the hash says.
+ * Null when the address asks for no view, or for the one whose hash is `shown`.
+ */
+export const followViewHash = (path: string, shown: string): ViewHash | null => {
+  const { hash, pathname } = window.location
+  if (pathname !== path || hash === shown || !(hash || isTodayEntry())) return null
+  const asked = openViewFromHash()
+  navigationSeq.value += 1
+  return asked
+}
+
 const currentView = (): ViewRange => ({
   end: viewEnd.value ?? getDefaultViewEnd(),
   start: viewStart.value ?? getDefaultViewStart(),
