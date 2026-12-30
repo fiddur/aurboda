@@ -57,6 +57,7 @@ class MoreScreenTest {
             assertEquals(web.links.map { it.href }, app.items.map { it.path() })
             assertEquals(web.links.map { it.label }, app.items.map { it.label })
             assertEquals(web.links.map { it.adminOnly }, app.items.map { it.adminOnly })
+            assertEquals(web.links.map { it.icon }, app.items.map { it.icon })
         }
     }
 
@@ -113,6 +114,37 @@ class MoreScreenTest {
         assertFalse(paths.contains("/people"))
         assertFalse(paths.contains("/audit-log"))
         assertTrue(paths.contains("/reports"))
+    }
+
+    private fun pinnedPaths(pinned: List<String>, hidden: List<String> = emptyList(), isAdmin: Boolean = false) =
+        visibleMoreMenu(moreMenu, hidden, isAdmin, pinned).pinned.map { it.path() }
+
+    @Test
+    fun `pinned pages show in the order they were pinned, with their icons, and stay in their sections`() {
+        val menu = visibleMoreMenu(moreMenu, emptyList(), pinnedPages = listOf("/strength", "/meals", "/strength"))
+        assertEquals(listOf("/strength", "/meals"), menu.pinned.map { it.path() })
+        assertEquals(listOf("Strength", "Meals"), menu.pinned.map { it.label })
+        assertTrue(menu.pinned.all { !it.icon.isNullOrEmpty() })
+        val inSections = menu.sections.flatMap { it.items }.map { it.path() }
+        assertTrue(inSections.containsAll(listOf("/strength", "/meals")))
+    }
+
+    @Test
+    fun `nothing is pinned until the user pins`() {
+        assertTrue(moreMenu.pinned.isEmpty())
+        assertTrue(visibleMoreMenu(moreMenu, emptyList()).pinned.isEmpty())
+    }
+
+    @Test
+    fun `a hidden or unknown page and one outside the sections do not show pinned`() {
+        val pinned = listOf("/meals", "/no-such-page", "/settings", "/audit-log", "/feed")
+        assertEquals(listOf("/feed"), pinnedPaths(pinned, hidden = listOf("/meals")))
+    }
+
+    @Test
+    fun `a pinned admin page shows only to admins`() {
+        assertEquals(listOf("/meals"), pinnedPaths(listOf("/admin", "/meals")))
+        assertEquals(listOf("/admin", "/meals"), pinnedPaths(listOf("/admin", "/meals"), isAdmin = true))
     }
 
     @Test
