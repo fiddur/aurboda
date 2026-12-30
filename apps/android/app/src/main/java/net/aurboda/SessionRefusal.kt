@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 private const val TAG = "SessionRefusal"
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val SESSION_REFUSED_KEY = "sessionRefused"
-private const val SIGNED_OUT_NOTIFICATION_ID = 0x5E55
+internal const val SIGNED_OUT_NOTIFICATION_ID = 0x5E55
 private val SIGNED_OUT_CHANNEL = ChannelSpec("account_session", "Sign-in")
 
 fun bearerToken(authorization: String?): String? =
