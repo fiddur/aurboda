@@ -2,7 +2,7 @@ import type { ActivityNeighbor, ActivityNeighbors } from '@aurboda/api-spec'
 
 import type { Activity } from '../../db/types.ts'
 
-import { blendGroupData } from '../../db/activities/merge.ts'
+import { blendGroupData, leadingMembers } from '../../db/activities/merge.ts'
 import { findAdjacentActivity, getActivityById, getOverlappingActivities } from '../../db/index.ts'
 import { fieldValue } from '../activity-measures.ts'
 import { parseActivityId } from './activity-detail.ts'
@@ -14,15 +14,19 @@ const mergeGroup = async (user: string, activity: Activity): Promise<Activity[]>
   return group.length > 0 ? group : [activity]
 }
 
-/** Links the way the activity lists do: `merged:<earliest id>` for a merged group, the plain id otherwise. */
+/**
+ * Links the way the activity lists do: `merged:<earliest id>` for a merged group, the plain id otherwise. Times
+ * and title are those the page it links to shows.
+ */
 const toNeighbor = async (user: string, activity: Activity): Promise<ActivityNeighbor> => {
   const group = await mergeGroup(user, activity)
-  const ends = group.flatMap((a) => (a.end_time ? [a.end_time.getTime()] : []))
+  const leading = leadingMembers(group)
+  const ends = leading.flatMap((a) => (a.end_time ? [a.end_time.getTime()] : []))
   return {
     end_time: ends.length > 0 ? new Date(Math.max(...ends)).toISOString() : undefined,
     id: group.length > 1 ? `merged:${group[0]!.id}` : activity.id!,
-    start_time: group[0]!.start_time.toISOString(),
-    title: group.find((a) => a.title)?.title,
+    start_time: leading[0]!.start_time.toISOString(),
+    title: leading.find((a) => a.title)?.title,
   }
 }
 
@@ -41,7 +45,7 @@ export const getActivityNeighbors = async (
 
   const group = await mergeGroup(user, activity)
   const start = group[0]!.start_time
-  const data = blendGroupData(group)
+  const data = blendGroupData(leadingMembers(group))
 
   let filters: { field: string; value: string }[] | undefined
   if (sameField) {

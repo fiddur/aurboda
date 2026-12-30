@@ -188,13 +188,17 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /**
  * The times to materialize around after writing or deleting [rows]: each start, and for a row longer
  * than a day every later day it covers (up to the context lookback), so a long row such as a period
- * re-marks the rows of all its days, not only those of its first.
+ * re-marks the rows of all its days, not only those of its first. A sleep can also outrank
+ * one that started before it, which past midnight UTC is a row of the day before.
  */
-export const daysCovered = (rows: { start_time: Date; end_time?: Date | null }[]): Date[] =>
+export const daysCovered = (
+  rows: { start_time: Date; end_time?: Date | null; activity_type?: string }[],
+): Date[] =>
   rows.flatMap((row) => {
     const start = row.start_time.getTime()
     const end = Math.min(row.end_time?.getTime() ?? start, start + CONTEXT_LOOKBACK_MS)
     const times = [new Date(start)]
+    if (row.activity_type === 'sleep') times.unshift(new Date(start - DAY_MS))
     for (let t = start + DAY_MS; t < end; t += DAY_MS) times.push(new Date(t))
     return times
   })

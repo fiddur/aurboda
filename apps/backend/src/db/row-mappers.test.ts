@@ -44,6 +44,7 @@ describe('type guards', () => {
     expect(parseDataSource('oura')).toBe('oura')
     expect(parseDataSource('manual')).toBe('manual')
     expect(parseDataSource('lastfm')).toBe('lastfm')
+    expect(parseDataSource('sleep_as_android')).toBe('sleep_as_android')
   })
 
   test('parseDataSource reads a source that only a later release writes', () => {

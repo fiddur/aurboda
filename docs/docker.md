@@ -411,6 +411,10 @@ defaulted) columns, never drop or rename a column in the same release that
 stops writing it. Remove the old column in a later release, once no running
 version uses it.
 
+The same holds for a new data source. A version that does not know a source
+fails on every activity or note stored with it, so add the name to
+`dataSourceSchema` in one release and write it from a later one.
+
 ## Building Locally
 
 ### Build the Docker image:

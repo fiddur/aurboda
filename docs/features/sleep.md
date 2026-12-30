@@ -67,6 +67,23 @@ Time fields show "In Bed" (total time in bed), "Asleep" (actual sleep time exclu
 - **Source records** -- if the sleep was merged from multiple sources (e.g., Oura + Health Connect), shows each source with links.
 - **Notes** -- attach comments to any sleep session.
 
+## Overlapping Sleeps
+
+Two sources that report the same night overlap, and Aurboda shows them as one sleep. As a rule that is the one
+that starts first, stretched to the latest end.
+
+A sleep recorded with **Sleep as Android** is the exception. When it has sleep phases (light, deep or REM), it
+outranks an overlapping sleep from Health Connect, Withings, Google Fit, Google Health or Apple Health, and keeps
+its own times, title and stages. Sleep as Android also saves sleeps without phases. Such a sleep gives way
+to one of those sources when that one does have them and covers more than half of it, and still leads otherwise.
+Once you edit a Sleep as Android sleep, your edit leads over those sources, with or without phases. It also covers
+the copy another app wrote back at the same start, so that copy stays hidden when you make the sleep a nap or move
+its times.
+
+The sleep that gives way is kept as a source record of the night. When it covers two recordings, both stay and it
+goes with the one it overlaps most. Garmin and Oura measure the night themselves, so with those the rule above
+applies.
+
 ## Primary vs. Evening Sleep
 
 The daily summary distinguishes two sleep slots:
@@ -106,7 +123,7 @@ Where it shows:
 
 | Feature                     | Data source                                      |
 | --------------------------- | ------------------------------------------------ |
-| Sleep sessions              | Oura, Garmin, or Health Connect                  |
+| Sleep sessions              | Oura, Garmin, Sleep as Android or Health Connect |
 | Sleep stages (hypnogram)    | Health Connect (via Oura/Garmin or watch)        |
 | Sleep scores and components | Oura (primary source), Garmin (sleep score only) |
 | HR/HRV during sleep         | Oura, Garmin, or Health Connect                  |

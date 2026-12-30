@@ -19,6 +19,7 @@ export type { LegacyMatch }
 
 export const GARMIN_HC_ORIGIN = 'com.garmin.android.apps.connectmobile'
 export const GRAVL_HC_ORIGIN = 'com.liteup.getgains'
+export const SLEEP_AS_ANDROID_HC_ORIGIN = 'com.urbandroid.sleep'
 
 const GRAVL_CLIENT_RECORD_PREFIX = 'gravl-session-'
 
@@ -28,15 +29,20 @@ export const garminSleepExternalId = (calendarDate: string): string => `garmin-s
 export const gravlWorkoutExternalId = (workoutId: string): string =>
   `gravl-workout-${workoutId.toLowerCase()}`
 
+/** Sleep as Android identifies a session by its start in epoch ms, in its database and its export alike. */
+export const sleepAsAndroidExternalId = (startTime: Date): string => `sleep-as-android-${startTime.getTime()}`
+
+/** Providers Aurboda also syncs directly, so an arrival can be enriched from the provider itself. */
 export type SourceProvider = 'garmin' | 'gravl'
 export type SourceKind = 'activity' | 'sleep'
 
 export interface SourceIdentity {
-  provider: SourceProvider
+  /** Null when Health Connect is the only way in: nothing to enrich, and its copy is the whole record. */
+  provider: SourceProvider | null
   kind: SourceKind
   /** The provider-native key: Garmin activityId, Gravl workout uuid, or a sleep calendar date. */
   key: string
-  source: SourceProvider
+  source: SourceProvider | 'sleep_as_android'
   external_id: string
   /** Fields the provider sync relies on (e.g. `garmin_activity_id` for detail fetches). */
   data: Record<string, unknown>
@@ -160,6 +166,36 @@ const gravlIdentity = (clientRecordId: string): SourceIdentity | null => {
 }
 
 /**
+ * Other apps read a Sleep as Android session from Health Connect and write it back with the same start, so
+ * only the start tells the session and only the origin tells whose row it is.
+ */
+const sleepAsAndroidIdentity = (
+  data: Record<string, unknown>,
+  clientRecordId: string | undefined,
+): SourceIdentity | null => {
+  if (typeof data.startTime !== 'string') return null
+  const startTime = new Date(data.startTime)
+  if (Number.isNaN(startTime.getTime())) return null
+  return {
+    data: {},
+    external_id: sleepAsAndroidExternalId(startTime),
+    key: String(startTime.getTime()),
+    kind: 'sleep',
+    legacy: clientRecordId
+      ? [
+          {
+            client_record_id: clientRecordId,
+            data_origin: SLEEP_AS_ANDROID_HC_ORIGIN,
+            kind: 'hc_client_record',
+          },
+        ]
+      : [],
+    provider: null,
+    source: 'sleep_as_android',
+  }
+}
+
+/**
  * Identity a Health Connect record should be stored under, or null for the
  * plain `health_connect` identity (unknown origin, or a key we can't parse).
  */
@@ -168,6 +204,9 @@ export const resolveHealthConnectIdentity = (
   data: Record<string, unknown>,
 ): SourceIdentity | null => {
   const { dataOrigin, clientRecordId } = metadataOf(data)
+  if (dataOrigin === SLEEP_AS_ANDROID_HC_ORIGIN) {
+    return recordType === 'SleepSessionRecord' ? sleepAsAndroidIdentity(data, clientRecordId) : null
+  }
   if (!dataOrigin || !clientRecordId) return null
 
   if (dataOrigin === GARMIN_HC_ORIGIN) {
@@ -185,8 +224,6 @@ export const resolveHealthConnectIdentity = (
 export const gravlWorkoutIdFromClientRecord = (clientRecordId: string): string | null =>
   gravlIdentity(clientRecordId)?.key ?? null
 
-export const toArrival = (identity: SourceIdentity): SourceArrival => ({
-  key: identity.key,
-  kind: identity.kind,
-  provider: identity.provider,
-})
+/** The arrival to enrich, none when Aurboda does not sync the provider itself. */
+export const toArrivals = ({ key, kind, provider }: SourceIdentity): SourceArrival[] =>
+  provider ? [{ key, kind, provider }] : []
