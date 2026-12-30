@@ -100,6 +100,27 @@ class MoreNavigationUiTest {
     }
 
     @Test
+    fun `the customize entry opens the menu section of the settings`() {
+        val selected = mutableListOf<MoreDestination>()
+        composeTestRule.setContent {
+            MoreScreen(
+                credentials = credentials,
+                destination = null,
+                onSelect = { selected += it },
+                onBack = {},
+                onServerUrlChange = {},
+                onLogout = {},
+                hiddenPages = listOf("/feed", "/challenges"),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Dashboards").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Customize menu (2 hidden)").performScrollTo().performClick()
+
+        assertEquals(listOf(MoreDestination.Web("/dashboards"), MoreDestination.Web("/settings#menu")), selected)
+    }
+
+    @Test
     fun `a deep link loads its page when More already shows a web page, also the same page again`() {
         val loaded = mutableListOf<String>()
         val appState =

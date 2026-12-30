@@ -46,7 +46,7 @@ export const useMenuSettings = (): MenuSettings => {
  * and an older list arriving last would undo the newer one.
  *
  * A read under way when the change is made is dropped, because its answer may be from before the save.
- * Once the last save is in, the settings are marked stale, so what that read was for is not lost.
+ * The settings are read again once the last save is through, which also takes back one that failed.
  */
 export const useSaveMenuSettings = (
   handlers: { onError?: (err: unknown) => void; onSaved?: () => void } = {},
@@ -54,16 +54,13 @@ export const useSaveMenuSettings = (
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: (patch: MenuSettingsPatch) => updateUserSettings(patch),
-    onError: (err) => {
-      handlers.onError?.(err)
+    onError: (err) => handlers.onError?.(err),
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: SAVE_KEY }) > 1) return
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
     },
     mutationKey: SAVE_KEY,
-    onSuccess: () => {
-      handlers.onSaved?.()
-      if (queryClient.isMutating({ mutationKey: SAVE_KEY }) > 1) return
-      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY, refetchType: 'none' })
-    },
+    onSuccess: () => handlers.onSaved?.(),
     scope: { id: 'menu-settings' },
   })
   return (patch: MenuSettingsPatch) => {
