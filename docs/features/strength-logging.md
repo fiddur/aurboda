@@ -311,15 +311,15 @@ and at the end, and the active calories of the session's time range:
 
 ## What is stored on the device
 
-| Key                               | What                                                            |
-| --------------------------------- | --------------------------------------------------------------- |
-| `aurboda_strength_live.<account>` | The live draft: its id once saved, start time, blocks, last set |
-| `aurboda_strength_log.<account>`  | The unsaved past-session form (an edit keeps nothing locally)   |
+| Key                     | What                                                            |
+| ----------------------- | --------------------------------------------------------------- |
+| `aurboda_strength_live` | The live draft: its id once saved, start time, blocks, last set |
+| `aurboda_strength_log`  | The unsaved past-session form (an edit keeps nothing locally)   |
 
 Drafts are kept per account and outlive logging out, so another account in the same browser is never
-offered them. A draft that an older version kept without an account goes to the first account seen after
-the update; when that account already has one of its own, as when a tab with the older version is still open,
-the one that has come further stays. Deleting the account removes its drafts from the browser it is deleted in.
+offered them. The first account seen in a browser has the keys as they are, as older versions wrote them
+(`aurboda.unnamedKeysOf` says which one it is); for any other the account's name follows the key
+(`aurboda_strength_live.<account>`). Deleting an account removes its drafts from the browser it is deleted in.
 Without a login the session pages ask for one, since sets have nowhere to go.
 
 Older versions kept the weight step and the rest length on the device too
@@ -336,7 +336,8 @@ yet, will retry`. A repeated create lands on the same row (the server upserts on
 time), but after a create of unknown outcome the page first looks for an open strength session with
 the same start time and adopts it, so the retry is an update. Opening
 a session in progress on a device that holds unsaved changes to it keeps those changes and saves
-them; otherwise the server copy wins.
+them; otherwise the server copy wins. A draft with nothing unsaved whose session was finished or discarded
+on another device gives way when a new session is started; without an answer from the server it stays.
 
 A past session sends nothing until **Save**, which creates (or, in edit mode, updates)
 `start_time`, `end_time` (start plus the minutes entered) and `sets`, then opens the session's page.

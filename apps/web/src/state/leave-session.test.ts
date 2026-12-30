@@ -4,13 +4,18 @@ import type * as LeaveSession from './leave-session'
 
 import { isEmbedded } from '../embed'
 import { mayLeave, setLeaveGuard } from '../leaveGuard'
-import { auth, logout, storedAuth } from './auth'
+import { auth, dropPageSession, logout, storedAuth } from './auth'
 import { periodDataKey } from './periodDataCache'
 import { forgetBrowserPush } from './push-signout'
 
 vi.mock('../embed', () => ({ isEmbedded: vi.fn() }))
 vi.mock('../leaveGuard', () => ({ mayLeave: vi.fn(), setLeaveGuard: vi.fn() }))
-vi.mock('./auth', () => ({ auth: { value: {} }, logout: vi.fn(), storedAuth: vi.fn() }))
+vi.mock('./auth', () => ({
+  auth: { value: {} },
+  dropPageSession: vi.fn(),
+  logout: vi.fn(),
+  storedAuth: vi.fn(),
+}))
 vi.mock('./push-signout', () => ({ forgetBrowserPush: vi.fn() }))
 
 const PUSH_WAIT_MS = 3000
@@ -249,13 +254,24 @@ describe('reloadStaleRestoredPages', () => {
   it.each([
     ['another account', bob],
     ['no account', {}],
-  ])('takes over what the browser holds by now, %s, and then loads the page again', (_case, held) => {
+  ])('acts for nobody when the browser holds %s by now, and loads the page again', (_case, held) => {
     page.reloadStaleRestoredPages()
     vi.mocked(storedAuth).mockReturnValue(held)
-    location.reload.mockImplementationOnce(() => expect(auth.value).toBe(held))
     comesBack(true)
+    expect(dropPageSession).toHaveBeenCalledOnce()
+    expect(logout).not.toHaveBeenCalled()
+    expect(auth.value).toBe(alice)
     expect(location.reload).toHaveBeenCalledOnce()
     expect(setLeaveGuard).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+
+  it('loads it again too when it comes back before that was done', () => {
+    page.reloadStaleRestoredPages()
+    vi.mocked(storedAuth).mockReturnValue({})
+    vi.mocked(dropPageSession).mockImplementationOnce(() => void (auth.value = {}))
+    comesBack(true)
+    comesBack(true)
+    expect(location.reload).toHaveBeenCalledTimes(2)
   })
 
   it('leaves a page alone that is new, or whose account is still signed in', () => {
@@ -264,7 +280,7 @@ describe('reloadStaleRestoredPages', () => {
     comesBack(true)
     vi.mocked(storedAuth).mockReturnValue(bob)
     comesBack(false)
-    expect(auth.value).toBe(alice)
+    expect(dropPageSession).not.toHaveBeenCalled()
     expect(location.reload).not.toHaveBeenCalled()
   })
 

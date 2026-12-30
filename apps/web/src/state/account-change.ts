@@ -1,8 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals'
 import type { QueryClient } from '@tanstack/react-query'
 
-import { clearKeptData, type AuthState } from './auth'
-import { claimOwnerlessDrafts } from './ownerless-drafts'
+import { claimUnnamedKeys } from './account-storage'
+import { type AuthState, clearKeptData } from './auth'
 
 /**
  * Keeps what is loaded and kept for one account from the next one in the same page: it goes when the account in
@@ -22,6 +22,6 @@ export const separateAccounts = (
       clearKeptData()
       queries.clear()
     }
-    if (user) claimOwnerlessDrafts(user)
+    if (user) claimUnnamedKeys(user)
   })
 }

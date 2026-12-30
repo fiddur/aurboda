@@ -7,22 +7,33 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AuthState } from '../../state/auth'
+import type { SessionDraft } from './sessionModel'
 
-const { api, auth } = vi.hoisted(() => {
+const { api } = vi.hoisted(() => {
   // Node's own localStorage, which is off, hides the one of jsdom.
   const { jsdom } = globalThis as unknown as { jsdom: { window: Window } }
   vi.stubGlobal('localStorage', jsdom.window.localStorage)
   return {
-    api: { addActivity: vi.fn(), fetchActivityById: vi.fn(), updateActivity: vi.fn() },
-    auth: { value: {} as AuthState },
+    api: {
+      addActivity: vi.fn(),
+      fetchActivities: vi.fn(),
+      fetchActivityById: vi.fn(),
+      softDeleteActivity: vi.fn(),
+      updateActivity: vi.fn(),
+    },
   }
 })
-vi.mock('../../state/auth', () => ({ auth }))
+vi.mock('../../state/auth', async () => {
+  const { signal } = await import('@preact/signals')
+  return { auth: signal<AuthState>({}) }
+})
 vi.mock('../../state/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }))
 
 import { accountStorageFor } from '../../state/account-storage'
+import { auth } from '../../state/auth'
 import { readLiveDraft, readLogDraft, writeLiveDraft, writeLogDraft } from './draftStorage'
 import { StrengthLog, StrengthSession } from './Session'
+import { StrengthWorkouts } from './Workouts'
 
 const squat = {
   exercise: 'Squat',
@@ -49,6 +60,7 @@ const open = async (path: string, user?: string) => {
     h(Route, { component: StrengthSession, path: '/strength/live' }),
     h(Route, { component: StrengthSession, path: '/strength/session/:id' }),
     h(Route, { component: StrengthLog, path: '/strength/log' }),
+    h(Route, { component: StrengthWorkouts, path: '/strength/workouts' }),
     h(Route, { component: () => h('p', null, 'elsewhere'), default: true }),
   ]
   act(() =>
@@ -56,6 +68,20 @@ const open = async (path: string, user?: string) => {
   )
   await settle()
 }
+const nowSignedInAs = async (user: string) => {
+  act(() => void (auth.value = { token: 'other', user }))
+  await settle()
+}
+const onServer = (data: object, row: object = {}) => ({
+  activity: {
+    activity_type: 'strength_training',
+    data: { sets: squat.sets, ...data },
+    id: 's1',
+    source: 'aurboda',
+    start_time: new Date(start_time),
+    ...row,
+  },
+})
 const press = async (label: string) => {
   const button = [...root.querySelectorAll('button')].find((b) => b.textContent === label)
   act(() => button?.click())
@@ -99,17 +125,29 @@ describe('a live session', () => {
     expect(readLiveDraft(storageOf('alice'))?.blocks[0].sets).toHaveLength(2)
   })
 
+  it('gives way to that of the next account on the same page', async () => {
+    writeLiveDraft(live, storageOf('alice'))
+    await open('/strength/live', 'alice')
+    expect(root.textContent).toContain('Squat')
+    await nowSignedInAs('bob')
+    expect(root.textContent).not.toContain('Squat')
+    expect(readLiveDraft(storageOf('alice'))).toMatchObject(live)
+    expect(readLiveDraft(storageOf('bob'))?.blocks).toEqual([])
+  })
+
+  it('with unsaved sets comes before another one that is opened', async () => {
+    writeLiveDraft({ ...live, id: 's2' }, storageOf('alice'))
+    api.fetchActivityById.mockResolvedValue(onServer({ in_progress: true }))
+    await open('/strength/session/s1', 'alice')
+    expect(root.textContent).toContain('This device holds another session')
+    expect(root.querySelector('a.btn-primary')?.getAttribute('href')).toBe('/strength/session/s2')
+    expect(readLiveDraft(storageOf('alice'))?.id).toBe('s2')
+  })
+
   it('is no longer kept once it is finished', async () => {
     writeLiveDraft({ ...live, id: 's1' }, storageOf('alice'))
     api.updateActivity.mockResolvedValue(undefined)
-    api.fetchActivityById.mockResolvedValue({
-      activity: {
-        activity_type: 'strength_training',
-        data: { in_progress: true, sets: [] },
-        id: 's1',
-        start_time: new Date(start_time),
-      },
-    })
+    api.fetchActivityById.mockResolvedValue(onServer({ in_progress: true }))
     await open('/strength/session/s1', 'alice')
     expect(root.textContent).toContain('Squat')
     await press('Finish')
@@ -118,8 +156,82 @@ describe('a live session', () => {
   })
 })
 
+describe('a session that was already saved, when a new one is started', () => {
+  const saved = { ...live, id: 's1', rev: 1, saved_rev: 1 }
+  const notFound = () => new axios.AxiosError('', undefined, undefined, undefined, { status: 404 } as never)
+  const discarded = onServer({ in_progress: true }, { deleted_at: '2026-12-29T18:00:00Z' })
+  const start = async (draft: SessionDraft) => {
+    writeLiveDraft(draft, storageOf('alice'))
+    await open('/strength/live', 'alice')
+  }
+  const isNew = () => {
+    expect(location.pathname).toBe('/strength/live')
+    expect(root.textContent).not.toContain('Squat')
+    const kept = readLiveDraft(storageOf('alice'))
+    expect(kept).toMatchObject({ blocks: [] })
+    expect(kept?.id).toBeUndefined()
+  }
+
+  it('makes room when it was finished on another device', async () => {
+    api.fetchActivityById.mockResolvedValue(onServer({}))
+    await start(saved)
+    isNew()
+  })
+
+  it.each([
+    ['discarded', () => api.fetchActivityById.mockResolvedValue(discarded)],
+    ['deleted for good', () => api.fetchActivityById.mockRejectedValue(notFound())],
+  ])('makes room when it was %s on another device', async (_case, server) => {
+    server()
+    await start(saved)
+    isNew()
+  })
+
+  it.each<[string, SessionDraft, () => void]>([
+    ['it goes on', saved, () => api.fetchActivityById.mockResolvedValue(onServer({ in_progress: true }))],
+    [
+      'the server gives no answer',
+      saved,
+      () => api.fetchActivityById.mockRejectedValue(new Error('offline')),
+    ],
+    ['it has unsaved sets', { ...saved, rev: 2 }, () => api.fetchActivityById.mockResolvedValue(discarded)],
+  ])('stays when %s', async (_case, draft, server) => {
+    server()
+    await start(draft)
+    expect(location.pathname).toBe('/strength/session/s1')
+    expect(readLiveDraft(storageOf('alice'))).toMatchObject({ id: 's1', blocks: [{ exercise: 'Squat' }] })
+  })
+
+  it('does not come back to life on its own page when it was discarded on another device', async () => {
+    api.fetchActivityById.mockResolvedValue(discarded)
+    writeLiveDraft(saved, storageOf('alice'))
+    await open('/strength/session/s1', 'alice')
+    expect(root.textContent).toBe('This session is deleted.')
+  })
+})
+
+it('discarding from the Workouts page clears it', async () => {
+  writeLiveDraft({ ...live, blocks: [], id: 's1', saved_rev: 1 }, storageOf('alice'))
+  api.fetchActivities.mockResolvedValue([onServer({ in_progress: true }).activity])
+  api.softDeleteActivity.mockResolvedValue(undefined)
+  vi.stubGlobal('confirm', () => true)
+  await open('/strength/workouts', 'alice')
+  await press('Discard')
+  expect(api.softDeleteActivity).toHaveBeenCalledWith('s1')
+  expect(readLiveDraft(storageOf('alice'))).toBeUndefined()
+})
+
 describe('the form for a past session', () => {
   const form = { blocks: [squat], date: '2026-12-28', minutes: '45', time: '17:00' }
+
+  it('gives way to that of the next account on the same page', async () => {
+    writeLogDraft(form, storageOf('alice'))
+    await open('/strength/log', 'alice')
+    await nowSignedInAs('bob')
+    expect(root.textContent).not.toContain('Squat')
+    expect(readLogDraft(storageOf('alice'))).toEqual(form)
+    expect(readLogDraft(storageOf('bob'))?.blocks).toEqual([])
+  })
 
   it('is kept for its account until it is saved, and not offered to another one', async () => {
     writeLogDraft(form, storageOf('alice'))

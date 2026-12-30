@@ -205,8 +205,8 @@ Recovery itself stays in the browser: the app's login screen opens `/recover-req
 **Log out** in the menu ends nothing on the server; it signs this tab out, removes the session stored in the browser and
 stops its push notifications. The page loads again: the login page, the welcome page from Home, or the same page signed out when it
 is a public one, such as someone else's shared dashboard. A page opened from an emailed link, or by a sign-in
-provider, stays as it is, signed out, so that its link still works. When the Back button brings up a page from before,
-it loads again too, for whoever is signed in by then. Unsaved journal and strength drafts stay in the browser, for the account that wrote them.
+provider, stays as it is, signed out, so that its link still works. When the Back button brings up a page of
+an account that is not signed in any more, it loads again, for whoever is signed in by then. Unsaved journal and strength drafts stay in the browser, for the account that wrote them.
 
 How: each session token carries the time it was issued, authenticated by its encryption, and
 `user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token

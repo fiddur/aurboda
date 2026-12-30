@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
@@ -8,6 +8,7 @@ import { useWeightUnit } from '../../components/useWeightUnit'
 import { useAccountStorage } from '../../state/account-storage'
 import { fetchActivityById } from '../../state/api'
 import { auth } from '../../state/auth'
+import { isNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
 import { safeBackPath } from './backPath'
 import { detailUrl, sessionUrl, STRENGTH_TYPE } from './constants'
@@ -88,31 +89,40 @@ const OtherDraftNotice = ({ draft }: { draft: SessionDraft }) => (
 type SavedMode =
   | { kind: 'loading' }
   | { kind: 'error' }
+  | { kind: 'gone' }
   | { kind: 'live'; draft: SessionDraft }
   | { kind: 'other-draft'; draft: SessionDraft }
   | { kind: 'read-only'; activity: Activity }
   | { kind: 'edit'; activity: Activity }
 
+type ActivityQuery = Pick<UseQueryResult<{ activity: Activity }>, 'data' | 'error' | 'isLoading'>
+
+/** The server answers with a discarded session too, marked as deleted. */
+const isGone = ({ data, error }: ActivityQuery): boolean =>
+  data ? Boolean(data.activity.deleted_at) : isNotFound(error)
+
+/** Finished or discarded elsewhere, with nothing unsaved here. No answer from the server says neither. */
+const isOver = (local: SessionDraft, query: ActivityQuery): boolean =>
+  !isDirty(local) && (isGone(query) || (query.data ? !isInProgress(query.data.activity.data) : false))
+
 /** A dirty local draft of this session wins over the server copy; one of another session blocks it. */
-const savedMode = (
-  id: string,
-  loading: boolean,
-  activity: Activity | undefined,
-  local: SessionDraft | undefined,
-): SavedMode => {
-  if (loading) return { kind: 'loading' }
-  const localForThis = local?.id === id ? local : undefined
-  if (!activity) return localForThis ? { draft: localForThis, kind: 'live' } : { kind: 'error' }
-  if (isInProgress(activity.data)) {
-    if (local && local.id !== id && isDirty(local) && loggedSetCount(local.blocks) > 0) {
-      return { draft: local, kind: 'other-draft' }
-    }
-    const draft =
-      localForThis && isDirty(localForThis)
-        ? localForThis
-        : liveDraftFromServer({ data: activity.data, id, start_time: activity.start_time.toISOString() })
-    return { draft, kind: 'live' }
+const liveMode = (id: string, activity: Activity, local: SessionDraft | undefined): SavedMode => {
+  if (local && isDirty(local)) {
+    if (local.id === id) return { draft: local, kind: 'live' }
+    if (loggedSetCount(local.blocks) > 0) return { draft: local, kind: 'other-draft' }
   }
+  const start_time = activity.start_time.toISOString()
+  return { draft: liveDraftFromServer({ data: activity.data, id, start_time }), kind: 'live' }
+}
+
+const savedMode = (id: string, query: ActivityQuery, local: SessionDraft | undefined): SavedMode => {
+  if (query.isLoading) return { kind: 'loading' }
+  const activity = query.data?.activity
+  if (!activity || isGone(query)) {
+    if (local?.id === id && !isOver(local, query)) return { draft: local, kind: 'live' }
+    return { kind: isGone(query) ? 'gone' : 'error' }
+  }
+  if (isInProgress(activity.data)) return liveMode(id, activity, local)
   return activity.activity_type === STRENGTH_TYPE && isEditable(activity, id)
     ? { activity, kind: 'edit' }
     : { activity, kind: 'read-only' }
@@ -139,8 +149,8 @@ const SavedSession = ({
   const activity = query.data?.activity
   usePageTitle(activity?.title)
   const mode = useMemo(
-    () => savedMode(id, query.isLoading, activity, local),
-    [id, query.isLoading, activity, local],
+    () => savedMode(id, { data: query.data, error: query.error, isLoading: query.isLoading }, local),
+    [id, query.data, query.error, query.isLoading, local],
   )
   const liveDraft = mode.kind === 'live' ? mode.draft : undefined
 
@@ -156,6 +166,8 @@ const SavedSession = ({
       return <p class="loading">Loading…</p>
     case 'error':
       return <p class="error">The session could not be loaded.</p>
+    case 'gone':
+      return <p class="error">This session is deleted.</p>
     case 'other-draft':
       return <OtherDraftNotice draft={mode.draft} />
     case 'read-only':
@@ -186,8 +198,16 @@ const NewSession = ({
   const { route } = useLocation()
   const [startedAt] = useState(() => new Date().toISOString())
   const storage = useAccountStorage()
-  const [local] = useState(() => readLiveDraft(storage))
+  const [local, setLocal] = useState(() => readLiveDraft(storage))
   const resumable = resumableDraft(local, { plan, repeat })
+  const saved = useQuery({
+    enabled: Boolean(resumable?.id),
+    gcTime: 0,
+    queryFn: () => fetchActivityById(resumable?.id ?? ''),
+    queryKey: ['entity-detail', 'activity', resumable?.id, 'strength'],
+    retry: false,
+    staleTime: 0,
+  })
   const source = useQuery({
     enabled: !resumable && Boolean(repeat),
     queryFn: () => fetchActivityById(repeat ?? ''),
@@ -198,7 +218,12 @@ const NewSession = ({
 
   useEffect(() => {
     if (resumable?.id) {
-      route(sessionUrl(resumable.id), true)
+      if (saved.isLoading) return
+      if (!isOver(resumable, saved)) {
+        route(sessionUrl(resumable.id), true)
+        return
+      }
+      setLocal(undefined)
       return
     }
     if (resumable) {
@@ -215,6 +240,9 @@ const NewSession = ({
     onLive({ draft, key: 'new', ...(plan && planSource.isError ? { notice: PLAN_GONE } : {}) })
   }, [
     resumable,
+    saved.isLoading,
+    saved.data,
+    saved.error,
     repeat,
     plan,
     source.isLoading,

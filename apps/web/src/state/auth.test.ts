@@ -195,6 +195,22 @@ describe('a new session', () => {
   })
 })
 
+describe('dropPageSession', () => {
+  it('leaves the page without a session, and the one the browser has stored as it is', async () => {
+    vi.resetModules()
+    const page: typeof AuthState = await import('./auth')
+    page.auth.value = { token: 'a1', user: 'alice' }
+    expect(page.storedAuth()).toEqual({ token: 'a1', user: 'alice' })
+    localStorage.setItem('auth', '{"token":"b1","user":"bob"}')
+
+    page.dropPageSession()
+
+    expect(page.auth.value).toEqual({})
+    page.auth.value = {}
+    expect(page.storedAuth()).toEqual({ token: 'b1', user: 'bob' })
+  })
+})
+
 describe('native auth refresh', () => {
   const nativeTarget = () => {
     const target = new EventTarget()

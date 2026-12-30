@@ -1,7 +1,7 @@
 import { isEmbedded } from '../embed'
 import { mayLeave, setLeaveGuard } from '../leaveGuard'
 import { opensOnce, staysWhenSignedOut } from '../shell'
-import { auth, logout, storedAuth } from './auth'
+import { auth, dropPageSession, logout, storedAuth } from './auth'
 import { clearPeriodData } from './periodDataCache'
 import { forgetBrowserPush } from './push-signout'
 
@@ -79,16 +79,16 @@ export const leaveEndedSession = (ended = auth.value.token): void => {
 
 /**
  * The browser may keep a page whole for its Back button. One that was left for good, or whose account is not
- * the browser's any more, first takes over the session the browser holds, so that it sends nothing more for the
- * account it had, and then loads again.
+ * the browser's any more, loads again. Until it has, it acts for nobody: not for the account it had, and what
+ * that one had still to save must not go to the one signed in now.
  */
 export const reloadStaleRestoredPages = (): void => {
   if (isEmbedded()) return
   window.addEventListener('pageshow', ({ persisted }) => {
     if (!persisted) return
-    const held = storedAuth()
-    if (!left && held.user === auth.value.user) return
-    auth.value = held
+    if (!left && storedAuth().user === auth.value.user) return
+    left = true
+    dropPageSession()
     setLeaveGuard(undefined)
     window.location.reload()
   })

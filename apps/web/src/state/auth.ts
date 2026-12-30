@@ -59,9 +59,19 @@ export const storedAuth = (): AuthState => {
 
 const embedded = isEmbedded()
 export const auth = signal<AuthState>(initialAuth(embedded, readNativeAuth(), localStorage.getItem('auth')))
+let stores = !embedded
 auth.subscribe((value) => {
-  if (!embedded) localStorage.setItem('auth', JSON.stringify(value))
+  if (stores) localStorage.setItem('auth', JSON.stringify(value))
 })
+
+/**
+ * Leaves this page without a session until it loads again, and what the browser has stored as it is: that may
+ * be another account's by now, and nothing the page still had to save may go to that one.
+ */
+export const dropPageSession = (): void => {
+  stores = false
+  auth.value = {}
+}
 
 /**
  * Re-reads the native bridge whenever the app says its payload changed (a renewed token, `is_admin` learnt

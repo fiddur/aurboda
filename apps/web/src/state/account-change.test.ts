@@ -13,6 +13,7 @@ vi.hoisted(() => {
 
 import { LIVE_DRAFT_KEY } from '../pages/Strength/draftStorage'
 import { separateAccounts } from './account-change'
+import { accountStorageFor } from './account-storage'
 import { periodDataKey } from './periodDataCache'
 
 const alice = { token: 'a1', user: 'alice' }
@@ -109,17 +110,12 @@ describe('separateAccounts', () => {
   it.each<[string, AuthState]>([
     ['the account the page opens with', alice],
     ['the one that signs in to it', {}],
-  ])(
-    'hands drafts of the older version to %s, and later ones not in the middle of a session',
-    (_case, first) => {
-      localStorage.setItem(LIVE_DRAFT_KEY, 'sets')
-      const { auth } = start(first)
-      auth.value = alice
-      expect(localStorage.getItem(`${LIVE_DRAFT_KEY}.alice`)).toBe('sets')
-
-      localStorage.setItem(LIVE_DRAFT_KEY, 'from an older tab')
-      auth.value = { ...alice, token: 'a2' }
-      expect(localStorage.getItem(`${LIVE_DRAFT_KEY}.alice`)).toBe('sets')
-    },
-  )
+  ])('gives drafts of the older version to %s, and not to the next one', (_case, first) => {
+    localStorage.setItem(LIVE_DRAFT_KEY, 'sets')
+    const { auth } = start(first)
+    auth.value = alice
+    auth.value = bob
+    expect(accountStorageFor(localStorage, 'alice')?.getItem(LIVE_DRAFT_KEY)).toBe('sets')
+    expect(accountStorageFor(localStorage, 'bob')?.getItem(LIVE_DRAFT_KEY)).toBeNull()
+  })
 })
