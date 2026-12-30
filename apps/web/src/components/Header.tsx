@@ -3,7 +3,8 @@ import type { ComponentChildren } from 'preact'
 import { useLocation } from 'preact-iso'
 import { useEffect } from 'preact/hooks'
 
-import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
+import { auth, ensureStatusLoaded, signupMode } from '../state/auth'
+import { signOutFromMenu } from '../state/leave-session'
 import { canGoBackInApp } from '../utils/inAppHistory'
 import { headerAuthHrefs } from '../utils/oidc'
 import { pageParentOf, pageTitleOf } from '../utils/pageTitle'
@@ -92,11 +93,6 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
   const { open, toggle } = useOpenSections(url, { loading, pinned })
   const entries = menuEntries(visibleSections(hidden, isAdmin), pinned)
 
-  const handleLogout = (e: Event) => {
-    e.preventDefault()
-    logout()
-  }
-
   return (
     <>
       {visibleLinks(NAV_TOP_LINKS, hidden).map((link) => (
@@ -139,7 +135,7 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
         {SETTINGS_LINK.label}
         <span class="drawer-user">{auth.value.user}</span>
       </a>
-      <a href="#" onClick={handleLogout} class="logout-link">
+      <a href="#" onClick={signOutFromMenu} class="logout-link">
         <DrawerIcon>🚪</DrawerIcon>
         Log out
       </a>

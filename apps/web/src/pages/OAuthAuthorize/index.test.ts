@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   fetchOAuthClient: vi.fn(),
   getSession: vi.fn(),
   leaveEndedSession: vi.fn(),
-  logout: vi.fn(),
+  signOut: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
 vi.mock('../../state/api/sessions', () => mocks)
@@ -111,12 +111,22 @@ describe('a session that has ended', () => {
       await allow()
     }
     expect(mocks.leaveEndedSession).toHaveBeenCalledExactlyOnceWith('session')
-    expect(mocks.logout).not.toHaveBeenCalled()
+    expect(mocks.signOut).not.toHaveBeenCalled()
     expect(root.querySelector('[role=alert]')).toBeNull()
   })
 })
 
 describe('connecting an MCP client', () => {
+  it('comes back to this request after logging in to another account', async () => {
+    await open()
+    const other = [...root.querySelectorAll('a')].find((a) => a.textContent === 'Use another account')!
+    act(() => other.click())
+    expect(mocks.signOut).toHaveBeenCalledOnce()
+    const login = new URL(mocks.signOut.mock.calls[0][0], 'https://aurboda.test')
+    expect(login.pathname).toBe('/login')
+    expect(login.searchParams.get('next')).toContain('client_id=aur_client')
+  })
+
   it('offers full access, chosen, and read only, each with what it means', async () => {
     await open()
     expect(root.querySelector('legend')?.textContent).toBe('What may it do?')
