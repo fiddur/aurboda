@@ -51,11 +51,12 @@ const settle = async () => {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))))
   }
 }
+let client: QueryClient
 const open = async (path: string, user?: string) => {
   render(null, root)
   auth.value = user ? { token: 'token', user } : {}
   history.replaceState(null, '', path)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const pages = [
     h(Route, { component: StrengthSession, path: '/strength/live' }),
     h(Route, { component: StrengthSession, path: '/strength/session/:id' }),
@@ -226,6 +227,7 @@ describe('a session finished on another device while this one has unsaved sets',
 
   it('opens with a word about them', () => {
     expect(root.textContent).toContain('never saved: 1 exercise, 2 sets')
+    expect(root.textContent).toContain('it replaces the sets shown below')
     expect(root.textContent).not.toContain('90 kg × 8')
   })
 
@@ -254,6 +256,7 @@ describe('a session finished on another device while this one has unsaved sets',
     await open('/strength/session/s1', 'alice')
     expect(root.textContent).toContain('never saved')
     expect(root.textContent).not.toContain('Edit that version')
+    expect(root.textContent).not.toContain('it replaces')
     await press('Delete it')
     expect(readLiveDraft(storageOf('alice'))).toBeUndefined()
   })
@@ -266,6 +269,27 @@ describe('a session finished on another device while this one has unsaved sets',
     await open('/strength/session/s1', 'alice')
     expect(root.textContent).toContain('Edit session')
     expect(root.textContent).not.toContain('never saved')
+  })
+
+  it.each([['Delete it'], ['Edit that version', 'Save']])(
+    'leaves alone what another tab has started since: %s %s',
+    async (...choices) => {
+      api.updateActivity.mockResolvedValue(undefined)
+      const newer = { ...unsaved, id: 's2' }
+      writeLiveDraft(newer, storageOf('alice'))
+      for (const choice of choices) await press(choice)
+      expect(root.textContent).not.toContain('never saved')
+      expect(readLiveDraft(storageOf('alice'))).toEqual(newer)
+    },
+  )
+
+  it('does not bring them back once they are dropped, when the session is then discarded elsewhere', async () => {
+    await press('Delete it')
+    api.fetchActivityById.mockResolvedValue(onServer({}, { deleted_at: '2026-12-29T19:00:00Z' }))
+    await act(() => client.refetchQueries())
+    await settle()
+    expect(root.textContent).toBe('This session is deleted.')
+    expect(readLiveDraft(storageOf('alice'))).toBeUndefined()
   })
 
   it('can do without them', async () => {

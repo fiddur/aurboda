@@ -146,24 +146,22 @@ const EndedSession = ({
   editable,
   id,
   local,
+  onForget,
 }: {
   activity: Activity
   back?: string
   editable: boolean
   id: string
   local: SessionDraft | undefined
+  onForget: () => void
 }) => {
-  const storage = useAccountStorage()
-  const [unsaved, setUnsaved] = useState(() => (local?.id === id && isDirty(local) ? local : undefined))
+  const unsaved = local?.id === id && isDirty(local) ? local : undefined
   const [editsUnsaved, setEditsUnsaved] = useState(false)
   const notice = unsaved && !editsUnsaved && (
     <UnsavedVersion
       draft={unsaved}
       onUse={editable ? () => setEditsUnsaved(true) : undefined}
-      onDelete={() => {
-        clearLiveDraft(storage)
-        setUnsaved(undefined)
-      }}
+      onDelete={onForget}
     />
   )
   if (!editable) return <ReadOnlySession activity={activity} id={id} notice={notice} />
@@ -177,7 +175,7 @@ const EndedSession = ({
         times: timesFromActivity(activity.start_time, activity.end_time),
       }}
       notice={notice}
-      onSaved={() => editsUnsaved && clearLiveDraft(storage)}
+      onSaved={() => editsUnsaved && onForget()}
     />
   )
 }
@@ -199,7 +197,12 @@ const SavedSession = ({
     staleTime: 0,
   })
   const storage = useAccountStorage()
-  const [local] = useState(() => readLiveDraft(storage))
+  const [local, setLocal] = useState(() => readLiveDraft(storage))
+  const forget = () => {
+    // Another tab may have started a session since, and its draft is kept in the same place.
+    if (readLiveDraft(storage)?.id === id) clearLiveDraft(storage)
+    setLocal(undefined)
+  }
   const activity = query.data?.activity
   usePageTitle(activity?.title)
   const mode = useMemo(
@@ -233,6 +236,7 @@ const SavedSession = ({
           editable={mode.kind === 'edit'}
           id={id}
           local={local}
+          onForget={forget}
         />
       )
   }

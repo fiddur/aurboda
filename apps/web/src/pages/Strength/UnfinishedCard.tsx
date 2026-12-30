@@ -58,6 +58,7 @@ export const UnsavedVersion = ({
     <p>
       This device has a version of this session that was never saved: {sessionSummary(draft.blocks)}. Until
       you choose, it stands in the way of a new session.
+      {onUse && ' If you save that version, it replaces the sets shown below.'}
     </p>
     <div class="strength-row-actions">
       {onUse && (
