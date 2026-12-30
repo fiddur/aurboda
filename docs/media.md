@@ -211,8 +211,8 @@ under the list.
   are counted as in `GET /api/media/plays`. Behind the dashboard's
   [top list card](features/dashboard.md#top-list-card).
 - REST: `GET /api/media/summary` — see [Summary](#summary).
-- MCP: `query_media_plays` (`start`, `end`, `artist`, `order`, `limit`, `tz`) `query_top_media` (`by`, `start`, `end`, `limit`, `source`, `tz`),
-  `get_media_summary` and `get_media_play` (`id`, `tz`).
+- MCP: `query_media_plays` (`start`, `end`, `artist`, `order`, `limit`, `tz`, or `id` and `tz` for one play) and
+  `get_media_summary`, which with `view: "top"` (`by`, `start`, `end`, `limit`, `source`, `tz`) gives the most played.
 - Web: the Data page's **Media** rows list the same plays, with played time, ratio and player for MPRIS plays.
   Clicking a row opens the play's detail page (`/detail/media/:id`): its fields, the source URL as an external
   link, the activities that overlap it (e.g. the yoga activity a rule enriched), and the places visited meanwhile.

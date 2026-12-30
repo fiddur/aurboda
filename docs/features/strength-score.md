@@ -105,10 +105,10 @@ The Android app shows the same pages, embedded.
 
 ## REST and MCP
 
-| REST                                               | MCP                          |
-| -------------------------------------------------- | ---------------------------- |
-| `GET /activity-types/:name/strength-score`         | `get_strength_score`         |
-| `GET /activity-types/:name/strength-score/history` | `get_strength_score_history` |
+| REST                                               | MCP                                         |
+| -------------------------------------------------- | ------------------------------------------- |
+| `GET /activity-types/:name/strength-score`         | `get_strength_score`                        |
+| `GET /activity-types/:name/strength-score/history` | `get_strength_score` with `view: "history"` |
 
 - `GET /activity-types/:name/strength-score?field=sets.exercise&at=` is the score at `at` (ISO
   8601, default now) over the sessions of the type and its subtypes: `score`, `missing`,
@@ -165,7 +165,7 @@ goals, correlations, the Data page, the data export and the MCP metric tools.
 cannot be written.` (or `… cannot be deleted.`). The Add data form does not offer them. They are
   never sent to Health Connect.
 
-The score page and `get_strength_score` / `get_strength_score_history` still calculate on read; the
+The score page and `get_strength_score` still calculate on read; the
 stored metrics are a derived copy.
 
 ## Limits

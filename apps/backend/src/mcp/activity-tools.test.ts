@@ -7,7 +7,6 @@ import * as mutations from '../services/mutations.ts'
 import { registerActivityTools } from './activity-tools.ts'
 
 vi.mock('../services/activity-timers.ts', () => ({
-  listRunningActivities: vi.fn(),
   startActivity: vi.fn(),
   stopActivity: vi.fn(),
 }))
@@ -49,11 +48,9 @@ const setup = () => {
 beforeEach(() => vi.clearAllMocks())
 
 describe('activity timer tools', () => {
-  test('registers start_activity, stop_activity and list_running_activities', () => {
+  test('registers start_activity and stop_activity', () => {
     const names = [...setup().tools.keys()]
-    expect(names).toEqual(
-      expect.arrayContaining(['start_activity', 'stop_activity', 'list_running_activities']),
-    )
+    expect(names).toEqual(expect.arrayContaining(['start_activity', 'stop_activity']))
   })
 
   test('start_activity starts the timer with the given id and start', async () => {
@@ -137,22 +134,6 @@ describe('activity timer tools', () => {
     expect(await setup().call('stop_activity', { id: ID, tz: 'UTC' })).toEqual({
       error: 'The activity is a point in time, not a running timer',
     })
-  })
-
-  test('list_running_activities lists them under activities', async () => {
-    vi.mocked(timers.listRunningActivities).mockResolvedValue([
-      {
-        activity_type: 'meditation',
-        data: { in_progress: true },
-        id: ID,
-        start_time: '2026-12-06T09:00:00.000Z',
-      },
-    ])
-
-    const result = await setup().call('list_running_activities', { tz: 'UTC' })
-
-    expect(result.activities).toHaveLength(1)
-    expect(result.activities[0]).toMatchObject({ activity_type: 'meditation', id: ID })
   })
 
   test('add_activity passes a client-chosen id through', async () => {

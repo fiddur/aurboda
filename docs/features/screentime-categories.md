@@ -100,7 +100,7 @@ The Chart Explorer (`/chart`) reaches a category through its activity type: pick
 
 ### Top apps
 
-`GET /api/productivity/top-apps?start=<iso>&end=<iso>&limit=<1-50, default 10>` (MCP: `query_top_apps`)
+`GET /api/productivity/top-apps?start=<iso>&end=<iso>&limit=<1-50, default 10>` (MCP: `query_screen_time` with `view: "top_apps"`)
 sums the screen time per app over the range: `total_hours`, `distinct_apps` and `items` (`name`,
 `hours`), most used first. Records in a category marked as excluded from screen time, or in one of its
 sub-categories, are left out; uncategorized records count. It is behind the dashboard's
@@ -109,7 +109,7 @@ sub-categories, are left out; uncategorized records count. It is behind the dash
 ### Uncategorized apps API
 
 `GET /api/productivity/uncategorized-apps?start=<iso>&end=<iso>&limit=<1-500, default 50>&titles=<0-50, default 5>`
-(MCP: `query_uncategorized_apps`) groups the screen time over the range that no category matches
+(MCP: `query_screen_time` with `view: "uncategorized_apps"`) groups the screen time over the range that no category matches
 (records with no resolved category) by app: `total_duration_sec` and `distinct_apps` for all of it, and
 `items`, most time first, cut to `limit`. Each item has `activity`, `total_duration_sec`, `record_count`,
 `last_seen`, `title_count` (its distinct window titles in the range) and `titles`, its `titles` most used

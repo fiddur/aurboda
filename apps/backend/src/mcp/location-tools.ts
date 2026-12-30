@@ -1,8 +1,8 @@
 import {
   addNamedLocationBodySchema,
+  getDetectedLocationsToolSchema,
   promoteDetectedLocationBodySchema,
   rawLocationsQuerySchema,
-  timeRangeQuerySchema,
   tzSchema,
   updateNamedLocationBodySchema,
 } from '@aurboda/api-spec'
@@ -18,7 +18,7 @@ import {
   type NamedLocationsChanged,
   updateNamedLocation,
 } from '../services/locations.ts'
-import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, parameterError, tzJsonResponse } from './helpers.ts'
 
 export const registerLocationTools = (
   server: McpServer,
@@ -37,19 +37,25 @@ export const registerLocationTools = (
 
   server.tool(
     'get_detected_locations',
-    'Get frequently visited locations that are not yet named. Detects places where user spent 60+ minutes. Returns coordinates, visit count, and total time spent.',
-    {
-      ...timeRangeQuerySchema.shape,
-      min_duration: z.number().optional().describe('Minimum stay duration in minutes. Defaults to 60.'),
-      tz: tzSchema,
-    },
-    async ({ end, min_duration, start, tz }) => {
+    `Get frequently visited locations that are not yet named, found in a time range or stored from before.
+- detect (default): finds the places where the user spent 60+ minutes from start to end. Returns coordinates, visit count, and total time spent.
+- stored: the locations previously detected and stored in the database, with geocoded addresses, in UTC whatever tz is.`,
+    { ...getDetectedLocationsToolSchema.shape, tz: tzSchema },
+    async ({ tz, view = 'detect', ...given }) => {
+      const problem = parameterError(
+        `view "${view}"`,
+        given,
+        view === 'detect' ? { needs: ['start', 'end'], takes: ['min_duration'] } : {},
+      )
+      if (problem) return errorResponse(problem)
+      if (view === 'stored') {
+        return jsonResponse({ data: await getStoredDetectedLocations(user), success: true })
+      }
       const detected = await getDetectedLocations(user, {
-        end: new Date(end),
-        minDurationMinutes: min_duration,
-        start: new Date(start),
+        end: new Date(given.end!),
+        minDurationMinutes: given.min_duration,
+        start: new Date(given.start!),
       })
-
       return tzJsonResponse({ data: detected, success: true }, tz)
     },
   )
@@ -61,16 +67,6 @@ export const registerLocationTools = (
     async ({ end, limit, source, start, tz }) => {
       const points = await getRawLocationPoints(user, new Date(start), new Date(end), { limit, source })
       return tzJsonResponse({ data: points, success: true }, tz)
-    },
-  )
-
-  server.tool(
-    'get_stored_detected_locations',
-    'Get stored detected locations with geocoded addresses. These are locations that have been previously detected and stored in the database.',
-    {},
-    async () => {
-      const detected = await getStoredDetectedLocations(user)
-      return jsonResponse({ data: detected, success: true })
     },
   )
 

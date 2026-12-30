@@ -110,8 +110,8 @@ made earlier from parts of it are removed (#2177).
   per place, elsewhere and without data add up to the nights of the range.
 
 It is behind the dashboard's [places card](dashboard.md#places-card) and the place
-[top list](dashboard.md#top-list-card). `GET /locations/summary` (MCP: `get_location_summary`) is the
-same kind of roll-up for one named place.
+[top list](dashboard.md#top-list-card). `GET /locations/summary` (MCP: `get_places_summary` with
+`location_name`) is the same kind of roll-up for one named place.
 
 ## Integration with Other Features
 

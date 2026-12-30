@@ -244,6 +244,7 @@ Meals:
 - `get_meal` -- get by ID, with its related `journal_entries`
 - `update_meal` -- update fields
 - `delete_meal` -- delete by ID
+- `query_frequent_foods` -- the meals (`kind: "meals"`) or food items (`kind: "food_items"`) logged most often, for logging one again
 - `query_meals_period_summary` -- daily-averaged nutrient intake + calories burned over a date range
 - `import_cronometer` -- import a Cronometer CSV export (see [Cronometer](#cronometer))
 

@@ -78,17 +78,17 @@ per user in the `track-backfill` queue at startup, and on demand through
 
 ### Reads
 
-- `GET /activities/:id/track` and `get_activity_track`: `{ activity_id, source, start_time,
+- `GET /activities/:id/track` and `get_activity` with `view: "track"`: `{ activity_id, source, start_time,
 points: [{lat, lon, alt, t}], length_m, point_count, full_resolution }`, `t` in seconds
   since `start_time`, the start of the row that owns the track (`activity_id`). An activity
   that overrides others answers its own track when it has one, otherwise the track of a row
   it overrides, and `activity_id` and `start_time` are then that row's, so a moved override
   still times its points right. An
   activity without a stored track, or a deleted one, answers 404 (`No track for activity`).
-- `GET /activities/:id`, `/activities/:id/full` and `get_activity_detail` carry `has_track`,
+- `GET /activities/:id`, `/activities/:id/full` and `get_activity` carry `has_track`,
   true exactly when the track read above answers a track for it; the web activity map asks
   for the track only then, and otherwise goes straight to the raw locations.
-- `/activities/:id/full` (and `get_activity_detail`) use a full-resolution track for
+- `/activities/:id/full` (and `get_activity`) use a full-resolution track for
   `gps`; otherwise the `locations` in the time window, whose real timestamps suit the
   chart hover better than a shape-only track's evenly spread ones, which are used only
   when the window has no locations. The web activity map follows the same rule. The
@@ -276,7 +276,7 @@ deleted default is not seeded again.
   `features` when the activity has been analysed; `GET /routes/:id` efforts carry
   `categories`.
 - MCP: `query_activities` and `query_activity_sessions` take `category`;
-  `get_activity_detail` carries `features`; `get_route` efforts carry `categories`.
+  `get_activity` carries `features`; `get_route` efforts carry `categories`.
 - Web: the activity page shows the categories as chips under the route line on runs (and on
   any activity that has some), one chip per name: hovering a chip, or opening "Why", shows
   the reasons; "×" removes every entry of that name (when one came from a rule, the name is
@@ -393,7 +393,7 @@ start_offset_s, elapsed_s, avg_hr, pace_s_per_km, approximate, matched_at)`; see
   carry `segment_efforts: [{ segment_id, segment_name, start_offset_s, elapsed_s, avg_hr,
 pace_s_per_km, approximate, is_best, rank }]` in time order, absent when there are none.
 - MCP: `list_segments`, `get_segment`, `create_segment`, `update_segment`, `delete_segment`,
-  `match_segment`; `get_activity_detail` carries `segment_efforts`.
+  `match_segment`; `get_activity` carries `segment_efforts`.
 - Web: the activity page lists the activity's efforts under its route: the segment's name
   (a link to its page), time, pace, average heart rate, a "best" mark and "approximate" in
   muted text. `/segments` lists the segments (type filter; sort by latest effort, most
