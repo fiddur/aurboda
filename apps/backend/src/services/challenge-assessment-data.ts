@@ -16,7 +16,7 @@ import {
   getTimeBucketStarts,
   getUserSettings,
 } from '../db/index.ts'
-import { type Assessment, assessmentSeries } from './challenge-assessment.ts'
+import { type Assessment, assessmentSeries, smoothed } from './challenge-assessment.ts'
 import { dayEndInTz, dayKey } from './day-keys.ts'
 import { loadExerciseCatalog } from './exercise-catalog.ts'
 import { readStampInputs } from './fitness-score-metrics/refresh.ts'
@@ -26,6 +26,7 @@ import { defaultScorecardLoadDeps } from './scorecard/index.ts'
 import { loadScorecardInputs, neededInputs } from './scorecard/load.ts'
 import { computeRow } from './scorecard/score.ts'
 import { type ScorecardInputs, windowStart } from './scorecard/values.ts'
+import { bodyweightLookup } from './strength-score.ts'
 
 /** Bump whenever the scoring changes, so that every stored standing is computed again. */
 const ASSESSMENT_VERSION = 1
@@ -62,6 +63,7 @@ const scoreAssessment = async (
     bucketSize,
     tz,
   )
+  const bodyweightAt = bodyweightLookup(smoothed(loaded.weights).map(({ at, value }) => [at, value]))
   const buckets = new Map(times.map((time, i) => [time, starts[i].toISOString()]))
   return assessmentSeries({
     bucketOf: (time) => buckets.get(time.getTime()) ?? time.toISOString(),
@@ -70,7 +72,10 @@ const scoreAssessment = async (
     end,
     inputs: loaded.inputs,
     start,
-    subjectAt: loaded.subjectAt,
+    subjectAt: (time) => {
+      const bodyweight = bodyweightAt(time)
+      return { ...loaded.subjectAt(time), ...(bodyweight !== undefined && { bodyweight_kg: bodyweight }) }
+    },
     subjectChanges: loaded.subjectChanges,
   })
 }

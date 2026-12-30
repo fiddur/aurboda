@@ -30,10 +30,11 @@ import {
   upsertChallengeMember,
 } from '../db/index.ts'
 import { bannerUrlFor } from '../services/challenge-banner.ts'
+import { challengeCardError } from '../services/challenge-card-check.ts'
 import { joinChallenge, leaveChallenge, previewChallenge } from '../services/challenge-federation.ts'
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
 import { announcementPending } from '../services/challenge-results.ts'
-import { challengeCardError, getOwnChallengeTests } from '../services/challenge-scorecard.ts'
+import { getOwnChallengeTests } from '../services/challenge-scorecard.ts'
 import { serializeParticipation, specToApi, toSpecFields } from '../services/challenge-spec.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'
 import {
@@ -300,7 +301,7 @@ export const registerChallengeTools = (
 
   server.tool(
     'join_challenge',
-    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance. It shares the values the challenge counts with everyone who can open it. One with aggregation pct_change or change also shares the start value, which can be up to 90 days older than the challenge, and one on a scorecard the points on each test: read it with get_challenge first and tell the user.',
+    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance. It shares the values the challenge counts with everyone who can open it. One with aggregation pct_change also shares the start value, which can be up to 90 days older than the challenge. One on a scorecard shares the points on each test at the start and now, from which the results can be worked out; a start result can be as old as the window_months of its test. Read the challenge with get_challenge first and tell the user, naming what each test reads (its source, whatever its name says).',
     { ...joinChallengeBodySchema.shape },
     async ({ challenge_url }) => {
       if (!deps.webHost || !deps.apiBaseUrl) {

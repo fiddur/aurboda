@@ -3,7 +3,7 @@
  * every URL comparison keys off) and parsed, and — with the network and the
  * database mocked — how a host is discovered, joined and left.
  */
-import { canonicalChallengeUrl, parseChallengeUrl } from '@aurboda/api-spec'
+import { canonicalChallengeUrl, parseChallengeUrl, type ScorecardSource } from '@aurboda/api-spec'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -788,6 +788,93 @@ describe('previewChallenge', () => {
         previewChallenge({ challengeUrl: 'https://qs.example/u/freja/nov', webHost }),
       ).rejects.toMatchObject({ kind: 'federation', message: 'The host sent an unreadable challenge window' })
     }
+  })
+})
+
+describe('an assessment on another server', () => {
+  const challengeUrl = 'https://qs.example/u/freja/nov'
+  const webHost = 'https://home.example'
+  const cardSpec = (source: ScorecardSource) => ({
+    aggregation: 'change',
+    bucket_size: 'auto',
+    pattern: 'scorecard',
+    scorecard: {
+      areas: [
+        {
+          id: 'heart',
+          name: 'Heart',
+          rows: [
+            {
+              better: 'higher',
+              id: 'vo2',
+              name: 'VO2 max',
+              reference: { value: 50 },
+              source,
+              window_months: 12,
+            },
+          ],
+        },
+      ],
+      name: 'Our tests',
+    },
+    source_type: 'scorecard',
+    unit: 'points',
+  })
+  const hosts = {
+    aurboda: (spec: unknown) => ({
+      '/.well-known/aurboda': aurbodaWellKnown,
+      '/public/freja/nov': {
+        challenge: {
+          end_ts: '2026-11-30T23:00:00.000Z',
+          host_identity: 'https://qs.example/u/freja',
+          join_token: 'jt',
+          members: [],
+          name: 'November tests',
+          profile_url: 'https://qs.example/u/freja',
+          share_url: challengeUrl,
+          spec,
+          start_ts: '2026-10-31T23:00:00.000Z',
+          timezone: 'Europe/Stockholm',
+          visibility: 'public',
+        },
+        success: true,
+        type: 'challenge',
+      },
+    }),
+    quantpub: (spec: unknown) => ({
+      '/.well-known/quantpub': quantWellKnown,
+      '/public/freja/challenges/nov': quantDocument({ aurboda: { spec }, scoring: 'change' }),
+    }),
+  }
+  const join = () =>
+    joinChallenge({ apiBaseUrl: 'https://home.example/api', challengeUrl, user: 'ola', webHost })
+
+  describe.each(['aurboda', 'quantpub'] as const)('over %s', (protocol) => {
+    test('is previewed and joined with its card', async () => {
+      const spec = cardSpec({ metric: 'vo2_max', pick: 'latest', type: 'metric' })
+      routeGets(hosts[protocol](spec))
+      vi.mocked(safeFetch.safeFetchPost).mockResolvedValue(response({ status: 'member' }))
+      expect((await previewChallenge({ challengeUrl, webHost })).spec).toEqual(spec)
+      expect((await join()).spec.scorecard).toEqual(spec.scorecard)
+    })
+
+    test.each<[string, ScorecardSource]>([
+      ['VO2 max', { metric: 'mood_diary', pick: 'latest', type: 'metric' }],
+      ['VO2 max', { exercise_name: 'My lift', measure: 'max_reps', type: 'record' }],
+      ['no_such_lift', { exercise_key: 'no_such_lift', measure: 'max_reps', type: 'record' }],
+    ])('is refused, naming %s, on a test read from %o', async (named, source) => {
+      routeGets(hosts[protocol](cardSpec(source)))
+      const refusal = {
+        kind: 'federation',
+        message: expect.stringMatching(
+          new RegExp(`^This server can not score the challenge\\. .*${named}.*updating this one may help`),
+        ),
+      }
+      await expect(previewChallenge({ challengeUrl, webHost })).rejects.toMatchObject(refusal)
+      await expect(join()).rejects.toMatchObject(refusal)
+      expect(db.createChallengeParticipation).not.toHaveBeenCalled()
+      expect(safeFetch.safeFetchPost).not.toHaveBeenCalled()
+    })
   })
 })
 

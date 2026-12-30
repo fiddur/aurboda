@@ -51,11 +51,16 @@ type Areas = readonly Pick<ScorecardArea, 'rows'>[]
 
 const testsOf = (areas: Areas) => areas.flatMap((area) => area.rows)
 
+/** The areas with only the tests that give points. */
+export const scoredAreas = <Area extends Pick<ScorecardArea, 'rows'>>(areas: readonly Area[]): Area[] =>
+  areas
+    .map((area) => ({ ...area, rows: area.rows.filter((row) => row.reference) }))
+    .filter((area) => area.rows.length > 0)
+
 /** `18 tests in 8 areas`, counting the tests that give points. */
 export const cardSize = ({ areas }: { areas: Areas }): string => {
-  const scored = areas.filter((area) => area.rows.some((row) => row.reference))
-  const tests = testsOf(scored).filter((row) => row.reference)
-  return `${plural(tests.length, 'test')} in ${plural(scored.length, 'area')}`
+  const scored = scoredAreas(areas)
+  return `${plural(testsOf(scored).length, 'test')} in ${plural(scored.length, 'area')}`
 }
 
 /** Why a challenge can not be scored on this card, if so. */

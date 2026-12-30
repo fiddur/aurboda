@@ -151,7 +151,8 @@ it came from changes nothing. It needs at least one test with a `reference`, hol
 the reminders. Because it has to mean the same on every server, a test that reads a custom metric (neither
 built in nor in the [metric catalogue](metric-catalog.md)) or an exercise given by name is refused with a `400`
 that names the tests; the computed scorecard marks them `local_only`, and the web form leaves them out and says
-which.
+which. A card from another server is checked in the same way before its challenge is shown or joined, and the
+join page says why it is refused.
 
 **What counts, per test.** The points are those of the [Fitness page](fitness-scorecard.md#the-score), whole
 numbers by the sex, height and bodyweight at that moment, and count with at most 125:
@@ -162,8 +163,8 @@ numbers by the sex, height and bodyweight at that moment, and count with at most
 - After that a `best` test and a strength record keep the best so far, never below the start value; a `latest`
   test follows the latest result. A result does **not** expire inside the challenge.
 - A `latest` test with at least three readings in the seven days up to the last one is read as their mean, so
-  that one good night of resting heart rate or one odd weighing decides nothing. The points can therefore
-  differ by one or two from the Fitness page.
+  that one good night of resting heart rate or one odd weighing decides nothing. The bodyweight a level is
+  relative to is read in the same way. The points can therefore differ a little from the Fitness page.
 - For a left/right test the weaker of the sides that have a start value counts. A side first tested later is
   left out.
 
@@ -177,8 +178,9 @@ the page.
 
 **What a member shares.** The points of each test, at the start and now, as `breakdown`:
 `[{ "id", "baseline", "current" }]`, where `id` is the test's id in the scorecard. The result itself is never
-sent, but it can be worked out from the points, and the join page says so. A host keeps only ids its spec has and
-finite numbers, clamped to 0 to 200, whatever a member's server sends.
+sent, but it can be worked out from the points, and the join page says so. The names of the tests are the
+host's, so the join page shows what each one reads beside its name, both sides of a left/right test. A host
+keeps only ids its spec has and finite numbers, clamped to 0 to 200, whatever a member's server sends.
 
 **Your own tests** (`GET /challenges/own-tests?challenge_url=`, MCP `get_challenge` with `challenge_url` and
 `view: "own_tests"`) are your computed rows for a challenge you host or have joined, with values, units,

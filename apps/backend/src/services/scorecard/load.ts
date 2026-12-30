@@ -22,6 +22,7 @@ import {
   type MetricSample,
   type RecordCandidate,
   recordKey,
+  type Result,
   type ScorecardInputs,
 } from './values.ts'
 
@@ -131,7 +132,7 @@ export const loadScorecardInputs = async (
   now: Date,
   deps: ScorecardLoadDeps,
   from: Date = new Date(0),
-): Promise<LoadedScorecard & { subjectChanges: Date[] }> => {
+): Promise<LoadedScorecard & { subjectChanges: Date[]; weights: Result[] }> => {
   const needed = neededInputs(areas)
   const epoch = new Date(0)
   const latest = new Date(Math.max(at.getTime(), now.getTime()))
@@ -179,5 +180,6 @@ export const loadScorecardInputs = async (
     },
     subjectChanges: [...heights, ...weights].map(({ time }) => time),
     unitOf,
+    weights: weights.map(({ time, value }) => ({ at: time, value })),
   }
 }

@@ -46,6 +46,7 @@ import {
 } from '../db/index.ts'
 import { logHiddenError, routeErrorMessage } from '../http-error.ts'
 import { normalizeWellKnownQuantpub, wireMetricToMetricType } from './activitypub/quant-wire.ts'
+import { challengeCardError } from './challenge-card-check.ts'
 import { notifyChallengeJoined } from './challenge-notifications.ts'
 import { entryToMemberData, quantMetricForSpec } from './challenge-quantpub.ts'
 import { specToApi, toSpecFields, unsupportedMeasureMessage } from './challenge-spec.ts'
@@ -236,6 +237,18 @@ export const parseChallengeDocument = (data: unknown): QuantChallengeDocument =>
   return parsed.data
 }
 
+/** A spec from another server, refused when its scorecard has a test this server cannot score or read alike. */
+const scorableSpec = (spec: ChallengeSpecFields): ChallengeSpecFields => {
+  const error = challengeCardError(spec)
+  if (error) {
+    throw new JoinChallengeError(
+      `This server can not score the challenge. ${error}. If the challenge's server runs a newer Aurboda, updating this one may help.`,
+      'federation',
+    )
+  }
+  return spec
+}
+
 const quantChallengePath = (username: string, slug: string, rest = ''): string =>
   `public/${encodeURIComponent(username)}/challenges/${encodeURIComponent(slug)}${rest}`
 
@@ -360,7 +373,7 @@ const joinQuantpubHost = async (
   apiBase: string,
 ): Promise<ChallengeParticipationRecord> => {
   const doc = await fetchChallengeDocument(apiBase, parsed.username, parsed.slug)
-  const spec = specFromChallengeDocument(doc)
+  const spec = scorableSpec(specFromChallengeDocument(doc))
   if (!doc.joinToken) throw new Error('The host did not offer a join token')
   const joinToken = doc.joinToken
   // Read before createAndRegister: creating the participation clears the tombstone.
@@ -405,7 +418,7 @@ const joinAurbodaHost = async (
       host_identity: spec.host_identity,
       name: spec.name,
       protocol: 'aurboda',
-      spec: toSpecFields(spec.spec),
+      spec: scorableSpec(toSpecFields(spec.spec)),
       start_ts: new Date(spec.start_ts),
       timezone: spec.timezone,
     },
@@ -619,7 +632,7 @@ const fetchRemotePreview = async (
       end_ts: doc.endTime,
       host_identity: doc.host.url,
       name: doc.name,
-      spec: specToApi(specFromChallengeDocument(doc)),
+      spec: specToApi(scorableSpec(specFromChallengeDocument(doc))),
       start_ts: doc.startTime,
       timezone: doc.timezone,
     }
@@ -629,7 +642,7 @@ const fetchRemotePreview = async (
     end_ts: challenge.end_ts,
     host_identity: challenge.host_identity,
     name: challenge.name,
-    spec: specToApi(toSpecFields(challenge.spec)),
+    spec: specToApi(scorableSpec(toSpecFields(challenge.spec))),
     start_ts: challenge.start_ts,
     timezone: challenge.timezone,
   }
