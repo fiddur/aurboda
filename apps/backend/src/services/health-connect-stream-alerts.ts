@@ -15,6 +15,8 @@ const BASELINE_DAYS = 60
 const MIN_BASELINE_DAYS = 7
 const MIN_LATER_ARRIVAL_DAYS = 3
 const TOGETHER_DAYS = 2
+/** The job runs early in the UTC day, before most phones have sent anything that day. */
+const MAX_DAYS_SINCE_ARRIVAL = 1
 const DEDUPE_APP_LENGTH = 200
 
 interface WatchedType {
@@ -206,11 +208,15 @@ export const stoppedStreams = ({
   streams: HealthConnectStream[]
   today: string
 }): StoppedStreams[] => {
+  const lastArrival = arrivalDays.at(-1)
+  if (lastArrival === undefined || daysBetween(lastArrival, today) > MAX_DAYS_SINCE_ARRIVAL) return []
+
   const byApp = byStableApp(streams.filter(isWatched))
   const workoutDays = new Map(
     byApp
       .filter(({ record_type }) => record_type === 'ExerciseSessionRecord')
-      .map((workouts) => [workouts.app, new Set(workouts.days)]),
+      // A workout that goes on past UTC midnight also has records on the day after it started.
+      .map(({ app, days: started }) => [app, new Set(started.flatMap((day) => [day, shiftDayKey(day, 1)]))]),
   )
   const watched = byApp.flatMap((stream) => {
     const result = watchStream(stream, { days, today, workoutDays: workoutDays.get(stream.app) ?? new Set() })

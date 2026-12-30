@@ -277,7 +277,8 @@ counts whole UTC days. 0 turns it off.
   last of them to stop comes back, the others can be told once more.
 - **When it counts as quiet:** from its newest record, or from the last day a record of it first arrived if that is later.
 - **What raises nothing:**
-  - Fewer than 3 days with new Health Connect data since it stopped. The phone is then off or not syncing.
+  - No new Health Connect data today or yesterday, or fewer than 3 days with some since it stopped. The phone is
+    then off or not syncing.
     Readings the Aurboda app takes from a Bluetooth sensor count as new data too, so this alert still comes when
     the app has lost its access to Health Connect but records a sensor.
   - Data that was already over when it arrived, such as an import of old history.

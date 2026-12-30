@@ -88,6 +88,16 @@ describe('stoppedStreams', () => {
     ).toEqual([['DistanceRecord', 'ExerciseSessionRecord']])
   })
 
+  it('takes the day after a workout as part of it, for one that goes past UTC midnight', () => {
+    const everyFourth = { app: 'com.strava', count: 10, every: 4 }
+    const distance = stream('DistanceRecord', 8, everyFourth)
+    const pastMidnight = { ...distance, days: [...distance.days, ago(7)], last_received_day: ago(7) }
+    const tomorrow = shiftDayKey(TODAY, 1)
+    const nextDay = { arrivalDays: [...everyDay, tomorrow], today: tomorrow }
+    expect(types(stopped([pastMidnight], nextDay))).toEqual([['DistanceRecord']])
+    expect(stopped([pastMidnight, stream('ExerciseSessionRecord', 8, everyFourth)], nextDay)).toEqual([])
+  })
+
   it('keeps a type with data every day daily, also with a workout every day', () => {
     expect(types(stopped([stream('HeartRateRecord', 7), stream('ExerciseSessionRecord', 7)]))).toEqual([
       ['HeartRateRecord'],
@@ -136,10 +146,19 @@ describe('stoppedStreams', () => {
 
   it('needs Health Connect data to have arrived on 3 later days', () => {
     const heartRate = [stream('HeartRateRecord', 7)]
-    expect(stopped(heartRate, { arrivalDays: [ago(8), ago(7), ago(6), ago(2)] })).toEqual([])
+    expect(stopped(heartRate, { arrivalDays: [ago(8), ago(7), ago(6), ago(0)] })).toEqual([])
     expect(types(stopped(heartRate, { arrivalDays: [ago(6), ago(2), ago(0)] }))).toEqual([
       ['HeartRateRecord'],
     ])
+  })
+
+  it('raises nothing once Health Connect data has stopped arriving', () => {
+    const weekly = [stream('WeightRecord', 14, { count: 9, every: 7 }), stream('HeartRateRecord', 8)]
+    const arrivedUntil = (day: number) => ({ arrivalDays: everyDay.filter((key) => key <= ago(day)) })
+    expect(stopped(weekly, arrivedUntil(8))).toEqual([])
+    expect(stopped(weekly, arrivedUntil(2))).toEqual([])
+    expect(types(stopped(weekly, arrivedUntil(1)))).toEqual([['WeightRecord'], ['HeartRateRecord']])
+    expect(stopped(weekly, { arrivalDays: [] })).toEqual([])
   })
 
   it('never watches Aurboda, a missing app or a type without a label', () => {
