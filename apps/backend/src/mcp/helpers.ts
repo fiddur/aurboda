@@ -45,6 +45,18 @@ export const untakenParameters = (
   return untaken.length === 0 ? null : `${chosen} does not take ${untaken.join(' or ')}.`
 }
 
+/** As `untakenParameters`, and says as well which parameter that the chosen value needs is missing. */
+export const parameterError = (
+  chosen: string,
+  given: Readonly<Record<string, unknown>>,
+  { needs = [], takes = [] }: { needs?: readonly string[]; takes?: readonly string[] },
+): string | null => {
+  const untaken = untakenParameters(chosen, given, [...needs, ...takes])
+  if (untaken) return untaken
+  const missing = needs.filter((name) => given[name] === undefined)
+  return missing.length === 0 ? null : `${chosen} needs ${missing.join(' and ')}.`
+}
+
 /**
  * Helper to parse optional ISO date string (for fields using plain z.string()).
  * Note: Fields using startDateTimeQuerySchema/endDateTimeQuerySchema are already

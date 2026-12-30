@@ -233,6 +233,26 @@ export const archiveImportItemsQuerySchema = z
 
 export type ArchiveImportItemsQuery = z.infer<typeof archiveImportItemsQuerySchema>
 
+/** `limit` admits what a list of items does; a list of imports takes fewer, which its own schema checks. */
+export const listArchiveImportsToolSchema = z
+  .object({
+    id: z.string().uuid().optional().meta({ description: 'One import, by its ID from start_archive_import' }),
+    items: z.boolean().optional().meta({
+      description: 'With id: true lists the items of that import instead',
+    }),
+    limit: archiveImportItemsQuerySchema.shape.limit
+      .unwrap()
+      .optional()
+      .meta({
+        description: `How many imports (default ${ARCHIVE_IMPORTS_DEFAULT_LIMIT}, at most ${ARCHIVE_IMPORTS_MAX_LIMIT}) or, with items, how many items (default ${ARCHIVE_IMPORT_ITEMS_DEFAULT_LIMIT}, at most ${ARCHIVE_IMPORT_ITEMS_MAX_LIMIT})`,
+      }),
+    outcome: archiveImportOutcomeSchema.optional().meta({
+      description: 'With items: only those with this outcome, e.g. skipped or failed to see why',
+    }),
+    source: archiveImportSourceSchema.optional().meta({ description: 'Only imports of this source' }),
+  })
+  .meta({ description: 'Input for reading archive imports over MCP', id: 'ListArchiveImportsToolInput' })
+
 export const archiveImportRunResponseSchema = createDataResponseSchema(archiveImportRunSchema).meta({
   id: 'ArchiveImportRunResponse',
 })

@@ -32,7 +32,7 @@ export const MAX_TRANSIENT_ATTEMPTS = 3
 /**
  * Fire-and-forget trigger for the lazy retro-enrichment pass, threaded from
  * `api.ts` (where the enricher and its origin live) to the timeline read
- * surfaces (REST `GET /feed/timeline`, MCP `list_timeline`). Never blocks the
+ * surfaces (REST `GET /feed/timeline`, MCP `list_posts`). Never blocks the
  * read; enriched entries render natively on the next load.
  */
 export type RetroEnrichTrigger = (user: string) => void

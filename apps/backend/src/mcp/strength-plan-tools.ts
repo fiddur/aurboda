@@ -6,7 +6,7 @@ import {
 import { z } from 'zod'
 
 import { createStrengthPlansService, type StrengthPlansService } from '../services/strength-plans.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 
 const planId = z.string().describe('Plan ID')
 
@@ -51,16 +51,15 @@ export const registerStrengthPlanTools = (
 ) => {
   server.tool(
     'list_strength_plans',
-    'List planned strength workouts (see create_strength_plan), each with its sets, the `muscle_groups` its exercises mainly work and the `sessions` started from it (newest session first). `status`: `open` (default) gives the routines and the plans with a day that no session has been started from; `all` also the done ones. Plans with a day come first, earliest first, then routines by name. Before planning a new one, read get_training_instructions.',
-    { ...strengthPlansQuerySchema.shape },
-    async ({ status }) => jsonResponse({ plans: await service.list(user, status) }),
-  )
-
-  server.tool(
-    'get_strength_plan',
-    'Get one planned strength workout by ID, with its sets, the `muscle_groups` its exercises mainly work and the sessions started from it.',
-    { id: planId },
-    async ({ id }) => {
+    'List planned strength workouts (see create_strength_plan), or get one by `id`. Each has its sets, the `muscle_groups` its exercises mainly work and the `sessions` started from it (newest session first). `status`: `open` (default) gives the routines and the plans with a day that no session has been started from; `all` also the done ones. Plans with a day come first, earliest first, then routines by name. One by `id` is found whether done or not. Before planning a new one, read get_training_instructions.',
+    {
+      id: planId.optional().describe('Only this plan. Takes no status with it'),
+      ...strengthPlansQuerySchema.shape,
+    },
+    async ({ id, status }) => {
+      if (id === undefined) return jsonResponse({ plans: await service.list(user, status) })
+      const untaken = untakenParameters('id', { status }, [])
+      if (untaken) return errorResponse(untaken)
       const result = await service.get(user, id)
       return result.success ? jsonResponse(result.data) : errorResponse(result.error)
     },

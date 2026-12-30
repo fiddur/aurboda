@@ -47,6 +47,7 @@ const db = vi.hoisted(() => ({
   listChallengeMembers: vi.fn<(user: string, challengeId: string) => Promise<ChallengeMemberRecord[]>>(
     async () => [],
   ),
+  listChallenges: vi.fn<(user: string) => Promise<ChallengeRecord[]>>(async () => []),
   removeChallengeMember: vi.fn(async () => true),
   listChallengeThreadRepliers: vi.fn(async () => []),
   listChallengeThreadReplies: vi.fn(async () => []),
@@ -163,10 +164,10 @@ describe('hosted challenge read tools', () => {
     )
   })
 
-  test('get_challenge_members lists the members of a hosted challenge', async () => {
+  test('get_challenge lists the members of a hosted challenge', async () => {
     db.getChallengeById.mockResolvedValue(challenge)
     db.listChallengeMembers.mockResolvedValue([withdrawnMember])
-    expect(JSON.parse(await setup().call('get_challenge_members', { id: challenge.id }))).toEqual([
+    expect(JSON.parse(await setup().call('get_challenge', { id: challenge.id, view: 'members' }))).toEqual([
       {
         display_name: 'bob',
         id: memberId,
@@ -176,10 +177,10 @@ describe('hosted challenge read tools', () => {
     ])
   })
 
-  test('get_challenge_standings answers the standings and the bucket size', async () => {
+  test('get_challenge answers the standings and the bucket size', async () => {
     db.getChallengeById.mockResolvedValue(challenge)
     db.listChallengeMembers.mockResolvedValue([withdrawnMember])
-    expect(JSON.parse(await setup().call('get_challenge_standings', { id: challenge.id }))).toEqual({
+    expect(JSON.parse(await setup().call('get_challenge', { id: challenge.id, view: 'standings' }))).toEqual({
       effective_bucket_size: '1d',
       members: [
         {
@@ -196,14 +197,73 @@ describe('hosted challenge read tools', () => {
     })
   })
 
-  test.each(['get_challenge', 'get_challenge_members', 'get_challenge_standings'])(
-    '%s is a tool error for a challenge the user does not host',
-    async (tool) => {
+  test.each([true, undefined])('get_challenge passes refresh (%s) on to the standings', async (refresh) => {
+    db.getChallengeById.mockResolvedValue(challenge)
+    const justFetched: ChallengeMemberRecord = {
+      ...withdrawnMember,
+      kind: 'remote',
+      last_fetched_at: new Date(),
+      local_user: null,
+      status: 'active',
+    }
+    db.listChallengeMembers.mockResolvedValue([justFetched])
+    const args = { id: challenge.id, refresh, view: 'standings' }
+    const { members } = JSON.parse(await setup().call('get_challenge', args)) as {
+      members: { stale: boolean }[]
+    }
+    // Asked again, it has no address to ask, so what was fetched is stale.
+    expect(members.map(({ stale }) => stale)).toEqual([refresh === true])
+  })
+
+  test.each([undefined, 'challenge', 'members', 'standings'])(
+    'get_challenge (view %s) is a tool error for a challenge the user does not host',
+    async (view) => {
       db.getChallengeById.mockResolvedValue(null)
-      expect(await setup().call(tool, { id: challenge.id })).toBe('Challenge not found')
+      expect(await setup().call('get_challenge', { id: challenge.id, view })).toBe('Challenge not found')
       expect(db.listChallengeMembers).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('get_challenge', () => {
+  const challenge_url = 'https://aurboda.test/u/bob/abc'
+  const exactlyOne = 'Give exactly one of id, participation_id and challenge_url.'
+
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each([
+    [{}, exactlyOne],
+    [{ view: 'members' }, exactlyOne],
+    [{ challenge_url, id: challenge.id }, exactlyOne],
+    [{ challenge_url, id: challenge.id, participation_id: memberId }, exactlyOne],
+    [{ challenge_url, view: 'standings' }, 'challenge_url does not take view.'],
+    [
+      { participation_id: memberId, refresh: true, view: 'members' },
+      'participation_id does not take refresh or view.',
+    ],
+    [{ id: challenge.id, refresh: true }, 'view "challenge" does not take refresh.'],
+    [{ id: challenge.id, refresh: true, view: 'members' }, 'view "members" does not take refresh.'],
+  ])('refuses %j before it reads anything', async (params, message) => {
+    expect(await setup().call('get_challenge', params)).toBe(message)
+    expect(db.getChallengeById).not.toHaveBeenCalled()
+    expect(db.getChallengeBySlug).not.toHaveBeenCalled()
+    expect(db.getParticipationById).not.toHaveBeenCalled()
+  })
+
+  test('reads a joined challenge by its participation', async () => {
+    db.getParticipationById.mockResolvedValue(null)
+    expect(await setup().call('get_challenge', { participation_id: memberId })).toBe(
+      'Participation not found',
+    )
+    expect(db.getParticipationById).toHaveBeenCalledWith('alice', memberId)
+  })
+
+  test('needs federation for a challenge the user does not host', async () => {
+    const { call } = setup({})
+    const message = 'Federation is not configured on this server'
+    expect(await call('get_challenge', { participation_id: memberId })).toBe(message)
+    expect(await call('get_challenge', { challenge_url })).toBe(message)
+  })
 })
 
 describe('remove_challenge_member', () => {
@@ -358,7 +418,7 @@ describe('update_challenge', () => {
   })
 })
 
-describe('preview_challenge', () => {
+describe('get_challenge by challenge_url', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -366,9 +426,7 @@ describe('preview_challenge', () => {
   test('reads the challenge behind a link without joining it', async () => {
     db.getChallengeBySlug.mockResolvedValue(challenge)
     const { call } = setup()
-    const body = JSON.parse(
-      await call('preview_challenge', { challenge_url: 'https://aurboda.test/u/bob/abc' }),
-    )
+    const body = JSON.parse(await call('get_challenge', { challenge_url: 'https://aurboda.test/u/bob/abc' }))
     expect(db.getChallengeBySlug).toHaveBeenCalledWith('bob', 'abc')
     expect(body).toMatchObject({
       host_handle: '@bob@aurboda.test',
@@ -377,21 +435,21 @@ describe('preview_challenge', () => {
     })
   })
 
-  test('says why a link cannot be previewed', async () => {
+  test('says why a link cannot be read', async () => {
     db.getChallengeBySlug.mockResolvedValue(null)
     const { call } = setup()
-    expect(await call('preview_challenge', { challenge_url: 'https://aurboda.test/u/bob/abc' })).toContain(
+    expect(await call('get_challenge', { challenge_url: 'https://aurboda.test/u/bob/abc' })).toContain(
       'Challenge not found',
     )
   })
 })
 
-describe('list_joined_challenges', () => {
+describe('list_challenges', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  test('lists the participations, a challenge on this instance as the host has it now', async () => {
+  test('kind joined lists the participations, a challenge on this instance as the host has it now', async () => {
     const joined: ChallengeParticipationRecord = {
       challenge_url: 'https://aurboda.test/u/bob/abc',
       created_at: new Date('2026-10-02T00:00:00Z'),
@@ -427,7 +485,7 @@ describe('list_joined_challenges', () => {
       thread_url: null,
     }))
     const { call } = setup()
-    const body = JSON.parse(await call('list_joined_challenges'))
+    const body = JSON.parse(await call('list_challenges', { kind: 'joined' }))
     expect(db.updateChallengeParticipationSnapshot).toHaveBeenCalledWith('alice', 'p1', {
       end_ts: challenge.end_ts,
       name: 'Push-ups',
@@ -435,6 +493,37 @@ describe('list_joined_challenges', () => {
     expect(body).toEqual([
       expect.objectContaining({ end_ts: '2026-11-01T00:00:00.000Z', id: 'p1', name: 'Push-ups' }),
     ])
+  })
+})
+
+describe('list_challenges of other kinds', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('lists the hosted ones without a kind', async () => {
+    db.listChallenges.mockResolvedValue([challenge])
+    const { call } = setup()
+    const hosted = await call('list_challenges')
+    expect(JSON.parse(hosted)).toEqual([expect.objectContaining({ id: challenge.id, name: 'Push-ups' })])
+    expect(await call('list_challenges', { kind: 'hosted' })).toBe(hosted)
+    expect(db.listChallenges).toHaveBeenCalledWith('alice')
+  })
+
+  test('kind open asks for the open challenges of the followed', async () => {
+    const discoverChallenges = vi.fn(async () => ({ challenges: [], peers_unreachable: 1 }))
+    expect(JSON.parse(await setup({ discoverChallenges }).call('list_challenges', { kind: 'open' }))).toEqual(
+      {
+        challenges: [],
+        peers_unreachable: 1,
+      },
+    )
+    expect(discoverChallenges).toHaveBeenCalledWith('alice')
+    expect(db.listChallenges).not.toHaveBeenCalled()
+  })
+
+  test.each(['joined', 'open'])('kind %s needs federation', async (kind) => {
+    expect(await setup({}).call('list_challenges', { kind })).toBe(
+      'Federation is not configured on this server',
+    )
   })
 })
 

@@ -457,10 +457,10 @@ also carries `period` (the key, e.g. `2026-10`) and `window` (`start` and exclus
 `period_from`. `?period=` picks the period of a browsable dashboard (see
 [Period locks](#period-locks)).
 
-The same CRUD capability is available over MCP as `list_shared_dashboards`, `get_shared_dashboard`,
+The same CRUD capability is available over MCP as `list_shared_dashboards` (one with `id`),
 `create_shared_dashboard` (with `config` or `preset`), `update_shared_dashboard`, and `delete_shared_dashboard`
 (and `get_dashboard_data` for the resolved widget data),
-and for exercises `list_shared_exercises`, `get_shared_exercise`,
+and for exercises `list_shared_exercises` (one with `id`),
 `create_shared_exercise`, `update_shared_exercise` and `delete_shared_exercise`. Public viewing is web-only.
 
 ## Storage
