@@ -8,6 +8,7 @@ import {
   type Goal,
   isKnownTimezone,
   keepHideableMenuPaths,
+  keepPinnableMenuPaths,
   type HrZoneSecs,
   type HrZoneSource,
   type HrZoneThresholds,
@@ -262,6 +263,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   meal_slots: true,
   onboarding_dismissed_at: true,
   onboarding_manual_done: true,
+  pinned_pages: true,
   report_import_mapping: true,
   search_indexing: true,
   sensitivity_areas: true,
@@ -307,7 +309,12 @@ const withDefaults = (settings: UserSettings) =>
 
 export const getMenuSettings = async (user: string): Promise<MenuSettingsResponse> => {
   const [settings, isAdmin] = await Promise.all([getSettings(user), getCentralDb().isAdmin(user)])
-  return { hidden_pages: settings.hidden_pages ?? [], is_admin: isAdmin, success: true }
+  return {
+    hidden_pages: settings.hidden_pages ?? [],
+    is_admin: isAdmin,
+    pinned_pages: settings.pinned_pages ?? [],
+    success: true,
+  }
 }
 
 const hasAccessToken = (token: { access_token: string } | null): boolean => !!token?.access_token
@@ -511,6 +518,11 @@ const applyUpdate = (
   return next
 }
 
+const dropUnknownMenuPaths = (updates: Partial<UserSettings>): void => {
+  if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
+  if (updates.pinned_pages) updates.pinned_pages = keepPinnableMenuPaths(updates.pinned_pages)
+}
+
 /**
  * The deprecated `tag_icons` map is written as `item_icons`, so its name keys are re-keyed the same way.
  * When one request sends the same item in both, the newer `item_icons` wins: its keys come first, and
@@ -562,7 +574,7 @@ const storedUpdates = (
   foldTagIcons(updates)
   Object.assign(updates, holdTimerUpdate(input.strength_hold_timer))
   if (updates.feed_default_tags) updates.feed_default_tags = normalizeTags(updates.feed_default_tags)
-  if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
+  dropUnknownMenuPaths(updates)
   const haUrl = updates.home_assistant_url
   if (haUrl) updates.home_assistant_url = normalizeHomeAssistantUrl(haUrl)
   if (input.sync_stale_days === null) clear.push('sync_stale_days')

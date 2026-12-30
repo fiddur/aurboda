@@ -5,6 +5,13 @@ import { useState } from 'preact/hooks'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const menu = vi.hoisted(() => ({
+  hidden: [] as string[],
+  loaded: true,
+  loading: false,
+  pinned: [] as string[],
+}))
+
 vi.mock('../state/auth', () => ({
   auth: { value: { token: 'token', user: 'maja' } },
   ensureStatusLoaded: vi.fn(),
@@ -12,7 +19,7 @@ vi.mock('../state/auth', () => ({
   signupMode: { value: 'closed' },
 }))
 vi.mock('./NotificationBell', () => ({ NotificationBellLink: () => h('i', { class: 'bell' }) }))
-vi.mock('./useHiddenPages', () => ({ useHiddenPages: () => [] }))
+vi.mock('./useMenuSettings', () => ({ useMenuSettings: () => menu }))
 
 import { resetInAppHistory, useInAppHistory } from '../utils/inAppHistory'
 import { usePageTitle } from '../utils/pageTitle'
@@ -111,6 +118,8 @@ afterEach(async () => {
   await act(() => render(null, root))
   root.remove()
   resetInAppHistory()
+  menu.hidden = []
+  menu.pinned = []
 })
 
 describe('the back control', () => {
@@ -199,6 +208,29 @@ describe('the back control', () => {
     await goTo('/people/p1')
     await pressBack()
     expect(window.history.state).toEqual({ fromMeal: 'm1' })
+  })
+})
+
+describe('the pinned pages in the phone menu', () => {
+  const group = () => root.querySelector('.nav-drawer [role="group"]')
+
+  it('stand under Home and Add in the order they were pinned, with icons and no stars', async () => {
+    menu.hidden = ['/goals']
+    menu.pinned = ['/strength', '/goals', '/meals']
+    await open('/meals')
+    expect(group()?.getAttribute('aria-label')).toBe('Pinned pages')
+    expect(group()?.previousElementSibling?.getAttribute('href')).toBe('/add')
+    const links = [...(group()?.children ?? [])]
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/strength', '/meals'])
+    expect(links.map((a) => a.textContent)).toEqual(['💪Strength', '🍽️Meals'])
+    expect(links.map((a) => a.className)).toEqual(['', 'active'])
+    expect(root.querySelector('.pin-button')).toBeNull()
+    expect(root.querySelector('.drawer-section-toggle.active')).toBeNull()
+  })
+
+  it('are no empty block without pins', async () => {
+    await open('/meals')
+    expect(group()).toBeNull()
   })
 })
 

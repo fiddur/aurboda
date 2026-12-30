@@ -104,7 +104,7 @@ const validateParentTypeUpdate = async (
  * a cycle. Walks candidateParent's ancestor chain via recursive CTE; if
  * typeName appears in that chain, the edge would close a loop.
  */
-async function wouldCreateCycle(
+export async function wouldCreateCycle(
   db: string | Queryable,
   typeName: string,
   candidateParent: string,
@@ -564,8 +564,8 @@ const mergeInTransaction = async (
   if (await wouldCreateCycle(tx, sourceName, targetName)) {
     await query(
       tx,
-      `UPDATE activity_type_definitions SET parent_type = NULLIF($1, name), updated_at = NOW() WHERE name = $2`,
-      [sourceDef.parent_type ?? null, targetName],
+      `UPDATE activity_type_definitions SET parent_type = NULLIF(NULLIF($1, name), $3), updated_at = NOW() WHERE name = $2`,
+      [sourceDef.parent_type ?? null, targetName, sourceName],
     )
   }
   await query(

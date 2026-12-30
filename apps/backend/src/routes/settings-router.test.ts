@@ -111,17 +111,54 @@ describe('hidden_pages over GET/PATCH /user/settings', () => {
   })
 })
 
-describe('GET /user/settings/menu', () => {
-  test('returns the hidden pages and the admin flag, and nothing else of the settings', async () => {
-    store.settings = { hidden_pages: ['/meals'], rescue_time_key: 'k' }
-    const res = await supertest(app()).get('/user/settings/menu')
-    expect(res.status).toBe(200)
-    expect(res.body).toEqual({ hidden_pages: ['/meals'], is_admin: false, success: true })
-  })
+describe('pinned_pages over GET/PATCH /user/settings', () => {
+  const patch = (pinned_pages: unknown) => supertest(app()).patch('/user/settings').send({ pinned_pages })
+  const read = async () => (await supertest(app()).get('/user/settings')).body.pinned_pages
 
   test('is an empty list until set', async () => {
+    expect(await read()).toEqual([])
+  })
+
+  test('stores the paths in order, drops one no menu section has, and leaves the hidden pages', async () => {
+    store.settings = { hidden_pages: ['/feed'] }
+    const patched = await patch(['/strength', '/', '/meals'])
+    expect(patched.status).toBe(200)
+    expect(patched.body.pinned_pages).toEqual(['/strength', '/meals'])
+    expect(await read()).toEqual(['/strength', '/meals'])
+    expect(store.settings.hidden_pages).toEqual(['/feed'])
+  })
+
+  test('null unpins every page', async () => {
+    await patch(['/meals'])
+    expect((await patch(null)).body.pinned_pages).toEqual([])
+    expect(store.settings).not.toHaveProperty('pinned_pages')
+  })
+
+  test.each([
+    ['a path that does not start with a slash', ['meals']],
+    ['a seventh page', ['/meals', '/strength', '/feed', '/goals', '/chart', '/data', '/media']],
+  ])('refuses %s', async (_label, value) => {
+    expect((await patch(value)).status).toBe(400)
+    expect(store.settings).toEqual({})
+  })
+})
+
+describe('GET /user/settings/menu', () => {
+  test('returns the hidden and pinned pages and the admin flag, and nothing else of the settings', async () => {
+    store.settings = { hidden_pages: ['/meals'], pinned_pages: ['/feed'], rescue_time_key: 'k' }
     const res = await supertest(app()).get('/user/settings/menu')
-    expect(res.body.hidden_pages).toEqual([])
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({
+      hidden_pages: ['/meals'],
+      is_admin: false,
+      pinned_pages: ['/feed'],
+      success: true,
+    })
+  })
+
+  test('lists are empty until set', async () => {
+    const res = await supertest(app()).get('/user/settings/menu')
+    expect(res.body).toMatchObject({ hidden_pages: [], pinned_pages: [] })
   })
 })
 
