@@ -57,7 +57,7 @@ const build = (username: string, scopes: string[] | null) => {
   return { call, rows }
 }
 
-const ENTRY = { entry_id: '00000000-0000-4000-8000-0000000000e1' }
+const HIDE = { entry_id: '00000000-0000-4000-8000-0000000000e1', hidden: true }
 
 beforeEach(() => {
   said.length = 0
@@ -74,16 +74,16 @@ describe("an admin's say over the comments in someone else's challenge", () => {
     const { call, rows } = build(user, scopes)
     await call('get_challenge_thread')
     expect(rows[0]!.used_scopes).toEqual(['read'])
-    await call('hide_challenge_comment', ENTRY)
+    await call('set_challenge_comment_hidden', HIDE)
     expect(rows[0]!.used_scopes).toEqual(['read', 'write:social', ...(says ? ['admin'] : [])])
-    await call('unhide_challenge_comment', ENTRY)
+    await call('set_challenge_comment_hidden', { ...HIDE, hidden: false })
     expect(said).toEqual([says, says, says])
   })
 
   test('an admin who is signed in', async () => {
     const { call } = build('root', null)
     await call('get_challenge_thread', {}, auth.createToken('root'))
-    await call('hide_challenge_comment', ENTRY, auth.createToken('root'))
+    await call('set_challenge_comment_hidden', HIDE, auth.createToken('root'))
     expect(said).toEqual([true, true])
   })
 })

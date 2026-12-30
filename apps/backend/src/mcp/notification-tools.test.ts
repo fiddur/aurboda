@@ -1,6 +1,6 @@
 import type { ChangelogRelease } from '@aurboda/api-spec'
 
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { NotificationStore } from '../services/notifications.ts'
 import type { WebPush } from '../services/web-push.ts'
@@ -21,7 +21,11 @@ const SUBSCRIPTION = {
   last_success_at: null,
 }
 
-const setup = (webPush?: Partial<WebPush>, changelog?: readonly ChangelogRelease[]) => {
+const setup = (
+  webPush?: Partial<WebPush>,
+  changelog?: readonly ChangelogRelease[],
+  store: Partial<NotificationStore> = {},
+) => {
   const tools = new Map<string, ToolHandler>()
   const server = {
     tool: (name: string, _desc: string, _shape: unknown, handler: ToolHandler) => {
@@ -44,7 +48,7 @@ const setup = (webPush?: Partial<WebPush>, changelog?: readonly ChangelogRelease
   }
   registerNotificationTools(server, 'alice', async () => false, {
     changelog,
-    store: {} as NotificationStore,
+    store: store as NotificationStore,
     webPush: webPush === undefined ? undefined : fullWebPush,
   })
   const call = async (name: string, params: Record<string, unknown> = {}) => {
@@ -116,4 +120,50 @@ describe('get_changelog', () => {
       JSON.parse((await call('get_changelog', { before: '2026-12-03', limit: 30 })).content[0]!.text),
     ).toEqual({ next_before: null, releases: [releases[1]], success: true })
   })
+})
+
+describe('mark_notifications_read', () => {
+  const record = {
+    actions: [],
+    created_at: new Date('2026-12-01T10:00:00Z'),
+    id: ID,
+    read_at: new Date('2026-12-02T10:00:00Z'),
+    type: 'release',
+  }
+  const mark = async (params: Record<string, unknown>) => {
+    const markAllRead = vi.fn(async () => 7)
+    const markRead = vi.fn(async (_user: string, id: string) => (id === ID ? record : null))
+    const { call } = setup(undefined, undefined, { markAllRead, markRead: markRead as never })
+    const { content, isError } = await call('mark_notifications_read', params)
+    const text = content[0]!.text
+    return { answer: isError ? { error: text } : JSON.parse(text), markAllRead, markRead }
+  }
+
+  test.each([{ id: ID }, { all: false, id: ID }])('%j marks that one alone', async (params) => {
+    const { answer, markAllRead, markRead } = await mark(params)
+    expect(answer).toMatchObject({ notification: { id: ID }, success: true })
+    expect(markRead).toHaveBeenCalledWith('alice', ID)
+    expect(markAllRead).not.toHaveBeenCalled()
+  })
+
+  test('all marks every one, and answers how many', async () => {
+    const { answer, markAllRead, markRead } = await mark({ all: true })
+    expect(answer).toEqual({ success: true, updated: 7 })
+    expect(markAllRead).toHaveBeenCalledWith('alice')
+    expect(markRead).not.toHaveBeenCalled()
+  })
+
+  test.each(['nope', '22222222-2222-4222-8222-222222222222'])('%s is no notification', async (id) => {
+    expect((await mark({ id })).answer).toEqual({ error: 'Notification not found' })
+  })
+
+  test.each([{}, { all: false }, { all: true, id: ID }])(
+    '%j is refused, and marks nothing',
+    async (params) => {
+      const { answer, markAllRead, markRead } = await mark(params)
+      expect(answer).toEqual({ error: 'Give exactly one of id and all.' })
+      expect(markAllRead).not.toHaveBeenCalled()
+      expect(markRead).not.toHaveBeenCalled()
+    },
+  )
 })

@@ -281,7 +281,7 @@ export const getMediaSummaryToolSchema = z
     }),
     limit: mediaSummaryQuerySchema.shape.limit.unwrap().optional().meta({
       description:
-        'How many entries: the length of each top list of the summary (default 10, at most 1000), or of top (default 10, at most 50)',
+        'How many entries (default 10): in each top list of the summary, at most 1000, or in top, at most 50',
     }),
     source: mediaPlaySourceSchema.optional().meta({
       description:

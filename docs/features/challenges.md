@@ -699,7 +699,7 @@ API: `GET /challenges/thread?challenge_url=<page url>[&cursor=]`,
 answering `{ following }`; also for a thread hosted on another server that you joined).
 The logged-out view is `GET /public/<user>/challenges/<slug>/thread[?cursor=]` (public
 entries only). MCP: `get_challenge_thread`, `add_challenge_comment`,
-`hide_challenge_comment`, `unhide_challenge_comment`, `set_challenge_post_follow`.
+`set_challenge_comment_hidden` (`hidden`), `set_challenge_post_follow`.
 
 On the web, the challenge page (`/u/<user>/<slug>`, embedded as is by the Android app)
 shows the thread in a **Comments** section (`#comments`, where notifications link) under

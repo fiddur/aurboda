@@ -176,6 +176,23 @@ export const reprocessGarminPushesResponseSchema = baseResponseSchema
 
 export type ReprocessGarminPushesResponse = z.infer<typeof reprocessGarminPushesResponseSchema>
 
+export const sourceTasks = ['reprocess_garmin_pushes', 'subscribe_withings_push'] as const
+
+export type SourceTask = (typeof sourceTasks)[number]
+
+export const runSourceTaskToolSchema = z
+  .object({
+    since: reprocessGarminPushesBodySchema.shape.since.meta({
+      description:
+        'For reprocess_garmin_pushes: process what was pushed since this time (default 7 days ago, at most 90 days back). An earlier time is taken as 90 days ago',
+    }),
+    task: z.enum(sourceTasks).meta({
+      description:
+        'reprocess_garmin_pushes: process the stored pushes again; subscribe_withings_push: ask Withings to send its pushes again',
+    }),
+  })
+  .meta({ description: 'Input for a repair task of a data source over MCP', id: 'RunSourceTaskToolInput' })
+
 export const connectGarminPersonalKeyBodySchema = z
   .object({
     api_key: z.string().trim().min(1).max(4096).meta({
