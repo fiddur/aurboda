@@ -112,39 +112,6 @@
   height: 18px;
 }
 
-.timeline-range-presets {
-  display: inline-flex;
-  border: 1px solid var(--gray-300);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.timeline-range-presets .timeline-range-preset {
-  background: transparent;
-  border: none;
-  border-left: 1px solid var(--gray-300);
-  padding: 0.25rem 0.625rem;
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--gray-700);
-  cursor: pointer;
-}
-
-.timeline-range-presets .timeline-range-preset:first-child {
-  border-left: none;
-}
-
-.timeline-range-presets .timeline-range-preset:hover {
-  background: var(--gray-200);
-}
-
-.timeline-range-presets .timeline-range-preset.active {
-  background: var(--gray-700);
-  color: var(--white);
-}
-
 .timeline-legend .legend-daily-item {
   gap: 0.3rem;
   cursor: pointer;
@@ -486,21 +453,6 @@
 
   .timeline-date-label {
     color: var(--gray-300);
-  }
-
-  .timeline-range-presets,
-  .timeline-range-presets .timeline-range-preset {
-    border-color: var(--gray-600);
-    color: var(--gray-300);
-  }
-
-  .timeline-range-presets .timeline-range-preset:hover {
-    background: var(--gray-700);
-  }
-
-  .timeline-range-presets .timeline-range-preset.active {
-    background: var(--gray-300);
-    color: var(--gray-900);
   }
 
   .timeline-legend-toggle {

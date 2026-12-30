@@ -6,7 +6,7 @@ The web sidebar and the phone menu (☰) show **Home** and **Add** on top, then 
 [pinned](#pinning-pages), then five sections that open and close: **Log** (Journal, Meals, Check-ins, Tests, Reports, People), **Training** (Strength, Fitness,
 Training load, Routes, Segments), **Explore** (Timeline, Media, Data, Chart, Analyze, Goals, Places),
 **Sharing** (Feed, Dashboards, Challenges) and **Setup** (Data sources, Activity types, Metric types,
-Screen time, Rules, Reminders, and Admin for admins). At the bottom are Help & support, Settings (with your user name) and Log out.
+Screen time, Rules, Reminders, and Admin for admins), and a small [Customize menu](#customize-menu) link. At the bottom are Help & support, Settings (with your user name) and Log out.
 
 Several sections can be open at once, and which are open is remembered in the browser
 (`menu-open-sections` in local storage), shared by the sidebar and the phone menu; at first they are
@@ -20,6 +20,13 @@ tab, which shows the same sections with the same pages, Admin left out (see
 [the Android app](../android-app.md#navigation)). The app adds its own entries around them:
 Notifications on top (above the pinned pages), and Help & support, Settings, the Audit log and its native
 screens at the bottom.
+
+### Customize menu
+
+The last entry under the sections, **Customize menu**, goes to Settings → [Menu](#choosing-which-pages-show). When pages
+are hidden it says how many, "Customize menu (9 hidden)", the same number as in Settings. It is in the sidebar, in the
+collapsed sidebar as an icon, in the phone menu and in the Android app's More tab. Its address is `/settings#menu`
+(`CUSTOMIZE_MENU_LINK` in `menu.ts`).
 
 ### The bar on a narrow screen
 
@@ -73,6 +80,10 @@ can hide the rest, and someone who uses everything keeps it all. Every switch sa
   the [Android app](../android-app.md#navigation) the More tab and the bottom bar.
 - **Sections go when they are empty.** Hiding Feed, Dashboards and Challenges removes the whole
   **Sharing** section, and so for any section whose pages are all hidden.
+- **A section with one page left is that page's link.** Hide Feed and Challenges, and **Dashboards** stands in place of
+  Sharing with its own icon and nothing to open first. If that page shows [pinned](#pinning-pages), it is not
+  listed a second time. Settings → Menu keeps its groups. The rule is `menuEntries` in
+  `apps/web/src/components/nav-links.ts`, and `moreEntries` in the app.
 - **While the settings load** the full menu shows, never an empty one.
 
 ### Pages that are never hidden

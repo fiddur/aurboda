@@ -4,10 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { auth, ensureStatusLoaded, signupMode } from '../state/auth'
 import { signOutFromMenu } from '../state/leave-session'
 import { headerAuthHrefs } from '../utils/oidc'
+import { customizeMenuLabel } from './menu-settings'
 import {
+  CUSTOMIZE_MENU_LINK,
   HELP_LINK,
   isLinkActive,
   marksSection,
+  type MenuEntry,
+  menuEntries,
   NAV_TOP_LINKS,
   type NavLink,
   type NavSection,
@@ -47,12 +51,13 @@ function SidebarLink(props: {
   icon?: string
   active: boolean
   collapsed: boolean
+  quiet?: boolean
   onClick?: (e: Event) => void
 }) {
   return (
     <a
       href={props.href}
-      class={`sidebar-link${props.active ? ' active' : ''}`}
+      class={`sidebar-link${props.active ? ' active' : ''}${props.quiet ? ' quiet' : ''}`}
       title={props.collapsed ? props.label : undefined}
       onClick={props.onClick}
     >
@@ -196,8 +201,8 @@ function SectionFlyout(props: { section: NavSection; top: number; url: string; o
   )
 }
 
-function CollapsedSections(props: { sections: NavSection[]; pinned: readonly NavLink[]; url: string }) {
-  const { sections, url } = props
+function CollapsedSections(props: { entries: MenuEntry[]; pinned: readonly NavLink[]; url: string }) {
+  const { entries, url } = props
   const [flyout, setFlyout] = useState<Flyout | null>(null)
   const close = useRef(() => setFlyout(null)).current
 
@@ -208,26 +213,44 @@ function CollapsedSections(props: { sections: NavSection[]; pinned: readonly Nav
     setFlyout((current) => (current?.id === id ? null : { id, top }))
   }
 
-  const shown = flyout && sections.find((s) => s.id === flyout.id)
+  const shown = entries.find((e) => e.kind === 'section' && e.section.id === flyout?.id)
 
   return (
     <>
-      {sections.map((section) => (
-        <button
-          key={section.id}
-          class={`sidebar-section-btn${marksSection(section, props.pinned, url) ? ' active' : ''}`}
-          onClick={toggle(section.id)}
-          title={section.label}
-          type="button"
-          data-flyout-trigger
-          aria-expanded={flyout?.id === section.id}
-          aria-controls={flyout?.id === section.id ? 'sidebar-flyout' : undefined}
-        >
-          <span class="sidebar-icon">{section.icon}</span>
-          <span class="sidebar-label">{section.label}</span>
-        </button>
-      ))}
-      {shown && <SectionFlyout section={shown} top={flyout.top} url={url} onClose={close} />}
+      {entries.map((entry) => {
+        if (entry.kind === 'link') {
+          const { link } = entry
+          return (
+            <SidebarLink
+              key={link.href}
+              href={link.href}
+              label={link.label}
+              icon={link.icon}
+              active={isLinkActive(link.href, url)}
+              collapsed
+            />
+          )
+        }
+        const { section } = entry
+        return (
+          <button
+            key={section.id}
+            class={`sidebar-section-btn${marksSection(section, props.pinned, url) ? ' active' : ''}`}
+            onClick={toggle(section.id)}
+            title={section.label}
+            type="button"
+            data-flyout-trigger
+            aria-expanded={flyout?.id === section.id}
+            aria-controls={flyout?.id === section.id ? 'sidebar-flyout' : undefined}
+          >
+            <span class="sidebar-icon">{section.icon}</span>
+            <span class="sidebar-label">{section.label}</span>
+          </button>
+        )
+      })}
+      {flyout && shown?.kind === 'section' && (
+        <SectionFlyout section={shown.section} top={flyout.top} url={url} onClose={close} />
+      )}
     </>
   )
 }
@@ -241,7 +264,6 @@ function LoggedInNav(props: { url: string; collapsed: boolean }) {
     onSaved: () => setSaveFailed(false),
   })
   const isAdmin = !!auth.value.is_admin
-  const sections = visibleSections(hidden, isAdmin)
   const pins: Pins = {
     links: pinnedLinks(pinned, hidden, isAdmin),
     loaded,
@@ -249,6 +271,7 @@ function LoggedInNav(props: { url: string; collapsed: boolean }) {
     toggle: (path) => save({ pinned_pages: togglePinnedPage(pinned, path) }),
   }
   const { open, toggle } = useOpenSections(url, { loading, pinned: pins.links })
+  const entries = menuEntries(visibleSections(hidden, isAdmin), pins.links)
 
   return (
     <>
@@ -269,19 +292,37 @@ function LoggedInNav(props: { url: string; collapsed: boolean }) {
         </p>
       )}
       {collapsed ? (
-        <CollapsedSections sections={sections} pinned={pins.links} url={url} />
+        <CollapsedSections entries={entries} pinned={pins.links} url={url} />
       ) : (
-        sections.map((section) => (
-          <ExpandedSection
-            key={section.id}
-            section={section}
-            pins={pins}
-            url={url}
-            open={open.includes(section.id)}
-            onToggle={() => toggle(section.id)}
-          />
-        ))
+        entries.map((entry) =>
+          entry.kind === 'link' ? (
+            <PinnableLink
+              key={entry.link.href}
+              link={entry.link}
+              icon={entry.link.icon}
+              url={url}
+              pins={pins}
+            />
+          ) : (
+            <ExpandedSection
+              key={entry.section.id}
+              section={entry.section}
+              pins={pins}
+              url={url}
+              open={open.includes(entry.section.id)}
+              onToggle={() => toggle(entry.section.id)}
+            />
+          ),
+        )
       )}
+      <SidebarLink
+        href={CUSTOMIZE_MENU_LINK.href}
+        label={customizeMenuLabel(hidden)}
+        icon={CUSTOMIZE_MENU_LINK.icon}
+        active={false}
+        collapsed={collapsed}
+        quiet
+      />
     </>
   )
 }

@@ -9,10 +9,13 @@ import { canGoBackInApp } from '../utils/inAppHistory'
 import { headerAuthHrefs } from '../utils/oidc'
 import { pageParentOf, pageTitleOf } from '../utils/pageTitle'
 import { claimClick, isPlainLeftClick } from '../utils/plainClick'
+import { customizeMenuLabel } from './menu-settings'
 import {
+  CUSTOMIZE_MENU_LINK,
   HELP_LINK,
   isLinkActive,
   marksSection,
+  menuEntries,
   NAV_TOP_LINKS,
   type NavLink,
   type NavSection,
@@ -85,9 +88,9 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
   const { url, onNavigate } = props
   const { hidden, loading, pinned: pinnedPaths } = useMenuSettings()
   const isAdmin = !!auth.value.is_admin
-  const sections = visibleSections(hidden, isAdmin)
   const pinned = pinnedLinks(pinnedPaths, hidden, isAdmin)
   const { open, toggle } = useOpenSections(url, { loading, pinned })
+  const entries = menuEntries(visibleSections(hidden, isAdmin), pinned)
 
   return (
     <>
@@ -101,17 +104,25 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
           ))}
         </div>
       )}
-      {sections.map((section) => (
-        <DrawerSection
-          key={section.id}
-          section={section}
-          pinned={pinned}
-          url={url}
-          open={open.includes(section.id)}
-          onToggle={() => toggle(section.id)}
-          onNavigate={onNavigate}
-        />
-      ))}
+      {entries.map((entry) =>
+        entry.kind === 'link' ? (
+          <DrawerIconLink key={entry.link.href} link={entry.link} url={url} onNavigate={onNavigate} />
+        ) : (
+          <DrawerSection
+            key={entry.section.id}
+            section={entry.section}
+            pinned={pinned}
+            url={url}
+            open={open.includes(entry.section.id)}
+            onToggle={() => toggle(entry.section.id)}
+            onNavigate={onNavigate}
+          />
+        ),
+      )}
+      <a href={CUSTOMIZE_MENU_LINK.href} class="drawer-customize" onClick={onNavigate}>
+        <DrawerIcon>{CUSTOMIZE_MENU_LINK.icon}</DrawerIcon>
+        {customizeMenuLabel(hidden)}
+      </a>
       <div class="drawer-spacer" />
       <DrawerIconLink link={HELP_LINK} url={url} onNavigate={onNavigate} />
       <a

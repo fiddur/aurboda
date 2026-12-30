@@ -108,6 +108,11 @@ sections and puts it in `MoreMenu.pinned`, so a hidden, unknown or (for others) 
 Feed switches to its tab, as its entry under Sharing does. Pages are pinned on the web's Settings page, which the app embeds; the
 hub has no stars.
 
+A section left with one page is that page's own row, and is left out when the page shows pinned (`moreEntries`).
+Under the sections, **Customize menu** opens the web's Settings page at its Menu section (`/settings#menu`); it
+says how many pages are hidden (`hiddenMenuPageCount`, the number that section shows). Closing the page reads the menu
+settings again, so the hub follows what was changed there.
+
 Both the hub and the bottom bar follow the [pages the user hid from the menu](features/menu.md)
 (`hidden_pages` in the user settings). `visibleMoreMenu` leaves out each web entry whose path is
 hidden and any section left empty; the native Live and Account screens and the never-hidden pages
