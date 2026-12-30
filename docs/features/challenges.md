@@ -1,11 +1,13 @@
 # Challenges (federated competitions)
 
 Start a challenge to compete with friends: most steps this week, most kilometres this month, most
-hours of strength training, most push-ups in one set, or who gets the most stronger in three months.
+hours of strength training, most push-ups in one set, who gets the most stronger in three months, or who
+gains the most on a whole fitness assessment.
 Everyone who joins, on this server or on another Aurboda server, shows up on a live race chart and
 leaderboard, and the only thing a member shares is that one measure over the challenge's dates. A
 challenge scored by [improvement](#improvement-in-percent) also shares your start value, which can be up
-to 90 days older than the challenge, and your value now. Create, join and share challenges from
+to 90 days older than the challenge, and your value now; an [assessment challenge](#assessment-challenges)
+shares your points on each test. Create, join and share challenges from
 **Challenges** in the sidebar; [Using it in the web app](#using-it-in-the-web-app) has the details,
 and the rest of this page describes how it works.
 
@@ -39,6 +41,9 @@ base-URL federation identity, and the bucketed-data engine behind dashboards.
   `last_updated`.
 - **Improvement:** `aggregation: "pct_change"` scores how much each member improved, in
   percent of their own start; see [Improvement in percent](#improvement-in-percent).
+- **Assessment:** `source_type: "scorecard"` with `aggregation: "change"` scores the points a member gains
+  on the tests of a [fitness scorecard](fitness-scorecard.md) copied into the spec; see
+  [Assessment challenges](#assessment-challenges).
 - **Spec, dates and timezone frozen once a remote member joins:** a member from another
   instance keeps the spec, start, end and timezone it joined with in its participation and
   scores over that window, so a host may not change them under it (#1324, #1573). Once the
@@ -131,7 +136,69 @@ has to match as written. `sum`, `count` and `max` challenges keep matching by na
 
 **What a member shares.** `baseline` and `current`, in the measured value's own unit, are part of the public
 standings next to `total`, so everyone who can open the challenge sees "62 → 71" under "+14.5%". The page you
-join from says so before the Join button.
+join from says so before the Join button. A challenge on the overall strength score also shares the points of
+each muscle group, at the start and now (`breakdown`), for the [comparison](#the-comparison-table).
+
+## Assessment challenges
+
+A challenge on a fitness scorecard, such as Galpin's 8 areas of tests: everyone takes the same tests, and the
+one who gains the most points from their own start wins. Nobody has to have a scorecard to join.
+
+**The spec** has `source_type: "scorecard"`, `pattern: "scorecard"`, `unit: "points"`, `aggregation: "change"`
+and `scorecard`, a copy of the scorecard's definition. The copy is the challenge's own: changing the scorecard
+it came from changes nothing. It needs at least one test with a `reference`, holds at most 60 tests, and drops
+the reminders. Because it has to mean the same on every server, a test that reads a custom metric (neither
+built in nor in the [metric catalogue](metric-catalog.md)) or an exercise given by name is refused with a `400`
+that names the tests; the computed scorecard marks them `local_only`, and the web form leaves them out and says
+which.
+
+**What counts, per test.** The points are those of the [Fitness page](fitness-scorecard.md#the-score), whole
+numbers by the sex, height and bodyweight at that moment, and count with at most 125:
+
+- The **start value** is the result the test has when the challenge starts, inside the test's own window.
+  Without one it is the level at the end of the first day, in the challenge's timezone, that has a result.
+  That day never counts as a gain, whenever it comes.
+- After that a `best` test and a strength record keep the best so far, never below the start value; a `latest`
+  test follows the latest result. A result does **not** expire inside the challenge.
+- A `latest` test with at least three readings in the seven days up to the last one is read as their mean, so
+  that one good night of resting heart rate or one odd weighing decides nothing. The points can therefore
+  differ by one or two from the Fitness page.
+- For a left/right test the weaker of the sides that have a start value counts. A side first tested later is
+  left out.
+
+**The score** is the mean over the areas of the mean gain over the area's tests, stored with two decimals. A
+test without a start value counts as no gain, so a new test never costs anything and a skipped one never helps.
+Tests without a `reference` are not part of it. `baseline` is the same mean of the start points and `current`
+is `baseline` + `total`; the leaderboard shows "+4.2 points" and under it "+12% · 14 of 19 tests", without the
+percent when the start is 0. Someone without any result has a null `baseline`, ranks last and shows "—".
+`assessmentTotals` in `packages/api-spec` is the one implementation, used for the score and for the areas on
+the page.
+
+**What a member shares.** The points of each test, at the start and now, as `breakdown`:
+`[{ "id", "baseline", "current" }]`, where `id` is the test's id in the scorecard. The result itself is never
+sent, but it can be worked out from the points, and the join page says so. A host keeps only ids its spec has and
+finite numbers, clamped to 0 to 200, whatever a member's server sends.
+
+**Your own tests** (`GET /challenges/own-tests?challenge_url=`, MCP `get_challenge` with `challenge_url` and
+`view: "own_tests"`) are your computed rows for a challenge you host or have joined, with values, units,
+`start_points`, `current_points`, `missing` and `expired`. Only you are ever shown them. A challenge without a
+scorecard answers `400`, one you are not in `404`.
+
+**Cost.** Scoring reads the results from the longest test window before the start. The standing of a member on
+the host's own server is kept in `challenge_members` (`cached_total`, `cached_breakdown`) with a stamp of what
+went into it (`cache_stamp`) and reused until the data, the sex setting, the spec or the day changes. A new
+result therefore shows at once. A change to which data sources are trusted shows the next day.
+
+### The comparison table
+
+Under the leaderboard of an assessment challenge, and of one on the overall strength score, the challenge page
+sets the members side by side (`CompareTable.tsx`, `compareModel.ts`): you first, then in leaderboard order.
+There is a row per test, under areas that open and close (closed at first on a phone), or per muscle group. A
+cell is the points now and the gain ("92 +24"), "—" without a result, and "counts as 125" above the cap. The
+highest points and the largest gain of a row are marked unless everybody has the same. **Differences** leaves
+out the rows where nobody has a result, or where all are level and none moved. More than eight members show the
+first eight and **Show all**. The table is there once somebody has a result; a member whose server predates
+`breakdown` has a column of "—".
 
 ## URLs & storage
 
@@ -173,17 +240,21 @@ The challenge's metric is a QuantPub key: a built-in metric with a RECOMMENDED k
 (`steps` → `1`, `distance` → `m`, `sleep_score` → `sleepScore`, `1`); any other metric
 is `aurboda:<metric>`, an activity type `aurboda:activityDuration`, and a measure
 `aurboda:<measure>` (`aurboda:totalReps`), each in the spec's own unit. `scoring` is the
-spec's `aggregation` (`pct_change` as `percentChange`, whose `unit` is `%`), `bucket` the
-resolved chart size (`1w` as `7d`, `1M` as `30d`). The
+spec's `aggregation` (`pct_change` as `percentChange`, whose `unit` is `%`; `change` as itself), `bucket` the
+resolved chart size (`1w` as `7d`, `1M` as `30d`). An assessment challenge is
+`aurboda:scorecard` with `scoring: "change"`, and the `breakdown` rides in the `aurboda` block of its entry
+and of each standings member. The
 document also carries `aurboda.spec`, the exact spec, so an Aurboda joiner scores the
 challenge the same way; other implementations ignore it.
 
 **Servers from before improvement challenges** refuse a whole list of challenges over one scoring they do not
 know. `GET /public/:username/challenges` and the challenges in `GET /public/:username/dashboards` therefore leave
-`percentChange` challenges out unless the reader names it: `?scoring=sum,count,max,percentChange`, which
-discovery and the web app send. Discovery now reads a list item by item and skips a challenge it cannot read.
-Such a server cannot join one either: the member's data has to echo the scoring, and otherwise the join is refused
-with `409` _"Your instance does not support challenges scored by improvement; update Aurboda to join"_.
+`percentChange` and `change` challenges out unless the reader names them:
+`?scoring=sum,count,max,percentChange,change`, which discovery and the web app send. Discovery now reads a list
+item by item and skips a challenge it cannot read. Such a server cannot join one either: the member's data has to
+echo the scoring, and otherwise the join is refused with `409` _"Your instance does not support challenges scored
+by improvement; update Aurboda to join"_, or for an assessment challenge _"Your instance does not support
+assessment challenges; update Aurboda to join"_.
 
 Legacy endpoints (served for instances that predate the QuantPub shape):
 
@@ -355,7 +426,8 @@ says, and a measure challenge also needs your entry to carry
 `"aurboda": { "measure", "aggregation", "filterField", "filterValue" }` copied from that
 spec; without it the join is refused with a `409`. A `percentChange` challenge needs `baseline`
 (your start value) and `current` in your entry, in the metric's own unit; `total` is the change in
-percent, and each sample's `sum` the change of that day in percentage points. Without a `baseline`
+percent, and each sample's `sum` the change of that day in percentage points. With `change` they are all in the
+challenge's unit. Without a `baseline`
 you are listed as having no result yet.
 
 **2. Publish your entry at a public URL.** Any URL that answers `GET` with JSON works,
@@ -742,37 +814,45 @@ the backend directly need no extra config.
   banner** (PNG, JPEG, WebP or GIF up to 10 MB; a thumbnail shows on the row once one
   is set); see challenges you've
   joined; and **join by URL** (paste any challenge link — local or remote).
-- **Starting points:** a row at the top of the form fills it in. **Strength score** (overall or one
+- **Starting points:** a row at the top of the form fills it in. **Fitness assessment** (your own scorecard,
+  when you have one, or a template) makes an [assessment challenge](#assessment-challenges). **Strength score** (overall or one
   muscle group) and **An exercise** (the exercise and the record to improve: best e1RM or most reps in a
-  set, the longest hold for a timed one) make an improvement challenge of three months from today with a
-  name, so only **Create challenge** is left to press. **Custom** shows every field.
+  set, the longest hold for a timed one) make an improvement challenge. All three run three months from today and
+  have a name, so only **Create challenge** is left to press. **Custom** shows every field.
 - **Challenge friends** in a chart's ⋮ menu opens the form filled in: on the strength score's chart (overall or
-  the chosen muscle group) and on each record of a strength exercise's page. The prefill comes in the URL
-  (`/challenges?new=strength`, `?new=strength&group=chest`,
+  the chosen muscle group), on the fitness score's chart and on each record of a strength exercise's page. The
+  prefill comes in the URL (`/challenges?new=assessment`, `?new=strength`, `?new=strength&group=chest`,
   `?new=exercise&exercise=Bench%20Press&measure=e1rm`), which the page drops once read
   (`components/challengePrefill.ts` writes and reads it).
 - **From people you follow:** open challenges hosted by followed users (any Aurboda
   instance) that you haven't joined, each with a one-click **Join** — see _Discovery_
-  above. For an improvement challenge **Join** opens the join page below, which says what is
+  above. For an improvement or assessment challenge **Join** opens the join page below, which says what is
   shared first; so does a pasted link to one. The section is hidden while there is nothing to show; a note says when a
   followed instance couldn't be reached.
 - **View** at `/u/<username>/<slug>`: a cumulative **race chart** (one line per
   member) + a **leaderboard** (rank, colour dot matching the member's chart line,
   `@member · host`, total, freshness), under the host's banner when one is set. An
   improvement challenge shows the change ("+14.5%") over the start value and the value now
-  ("62 → 71"), and its chart has a line at 0 that a member can go below. A
+  ("62 → 71"), and its chart has a line at 0 that a member can go below. An assessment
+  challenge also has **Your tests** for a signed-in member until it ends: the tests without a
+  result yet, each with the links the Fitness page has to log it, and what is missing to score
+  the rest (sex, height, weight). Below is the [comparison table](#the-comparison-table). A
   member's colour follows the order of joining (the standings' `join_order`), so it
   stays put as places change; from a host that predates `join_order` it follows the
   leaderboard position. This is
   the same `/u/:username/:slug` page as shared dashboards — the server returns a
   `type` and the page renders the right view.
-- **Join buttons:** logged-in users on the host instance get a one-click **Join**;
+- **Join buttons:** logged-in users on the host instance get a one-click **Join** (for an
+  assessment challenge a link to the join page), and a member sees **✓ Joined** instead;
   anyone can **Join from another instance** (enter your Aurboda host → you're sent
   to your own instance's `/challenges/join`, which does the federated join once you
   click **Join** there too: one click on the host's page, one on your own instance).
 - **Join page** `/challenges/join?challenge=<url>`: shows the challenge — name, host,
   what it counts and its window, and for an improvement challenge that your start value is
-  shared, read with `GET /challenges/preview` — and joins only
+  shared. For an assessment challenge it lists the areas and tests and says that your points on each are
+  shared; someone without a scorecard can also press **Join and use this as my scorecard**, which joins and
+  then saves the copy as their own (if that fails the join stands, and the page says so). It is read with
+  `GET /challenges/preview` — and joins only
   on its **Join** button, never on load, since any site can link to it. It then stays on
   your instance (the challenge's page when hosted here, else `/challenges`): the app's
   WebView would hand another instance's page to the browser, where you are not logged in.
@@ -806,7 +886,7 @@ too. Once the challenge has ended the widget shows the **final standings**: a
 banner with a big 🏆 "You won!" when you won (🥈 / 🥉 "You came 2nd/3rd" with the
 winner named when you made the podium; otherwise who won and where you finished),
 and medals in the leaderboard's rank column. An improvement challenge shows each
-member's change ("+14.2%", or "—" without a result), and its chart goes below 0 when a
+member's change ("+14.2%", or "+4.2" in points for an assessment, or "—" without a result), and its chart goes below 0 when a
 line does.
 
 Reconfiguring a widget is awkward on some launchers, so a day after its challenge
@@ -827,14 +907,14 @@ URL the widget stores; it does not auto-advance, since editing a card is easy.
 `/challenges` — `GET` (list hosted), `POST` (create), `GET/PUT/DELETE /:id`,
 `GET /:id/standings`, `GET /:id/members`, `DELETE /:id/members/:memberId`,
 `GET /challenges/participations/mine`, `GET /challenges/discover`,
-`GET /challenges/preview?challenge_url=<url>`, `POST /challenges/join`,
+`GET /challenges/preview?challenge_url=<url>`, `GET /challenges/own-tests?challenge_url=<url>`, `POST /challenges/join`,
 `GET /challenges/participations/:id` (one joined challenge, with the host's challenge
 and standings when they can be read), `DELETE /challenges/participations/:id`. The same
 CRUD + join is available over MCP (`create/list/get/update/delete_challenge`,
 `remove_challenge_member`, `join_challenge`, `leave_challenge`). `list_challenges` lists the
 `hosted`, `joined` or `open` ones by `kind`, and `get_challenge` reads one: hosted by `id`, with
 `view` for its `standings` or `members`, joined by `participation_id`, or any by `challenge_url`,
-which is the preview. The comment thread has its own routes and tools (see _Comment thread_). A preview reads the challenge the way a join would — in-process for
+which is the preview, or your own tests with `view: "own_tests"`. The comment thread has its own routes and tools (see _Comment thread_). A preview reads the challenge the way a join would — in-process for
 this instance, else from the host's QuantPub document or Aurboda public resolver — and
 answers its name, host (`host_identity`, `host_handle`), window, timezone and spec without
 joining; it fails with the join's statuses (400 not a challenge link, 404 no such challenge

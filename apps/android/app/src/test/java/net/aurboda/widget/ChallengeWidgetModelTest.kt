@@ -503,6 +503,28 @@ class ChallengeWidgetModelTest {
     }
 
     @Test
+    fun `an assessment shows the points gained, and a dash without a start value`() {
+        val change = ChallengeAggregation.change
+        val pointsSpec = spec.copy(aggregation = change, pattern = "scorecard", unit = "points")
+        val pick =
+            challengePicks(
+                listOf(hosted("mine", "https://aurboda.net/u/me/mine").copy(spec = pointsSpec)),
+                emptyList(),
+            ).single()
+        assertEquals("points gained", pick.detail)
+        assertEquals("points", challengeUnitLabel(pick.unit, pick.aggregation))
+
+        val standings = listOf(improvement("alice", 62.0, 4.24), improvement("bo", 60.0, -2.0), improvement("cy", null, 0.0))
+        val rows = leaderboard(standings, "https://x/u/alice", change)
+        assertEquals(listOf(1, 2, 3), rows.map { it.rank })
+        assertEquals(listOf("+4.2", "−2", "—"), rows.map { challengeTotalText(it, change) })
+        assertEquals(
+            ChallengeResultBanner("🏆", "You won!", "+4.2 points"),
+            challengeResultBanner(rows, ended = true, unit = "points", aggregation = change),
+        )
+    }
+
+    @Test
     fun `raceRange starts at zero, and below it only when a line does`() {
         fun series(vararg values: Double) = RaceSeries(0, values.mapIndexed { i, v -> RacePoint(i.toLong(), v) })
         assertEquals(RaceRange(0.0, 1.0), raceRange(emptyList()))

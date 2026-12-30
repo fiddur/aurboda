@@ -5,9 +5,13 @@
  * the Node test runner.
  */
 import {
+  type ChallengeAggregation,
   type FeedStructuredChallenge,
   formatPercentChange,
+  formatSigned,
+  isChangeAggregation,
   type QuantChallengeSample,
+  type QuantChallengeScoring,
   type QuantStandingsMember,
 } from '@aurboda/api-spec'
 
@@ -59,16 +63,26 @@ export const standingsRaceSeries = (structured: FeedStructuredChallenge): LineSe
     .filter((series) => series.data.length >= MIN_DRAWABLE_POINTS)
 }
 
+/** The wire's name of a scoring as Aurboda's own. */
+export const scoringAggregation = (scoring: QuantChallengeScoring): ChallengeAggregation =>
+  scoring === 'percentChange' ? 'pct_change' : scoring
+
+const withUnit = (value: string, unit: string | undefined): string => (unit ? `${value} ${unit}` : value)
+
 /** A member's result as the challenge page shows it, or with the wire unit when no Aurboda spec rode along. */
 export const memberLabel = (
   { challenge }: FeedStructuredChallenge,
-  member: Pick<QuantStandingsMember, 'baseline' | 'current' | 'total'>,
+  member: Pick<QuantStandingsMember, 'aurboda' | 'baseline' | 'current' | 'total'>,
 ): StandingLabel => {
   const spec = challenge.aurboda?.spec
-  if (spec) return standingLabel(spec, member)
-  if (challenge.scoring === 'percentChange') {
-    return { total: typeof member.baseline === 'number' ? formatPercentChange(member.total) : '—' }
+  if (spec) return standingLabel(spec, { ...member, breakdown: member.aurboda?.breakdown })
+  const aggregation = scoringAggregation(challenge.scoring)
+  if (isChangeAggregation(aggregation) && typeof member.baseline !== 'number') return { total: '—' }
+  if (aggregation === 'pct_change') return { total: formatPercentChange(member.total) }
+  return {
+    total: withUnit(
+      aggregation === 'change' ? formatSigned(member.total) : Math.round(member.total).toLocaleString(),
+      challenge.unit,
+    ),
   }
-  const total = Math.round(member.total).toLocaleString()
-  return { total: challenge.unit ? `${total} ${challenge.unit}` : total }
 }

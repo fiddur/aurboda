@@ -1,6 +1,6 @@
 import type { ChallengeAggregation, ChallengeStanding, PublicChallenge } from '@aurboda/api-spec'
 
-import { canonicalChallengeUrl, compareScores, formatPercentChange, standingScore } from '@aurboda/api-spec'
+import { canonicalChallengeUrl, compareScores, formatChange, standingScore } from '@aurboda/api-spec'
 
 import type { ChallengeMemberRecord, ChallengeParticipationRecord, ChallengeRecord } from '../db/index.ts'
 
@@ -88,7 +88,7 @@ export const ordinal = (n: number): string => {
 }
 
 const totalPhrase = (total: number, aggregation: ChallengeAggregation, unit: string): string =>
-  aggregation === 'pct_change' ? formatPercentChange(total) : `${Math.round(total * 10) / 10} ${unit}`
+  formatChange(aggregation, total) ?? `${Math.round(total * 10) / 10} ${unit}`
 
 export const challengeFinishedNotice = ({
   aggregation,

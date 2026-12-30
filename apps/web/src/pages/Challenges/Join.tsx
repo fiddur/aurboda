@@ -4,7 +4,7 @@
  * from another instance" on a host's page and the Android widget's suggestion land here. Never
  * joins on load: any site can link here.
  */
-import type { ChallengePreview } from '@aurboda/api-spec'
+import type { ChallengePreview, ScorecardDefinition } from '@aurboda/api-spec'
 import type { ComponentChildren } from 'preact'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -12,6 +12,9 @@ import { useLocation } from 'preact-iso'
 
 import { apiErrorMessage, joinChallengeByUrl, previewChallenge } from '../../state/api'
 import { auth } from '../../state/auth'
+import { templateAreas } from '../Fitness/fitnessModel'
+import { useScorecard, useSetScorecard } from '../Fitness/queries'
+import { cardSize } from './assessment-card'
 import { confirmedJoinTarget, hostProfileUrl, joinPagePath, parseJoinQuery } from './join-query'
 import { formatChallengeWindow } from './race-series'
 import { describeSpecWithUnit, sharingNote } from './spec-label'
@@ -32,13 +35,15 @@ export function ChallengeJoin() {
     retry: false,
   })
 
+  const target = confirmedJoinTarget(previewQuery.data?.share_url ?? challengeUrl, window.location.origin)
+  const saveScorecard = useSetScorecard()
   const joinMutation = useMutation({
-    mutationFn: () => joinChallengeByUrl(challengeUrl),
+    mutationFn: async (card?: ScorecardDefinition) => {
+      await joinChallengeByUrl(challengeUrl)
+      if (card) await saveScorecard.mutateAsync(card)
+    },
     onSuccess: () => {
-      window.location.href = confirmedJoinTarget(
-        previewQuery.data?.share_url ?? challengeUrl,
-        window.location.origin,
-      )
+      window.location.href = target
     },
   })
 
@@ -63,12 +68,17 @@ export function ChallengeJoin() {
     )
   }
 
-  const joinError = joinMutation.isError && (
+  const joinError = saveScorecard.isError ? (
+    <p class="challenges-empty" role="alert">
+      You have joined, but the scorecard could not be saved: {errorText(saveScorecard.error, 'try again.')}{' '}
+      <a href={target}>Go to the challenge</a>
+    </p>
+  ) : joinMutation.isError ? (
     <p class="challenges-empty">
       {errorText(joinMutation.error, 'Failed to join.')}{' '}
       {safeChallengeUrl && <a href={safeChallengeUrl}>Open the challenge</a>}
     </p>
-  )
+  ) : null
 
   if (!previewQuery.data) {
     return (
@@ -91,11 +101,43 @@ export function ChallengeJoin() {
       challenge={previewQuery.data}
       joinError={joinError}
       joining={joinMutation.isPending || joinMutation.isSuccess}
-      onJoin={() => joinMutation.mutate()}
+      onJoin={joinMutation.mutate}
       safeChallengeUrl={safeChallengeUrl}
     />
   )
 }
+
+/** Joining an assessment challenge, and taking its scorecard along for someone who has none. */
+function UseScorecardButton({
+  card,
+  disabled,
+  onJoin,
+}: {
+  card: ScorecardDefinition
+  disabled: boolean
+  onJoin: (card: ScorecardDefinition) => void
+}) {
+  const { data } = useScorecard()
+  if (data?.scorecard !== null) return null
+  return (
+    <button class="btn-secondary" disabled={disabled} onClick={() => onJoin(card)}>
+      Join and use this as my scorecard
+    </button>
+  )
+}
+
+const CardTests = ({ card }: { card: ScorecardDefinition }) => (
+  <section class="challenge-card-tests">
+    <h2>{cardSize(card)}</h2>
+    <ul>
+      {templateAreas(card).map((area) => (
+        <li key={area.name}>
+          <strong>{area.name}</strong>: {area.tests}
+        </li>
+      ))}
+    </ul>
+  </section>
+)
 
 function ChallengeJoinConfirm({
   challenge,
@@ -107,11 +149,12 @@ function ChallengeJoinConfirm({
   challenge: ChallengePreview
   joinError: ComponentChildren
   joining: boolean
-  onJoin: () => void
+  onJoin: (card?: ScorecardDefinition) => void
   safeChallengeUrl: string | null
 }) {
   const hostUrl = hostProfileUrl(challenge.share_url)
   const note = sharingNote(challenge.spec)
+  const card = challenge.spec.scorecard
   return (
     <div class="page challenges-page challenge-join-confirm">
       <h1>{challenge.name}</h1>
@@ -120,11 +163,13 @@ function ChallengeJoinConfirm({
         {describeSpecWithUnit(challenge.spec)} ·{' '}
         {formatChallengeWindow(challenge.start_ts, challenge.end_ts, challenge.timezone)}
       </p>
+      {card && <CardTests card={card} />}
       {note && <p class="challenge-sharing-note">{note}</p>}
       <div class="challenge-view-actions">
-        <button class="btn-primary" disabled={joining} onClick={onJoin}>
+        <button class="btn-primary" disabled={joining} onClick={() => onJoin()}>
           {joining ? 'Joining…' : 'Join'}
         </button>
+        {card && <UseScorecardButton card={card} disabled={joining} onJoin={onJoin} />}
         {safeChallengeUrl && (
           <a class="btn-secondary" href={safeChallengeUrl}>
             View challenge

@@ -259,7 +259,7 @@ describe('buildRaceChartSvg', () => {
             ],
           },
         ],
-        percent: true,
+        change: 'percent',
       }),
     )
     const [plotTop, plotBottom] = [96, 360]
@@ -277,7 +277,7 @@ describe('buildRaceChartSvg', () => {
       name: 'a',
       points: [START, END].map((t): [Date, number] => [new Date(t), 0]),
     }
-    const svg = buildRaceChartSvg(data({ lines: [flat], percent: true }))
+    const svg = buildRaceChartSvg(data({ lines: [flat], change: 'percent' }))
     expect(/<polyline points="[^"]*,([\d.]+)"/.exec(svg)?.[1]).toBe('360.0')
     expect(svg.match(/>0%<\/text>/g)).toHaveLength(1)
   })

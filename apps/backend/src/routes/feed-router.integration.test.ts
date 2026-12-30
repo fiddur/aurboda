@@ -553,6 +553,7 @@ describe('POST /feed/challenges (share a challenge — #994)', () => {
     filter_value: null,
     measure: null,
     pattern: 'steps',
+    scorecard: null,
     source_type: 'metric' as const,
     unit: 'steps',
   }
@@ -1606,6 +1607,7 @@ describe('Hashtags on feed posts', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },
@@ -1651,6 +1653,7 @@ describe('Article challenge blocks (#1484)', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },

@@ -8,7 +8,7 @@
  * a frozen `result`: the podium is rendered under a "has finished" heading, the
  * winner(s) linked to their profile — the same people the federated Note tags.
  */
-import { type ChallengeResult, type ChallengeShare, formatPercentChange } from '@aurboda/api-spec'
+import { type ChallengeResult, type ChallengeShare, formatChange } from '@aurboda/api-spec'
 
 import { httpLink } from '../../utils/http-link'
 import { renderMarkdown } from '../../utils/markdown'
@@ -42,9 +42,8 @@ export const ChallengeResultPodium = ({ result }: { result: ChallengeResult }) =
             url={entry.identity_base_url}
           />
           <span class="challenge-podium-total">
-            {result.aggregation === 'pct_change'
-              ? formatPercentChange(entry.total)
-              : `${Math.round(entry.total).toLocaleString()} ${result.unit}`}
+            {formatChange(result.aggregation, entry.total) ??
+              `${Math.round(entry.total).toLocaleString()} ${result.unit}`}
           </span>
         </li>
       ))}

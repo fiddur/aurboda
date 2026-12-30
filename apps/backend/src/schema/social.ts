@@ -154,6 +154,15 @@ export const socialTables: Record<string, string> = {
     ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cached_current DOUBLE PRECISION;
   `,
 
+  // The scorecard of an assessment challenge, with what each member has on its tests and what a local
+  // member's cached standing was computed from. Additive (idempotent).
+  challenge_scorecard_columns: `
+    ALTER TABLE challenges ADD COLUMN IF NOT EXISTS scorecard JSONB;
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cached_breakdown JSONB;
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cache_stamp TEXT;
+    ALTER TABLE challenge_participations ADD COLUMN IF NOT EXISTS scorecard JSONB;
+  `,
+
   // The host-set banner image of a challenge, apart from `challenges` so listing
   // challenges never loads image bytes.
   challenge_banner: `

@@ -228,6 +228,7 @@ const stepsSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: '1',
 }
@@ -347,6 +348,7 @@ describe('specFromChallengeDocument', () => {
       bucket_size: 'auto',
       measure: 'max_reps',
       pattern: 'strength_training',
+      scorecard: null,
       source_type: 'activity_type',
       unit: 'reps',
     } as const
@@ -754,6 +756,7 @@ describe('previewChallenge', () => {
             bucket_size: 'auto',
             measure: 'max_distance',
             pattern: 'running',
+            scorecard: null,
             source_type: 'activity_type',
             unit: 'km',
           },

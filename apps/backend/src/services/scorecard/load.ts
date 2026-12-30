@@ -123,14 +123,15 @@ export const recordCandidates = (
 
 const toSeries = (samples: MetricSample[]): [Date, number][] => samples.map((s) => [s.time, s.value])
 
-/** Loads only what the definition's rows need, as of `at`. */
+/** Loads only what the definition's rows need, as of `at`; with `from` only results from then on. */
 export const loadScorecardInputs = async (
   user: string,
   areas: ScorecardArea[],
   at: Date,
   now: Date,
   deps: ScorecardLoadDeps,
-): Promise<LoadedScorecard> => {
+  from: Date = new Date(0),
+): Promise<LoadedScorecard & { subjectChanges: Date[] }> => {
   const needed = neededInputs(areas)
   const epoch = new Date(0)
   const latest = new Date(Math.max(at.getTime(), now.getTime()))
@@ -139,11 +140,11 @@ export const loadScorecardInputs = async (
     needed.metrics.size > 0 ? deps.getCustomMetricDefinitions(user) : Promise.resolve([]),
     Promise.all(
       [...needed.metrics].map(
-        async (metric) => [metric, await deps.getTimeSeriesWithSource(user, metric, epoch, at)] as const,
+        async (metric) => [metric, await deps.getTimeSeriesWithSource(user, metric, from, at)] as const,
       ),
     ),
     needed.exercises.size > 0
-      ? deps.loadSessions(user, STRENGTH_SCORE_ACTIVITY_TYPE, STRENGTH_SCORE_PATH, { end: at, start: epoch })
+      ? deps.loadSessions(user, STRENGTH_SCORE_ACTIVITY_TYPE, STRENGTH_SCORE_PATH, { end: at, start: from })
       : Promise.resolve(undefined),
     needed.height ? deps.getTimeSeriesWithSource(user, 'height', epoch, latest) : Promise.resolve([]),
     needed.bodyweight ? deps.getTimeSeriesWithSource(user, 'weight', epoch, latest) : Promise.resolve([]),
@@ -176,6 +177,7 @@ export const loadScorecardInputs = async (
         ...(bodyweight !== undefined && { bodyweight_kg: bodyweight }),
       }
     },
+    subjectChanges: [...heights, ...weights].map(({ time }) => time),
     unitOf,
   }
 }

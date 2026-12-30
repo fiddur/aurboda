@@ -232,6 +232,10 @@ export const scorecardComputedRowSchema = scorecardRowSchema
       .optional()
       .meta({ description: 'With no value in the window: the result from before it that no longer counts' }),
     expires_at: valueFields.expires_at.optional(),
+    local_only: z.boolean().optional().meta({
+      description:
+        'True when the test reads a custom metric or an exercise given by name, which other servers do not have: it can not be part of an assessment challenge',
+    }),
     minimum_points: z.number().optional().meta({
       description:
         'The points the minimum would score: where the minimum mark sits on a 0 to 200 points scale',

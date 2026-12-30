@@ -187,7 +187,7 @@ describe('liveRaceView', () => {
       standing('olle', -3.1, { baseline: 65, buckets: bucket(-3.1), current: 63 }),
       standing('eva', 0, { baseline: null, buckets: [], current: null }),
     ])
-    expect(view.percentChange).toBe(true)
+    expect(view.changeFormat?.(3)).toBe('+3%')
     expect(view.totalHeader).toBe('Change')
     expect(view.rows.map((r) => [r.name, r.rank, r.total, r.detail])).toEqual([
       ['freja', 1, '+14.5%', '62 → 71'],

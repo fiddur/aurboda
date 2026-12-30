@@ -208,7 +208,7 @@ export const specFromChallengeDocument = (doc: QuantChallengeDocument): Challeng
   if (doc.aurboda) return toSpecFields(doc.aurboda.spec)
   const pattern = wireMetricToMetricType(doc.metric)
   const cannotScore = new JoinChallengeError(`This instance cannot score ${doc.metric}`, 'federation')
-  if (pattern === null || doc.scoring === 'max' || doc.scoring === 'percentChange') throw cannotScore
+  if (pattern === null || (doc.scoring !== 'sum' && doc.scoring !== 'count')) throw cannotScore
   const published = quantMetricForSpec({ measure: null, pattern, source_type: 'metric', unit: '' })
   if (published.key !== doc.metric) throw cannotScore
   return {
@@ -219,6 +219,7 @@ export const specFromChallengeDocument = (doc: QuantChallengeDocument): Challeng
     filter_value: null,
     measure: null,
     pattern,
+    scorecard: null,
     source_type: 'metric',
     unit: doc.unit ?? published.unit,
   }
@@ -516,7 +517,7 @@ export const leaveAllChallenges = async (
 }
 
 /** A row stored under an older spelling of the URL (before canonicalisation) is the same challenge. */
-const findParticipation = async (
+export const findParticipation = async (
   user: string,
   canonicalUrl: string,
 ): Promise<ChallengeParticipationRecord | null> =>

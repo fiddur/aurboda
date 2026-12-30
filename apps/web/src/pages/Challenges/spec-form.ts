@@ -2,6 +2,8 @@ import {
   type ActivityMeasure,
   activityMeasureUnits,
   canScoreImprovement,
+  CHALLENGE_SCORECARD_PATTERN,
+  CHALLENGE_SCORECARD_UNIT,
   type ChallengeAggregation,
   type ChallengeBucketSizeChoice,
   type ChallengeSourceType,
@@ -10,6 +12,8 @@ import {
   IMPROVEMENT_EXERCISE_FIELD,
   measureDefaultAggregation,
   recordMeasures,
+  type ScorecardDefinition,
+  type StrengthScoreGroup,
   strengthScoreGroups,
   strengthScoreMetricOf,
 } from '@aurboda/api-spec'
@@ -17,6 +21,7 @@ import {
 import type { ChallengePrefill, RecordMeasure } from '../../components/challengePrefill'
 
 import { STRENGTH_TYPE } from '../Strength/constants'
+import { cardProblem } from './assessment-card'
 
 export interface SpecForm {
   aggregation: ChallengeAggregation
@@ -24,6 +29,7 @@ export interface SpecForm {
   filter_value?: string
   measure?: ActivityMeasure
   pattern: string
+  scorecard?: ScorecardDefinition
   source_type: ChallengeSourceType
   unit: string
 }
@@ -94,6 +100,7 @@ const patchOf = (form: SpecForm, change: SpecChange): Partial<SpecForm> => {
 
 /** Another aggregation, where the form no longer names something an improvement can be scored on. */
 export const withKnownScore = (form: SpecForm): SpecForm => {
+  if (form.source_type === 'scorecard') return emptySpecForm
   if (form.aggregation !== 'pct_change' || canScoreImprovement(form)) return form
   const aggregation = form.measure ? measureDefaultAggregation(form.measure) : 'sum'
   const scored: SpecForm = { ...form, aggregation }
@@ -109,8 +116,17 @@ const withUnitOf = (before: SpecForm, after: SpecForm): SpecForm =>
 export const changeSpec = (form: SpecForm, change: SpecChange): SpecForm =>
   withUnitOf(form, withKnownScore({ ...form, ...patchOf(form, change) }))
 
-/** The form a starting point fills in; without its exercise it can not be created yet. */
+export const assessmentForm = (scorecard?: ScorecardDefinition): SpecForm => ({
+  aggregation: 'change',
+  pattern: CHALLENGE_SCORECARD_PATTERN,
+  source_type: 'scorecard',
+  unit: CHALLENGE_SCORECARD_UNIT,
+  ...(scorecard ? { scorecard } : {}),
+})
+
+/** The form a starting point fills in; without its scorecard or exercise it can not be created yet. */
 export const startingForm = (prefill: ChallengePrefill): SpecForm => {
+  if (prefill.new === 'assessment') return assessmentForm()
   const improvement = { aggregation: 'pct_change', unit: IMPROVEMENT_UNIT } as const
   return prefill.new === 'strength'
     ? { ...improvement, pattern: strengthScoreMetricOf(prefill.group), source_type: 'metric' }
@@ -147,21 +163,27 @@ export const startingMeasures = (
   return known.length > 0 ? known : offered
 }
 
-/** `Bench Press improvement`, once the form says what improves. */
+export const strengthGroupName = (group: StrengthScoreGroup): string =>
+  `${group.charAt(0).toUpperCase()}${group.slice(1)}`
+
+/** `Bench Press improvement` or the scorecard's name, once the form says what improves. */
 export const improvementName = (form: SpecForm): string => {
+  if (form.source_type === 'scorecard') return form.scorecard?.name ?? ''
   if (form.aggregation !== 'pct_change' || !canScoreImprovement(form)) return ''
   if (form.source_type === 'activity_type') return `${form.filter_value} improvement`
   const group = strengthScoreGroups.find((g) => strengthScoreMetricOf(g) === form.pattern)
-  if (group) return `${group.charAt(0).toUpperCase()}${group.slice(1)} strength improvement`
+  if (group) return `${strengthGroupName(group)} strength improvement`
   return form.pattern === strengthScoreMetricOf()
     ? 'Strength improvement'
     : `${getMetricDisplayName(form.pattern)} improvement`
 }
 
 export const isScorable = (form: SpecForm): boolean =>
-  form.pattern.trim() !== '' &&
-  form.unit.trim() !== '' &&
-  (form.aggregation !== 'pct_change' || canScoreImprovement(form))
+  form.source_type === 'scorecard'
+    ? form.scorecard !== undefined && cardProblem(form.scorecard) === undefined
+    : form.pattern.trim() !== '' &&
+      form.unit.trim() !== '' &&
+      (form.aggregation !== 'pct_change' || canScoreImprovement(form))
 
 export const buildSpec = (form: SpecForm, bucket_size: ChallengeBucketSizeChoice): ChallengeSpec => ({
   aggregation: form.aggregation,
@@ -169,6 +191,7 @@ export const buildSpec = (form: SpecForm, bucket_size: ChallengeBucketSizeChoice
   pattern: form.pattern.trim(),
   source_type: form.source_type,
   unit: form.unit.trim(),
+  ...(form.scorecard ? { scorecard: form.scorecard } : {}),
   ...(form.measure ? { measure: form.measure } : {}),
   ...(form.measure && form.filter_field && form.filter_value
     ? { filter_field: form.filter_field, filter_value: form.filter_value }

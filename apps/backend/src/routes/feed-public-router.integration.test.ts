@@ -231,6 +231,7 @@ describe('GET /public/:username/posts', () => {
         filter_value: null,
         measure: null,
         pattern: 'resting_heart_rate',
+        scorecard: null,
         source_type: 'metric',
         unit: 'bpm',
       },

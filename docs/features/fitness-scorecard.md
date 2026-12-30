@@ -193,7 +193,9 @@ Each computed row is its definition plus `value`, `unit`, `at`, `expires_at`, `e
 `side_difference_percent`, `reference_value`, `minimum_value`, `minimum_points`, `below_minimum`,
 `points` and `missing`, where they apply. `minimum_points` is the points the minimum would score, by
 the same formula and clamping as the value's, where the minimum mark sits on the 0 to 200 scale; it is
-there when the row has both a resolved minimum and a resolved reference.
+there when the row has both a resolved minimum and a resolved reference. `local_only` is true for a test
+that reads a custom metric or an exercise given by name: other servers do not have those, so it cannot be
+part of an [assessment challenge](challenges.md#assessment-challenges).
 
 ## The page
 
@@ -229,7 +231,8 @@ scorecard back.
   opens to show them; a left/right test shows the left side's text and says the right is the same with
   the sides swapped;
 - the fitness score over time, the stored `fitness_score` metric, with the chart menu to explore it,
-  add it to a dashboard or make a goal of it;
+  add it to a dashboard, make a goal of it or **Challenge friends** on the scorecard (see
+  [Challenge friends](#challenge-friends));
 - **Delete scorecard**, after which an undo bar brings it back.
 
 Without a scorecard, **Start with an empty scorecard** (under the templates) creates one with no
@@ -278,6 +281,15 @@ A new area or test gets an id from its name (lowercase, `_` for other characters
 
 **Save** replaces the test (or adds it last to its area); **Remove test** removes it. A number may be
 typed with a decimal comma.
+
+## Challenge friends
+
+A scorecard, or a template, can be the subject of an
+[assessment challenge](challenges.md#assessment-challenges): who gains the most points in three months. The
+challenge copies the definition, so later edits to your scorecard do not change it, and joining someone's
+challenge can take their scorecard along as your own. Inside a challenge the points can differ a little from
+this page: a result does not expire there, a test read as `latest` with three or more readings in seven days
+counts with their mean, and a left/right test counts only the sides that were tested at the start.
 
 ## On a dashboard
 
