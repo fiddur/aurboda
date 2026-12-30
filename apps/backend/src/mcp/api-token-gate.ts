@@ -1,6 +1,12 @@
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
 
-import { SESSION_ONLY_TOOLS, type TokenNeed, tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
+import {
+  isAdminTool,
+  SESSION_ONLY_TOOLS,
+  type TokenNeed,
+  tokenScopesAllow,
+  toolNeeds,
+} from '@aurboda/api-spec'
 
 import type { McpServer } from './helpers.ts'
 
@@ -38,6 +44,13 @@ const refuseTool = (tool: RegisteredTool, message: string): void => {
 export const refuseSessionOnlyTools = (server: McpServer, message: string): void => {
   for (const [name, tool] of Object.entries(registeredTools(server))) {
     if (sessionOnlyTools.has(name)) refuseTool(tool, message)
+  }
+}
+
+/** For someone who is not an admin. The tools check that themselves too, but only once the arguments are right. */
+export const refuseAdminTools = (server: McpServer): void => {
+  for (const [name, tool] of Object.entries(registeredTools(server))) {
+    if (isAdminTool(name)) refuseTool(tool, 'Admin permission required')
   }
 }
 

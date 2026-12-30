@@ -33,7 +33,7 @@ The list has only what the connection can use, since an assistant reads all of i
 - an API token or a connected MCP client is not shown the tools that [need a signed-in session](#what-needs-a-signed-in-session);
 - someone who is not an admin is not shown the admin tools, those whose REST operations are all under `/admin/`.
 
-`describe_tools` knows only the listed tools. One that is left out still answers when it is called by name, with a tool error that says why it is refused.
+`describe_tools` knows only the listed tools. One that is left out still answers when it is called by name, with a tool error that says why it is refused, whatever its arguments are.
 
 ```json
 {
@@ -55,8 +55,8 @@ For contributors. MCP should have the same capabilities as the REST API, but not
 - **A tool only reads or only changes, and stays within one token scope.** Its [annotations](#tool-annotations), whether an account whose plan has expired may call it, and what the scopes of an API token open are all decided per tool. One that did both would be refused to someone who only wants to read, or be confirmed every time.
 - **Few top-level parameters.** The list shows all of them. Put a large group in one object, as `nutrients` in `add_food_item`: the list shows its name, and `describe_tools` what is in it.
 - **Keep an old call working.** An assistant can have the tool list from before a change, and arguments a tool does not know are dropped without an error. `currentToolCall` in `apps/backend/src/mcp/tool-calls.ts` rewrites an old call into the current one.
-- **The same word for the same thing.** In a tool that covers several operations, `view` picks the shape of the answer, `kind` which sort of thing is listed, `id` narrows a list to one item, and `provider` names a data source.
-- **A parameter that does not apply is an error.** One that the chosen `provider`, `view` or `kind` does not take is a tool error that names it, never ignored; `untakenParameters` in `apps/backend/src/mcp/helpers.ts` finds them.
+- **The same word for the same thing.** In a tool that covers several operations, `view` picks the shape of the answer, `kind` which sort of thing is listed (`feed` for posts), `id` narrows a list to one item, and `provider` names a data source.
+- **A parameter that does not apply is an error.** One that the chosen `provider`, `view`, `kind` or `feed` does not take is a tool error that names it, never ignored, and so is one that it needs and that is missing. `untakenParameters` in `apps/backend/src/mcp/helpers.ts` finds the first sort, `parameterError` both.
 - **A tool that goes gets an entry in `RETIRED_TOOLS`.** See [Old tool names](#old-tool-names).
 - **`tz` needs nothing of its own.** Give the tool `tz: tzSchema`, and [it is optional](#input-conventions) by itself.
 
@@ -66,31 +66,58 @@ For contributors. MCP should have the same capabilities as the REST API, but not
 
 Some tools were merged into others. Their names are no longer listed, but a call by an old name still answers, as a call to the tool that took over with the arguments translated, and `describe_tools` with an old name describes that tool. What a connection may do, what is counted as use and what an expired plan allows go by the new tool.
 
-| Old name                     | Call instead                                         |
-| ---------------------------- | ---------------------------------------------------- |
-| `get_dropbox_folder`         | `get_source_connection` with `provider: "dropbox"`   |
-| `get_nextcloud_connection`   | `get_source_connection` with `provider: "nextcloud"` |
-| `get_outbound_sync_history`  | `get_outbound_sync` with `view: "history"`           |
-| `list_nextcloud_calendars`   | `list_nextcloud` with `kind: "calendars"`            |
-| `list_nextcloud_contacts`    | `list_nextcloud` with `kind: "contacts"`             |
-| `list_nextcloud_folders`     | `list_nextcloud` with `kind: "folders"`              |
-| `set_dropbox_folder`         | `set_import_folder` with `provider: "dropbox"`       |
-| `set_nextcloud_files_folder` | `set_import_folder` with `provider: "nextcloud"`     |
-| `sync_calendars`             | `sync_source` with `provider: "calendar"`            |
-| `sync_dropbox`               | `sync_source` with `provider: "dropbox"`             |
-| `sync_garmin`                | `sync_source` with `provider: "garmin"`              |
-| `sync_gravl`                 | `sync_source` with `provider: "gravl"`               |
-| `sync_home_assistant`        | `sync_source` with `provider: "home_assistant"`      |
-| `sync_lastfm`                | `sync_source` with `provider: "lastfm"`              |
-| `sync_nextcloud`             | `sync_source` with `provider: "nextcloud"`           |
-| `sync_oura`                  | `sync_source` with `provider: "oura"`                |
-| `sync_rescuetime`            | `sync_source` with `provider: "rescuetime"`          |
-| `sync_strava`                | `sync_source` with `provider: "strava"`              |
-| `sync_wahoo`                 | `sync_source` with `provider: "wahoo"`               |
-| `sync_weather`               | `sync_source` with `provider: "weather"`             |
-| `sync_withings`              | `sync_source` with `provider: "withings"`            |
+| Old name                     | Call instead                                                |
+| ---------------------------- | ----------------------------------------------------------- |
+| `discover_challenges`        | `list_challenges` with `kind: "open"`                       |
+| `get_archive_import`         | `list_archive_imports` with `id`                            |
+| `get_article_draft`          | `list_article_drafts` with `id`                             |
+| `get_challenge_members`      | `get_challenge` with `id` and `view: "members"`             |
+| `get_challenge_standings`    | `get_challenge` with `id` and `view: "standings"`           |
+| `get_check_in_form`          | `list_check_in_forms` with `id`                             |
+| `get_dropbox_folder`         | `get_source_connection` with `provider: "dropbox"`          |
+| `get_feed_post_replies`      | `get_post_replies`                                          |
+| `get_import_job`             | `list_import_jobs` with `id`                                |
+| `get_joined_challenge`       | `get_challenge` with `participation_id`                     |
+| `get_nextcloud_connection`   | `get_source_connection` with `provider: "nextcloud"`        |
+| `get_note_link_suggestions`  | `list_note_link_suggestions` with `id`                      |
+| `get_notes`                  | `search_notes` with `entity_type` and `entity_id`           |
+| `get_outbound_sync_history`  | `get_outbound_sync` with `view: "history"`                  |
+| `get_shared_dashboard`       | `list_shared_dashboards` with `id`                          |
+| `get_shared_exercise`        | `list_shared_exercises` with `id`                           |
+| `get_strength_plan`          | `list_strength_plans` with `id`                             |
+| `get_timeline_replies`       | `get_post_replies`                                          |
+| `list_archive_import_items`  | `list_archive_imports` with `id` and `items: true`          |
+| `list_deleted_notes`         | `search_notes` with `deleted: true`                         |
+| `list_feed`                  | `list_posts` with `feed: "mine"`                            |
+| `list_followed_tags`         | `list_follows` with `kind: "tags"`                          |
+| `list_followers`             | `list_follows` with `kind: "followers"`                     |
+| `list_following`             | `list_follows` with `kind: "following"`                     |
+| `list_joined_challenges`     | `list_challenges` with `kind: "joined"`                     |
+| `list_nextcloud_calendars`   | `list_nextcloud` with `kind: "calendars"`                   |
+| `list_nextcloud_contacts`    | `list_nextcloud` with `kind: "contacts"`                    |
+| `list_nextcloud_folders`     | `list_nextcloud` with `kind: "folders"`                     |
+| `list_person_posts`          | `list_posts` with `feed: "person"`, its `id` as `person_id` |
+| `list_public_tag_posts`      | `list_posts` with `feed: "public_tag"`                      |
+| `list_timeline`              | `list_posts` with `feed: "timeline"`                        |
+| `preview_challenge`          | `get_challenge` with `challenge_url`                        |
+| `query_notes`                | `search_notes` with `from` and `to` as instants             |
+| `set_dropbox_folder`         | `set_import_folder` with `provider: "dropbox"`              |
+| `set_nextcloud_files_folder` | `set_import_folder` with `provider: "nextcloud"`            |
+| `sync_calendars`             | `sync_source` with `provider: "calendar"`                   |
+| `sync_dropbox`               | `sync_source` with `provider: "dropbox"`                    |
+| `sync_garmin`                | `sync_source` with `provider: "garmin"`                     |
+| `sync_gravl`                 | `sync_source` with `provider: "gravl"`                      |
+| `sync_home_assistant`        | `sync_source` with `provider: "home_assistant"`             |
+| `sync_lastfm`                | `sync_source` with `provider: "lastfm"`                     |
+| `sync_nextcloud`             | `sync_source` with `provider: "nextcloud"`                  |
+| `sync_oura`                  | `sync_source` with `provider: "oura"`                       |
+| `sync_rescuetime`            | `sync_source` with `provider: "rescuetime"`                 |
+| `sync_strava`                | `sync_source` with `provider: "strava"`                     |
+| `sync_wahoo`                 | `sync_source` with `provider: "wahoo"`                      |
+| `sync_weather`               | `sync_source` with `provider: "weather"`                    |
+| `sync_withings`              | `sync_source` with `provider: "withings"`                   |
 
-For contributors: the names are in `RETIRED_TOOLS` in `apps/backend/src/mcp/retired-tools.ts`, each with the tool that took over and how the old arguments become the new ones. An entry keeps only the arguments the old tool had, since that one ignored any other and the new one may refuse it. Each call by an old name is [counted](admin.md#usage-counters), so an admin sees in `retired_tools_30d` of `list_users` (`GET /admin/users`) which are still in use, and which can go. A test fails when a page here outside this section, or a tool description, names an old tool.
+For contributors: the names are in `RETIRED_TOOLS` in `apps/backend/src/mcp/retired-tools.ts`, each with the tool that took over and how the old arguments become the new ones. An entry keeps only the arguments the old tool had, since that one ignored any other and the new one may refuse it, and an argument the old tool could not do without stays required. Each call by an old name is [counted](admin.md#usage-counters), so an admin sees in `retired_tools_30d` of `list_users` (`GET /admin/users`) which are still in use, and which can go. A test fails when a page here outside this section, or a tool description, names an old tool.
 
 ### Sleep tools
 
@@ -175,18 +202,17 @@ See [Activity timers](features/activity-timers.md).
 
 See [Strength plans](features/strength-plans.md).
 
-| Tool                        | What it does                                                                                                                                                                                                                                  |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_strength_plans`       | Planned strength workouts with their sets, `muscle_groups` and the sessions started from them; `status` `open` (default: routines and plans with a day without a session) or `all`; days first, then routines by name                         |
-| `get_strength_plan`         | One plan by `id`                                                                                                                                                                                                                              |
-| `create_strength_plan`      | Plan a workout: `name`, `sets` in order (`exercise`, `exercise_key`, `reps` or `time`, `weight` in kg, `set_type`, `note`), `planned_for` for a day (left out for a routine), `note`; it shows on the strength start page with a Start button |
-| `update_strength_plan`      | Change a plan: fields left out stay, an empty `planned_for` or `note` clears it, `sets` replaces the list                                                                                                                                     |
-| `delete_strength_plan`      | Delete a plan; sessions started from it are kept                                                                                                                                                                                              |
-| `get_training_instructions` | The user's private training instructions (`text`, `updated_at`): goals, split, equipment, injuries; read before planning                                                                                                                      |
-| `set_training_instructions` | Replace the training instructions with `text` (at most 10000 characters; empty clears them)                                                                                                                                                   |
-| `list_exercise_timers`      | The exercises' own hold timers (`exercise`, `timer`); an exercise without one uses the `strength_hold_timer` setting                                                                                                                          |
-| `set_exercise_timer`        | Set the hold timer that Time it plays for an `exercise` (matched ignoring case): `timer` is a timer with sounds, its length unused                                                                                                            |
-| `clear_exercise_timer`      | Remove an exercise's hold timer, so it uses the default again; answers `cleared`                                                                                                                                                              |
+| Tool                        | What it does                                                                                                                                                                                                                                          |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_strength_plans`       | Planned strength workouts with their sets, `muscle_groups` and the sessions started from them; `status` `open` (default: routines and plans with a day without a session) or `all`; days first, then routines by name; `id` for one plan, done or not |
+| `create_strength_plan`      | Plan a workout: `name`, `sets` in order (`exercise`, `exercise_key`, `reps` or `time`, `weight` in kg, `set_type`, `note`), `planned_for` for a day (left out for a routine), `note`; it shows on the strength start page with a Start button         |
+| `update_strength_plan`      | Change a plan: fields left out stay, an empty `planned_for` or `note` clears it, `sets` replaces the list                                                                                                                                             |
+| `delete_strength_plan`      | Delete a plan; sessions started from it are kept                                                                                                                                                                                                      |
+| `get_training_instructions` | The user's private training instructions (`text`, `updated_at`): goals, split, equipment, injuries; read before planning                                                                                                                              |
+| `set_training_instructions` | Replace the training instructions with `text` (at most 10000 characters; empty clears them)                                                                                                                                                           |
+| `list_exercise_timers`      | The exercises' own hold timers (`exercise`, `timer`); an exercise without one uses the `strength_hold_timer` setting                                                                                                                                  |
+| `set_exercise_timer`        | Set the hold timer that Time it plays for an `exercise` (matched ignoring case): `timer` is a timer with sounds, its length unused                                                                                                                    |
+| `clear_exercise_timer`      | Remove an exercise's hold timer, so it uses the default again; answers `cleared`                                                                                                                                                                      |
 
 ### Fitness scorecard tools
 
@@ -297,25 +323,21 @@ whole day, and can be threaded one level deep. Journal entries are free-standing
 comments. See [Comments](features/comments.md) for the data model and
 [Journal](features/journal.md).
 
-| Tool                           | What it does                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `add_note`                     | Add a comment in one of four shapes: on an entity (`entity_type` + `entity_id`), a reply (`entity_type: "note"`, `entity_id` = the comment's id), about a moment (`entity_type: "time"`, `start_time` required, `end_time` optional) or a day (`entity_type: "day"`, `date` required); optional `title`, `tags` and (not on a reply) `related` people, activities, meals, reports and check-ins |
-| `get_notes`                    | All comments on one entity, each with its thread nested in `replies` (oldest first)                                                                                                                                                                                                                                                                                                             |
-| `get_note`                     | One comment by id: a thread root with its replies and attachments (a journal entry with its `context` line when configured: the user's figures for the entry's day), or a single reply                                                                                                                                                                                                          |
-| `query_notes`                  | Every comment anchored in a `from`/`to` time range, and the `day` comments on its dates (the window's end exclusive, `tz` an IANA name) -- threads nested, replies never listed separately; `include_context` adds each journal entry's `context` line                                                                                                                                          |
-| `search_notes`                 | Search and list thread roots newest first: full-text `q`, `tags`, `from`/`to` dates, `on_this_day`, `entity_types`, `related_type`/`related_id`, paged with `cursor`; `include_context` adds each journal entry's `context` line                                                                                                                                                                |
-| `update_note`                  | Change a comment's content, title, tags and `related` people, activities, meals, reports and check-ins; times on a `time` comment, `date` on a `day` one (switching kinds); `expected_updated_at` refuses a stale edit; moving one moves its whole thread                                                                                                                                       |
-| `delete_note`                  | Delete a comment, restorable for 30 days; deleting a thread root deletes its replies too; `purge: true` removes it for good                                                                                                                                                                                                                                                                     |
-| `restore_note`                 | Restore a deleted comment with the replies deleted with it                                                                                                                                                                                                                                                                                                                                      |
-| `list_deleted_notes`           | The deleted comments that can still be restored, with `deleted_at` and `purge_at`                                                                                                                                                                                                                                                                                                               |
-| `list_note_revisions`          | A comment's earlier texts, newest first                                                                                                                                                                                                                                                                                                                                                         |
-| `get_note_neighbors`           | The Journal entries just before (older, `previous`) and after (newer, `next`) one entry, in the Journal's order                                                                                                                                                                                                                                                                                 |
-| `get_journal_context`          | The journal context line for a day (`date`, today by default; `tz`): the figures configured in the `journal_context` setting, computed for that day; the same object a journal entry carries as `context`                                                                                                                                                                                       |
-| `get_note_link_suggestions`    | Links suggested for one journal entry: people named in it (`name_in_text`), the night's sleep of an entry before noon (`night_sleep`), the day's activities (`same_day`); suggestions only -- link with `update_note`                                                                                                                                                                           |
-| `list_note_link_suggestions`   | A page of journal entries with their suggestions, newest first: `from`/`to`, `unlinked_only` (default true), `cursor`, `limit`; only entries with a suggestion are listed, so follow `next_cursor` to the end                                                                                                                                                                                   |
-| `dismiss_note_link_suggestion` | Stop suggesting a person or an activity for one journal entry                                                                                                                                                                                                                                                                                                                                   |
-| `list_note_tags`               | The tags on journal entries (explicit and `#hashtags`), most used first, with `count` and `last_used`; `entity_types` narrows like `search_notes`                                                                                                                                                                                                                                               |
-| `merge_note_tags`              | Merge tags: every note carrying a tag in `from` gets `into` (explicit tags replaced, `#hashtags` in the text rewritten, keeping a revision); answers `changed` and `skipped` (edited while it ran); `dry_run` counts without writing                                                                                                                                                            |
+| Tool                           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `add_note`                     | Add a comment in one of four shapes: on an entity (`entity_type` + `entity_id`), a reply (`entity_type: "note"`, `entity_id` = the comment's id), about a moment (`entity_type: "time"`, `start_time` required, `end_time` optional) or a day (`entity_type: "day"`, `date` required); optional `title`, `tags` and (not on a reply) `related` people, activities, meals, reports and check-ins                                                                                                                                                                                                                                                                       |
+| `get_note`                     | One comment by id: a thread root with its replies and attachments (a journal entry with its `context` line when configured: the user's figures for the entry's day), or a single reply                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `search_notes`                 | Search and list thread roots newest first, threads nested and replies never listed separately: full-text `q`, `tags`, `from`/`to` dates, `on_this_day`, `entity_types`, `related_type`/`related_id`, paged with `cursor`; `include_context` adds each journal entry's `context` line. `entity_type` + `entity_id` lists all comments on one entity instead; `from` and `to` as two instants everything anchored between them, comments on entities and the `day` comments on its dates included, unpaged (the window's end exclusive for dates, `tz` an IANA name); `deleted: true` the deleted comments that can still be restored, with `deleted_at` and `purge_at` |
+| `update_note`                  | Change a comment's content, title, tags and `related` people, activities, meals, reports and check-ins; times on a `time` comment, `date` on a `day` one (switching kinds); `expected_updated_at` refuses a stale edit; moving one moves its whole thread                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `delete_note`                  | Delete a comment, restorable for 30 days; deleting a thread root deletes its replies too; `purge: true` removes it for good                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `restore_note`                 | Restore a deleted comment with the replies deleted with it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `list_note_revisions`          | A comment's earlier texts, newest first                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `get_note_neighbors`           | The Journal entries just before (older, `previous`) and after (newer, `next`) one entry, in the Journal's order                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `get_journal_context`          | The journal context line for a day (`date`, today by default; `tz`): the figures configured in the `journal_context` setting, computed for that day; the same object a journal entry carries as `context`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `list_note_link_suggestions`   | A page of journal entries with the links suggested for each, newest first: people named in it (`name_in_text`), the night's sleep of an entry before noon (`night_sleep`), the day's activities (`same_day`); `from`/`to`, `unlinked_only` (default true), `cursor`, `limit`; only entries with a suggestion are listed, so follow `next_cursor` to the end. `id` answers the suggestions of one entry. Suggestions only -- link with `update_note`                                                                                                                                                                                                                   |
+| `dismiss_note_link_suggestion` | Stop suggesting a person or an activity for one journal entry                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `list_note_tags`               | The tags on journal entries (explicit and `#hashtags`), most used first, with `count` and `last_used`; `entity_types` narrows like `search_notes`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `merge_note_tags`              | Merge tags: every note carrying a tag in `from` gets `into` (explicit tags replaced, `#hashtags` in the text rewritten, keeping a revision); answers `changed` and `skipped` (edited while it ran); `dry_run` counts without writing                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Pictures and recordings on journal entries, and entry templates:
 
@@ -367,14 +389,14 @@ Recurring reminders delivered as `reminder` notifications. See [Reminders](featu
 
 Check-in forms whose answers are logged as metrics or activities, with schedules, routines, skipping and adherence. See [Check-ins](features/check-ins.md).
 
-| Tool                                                                                                                                     | What it does                                                                                                                                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_check_in_forms`, `get_check_in_form`, `add_check_in_form`, `update_check_in_form`, `delete_check_in_form`, `restore_check_in_form` | Manage the forms, like `/check-in-forms`; `add_check_in_form` takes a `template`                                                                                                      |
-| `list_check_in_templates`                                                                                                                | The built-in forms to copy, like `GET /check-in-templates`                                                                                                                            |
-| `submit_check_in`, `query_check_ins`, `update_check_in`, `delete_check_in`, `restore_check_in`                                           | Fill in a form and manage the check-ins, like `/check-ins`; answers with `logs_to` become metric points or activities; `use_defaults` saves a routine, `status: skipped` skips a slot |
-| `list_due`                                                                                                                               | The scheduled slots of a day with their state, like `GET /due`                                                                                                                        |
-| `preview_check_in_schedule`                                                                                                              | A schedule's summary, next dates and whether it stays due, without saving it, like `POST /check-ins/schedule-preview`                                                                 |
-| `get_check_in_adherence`                                                                                                                 | A form's slots done, skipped and missed and how often each question was answered, like `GET /check-in-forms/{id}/adherence`                                                           |
+| Tool                                                                                                                | What it does                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_check_in_forms`, `add_check_in_form`, `update_check_in_form`, `delete_check_in_form`, `restore_check_in_form` | Manage the forms, like `/check-in-forms`; `list_check_in_forms` answers one with `id`; `add_check_in_form` takes a `template`                                                         |
+| `list_check_in_templates`                                                                                           | The built-in forms to copy, like `GET /check-in-templates`                                                                                                                            |
+| `submit_check_in`, `query_check_ins`, `update_check_in`, `delete_check_in`, `restore_check_in`                      | Fill in a form and manage the check-ins, like `/check-ins`; answers with `logs_to` become metric points or activities; `use_defaults` saves a routine, `status: skipped` skips a slot |
+| `list_due`                                                                                                          | The scheduled slots of a day with their state, like `GET /due`                                                                                                                        |
+| `preview_check_in_schedule`                                                                                         | A schedule's summary, next dates and whether it stays due, without saving it, like `POST /check-ins/schedule-preview`                                                                 |
+| `get_check_in_adherence`                                                                                            | A form's slots done, skipped and missed and how often each question was answered, like `GET /check-in-forms/{id}/adherence`                                                           |
 
 ### Test tools
 
@@ -392,21 +414,21 @@ Runs of Aurboda's built-in tests (reaction time or memory span), whose results b
 Private profiles of the people in your life, their dates and the activities you did with them.
 See [People](features/people.md). Each tool has a REST twin under `/people`.
 
-| Tool                     | What it does                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------- |
-| `list_people`            | The people by name; `archived` includes archived ones, `deleted` lists deleted ones       |
-| `get_person`             | One person with their dates, the 20 latest activities with them and their journal entries |
-| `add_person`             | Add a person: `name`, `relationship`, `birth_date`, `pronouns`, `handle`, …               |
-| `update_person`          | Change the given fields; null clears an optional one                                      |
-| `delete_person`          | Delete, restorable for 30 days; `purge` removes it for good                               |
-| `restore_person`         | Restore a deleted person; for a merged-away one, undo the merge                           |
-| `merge_people`           | Merge `source_id` into `target_id`, which is kept; restoring the source undoes it         |
-| `add_person_date`        | Add a date (`label`, `kind`, `month`, `day`, optional `year` and `notify_days_before`)    |
-| `update_person_date`     | Change a date                                                                             |
-| `delete_person_date`     | Delete a date for good                                                                    |
-| `list_important_dates`   | Every date and birthday occurring between `from` and `to`                                 |
-| `list_person_posts`      | The person's recent posts from your timeline, when they have a fediverse handle           |
-| `list_person_activities` | Every activity with the person, newest first, paged by `before` cursor, with `total`      |
+| Tool                     | What it does                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `list_people`            | The people by name; `archived` includes archived ones, `deleted` lists deleted ones                                    |
+| `get_person`             | One person with their dates, the 20 latest activities with them and their journal entries                              |
+| `add_person`             | Add a person: `name`, `relationship`, `birth_date`, `pronouns`, `handle`, …                                            |
+| `update_person`          | Change the given fields; null clears an optional one                                                                   |
+| `delete_person`          | Delete, restorable for 30 days; `purge` removes it for good                                                            |
+| `restore_person`         | Restore a deleted person; for a merged-away one, undo the merge                                                        |
+| `merge_people`           | Merge `source_id` into `target_id`, which is kept; restoring the source undoes it                                      |
+| `add_person_date`        | Add a date (`label`, `kind`, `month`, `day`, optional `year` and `notify_days_before`)                                 |
+| `update_person_date`     | Change a date                                                                                                          |
+| `delete_person_date`     | Delete a date for good                                                                                                 |
+| `list_important_dates`   | Every date and birthday occurring between `from` and `to`                                                              |
+| `list_posts`             | With `feed: "person"` and `person_id`: the person's recent posts from your timeline, when they have a fediverse handle |
+| `list_person_activities` | Every activity with the person, newest first, paged by `before` cursor, with `total`                                   |
 
 `add_activity` and `update_activity` take `people` (person IDs), and `query_activities` and
 `get_activity_detail` carry `people: [{ id, name }]`. `query_activities` takes `person_id` to keep
@@ -426,15 +448,14 @@ The rules that publish new activities to the feed. See [Auto-share rules](featur
 Import a service's data export (so far the Strava account archive) from files the client can read, as the
 web page does. See [Data import](data-import.md).
 
-| Tool                                         | What it does                                                                                        |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `list_archive_import_sources`                | The sources, how to get their export, and which paths of it are read (index and item path patterns) |
-| `start_archive_import`                       | Start a run for a `source`; a run of the same source still open is abandoned                        |
-| `import_archive_file`                        | One file (`path`, `content_base64`, optionally gzipped with `encoding: "gzip"`); index files first  |
-| `check_archive_import_paths`                 | Which item paths (up to 2000 per call) are still needed; items already in Aurboda become duplicates |
-| `complete_archive_import`                    | Finish: entries without a file are imported from the index, files never sent are skipped            |
-| `list_archive_imports`, `get_archive_import` | Runs with their status, warnings and counts                                                         |
-| `list_archive_import_items`                  | A run's items and their outcomes, e.g. `outcome: "failed"` to see why                               |
+| Tool                          | What it does                                                                                                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_archive_import_sources` | The sources, how to get their export, and which paths of it are read (index and item path patterns)                                                               |
+| `start_archive_import`        | Start a run for a `source`; a run of the same source still open is abandoned                                                                                      |
+| `import_archive_file`         | One file (`path`, `content_base64`, optionally gzipped with `encoding: "gzip"`); index files first                                                                |
+| `check_archive_import_paths`  | Which item paths (up to 2000 per call) are still needed; items already in Aurboda become duplicates                                                               |
+| `complete_archive_import`     | Finish: entries without a file are imported from the index, files never sent are skipped                                                                          |
+| `list_archive_imports`        | Runs with their status and counts; `id` for one, with its warnings; `id` with `items: true` for its items and their outcomes, e.g. `outcome: "failed"` to see why |
 
 A request is at most 4 MB of JSON, so gzip larger files before encoding them.
 
@@ -852,7 +873,7 @@ These keys keep their value exactly as sent, wherever they appear: passwords (`p
 
 `tz`, the IANA time zone that dates (`YYYY-MM-DD`) are read in and times are answered in, can be left out of every
 tool that takes it, and is then the account's own (`tz` in the settings, UTC when there is none). Pass it only for
-another zone. In `update_user_settings` it is the setting itself, and leaving it out changes nothing. The REST API
+another zone; one that does not exist is a tool error that says so. In `update_user_settings` it is the setting itself, and leaving it out changes nothing. The REST API
 keeps its own defaults, which for some endpoints is UTC.
 
 A time that is passed in does not depend on `tz`: it is UTC and ends in `Z` (`2026-12-29T13:00:00Z`).

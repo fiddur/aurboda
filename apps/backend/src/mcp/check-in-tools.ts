@@ -31,7 +31,7 @@ import {
   updateCheckInById,
   updateCheckInFormById,
 } from '../services/check-ins.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 
 const issues = (error: z.ZodError): string =>
   error.issues
@@ -47,20 +47,19 @@ const CHECK_IN_NOT_FOUND = 'Check-in not found'
 export const registerCheckInTools = (server: McpServer, user: string, deps: CheckInDeps = checkInDeps) => {
   server.tool(
     'list_check_in_forms',
-    "List the user's check-in forms with their questions, score, schedule and current version. `is_routine` marks a routine (every required question has a `default`), which submit_check_in saves in one go with `use_defaults`; a routine without a schedule is an as-needed favourite. `deleted: true` lists the deleted ones instead, restorable for 30 days.",
-    { ...checkInFormsQuerySchema.shape },
-    async (params) => {
-      const parsed = checkInFormsQuerySchema.safeParse(params)
-      if (!parsed.success) return errorResponse(issues(parsed.error))
-      return jsonResponse({ forms: await listCheckInFormsView(deps, user, parsed.data), success: true })
+    "List the user's check-in forms with their questions, score, schedule and current version, or get one by `id`, deleted or not. `is_routine` marks a routine (every required question has a `default`), which submit_check_in saves in one go with `use_defaults`; a routine without a schedule is an as-needed favourite. `deleted: true` lists the deleted ones instead, restorable for 30 days.",
+    {
+      id: z.string().optional().describe('Only this form. Takes no deleted with it'),
+      ...checkInFormsQuerySchema.shape,
     },
-  )
-
-  server.tool(
-    'get_check_in_form',
-    'Get one check-in form by ID, deleted or not.',
-    { id: z.string().describe('The form ID') },
-    async ({ id }) => {
+    async ({ id, ...params }) => {
+      if (id === undefined) {
+        const parsed = checkInFormsQuerySchema.safeParse(params)
+        if (!parsed.success) return errorResponse(issues(parsed.error))
+        return jsonResponse({ forms: await listCheckInFormsView(deps, user, parsed.data), success: true })
+      }
+      const untaken = untakenParameters('id', params, [])
+      if (untaken) return errorResponse(untaken)
       const form = await getCheckInFormById(deps, user, id)
       return form ? jsonResponse({ form, success: true }) : errorResponse(FORM_NOT_FOUND)
     },

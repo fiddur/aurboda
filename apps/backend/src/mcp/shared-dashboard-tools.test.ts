@@ -20,8 +20,13 @@ vi.mock('../services/settings.ts', () => ({ getSettings: vi.fn(), getUserTimezon
 vi.mock('../services/shared-dashboard-data.ts', () => ({ resolveDashboardView: vi.fn() }))
 vi.mock('../services/data-presence.ts', () => ({ queryDataPresence: vi.fn() }))
 
-const { createSharedDashboard, getSharedDashboardById, updateSharedDashboard, upsertUserSettings } =
-  await import('../db/index.ts')
+const {
+  createSharedDashboard,
+  getSharedDashboardById,
+  listSharedDashboards,
+  updateSharedDashboard,
+  upsertUserSettings,
+} = await import('../db/index.ts')
 const { getSettings } = await import('../services/settings.ts')
 const { registerSharedDashboardTools } = await import('./shared-dashboard-tools.ts')
 
@@ -124,11 +129,11 @@ describe('the home dashboard layout through MCP', () => {
   })
 })
 
-describe('get_shared_dashboard', () => {
+describe('list_shared_dashboards', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  test('answers one shared dashboard by id', async () => {
-    vi.mocked(getSharedDashboardById).mockResolvedValue({
+  test('answers one shared dashboard by id, and all of them without', async () => {
+    const record = {
       config: monthly,
       created_at: new Date('2026-10-01T00:00:00Z'),
       id: ID,
@@ -137,12 +142,15 @@ describe('get_shared_dashboard', () => {
       name: 'October',
       period_fixed: null,
       period_from: null,
-      period_lock: 'latest',
+      period_lock: 'latest' as const,
       slug: 'oct',
       updated_at: new Date('2026-10-02T00:00:00Z'),
-    })
+    }
+    vi.mocked(getSharedDashboardById).mockResolvedValue(record)
+    vi.mocked(listSharedDashboards).mockResolvedValue([record])
 
-    expect(text(await setup()('get_shared_dashboard', { id: ID }))).toEqual({
+    const one = text(await setup()('list_shared_dashboards', { id: ID }))
+    expect(one).toEqual({
       config: monthly,
       created_at: '2026-10-01T00:00:00.000Z',
       id: ID,
@@ -155,12 +163,15 @@ describe('get_shared_dashboard', () => {
       visibility: 'unlisted',
     })
     expect(getSharedDashboardById).toHaveBeenCalledWith('alice', ID)
+    expect(listSharedDashboards).not.toHaveBeenCalled()
+    expect(text(await setup()('list_shared_dashboards', {}))).toEqual([one])
+    expect(listSharedDashboards).toHaveBeenCalledWith('alice')
   })
 
   test('is a tool error for a dashboard the user does not have', async () => {
     vi.mocked(getSharedDashboardById).mockResolvedValue(null)
 
-    expect(await setup()('get_shared_dashboard', { id: ID })).toEqual({
+    expect(await setup()('list_shared_dashboards', { id: ID })).toEqual({
       content: [{ text: 'Shared dashboard not found', type: 'text' }],
       isError: true,
     })

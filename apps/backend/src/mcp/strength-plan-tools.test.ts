@@ -44,11 +44,10 @@ const setup = (overrides: Partial<StrengthPlansService> = {}) => {
 }
 
 describe('strength plan MCP tools', () => {
-  test('registers the five tools', () => {
+  test('registers the four tools', () => {
     expect([...setup().tools.keys()].sort()).toEqual([
       'create_strength_plan',
       'delete_strength_plan',
-      'get_strength_plan',
       'list_strength_plans',
       'update_strength_plan',
     ])
@@ -80,8 +79,10 @@ describe('strength plan MCP tools', () => {
     expect(JSON.parse(await call('list_strength_plans', { status: 'all' }))).toEqual({ plans: [plan] })
     expect(service.list).toHaveBeenCalledWith('alice', 'all')
 
-    expect(JSON.parse(await call('get_strength_plan', { id: plan.id }))).toEqual(plan)
+    expect(JSON.parse(await call('list_strength_plans', { id: plan.id }))).toEqual(plan)
     expect(service.get).toHaveBeenCalledWith('alice', plan.id)
+    expect(await call('list_strength_plans', { id: plan.id, status: 'all' })).toBe('id does not take status.')
+    expect(service.get).toHaveBeenCalledTimes(1)
 
     const body = { name: 'Push day', planned_for: '2026-11-19', sets: plan.sets }
     expect(JSON.parse(await call('create_strength_plan', body))).toEqual(plan)
@@ -137,7 +138,7 @@ describe('strength plan MCP tools', () => {
       get: vi.fn(async () => ({ error: 'Plan not found', status: 404 as const, success: false as const })),
       remove: vi.fn(async () => ({ error: 'Plan not found', status: 404 as const, success: false as const })),
     })
-    expect(await call('get_strength_plan', { id: 'x' })).toBe('Plan not found')
+    expect(await call('list_strength_plans', { id: 'x' })).toBe('Plan not found')
     expect(await call('delete_strength_plan', { id: 'x' })).toBe('Plan not found')
     expect(await call('create_strength_plan', { name: 'X', sets: [] })).toContain(
       'unknown exercise catalogue key',

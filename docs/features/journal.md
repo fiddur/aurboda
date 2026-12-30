@@ -233,7 +233,7 @@ changes the text.
   Each suggestion is a `related` item (`entity_type`, `entity_id`, `label`, an
   activity's `activity_type`) plus its `reason`.
 
-- **One entry.** `GET /notes/:id/link-suggestions` (MCP `get_note_link_suggestions`);
+- **One entry.** `GET /notes/:id/link-suggestions` (MCP `list_note_link_suggestions` with `id`);
   a `404` for anything but a live journal entry.
 - **Dismissing.** `POST /notes/:id/link-suggestions/dismissals` with
   `{ entity_type, entity_id }` (MCP `dismiss_note_link_suggestion`) stops suggesting it
@@ -307,7 +307,8 @@ counted in `skipped` -- merging again picks it up. `"dry_run": true` answers the
 that count ("Merge #running (5 entries and comments) into #run") before merging,
 and says afterwards how many were skipped.
 
-The Timeline's range read (`GET /notes?from=&to=`, MCP `query_notes`) returns the
+The Timeline's range read (`GET /notes?from=&to=`, MCP `search_notes` with two
+instants) returns the
 `day` entries of the window's dates alongside the timed ones; the daily summary
 lists the day's `day` entries under `notes`, each with its `attachments` like any
 other read.
@@ -562,7 +563,7 @@ carries `at` too. The editor asks with `at` for a `time` entry. `GET
 /notes/:id` (`?tz=`) and MCP `get_note` carry it as `context` on a journal entry
 when you have configured items. The lists carry it only when asked:
 `include_context=true` on `GET /notes/search` (MCP `search_notes`) and `GET
-/notes?from=&to=` (MCP `query_notes`) adds each journal entry's line, the same
+/notes?from=&to=` (MCP `search_notes` with two instants) adds each journal entry's line, the same
 `context` `get_note` gives it, in the read's `tz` (default your timezone). It is
 computed once per day (a trend once for each run of days at most 30 days apart),
 the weather once per timed entry's start, so leave it off when the figures are not needed. The journal page asks for it, and
@@ -581,38 +582,38 @@ removes it at once. Aurboda ships no templates of its own.
 
 ## API
 
-| Method   | Path                                            | MCP                             |
-| -------- | ----------------------------------------------- | ------------------------------- |
-| `POST`   | `/notes`                                        | `add_note`                      |
-| `PATCH`  | `/notes/:id`                                    | `update_note`                   |
-| `DELETE` | `/notes/:id`                                    | `delete_note`                   |
-| `POST`   | `/notes/:id/restore`                            | `restore_note`                  |
-| `GET`    | `/notes/:id`                                    | `get_note`                      |
-| `GET`    | `/notes/deleted`                                | `list_deleted_notes`            |
-| `GET`    | `/notes/:id/revisions`                          | `list_note_revisions`           |
-| `GET`    | `/notes/:id/neighbors`                          | `get_note_neighbors`            |
-| `GET`    | `/journal-context`                              | `get_journal_context`           |
-| `GET`    | `/notes/:id/link-suggestions`                   | `get_note_link_suggestions`     |
-| `POST`   | `/notes/:id/link-suggestions/dismissals`        | `dismiss_note_link_suggestion`  |
-| `GET`    | `/notes/link-suggestions`                       | `list_note_link_suggestions`    |
-| `GET`    | `/notes/search` (`include_context`)             | `search_notes`                  |
-| `GET`    | `/notes/tags`                                   | `list_note_tags`                |
-| `POST`   | `/notes/tags/merge`                             | `merge_note_tags`               |
-| `GET`    | `/chart-data?source_type=journal`               | `query_chart_data`              |
-| `GET`    | `/trends?source_type=journal`                   | `get_trend`                     |
-| `GET`    | `/chart-data/first-day?source_type=journal`     | `get_chart_first_day`           |
-| `GET`    | `/notes?from=&to=` (`include_context`)          | `query_notes`                   |
-| `POST`   | `/notes/:id/attachments`                        | `add_note_attachment`           |
-| `POST`   | `/uploads` (`target: note_attachment`)          | `create_upload_url`             |
-| `GET`    | `/notes/:id/attachments/:attachment_id`         | `get_note_attachment`           |
-| `DELETE` | `/notes/:id/attachments/:attachment_id`         | `delete_note_attachment`        |
-| `POST`   | `/notes/:id/attachments/:attachment_id/restore` | `restore_note_attachment`       |
-| `GET`    | `/notes/:id/attachments?deleted=true`           | `list_deleted_note_attachments` |
-| `GET`    | `/note-templates`                               | `list_note_templates`           |
-| `POST`   | `/note-templates`                               | `add_note_template`             |
-| `PATCH`  | `/note-templates/:id`                           | `update_note_template`          |
-| `DELETE` | `/note-templates/:id`                           | `delete_note_template`          |
-| `POST`   | `/note-templates/:id/restore`                   | `restore_note_template`         |
+| Method   | Path                                            | MCP                                 |
+| -------- | ----------------------------------------------- | ----------------------------------- |
+| `POST`   | `/notes`                                        | `add_note`                          |
+| `PATCH`  | `/notes/:id`                                    | `update_note`                       |
+| `DELETE` | `/notes/:id`                                    | `delete_note`                       |
+| `POST`   | `/notes/:id/restore`                            | `restore_note`                      |
+| `GET`    | `/notes/:id`                                    | `get_note`                          |
+| `GET`    | `/notes/deleted`                                | `search_notes` (`deleted: true`)    |
+| `GET`    | `/notes/:id/revisions`                          | `list_note_revisions`               |
+| `GET`    | `/notes/:id/neighbors`                          | `get_note_neighbors`                |
+| `GET`    | `/journal-context`                              | `get_journal_context`               |
+| `GET`    | `/notes/:id/link-suggestions`                   | `list_note_link_suggestions` (`id`) |
+| `POST`   | `/notes/:id/link-suggestions/dismissals`        | `dismiss_note_link_suggestion`      |
+| `GET`    | `/notes/link-suggestions`                       | `list_note_link_suggestions`        |
+| `GET`    | `/notes/search` (`include_context`)             | `search_notes`                      |
+| `GET`    | `/notes/tags`                                   | `list_note_tags`                    |
+| `POST`   | `/notes/tags/merge`                             | `merge_note_tags`                   |
+| `GET`    | `/chart-data?source_type=journal`               | `query_chart_data`                  |
+| `GET`    | `/trends?source_type=journal`                   | `get_trend`                         |
+| `GET`    | `/chart-data/first-day?source_type=journal`     | `get_chart_first_day`               |
+| `GET`    | `/notes?from=&to=` (`include_context`)          | `search_notes` (two instants)       |
+| `POST`   | `/notes/:id/attachments`                        | `add_note_attachment`               |
+| `POST`   | `/uploads` (`target: note_attachment`)          | `create_upload_url`                 |
+| `GET`    | `/notes/:id/attachments/:attachment_id`         | `get_note_attachment`               |
+| `DELETE` | `/notes/:id/attachments/:attachment_id`         | `delete_note_attachment`            |
+| `POST`   | `/notes/:id/attachments/:attachment_id/restore` | `restore_note_attachment`           |
+| `GET`    | `/notes/:id/attachments?deleted=true`           | `list_deleted_note_attachments`     |
+| `GET`    | `/note-templates`                               | `list_note_templates`               |
+| `POST`   | `/note-templates`                               | `add_note_template`                 |
+| `PATCH`  | `/note-templates/:id`                           | `update_note_template`              |
+| `DELETE` | `/note-templates/:id`                           | `delete_note_template`              |
+| `POST`   | `/note-templates/:id/restore`                   | `restore_note_template`             |
 
 An entry for today, without a time of day:
 
