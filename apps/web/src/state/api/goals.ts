@@ -1,6 +1,8 @@
 import type {
   GoalHistoryQuery,
   GoalHistoryResponse,
+  GoalPreviewBody,
+  GoalPreviewResponse,
   GoalProgress,
   GoalsProgressResponse,
   GoalStreakEntry,
@@ -19,6 +21,18 @@ export const fetchGoalsProgress = async (): Promise<GoalProgress[]> => {
   })
 
   return response.data.goals
+}
+
+export const previewGoal = async (
+  definition: GoalPreviewBody,
+): Promise<Pick<GoalPreviewResponse, 'current' | 'title' | 'unit'>> => {
+  const { token } = auth.value
+  const response = await axios.post<GoalPreviewResponse>(`${API_URL}/goals/preview`, definition, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+
+  const { current, title, unit } = response.data
+  return { current, title, unit }
 }
 
 export const fetchGoalHistory = async (id: string, query: GoalHistoryQuery): Promise<GoalHistoryResponse> => {

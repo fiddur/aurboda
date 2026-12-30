@@ -39,7 +39,7 @@ class MenuSettingsApiTest {
         """{"success":true,"birth_date":"1980-01-01","calendars":[],"dashboard":null,
            "goals":[{"goal_type":"metric","id":"a0000001-0000-4000-8000-000000000001","metric":"hr_zone_2_sec","min":9000,"window":"7d"}],
            "hr_zone_start":{"1":100,"2":120,"3":140,"4":160,"5":180},"hr_zone_start_source":"default",
-           "hidden_pages":["/meals"],"is_admin":true,"item_icons":{},"pinned_pages":["/feed","/goals"],"rescue_time_key":"secret",
+           "app_tabs":["/meals","app:sync"],"hidden_pages":["/meals"],"is_admin":true,"item_icons":{},"pinned_pages":["/feed","/goals"],"rescue_time_key":"secret",
            "garmin_connected":false,"oura_connected":false,"strava_connected":false}"""
 
     @Test
@@ -47,10 +47,15 @@ class MenuSettingsApiTest {
         val seen = mutableListOf<Pair<String, String?>>()
         val http = client(seen) {
             HttpStatusCode.OK to
-                """{"success":true,"hidden_pages":["/meals"],"is_admin":true,"pinned_pages":["/feed","/goals"]}"""
+                """{"success":true,"app_tabs":["/meals","app:sync"],"hidden_pages":["/meals"],"is_admin":true,"pinned_pages":["/feed","/goals"]}"""
         }
         assertEquals(
-            MenuSettings(hiddenPages = listOf("/meals"), isAdmin = true, pinnedPages = listOf("/feed", "/goals")),
+            MenuSettings(
+                hiddenPages = listOf("/meals"),
+                isAdmin = true,
+                pinnedPages = listOf("/feed", "/goals"),
+                appTabs = listOf("/meals", "app:sync"),
+            ),
             fetchMenuSettings(http, api, "tok"),
         )
         assertEquals(listOf("$api/user/settings/menu" to "Bearer tok"), seen)
@@ -67,13 +72,34 @@ class MenuSettingsApiTest {
     }
 
     @Test
+    fun `a server from before the tabs could be chosen has the usual ones`() = runTest {
+        val seen = mutableListOf<Pair<String, String?>>()
+        val http = client(seen) {
+            HttpStatusCode.OK to """{"success":true,"hidden_pages":[],"is_admin":false,"pinned_pages":[]}"""
+        }
+        assertEquals(listOf("/", "/add", "/feed", "app:sync"), fetchMenuSettings(http, api, "tok")?.appTabs)
+    }
+
+    @Test
+    fun `an empty choice of tabs stays empty`() = runTest {
+        val seen = mutableListOf<Pair<String, String?>>()
+        val http = client(seen) { HttpStatusCode.OK to """{"success":true,"app_tabs":[]}""" }
+        assertEquals(emptyList<String>(), fetchMenuSettings(http, api, "tok")?.appTabs)
+    }
+
+    @Test
     fun `a server without the menu route answers through the full settings`() = runTest {
         val seen = mutableListOf<Pair<String, String?>>()
         val http = client(seen) { url ->
             if (url.endsWith("/menu")) HttpStatusCode.NotFound to """{"error":"Not found"}""" else HttpStatusCode.OK to fullSettings
         }
         assertEquals(
-            MenuSettings(hiddenPages = listOf("/meals"), isAdmin = true, pinnedPages = listOf("/feed", "/goals")),
+            MenuSettings(
+                hiddenPages = listOf("/meals"),
+                isAdmin = true,
+                pinnedPages = listOf("/feed", "/goals"),
+                appTabs = listOf("/meals", "app:sync"),
+            ),
             fetchMenuSettings(http, api, "tok"),
         )
         assertEquals(listOf("$api/user/settings/menu" to "Bearer tok", "$api/user/settings" to "Bearer tok"), seen)

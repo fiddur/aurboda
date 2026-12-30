@@ -92,7 +92,7 @@ export function AndroidAppSource() {
         <p class="source-description">
           The app can also record the phone&apos;s own sensors (ambient light, air pressure, temperature,
           humidity and, through the microphone, sound level) as metrics in the background. Turn it on in the
-          app&apos;s Sync tab.
+          app under Sync, which is a tab or under More.
         </p>
 
         <div class="data-types-section">

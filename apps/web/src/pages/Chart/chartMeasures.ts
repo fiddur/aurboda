@@ -10,13 +10,15 @@ import {
 } from '@aurboda/api-spec'
 
 import { categoricalItemFields, fieldLabel, itemPath } from '../../components/sessions/sessionView'
-import { EMA_HALF_LIFE_DEFAULT, MEASURE_HALF_LIFE_DEFAULT } from '../../utils/half-life'
+import { EMA_HALF_LIFE_DEFAULT, MEASURE_HALF_LIFE_DEFAULT, parseHalfLife } from '../../utils/half-life'
 
 export { MEASURE_HALF_LIFE_DEFAULT }
 import { defaultAggregation } from '../../utils/measures'
 import { JOURNAL_AGGREGATION_OPTIONS, parseJournalAggregation } from './journalSource'
 
 type SourceType = 'metric' | 'activity_type' | 'journal'
+
+export type BucketSize = '1m' | '5m' | '15m' | '1h' | '1d' | '1w' | '1M'
 
 export type MeasureChoice = ActivityMeasure | ''
 
@@ -41,6 +43,12 @@ export const parseMeasure = (raw: string | undefined, source_type: SourceType): 
   (activityMeasures as readonly string[]).includes(raw)
     ? (raw as ActivityMeasure)
     : ''
+
+export type TrendAggregation = Exclude<ChartDataAggregation, 'max'>
+
+/** An EMA trend has no max: only a measure has one, and its trend is the decaying best. */
+export const trendAggregation = (aggregation: ChartDataAggregation): TrendAggregation | undefined =>
+  aggregation === 'max' ? undefined : aggregation
 
 /** The measure of a chart URL with its item filter, which only applies with a measure. */
 export const parseMeasureQuery = (
@@ -247,5 +255,5 @@ export const parseChartMode = (
       ? 'bar'
       : 'trend'
   const fallback = chart_type === 'trend' && measure ? MEASURE_HALF_LIFE_DEFAULT : EMA_HALF_LIFE_DEFAULT
-  return { chart_type, half_life_days: Number(query.half_life_days) || fallback }
+  return { chart_type, half_life_days: parseHalfLife(query.half_life_days, fallback) }
 }

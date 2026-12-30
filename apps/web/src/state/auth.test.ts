@@ -207,6 +207,26 @@ it("keeps the app's session out of the storage of the browser", async () => {
   expect(page.storedAuth()).toEqual({ token: 'b1', user: 'bob' })
 })
 
+describe('logout', () => {
+  it.each([
+    ['nothing when someone asked to', undefined, '{}'],
+    ['only that it ended when it did so by itself', true, '{"session_ended":true}'],
+  ])('keeps of the session %s, and the next page starts with nobody', async (_case, ended, kept) => {
+    vi.resetModules()
+    const page: typeof AuthState = await import('./auth')
+    page.auth.value = { is_admin: true, token: 'a1', user: 'alice' }
+    page.logout(ended)
+    expect(localStorage.getItem('auth')).toBe(kept)
+
+    vi.resetModules()
+    const next: typeof AuthState = await import('./auth')
+    expect(next.auth.value.token).toBeUndefined()
+    expect(next.auth.value.user).toBeUndefined()
+    next.auth.value = { is_admin: false, token: 'b1', user: 'bob' }
+    expect(next.storedAuth()).toEqual({ is_admin: false, token: 'b1', user: 'bob' })
+  })
+})
+
 describe('dropPageSession', () => {
   it('leaves the page without a session, and the one the browser has stored as it is', async () => {
     vi.resetModules()

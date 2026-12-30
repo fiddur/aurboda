@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { createSettingsRouter } from './settings-router.ts'
 
 const store = vi.hoisted(() => ({
+  previewed: [] as { definition: unknown; user: string }[],
   renamed: [] as { name: string; tagKey: string; user: string }[],
   settings: {} as Record<string, unknown>,
 }))
@@ -63,6 +64,14 @@ vi.mock('../services/goal-streaks.ts', () => ({
   getWidgetGoalsProgress: async () => [],
 }))
 
+vi.mock('../services/goals.ts', () => ({
+  getGoalPreview: async (user: string, definition: unknown) => {
+    store.previewed.push({ definition, user })
+    return { current: 3.2, title: 'Running', unit: 'per month' }
+  },
+  getGoalsProgress: async () => [],
+}))
+
 const auth: RequestHandler = (req, _res, next) => {
   req.user = 'tester'
   next()
@@ -71,6 +80,7 @@ const auth: RequestHandler = (req, _res, next) => {
 const app = () => express().use(express.json()).use(createSettingsRouter(auth))
 
 beforeEach(() => {
+  store.previewed = []
   store.renamed = []
   store.settings = {}
 })
@@ -143,12 +153,55 @@ describe('pinned_pages over GET/PATCH /user/settings', () => {
   })
 })
 
+describe('app_tabs over GET/PATCH /user/settings', () => {
+  const USUAL = ['/', '/add', '/feed', 'app:sync']
+  const patch = (app_tabs: unknown) => supertest(app()).patch('/user/settings').send({ app_tabs })
+  const read = async () => (await supertest(app()).get('/user/settings')).body.app_tabs
+
+  test('are the usual places until set', async () => {
+    expect(await read()).toEqual(USUAL)
+  })
+
+  test('stores the places in order, drops one the bar cannot hold, and reads them back', async () => {
+    const patched = await patch(['app:live', '/', '/nope', 'app:nope'])
+    expect(patched.status).toBe(200)
+    expect(patched.body.app_tabs).toEqual(['app:live', '/'])
+    expect(await read()).toEqual(['app:live', '/'])
+  })
+
+  test('an empty list stays empty', async () => {
+    expect((await patch([])).body.app_tabs).toEqual([])
+    expect(await read()).toEqual([])
+    expect((await supertest(app()).get('/user/settings/menu')).body.app_tabs).toEqual([])
+  })
+
+  test('null goes back to the usual places', async () => {
+    await patch(['/meals'])
+    expect((await patch(null)).body.app_tabs).toEqual(USUAL)
+    expect(store.settings).not.toHaveProperty('app_tabs')
+  })
+
+  test.each([
+    ['an entry that is neither a path nor an app screen', ['sync']],
+    ['a sixth place', ['/', '/add', '/meals', '/strength', '/feed', 'app:sync']],
+  ])('refuses %s', async (_label, value) => {
+    expect((await patch(value)).status).toBe(400)
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('GET /user/settings/menu', () => {
-  test('returns the hidden and pinned pages and the admin flag, and nothing else of the settings', async () => {
-    store.settings = { hidden_pages: ['/meals'], pinned_pages: ['/feed'], rescue_time_key: 'k' }
+  test('returns the menu lists and the admin flag, and nothing else of the settings', async () => {
+    store.settings = {
+      app_tabs: ['/meals', 'app:sync'],
+      hidden_pages: ['/meals'],
+      pinned_pages: ['/feed'],
+      rescue_time_key: 'k',
+    }
     const res = await supertest(app()).get('/user/settings/menu')
     expect(res.status).toBe(200)
     expect(res.body).toEqual({
+      app_tabs: ['/meals', 'app:sync'],
       hidden_pages: ['/meals'],
       is_admin: false,
       pinned_pages: ['/feed'],
@@ -156,9 +209,13 @@ describe('GET /user/settings/menu', () => {
     })
   })
 
-  test('lists are empty until set', async () => {
+  test('lists are empty until set, and the app has its usual places', async () => {
     const res = await supertest(app()).get('/user/settings/menu')
-    expect(res.body).toMatchObject({ hidden_pages: [], pinned_pages: [] })
+    expect(res.body).toMatchObject({
+      app_tabs: ['/', '/add', '/feed', 'app:sync'],
+      hidden_pages: [],
+      pinned_pages: [],
+    })
   })
 })
 
@@ -340,6 +397,51 @@ describe('GET /goals/streaks', () => {
       ],
       success: true,
     })
+  })
+})
+
+describe('POST /goals/preview', () => {
+  const preview = (body: Record<string, unknown>) => supertest(app()).post('/goals/preview').send(body)
+
+  test('answers the current value of a goal that is not saved', async () => {
+    const res = await preview({ goal_type: 'trend', pattern: 'running', source_type: 'activity_type' })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ current: 3.2, success: true, title: 'Running', unit: 'per month' })
+    expect(store.previewed).toEqual([
+      {
+        definition: {
+          display_period: 'monthly',
+          goal_type: 'trend',
+          half_life_days: 15,
+          pattern: 'running',
+          source_type: 'activity_type',
+        },
+        user: 'tester',
+      },
+    ])
+  })
+
+  test.each([
+    ['a window that is not a duration', { goal_type: 'metric', metric: 'steps', window: 'a week' }],
+    ['a window that no date can hold', { goal_type: 'metric', metric: 'steps', window: '99999999d' }],
+    [
+      'a trend slower than ten years',
+      { goal_type: 'trend', half_life_days: 3651, pattern: 'running', source_type: 'activity_type' },
+    ],
+    ['a trend without a pattern', { goal_type: 'trend', pattern: '', source_type: 'activity_type' }],
+    [
+      'a filter without its value',
+      {
+        activity_type: 'strength_training',
+        filter_field: 'sets.exercise',
+        goal_type: 'measure',
+        measure: 'e1rm',
+      },
+    ],
+  ])('refuses %s', async (_what, body) => {
+    const res = await preview(body)
+    expect(res.status).toBe(400)
+    expect(store.previewed).toEqual([])
   })
 })
 

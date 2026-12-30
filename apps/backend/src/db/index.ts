@@ -311,7 +311,7 @@ export {
   retireSingleLiftTypes,
   mergeOverlappingActivities,
   CROSS_MERGEABLE_CATEGORIES,
-  pickOverrideWinner,
+  leadingMembers,
   blendGroupData,
   restoreActivity,
   restoreCalendarEventsBackInFeed,
@@ -1056,6 +1056,7 @@ export {
 } from './health-connect.ts'
 
 export { rederiveHealthConnectEventsOnce } from './health-connect-history.ts'
+export { splitSleepAsAndroidSleepsOnce } from './sleep-as-android-history.ts'
 
 export {
   ackOutboundSync,

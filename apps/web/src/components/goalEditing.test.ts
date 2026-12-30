@@ -5,13 +5,15 @@ import { describe, expect, test } from 'vitest'
 import {
   fromDisplayValue,
   getDisplayUnit,
-  keepEdits,
+  goalDefinition,
   newMetricGoal,
+  newTrendGoal,
   orderGoals,
   replaceGoal,
   sameGoal,
   toDisplayValue,
   validateGoal,
+  withEditedGoals,
   withFieldValue,
   withGoal,
 } from './goalEditing'
@@ -75,6 +77,23 @@ describe('validateGoal', () => {
   })
 })
 
+describe('a new trend goal', () => {
+  test('counts an activity type per month, and first of all needs one', () => {
+    const goal = newTrendGoal('new')
+    expect(goal).toEqual({
+      aggregation: 'count',
+      display_period: 'monthly',
+      goal_type: 'trend',
+      half_life_days: 15,
+      id: 'new',
+      pattern: '',
+      source_type: 'activity_type',
+    })
+    expect(validateGoal(goal)).toBe('Choose what to follow')
+    expect(validateGoal({ ...goal, pattern: 'running' })).toBe('At least one of Min or Max is required')
+  })
+})
+
 describe('withFieldValue', () => {
   test('reads a bound in the unit it is shown in', () => {
     expect(withFieldValue(zone2, 'max', '200')).toEqual({ ...zone2, max: 12000 })
@@ -110,20 +129,30 @@ describe('changes to the list of goals', () => {
     expect(orderGoals([trend, steps, zone2], ['zone2', 'steps'])).toEqual([zone2, steps, trend])
   })
 
-  test('keepEdits takes the loaded goals, with an edit in progress kept', () => {
-    const typing = { ...steps, min: 8 }
-    const zone2Elsewhere = { ...zone2, min: 60 }
-    expect(keepEdits([typing, zone2], [steps, zone2], [steps, zone2Elsewhere, trend], null)).toEqual([
-      typing,
-      zone2Elsewhere,
-      trend,
-    ])
-    expect(keepEdits([typing, zone2], [steps, zone2], [zone2], 'steps')).toEqual([zone2])
+  test('withEditedGoals puts an edited goal that is gone back where it was', () => {
+    const edited = [
+      { goal: steps, index: 0 },
+      { goal: trend, index: 1 },
+    ]
+    expect(withEditedGoals([steps, trend, zone2], edited)).toEqual([steps, trend, zone2])
+    expect(withEditedGoals([steps, zone2], edited)).toEqual([steps, trend, zone2])
+    expect(withEditedGoals([], edited)).toEqual([steps, trend])
+  })
+})
+
+describe('goalDefinition', () => {
+  test('is the goal without its ID and target', () => {
+    expect(goalDefinition({ ...steps, max: 80000 })).toEqual({
+      goal_type: 'metric',
+      metric: 'steps',
+      window: '7d',
+    })
+    const { id: _id, min: _min, ...definition } = trend
+    expect(goalDefinition(trend)).toEqual(definition)
   })
 
-  test('keepEdits keeps a goal being typed in that was typed back to what it was', () => {
-    const saved = { ...steps, min: 8 }
-    expect(keepEdits([steps], [steps], [saved], 'steps')).toEqual([steps])
-    expect(keepEdits([steps], [steps], [saved], null)).toEqual([saved])
+  test('is missing while the window or what to follow is', () => {
+    expect(goalDefinition({ ...steps, window: '7' })).toBeUndefined()
+    expect(goalDefinition(newTrendGoal('new'))).toBeUndefined()
   })
 })

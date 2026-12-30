@@ -61,8 +61,8 @@ To switch it on:
 - **Windows:** put `$env:AURBODA_BROWSER='1'; ` before the PowerShell install command.
 - **Data Sources page:** tick **Include browser tabs** before copying the command; it adds either.
 - **Manual setup:** add `AW_BROWSER=1` to `~/.config/aw-aurboda/env`.
-- **Android:** turn on **Include browser tabs** under **ActivityWatch Sync** in the app's
-  **Sync** tab.
+- **Android:** turn on **Include browser tabs** under **ActivityWatch Sync** in the app,
+  under **Sync** (a tab, or under More).
 
 Running the install command again without the option turns it off.
 
@@ -368,7 +368,7 @@ Starting with the stable v0.14.0 release (13 September 2026 UTC), ActivityWatch 
 1. Install [ActivityWatch for Android](https://github.com/ActivityWatch/aw-android) and ensure it is running.
 2. In ActivityWatch, open its side menu by swiping right from the very left edge of the screen. There is no button for it: the menu icon at the top opens the dashboard's own menu (Activity, Timeline, Stopwatch, Tools, Raw Data, Settings), which has no key. With gesture navigation, a quick edge swipe counts as Back, so hold your finger on the edge for a moment before dragging right.
 3. Under **Misc**, tap **API Authentication**, then tap **Copy Key**. (Turning off **Require API Authentication** there also works, after restarting ActivityWatch, but leaves its local data open to every app on the phone.)
-4. Open the Aurboda app’s **Sync** tab and enable **ActivityWatch Sync**.
+4. In the Aurboda app, open **Sync** (a tab, or under More) and enable **ActivityWatch Sync**.
 5. Paste the key into **Local ActivityWatch API key** and tap **Save key**.
 
 Aurboda syncs app-usage events during foreground **Sync Now** and every 15 minutes when background sync is enabled. The app stores the local key in encrypted preferences on the phone and excludes it from backups and device transfers. To clear it, leave the field empty and tap **Remove saved key**.

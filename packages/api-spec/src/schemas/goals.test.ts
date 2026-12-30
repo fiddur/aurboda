@@ -3,6 +3,8 @@ import { describe, it } from 'node:test'
 
 import { measureFilterSubject } from './chart-data.ts'
 import {
+  goalPreviewBodySchema,
+  goalSchema,
   type GoalProgress,
   goalStatus,
   goalStreak,
@@ -10,6 +12,7 @@ import {
   type MeasureGoalProgress,
   type MetricGoalProgress,
   type TrendGoalProgress,
+  trendGoalTitle,
 } from './goals.ts'
 
 const id = '00000000-0000-4000-8000-000000002128'
@@ -49,6 +52,7 @@ const trend = (over: Partial<TrendGoalProgress> = {}): TrendGoalProgress => ({
   id,
   min: 4,
   pattern: 'running',
+  pattern_name: 'Running',
   source_type: 'activity_type',
   ...over,
 })
@@ -243,5 +247,84 @@ describe('goalStreak on a muscle-group goal', () => {
       window: '7d',
     })
     assert.deepEqual(goalStreak(progress, 3), { days: 4, needed_today: 2.5, state: 'open' })
+  })
+})
+
+describe('goalPreviewBodySchema', () => {
+  const measureGoal = { activity_type: 'strength_training', goal_type: 'measure', measure: 'e1rm' }
+  const trendGoal = { goal_type: 'trend', pattern: 'running', source_type: 'activity_type' }
+
+  it('takes each kind of goal without ID and targets, with the defaults of the goal', () => {
+    assert.deepEqual(goalPreviewBodySchema.parse({ goal_type: 'metric', metric: 'steps' }), {
+      goal_type: 'metric',
+      metric: 'steps',
+      window: '7d',
+    })
+    assert.deepEqual(goalPreviewBodySchema.parse(trendGoal), {
+      ...trendGoal,
+      display_period: 'monthly',
+      half_life_days: 15,
+    })
+    assert.deepEqual(goalPreviewBodySchema.parse(measureGoal), {
+      ...measureGoal,
+      aggregation: 'max',
+      window: '30d',
+    })
+  })
+
+  const refused: [string, Record<string, unknown>][] = [
+    ['a window that is not a duration', { goal_type: 'metric', metric: 'steps', window: 'week' }],
+    ['a window that no date can hold', { goal_type: 'metric', metric: 'steps', window: '99999999d' }],
+    ['such a window of a measure', { ...measureGoal, window: '99999999d' }],
+    ['a trend without a pattern', { ...trendGoal, pattern: '' }],
+    ['a half-life of part of a day', { ...trendGoal, half_life_days: 7.5 }],
+    ['a half-life of more than ten years', { ...trendGoal, half_life_days: 3651 }],
+    ['a filter without its value', { ...measureGoal, filter_field: 'sets.exercise' }],
+    [
+      'a muscle group with a measure that is not summed',
+      { ...measureGoal, filter_field: 'sets.exercise.muscle_group', filter_value: 'chest' },
+    ],
+  ]
+  for (const [what, body] of refused) {
+    it(`refuses ${what}`, () => assert.equal(goalPreviewBodySchema.safeParse(body).success, false))
+  }
+})
+
+describe('goalSchema', () => {
+  it('refuses a window that no date can hold and a half-life of part of a day or over ten years', () => {
+    const steps = { goal_type: 'metric', id, metric: 'steps', min: 1 }
+    assert.equal(goalSchema.safeParse({ ...steps, window: '7d' }).success, true)
+    assert.equal(goalSchema.safeParse({ ...steps, window: '99999999d' }).success, false)
+    const runs = { goal_type: 'trend', id, min: 1, pattern: 'running', source_type: 'activity_type' }
+    assert.equal(goalSchema.safeParse({ ...runs, half_life_days: 3650 }).success, true)
+    assert.equal(goalSchema.safeParse({ ...runs, half_life_days: 3651 }).success, false)
+    assert.equal(goalSchema.safeParse({ ...runs, half_life_days: 7.5 }).success, false)
+  })
+})
+
+describe('trendGoalTitle', () => {
+  it('names the source in words', () => {
+    assert.equal(
+      trendGoalTitle({ pattern: 'strength_training', source_type: 'activity_type' }),
+      'Strength Training',
+    )
+    assert.equal(trendGoalTitle({ pattern: 'coffee_break', source_type: 'tag' }), 'Coffee Break')
+    assert.equal(trendGoalTitle({ pattern: 'resting_heart_rate', source_type: 'metric' }), 'Resting HR')
+    assert.equal(
+      trendGoalTitle({ pattern: 'Work > my_project', source_type: 'productivity_category' }),
+      'Work > my_project',
+    )
+  })
+
+  it('names the measure, on its filter or its type', () => {
+    const goal = { measure: 'e1rm', pattern: 'strength_training', source_type: 'activity_type' } as const
+    assert.equal(trendGoalTitle(goal), 'Strength Training · Best e1RM')
+    assert.equal(trendGoalTitle({ ...goal, filter_value: 'Bench Press' }), 'Bench Press · Best e1RM')
+  })
+
+  it('uses the name the source has been given', () => {
+    const goal = { pattern: 'strength_training', pattern_name: 'Gym', source_type: 'activity_type' } as const
+    assert.equal(trendGoalTitle(goal), 'Gym')
+    assert.equal(trendGoalTitle({ ...goal, measure: 'e1rm' }), 'Gym · Best e1RM')
   })
 })

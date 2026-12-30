@@ -568,6 +568,41 @@ label.menu-setting-text {
   height: 1.1rem;
 }
 
+.app-tabs {
+  margin: 1.25rem 0;
+}
+
+.app-tabs-text {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.app-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.app-tab-name {
+  flex: none;
+}
+
+.app-tab select {
+  flex: 1;
+  min-width: 0;
+  max-width: 18rem;
+  padding: 0.5rem;
+  font-size: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
 .push-settings {
   margin-bottom: 1.25rem;
 }

@@ -74,6 +74,26 @@ describe('GET /trends journal source', () => {
   })
 })
 
+describe('GET /trends half_life_days', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  test.each(['0', '7.5', '3651', 'slow'])('refuses %s with 400 without querying', async (halfLife) => {
+    const res = await supertest(app).get(
+      `/trends?source_type=metric&pattern=weight&half_life_days=${halfLife}`,
+    )
+    expect(res.status).toBe(400)
+    expect(getTrend).not.toHaveBeenCalled()
+  })
+
+  test('reads the number that was checked', async () => {
+    vi.mocked(getTrend).mockResolvedValue(trendResult)
+    await supertest(app).get('/trends?source_type=metric&pattern=weight&half_life_days=1e3')
+    expect(vi.mocked(getTrend).mock.lastCall![1].half_life_days).toBe(1000)
+  })
+})
+
 describe('GET /trends activity_type_id', () => {
   const TYPE_ID = '00000000-0000-4000-8000-000000000001'
 

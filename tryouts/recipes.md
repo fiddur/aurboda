@@ -921,6 +921,9 @@ shared_inbox_uri, handle, display_name, avatar_url, accepted, created_at, notify
 - The create form is under the header in `.create-panel-body`, always in the DOM and `hidden` until
   `.create-panel-header button` (`aria-expanded`) opens it. `/goals` has the same panel, whose form is
   only in the DOM while it is open.
+- On `/goals` each goal is `.goal-item` (id `goal-<goal id>`). `button.goal-edit` (id `goal-<goal id>-edit`) opens
+  its editor, `form.goal-editor`, which saves on submit only. **Reorder** in the header, shown with two goals or
+  more, swaps the cards for rows whose buttons are `goal-<goal id>-up` and `-down`, each press saving at once.
 - Hosted row `li.challenge-row` (walking up from `.btn-danger` overshoots into the group);
   discovery rows live under `.challenge-group-discover` > `li.challenge-row` with badge "Open to
   join", meta `<host label> · <pattern> · <aggregation>`, actions `a.btn-secondary` View and
@@ -1727,7 +1730,8 @@ the running pick ending soonest, Advance at once for an unknown URL, Suggest(fal
   and a second `browser.newPage()` in the same browser shares that origin's storage. So an
   "anonymous" `/login` or `/u/<user>` page is in fact signed in, and `/login` redirects away
   (`No element found for selector: #identifier`). Use `(await browser.createBrowserContext()).newPage()`
-  for anything that has to be logged out (#1768).
+  for anything that has to be logged out (#1768). Two accounts need a context each as well: the pages
+  of one browser follow the account it holds, so both would end up as the same one, without an error.
 - **Typing into a textarea and clicking the submit button immediately drops the last character**
   (a Preact render race, not a bug). Type with `{delay: 40}` and sleep before clicking.
 - **Re-`evaluateHandle` a button immediately before clicking**: re-renders detach handles taken

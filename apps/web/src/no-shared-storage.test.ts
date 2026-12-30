@@ -53,14 +53,16 @@ describe('what the browser keeps', () => {
 
   it('is kept apart from the start of the page, before anything is shown', () => {
     const index = withoutComments(readFileSync(join(srcDir, 'index.tsx'), 'utf8'))
-    const [separate, reload, show] = [
+    const [separate, reload, follow, show] = [
       '\nseparateAccounts(auth, queryClient)\n',
       '\nreloadStaleRestoredPages()\n',
+      '\nfollowOtherTabs()\n',
       '\nrender(<App />',
     ].map((call) => index.indexOf(call))
     expect(separate).toBeGreaterThan(-1)
     expect(reload).toBeGreaterThan(-1)
-    expect(show).toBeGreaterThan(Math.max(separate, reload))
+    expect(follow).toBeGreaterThan(-1)
+    expect(show).toBeGreaterThan(Math.max(separate, reload, follow))
   })
 
   it('is left behind only by signing out through signOut, which loads the page anew', () => {

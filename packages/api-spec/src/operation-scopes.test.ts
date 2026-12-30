@@ -87,6 +87,7 @@ describe('read', () => {
         'POST /feed/articles/preview',
         'POST /feed/dashboards/preview',
         'POST /feed/exercises/preview',
+        'POST /goals/preview',
       ],
     )
   })

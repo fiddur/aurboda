@@ -8,6 +8,7 @@ import {
   isoOffsetMs,
   localCalendarDate,
   resolveHealthConnectIdentity,
+  toArrivals,
 } from './source-identity.ts'
 
 const hc = (dataOrigin: string, clientRecordId: string, extra: Record<string, unknown> = {}) => ({
@@ -136,6 +137,51 @@ describe('resolveHealthConnectIdentity', () => {
       hc(GARMIN_HC_ORIGIN, '1790287200000', { startTime: '2026-09-24T21:20:26Z', startZoneOffset: 'soon' }),
     )
     expect(identity).toMatchObject({ external_id: 'garmin-sleep-2026-09-25', key: '2026-09-25' })
+  })
+
+  describe('Sleep as Android', () => {
+    const session = (metadata: Record<string, unknown> = {}) => ({
+      metadata: { dataOrigin: 'com.urbandroid.sleep', ...metadata },
+      startTime: '2026-05-01T22:00:00.500Z',
+    })
+
+    it('keys a sleep by its start, and finds an older row by its own client record only', () => {
+      expect(
+        resolveHealthConnectIdentity(
+          'SleepSessionRecord',
+          session({ clientRecordId: '17776728005001777701600500' }),
+        ),
+      ).toEqual({
+        data: {},
+        external_id: 'sleep-as-android-1777672800500',
+        key: '1777672800500',
+        kind: 'sleep',
+        legacy: [
+          {
+            client_record_id: '17776728005001777701600500',
+            data_origin: 'com.urbandroid.sleep',
+            kind: 'hc_client_record',
+          },
+        ],
+        provider: null,
+        source: 'sleep_as_android',
+      })
+    })
+
+    it('needs no client record id, but does need a readable start', () => {
+      expect(resolveHealthConnectIdentity('SleepSessionRecord', session())).toMatchObject({
+        external_id: 'sleep-as-android-1777672800500',
+        legacy: [],
+      })
+      expect(
+        resolveHealthConnectIdentity('SleepSessionRecord', { ...session(), startTime: 'never' }),
+      ).toBeNull()
+    })
+
+    it('has nothing to enrich, and leaves its other records to Health Connect', () => {
+      expect(toArrivals(resolveHealthConnectIdentity('SleepSessionRecord', session())!)).toEqual([])
+      expect(resolveHealthConnectIdentity('HeartRateRecord', session({ clientRecordId: '1' }))).toBeNull()
+    })
   })
 
   it('returns null for unknown origins, unparsable keys and non-session records', () => {

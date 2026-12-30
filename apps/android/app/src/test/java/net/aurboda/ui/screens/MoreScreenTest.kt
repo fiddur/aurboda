@@ -1,6 +1,8 @@
 package net.aurboda.ui.screens
 
 import net.aurboda.MoreDestination
+import net.aurboda.api.menu.appTabLinks
+import net.aurboda.api.menu.defaultAppTabs
 import net.aurboda.api.menu.menuAlwaysShown
 import net.aurboda.api.menu.navSections
 import org.junit.Assert.assertEquals
@@ -18,11 +20,10 @@ class MoreScreenTest {
     private fun MoreItem.path(): String? = (destination as? MoreDestination.Web)?.path
 
     @Test
-    fun `every web path is absolute and non-empty`() {
+    fun `every web path is absolute`() {
         assertTrue(webPaths.isNotEmpty())
         webPaths.forEach { path ->
             assertTrue("path should start with '/': $path", path.startsWith("/"))
-            assertTrue("path should have a segment: $path", path.length > 1)
         }
     }
 
@@ -38,14 +39,48 @@ class MoreScreenTest {
     }
 
     @Test
-    fun `native Live and Account destinations are present exactly once`() {
+    fun `the app's own screens are present exactly once`() {
+        assertEquals(1, allItems.count { it.destination == MoreDestination.Add })
+        assertEquals(1, allItems.count { it.destination == MoreDestination.Sync })
         assertEquals(1, allItems.count { it.destination == MoreDestination.Live })
         assertEquals(1, allItems.count { it.destination == MoreDestination.Account })
     }
 
     @Test
+    fun `everything the bottom bar can hold is in the hub`() {
+        assertEquals(
+            appTabLinks.map { destinationForHref(it.href) }.toSet(),
+            allItems.map { it.destination }.toSet(),
+        )
+    }
+
+    @Test
     fun `notifications open first`() {
         assertEquals("/notifications", moreMenu.top.first().path())
+    }
+
+    private val usualBar = bottomBarItems(defaultAppTabs, emptyList(), isAdmin = false).places()
+
+    @Test
+    fun `with the usual bar the hub lists neither Home, Add nor Sync, and keeps Feed`() {
+        val menu = visibleMoreMenu(moreMenu, emptyList(), onBar = usualBar)
+        assertEquals(listOf("Notifications"), menu.top.map { it.label })
+        assertEquals(
+            listOf("Help & support", "Settings", "Audit log", "Live sensors", "Account & server"),
+            menu.bottom.map { it.label },
+        )
+        assertTrue(menu.items().any { it.path() == "/feed" })
+    }
+
+    @Test
+    fun `Home, Add and Sync are listed while they are not on the bar, and Add not when it is hidden`() {
+        val menu = visibleMoreMenu(moreMenu, emptyList(), onBar = listOf(MoreDestination.Live))
+        assertEquals(listOf("Notifications", "Home", "Add"), menu.top.map { it.label })
+        assertEquals(listOf("Sync", "Live sensors", "Account & server"), menu.bottom.map { it.label }.takeLast(3))
+        assertEquals(
+            listOf("Notifications", "Home"),
+            visibleMoreMenu(moreMenu, listOf("/add")).top.map { it.label },
+        )
     }
 
     @Test
@@ -202,6 +237,7 @@ class MoreScreenTest {
         val menu = visibleMoreMenu(moreMenu, menuAlwaysShown + listOf("/no-such-page"), isAdmin = true)
         assertEquals(moreMenu, menu)
         val items = menu.items()
+        assertTrue(items.any { it.destination == MoreDestination.Sync })
         assertTrue(items.any { it.destination == MoreDestination.Live })
         assertTrue(items.any { it.destination == MoreDestination.Account })
     }

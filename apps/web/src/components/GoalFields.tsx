@@ -1,17 +1,21 @@
+import type { ComponentChildren } from 'preact'
+
 import {
   activityMeasureUnits,
   type Goal,
-  measureGoalTitle,
   type MetricGoal,
   type TrendGoal,
   validMetrics,
 } from '@aurboda/api-spec'
-import { useId } from 'preact/hooks'
+import { useId, useLayoutEffect, useRef } from 'preact/hooks'
 
 import { metricLabels } from '../utils/metricLabels'
 import { getDisplayUnit, type GoalField, isMissingBounds, toDisplayValue } from './goalEditing'
 import { MeasureGoalFields } from './MeasureGoalFields'
+import { TrendGoalFields } from './TrendGoalFields'
+import { useGoalPreview } from './useGoalPreview'
 import { useMeasurableTypes } from './useMeasurableTypes'
+import './GoalFields.css'
 
 interface GoalFieldsProps {
   goal: Goal
@@ -45,23 +49,21 @@ function MetricField({ goal, onEdit }: { goal: MetricGoal; onEdit: GoalFieldsPro
   )
 }
 
-const TrendField = ({ goal }: { goal: TrendGoal }) => (
-  <div class="goal-field metric-field">
-    <span class="goal-field-label">Trend</span>
-    <span class="trend-label">
-      {goal.measure
-        ? `${measureGoalTitle(goal.measure, goal.filter_value, goal.pattern)} (${goal.half_life_days}-day half-life)`
-        : `${goal.pattern} (${goal.display_period})`}
-    </span>
-  </div>
-)
-
 const boundOf = (goal: Goal, field: 'min' | 'max'): string =>
   goal.goal_type === 'metric' ? toDisplayValue(goal.metric, goal[field]) : String(goal[field] ?? '')
 
-const unitOf = (goal: Goal): string | undefined => {
-  if (goal.goal_type === 'metric') return getDisplayUnit(goal.metric)
-  return goal.goal_type === 'measure' ? activityMeasureUnits[goal.measure] : undefined
+function TrendUnit({ goal }: { goal: TrendGoal }) {
+  const preview = useGoalPreview(goal)
+  return <span class="unit">{preview.status === 'ready' ? preview.unit : ''}</span>
+}
+
+function BoundUnit({ goal }: { goal: Goal }) {
+  if (goal.goal_type === 'trend') return <TrendUnit goal={goal} />
+  return (
+    <span class="unit">
+      {goal.goal_type === 'metric' ? getDisplayUnit(goal.metric) : activityMeasureUnits[goal.measure]}
+    </span>
+  )
 }
 
 const STEPS = { measure: 'any', metric: undefined, trend: '0.1' } as const
@@ -78,7 +80,6 @@ function BoundField({
   label: string
 }) {
   const id = useId()
-  const unit = unitOf(goal)
   return (
     <div class={`goal-field ${field}-field ${showErrors && isMissingBounds(goal) ? 'field-error' : ''}`}>
       <label for={id}>{label}</label>
@@ -92,7 +93,7 @@ function BoundField({
           onBlur={onBlur}
           placeholder="-"
         />
-        {unit !== undefined && <span class="unit">{unit}</span>}
+        <BoundUnit goal={goal} />
       </div>
     </div>
   )
@@ -130,37 +131,92 @@ function WindowField({
   )
 }
 
-/** A goal's fields, the same in a row under Edit goals and in the New goal panel. */
-export function GoalFields({
-  goal,
-  showErrors,
-  onInput,
-  onBlur,
-  onEdit,
-  onToggleWindowHelp,
-}: GoalFieldsProps) {
+function GoalDefinitionFields({ goal, onEdit }: Pick<GoalFieldsProps, 'goal' | 'onEdit'>) {
   const measurable = useMeasurableTypes()
-  const bound = { goal, onBlur, onInput, showErrors }
-
-  return (
-    <>
-      {goal.goal_type === 'metric' && <MetricField goal={goal} onEdit={onEdit} />}
-      {goal.goal_type === 'trend' && <TrendField goal={goal} />}
-      {goal.goal_type === 'measure' && (
+  switch (goal.goal_type) {
+    case 'metric':
+      return <MetricField goal={goal} onEdit={onEdit} />
+    case 'trend':
+      return (
+        <TrendGoalFields
+          goal={goal}
+          types={measurable}
+          onEdit={(edit) => onEdit((g) => (g.goal_type === 'trend' ? edit(g) : g))}
+        />
+      )
+    case 'measure':
+      return (
         <MeasureGoalFields
           goal={goal}
           types={measurable}
           onEdit={(edit) => onEdit((g) => (g.goal_type === 'measure' ? edit(g) : g))}
         />
-      )}
+      )
+  }
+}
+
+/** The goal's target, and the window its value is taken over; a trend has none. */
+export function GoalTargetFields({
+  goal,
+  showErrors,
+  onInput,
+  onBlur,
+  onToggleWindowHelp,
+}: Omit<GoalFieldsProps, 'onEdit'>) {
+  const bound = { goal, onBlur, onInput, showErrors }
+  return (
+    <div class="goal-target-fields">
       <BoundField {...bound} field="min" label="Min" />
       <BoundField {...bound} field="max" label="Max" />
       {goal.goal_type !== 'trend' && (
         <WindowField goal={goal} onBlur={onBlur} onInput={onInput} onToggleWindowHelp={onToggleWindowHelp} />
       )}
-    </>
+    </div>
   )
 }
+
+/**
+ * Around the fields of a goal's form, which cannot be changed while it is saved: the form closes after that, and
+ * what was typed meanwhile would be lost. A save that fails leaves the focus in the field it was in.
+ */
+export function SavedFields({ saving, children }: { saving: boolean; children: ComponentChildren }) {
+  const fieldset = useRef<HTMLFieldSetElement>(null)
+  const focused = useRef<HTMLElement>()
+
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (saving) {
+      focused.current = fieldset.current?.contains(active) ? (active as HTMLElement) : undefined
+      return
+    }
+    if (!active || active === document.body) focused.current?.focus()
+    focused.current = undefined
+  }, [saving])
+
+  return (
+    <fieldset ref={fieldset} class="saved-fields" disabled={saving}>
+      {children}
+    </fieldset>
+  )
+}
+
+export const GoalFields = ({ onEdit, ...target }: GoalFieldsProps) => (
+  <>
+    <GoalDefinitionFields goal={target.goal} onEdit={onEdit} />
+    <GoalTargetFields {...target} />
+  </>
+)
+
+/** Goes below the buttons: leaving a field shows an error, and it must not move the button being pressed. */
+export const GoalFormErrors = ({ errors }: { errors: (string | null | undefined)[] }) => (
+  <>
+    {errors.filter(Boolean).map((error) => (
+      <p key={error} class="validation-error" role="alert">
+        {error}
+      </p>
+    ))}
+  </>
+)
 
 const durationUnits = [
   { description: 'seconds', unit: 's' },

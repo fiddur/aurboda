@@ -101,6 +101,10 @@ and changes the Garmin push URL, which must then be pasted again at Garmin
 ([admin.md](admin.md#garmin-connect-developer-program)). The Strava webhook is registered again by the
 server itself ([strava.md](strava.md)).
 
+A new secret does not stop browser push: a browser keeps getting notifications until Aurboda is opened in it. To
+stop them for a user at once, use **Sign out everywhere** on the user's page
+([admin.md](admin.md#signing-a-user-out)).
+
 ## Using Pre-built Images
 
 Docker images are built and pushed to Docker Hub by GitHub Actions: `fiddur/aurboda:latest`
@@ -406,6 +410,10 @@ Schema changes must therefore be expand-only: add tables and nullable (or
 defaulted) columns, never drop or rename a column in the same release that
 stops writing it. Remove the old column in a later release, once no running
 version uses it.
+
+The same holds for a new data source. A version that does not know a source
+fails on every activity or note stored with it, so add the name to
+`dataSourceSchema` in one release and write it from a later one.
 
 ## Building Locally
 

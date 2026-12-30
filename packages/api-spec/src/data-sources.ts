@@ -51,7 +51,7 @@ export const dataSources: DataSourceInfo[] = [
       "Ambient light, air pressure, temperature, humidity and sound level from the phone's own sensors",
     how: 'Recorded in the background by the Android app',
     adminSetup: 'None',
-    userSetup: "Turn on in the Android app's Sync tab",
+    userSetup: 'Turn on in the Android app, under Sync',
   },
   {
     name: 'Oura Ring',

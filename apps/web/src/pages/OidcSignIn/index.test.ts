@@ -47,7 +47,7 @@ describe('linking a provider', () => {
   it('leads back here with the code when the session has ended meanwhile', async () => {
     mocks.completeOidcLink.mockRejectedValueOnce(refused(401))
     await open()
-    expect(mocks.signOut).toHaveBeenCalledOnce()
+    expect(mocks.signOut).toHaveBeenCalledExactlyOnceWith(expect.any(String), true)
     const login = new URL(mocks.signOut.mock.calls[0][0], 'https://aurboda.test')
     expect(login.pathname).toBe('/login')
     expect(login.searchParams.get('next')).toMatch(/^\/settings\/oidc-link.*#.*code=c1/)

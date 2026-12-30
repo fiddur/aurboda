@@ -7,16 +7,30 @@ implementations of the same UI.
 
 ## Navigation
 
-A bottom navigation bar (`ui/screens/MainScreen.kt`, tabs in `AppState.kt`'s
-`MainTab`) hosts five tabs:
+A bottom navigation bar (`ui/screens/BottomBar.kt`, tabs in `AppState.kt`'s `MainTab`) has up to five
+places [the user chooses](features/menu.md#the-bottom-bar-of-the-android-app), and **More** last:
 
-| Tab  | Kind     | Why                                                                             |
-| ---- | -------- | ------------------------------------------------------------------------------- |
-| Home | Embedded | Web `/` (the dashboard); the default tab on launch                              |
-| Add  | Native   | Native date/time pickers, offline entry queue; skips `list` data fields (#1316) |
-| Feed | Embedded | Web `/feed`                                                                     |
-| Sync | Native   | Health Connect permissions, background sync management, phone sensors           |
-| More | Hub      | Native list of everything else (`ui/screens/MoreScreen.kt`)                     |
+| Tab                  | Kind               | Why                                                                                  |
+| -------------------- | ------------------ | ------------------------------------------------------------------------------------ |
+| Home, by default     | Embedded           | Web `/` (the dashboard)                                                              |
+| Add, by default      | Native             | Native date/time pickers, offline entry queue; skips `list` data fields (#1316)      |
+| Feed, by default     | Embedded           | Web `/feed`                                                                          |
+| Sync, by default     | Native             | Health Connect permissions, background sync management, phone sensors                |
+| Any other menu entry | Embedded or native | A web page, or the native [Live sensors](#live-sensors) and Account & server screens |
+| More                 | Hub                | Native list of everything else (`ui/screens/MoreScreen.kt`)                          |
+
+The choice is `app_tabs` in the user settings, a list of menu paths and of the app's own screens (`app:sync`, `app:live`,
+`app:account`; `APP_SCREENS` in `packages/api-spec/src/menu.ts`). `bottomBarItems` makes the bar of it: it looks each entry up in the
+generated `appTabLinks` for its name and icon, and leaves out hidden pages, admin pages for others, and entries this
+version of the app does not know. A place is a `MoreDestination`, the same type More pushes, so one composable
+(`DestinationPage`) draws it on a tab (`MainTab.Place`) and inside More. Home, Add, Feed, Sync and More have Material icons, every
+other place its emoji from the menu.
+
+The app opens on the first tab (`startTab`): Home until something else is put first, and the More hub when the bar has no other
+place. Right after a sign-in the choice is not known yet, so it opens on the usual first tab and moves to the user's when the settings
+arrive, unless another tab or a link was opened meanwhile or the first read failed.
+
+Where this page says the Home, Add, Feed or Sync tab, the same screen is under More when the user took it off the bar.
 
 This bar stands in for the one the web shows [at the bottom of a narrow
 screen](features/menu.md#the-bar-at-the-bottom-of-a-narrow-screen), which embedded pages leave out; its Add tab stands in for
@@ -89,18 +103,18 @@ Kotlin (`net.aurboda.api.menu`, in `generated/kotlin/…/menu/NavMenu.kt`), whic
 from. So **Log**, **Training**, **Explore**, **Sharing** and **Setup** hold the same pages, in the
 same order, as on the web; each entry opens that web page in an embedded WebView. As on the web the
 sections open and close, closed at first, and which are open is remembered on the device
-(`MenuSectionsStore`, `AppState.openMenuSections`). An entry that is also a bottom tab — **Feed**,
-under Sharing — switches to that tab (`mainTabForPath`) instead of opening the page inside More.
+(`MenuSectionsStore`, `AppState.openMenuSections`). An entry that is also on the bottom bar — **Feed**,
+under Sharing, by default — switches to its tab instead of opening the page inside More.
 
 Around the sections sit the entries only the app has. On top is **Notifications** (the web
-`/notifications` page, see [Notifications](features/notifications.md)), and under it the
+`/notifications` page, see [Notifications](features/notifications.md)), then **Home** and **Add** while they are not on the bottom bar, and under them the
 [pages the user pinned](features/menu.md#pinning-pages), with their icons; **Reminders** is under
 Setup, as in the web menu (see [Reminders](features/reminders.md)); at the bottom **Help & support** and
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
-the two native-only screens, **Live** sensors ([BLE](#live-sensors)) and **Account** (server URL,
-logout). Home and Add are bottom tabs, not hub entries. The admin-only entries (**Admin**, under
+the native-only screens: **Sync** while it is not on the bottom bar, **Live** sensors ([BLE](#live-sensors)) and
+**Account** (server URL, logout). Every other entry is listed whether it is on the bar or not. The admin-only entries (**Admin**, under
 Setup) show only to admins, as on the web: the app learns it from `is_admin` in `GET /user/settings/menu`
-(`AppState.isAdmin`, unknown and so hidden until the server has answered) and hands it to embedded
+(`AppState.isAdmin`, unknown and so hidden until the server has answered once) and hands it to embedded
 pages through the auth bridge, where the web admin pages read it. Selecting an entry pushes it in place; the system back gesture returns
 to the hub (after any embedded page has exhausted its own WebView history), and so does tapping
 **More** on the bottom bar again. The pushed sub-page lives in `AppState.moreDestination` rather
@@ -109,7 +123,7 @@ a sub-page. To change the menu, change `menu.ts`: the web and the app follow.
 
 The pinned pages are `pinned_pages` in the user settings: `visibleMoreMenu` looks each up among the entries left in the
 sections and puts it in `MoreMenu.pinned`, so a hidden, unknown or (for others) admin-only page does not show. A pinned
-Feed switches to its tab, as its entry under Sharing does. Pages are pinned on the web's Settings page, which the app embeds; the
+page that is on the bottom bar switches to its tab, as its entry in its section does. Pages are pinned on the web's Settings page, which the app embeds; the
 hub has no stars.
 
 A section left with one page is that page's own row, and is left out when the page shows pinned (`moreEntries`).
@@ -119,25 +133,30 @@ settings again, so the hub follows what was changed there.
 
 Both the hub and the bottom bar follow the [pages the user hid from the menu](features/menu.md)
 (`hidden_pages` in the user settings). `visibleMoreMenu` leaves out each web entry whose path is
-hidden and any section left empty; the native Live and Account screens and the never-hidden pages
+hidden and any section left empty; the native Sync, Live and Account screens and the never-hidden pages
 (`menuAlwaysShown`: Notifications, Settings, Help, …) always stay. The More hub's single **Data
 sources** entry is the web's Data sources overview (`/data-sources`), so it follows that switch. On
-the bottom bar each embedded tab maps to its web page (`tabWebPath`: Home `/`, Add `/add`, Feed
-`/feed`) and `visibleMainTabs` drops the hidden ones; Home, Sync and More always stay. Hiding only
-removes the entry: a notification or widget link still opens the page. The app holds the last list
-it fetched in `AppState.hiddenPages` (the pinned pages in `AppState.pinnedPages`, and `is_admin` in `AppState.isAdmin`), fetched with
+the bottom bar `bottomBarItems` drops a chosen page that is hidden, which keeps its place in the setting. Hiding only
+removes the entry: a notification or widget link still opens the page. The app holds the last lists
+it knows in `AppState.hiddenPages`, `AppState.pinnedPages` and `AppState.appTabs`, and `is_admin` in `AppState.isAdmin`, fetched with
 `GET /user/settings/menu` (`fetchMenuSettings`; a server from before that route answers 404, and the
 app then reads the same fields from `GET /user/settings`) when the main screen starts
 or resumes, when a tab is tapped (so leaving Home after
 [tailoring the menu](features/menu.md#choosing-by-what-you-track) in its guide is enough) and when an embedded page (such as
-Settings, where the switches are) is closed; a failed fetch keeps the last lists, and before the first one nothing is hidden or pinned.
+Settings, where the switches are) is closed, and when an embedded page [says that it changed them](#following-a-change-of-the-menu).
+A failed fetch keeps the last lists. They are also kept on the device
+(`MenuSettingsStore`, with the user and server they belong to, cleared by logging out), so the bar and the hub are right from
+the first frame and without a connection. Before the first fetch nothing is hidden or pinned and the bar has the usual tabs.
 
-Tapping **Home** or **Feed** while already on it reloads that tab's root page in
+A tab that is taken off the bar while it is showing stays open, with **More** marked, until another tab is tapped.
+
+Tapping **Home** or another embedded tab while already on it reloads that tab's root page in
 a fresh WebView (with fresh history): `selectTab` bumps `AppState.tabReselections`
-when the current tab is tapped again, and both embedded tabs are wrapped in
-`key(appState.tabReselections)`. The native Add and Sync tabs are not reset, so a
-half-filled form survives an accidental tap, and a notification or widget link to
-the tab already showing (`AppState.open`) switches tabs without reloading it. A
+when the current tab is tapped again, and the embedded tabs are wrapped in a `key` with it.
+The native tabs are not reset, so a half-filled form survives an accidental tap.
+
+A notification or widget link to **Feed** or **Add** (`TAB_FEED`, `TAB_ADD`) goes to its tab when it is on the bar and otherwise
+opens it inside More, on a cold start too (`AppState.open`). Neither reloads a page already showing. A
 link that names a More page is the exception: it always loads that page (see
 below).
 
@@ -231,7 +250,7 @@ before this version carry no extras and are left as they are.
 **Showing one.** Each notification shows its title and body on a channel per notification
 group (`notifications_<group>`, named after the group, e.g. "Feed"; a type the server lists
 without a group, or one unknown to it, goes to "Other"), so the user can mute a group in
-Android's settings. Tapping it opens its link — `/feed` on the Feed tab, any other site path as
+Android's settings. Tapping it opens its link — `/feed` on the Feed tab (inside More when Feed is not on the bottom bar), any other site path as
 an embedded page in the More tab, `/notifications` when there is none — and marks it read
 (`EXTRA_NOTIFICATION_ID`, validated as a UUID since the activity is exported). The
 notification's action buttons (e.g. "Don't share" on a pending auto-share) run on the server
@@ -240,14 +259,15 @@ notification goes away, on failure it is replaced by one saying the action faile
 
 **Unread badge.** The More tab's icon and its Notifications row show the number of unread in-app
 notifications (`unread_count`, "9+" above nine), refreshed when the app resumes, when More is
-selected, and when a page opened from More is closed.
+selected, and when a page opened from More is closed. With Notifications on the bottom bar the number is on
+that tab instead of More, and is refreshed when any tab is tapped.
 
 **Older servers.** A server without `/notifications` answers 404. Then the worker falls back to
 the old post notifier: it fetches `/feed/following` and `/feed/timeline` and `decideNotifications`
 (`PostNotifications.kt`) notifies posts newer than its own high-water mark (judged by
 `received_at`), from a followed actor whose `notify_on_post` bell is on, and not a reply to
 someone else, plus posts the user is involved in (a reply to their post, a Mention of them).
-Tapping one opens the Feed tab. Auto-enable likewise falls back to "any bell is on".
+Tapping one opens Feed the same way. Auto-enable likewise falls back to "any bell is on".
 
 ## Embedded web views
 
@@ -299,6 +319,14 @@ and every full page load starts with it off. Like the auth bridge, it is install
 only for a page on the signed-in server's origin. The live strength session uses it
 while it is open (`apps/web/src/utils/keepAwake.ts`, which falls back to
 `navigator.wakeLock` in a browser).
+
+### Following a change of the menu
+
+A page that saved the menu settings (the pages hidden or pinned, the places on the bottom bar) calls
+`window.AurbodaMenu.changed()` (`ui/screens/WebMenuChanged.kt`; `tellAppMenuChanged` in `apps/web/src/embed.ts`), once
+the last of the saves under way is through. The app then reads the settings again, so its bar follows a choice in Settings → Menu without the
+page being left. The call carries nothing: all it can do is make the app read the settings once more. Like the keep-awake bridge, it is installed
+only for a page on the signed-in server's origin.
 
 ### Timer sounds
 
@@ -393,7 +421,7 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   the web app keeps auth in memory only: the bridge or nothing, never read from or written to
   `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
   and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
-  in a page that is already open (a renewed token, or `is_admin` learnt after the Home or Feed tab loaded), the app
+  in a page that is already open (a renewed token, or `is_admin` learnt after the page loaded), the app
   updates the bridge and dispatches a window event, `aurboda-native-auth`, only while the page shown is on
   the server's own origin (the refresh carries the token); the web
   app reads the bridge again and applies it as at startup, without a reload. A page signed in to
@@ -1155,7 +1183,9 @@ That server carries no app, so no update prompt covers the screens; `UpdateTest`
 one, still on Notifications) and back, follows the page's own link to **Settings**, recreates the
 activity (`recreated`; the page must still be Settings), checking each time that More is selected. It checks
 that the app renewed its session after the login, presses **Sign out everywhere** on that page
-(`signed-out-everywhere-else`; the app must hold a new token that works, and the old one must not), and
+(`signed-out-everywhere-else`; the app must hold a new token that works, and the old one must not), puts
+**Strength** in the place of Home on it (`tabs-chosen`; the bar must follow without the page being left), opens that tab
+(`chosen-tab`) and puts the usual tabs back over the API, and
 then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to

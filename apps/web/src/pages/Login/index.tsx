@@ -253,7 +253,9 @@ export function Login() {
   })
 
   if (auth.value.token) {
-    route(destination.current ?? next)
+    // Going there changes the query, and with it `next`, before this page is gone.
+    destination.current ??= next
+    route(destination.current)
     return null
   }
 
