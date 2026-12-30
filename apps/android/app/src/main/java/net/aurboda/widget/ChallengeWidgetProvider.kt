@@ -157,10 +157,8 @@ suspend fun renderChallengeWidget(
         when (lists) {
             is DataResult.Error -> {
                 Log.w(TAG, "Widget $appWidgetId: ${lists.message}")
-                appWidgetManager.updateAppWidget(
-                    appWidgetId,
-                    statusViews(context, appWidgetId, config, credentials.serverUrl, lists.message),
-                )
+                val views = statusViews(context, appWidgetId, config, credentials.serverUrl, lists.message)
+                ifStillSignedIn { appWidgetManager.updateAppWidget(appWidgetId, views) }
                 return
             }
             is DataResult.Success -> lists.data

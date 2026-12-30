@@ -85,14 +85,14 @@ fun changeWidgetAccount(context: Context, account: AccountName) {
 }
 
 /**
- * After a change of account: has the widgets that show its data load again, or ask to sign in, without making the caller
- * wait. A load under way is cut short, as what it brings would not be shown.
+ * Has the widgets that show the account's data load it again, or ask to sign in, without making the caller wait. After a
+ * change of account that is [atOnce]: a load under way is cut short, as what it brings is of no use any more.
  */
-fun refreshDataWidgets(context: Context) {
+fun refreshDataWidgets(context: Context, atOnce: Boolean = false) {
     HrZoneWidgetProvider.triggerUpdate(context)
-    ChallengeWidgetProvider.triggerUpdate(context, atOnce = true)
-    MetricWidgetProvider.triggerUpdate(context, atOnce = true)
-    LastSleepWidgetProvider.triggerUpdate(context, atOnce = true)
+    ChallengeWidgetProvider.triggerUpdate(context, atOnce)
+    MetricWidgetProvider.triggerUpdate(context, atOnce)
+    LastSleepWidgetProvider.triggerUpdate(context, atOnce)
 }
 
 /** For the broadcast that asks a widget's provider to load again; [refreshPolicy] reads it. */

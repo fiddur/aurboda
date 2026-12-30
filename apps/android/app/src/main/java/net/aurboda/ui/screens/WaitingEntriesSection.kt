@@ -63,7 +63,7 @@ fun WaitingEntriesSection(account: AccountName) {
           movePendingEntries(context, from = entries.account, to = account)
           takeOverWidgetsOf(context, from = entries.account)
           ActivityTimerWidgetProvider.triggerUpdate(context)
-          refreshDataWidgets(context)
+          refreshDataWidgets(context, atOnce = true)
           waiting = load()
         },
         onDelete = {

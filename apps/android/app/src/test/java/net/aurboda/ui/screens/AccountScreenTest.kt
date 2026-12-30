@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
+import androidx.work.ExistingWorkPolicy
 import androidx.work.testing.WorkManagerTestInitHelper
 import net.aurboda.LOCAL_UNENCRYPTED_MESSAGE
 import net.aurboda.PUBLIC_UNENCRYPTED_MESSAGE
@@ -28,11 +29,11 @@ import net.aurboda.widget.ActivityTimerStore
 import net.aurboda.widget.ActivityTimerWidgetProvider
 import net.aurboda.widget.MetricWidgetProvider
 import net.aurboda.widget.loadMetricWidgetConfig
+import net.aurboda.widget.refreshPolicy
 import net.aurboda.widget.saveMetricWidgetConfig
 import net.aurboda.widget.showWidgetsOf
 import net.aurboda.widget.tapTimer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -170,9 +171,9 @@ class AccountScreenTest {
             assertEquals("steps", chosenMetric(metricWidget))
         }
         // Both draw their widgets anew, and the timers' has them sent as well.
-        val sent = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).broadcastIntents.map { it.action }
-        assertEquals(1, sent.count { it == ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS })
-        assertTrue(MetricWidgetProvider.ACTION_UPDATE_WIDGETS in sent)
+        val sent = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).broadcastIntents
+        assertEquals(1, sent.count { it.action == ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS })
+        assertEquals(ExistingWorkPolicy.REPLACE, sent.single { it.action == MetricWidgetProvider.ACTION_UPDATE_WIDGETS }.refreshPolicy())
     }
 
     @Test

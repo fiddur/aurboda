@@ -66,7 +66,7 @@ object CredentialsManager {
         if (account != before) clearCachedLists(context)
         changeWidgetAccount(context, account)
         claimUnnamedEntries(context) { account }
-        if (account != signedIn?.account) refreshDataWidgets(context)
+        if (account != signedIn?.account) refreshDataWidgets(context, atOnce = true)
     }
 
     /**
@@ -150,7 +150,7 @@ object CredentialsManager {
         Log.d(TAG, "Clearing credentials")
         getEncryptedPrefs(context).edit().remove(KEY_AUTH_TOKEN).remove(KEY_TOKEN_RENEWED_AT).apply()
         clearAccountNotifications(context)
-        refreshDataWidgets(context)
+        refreshDataWidgets(context, atOnce = true)
     }
 
     fun hasCredentials(context: Context): Boolean {

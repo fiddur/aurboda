@@ -218,16 +218,13 @@ class DataWidgetAccountTest {
         }
         fun waiting() = loads.keys.map { name -> WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get().count { !it.state.isFinished } }
 
-        repeat(2) {
-            deliver {
-                MetricWidgetProvider.triggerUpdate(context)
-                ChallengeWidgetProvider.triggerUpdate(context)
-                LastSleepWidgetProvider.triggerUpdate(context)
-            }
+        fun afterASync() = deliver { refreshDataWidgets(context) }
+        for (change in listOf(::signOut, { signIn(carol) })) {
+            repeat(2) { afterASync() }
+            assertTrue(waiting().all { it >= 2 })
+            deliver { change() }
+            assertEquals(listOf(1, 1, 1), waiting())
         }
-        assertEquals(listOf(2, 2, 2), waiting())
-        deliver { signOut() }
-        assertEquals(listOf(1, 1, 1), waiting())
     }
 
     @Test
@@ -254,7 +251,7 @@ class DataWidgetAccountTest {
     }
 
     @Test
-    fun `values that arrive after another account signed in are not shown`() = runTest {
+    fun `values and errors that arrive after a change of account are not shown`() = runTest {
         val (metric, challenge, sleep) = Triple(placeMetric(), placeChallenge(), placeLastSleep())
         chooseMetric(metric, "steps")
         chooseChallenge(challenge, JULY, "July steps")
@@ -264,6 +261,12 @@ class DataWidgetAccountTest {
         signIn(alice)
         drawChallenge(challenge, server { path -> if (path.endsWith("/standings")) signIn(carol) })
         assertEquals("Loading…", shown(challenge, R.id.challenge_status))
+        signIn(alice)
+        drawChallenge(challenge, server("no JSON") { signOut() })
+        assertEquals("Loading…", shown(challenge, R.id.challenge_status))
+        signIn(alice)
+        drawChallenge(challenge, server("no JSON"))
+        assertEquals("Couldn't load challenges", shown(challenge, R.id.challenge_status))
         signIn(alice)
         drawLastSleep(server { signIn(carol) })
         assertEquals("Loading…", shown(sleep, R.id.sleep_status))
