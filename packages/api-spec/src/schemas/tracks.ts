@@ -83,7 +83,7 @@ export const runTrackTaskToolSchema = z
       .meta({ description: 'For match_segment: the segment to time again' }),
     task: z.enum(trackTasks).meta({
       description:
-        'backfill_tracks: build missing GPS tracks; match_routes: match activities to routes; match_segment: time activities on one segment again; scan_suggested_segments: look for new suggested segments',
+        'Build missing GPS tracks, match activities to routes, time activities on one segment again, or look for new segments',
     }),
   })
   .meta({

@@ -1703,7 +1703,7 @@ export const setPublicTagPostHiddenToolSchema = z
     hidden: z.boolean().meta({ description: 'true to hide the post, false to stop hiding it' }),
     id: z.string().uuid().meta({
       description:
-        'To hide: the id of the post, from list_posts (feed public_tag). To stop hiding: the id of the hide, from list_hidden_public_tag_posts',
+        'To hide: the post id, from list_posts (feed public_tag). To show again: the hide id, from list_hidden_public_tag_posts',
     }),
   })
   .meta({

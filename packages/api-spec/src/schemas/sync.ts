@@ -188,7 +188,7 @@ export const runSourceTaskToolSchema = z
     }),
     task: z.enum(sourceTasks).meta({
       description:
-        'reprocess_garmin_pushes: process the stored Connect with Garmin pushes again; subscribe_withings_push: ask Withings again to notify this server of new measurements',
+        'reprocess_garmin_pushes: process the stored pushes again; subscribe_withings_push: ask Withings to send its pushes again',
     }),
   })
   .meta({ description: 'Input for a repair task of a data source over MCP', id: 'RunSourceTaskToolInput' })
