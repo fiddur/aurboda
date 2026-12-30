@@ -54,7 +54,7 @@ export const usePush = (browser: PushBrowser = browserPush) => {
       ? false
       : subscriptions.data === undefined
         ? undefined
-        : subscriptions.data.some((subscription) => subscription.current)
+        : subscriptions.data.some((subscription) => subscription.current && !subscription.session_ended)
 
   const state = derivePushState({
     embedded,

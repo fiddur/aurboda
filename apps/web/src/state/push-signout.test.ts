@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { deletePushSubscription, fetchPushSubscriptions } from './api/notifications'
+import { storedAuth } from './auth'
 import { browserPush } from './push-browser'
-import { forgetBrowserPush } from './push-signout'
+import { dropPushOfNobody, forgetBrowserPush } from './push-signout'
 
 vi.mock('./api/notifications', () => ({ deletePushSubscription: vi.fn(), fetchPushSubscriptions: vi.fn() }))
+vi.mock('./auth', () => ({ storedAuth: vi.fn() }))
 vi.mock('./push-browser', () => ({
-  browserPush: { endpoint: vi.fn(), supported: true, unsubscribe: vi.fn() },
+  browserPush: { closeShown: vi.fn(), endpoint: vi.fn(), supported: true, unsubscribe: vi.fn() },
 }))
 
 const listed = [
@@ -17,6 +19,7 @@ const listed = [
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  vi.mocked(browserPush.closeShown).mockResolvedValue()
   vi.mocked(browserPush.endpoint).mockResolvedValue('https://push.test/x')
   vi.mocked(browserPush.unsubscribe).mockResolvedValue('https://push.test/x')
   vi.mocked(fetchPushSubscriptions).mockResolvedValue(listed as never)
@@ -46,10 +49,36 @@ describe('forgetBrowserPush', () => {
     expect(deletePushSubscription).toHaveBeenCalledOnce()
   })
 
-  it('asks the server nothing for a browser without push', async () => {
+  it('takes the notifications this browser shows off the screen, and does the rest when that fails', async () => {
+    await forgetBrowserPush('session')
+    expect(browserPush.closeShown).toHaveBeenCalledOnce()
+
+    vi.clearAllMocks()
+    vi.mocked(browserPush.closeShown).mockRejectedValueOnce(new Error('no service worker'))
+    await forgetBrowserPush('session')
+    expect(browserPush.unsubscribe).toHaveBeenCalledOnce()
+    expect(deletePushSubscription).toHaveBeenCalledExactlyOnceWith('here', 'session')
+  })
+
+  it('only takes shown notifications off in a browser that is not subscribed', async () => {
     vi.mocked(browserPush.endpoint).mockResolvedValue(null)
     await forgetBrowserPush('session')
     expect(fetchPushSubscriptions).not.toHaveBeenCalled()
+    expect(browserPush.unsubscribe).not.toHaveBeenCalled()
+    expect(browserPush.closeShown).toHaveBeenCalledOnce()
+  })
+})
+
+describe('dropPushOfNobody', () => {
+  it('unsubscribes a browser nobody is signed in to', async () => {
+    vi.mocked(storedAuth).mockReturnValue({})
+    await dropPushOfNobody()
+    expect(browserPush.unsubscribe).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the subscription of the account the browser holds', async () => {
+    vi.mocked(storedAuth).mockReturnValue({ token: 'session', user: 'bob' })
+    await dropPushOfNobody()
     expect(browserPush.unsubscribe).not.toHaveBeenCalled()
   })
 })

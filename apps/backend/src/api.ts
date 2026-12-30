@@ -1883,7 +1883,12 @@ const main = async () => {
     }
   }
 
-  const webPush = createWebPush({ getVapidKeys: () => centralDb.getOrCreateVapidKeys(), webHost })
+  const webPush = createWebPush({
+    auth,
+    getVapidKeys: () => centralDb.getOrCreateVapidKeys(),
+    sessionsValidFrom: sessionsValidFrom.get,
+    webHost,
+  })
   if (boss && webPush.enabled) {
     try {
       const webPushQueue = await createWebPushQueue(boss, {

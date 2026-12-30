@@ -40,6 +40,7 @@ describe('the places that resolve a credential', () => {
     expect(filesWith(/\baskingToken\(/), HOW_TO_ADD).toEqual([
       'api/auth-routes.ts',
       'routes/account-router.ts',
+      'routes/notifications-router.ts',
       'routes/oidc-router.ts',
       'routes/webauthn-router.ts',
     ])
@@ -64,6 +65,7 @@ describe('the places that resolve a credential', () => {
       'mcp.ts',
       'services/bearer-user.ts',
       'services/oauth.ts',
+      'services/web-push.ts',
     ])
   })
 

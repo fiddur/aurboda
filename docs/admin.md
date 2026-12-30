@@ -260,8 +260,9 @@ which the page does not show.
 ## Signing a user out
 
 **Sign out everywhere** on a user's page (`/admin/users/<username>`) ends every session of that user:
-each browser and the Android app must sign in again. Their API tokens, MCP sign-ins and Health Bridge
-devices keep working. It is written to the user's audit log, and to the admin's with the username.
+each browser and the Android app must sign in again. Their browsers also stop getting push notifications.
+Their API tokens, MCP sign-ins and Health Bridge devices keep working. It is written to the user's audit
+log, and to the admin's with the username.
 REST: `POST /admin/users/:username/sessions/revoke-all` (`404` for an unknown user, `409` for one
 without a `user_accounts` row yet); MCP: `revoke_user_sessions`. Both need a signed-in session, not an
 API token or a connected MCP client. Used on the admin's own account it ends the calling session too;

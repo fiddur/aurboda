@@ -4,8 +4,10 @@ import { createHash } from 'node:crypto'
 import https from 'node:https'
 import webpush from 'web-push'
 
+import type { Auth, SessionToken } from '../auth.ts'
 import type { VapidKeys } from './central-web-push.ts'
 
+import { isSessionCurrent } from '../auth.ts'
 import {
   deletePushSubscription,
   getNotificationById,
@@ -181,6 +183,9 @@ const tally = (outcomes: PushOutcome[]): PushDelivery => ({
 
 export interface WebPushDeps {
   webHost: string
+  auth: Pick<Auth, 'readToken'>
+  /** When the account's sessions start being valid: the same answer the session check gets. */
+  sessionsValidFrom: (user: string) => Date | null
   getVapidKeys: () => Promise<VapidKeys>
   store?: PushSubscriptionStore
   send?: PushSender
@@ -192,12 +197,19 @@ export interface WebPushDeps {
 export type SubscribeOutcome =
   | { status: 'ok'; subscription: PushSubscription }
   | { status: 'disabled' }
+  | { status: 'signed_out' }
   | { status: 'invalid_endpoint'; message: string }
 
 export interface WebPush {
   enabled: boolean
   config: () => Promise<{ enabled: boolean; public_key?: string }>
-  subscribe: (user: string, body: AddPushSubscriptionBody, userAgent?: string) => Promise<SubscribeOutcome>
+  /** The browser gets pushes until the session of `askingToken` is ended. */
+  subscribe: (
+    user: string,
+    body: AddPushSubscriptionBody,
+    asking: { askingToken: string; userAgent?: string },
+  ) => Promise<SubscribeOutcome>
+  /** The browsers whose session has not ended, and the current one with `session_ended` when its has. */
   list: (user: string, currentEndpointHash?: string) => Promise<PushSubscription[]>
   remove: (user: string, id: string) => Promise<boolean>
   /** Null when this server does not offer push. */
@@ -224,6 +236,20 @@ export const createWebPush = (deps: WebPushDeps): WebPush => {
   const logError = deps.logError ?? ((message, error) => console.warn(message, error))
   let sender = deps.send
 
+  const isCurrent = (user: string, { created_at, session_issued_at }: PushSubscriptionRecord): boolean =>
+    isSessionCurrent((session_issued_at ?? created_at).getTime(), deps.sessionsValidFrom(user))
+
+  const listCurrent = async (user: string): Promise<PushSubscriptionRecord[]> =>
+    (await store.list(user)).filter((record) => isCurrent(user, record))
+
+  const sessionOf = (token: string): SessionToken | null => {
+    try {
+      return deps.auth.readToken(token)
+    } catch {
+      return null
+    }
+  }
+
   const sendTo = async (
     user: string,
     subscription: PushSubscriptionRecord,
@@ -233,12 +259,15 @@ export const createWebPush = (deps: WebPushDeps): WebPush => {
     try {
       const problem = await pushEndpointProblem(subscription.endpoint, assertPublic)
       if (problem !== null) throw new Error(problem)
+      const vapid = await deps.getVapidKeys()
+      // The session may have ended since the list was read. The row stays: its browser may be about to register again.
+      if (!isCurrent(user, subscription)) return 'removed'
       sender ??= createWebPushSender()
       await sender(subscription, JSON.stringify(payload), {
         subject: vapidSubject(deps.webHost),
         topic,
         ttl: PUSH_TTL_SECONDS,
-        vapid: await deps.getVapidKeys(),
+        vapid,
       })
       await store.recordSuccess(user, subscription.id)
       return 'reached'
@@ -274,7 +303,7 @@ export const createWebPush = (deps: WebPushDeps): WebPush => {
       if (!enabled) return NOTHING
       const notification = await getNotification(user, notificationId)
       if (notification == null || !notification.push || notification.read_at != null) return NOTHING
-      const all = await store.list(user)
+      const all = await listCurrent(user)
       const subscriptions = options.retry === true ? all.filter((s) => s.failure_count > 0) : all
       if (subscriptions.length === 0) return NOTHING
       const topic = notification.dedupe_key == null ? undefined : pushTopic(notification.dedupe_key)
@@ -284,13 +313,17 @@ export const createWebPush = (deps: WebPushDeps): WebPush => {
     enabled,
 
     list: async (user, currentEndpointHash) =>
-      (await store.list(user)).map((record) => serializePushSubscription(record, currentEndpointHash)),
+      (await store.list(user)).flatMap((record) => {
+        const subscription = serializePushSubscription(record, currentEndpointHash)
+        if (isCurrent(user, record)) return [subscription]
+        return subscription.current ? [{ ...subscription, session_ended: true }] : []
+      }),
 
     remove: (user, id) => store.delete(user, id),
 
     sendTest: async (user) => {
       if (!enabled) return null
-      const subscriptions = await store.list(user)
+      const subscriptions = await listCurrent(user)
       const delivery = await sendToAll(
         user,
         subscriptions,
@@ -306,16 +339,22 @@ export const createWebPush = (deps: WebPushDeps): WebPush => {
       return { reached: delivery.reached, total: subscriptions.length }
     },
 
-    subscribe: async (user, body, userAgent) => {
+    subscribe: async (user, body, { askingToken, userAgent }) => {
       if (!enabled) return { status: 'disabled' }
+      const session = sessionOf(askingToken)
+      if (!session) return { status: 'signed_out' }
       const problem = await pushEndpointProblem(body.endpoint, assertPublic)
       if (problem !== null) return { message: problem, status: 'invalid_endpoint' }
       const record = await store.upsert(user, {
         auth: body.keys.auth,
         endpoint: body.endpoint,
         p256dh: body.keys.p256dh,
+        session_issued_at: session.issuedAt === null ? null : new Date(session.issuedAt),
         user_agent: userAgent ? userAgent.slice(0, USER_AGENT_MAX_LENGTH) : null,
       })
+      const ended = (await store.list(user)).filter((other) => !isCurrent(user, other))
+      await Promise.all(ended.map(({ id }) => store.delete(user, id)))
+      if (!isCurrent(user, record)) return { status: 'signed_out' }
       await store.trim(user, record.id, MAX_PUSH_SUBSCRIPTIONS)
       return {
         status: 'ok',

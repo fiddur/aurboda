@@ -7,6 +7,8 @@ export interface PushSubscriptionRecord {
   auth: string
   user_agent: string | null
   created_at: Date
+  /** When the session that last subscribed the browser was issued; null when that is not known. */
+  session_issued_at: Date | null
   last_success_at: Date | null
   failure_count: number
 }
@@ -16,26 +18,29 @@ export interface PushSubscriptionInsert {
   p256dh: string
   auth: string
   user_agent: string | null
+  session_issued_at: Date | null
 }
 
-const COLUMNS = 'id, endpoint, p256dh, auth, user_agent, created_at, last_success_at, failure_count'
+const COLUMNS =
+  'id, endpoint, p256dh, auth, user_agent, created_at, session_issued_at, last_success_at, failure_count'
 
-/** Subscribing the same endpoint again replaces its keys and user agent and clears its failures. */
+/** Subscribing the same endpoint again replaces its keys, user agent and session and clears its failures. */
 export const upsertPushSubscription = async (
   user: string,
   input: PushSubscriptionInsert,
 ): Promise<PushSubscriptionRecord> => {
   const result = await query<PushSubscriptionRecord>(
     user,
-    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent, session_issued_at)
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (endpoint) DO UPDATE SET
        p256dh = EXCLUDED.p256dh,
        auth = EXCLUDED.auth,
        user_agent = EXCLUDED.user_agent,
+       session_issued_at = EXCLUDED.session_issued_at,
        failure_count = 0
      RETURNING ${COLUMNS}`,
-    [input.endpoint, input.p256dh, input.auth, input.user_agent],
+    [input.endpoint, input.p256dh, input.auth, input.user_agent, input.session_issued_at],
   )
   return result.rows[0]!
 }

@@ -17,6 +17,7 @@ const input = (n: number) => ({
   auth: `auth-${n}`,
   endpoint: `https://push.example/send/${n}`,
   p256dh: `p256dh-${n}`,
+  session_issued_at: new Date(`2026-12-10T10:00:00.12${n}Z`),
   user_agent: `agent-${n}`,
 })
 
@@ -38,6 +39,7 @@ describe('push subscriptions', () => {
     const row = await upsertPushSubscription(user, input(1))
     expect(row).toMatchObject({ ...input(1), failure_count: 0, last_success_at: null })
     expect(row.created_at).toBeInstanceOf(Date)
+    expect(row.session_issued_at?.toISOString()).toBe('2026-12-10T10:00:00.121Z')
     expect(await listPushSubscriptions(user)).toEqual([row])
   })
 
@@ -49,6 +51,17 @@ describe('push subscriptions', () => {
     expect(again).toMatchObject({ auth: 'new-auth', failure_count: 0, id: first.id, user_agent: null })
     expect(again.created_at).toEqual(first.created_at)
     expect(await listPushSubscriptions(user)).toHaveLength(1)
+  })
+
+  test.each([
+    ['another session', new Date('2026-12-20T10:00:00.456Z')],
+    ['a session without an issue time', null],
+  ])('subscribing the same endpoint again for %s replaces the session it counts for', async (_case, at) => {
+    const user = getTestUser()
+    await upsertPushSubscription(user, input(1))
+    const again = await upsertPushSubscription(user, { ...input(1), session_issued_at: at })
+    expect(again.session_issued_at).toEqual(at)
+    expect(await listPushSubscriptions(user)).toEqual([again])
   })
 
   test('list is oldest first', async () => {

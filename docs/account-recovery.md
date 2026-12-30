@@ -209,6 +209,7 @@ has signed out or in to another account since, the page follows the browser inst
 page, or loads again as that account. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
 **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
+The browsers that are signed out also stop getting push notifications ([how](features/notifications.md#browser-push)).
 
 A browser whose session was ended goes to the login page with "You were signed out", which says to try the
 new password first if you were just setting one. A page that visitors can see, such as someone else's shared
