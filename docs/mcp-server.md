@@ -55,8 +55,8 @@ For contributors. MCP should have the same capabilities as the REST API, but not
 - **A tool only reads or only changes, and stays within one token scope.** Its [annotations](#tool-annotations), whether an account whose plan has expired may call it, and what the scopes of an API token open are all decided per tool. One that did both would be refused to someone who only wants to read, or be confirmed every time.
 - **Few top-level parameters.** The list shows all of them. Put a large group in one object, as `nutrients` in `add_food_item`: the list shows its name, and `describe_tools` what is in it.
 - **Keep an old call working.** An assistant can have the tool list from before a change, and arguments a tool does not know are dropped without an error. `currentToolCall` in `apps/backend/src/mcp/tool-calls.ts` rewrites an old call into the current one.
-- **The same word for the same thing.** In a tool that covers several operations, `view` picks the shape of the answer, `kind` which sort of thing is listed, `id` narrows a list to one item, and `provider` names a data source.
-- **A parameter that does not apply is an error.** One that the chosen `provider`, `view` or `kind` does not take is a tool error that names it, never ignored; `untakenParameters` in `apps/backend/src/mcp/helpers.ts` finds them.
+- **The same word for the same thing.** In a tool that covers several operations, `view` picks the shape of the answer, `kind` which sort of thing is listed (`feed` for posts), `id` narrows a list to one item, and `provider` names a data source.
+- **A parameter that does not apply is an error.** One that the chosen `provider`, `view`, `kind` or `feed` does not take is a tool error that names it, never ignored, and so is one that it needs and that is missing. `untakenParameters` in `apps/backend/src/mcp/helpers.ts` finds the first sort, `parameterError` both.
 - **A tool that goes gets an entry in `RETIRED_TOOLS`.** See [Old tool names](#old-tool-names).
 - **`tz` needs nothing of its own.** Give the tool `tz: tzSchema`, and [it is optional](#input-conventions) by itself.
 

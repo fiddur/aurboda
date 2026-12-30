@@ -1,3 +1,5 @@
+import { iso8601DateTimeSchema } from '@aurboda/api-spec'
+
 type ToolArguments = Record<string, unknown>
 
 export interface RetiredTool {
@@ -29,6 +31,12 @@ const need =
     ...Object.fromEntries(needed.map((name) => [name, old[name] ?? null])),
     ...keep(...names)(old),
   })
+
+/** It took instants only. `search_notes` reads two dates as a search, which leaves out the comments on entities. */
+const notesWindow = ({ from, to, ...others }: ToolArguments): ToolArguments => {
+  const [start, end] = [from, to].map((value) => iso8601DateTimeSchema.safeParse(value).data)
+  return need(['from', 'to'], 'include_context', 'needs_text', 'tz')({ ...others, from: start, to: end })
+}
 
 const syncWindow = keep('full_resync', 'start_date')
 
@@ -76,7 +84,7 @@ export const RETIRED_TOOLS: Readonly<Record<string, RetiredTool>> = {
   list_public_tag_posts: mergedInto('list_posts', { feed: 'public_tag' }, keep('cursor', 'tag')),
   list_timeline: mergedInto('list_posts', { feed: 'timeline' }, keep('cursor', 'limit', 'tag')),
   preview_challenge: mergedInto('get_challenge', {}, keep('challenge_url')),
-  query_notes: mergedInto('search_notes', {}, need(['from', 'to'], 'include_context', 'needs_text', 'tz')),
+  query_notes: mergedInto('search_notes', {}, notesWindow),
   set_dropbox_folder: mergedInto('set_import_folder', { provider: 'dropbox' }, keep('folder_path')),
   set_nextcloud_files_folder: mergedInto('set_import_folder', { provider: 'nextcloud' }, keep('folder_path')),
   sync_calendars: mergedInto('sync_source', { provider: 'calendar' }, keep('full_resync')),

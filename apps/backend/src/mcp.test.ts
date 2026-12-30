@@ -3307,7 +3307,7 @@ describe('MCP Server', () => {
           result: { content: { text: string }[]; isError?: boolean }
         }
         expect(parsed.result.isError).toBe(true)
-        expect(parsed.result.content[0].text).toMatch(/Not an IANA timezone|must be a valid IANA timezone/)
+        expect(parsed.result.content[0].text).toContain('tz must be a valid IANA timezone')
       }
       expect(mutations.getNotesInRange).not.toHaveBeenCalledWith(
         'testuser',

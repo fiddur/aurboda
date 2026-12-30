@@ -13,7 +13,6 @@ import {
   impactMetricsInputSchema,
   impactTimeBucketsError,
   includeFlaggedBodySchema,
-  isKnownTimezone,
   normalizeImpactFieldGroups,
   timeWeightedAveragesNote,
   tzSchema,
@@ -136,7 +135,7 @@ export const registerCorrelationTools = (server: McpServer, user: string, sync?:
           filters,
           includeDimensions: include_dimensions,
           timeBuckets: time_buckets,
-          tz: tz && isKnownTimezone(tz) ? tz : undefined,
+          tz,
         },
         { excludeFlagged: !include_flagged },
       )

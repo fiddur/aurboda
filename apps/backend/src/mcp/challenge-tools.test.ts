@@ -182,9 +182,7 @@ describe('hosted challenge read tools', () => {
   test('get_challenge answers the standings and the bucket size', async () => {
     db.getChallengeById.mockResolvedValue(challenge)
     db.listChallengeMembers.mockResolvedValue([withdrawnMember])
-    expect(
-      JSON.parse(await setup().call('get_challenge', { id: challenge.id, refresh: true, view: 'standings' })),
-    ).toEqual({
+    expect(JSON.parse(await setup().call('get_challenge', { id: challenge.id, view: 'standings' }))).toEqual({
       effective_bucket_size: '1d',
       members: [
         {
@@ -199,6 +197,24 @@ describe('hosted challenge read tools', () => {
         },
       ],
     })
+  })
+
+  test.each([true, undefined])('get_challenge passes refresh (%s) on to the standings', async (refresh) => {
+    db.getChallengeById.mockResolvedValue(challenge)
+    const justFetched: ChallengeMemberRecord = {
+      ...withdrawnMember,
+      kind: 'remote',
+      last_fetched_at: new Date(),
+      local_user: null,
+      status: 'active',
+    }
+    db.listChallengeMembers.mockResolvedValue([justFetched])
+    const args = { id: challenge.id, refresh, view: 'standings' }
+    const { members } = JSON.parse(await setup().call('get_challenge', args)) as {
+      members: { stale: boolean }[]
+    }
+    // Asked again, it has no address to ask, so what was fetched is stale.
+    expect(members.map(({ stale }) => stale)).toEqual([refresh === true])
   })
 
   test.each([undefined, 'challenge', 'members', 'standings'])(
