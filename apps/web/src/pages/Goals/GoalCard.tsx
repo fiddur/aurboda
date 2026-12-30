@@ -140,6 +140,11 @@ export function GoalCard({
               <GoalBar {...bar} />
             )}
           </div>
+          {goal.goal_type === 'trend' && (
+            <a class="goal-explore" href={trendGoalExploreHref(goal)}>
+              Open in Chart Explorer
+            </a>
+          )}
           <button
             id={editButtonId(goal.id)}
             type="button"
@@ -154,11 +159,6 @@ export function GoalCard({
       )}
       {/* The key keeps this element, and with it what is typed in the editor, when the row above changes. */}
       <div key="details" hidden={reorder !== undefined}>
-        {goal.goal_type === 'trend' && (
-          <a class="goal-explore" href={trendGoalExploreHref(goal)}>
-            Open in Chart Explorer
-          </a>
-        )}
         {children}
       </div>
     </div>

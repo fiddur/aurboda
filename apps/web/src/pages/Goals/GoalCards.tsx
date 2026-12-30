@@ -103,6 +103,16 @@ const useMoveFocus = () => {
   }
 }
 
+/** Brings the goal that the page was opened on into view: a link to a new goal leads to the end of the list. */
+const useScrollToLinked = (openGoalId: string | undefined, isShown: boolean) => {
+  const linked = useRef(openGoalId)
+  useEffect(() => {
+    if (!isShown || !linked.current) return
+    document.getElementById(goalCardId(linked.current))?.scrollIntoView?.({ block: 'start' })
+    linked.current = undefined
+  }, [isShown])
+}
+
 interface GoalCardsProps {
   goals: Goal[]
   reordering: boolean
@@ -134,6 +144,8 @@ export function GoalCards({ goals, reordering, newGoalButton, onStatus }: GoalCa
   const { error: orderError, move, moved, ordered } = useGoalOrder(goals)
   const dragOf = useGoalDrag((goalId, targetId) => move(goalId, (_, ids) => ids.indexOf(targetId)))
   const keepMoveFocus = useMoveFocus()
+
+  useScrollToLinked(openGoalId, goalsProgress !== undefined)
 
   const windowedGoals = goals.filter(isWindowed)
   const firstWindow = windowedGoals[0]?.window

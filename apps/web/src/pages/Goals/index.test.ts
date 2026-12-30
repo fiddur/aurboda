@@ -403,6 +403,29 @@ describe('editing a goal', () => {
   })
 })
 
+describe('a goal linked to', () => {
+  afterEach(() => Reflect.deleteProperty(Element.prototype, 'scrollIntoView'))
+
+  it('is brought into view once, and not when its history is opened on the page', async () => {
+    const scrolledTo: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.id)
+    }
+    mocks.fetchGoalsProgress.mockResolvedValue([{ ...weight, current: 74, losing_tomorrow: 0, unit: 'kg' }])
+    mocks.fetchGoalHistory.mockResolvedValue({ days: [] })
+    await open('/goals?history=g2')
+    await act(() => client.invalidateQueries({ queryKey: ['goalsProgress'] }))
+    expect(scrolledTo).toEqual(['goal-g2'])
+
+    render(null, root)
+    scrolledTo.length = 0
+    await open()
+    await click(root.querySelector<HTMLElement>('#goal-g2 a.goal-card')!)
+    expect(root.querySelector('#goal-g2 a.goal-card')!.getAttribute('aria-expanded')).toBe('true')
+    expect(scrolledTo).toEqual([])
+  })
+})
+
 describe('leaving with an edit that is not saved', () => {
   const linkTo = async (href: string) => {
     const link = document.createElement('a')
@@ -467,6 +490,19 @@ describe('Reorder', () => {
 
     await click(buttonIn(root, 'Done'))
     expect(named('Edit Steps')).not.toBeNull()
+  })
+
+  it('leaves the cards where they are when the order is saved, since moving them again loses the focus', async () => {
+    await start()
+    const orders: string[] = []
+    const observer = new MutationObserver(() => orders.push(labels().join()))
+    observer.observe(root.querySelector('.goals-list')!, { childList: true })
+    // Without act, which would render only once all is saved.
+    named('Move Steps down').click()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    observer.disconnect()
+    expect(ids()).toEqual(['g2', 'g1', 'g5'])
+    expect(orders).toEqual(['Weight,Steps,Distance'])
   })
 
   it('gives a dragged goal the place of the one it is dropped on', async () => {

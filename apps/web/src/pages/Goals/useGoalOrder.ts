@@ -1,6 +1,6 @@
 import type { Goal } from '@aurboda/api-spec'
 
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { orderGoals } from '../../components/goalEditing'
 import { goalLabel } from '../../components/goalFormat'
@@ -11,7 +11,8 @@ import { requestErrorMessage } from '../../state/api'
 /** The goals in the order the user gives them: a move shows at once and is saved as it is made. */
 export const useGoalOrder = (goals: Goal[]) => {
   const { mutateAsync } = useSaveGoals()
-  // The order not yet saved. In a ref too, since a second move can come before the first one is rendered.
+  // The order given here, until the server's has it. In a ref too, since a second move can come before the
+  // first one is rendered.
   const latest = useRef<string[]>()
   const [order, setOrder] = useState<string[]>()
   const [error, setError] = useState<string>()
@@ -28,9 +29,14 @@ export const useGoalOrder = (goals: Goal[]) => {
         setMoved('')
         setError(requestErrorMessage(cause, 'Could not save the order'))
       },
-      onIdle: () => show(undefined),
     }),
   )
+
+  // Not as soon as the save is answered: the goals come with their new order a moment later, and the cards
+  // would go back to the old one in between.
+  useEffect(() => {
+    if (!saver.isBusy()) show(undefined)
+  }, [goals])
 
   const inOrder = (ids: string[] | undefined) => (ids ? orderGoals(goals, ids) : goals)
 

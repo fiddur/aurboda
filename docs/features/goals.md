@@ -87,7 +87,7 @@ page and the Android widget draw the same bars.
 
 ## History
 
-Click (or tap, or focus and press Enter) a goal on the Goals page to open its history under it; click it again to close. The open goal and range live in the URL (`/goals?history=<id>&range=90d`), so the view can be linked and survives a reload.
+Click (or tap, or focus and press Enter) a goal on the Goals page to open its history under it; click it again to close. The open goal and range live in the URL (`/goals?history=<id>&range=90d`), so the view can be linked and survives a reload; a link to a goal scrolls to it.
 
 A range switch picks how far back to look:
 
