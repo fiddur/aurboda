@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import net.aurboda.AccountName
 import net.aurboda.phonesensors.PHONE_SENSOR_INTERVALS
 import net.aurboda.phonesensors.PHONE_SOUND_SECONDS
 import net.aurboda.phonesensors.PhoneSensorKind
@@ -40,6 +41,7 @@ import net.aurboda.phonesensors.hasRecordAudioPermission
 import net.aurboda.phonesensors.intervalLabel
 import net.aurboda.phonesensors.intervalMinutesOf
 import net.aurboda.phonesensors.latestReadingLabel
+import net.aurboda.phonesensors.of
 import net.aurboda.phonesensors.phoneSensorState
 import net.aurboda.phonesensors.refreshPhoneSensorState
 import net.aurboda.phonesensors.savePhoneSensorSettings
@@ -90,9 +92,10 @@ private fun SensorRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PhoneSensorsCard() {
+fun PhoneSensorsCard(account: AccountName) {
   val context = LocalContext.current
-  val state by phoneSensorState.collectAsState()
+  val snapshot by phoneSensorState.collectAsState()
+  val state = snapshot.of(account)
   val available = remember { availablePhoneSensorKinds(context) }
   val hardware = PhoneSensorKind.entries.filter { it.sensorType != null && it in available }
   val hasMicrophone = PhoneSensorKind.Sound in available
@@ -107,8 +110,8 @@ fun PhoneSensorsCard() {
       }
     }
 
-  LaunchedEffect(Unit) {
-    refreshPhoneSensorState(context)
+  LaunchedEffect(account) {
+    refreshPhoneSensorState(context, account)
     while (true) {
       now = Instant.now()
       delay(60_000)

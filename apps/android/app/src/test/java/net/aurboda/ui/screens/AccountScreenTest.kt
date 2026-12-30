@@ -24,6 +24,9 @@ import net.aurboda.accountName
 import net.aurboda.addPendingEntry
 import net.aurboda.api.models.SparklineCardConfig
 import net.aurboda.getPendingEntries
+import net.aurboda.phonesensors.PhoneSensorReading
+import net.aurboda.phonesensors.addPhoneSensorReadings
+import net.aurboda.phonesensors.loadPhoneSensorQueue
 import net.aurboda.waitingEntriesText
 import net.aurboda.widget.ActivityTimerStore
 import net.aurboda.widget.ActivityTimerWidgetProvider
@@ -102,8 +105,17 @@ class AccountScreenTest {
         ),
     )
 
-    private fun waitingText(serverUrl: String, username: String, count: Int = 1) =
-        waitingEntriesText(WaitingEntries(accountName(serverUrl, username), count))
+    private fun waitingText(serverUrl: String, username: String, count: Int = 1, sensorReadings: Int = 0) =
+        waitingEntriesText(WaitingEntries(accountName(serverUrl, username), count, sensorReadings))
+
+    private fun leaveReadingsOf(serverUrl: String, username: String) = addPhoneSensorReadings(
+        ApplicationProvider.getApplicationContext(),
+        accountName(serverUrl, username),
+        listOf("10", "15").map { PhoneSensorReading(metric = "ambient_light", value = 12.5, time = "2026-11-01T08:$it:00Z") },
+    )
+
+    private fun readingsWaiting(serverUrl: String, username: String) =
+        loadPhoneSensorQueue(ApplicationProvider.getApplicationContext(), accountName(serverUrl, username)).size
 
     /** A timer that was running, and a metric chosen, when the account signed in now took the place of this one. */
     private fun leaveTimerOf(serverUrl: String, username: String, metricWidget: Int = 7) {
@@ -127,9 +139,11 @@ class AccountScreenTest {
         queueFor("https://aurboda.net", "ada")
         queueFor("https://aurboda.net", "alice")
         leaveTimerOf("https://aurboda.net", "alice")
+        leaveReadingsOf("https://aurboda.net", "alice")
+        leaveReadingsOf("https://aurboda.net", "ada")
         showAccountAndType("https://aurboda.net")
 
-        composeTestRule.onNodeWithText(waitingText("https://aurboda.net", "alice", count = 2)).assertExists()
+        composeTestRule.onNodeWithText(waitingText("https://aurboda.net", "alice", count = 2, sensorReadings = 2)).assertExists()
         composeTestRule.onNodeWithText("weight", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
 
@@ -140,7 +154,11 @@ class AccountScreenTest {
         composeTestRule.onNodeWithText("Delete").performScrollTo().performClick()
         composeTestRule.onAllNodesWithText("Delete").onLast().performClick()
         composeTestRule.onNodeWithText("alice", substring = true).assertDoesNotExist()
-        composeTestRule.runOnIdle { assertEquals(listOf("ada"), queuedFor()) }
+        composeTestRule.runOnIdle {
+            assertEquals(listOf("ada"), queuedFor())
+            assertEquals(0, readingsWaiting("https://aurboda.net", "alice"))
+            assertEquals(2, readingsWaiting("https://aurboda.net", "ada"))
+        }
     }
 
     @Test
@@ -194,6 +212,19 @@ class AccountScreenTest {
 
         composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
         composeTestRule.runOnIdle { assertEquals("steps of ada", chosenMetric(widget)) }
+    }
+
+    @Test
+    fun `sensor readings from the server's old address can be moved`() {
+        leaveReadingsOf("http://192.168.1.5:8080", "ada")
+        showAccountAndType("https://aurboda.net")
+        composeTestRule.onNodeWithText(waitingText("http://192.168.1.5:8080", "ada", count = 0, sensorReadings = 2)).assertExists()
+        composeTestRule.onNodeWithText("Delete").assertExists()
+
+        composeTestRule.onNodeWithText("Move to this account").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertEquals(2, readingsWaiting("https://aurboda.net", "ada")) }
     }
 
     private fun queuedFor() =

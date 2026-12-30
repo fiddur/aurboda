@@ -40,6 +40,7 @@ fun DestinationPage(
 
         MoreDestination.Sync ->
             HealthConnectScreen(
+                account = credentials.account,
                 apiUrl = credentials.apiUrl,
                 username = credentials.username,
                 authToken = credentials.authToken,

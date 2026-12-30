@@ -25,6 +25,9 @@ import net.aurboda.WaitingEntries
 import net.aurboda.getPendingEntries
 import net.aurboda.movePendingEntries
 import net.aurboda.observePendingEntries
+import net.aurboda.phonesensors.movePhoneSensorReadings
+import net.aurboda.phonesensors.removePhoneSensorReadings
+import net.aurboda.phonesensors.waitingPhoneSensorReadings
 import net.aurboda.removePendingEntriesOf
 import net.aurboda.waitingEntriesText
 import net.aurboda.waitingForOthers
@@ -35,15 +38,16 @@ import net.aurboda.widget.refreshDataWidgets
 import net.aurboda.widget.takeOverWidgetsOf
 
 /**
- * What waits on this phone for other accounts than [account]: how many entries and timers, never what is in them. Also the
- * same user name at another address whose widgets are not set up here, as after a change of the server's address.
+ * What waits on this phone for other accounts than [account]: how much, never what is in it. Also the same user name at
+ * another address whose widgets are not set up here, as after a change of the server's address.
  */
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun WaitingEntriesSection(account: AccountName) {
   val context = LocalContext.current
   fun load(): List<WaitingEntries> {
-    val waiting = waitingForOthers(getPendingEntries(context), ActivityTimerStore.waitingFor(context), account)
+    val waiting =
+      waitingForOthers(getPendingEntries(context), ActivityTimerStore.waitingFor(context), waitingPhoneSensorReadings(context), account)
     val onlySettings = accountsWithWidgetSettings(context).filter { it.username == account.username } - waiting.map { it.account }.toSet()
     return waiting + onlySettings.map { WaitingEntries(it, count = 0) }
   }
@@ -61,6 +65,7 @@ fun WaitingEntriesSection(account: AccountName) {
         canMove = entries.account.username == account.username,
         onMove = {
           movePendingEntries(context, from = entries.account, to = account)
+          movePhoneSensorReadings(context, from = entries.account, to = account)
           takeOverWidgetsOf(context, from = entries.account)
           ActivityTimerWidgetProvider.triggerUpdate(context)
           refreshDataWidgets(context, atOnce = true)
@@ -68,6 +73,7 @@ fun WaitingEntriesSection(account: AccountName) {
         },
         onDelete = {
           removePendingEntriesOf(context, entries.account)
+          removePhoneSensorReadings(context, entries.account)
           ActivityTimerStore.removeTimersOf(context, entries.account)
           waiting = load()
         },
@@ -85,7 +91,7 @@ private fun WaitingEntriesRow(entries: WaitingEntries, canMove: Boolean, onMove:
     Text(waitingEntriesText(entries), style = MaterialTheme.typography.bodyMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (canMove) OutlinedButton(onClick = onMove) { Text("Move to this account") }
-      if (entries.count > 0) OutlinedButton(onClick = { isDeleting = true }) { Text("Delete") }
+      if (entries.total > 0) OutlinedButton(onClick = { isDeleting = true }) { Text("Delete") }
     }
   }
 

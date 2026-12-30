@@ -51,11 +51,16 @@ already sent stay.
 - Every interval an alarm wakes the service, which takes **one reading per enabled sensor** (it
   listens for at most three seconds) and stops listening until the next one. The alarm is inexact:
   the phone may stretch the interval while it is idle or in battery saving.
-- Readings queue on the phone (up to 5000; beyond that the oldest are dropped) and are sent right
+- Readings queue on the phone (up to 5000 for each account; beyond that the oldest are dropped) and are sent right
   after each reading with `POST /api/metrics/bulk` (`source: "phone_sensors"`) when the server is
   reachable. A batch that does not get through (no connection, a server error, a signed-out or
   read-only account) stays queued for the next reading; a reading or batch the server refuses as
   invalid is dropped. This needs neither Health Connect nor background sync.
+- If more than one account is used on the phone, the settings are shared: recording goes on, for the
+  account that is signed in, until somebody turns it off. A reading belongs to the account that was
+  signed in when it was taken, or that last was. What could not be sent waits for that account and
+  goes out with the first reading after it has signed in again. **More → Account & server** says how
+  many readings wait for another account.
 - Recording resumes after a reboot or an app update, and when the app is opened after the system
   stopped it. When the system stops the app, recording (not only the sound level) can stay stopped
   until Aurboda is opened or the phone restarts: Android refuses to start a foreground service from

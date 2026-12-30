@@ -58,12 +58,18 @@ class PendingDataStoreTest {
 
         assertEquals(
             listOf(WaitingEntries(alice.account, 2), WaitingEntries(aliceAtHome, 1)),
-            waitingForOthers(queue, emptyList(), carol.account),
+            waitingForOthers(queue, emptyList(), emptyMap(), carol.account),
         )
         val dave = accountName("https://aurboda.example", "dave")
+        val erin = accountName("https://aurboda.example", "erin")
         assertEquals(
-            listOf(WaitingEntries(alice.account, 3), WaitingEntries(aliceAtHome, 1), WaitingEntries(dave, 1)),
-            waitingForOthers(queue, listOf(alice.account, dave, carol.account), carol.account),
+            listOf(WaitingEntries(alice.account, 3, 40), WaitingEntries(aliceAtHome, 1), WaitingEntries(dave, 1), WaitingEntries(erin, 0, 2)),
+            waitingForOthers(
+                queue,
+                listOf(alice.account, dave, carol.account),
+                mapOf(erin to 2, alice.account to 40, carol.account to 7),
+                carol.account,
+            ),
         )
         assertEquals(
             "2 entries wait for alice on aurboda.example. They can be sent once alice signs in there on this phone.",
@@ -76,6 +82,14 @@ class PendingDataStoreTest {
         assertEquals(
             "The widget settings of alice on http://192.168.1.5:8080 are still on this phone.",
             waitingEntriesText(WaitingEntries(aliceAtHome, 0)),
+        )
+        assertEquals(
+            "1 entry and 40 sensor readings wait for alice on aurboda.example. They can be sent once alice signs in there on this phone.",
+            waitingEntriesText(WaitingEntries(alice.account, 1, 40)),
+        )
+        assertEquals(
+            "1 sensor reading waits for alice on aurboda.example. It can be sent once alice signs in there on this phone.",
+            waitingEntriesText(WaitingEntries(alice.account, 0, 1)),
         )
     }
 

@@ -93,8 +93,10 @@ entries wait for which other account, never what is in them, with **Delete**. Wh
 one and only the server's address differs, **Move to this account** is there too, for a server that got another
 address, also when nothing waits but a widget on the home screen was set up at that address and is not now
 (`accountsWithWidgetSettings`). The [timer widgets](#activity-timer-widgets)' timers that are still to be sent are
-counted, moved and deleted with them. A treadmill session is the account's that was signed in when the belt started. If the app
-was signed out then, it is the account's that is signed in when the session ends, or last was (`CredentialsManager.lastAccount`:
+counted, moved and deleted with them, and so are the readings of the [phone sensors](#phone-sensors), which it counts
+apart ("1 entry and 40 sensor readings wait for …"). A treadmill session is the account's that was signed in when the
+belt started. If the app was signed out then, it is the account's that is signed in when the session ends, or last was
+(`CredentialsManager.lastAccount`:
 signing out removes the token and keeps the server and the user name). A session that was not logged
 automatically is the account's that logs it on the **Live** screen. What a version that did not name the account left queued goes to the account signed in at the update
 or, with none, to the first one to sign in after it.
@@ -761,8 +763,8 @@ or a token a page handed back. Requests under way with the old token are answere
 
 The app leaves its sign-in store (`AurbodaSecurePrefs`) and the local ActivityWatch key out of Android's
 cloud backup and device transfer: both are encrypted with a key that never leaves the device, so a copy
-could not be read elsewhere. A restored or transferred install asks to sign in again; Add entries that moved with
-it wait there for their account. The stores with data
+could not be read elsewhere. A restored or transferred install asks to sign in again; Add entries and sensor readings
+that moved with it wait there for their account. The stores with data
 still queued for upload (`PendingDataStore`, the phone sensors' `PhoneSensors` and the timer widgets'
 `activity_timers`) are left out of cloud backup but move with a direct device transfer on Android 12 and
 newer. The last two hold their settings as well, so after a cloud restore the phone sensors are off until
@@ -850,7 +852,7 @@ keeps its setting throughout.
 The Sync tab's **Phone sensors** card (`ui/screens/PhoneSensorsCard.kt`) turns on recording of the
 phone's own light, pressure, temperature and humidity sensors, and the sound level through the
 microphone, as metrics, every 5 to 60 minutes. The
-settings and the queue of readings are per device, in `SharedPreferences` (`PhoneSensorStore.kt`).
+settings and the queue of readings are kept in `SharedPreferences` (`PhoneSensorStore.kt`).
 A foreground service of type `health` (`phonesensors/PhoneSensorService.kt`), woken by an inexact
 `AlarmManager` alarm (`PhoneSensorAlarmReceiver`), takes one reading per sensor
 (`PhoneSensorSampler.kt`) and sends the queue to `POST /metrics/bulk` (`PhoneSensorUpload.kt`);
@@ -860,6 +862,15 @@ only while the app is visible, so it falls back to `health` alone otherwise and 
 `PhoneSensorService.ensureRunning` on every resume to win the microphone back (a resume takes no
 reading of its own). It is separate from
 the BLE `SensorService`. See [phone-sensors.md](phone-sensors.md).
+
+**Whose a reading is.** The settings are the phone's: recording goes on through a sign-out, and when another account
+signs in. A reading is the account's that is signed in when it is taken, or that last was
+(`CredentialsManager.lastAccount`), and only that one is sent it and shown it on the card. So each account has its own
+queue, of up to 5000 readings, and its own latest readings, under `<server>/<user>/queue` and `<server>/<user>/latest` in
+the same preferences. What waits for an account goes out with the first reading after it has signed in again; until then
+**Account & server** counts it ("Whose an entry is" under [Navigation](#navigation)). What an older version kept, and what
+was read before any account was known, is under `queue` and `latest` alone. The next reading gives it to the account
+signed in, or that last was, and with neither the next sign-in does.
 
 ## Home-screen widgets
 
