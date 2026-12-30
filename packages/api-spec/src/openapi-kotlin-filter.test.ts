@@ -151,3 +151,24 @@ describe('kotlinOpenApiDocument and defaults', () => {
     assert.deepEqual(withDefaults.components.schemas.AllDefaulted.required, ['pages'])
   })
 })
+
+describe('kotlinOpenApiDocument with an assessment challenge', () => {
+  it('leaves the scorecard out of the spec, with what only it reached', () => {
+    const { schemas } = kotlinOpenApiDocument({
+      components: {
+        schemas: {
+          Card: { properties: { name: { type: 'string' } }, type: 'object' },
+          ChallengeSpec: {
+            properties: { scorecard: ref('Card'), unit: { type: 'string' } },
+            required: ['unit'],
+            type: 'object',
+          },
+        },
+      },
+      paths: { '/challenges': { get: jsonResponse(ref('ChallengeSpec')) } },
+    }).components
+    assert.deepEqual(schemas, {
+      ChallengeSpec: { properties: { unit: { type: 'string' } }, required: ['unit'], type: 'object' },
+    })
+  })
+})

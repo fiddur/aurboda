@@ -179,6 +179,7 @@
     "GET /autoshare-rules",
     "GET /challenges",
     "GET /challenges/discover",
+    "GET /challenges/own-tests",
     "GET /challenges/participations/mine",
     "GET /challenges/participations/{id}",
     "GET /challenges/preview",

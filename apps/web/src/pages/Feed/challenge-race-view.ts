@@ -10,6 +10,7 @@ import {
   type ChallengeStanding,
   competitionRanks,
   type FeedStructuredChallenge,
+  isChangeAggregation,
   type PublicChallenge,
   type QuantChallengeDocument,
   type QuantStandings,
@@ -20,8 +21,8 @@ import type { LineSeriesData } from '../../components/charts/TrendLineChart'
 
 import { memberColor, standingColor } from '../Challenges/member-colors'
 import { toCumulativeSeries } from '../Challenges/race-series'
-import { describeSpec, standingLabel, totalHeader } from '../Challenges/spec-label'
-import { challengeLink, memberLabel, standingsRaceSeries } from './timeline-challenge'
+import { changeFormat, describeSpec, standingLabel, totalHeader } from '../Challenges/spec-label'
+import { challengeLink, memberLabel, scoringAggregation, standingsRaceSeries } from './timeline-challenge'
 
 export interface ChallengeRaceRow {
   key: string
@@ -45,8 +46,8 @@ export interface ChallengeRaceView {
   series: LineSeriesData[]
   xDomain: [Date, Date]
   rows: ChallengeRaceRow[]
-  /** The lines are changes in percent, which can go below 0. */
-  percentChange: boolean
+  /** How the lines' values are written when they are changes, which can go below 0. */
+  changeFormat?: (value: number) => string
   /** When a snapshot was taken; absent for live standings. */
   asOf?: string
 }
@@ -61,7 +62,9 @@ const raceDomain = (start: string, end: string): [Date, Date] => [
 export const structuredRaceView = (structured: FeedStructuredChallenge): ChallengeRaceView => {
   const { challenge, standings } = structured
   const spec = challenge.aurboda?.spec
+  const aggregation = scoringAggregation(challenge.scoring)
   return {
+    changeFormat: changeFormat(aggregation),
     link: challengeLink(challenge.url),
     name: challenge.name,
     rows: (standings?.members ?? []).map((member, i) => ({
@@ -72,10 +75,9 @@ export const structuredRaceView = (structured: FeedStructuredChallenge): Challen
       stale: member.stale,
       ...memberLabel(structured, member),
     })),
-    percentChange: challenge.scoring === 'percentChange',
     series: standingsRaceSeries(structured),
     specLabel: spec ? describeSpec(spec) : `${challenge.metric} · ${challenge.scoring}`,
-    totalHeader: spec ? totalHeader(spec) : challenge.scoring === 'percentChange' ? 'Change' : 'Total',
+    totalHeader: spec ? totalHeader(spec) : isChangeAggregation(aggregation) ? 'Change' : 'Total',
     xDomain: raceDomain(challenge.startTime, challenge.endTime),
     ...(standings ? { asOf: standings.asOf } : {}),
   }
@@ -96,6 +98,7 @@ export const liveRaceView = (
   const { spec } = challenge
   const ranks = competitionRanks(active.map((s) => standingScore(spec.aggregation, s)))
   return {
+    changeFormat: changeFormat(spec.aggregation),
     link: challengeLink(challenge.share_url),
     name: challenge.name,
     rows: active.map((s, i) => ({
@@ -106,7 +109,6 @@ export const liveRaceView = (
       stale: s.stale,
       ...standingLabel(spec, s),
     })),
-    percentChange: spec.aggregation === 'pct_change',
     series: active
       .map((s, i) =>
         toCumulativeSeries(

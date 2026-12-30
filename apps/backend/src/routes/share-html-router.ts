@@ -180,6 +180,7 @@ export const createShareResolvers = (): Pick<
           filter_value: challenge.spec.filter_value,
           measure: challenge.spec.measure,
           pattern: challenge.spec.pattern,
+          scorecard: challenge.spec.scorecard,
           source_type: challenge.spec.source_type,
           unit: challenge.spec.unit,
         },

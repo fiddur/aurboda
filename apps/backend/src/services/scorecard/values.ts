@@ -104,6 +104,26 @@ const bestIn = (
   return best && resultOf(best)
 }
 
+/** What a source reads, in time order. */
+const listOf = (source: ScorecardSource, inputs: ScorecardInputs): readonly Timed[] =>
+  source.type === 'metric'
+    ? (inputs.metrics.get(source.metric) ?? [])
+    : (inputs.records.get(recordKey(exerciseRef(source), source.measure)) ?? [])
+
+/** Whether a sample is from one of the data sources the row names. */
+const allowedBy = (source: ScorecardSource): ((s: Timed) => boolean) => {
+  const allowed = source.type === 'metric' && source.sources ? new Set(source.sources) : undefined
+  return (s) => !allowed || (s.source !== undefined && allowed.has(s.source))
+}
+
+/** Every result a source counts, in time order. */
+export const sourceResults = (source: ScorecardSource, inputs: ScorecardInputs): Result[] =>
+  listOf(source, inputs).filter(allowedBy(source)).map(resultOf)
+
+/** Whether a source is read as its latest result or as its best, and then which way is best (a record is always highest). */
+export const pickOf = (source: ScorecardSource, better: Better): 'latest' | Better =>
+  source.type === 'record' ? 'higher' : source.pick === 'best' ? better : 'latest'
+
 const found = (r: Result, windowMonths: number): SourceValue => ({
   at: r.at,
   expires_at: addMonths(r.at, windowMonths),
@@ -123,16 +143,13 @@ export const sourceValue = (
   at: Date,
 ): SourceValue => {
   const start = windowStart(at, windowMonths).getTime()
-  const list: readonly Timed[] =
-    source.type === 'metric'
-      ? (inputs.metrics.get(source.metric) ?? [])
-      : (inputs.records.get(recordKey(exerciseRef(source), source.measure)) ?? [])
+  const list = listOf(source, inputs)
   const from = firstAfter(list, start)
   const to = firstAfter(list, at.getTime())
-  const allowed = source.type === 'metric' && source.sources ? new Set(source.sources) : undefined
-  const keep = (s: Timed): boolean => !allowed || (s.source !== undefined && allowed.has(s.source))
+  const keep = allowedBy(source)
+  const direction = pickOf(source, better)
 
-  if (source.type === 'metric' && source.pick !== 'best') {
+  if (direction === 'latest') {
     for (let i = to - 1; i >= 0; i--) {
       const s = list[i] as Timed
       if (!keep(s)) continue
@@ -141,7 +158,6 @@ export const sourceValue = (
     return {}
   }
 
-  const direction = source.type === 'record' ? 'higher' : better
   const inside = bestIn(list, from, to, direction, keep)
   if (inside) return found(inside, windowMonths)
   const expired = bestIn(list, 0, from, direction, keep)

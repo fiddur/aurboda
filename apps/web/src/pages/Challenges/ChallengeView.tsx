@@ -10,10 +10,11 @@ import { useMemo } from 'preact/hooks'
 
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
 import { podiumMedal } from '../../utils/podium'
+import { CompareTable } from './CompareTable'
 import { LeaderboardTotal } from './LeaderboardTotal'
 import { memberColor, standingColor } from './member-colors'
 import { formatChallengeWindow, formatUpdated, toCumulativeSeries } from './race-series'
-import { describeSpecWithUnit, standingLabel, totalHeader } from './spec-label'
+import { changeFormat, describeSpecWithUnit, standingLabel, totalHeader } from './spec-label'
 import './style.css'
 
 const shortHost = (identityBaseUrl: string): string => {
@@ -32,6 +33,8 @@ export function ChallengeView({
   failed = false,
   attribution,
   actions,
+  ownTests,
+  you,
 }: {
   challenge: PublicChallenge
   standings: ChallengeStanding[] | undefined
@@ -40,6 +43,9 @@ export function ChallengeView({
   failed?: boolean
   attribution: ComponentChildren
   actions: ComponentChildren
+  ownTests?: ComponentChildren
+  /** The viewer's own profile address, whose column comes first in the comparison. */
+  you?: string
 }) {
   const standings = (allStandings ?? []).filter((s) => s.status === 'active')
   // Once the window has closed, medal the podium (equal totals share a rank) like
@@ -96,7 +102,7 @@ export function ChallengeView({
             color={memberColor(0)}
             multiSeries={series}
             height={280}
-            percentChange={spec.aggregation === 'pct_change'}
+            changeFormat={changeFormat(spec.aggregation)}
             // end_ts is the exclusive window end (midnight after the last day); step back
             // one ms so the axis ends on the inclusive last competing day (matching the
             // header) rather than drawing a trailing tick on the day after.
@@ -153,6 +159,8 @@ export function ChallengeView({
           </tbody>
         </table>
       )}
+      {ownTests}
+      <CompareTable spec={spec} standings={standings} you={you} />
     </>
   )
 }

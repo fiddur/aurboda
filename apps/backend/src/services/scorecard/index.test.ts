@@ -212,3 +212,24 @@ describe('scorecard service', () => {
     expect(await service.restorable('alice')).toBe(false)
   })
 })
+
+describe('local_only', () => {
+  test('marks a custom metric and an exercise given by name, not a catalogue metric', async () => {
+    const row = (id: string, source: object) => ({ id, name: id, source })
+    const areas = [
+      {
+        id: 'a',
+        name: 'A',
+        rows: [
+          row('built_in', metricSource),
+          row('catalogue', { metric: 'broad_jump', type: 'metric' }),
+          row('custom', { metric: 'my_own_metric', type: 'metric' }),
+          row('named', { exercise_name: 'My lift', measure: 'max_reps', type: 'record' }),
+        ],
+      },
+    ]
+    const result = await fakeScorecardService().set('alice', definition({ areas }))
+    const marked = result.success ? result.data.areas[0].rows.filter((r) => r.local_only) : []
+    expect(marked.map(({ id }) => id)).toEqual(['custom', 'named'])
+  })
+})

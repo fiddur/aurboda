@@ -4,7 +4,11 @@
  * The series is the change of that score: a bucket holds the percentage points gained or lost in it, so
  * the buckets add up to the score the way those of a `sum` challenge do.
  */
-import { type ChartDataBucket, IMPROVEMENT_BASELINE_DAYS } from '@aurboda/api-spec'
+import {
+  type ChallengeBreakdownItem,
+  type ChartDataBucket,
+  IMPROVEMENT_BASELINE_DAYS,
+} from '@aurboda/api-spec'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -22,7 +26,6 @@ export interface Improvement {
 }
 
 interface ImprovementInput {
-  better: 'higher' | 'lower'
   bucketOf: (time: Date) => string
   /** The calendar day of a moment, in the challenge's time zone */
   dayOf: (time: Date) => string
@@ -48,7 +51,6 @@ const isBefore =
     time < start && time >= baselineSince(start)
 
 export const improvementSeries = ({
-  better,
   bucketOf,
   dayOf,
   end,
@@ -56,8 +58,7 @@ export const improvementSeries = ({
   readings,
   start,
 }: ImprovementInput): Improvement => {
-  const next = (held: number, value: number): number =>
-    level === 'latest' ? value : better === 'higher' ? Math.max(held, value) : Math.min(held, value)
+  const next = (held: number, value: number): number => (level === 'latest' ? value : Math.max(held, value))
   const levelOf = (values: Reading[]): number => values.map((r) => r.value).reduce(next)
 
   const sorted = byTime(readings)
@@ -79,8 +80,7 @@ export const improvementSeries = ({
       ? inside
       : inside.filter((r) => first && r.time > first.time && dayOf(r.time) !== firstDay)
 
-  const changeAt = (value: number): number =>
-    round2(((better === 'higher' ? value - baseline : baseline - value) / baseline) * 100)
+  const changeAt = (value: number): number => round2(((value - baseline) / baseline) * 100)
 
   const changes = new Map<string, number>()
   let current = baseline
@@ -100,16 +100,44 @@ export const improvementSeries = ({
   }
 }
 
+const timesOf = (parts: Reading[][]): Date[] =>
+  [...new Set(parts.flat().map((r) => r.time.getTime()))]
+    .toSorted((a, b) => a - b)
+    .map((time) => new Date(time))
+
+/** The moment the start values of a composite are from. */
+const baselineTime = (times: Date[], start: Date): Date | undefined =>
+  times.findLast((time) => isBefore(start)({ time })) ?? times.find((time) => time >= start)
+
+/**
+ * What each part of `compositeReadings` had at the start and has now. One that the composite leaves out,
+ * as it got its first reading later, has no start value.
+ */
+export const compositeBreakdown = (
+  parts: { id: string; readings: Reading[] }[],
+  { end, start }: { end: Date; start: Date },
+): ChallengeBreakdownItem[] => {
+  const inside = parts.map(({ id, readings }) => ({
+    id,
+    readings: byTime(readings.filter((r) => r.time < end)),
+  }))
+  const from = baselineTime(timesOf(inside.map(({ readings }) => readings)), start)
+  if (from === undefined) return parts.map(({ id }) => ({ baseline: null, current: null, id }))
+  return inside.map(({ id, readings }) => {
+    const now = readings.findLast((r) => r.time >= from)
+    const first = readings.find((r) => r.time.getTime() === from.getTime())
+    return { baseline: first ? round2(first.value) : null, current: now ? round2(now.value) : null, id }
+  })
+}
+
 /**
  * One series out of several measured on the same days (the muscle groups of the overall strength score): the
  * mean of the ones that have a reading at the baseline, for the baseline and every later moment, so that one
  * that gets its first reading later moves nothing. One without a reading at a moment keeps its last.
  */
 export const compositeReadings = (parts: Reading[][], start: Date): Reading[] => {
-  const times = [...new Set(parts.flat().map((r) => r.time.getTime()))]
-    .toSorted((a, b) => a - b)
-    .map((time) => new Date(time))
-  const from = times.findLast((time) => isBefore(start)({ time })) ?? times.find((time) => time >= start)
+  const times = timesOf(parts)
+  const from = baselineTime(times, start)
   if (from === undefined) return []
 
   const members = parts

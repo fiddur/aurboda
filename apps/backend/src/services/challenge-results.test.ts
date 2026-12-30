@@ -54,6 +54,7 @@ const challenge = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord =>
     filter_value: null,
     measure: null,
     pattern: 'steps',
+    scorecard: null,
     source_type: 'metric',
     unit: 'steps',
   },

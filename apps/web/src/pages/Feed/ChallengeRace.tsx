@@ -26,7 +26,7 @@ export const ChallengeRace = ({ view, height = 280 }: { view: ChallengeRaceView;
           multiSeries={view.series}
           height={height}
           xDomain={view.xDomain}
-          percentChange={view.percentChange}
+          changeFormat={view.changeFormat}
         />
       </div>
     ) : (

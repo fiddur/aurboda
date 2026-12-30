@@ -5,7 +5,8 @@
  * paths reached. A property with a `default` is required in the document (the server always sends
  * it), but the generator writes that default into Kotlin only for a plain boolean, number or
  * string; any other such property leaves `required`, so that a server without the field still
- * decodes (into `null`).
+ * decodes (into `null`). `kotlinSkippedProperties` leaves out what no Kotlin code reads and the
+ * generated model could not decode.
  */
 
 export const kotlinSkippedPaths: readonly string[] = [
@@ -18,6 +19,15 @@ export const kotlinSkippedPaths: readonly string[] = [
   '/public/{username}/{slug}',
   '/shared-dashboards/{id}/data',
 ]
+
+/**
+ * A scorecard's `source` becomes a sealed interface without serializable subclasses, so one assessment
+ * challenge would fail the decoding of the app's whole list of challenges.
+ */
+const kotlinSkippedProperties: Readonly<Record<string, readonly string[]>> = {
+  ChallengeSpec: ['scorecard'],
+  ChallengeSpecOutput: ['scorecard'],
+}
 
 export const isKotlinSkippedPath = (path: string): boolean =>
   kotlinSkippedPaths.some((skipped) => path === skipped || path.startsWith(`${skipped}/`))
@@ -83,15 +93,33 @@ const withoutUndefaultedRequired = (schema: unknown): unknown => {
   return stillRequired.length > 0 ? { ...rest, properties, required: stillRequired } : { ...rest, properties }
 }
 
+const withoutSkippedProperties = (name: string, schema: unknown): unknown => {
+  const skipped = kotlinSkippedProperties[name]
+  if (!skipped || schema == null || typeof schema !== 'object' || !('properties' in schema)) return schema
+  const properties = Object.fromEntries(
+    Object.entries(schema.properties ?? {}).filter(([property]) => !skipped.includes(property)),
+  )
+  return { ...schema, properties }
+}
+
 /**
  * Components no path reaches in the full document (a model registered for clients, such as
  * `WellKnownAurboda`) stay, with everything they reach: they were never there for a path.
  */
 export const kotlinOpenApiDocument = <T extends OpenApiLike>(document: T): T => {
-  const components = (document.components ?? {}) as Components
+  const documented = (document.components ?? {}) as Components
+  const components: Components = {
+    ...documented,
+    schemas: Object.fromEntries(
+      Object.entries(documented.schemas ?? {}).map(([name, schema]) => [
+        name,
+        withoutSkippedProperties(name, schema),
+      ]),
+    ),
+  }
   const allPaths = (document.paths ?? {}) as Record<string, unknown>
-  const reachedByPaths = reachableRefs(components, [allPaths])
-  const registered = componentRefs(components).filter((ref) => !reachedByPaths.has(ref))
+  const reachedByPaths = reachableRefs(documented, [allPaths])
+  const registered = componentRefs(documented).filter((ref) => !reachedByPaths.has(ref))
   const paths = Object.fromEntries(Object.entries(allPaths).filter(([path]) => !isKotlinSkippedPath(path)))
   const kept = reachableRefs(components, [paths], registered)
   const schemas = Object.fromEntries(

@@ -9,7 +9,7 @@ const october = (overrides: Partial<ResolvedChallenge> = {}): ResolvedChallenge 
   is_public: true,
   members: [],
   name: 'October steps',
-  spec: { aggregation: 'sum', pattern: 'steps', source_type: 'metric', unit: 'steps' },
+  spec: { aggregation: 'sum', pattern: 'steps', scorecard: null, source_type: 'metric', unit: 'steps' },
   start_ts: '2026-10-04T00:00:00.000Z',
   timezone: 'UTC',
   ...overrides,
@@ -54,7 +54,13 @@ describe('describeChallenge', () => {
   test('an ended activity-type challenge is measured by the activity name', () => {
     const d = describeChallenge(
       october({
-        spec: { aggregation: 'sum', pattern: 'trail_running', source_type: 'activity_type', unit: 'km' },
+        spec: {
+          aggregation: 'sum',
+          pattern: 'trail_running',
+          scorecard: null,
+          source_type: 'activity_type',
+          unit: 'km',
+        },
       }),
       new Date('2026-11-05T12:00:00Z'),
     )
@@ -72,6 +78,7 @@ describe('describeChallenge', () => {
     const pushUps = {
       aggregation: 'max',
       pattern: 'strength_training',
+      scorecard: null,
       source_type: 'activity_type',
       unit: 'reps',
     } as const
@@ -93,7 +100,7 @@ describe('describeChallenge', () => {
 
   test('an improvement says so', () => {
     const now = new Date('2026-10-20T12:00:00Z')
-    const spec = { aggregation: 'pct_change', unit: '%' } as const
+    const spec = { aggregation: 'pct_change', scorecard: null, unit: '%' } as const
     expect(
       describeChallenge(
         october({ spec: { ...spec, pattern: 'strength_score', source_type: 'metric' } }),
@@ -114,6 +121,19 @@ describe('describeChallenge', () => {
         now,
       ).measure,
     ).toBe('Push-ups · most reps in a set · improvement')
+  })
+
+  test('an assessment is named by its scorecard', () => {
+    const spec = {
+      aggregation: 'change',
+      pattern: 'scorecard',
+      scorecard: { name: 'Our tests' },
+      source_type: 'scorecard',
+      unit: 'points',
+    } as const
+    expect(describeChallenge(october({ spec }), new Date('2026-10-20T12:00:00Z')).measure).toBe(
+      'Our tests · points gained',
+    )
   })
 })
 

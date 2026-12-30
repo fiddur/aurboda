@@ -46,9 +46,14 @@ export type FitnessScoreRefreshResult =
   | { skipped: true }
   | { removed: number; skipped: false; written: number }
 
+type StampInputDeps = Pick<
+  FitnessScoreMetricDeps,
+  'catalogVersion' | 'expandActivityTypes' | 'getMetricChangeAggregates' | 'getStrengthScoreInputAggregates'
+>
+
 const recordInputs = async (
   user: string,
-  deps: FitnessScoreMetricDeps,
+  deps: StampInputDeps,
 ): Promise<FitnessScoreStampInputs['records']> => {
   const activityTypes = await deps.expandActivityTypes(user, [STRENGTH_SCORE_ACTIVITY_TYPE])
   return {
@@ -56,6 +61,25 @@ const recordInputs = async (
     aggregates: await deps.getStrengthScoreInputAggregates(user, activityTypes),
     catalog_version: deps.catalogVersion(),
   }
+}
+
+/** When what the areas' rows read last changed, from a few aggregates instead of the data itself. */
+export const readStampInputs = async (
+  user: string,
+  areas: ScorecardRecord['areas'],
+  deps: StampInputDeps,
+): Promise<Pick<FitnessScoreStampInputs, 'metrics' | 'records'>> => {
+  const needed = neededInputs(areas)
+  const metrics = new Set([
+    ...needed.metrics,
+    ...(needed.height ? ['height'] : []),
+    ...(needed.bodyweight ? ['weight'] : []),
+  ])
+  const [aggregates, records] = await Promise.all([
+    deps.getMetricChangeAggregates(user, [...metrics]),
+    needed.exercises.size > 0 ? recordInputs(user, deps) : Promise.resolve(undefined),
+  ])
+  return { metrics: aggregates, ...(records && { records }) }
 }
 
 /**
@@ -74,17 +98,9 @@ export const refreshFitnessScoreMetric = async (
     deps.getUserSettings(user),
     deps.getDerivedMetricStamp(user, FITNESS_SCORE_STATE_NAME),
   ])
-  const needed = scorecard ? neededInputs(scorecard.areas) : undefined
-  const metrics = needed
-    ? [...needed.metrics, ...(needed.height ? ['height'] : []), ...(needed.bodyweight ? ['weight'] : [])]
-    : []
-  const [aggregates, records] = await Promise.all([
-    needed ? deps.getMetricChangeAggregates(user, [...new Set(metrics)]) : Promise.resolve({}),
-    needed && needed.exercises.size > 0 ? recordInputs(user, deps) : Promise.resolve(undefined),
-  ])
+  const inputs = scorecard ? await readStampInputs(user, scorecard.areas, deps) : { metrics: {} }
   const stamp = fitnessScoreStamp({
-    metrics: aggregates,
-    ...(records && { records }),
+    ...inputs,
     scorecard: scorecard && { id: scorecard.id, updated_at: scorecard.updated_at },
     sex: settings?.sex ?? null,
     timezone,
