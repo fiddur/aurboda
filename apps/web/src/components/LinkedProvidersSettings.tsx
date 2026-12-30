@@ -13,7 +13,14 @@ import {
   unlinkOidc,
 } from '../state/api'
 import { auth, ensureStatusLoaded, oidcDynamicRegistration } from '../state/auth'
-import { isLastLoginMethod, linkPlace, oidcErrorMessage, unlinkedProviders } from '../utils/oidc'
+import {
+  isLastLoginMethod,
+  isUsableLink,
+  linkPlace,
+  oidcErrorMessage,
+  unlinkBlockedText,
+  unlinkedProviders,
+} from '../utils/oidc'
 import { AddLoginMethodNotice } from './AddLoginMethodNotice'
 import { OidcButtons } from './OidcButtons'
 import { SettingsSection } from './SettingsSection'
@@ -31,16 +38,18 @@ const formatDate = (iso: string | null): string =>
 
 function LinkList({
   links,
-  lastMethod,
+  loginMethods,
   busy,
   onUnlink,
 }: {
   links: OidcLink[]
-  lastMethod: boolean
+  loginMethods: number
   busy: boolean
   onUnlink: (id: string, name: string) => void
 }) {
   if (links.length === 0) return <p class="no-data">No provider linked yet.</p>
+  const isLast = (link: OidcLink) => isLastLoginMethod(link, loginMethods)
+  const blocked = unlinkBlockedText(links, loginMethods)
   return (
     <>
       <ul class="linked-providers-list">
@@ -50,13 +59,14 @@ function LinkList({
               <span class="linked-provider-name">{link.provider_display_name}</span>
               <span class="linked-provider-meta">
                 {link.email ? `${link.email} · ` : ''}last used {formatDate(link.last_login_at)}
+                {isUsableLink(link) ? '' : ' · turned off on this server'}
               </span>
             </span>
             <button
               type="button"
               class="btn-secondary"
-              disabled={lastMethod || busy}
-              title={lastMethod ? 'This is your only way to log in' : undefined}
+              disabled={isLast(link) || busy}
+              title={isLast(link) ? 'You have no other way to log in' : undefined}
               onClick={() => onUnlink(link.id, link.provider_display_name)}
             >
               Unlink
@@ -64,11 +74,7 @@ function LinkList({
           </li>
         ))}
       </ul>
-      {lastMethod && (
-        <p class="unlink-blocked">
-          This is your only way to log in: add a passkey or link another provider before unlinking it.
-        </p>
-      )}
+      {blocked && <p class="unlink-blocked">{blocked}</p>}
     </>
   )
 }
@@ -196,7 +202,6 @@ export function LinkedProvidersSettings({
   const links = data?.links ?? []
   if (!isLoading && providers.length === 0 && links.length === 0 && !findable) return null
 
-  const lastMethod = isLastLoginMethod(data?.login_methods ?? 0)
   const linkable = unlinkedProviders(providers, links)
 
   const onUnlink = (id: string, name: string) => {
@@ -217,7 +222,12 @@ export function LinkedProvidersSettings({
       <AddLoginMethodNotice show={addLoginMethod} />
       {linked && !error && <p class="recovery-prompt">The provider is linked. You can now log in with it.</p>}
 
-      <LinkList links={links} lastMethod={lastMethod} busy={unlinkMut.isPending} onUnlink={onUnlink} />
+      <LinkList
+        links={links}
+        loginMethods={data?.login_methods ?? 0}
+        busy={unlinkMut.isPending}
+        onUnlink={onUnlink}
+      />
 
       {error && <p class="error">{error}</p>}
 

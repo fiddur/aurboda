@@ -1228,7 +1228,7 @@ const main = async () => {
   const adminAudit = createAdminAudit({ getAdmins: () => centralDb.getAdmins(), write: auditLog })
 
   const loginMethods = createLoginMethodCounter({
-    countOidcLinks: centralDb.countOidcLinks,
+    countEnabledOidcLinks: centralDb.countEnabledOidcLinks,
     countPasskeys,
     getPasswordLogin: centralDb.getPasswordLogin,
   })

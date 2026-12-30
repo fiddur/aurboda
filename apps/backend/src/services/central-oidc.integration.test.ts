@@ -130,8 +130,14 @@ describe('central OIDC store', () => {
     expect(await a.getOidcLinkBySubject('https://other', 's1')).toBeNull()
     expect((await a.listOidcLinksForUser('ada')).map((l) => l.id)).toEqual([link!.id])
     expect((await a.listOidcLinksForProvider('google')).map((l) => l.username)).toEqual(['ada'])
-    expect(await a.countOidcLinks('ada')).toBe(1)
-    expect(await a.countOidcLinks('bob')).toBe(0)
+    expect(await a.countEnabledOidcLinks('ada')).toBe(1)
+    expect(await a.countEnabledOidcLinks('bob')).toBe(0)
+
+    await a.updateOidcProvider('google', { enabled: false })
+    expect(await a.countEnabledOidcLinks('ada')).toBe(0)
+    expect(await a.listOidcLinksForUser('ada')).toMatchObject([{ provider_enabled: false }])
+    await a.updateOidcProvider('google', { enabled: true })
+    expect(await a.listOidcLinksForUser('ada')).toMatchObject([{ provider_enabled: true }])
 
     const at = new Date('2026-11-16T10:00:00Z')
     await a.recordOidcLogin(link!.id, null, at)
@@ -144,7 +150,7 @@ describe('central OIDC store', () => {
 
     expect(await a.deleteOidcLink('bob', link!.id)).toBe(false)
     expect(await a.deleteOidcLink('ada', link!.id)).toBe(true)
-    expect(await a.countOidcLinks('ada')).toBe(0)
+    expect(await a.countEnabledOidcLinks('ada')).toBe(0)
   })
 
   test('deleting a provider deletes its links, flows and codes', async () => {
@@ -168,7 +174,7 @@ describe('central OIDC store', () => {
     })
     expect(await a.deleteOidcProvider('google')).toBe(2)
     expect(await a.deleteOidcProvider('google')).toBeNull()
-    expect(await a.countOidcLinks('s1')).toBe(0)
+    expect(await a.countEnabledOidcLinks('s1')).toBe(0)
     expect(await a.takeOidcFlow('h')).toBeNull()
   })
 

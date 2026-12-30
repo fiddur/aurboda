@@ -55,8 +55,8 @@ linked accounts) while any account is linked to it: those accounts would lose th
 it. Unlink them, or delete the provider and add a new one.
 
 Deleting a provider deletes every link to it. When a linked user would be left with no way to log
-in (no usable password, no passkey, no other link), the delete is refused with the count, and
-the admin can delete anyway.
+in (no usable password, no passkey, no link to another provider that is turned on), the delete is
+refused with the count, and the admin can delete anyway.
 
 The same is available over REST (`/admin/oidc-providers`) and MCP (`list_oidc_providers`,
 `add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider`), admin-only. All but the list need a
@@ -327,10 +327,13 @@ An account created through a provider has a password nobody knows. Setting one t
 ## The last login method
 
 The ways into an account are its password (unless the account was created through a provider and
-no password was set since), each passkey and each provider link. Unlinking a provider and deleting
-a passkey are refused while it is the last one, and so is removing the password. Two of these at once run
+no password was set since), each passkey and each link to a provider that is turned on. Unlinking a
+provider and deleting a passkey are refused while it is the last one, and so is removing the password.
+A link to a provider that is turned off can be removed as long as one way in is left; Settings shows
+it as "turned off on this server", and tells an account with no way in left to add one before logging out. Two of these at once run
 [one after the other](account-recovery.md#one-change-at-a-time), so the second counts what the first left.
-`GET /account/oidc/links` returns the count as `login_methods`.
+`GET /account/oidc/links` returns the count as `login_methods`, and with each link whether its provider
+is on (`provider_enabled`).
 
 ## How it works
 

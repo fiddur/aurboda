@@ -60,7 +60,7 @@ const setup = (account: Account) => {
   }
 
   const loginMethods = createLoginMethodCounter({
-    countOidcLinks: async () => account.links.length,
+    countEnabledOidcLinks: async () => account.links.length,
     countPasskeys: async () => account.passkeys.length,
     getPasswordLogin: async () => account.password_login,
   })
@@ -114,7 +114,7 @@ const setup = (account: Account) => {
             write(() => {
               account.links = account.links.filter((link) => link !== id)
             }),
-          listOidcLinksForUser: async () => account.links.map((id) => ({ id })),
+          listOidcLinksForUser: async () => account.links.map((id) => ({ id, provider_enabled: true })),
         },
         webHost: 'https://aurboda.example',
       } as unknown as OidcServiceDeps),

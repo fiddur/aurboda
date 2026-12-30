@@ -1,4 +1,8 @@
+import type { OidcLink } from '@aurboda/api-spec'
+
 import type { PasskeyAdvice } from '../utils/password-advice'
+
+import { isUsableLink } from '../utils/oidc'
 
 /** Why the form cannot be sent yet, or null when it can. */
 export const passwordFormError = (current: string, next: string, repeat: string): string | null => {
@@ -27,11 +31,11 @@ export const passwordRemovedMessage = (embedded: boolean, appKeepsSession: boole
 
 /** Whether the account has a password and another way in, so that it can remove the password. */
 export const canRemovePassword = (
-  links: { links: unknown[]; login_methods: number } | undefined,
+  links: { links: Pick<OidcLink, 'provider_enabled'>[]; login_methods: number } | undefined,
   passkeys: unknown[] | undefined,
 ): boolean => {
   if (!links || !passkeys) return false
-  const others = links.links.length + passkeys.length
+  const others = links.links.filter(isUsableLink).length + passkeys.length
   return others > 0 && links.login_methods > others
 }
 

@@ -55,8 +55,8 @@ describe('passwordRemovedMessage', () => {
 })
 
 describe('canRemovePassword', () => {
-  const links = (count: number, loginMethods: number) => ({
-    links: Array.from({ length: count }, () => ({})),
+  const links = (count: number, loginMethods: number, provider_enabled = true) => ({
+    links: Array.from({ length: count }, () => ({ provider_enabled })),
     login_methods: loginMethods,
   })
 
@@ -65,6 +65,12 @@ describe('canRemovePassword', () => {
     expect(canRemovePassword(links(1, 2), [])).toBe(true)
     expect(canRemovePassword(links(0, 1), [])).toBe(false)
     expect(canRemovePassword(links(1, 2), [{}])).toBe(false)
+  })
+
+  test('a link to a provider that is turned off is no other way in', () => {
+    expect(canRemovePassword(links(1, 1, false), [])).toBe(false)
+    expect(canRemovePassword(links(1, 1, false), [{}])).toBe(false)
+    expect(canRemovePassword(links(1, 2, false), [{}])).toBe(true)
   })
 
   test('not before both lists are loaded', () => {
