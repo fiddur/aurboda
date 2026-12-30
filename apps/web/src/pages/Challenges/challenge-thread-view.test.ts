@@ -168,22 +168,24 @@ describe('flattenThreadPages', () => {
 describe('remembered audience', () => {
   test('round-trips through storage', () => {
     const store = new Map<string, string>()
-    const storage = () => ({
+    const storage = {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
-    })
+    }
     rememberAudience(storage, 'public')
     expect(store.get(AUDIENCE_STORAGE_KEY)).toBe('public')
     expect(readRememberedAudience(storage)).toBe('public')
   })
 
   test('ignores junk and blocked storage', () => {
-    expect(readRememberedAudience(() => ({ getItem: () => 'everyone' }))).toBeNull()
-    const blocked = () => {
+    expect(readRememberedAudience({ getItem: () => 'everyone' })).toBeNull()
+    const refuse = () => {
       throw new Error('blocked')
     }
-    expect(readRememberedAudience(blocked)).toBeNull()
-    expect(() => rememberAudience(blocked, 'public')).not.toThrow()
+    for (const none of [undefined, { getItem: refuse, setItem: refuse }]) {
+      expect(readRememberedAudience(none)).toBeNull()
+      expect(() => rememberAudience(none, 'public')).not.toThrow()
+    }
   })
 })
 

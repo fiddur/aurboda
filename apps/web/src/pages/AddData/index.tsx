@@ -21,6 +21,7 @@ import { enumValueLabel, fieldLabel, listFields, scalarFields } from '../../comp
 import { timerRunner } from '../../components/TimerPlayer/runner'
 import { ActiveTimerPlayer } from '../../components/TimerPlayer/TimerPlayer'
 import { WithPicker } from '../../components/WithPicker'
+import { useAccountStorage } from '../../state/account-storage'
 import {
   addActivity,
   addActivityTypeDefinition,
@@ -432,6 +433,7 @@ const ImportLine = () => (
 
 const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const queryClient = useQueryClient()
+  const storage = useAccountStorage()
   const [activityType, setActivityType] = useState<ActivityType>('')
   const [typeMissing, setTypeMissing] = useState(false)
   const [when, setWhen] = useState<WhenMode>(() => initialWhen(prefill))
@@ -488,7 +490,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const pickType = (type: string) => {
     setActivityType(type)
     setTypeMissing(false)
-    if (!whenChosen) setWhen(whenModeFor(type, readWhenModes()))
+    if (!whenChosen) setWhen(whenModeFor(type, readWhenModes(storage)))
     refreshTimes()
     setStructuredData({})
     setListData({})
@@ -531,7 +533,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
       setError('A timer is already playing on this page: stop it first.')
       return
     }
-    rememberWhenMode(activityType, 'now')
+    rememberWhenMode(activityType, 'now', storage)
     setSuccess({ text: 'Timer started: the activity is logged from the start sound.' })
     resetForm()
   }
@@ -552,7 +554,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
         mode === 'now'
           ? await startActivity(body)
           : await addActivity({ ...body, ...activityTimes(mode, times) })
-      rememberWhenMode(activityType, mode)
+      rememberWhenMode(activityType, mode, storage)
       if (comment.trim() && result.data?.id) {
         try {
           await addEntityComment('activity', result.data.id, comment.trim())

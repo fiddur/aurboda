@@ -9,12 +9,13 @@ const mocks = vi.hoisted(() => ({
   auth: { value: { is_admin: false, token: 'token', user: 'maja' } },
   ensureStatusLoaded: vi.fn(),
   fetchUserSettings: vi.fn(),
-  logout: vi.fn(),
+  signOutFromMenu: vi.fn(),
   signupMode: { value: 'closed' },
   updateUserSettings: vi.fn(),
 }))
 vi.mock('../state/api', () => mocks)
 vi.mock('../state/auth', () => mocks)
+vi.mock('../state/leave-session', () => ({ signOutFromMenu: mocks.signOutFromMenu }))
 vi.mock('./NotificationBell', () => ({ NotificationBellDropdown: () => null }))
 
 import { Sidebar } from './Sidebar'
@@ -84,6 +85,12 @@ afterEach(async () => {
   await act(() => render(null, root))
   root.remove()
   vi.unstubAllGlobals()
+})
+
+it('signs out from Log out', async () => {
+  await open('/')
+  await click([...root.querySelectorAll('a')].find((a) => a.textContent?.includes('Log out')))
+  expect(mocks.signOutFromMenu).toHaveBeenCalledOnce()
 })
 
 describe('the pinned block of the sidebar', () => {

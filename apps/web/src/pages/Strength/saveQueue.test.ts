@@ -322,6 +322,18 @@ describe('discardLiveSession', () => {
     ])
   })
 
+  it('is done when the server does not have the session any more, and fails on any other error', async () => {
+    const { api } = recordingApi()
+    const answers = (status: number) => () =>
+      Promise.reject(new AxiosError('', undefined, undefined, undefined, { status } as never))
+    await expect(
+      discardLiveSession(draft({ id: 'act1' }), { ...api, remove: answers(404) }),
+    ).resolves.toBeUndefined()
+    await expect(
+      discardLiveSession(draft({ id: 'act1' }), { ...api, remove: answers(500) }),
+    ).rejects.toThrow()
+  })
+
   it('sends nothing when nothing is on the server', async () => {
     const { api, calls } = recordingApi()
     await discardLiveSession(draft(), api)
