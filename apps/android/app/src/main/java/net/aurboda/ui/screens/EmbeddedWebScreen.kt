@@ -196,7 +196,8 @@ private fun startDownload(
  * hand a new session token back to it ([installAuthHandback]); when a [LocalNativeOidc] is, it can
  * ask the app to run a provider sign-in ([installNativeOidc]); when a [LocalNativePasskey] is, it can
  * ask the app to create a passkey ([installNativePasskey]); when a [LocalNativeConfirm] is, it can ask
- * the app to sign the user in again ([installNativeConfirm]).
+ * the app to sign the user in again ([installNativeConfirm]); when a [LocalMenuChanged] is, it can say
+ * that the menu settings changed ([MenuChangedBridge]).
  *
  * When the activity is rebuilt, the page comes back at the URL it was showing where
  * [restorablePageUrl] allows it, else at [url]. Its history is not kept: back on a restored page
@@ -247,12 +248,14 @@ fun EmbeddedWebScreen(
     val currentNativePasskey by rememberUpdatedState(nativePasskey)
     val nativeConfirm = LocalNativeConfirm.current
     val currentNativeConfirm by rememberUpdatedState(nativeConfirm)
+    val menuChanged = LocalMenuChanged.current
+    val currentMenuChanged by rememberUpdatedState(menuChanged)
     val scope = rememberCoroutineScope()
     val baseOrigin = originOf(baseUrl)
     val trusted = baseOrigin != null && originOf(url) == baseOrigin
 
     // The factory installed the bridge with the payload of its time; an `is_admin` learnt later
-    // (the Home and Feed tabs open before `GET /user/settings` answers) reaches the open page here,
+    // (a page can open before `GET /user/settings/menu` answers) reaches the open page here,
     // without a reload that would lose the page the user is on.
     LaunchedEffect(authJson, webView, authBridge) {
         val view = webView ?: return@LaunchedEffect
@@ -345,6 +348,12 @@ fun EmbeddedWebScreen(
                             KeepAwakeBridge { on -> post { keepScreenOn = on } },
                             KEEP_AWAKE_BRIDGE,
                         )
+                        if (menuChanged != null) {
+                            addJavascriptInterface(
+                                MenuChangedBridge { post { currentMenuChanged?.invoke() } },
+                                MENU_BRIDGE,
+                            )
+                        }
                         val app = ctx.applicationContext
                         addJavascriptInterface(
                             TimerSoundsBridge(

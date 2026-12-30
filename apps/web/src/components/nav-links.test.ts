@@ -1,4 +1,4 @@
-import { connectableSources } from '@aurboda/api-spec'
+import { APP_SCREENS, connectableSources } from '@aurboda/api-spec'
 import { readFileSync } from 'node:fs'
 import { exec } from 'preact-iso/router'
 import { describe, expect, test } from 'vitest'
@@ -89,6 +89,7 @@ describe('the icons of the menu', () => {
       NOTIFICATIONS_LINK,
       CUSTOMIZE_MENU_LINK,
       ...APP_ONLY_LINKS,
+      ...APP_SCREENS,
     ].map((entry) => entry.icon)
     expect(icons.every(Boolean)).toBe(true)
     expect(new Set(icons).size).toBe(icons.length)

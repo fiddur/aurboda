@@ -103,7 +103,10 @@ export function ActivityWatchAndroidSource() {
                 from GitHub.
               </li>
               <li>Install the Aurboda Android app.</li>
-              <li>In the Aurboda app, go to the Sync tab and enable &quot;ActivityWatch Sync&quot;.</li>
+              <li>
+                In the Aurboda app, open Sync (a tab, or under More) and enable &quot;ActivityWatch
+                Sync&quot;.
+              </li>
             </ol>
           </div>
         )}

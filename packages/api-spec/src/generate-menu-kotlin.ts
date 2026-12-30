@@ -1,5 +1,5 @@
 /**
- * Writes the shared menu (`menu.ts`) as Kotlin, for the Android app's More tab.
+ * Writes the shared menu (`menu.ts`) as Kotlin, for the Android app's More tab and bottom bar.
  *
  * Run with: pnpm generate:kotlin:menu
  */
@@ -11,8 +11,12 @@ import { fileURLToPath } from 'node:url'
 import { indent, kotlinString, listOf } from './kotlin-source.ts'
 import {
   APP_ONLY_LINKS,
+  APP_SCREENS,
+  APP_TAB_GROUPS,
   CUSTOMIZE_MENU_LINK,
+  DEFAULT_APP_TABS,
   HELP_LINK,
+  MAX_APP_TABS,
   MENU_ALWAYS_SHOWN,
   NAV_SECTIONS,
   NAV_TOP_LINKS,
@@ -77,6 +81,14 @@ val notificationsLink: NavLink = ${navLink(NOTIFICATIONS_LINK)}
 val appOnlyLinks: List<NavLink> = ${listOf(APP_ONLY_LINKS.map(navLink))}
 
 val menuAlwaysShown: List<String> = listOf(${MENU_ALWAYS_SHOWN.map(kotlinString).join(', ')})
+
+val appScreens: List<NavLink> = ${listOf(APP_SCREENS.map(navLink))}
+
+val appTabLinks: List<NavLink> = ${listOf(APP_TAB_GROUPS.flatMap((group) => group.links).map(navLink))}
+
+val defaultAppTabs: List<String> = listOf(${DEFAULT_APP_TABS.map(kotlinString).join(', ')})
+
+const val maxAppTabs: Int = ${MAX_APP_TABS}
 `
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true })

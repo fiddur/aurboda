@@ -1,7 +1,14 @@
 package net.aurboda.ui.screens
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,9 +16,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import net.aurboda.AppScreen
 import net.aurboda.AppState
-import net.aurboda.CredentialsManager
 import net.aurboda.DeepLink
 import net.aurboda.MainTab
+import net.aurboda.MenuSettings
 import net.aurboda.MoreDestination
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,37 +38,32 @@ class MoreNavigationUiTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private val credentials =
-        CredentialsManager.Credentials(
-            serverUrl = "https://example.com",
-            username = "tester",
-            authToken = "token",
-        )
-
-    private fun setContent(): AppState {
+    private fun setContent(
+        menu: MenuSettings? = null,
+        initialTab: MainTab = MainTab.More,
+    ): AppState {
         val appState =
             AppState(
                 context = ApplicationProvider.getApplicationContext(),
                 initialScreen = AppScreen.Main,
-                initialTab = MainTab.More,
+                initialTab = initialTab,
+                menu = menu,
             )
         composeTestRule.setContent {
             MainScreen(
+                items = appState.bottomBar,
                 currentTab = appState.currentTab,
                 onTabSelected = { appState.selectTab(it) },
-                homeContent = {},
-                addContent = {},
-                feedContent = {},
-                syncContent = {},
+                placeContent = { destination, _ -> Text("tab: $destination") },
                 moreContent = { modifier ->
                     MoreScreen(
-                        credentials = credentials,
                         destination = appState.moreDestination,
                         onSelect = { appState.openMoreDestination(it) },
                         onBack = { appState.closeMoreDestination() },
-                        onServerUrlChange = {},
-                        onLogout = {},
+                        page = { destination, _ -> Text("in More: $destination") },
                         modifier = modifier,
+                        onOpenTab = { appState.selectTab(it) },
+                        onBar = appState.bottomBar.places(),
                         openSections = appState.openMenuSections,
                         onToggleSection = { appState.toggleMenuSection(it) },
                     )
@@ -76,11 +78,59 @@ class MoreNavigationUiTest {
         setContent()
 
         composeTestRule.onNodeWithText("Account & server").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Account").assertIsDisplayed()
+        composeTestRule.onNodeWithText("in More: Account").assertIsDisplayed()
 
         composeTestRule.onNodeWithText("More").performClick()
 
         composeTestRule.onNodeWithText("Log").assertIsDisplayed()
+    }
+
+    private fun menuOf(vararg appTabs: String) =
+        MenuSettings(hiddenPages = emptyList(), isAdmin = null, appTabs = appTabs.toList())
+
+    private fun tab(label: String) = composeTestRule.onNode(hasText(label) and hasClickAction())
+
+    @Test
+    fun `a hub entry that is on the bar goes to its tab`() {
+        val appState = setContent(menuOf("app:live", "/strength"))
+
+        composeTestRule.onNodeWithText("Account & server").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("in More: Account").assertIsDisplayed()
+        composeTestRule.runOnIdle { appState.closeMoreDestination() }
+
+        composeTestRule.onNode(hasText("Live sensors") and hasAnyAncestor(hasScrollAction()))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithText("tab: Live").assertIsDisplayed()
+        composeTestRule.runOnIdle { assertEquals(MainTab.Place(MoreDestination.Live), appState.currentTab) }
+        tab("Live sensors").assertIsSelected()
+        tab("More").assertIsNotSelected()
+    }
+
+    @Test
+    fun `Add and Sync open from the hub when they are not on the bar`() {
+        val appState = setContent(menuOf("/strength"))
+
+        composeTestRule.onNodeWithText("Sync").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("in More: Sync").assertIsDisplayed()
+        composeTestRule.runOnIdle { appState.closeMoreDestination() }
+
+        composeTestRule.onNodeWithText("Add").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("in More: Add").assertIsDisplayed()
+        composeTestRule.runOnIdle { assertEquals(MainTab.More, appState.currentTab) }
+    }
+
+    @Test
+    fun `More is marked when the current tab is taken off the bar, and its page stays`() {
+        val live = MainTab.Place(MoreDestination.Live)
+        val appState = setContent(menuOf("app:live"), initialTab = live)
+        tab("Live sensors").assertIsSelected()
+
+        composeTestRule.runOnIdle { appState.setMenuSettingsFrom(menuOf("/strength")) }
+
+        tab("Live sensors").assertDoesNotExist()
+        tab("More").assertIsSelected()
+        composeTestRule.onNodeWithText("tab: Live").assertIsDisplayed()
     }
 
     @Test
@@ -104,12 +154,10 @@ class MoreNavigationUiTest {
         val selected = mutableListOf<MoreDestination>()
         composeTestRule.setContent {
             MoreScreen(
-                credentials = credentials,
                 destination = null,
                 onSelect = { selected += it },
                 onBack = {},
-                onServerUrlChange = {},
-                onLogout = {},
+                page = { _, _ -> },
                 hiddenPages = listOf("/feed", "/challenges"),
             )
         }
@@ -122,7 +170,7 @@ class MoreNavigationUiTest {
 
     @Test
     fun `a deep link loads its page when More already shows a web page, also the same page again`() {
-        val loaded = mutableListOf<String>()
+        val loaded = mutableListOf<MoreDestination>()
         val appState =
             AppState(
                 context = ApplicationProvider.getApplicationContext(),
@@ -132,19 +180,16 @@ class MoreNavigationUiTest {
             )
         composeTestRule.setContent {
             MoreScreen(
-                credentials = credentials,
                 destination = appState.moreDestination,
                 onSelect = {},
                 onBack = {},
-                onServerUrlChange = {},
-                onLogout = {},
-                webPageLinks = appState.morePageLinks,
-                webPage = { url, _ ->
+                page = { destination, _ ->
                     DisposableEffect(Unit) {
-                        loaded += url
+                        loaded += destination
                         onDispose {}
                     }
                 },
+                webPageLinks = appState.morePageLinks,
             )
         }
 
@@ -153,8 +198,7 @@ class MoreNavigationUiTest {
 
         composeTestRule.runOnIdle {
             assertEquals(
-                listOf("/goals", "/detail/activity/a1", "/detail/activity/a1")
-                    .map { embeddedPageUrl(credentials.serverUrl, it) },
+                listOf("/goals", "/detail/activity/a1", "/detail/activity/a1").map { MoreDestination.Web(it) },
                 loaded,
             )
         }
