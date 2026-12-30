@@ -270,10 +270,11 @@ counts whole UTC days. 0 turns it off.
 - **How long it may be quiet:** N days, or twice the longest gap it had in those 60 days when that is longer.
   Types most people do not record daily get at least 2 × N days: workouts, mindfulness sessions, weight and
   other body measurements, blood pressure, blood glucose, body temperature, basal metabolic rate, VO₂ max,
-  meals and drinks.
+  meals and drinks. So does what an app only writes on days with a workout from it, such as a running app's distance.
 - **What a notification names:** the types over that limit, and the app's other daily types that stopped within
   two days of them, are past N days and have a limit of at most 2 × N. A type that stopped later than those named
-  can bring a second notification; one that did not, and passes a longer limit afterwards, does not.
+  can bring a second notification; one that did not, and passes a longer limit afterwards, does not. When the
+  last of them to stop comes back, the others can be told once more.
 - **When it counts as quiet:** from its newest record, or from when that arrived if that is later.
 - **What raises nothing:**
   - Fewer than 3 days with new Health Connect data since it stopped. The phone is then off or not syncing.

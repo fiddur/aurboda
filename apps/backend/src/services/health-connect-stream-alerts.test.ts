@@ -49,7 +49,14 @@ describe('stoppedStreams', () => {
   it('reports a stream once it has been quiet for the set days', () => {
     expect(stopped([stream('HeartRateRecord', 6)])).toEqual([])
     expect(stopped([stream('HeartRateRecord', 7)])).toEqual([
-      { app: SAMSUNG, days: 7, last_day: ago(7), quiet_since: ago(7), record_types: ['HeartRateRecord'] },
+      {
+        app: SAMSUNG,
+        days: 7,
+        earliest_last_day: ago(7),
+        last_day: ago(7),
+        quiet_since: ago(7),
+        record_types: ['HeartRateRecord'],
+      },
     ])
   })
 
@@ -62,6 +69,29 @@ describe('stoppedStreams', () => {
     const everyFifthDay = { count: 10, every: 5 }
     expect(stopped([stream('HeartRateRecord', 9, everyFifthDay)])).toEqual([])
     expect(types(stopped([stream('HeartRateRecord', 10, everyFifthDay)]))).toEqual([['HeartRateRecord']])
+  })
+
+  it('takes a type an app only writes during workouts as occasional', () => {
+    const everyFourth = { app: 'com.strava', count: 10, every: 4 }
+    const distance = stream('DistanceRecord', 8, everyFourth)
+    const workouts = stream('ExerciseSessionRecord', 8, everyFourth)
+    expect(types(stopped([distance]))).toEqual([['DistanceRecord']])
+    expect(stopped([distance, workouts])).toEqual([])
+    expect(types(stopped([distance, { ...workouts, app: SAMSUNG }]))).toEqual([['DistanceRecord']])
+    expect(
+      types(
+        stopped([
+          stream('DistanceRecord', 14, everyFourth),
+          stream('ExerciseSessionRecord', 14, everyFourth),
+        ]),
+      ),
+    ).toEqual([['DistanceRecord', 'ExerciseSessionRecord']])
+  })
+
+  it('keeps a type with data every day daily, also with a workout every day', () => {
+    expect(types(stopped([stream('HeartRateRecord', 7), stream('ExerciseSessionRecord', 7)]))).toEqual([
+      ['HeartRateRecord'],
+    ])
   })
 
   it('forgets a gap from before the 60 days up to the last record', () => {
@@ -79,7 +109,14 @@ describe('stoppedStreams', () => {
   it('counts from the newest arrival when that is later than the newest record', () => {
     expect(stopped([stream('HeartRateRecord', 9, { received: 6 })])).toEqual([])
     expect(stopped([stream('HeartRateRecord', 9, { received: 7 })])).toEqual([
-      { app: SAMSUNG, days: 7, last_day: ago(9), quiet_since: ago(7), record_types: ['HeartRateRecord'] },
+      {
+        app: SAMSUNG,
+        days: 7,
+        earliest_last_day: ago(9),
+        last_day: ago(9),
+        quiet_since: ago(7),
+        record_types: ['HeartRateRecord'],
+      },
     ])
   })
 
@@ -135,7 +172,14 @@ describe('stoppedStreams', () => {
         stream('StepsRecord', 11, { app: `${PHONE}.abc`, count: 4, received: null }),
       ]
       expect(stopped(streams)).toEqual([
-        { app: PHONE, days: 7, last_day: ago(8), quiet_since: ago(7), record_types: ['StepsRecord'] },
+        {
+          app: PHONE,
+          days: 7,
+          earliest_last_day: ago(8),
+          last_day: ago(8),
+          quiet_since: ago(7),
+          record_types: ['StepsRecord'],
+        },
       ])
     })
   })
@@ -152,6 +196,7 @@ describe('stoppedStreams', () => {
         {
           app: SAMSUNG,
           days: 8,
+          earliest_last_day: ago(11),
           last_day: ago(8),
           quiet_since: ago(8),
           record_types: ['StepsRecord', 'OxygenSaturationRecord', 'SleepSessionRecord'],
@@ -229,6 +274,7 @@ describe('stoppedStreamsNotification', () => {
   const group = (record_types: string[], app = SAMSUNG): StoppedStreams => ({
     app,
     days: 7,
+    earliest_last_day: '2026-12-10',
     last_day: '2026-12-10',
     quiet_since: '2026-12-11',
     record_types,
@@ -261,6 +307,14 @@ describe('stoppedStreamsNotification', () => {
     expect(stoppedStreamsNotification(group(['ExerciseSessionRecord'])).body).toContain(
       'Its last workouts through Health Connect are from 2026-12-10',
     )
+  })
+
+  it('says so when the types ended on different days', () => {
+    const { body } = stoppedStreamsNotification({
+      ...group(['HeartRateRecord', 'OxygenSaturationRecord']),
+      earliest_last_day: '2026-12-09',
+    })
+    expect(body).toContain('are from 2026-12-10 or earlier, while other data still arrives.')
   })
 
   it('counts three types and more in the title and names them in the text', () => {

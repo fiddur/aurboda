@@ -76,6 +76,8 @@ export interface StoppedStreams {
   days: number
   /** The newest day any of the types has a record for. */
   last_day: string
+  /** The oldest of the types' own newest days, the same as `last_day` when they all ended on one day. */
+  earliest_last_day: string
   /** The newest day any of the types went quiet, by its last record or last arrival. */
   quiet_since: string
 }
@@ -87,6 +89,7 @@ interface WatchedStream {
   quiet_since: string
   quiet: number
   limit: number
+  occasional: boolean
 }
 
 const laterDay = (a: string, b: string | null): string => (b !== null && b > a ? b : a)
@@ -119,7 +122,7 @@ const byStableApp = (streams: HealthConnectStream[]): HealthConnectStream[] => {
 
 const watchStream = (
   { app, days: recorded, last_received_day, record_type }: HealthConnectStream,
-  { days, today }: { days: number; today: string },
+  { days, today, workoutDays }: { days: number; today: string; workoutDays: Set<string> },
 ): WatchedStream | null => {
   const last_day = recorded.at(-1)
   if (last_day === undefined) return null
@@ -127,19 +130,22 @@ const watchStream = (
   if (baseline.length < MIN_BASELINE_DAYS) return null
 
   const longestGap = Math.max(...baseline.slice(1).map((day, i) => daysBetween(baseline[i]!, day)))
-  const limit = Math.max(days * (watchedTypes.get(record_type)?.occasional ? 2 : 1), 2 * longestGap)
+  // Such as the distance of a running app. With data every day it is watched as daily, workouts or not.
+  const onlyInWorkouts = longestGap > 1 && baseline.every((day) => workoutDays.has(day))
+  const occasional = watchedTypes.get(record_type)?.occasional === true || onlyInWorkouts
+  const limit = Math.max(days * (occasional ? 2 : 1), 2 * longestGap)
   const quiet_since = laterDay(last_day, last_received_day)
   const quiet = daysBetween(quiet_since, today)
   const overWhenItArrived = daysBetween(last_day, quiet_since) > limit
   if (overWhenItArrived || quiet > maxQuietDays(days)) return null
-  return { app, last_day, limit, quiet, quiet_since, record_type }
+  return { app, last_day, limit, occasional, quiet, quiet_since, record_type }
 }
 
 const isStopped = ({ limit, quiet }: WatchedStream): boolean => quiet >= limit
 
 /** A daily type past the set days but not yet its own, somewhat longer limit: named along with one that stopped. */
-const isStoppedWithAnother = ({ limit, quiet, record_type }: WatchedStream, days: number): boolean =>
-  quiet >= days && limit <= 2 * days && !watchedTypes.get(record_type)?.occasional
+const isStoppedWithAnother = ({ limit, occasional, quiet }: WatchedStream, days: number): boolean =>
+  quiet >= days && limit <= 2 * days && !occasional
 
 const stoppedTogether = (streams: WatchedStream[]): WatchedStream[][] => {
   const clusters: WatchedStream[][] = []
@@ -173,6 +179,7 @@ const stoppedInApp = (
       {
         app,
         days: Math.min(...stale.map(({ quiet }) => quiet)),
+        earliest_last_day: stale.map(({ last_day }) => last_day).reduce((a, b) => (b < a ? b : a)),
         last_day: stale.map(({ last_day }) => last_day).reduce(laterDay),
         quiet_since,
         record_types: stale
@@ -193,8 +200,14 @@ export const stoppedStreams = ({
   streams: HealthConnectStream[]
   today: string
 }): StoppedStreams[] => {
-  const watched = byStableApp(streams.filter(isWatched)).flatMap((stream) => {
-    const result = watchStream(stream, { days, today })
+  const byApp = byStableApp(streams.filter(isWatched))
+  const workoutDays = new Map(
+    byApp
+      .filter(({ record_type }) => record_type === 'ExerciseSessionRecord')
+      .map((workouts) => [workouts.app, new Set(workouts.days)]),
+  )
+  const watched = byApp.flatMap((stream) => {
+    const result = watchStream(stream, { days, today, workoutDays: workoutDays.get(stream.app) ?? new Set() })
     return result ? [result] : []
   })
   return [...Map.groupBy(watched, ({ app }) => app).values()].flatMap((ofApp) =>
@@ -210,6 +223,7 @@ const listed = (items: string[], conjunction: 'and' | 'or'): string =>
 export const stoppedStreamsNotification = ({
   app,
   days,
+  earliest_last_day,
   last_day,
   quiet_since,
   record_types,
@@ -225,7 +239,7 @@ export const stoppedStreamsNotification = ({
       ? 'Android writes these itself: check that Health Connect still counts them, and that Aurboda may read them.'
       : `Check that ${name} still syncs and may write to Health Connect, and that Aurboda may read it.`
   return {
-    body: `Its last ${listed(labels, 'and')} through Health Connect ${verb} from ${last_day}, while other data still arrives. ${check} You can change or turn off this alert on the ${page} page.`,
+    body: `Its last ${listed(labels, 'and')} through Health Connect ${verb} from ${last_day}${earliest_last_day < last_day ? ' or earlier' : ''}, while other data still arrives. ${check} You can change or turn off this alert on the ${page} page.`,
     data: { app, days, last_day, record_types, source: 'android_app' },
     dedupe_key: `sync_stale:health_connect:${app.slice(0, DEDUPE_APP_LENGTH)}:${quiet_since}`,
     link,
