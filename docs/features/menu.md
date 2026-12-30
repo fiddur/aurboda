@@ -19,7 +19,8 @@ links): the web menus read it, and `pnpm generate` writes it as Kotlin for the A
 tab, which shows the same sections with the same pages, Admin left out (see
 [the Android app](../android-app.md#navigation)). The app adds its own entries around them:
 Notifications on top (above the pinned pages), and Help & support, Settings, the Audit log and its native
-screens at the bottom.
+screens at the bottom. Home, Add and the native Sync screen are among them only while they are not on
+[its bottom bar](#the-bottom-bar-of-the-android-app).
 
 ### Customize menu
 
@@ -61,7 +62,7 @@ A page keeps clear of the bar by itself: the CSS property `--bottom-bar-height` 
 browser reports one) is set only while there is a bar, and the page content ends that far up. Something fixed to the
 bottom of the screen adds it to its own `bottom`.
 
-The [Android app](../android-app.md#navigation) has its own bottom bar and an Add tab, so its embedded pages never show this one.
+The Android app has [a bottom bar of its own](#the-bottom-bar-of-the-android-app), so its embedded pages never show this one.
 
 ### Quick capture
 
@@ -77,6 +78,29 @@ The sheet that **Add** opens, over whatever page you are on. A part with nothing
 - **All options**, the Add page, unless you hid it.
 
 It closes with ✕, Escape, a tap beside it, or any link in it.
+
+## The bottom bar of the Android app
+
+The app's bar has up to five places you choose, in your order, and **More** last, always.
+Until you choose, they are **Home**, **Add**, **Feed** and **Sync**. Everything that is not on the bar is under More.
+
+- **The app opens on the first place.** Put the Timeline or Goals first to start there. Home is a place like any other: take it
+  off, and it is under More.
+- **Choose them in Settings → Menu**, under **Bottom bar in the Android app**. In the app that is right after the question
+  what you track, on the web at the end of the section. There is one row per place, **Tab 1** to **Tab 5**, and
+  the last row stays empty until all five are taken. Every choice saves at once, and in the app the bar follows without leaving the page.
+- **To swap two places**, choose in one row what another row has. **None** takes a place off the bar.
+- **What can be chosen** is everything the More tab lists: Home, Add, Notifications, every page of the five sections (Admin only for
+  admins), Settings, Help & support, the Audit log, and the app's own screens Sync, Live sensors and Account & server.
+- **A [hidden page](#choosing-which-pages-show) does not show on the bar.** It keeps its place, marked "(hidden)" in the row, so
+  showing the page again brings it back. A hidden page that is not chosen is not offered.
+- **Use the usual tabs** goes back to Home, Add, Feed and Sync.
+- **An older version of the app** always shows Home, Add, Feed and Sync. The settings page says so there, and still saves the choice.
+
+The choice belongs to your account, so every phone you sign in on has the same bar. It is separate from the
+[pinned pages](#pinning-pages), which are at the top of the menus, and the web's own
+[bar at the bottom](#the-bar-at-the-bottom-of-a-narrow-screen) does not follow it. The unread count of
+[notifications](notifications.md) is on More, or on Notifications when that is on the bar.
 
 ## Pinning pages
 
@@ -96,7 +120,8 @@ sidebar, in the collapsed sidebar (as icons that open the page directly), in the
   until then the pin counts towards the six. Its star in Settings → Menu takes it off.
 - **What can be pinned** is every page of the five sections, Admin included, which only admins see: in Settings →
   Menu it has a star but no switch, as it is [never hidden](#pages-that-are-never-hidden). Home and Add are on top
-  already, and the links at the bottom and the app-only pages cannot be pinned.
+  already, and the links at the bottom and the app-only pages cannot be pinned. All of them can be on
+  [the app's bottom bar](#the-bottom-bar-of-the-android-app).
 
 The icons are the links' `icon` in `packages/api-spec/src/menu.ts`, each different from the others. Inside an open section the links
 show without them.
@@ -143,7 +168,7 @@ API client tailors the menu by setting those two.
   on other pages, its data stays, syncs keep running, and the REST API and MCP tools are unchanged.
 - **The menus that follow it:** the web sidebar (expanded and collapsed), the phone menu (☰), the
   [bar at the bottom](#the-bar-at-the-bottom-of-a-narrow-screen) with its Quick capture, and in
-  the [Android app](../android-app.md#navigation) the More tab and the bottom bar.
+  the [Android app](../android-app.md#navigation) the More tab and [the bottom bar](#the-bottom-bar-of-the-android-app).
 - **Sections go when they are empty.** Hiding Feed, Dashboards and Challenges removes the whole
   **Sharing** section, and so for any section whose pages are all hidden.
 - **A section with one page left is that page's link.** Hide Feed and Challenges, and **Dashboards** stands in place of
@@ -156,7 +181,7 @@ API client tailors the menu by setting those two.
 
 Home (`/`), Settings (`/settings`), Help & support (`/help`), Notifications (`/notifications`) and
 the admin pages (`/admin` and everything under it) always show, whatever the list says, and get no
-switch. So do the app's native screens: Live sensors, Account & server, and the Sync and More tabs.
+switch. So do the app's More tab and its native screens Sync, Live sensors and Account & server, on the bottom bar or under More.
 The list is `MENU_ALWAYS_SHOWN` in `packages/api-spec/src/menu.ts`, which the app reads as
 `menuAlwaysShown`.
 
@@ -172,7 +197,7 @@ the menu and get none.
 
 The setting is `hidden_pages` in the user settings: `GET /user/settings` returns it (an empty list
 when nothing is hidden) and `PATCH /user/settings { "hidden_pages": ["/meals", "/strength"] }`
-replaces it; `null` or `[]` shows every page again. `GET /user/settings/menu` returns only it, `pinned_pages` and
+replaces it; `null` or `[]` shows every page again. `GET /user/settings/menu` returns only it, `pinned_pages`, `app_tabs` and
 `is_admin`, which is what the Android app reads on every resume. The MCP tools `get_user_settings` and
 `update_user_settings` carry the same field. Each entry is a menu path starting with `/`, at most 200
 characters, and the list holds at most 200. When the list is saved, the server drops each path that
@@ -188,6 +213,13 @@ cleaned at its next save; until then the clients ignore paths they do not know.
 unpins every page. It holds at most six paths (`MAX_PINNED_PAGES`), so a longer list is refused with 400. When it is saved, the server
 drops repeats and each path that is not in `PINNABLE_MENU_PATHS`, the links of the menu's sections. The two lists do not
 change each other: hiding a pinned page leaves its path in `pinned_pages`, and the clients leave it out.
+
+`app_tabs` holds the places on the [Android app's bottom bar](#the-bottom-bar-of-the-android-app) before More, in order, in the same
+responses and set the same way: `PATCH /user/settings { "app_tabs": ["/timeline", "/", "app:sync"] }` replaces the list. The app opens on the first. An entry is a menu path (`/` is Home) or
+one of the app's own screens, `app:sync`, `app:live` and `app:account`. The list holds at most five (`MAX_APP_TABS`), so a longer
+one is refused with 400. `[]` leaves only More, and `null` goes back to the usual places
+(`DEFAULT_APP_TABS`), which is also what the answers carry until something is chosen. When it is saved, the server drops repeats and each entry that is
+not in `APP_TAB_PATHS`. Hiding a page leaves it in `app_tabs`, as it does in `pinned_pages`.
 
 The same response carries the read-only `is_admin`, whether you are an admin of the server; the
 Android app shows the admin-only entries by it, as the web does by the login's own `is_admin`.

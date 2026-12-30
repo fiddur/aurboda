@@ -19,23 +19,10 @@ class AppStateTest {
     }
 
     @Test
-    fun `MainTab has Home, Add, Feed, Sync and More values`() {
-        val tabs = MainTab.entries
-        assertEquals(5, tabs.size)
-        assertTrue(tabs.contains(MainTab.Home))
-        assertTrue(tabs.contains(MainTab.Add))
-        assertTrue(tabs.contains(MainTab.Feed))
-        assertTrue(tabs.contains(MainTab.Sync))
-        assertTrue(tabs.contains(MainTab.More))
-    }
-
-    @Test
-    fun `MainTab ordinal values are correct`() {
-        assertEquals(0, MainTab.Home.ordinal)
-        assertEquals(1, MainTab.Add.ordinal)
-        assertEquals(2, MainTab.Feed.ordinal)
-        assertEquals(3, MainTab.Sync.ordinal)
-        assertEquals(4, MainTab.More.ordinal)
+    fun `a chosen tab is known by its destination`() {
+        assertEquals(MainTab.Place(MoreDestination.Web("/feed")), MainTab.Place(MoreDestination.Web("/feed")))
+        assertNotEquals(MainTab.Place(MoreDestination.Web("/feed")), MainTab.Place(MoreDestination.Web("/meals")))
+        assertNotEquals(MainTab.Place(MoreDestination.Add), MainTab.Place(MoreDestination.Sync))
     }
 
     @Test
@@ -43,14 +30,5 @@ class AppStateTest {
         assertEquals(0, AppScreen.Login.ordinal)
         assertEquals(1, AppScreen.Signup.ordinal)
         assertEquals(2, AppScreen.Main.ordinal)
-    }
-
-    @Test
-    fun `MainTab names are descriptive`() {
-        assertEquals("Home", MainTab.Home.name)
-        assertEquals("Add", MainTab.Add.name)
-        assertEquals("Feed", MainTab.Feed.name)
-        assertEquals("Sync", MainTab.Sync.name)
-        assertEquals("More", MainTab.More.name)
     }
 }

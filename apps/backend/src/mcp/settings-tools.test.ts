@@ -97,6 +97,27 @@ describe('pinned_pages through the settings MCP tools', () => {
   })
 })
 
+describe('app_tabs through the settings MCP tools', () => {
+  test('are the usual places until set, keep the order, drop an unknown entry, and null resets them', async () => {
+    const call = setup()
+    expect((await call('get_user_settings')).app_tabs).toEqual(['/', '/add', '/feed', 'app:sync'])
+
+    const updated = await call('update_user_settings', { app_tabs: ['app:sync', 'app:nope', '/meals'] })
+    expect(updated).toMatchObject({ app_tabs: ['app:sync', '/meals'], success: true })
+    expect((await call('get_user_settings')).app_tabs).toEqual(['app:sync', '/meals'])
+
+    await call('update_user_settings', { app_tabs: null })
+    expect((await call('get_user_settings')).app_tabs).toEqual(['/', '/add', '/feed', 'app:sync'])
+  })
+
+  test('refuses a sixth place, without saving', async () => {
+    const call = setup()
+    const six = ['/', '/add', '/meals', '/strength', '/feed', 'app:sync']
+    expect(await call('update_user_settings', { app_tabs: six })).toMatchObject({ success: false })
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('stored secrets through the settings MCP tools', () => {
   test('neither tool answers a key or a calendar address, and a list read is accepted back', async () => {
     const work = { name: 'Work', url: 'https://cal.example.org/private-abc/basic.ics' }

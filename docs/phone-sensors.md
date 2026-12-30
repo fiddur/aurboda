@@ -29,7 +29,7 @@ None.
 
 ## User Setup
 
-In the Android app, open the **Sync** tab and find the **Phone sensors** card:
+In the Android app, open **Sync** (a tab, or under More) and find the **Phone sensors** card:
 
 1. Turn on **Record phone sensors**. The first time, every sensor the phone has is selected (sound
    level is not: it has its own switch).
