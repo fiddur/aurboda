@@ -6,8 +6,8 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { useIsAdmin } from '../../components/useIsAdmin'
 import { apiErrorMessage, authorizeOAuthClient, fetchOAuthClient } from '../../state/api'
-import { auth, logout } from '../../state/auth'
-import { leaveEndedSession } from '../../state/leave-session'
+import { auth } from '../../state/auth'
+import { leaveEndedSession, signOut } from '../../state/leave-session'
 import { isUnauthorized, loginReturningTo } from '../../utils/oidc'
 import {
   cancelUrl,
@@ -285,7 +285,7 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
           href="/login"
           onClick={(e) => {
             e.preventDefault()
-            logout()
+            void signOut(loginReturningTo(window.location))
           }}
         >
           Use another account

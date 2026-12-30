@@ -1,3 +1,4 @@
+import type { AccountStorage } from '../../state/account-storage'
 import type { EntryForm } from './entry-form'
 
 import { withoutUploadPlaceholders } from '../../components/MarkdownEditor/image-upload'
@@ -5,7 +6,7 @@ import { sameEntry } from './entry-form'
 import { isRelatedLink } from './related'
 
 /** The part of `Storage` the drafts use, so tests can hand in a plain map. */
-export type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export type DraftStorage = AccountStorage
 
 export const NEW_ENTRY_KEY = 'new'
 
@@ -103,23 +104,4 @@ export const draftToOffer = (
   if (sameEntry(draft.form, server.form)) return undefined
   const savedAt = server.updated_at ? new Date(server.updated_at).getTime() : 0
   return draft.edited_at > savedAt ? draft : undefined
-}
-
-export const browserStorage = (): DraftStorage | undefined => attempt(() => window.localStorage, undefined)
-
-/**
- * Drafts are kept per account: an unsaved one outlives a sign-out (an expired session must not lose
- * the text), so in a shared browser it must never be offered to whoever signs in next.
- */
-export const draftStorageFor = (
-  storage: DraftStorage | undefined,
-  user: string | undefined,
-): DraftStorage | undefined => {
-  if (!storage || !user) return undefined
-  const scoped = (key: string) => `${key}.${encodeURIComponent(user)}`
-  return {
-    getItem: (key) => storage.getItem(scoped(key)),
-    removeItem: (key) => storage.removeItem(scoped(key)),
-    setItem: (key, value) => storage.setItem(scoped(key), value),
-  }
 }

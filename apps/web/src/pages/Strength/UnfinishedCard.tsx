@@ -44,6 +44,35 @@ export const UnfinishedCard = ({
   )
 }
 
+/** The session was finished elsewhere while this device still had changes to save. */
+export const UnsavedVersion = ({
+  draft,
+  onUse,
+  onDelete,
+}: {
+  draft: SessionDraft
+  onUse?: () => void
+  onDelete: () => void
+}) => (
+  <section class="strength-card">
+    <p>
+      This device has a version of this session that was never saved: {sessionSummary(draft.blocks)}. Until
+      you choose, it stands in the way of a new session.
+      {onUse && ' If you save that version, it replaces the sets shown below.'}
+    </p>
+    <div class="strength-row-actions">
+      {onUse && (
+        <button type="button" class="btn-secondary" onClick={onUse}>
+          Edit that version
+        </button>
+      )}
+      <button type="button" class="btn-secondary" onClick={onDelete}>
+        Delete it
+      </button>
+    </div>
+  </section>
+)
+
 export const UnfinishedLine = ({ draft }: { draft: SessionDraft }) => (
   <section class="strength-card strength-unfinished strength-unfinished-line">
     <p>

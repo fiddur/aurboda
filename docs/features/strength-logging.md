@@ -317,6 +317,12 @@ and at the end, and the active calories of the session's time range:
 | `aurboda_strength_live` | The live draft: its id once saved, start time, blocks, last set |
 | `aurboda_strength_log`  | The unsaved past-session form (an edit keeps nothing locally)   |
 
+Drafts are kept per account and outlive logging out, so another account in the same browser is never
+offered them. The first account seen in a browser has the keys as they are, as older versions wrote them
+(`aurboda.unnamedKeysOf` says which one it is); for any other the account's name follows the key
+(`aurboda_strength_live.<account>`). Deleting an account removes its drafts from the browser it is deleted in.
+Without a login the session pages ask for one, since sets have nowhere to go.
+
 Older versions kept the weight step and the rest length on the device too
 (`aurboda_strength_weight_step`, `aurboda_strength_rest_s`). A value stored there is carried into the
 user settings once, only over a setting still at its default, and the keys are then removed.
@@ -331,7 +337,10 @@ yet, will retry`. A repeated create lands on the same row (the server upserts on
 time), but after a create of unknown outcome the page first looks for an open strength session with
 the same start time and adopts it, so the retry is an update. Opening
 a session in progress on a device that holds unsaved changes to it keeps those changes and saves
-them; otherwise the server copy wins.
+them; otherwise the server copy wins. A draft with nothing unsaved whose session was finished or discarded
+on another device gives way when a new session is started; without an answer from the server it stays.
+With something unsaved it stays too: the page of a finished session then offers to edit that version or to
+delete it, and **Discard** drops the draft of a session the server no longer has.
 
 A past session sends nothing until **Save**, which creates (or, in edit mode, updates)
 `start_time`, `end_time` (start plus the minutes entered) and `sets`, then opens the session's page.
@@ -340,7 +349,7 @@ a synced session's sets are changed with the generic edit form.
 
 ## Limits
 
-- One live draft per device; two devices editing one live session at once is last write wins.
+- One live draft per account on a device; two devices editing one live session at once is last write wins.
 - The browser's back and forward buttons are not guarded on the web (the Android app's back button
   is): they leave the live page without asking, and the session stays open to be continued.
 - Pounds are a display and input unit only; everything stored and sent by the API is kg.

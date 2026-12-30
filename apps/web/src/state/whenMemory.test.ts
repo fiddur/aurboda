@@ -1,60 +1,53 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
-import { clearWhenModes, readWhenModes, rememberWhenMode, whenModeFor } from './whenMemory'
+import type { AccountStorage } from './account-storage'
+
+import { readWhenModes, rememberWhenMode, whenModeFor } from './whenMemory'
 
 const KEY = 'aurboda.add.whenModes'
 
 const stored = new Map<string, string>()
 
-beforeEach(() => {
-  stored.clear()
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => stored.get(key) ?? null,
-    removeItem: (key: string) => void stored.delete(key),
-    setItem: (key: string, value: string) => void stored.set(key, value),
-  })
-})
-afterEach(() => vi.unstubAllGlobals())
+const storage: AccountStorage = {
+  getItem: (key) => stored.get(key) ?? null,
+  removeItem: (key) => void stored.delete(key),
+  setItem: (key, value) => void stored.set(key, value),
+}
+
+beforeEach(() => stored.clear())
 
 describe('the remembered When choices', () => {
   it('are kept per activity type, the last one used', () => {
-    rememberWhenMode('coffee', 'earlier')
-    rememberWhenMode('meditation', 'now')
-    rememberWhenMode('coffee', 'moment')
-    expect([...readWhenModes()]).toEqual([
+    rememberWhenMode('coffee', 'earlier', storage)
+    rememberWhenMode('meditation', 'now', storage)
+    rememberWhenMode('coffee', 'moment', storage)
+    expect([...readWhenModes(storage)]).toEqual([
       ['coffee', 'moment'],
       ['meditation', 'now'],
     ])
   })
 
   it('are empty when nothing or something else is stored', () => {
-    expect(readWhenModes().size).toBe(0)
+    expect(readWhenModes(storage).size).toBe(0)
     for (const content of ['{', 'null', '3', '"now"', '["later"]']) {
-      localStorage.setItem(KEY, content)
-      expect(readWhenModes().size).toBe(0)
+      storage.setItem(KEY, content)
+      expect(readWhenModes(storage).size).toBe(0)
     }
   })
 
   it('leave out a mode that does not exist', () => {
-    localStorage.setItem(KEY, '{"coffee":"moment","run":"later","walk":7}')
-    expect([...readWhenModes()]).toEqual([['coffee', 'moment']])
-  })
-
-  it('are forgotten when cleared', () => {
-    rememberWhenMode('coffee', 'moment')
-    clearWhenModes()
-    expect(readWhenModes().size).toBe(0)
-    expect(stored.size).toBe(0)
+    storage.setItem(KEY, '{"coffee":"moment","run":"later","walk":7}')
+    expect([...readWhenModes(storage)]).toEqual([['coffee', 'moment']])
   })
 
   it('are empty when the browser gives no storage', () => {
     const refuse = () => {
       throw new Error('Storage is off')
     }
-    vi.stubGlobal('localStorage', { getItem: refuse, removeItem: refuse, setItem: refuse })
-    expect(() => rememberWhenMode('coffee', 'moment')).not.toThrow()
-    expect(clearWhenModes).not.toThrow()
-    expect(readWhenModes().size).toBe(0)
+    for (const none of [undefined, { getItem: refuse, removeItem: refuse, setItem: refuse }]) {
+      expect(() => rememberWhenMode('coffee', 'moment', none)).not.toThrow()
+      expect(readWhenModes(none).size).toBe(0)
+    }
   })
 })
 
@@ -63,6 +56,6 @@ describe('whenModeFor', () => {
     const modes = new Map([['coffee', 'moment']] as const)
     expect(whenModeFor('coffee', modes)).toBe('moment')
     expect(whenModeFor('run', modes)).toBe('now')
-    expect(whenModeFor('constructor', readWhenModes())).toBe('now')
+    expect(whenModeFor('constructor', readWhenModes(storage))).toBe('now')
   })
 })

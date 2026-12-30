@@ -21,10 +21,11 @@ import { handBackAuthToNative, isEmbedded, readNativeAuth } from './embed.js'
 import { lazyPage } from './lazyPage.js'
 import { NotFound } from './pages/_404.jsx'
 import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
+import { separateAccounts } from './state/account-change.js'
 import { renewSessionToken } from './state/api/sessions.js'
 import { auth, storedAuth } from './state/auth.js'
 import { createConfirmRetry, markSessionUser } from './state/confirm.js'
-import { leaveEndedSession } from './state/leave-session.js'
+import { leaveEndedSession, reloadStaleRestoredPages } from './state/leave-session.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
@@ -358,6 +359,9 @@ export function App() {
 }
 
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
+
+separateAccounts(auth, queryClient)
+reloadStaleRestoredPages()
 
 const checkSession = createSessionCheck({
   adopt: (state) => {

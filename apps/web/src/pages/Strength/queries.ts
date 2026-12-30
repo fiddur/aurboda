@@ -12,6 +12,7 @@ import { useEffect, useState } from 'preact/hooks'
 import type { LiveApi } from './saveQueue'
 
 import { isSameName } from '../../components/knownValueSuggestions'
+import { useAccountStorage } from '../../state/account-storage'
 import {
   addActivity,
   fetchActivities,
@@ -83,10 +84,11 @@ export const useOpenStrengthPlans = () =>
   })
 
 export const useUnfinishedSession = () => {
-  const [local, setLocal] = useState(() => readLiveDraft())
+  const storage = useAccountStorage()
+  const [local, setLocal] = useState(() => readLiveDraft(storage))
   const sessions = useRecentStrengthSessions()
   const unfinished = unfinishedDraft(local, unfinishedOnServer(sessions.data ?? [], new Date()))
-  return { local, sessions, setLocal, unfinished }
+  return { local, sessions, setLocal, storage, unfinished }
 }
 
 export const useStrengthPlan = (id: string | undefined, enabled = true) =>

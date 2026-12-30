@@ -11,6 +11,7 @@ import { lastHoldOf } from '../../components/HoldTimer/holdModel'
 import { previewTimerSound, timerAudio } from '../../components/TimerPlayer/runner'
 import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
+import { useAccountStorage } from '../../state/account-storage'
 import { keepScreenAwake } from '../../utils/keepAwake'
 import { formatMeasure } from '../../utils/measures'
 import { usePageTitle } from '../../utils/pageTitle'
@@ -201,11 +202,15 @@ export const LiveSession = ({
   const navigation = useRef({ onId, route })
   navigation.current = { onId, route }
 
-  const store = useCallback((next: SessionDraft) => {
-    draftRef.current = next
-    setDraft(next)
-    writeLiveDraft(next)
-  }, [])
+  const storage = useAccountStorage()
+  const store = useCallback(
+    (next: SessionDraft) => {
+      draftRef.current = next
+      setDraft(next)
+      writeLiveDraft(next, storage)
+    },
+    [storage],
+  )
 
   const queue = useMemo(
     () =>
@@ -305,7 +310,7 @@ export const LiveSession = ({
       await queue.whenIdle()
       const target = await run()
       queue.dispose()
-      clearLiveDraft()
+      clearLiveDraft(storage)
       setLeaveGuard(undefined)
       await invalidateStrengthQueries(queryClient)
       route(target, true)
