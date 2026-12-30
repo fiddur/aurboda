@@ -286,23 +286,23 @@ the person is restored.
 
 ## API
 
-| Route                                          | MCP tool                   | What it does                                                                                                           |
-| ---------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `GET /people`                                  | `list_people`              | The people by name; `archived=true` includes archived, `deleted=true` lists deleted with `merged_into`                 |
-| `POST /people`                                 | `add_person`               | Add a person                                                                                                           |
-| `GET /people/{id}`                             | `get_person`               | The person with `dates`, `recent_activities`, `activity_count`, `activity_types`, `journal_entries` and `contact_link` |
-| `GET /people/{id}/activities`                  | `list_person_activities`   | Every activity with the person, paged by cursor, with `total`                                                          |
-| `PATCH /people/{id}`                           | `update_person`            | Change the given fields                                                                                                |
-| `DELETE /people/{id}`                          | `delete_person`            | Delete, restorable for 30 days; `purge` removes it for good                                                            |
-| `POST /people/{id}/restore`                    | `restore_person`           | Restore a deleted person; for a merged-away one, undo the merge                                                        |
-| `POST /people/{id}/merge`                      | `merge_people`             | Merge `source_id` into this person, which is kept; see [Merging](#merging)                                             |
-| `GET /people/{id}/posts`                       | `list_person_posts`        | The person's posts from your timeline                                                                                  |
-| `GET /people/{id}/dates`                       | `get_person` (`dates`)     | The person's dates                                                                                                     |
-| `POST /people/{id}/dates`                      | `add_person_date`          | Add a date                                                                                                             |
-| `PATCH /people/{id}/dates/{date_id}`           | `update_person_date`       | Change a date; `year` and `notify_days_before` take null to clear                                                      |
-| `DELETE /people/{id}/dates/{date_id}`          | `delete_person_date`       | Delete a date for good                                                                                                 |
-| `POST /nextcloud/contacts/links`               | `link_nextcloud_contacts`  | Link [contacts](#linked-to-a-contact) to people                                                                        |
-| `DELETE /nextcloud/contacts/links/{person_id}` | `unlink_nextcloud_contact` | Unlink a person from their contact                                                                                     |
-| `GET /people/dates`                            | `list_important_dates`     | Occurrences of every date and birthday in a window                                                                     |
+| Route                                          | MCP tool                        | What it does                                                                                                           |
+| ---------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /people`                                  | `list_people`                   | The people by name; `archived=true` includes archived, `deleted=true` lists deleted with `merged_into`                 |
+| `POST /people`                                 | `add_person`                    | Add a person                                                                                                           |
+| `GET /people/{id}`                             | `get_person`                    | The person with `dates`, `recent_activities`, `activity_count`, `activity_types`, `journal_entries` and `contact_link` |
+| `GET /people/{id}/activities`                  | `list_person_activities`        | Every activity with the person, paged by cursor, with `total`                                                          |
+| `PATCH /people/{id}`                           | `update_person`                 | Change the given fields                                                                                                |
+| `DELETE /people/{id}`                          | `delete_person`                 | Delete, restorable for 30 days; `purge` removes it for good                                                            |
+| `POST /people/{id}/restore`                    | `restore_person`                | Restore a deleted person; for a merged-away one, undo the merge                                                        |
+| `POST /people/{id}/merge`                      | `merge_people`                  | Merge `source_id` into this person, which is kept; see [Merging](#merging)                                             |
+| `GET /people/{id}/posts`                       | `list_posts` (`feed: "person"`) | The person's posts from your timeline                                                                                  |
+| `GET /people/{id}/dates`                       | `get_person` (`dates`)          | The person's dates                                                                                                     |
+| `POST /people/{id}/dates`                      | `add_person_date`               | Add a date                                                                                                             |
+| `PATCH /people/{id}/dates/{date_id}`           | `update_person_date`            | Change a date; `year` and `notify_days_before` take null to clear                                                      |
+| `DELETE /people/{id}/dates/{date_id}`          | `delete_person_date`            | Delete a date for good                                                                                                 |
+| `POST /nextcloud/contacts/links`               | `link_nextcloud_contacts`       | Link [contacts](#linked-to-a-contact) to people                                                                        |
+| `DELETE /nextcloud/contacts/links/{person_id}` | `unlink_nextcloud_contact`      | Unlink a person from their contact                                                                                     |
+| `GET /people/dates`                            | `list_important_dates`          | Occurrences of every date and birthday in a window                                                                     |
 
 Unknown or deleted people and dates are `404`s.

@@ -52,7 +52,7 @@ base-URL federation identity, and the bucketed-data engine behind dashboards.
   joined. On the same instance it follows everything: a successful update pushes the new
   name, spec, dates and timezone to every local member's participation (best effort per
   member), and listing participations (`GET /challenges/participations/mine`, MCP
-  `list_joined_challenges`) repairs any local copy that still differs. For a challenge
+  `list_challenges` with `kind: "joined"`) repairs any local copy that still differs. For a challenge
   hosted elsewhere only the **name** follows: when the host was not asked in the last six
   hours (`host_checked_at`), listing asks it in the background (at most five per list), so
   a rename shows on the next load (cut to the 120-character name limit); a different
@@ -219,7 +219,7 @@ members on 0 don't all share a bogus "just now". Remote members report their own
 host fetched) and surfaces it in standings.
 
 **Discovery — open challenges from people you follow:** `GET /challenges/discover`
-(MCP `discover_challenges`) walks the user's accepted ActivityPub followees. A followee
+(MCP `list_challenges` with `kind: "open"`) walks the user's accepted ActivityPub followees. A followee
 whose actor id has the `<base>/users/<name>` shape is a _candidate_ Aurboda peer
 (Mastodon mints the same shape); the well-known documents decide (`/.well-known/quantpub`
 with `challenges: true`, else `/.well-known/aurboda`), remembered per
@@ -529,7 +529,7 @@ host.
   the host of the challenge it names.
 
 The member's page for a joined challenge reads `GET /challenges/participations/:id`
-(MCP `get_joined_challenge`). It answers the participation, `host_page_url` and, when the
+(MCP `get_challenge` with `participation_id`). It answers the participation, `host_page_url` and, when the
 host can be read, the challenge and standings as the host's page shows them. When the host
 cannot be read, those two are left out.
 
@@ -761,9 +761,10 @@ URL the widget stores; it does not auto-advance, since editing a card is easy.
 `GET /challenges/participations/:id` (one joined challenge, with the host's challenge
 and standings when they can be read), `DELETE /challenges/participations/:id`. The same
 CRUD + join is available over MCP (`create/list/get/update/delete_challenge`,
-`get_challenge_standings`, `get_challenge_members`, `remove_challenge_member`, `join_challenge`,
-`leave_challenge`, `list_joined_challenges`, `get_joined_challenge`, `discover_challenges`,
-`preview_challenge`). The comment thread has its own routes and tools (see _Comment thread_). A preview reads the challenge the way a join would — in-process for
+`remove_challenge_member`, `join_challenge`, `leave_challenge`). `list_challenges` lists the
+`hosted`, `joined` or `open` ones by `kind`, and `get_challenge` reads one: hosted by `id`, with
+`view` for its `standings` or `members`, joined by `participation_id`, or any by `challenge_url`,
+which is the preview. The comment thread has its own routes and tools (see _Comment thread_). A preview reads the challenge the way a join would — in-process for
 this instance, else from the host's QuantPub document or Aurboda public resolver — and
 answers its name, host (`host_identity`, `host_handle`), window, timezone and spec without
 joining; it fails with the join's statuses (400 not a challenge link, 404 no such challenge

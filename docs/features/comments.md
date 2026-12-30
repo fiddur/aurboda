@@ -131,7 +131,7 @@ every read -- entity pages, the Timeline, the daily summary, search, the Health
 Connect notes join -- and cannot be edited or replied to (`404`, as if absent).
 Its revisions go out of sight with it.
 
-- `GET /notes/deleted` (MCP `list_deleted_notes`) lists what can be restored,
+- `GET /notes/deleted` (MCP `search_notes` with `deleted: true`) lists what can be restored,
   newest deletion first: deleted thread roots (each with the replies deleted with
   it), and deleted replies whose root is live. Each carries `deleted_at` and
   `purge_at` (`deleted_at` + 30 days).
@@ -154,7 +154,8 @@ back:
 
 - An **activity** or **productivity** record is soft-deleted and restorable, so
   its comments are kept, but hidden from the time-range read (the Timeline, the
-  daily summary's day-level `notes`, `GET /notes?from=&to=` and `query_notes`) and
+  daily summary's day-level `notes`, `GET /notes?from=&to=` and `search_notes` over
+  a window of instants) and
   from search while it is deleted. Restoring it brings them back; nothing about
   the comments changes in between.
 - A **meal** or a **report** is removed for good, so deleting one deletes its
@@ -243,9 +244,10 @@ does not exist (or is deleted) is a `404`.
 
 ## MCP tools
 
-`add_note`, `get_note`, `get_notes`, `query_notes`, `search_notes`, `update_note`,
-`delete_note`, `restore_note`, `list_deleted_notes`, `list_note_revisions` -- same
-capabilities as the REST endpoints. `query_notes` takes `from`/`to` and is the
-tool to reach for when asking "what did I comment on yesterday?"; `search_notes`
-for "when did I write about the river?". See
+`add_note`, `get_note`, `search_notes`, `update_note`, `delete_note`, `restore_note`,
+`list_note_revisions` -- same capabilities as the REST endpoints. `search_notes` is
+the one that lists: with a search for "when did I write about the river?"; with
+`entity_type` and `entity_id` for the comments on one entity; with `from` and `to` as
+two instants instead of two dates for "what did I comment on yesterday?", comments
+on entities included and without pages; and with `deleted: true` for the deleted ones. See
 [MCP Server](../mcp-server.md#comment-tools).

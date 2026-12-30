@@ -17,7 +17,7 @@ export const registerAdminPublicTagTools = (
 
   server.tool(
     'hide_public_tag_post',
-    'Hide one post from the public tag pages and the official feed: it is removed, and a later Announce or edit of it is not stored again. Takes the post id as list_public_tag_posts lists it. Admin-only.',
+    'Hide one post from the public tag pages and the official feed: it is removed, and a later Announce or edit of it is not stored again. Takes the post id as list_posts (feed public_tag) lists it. Admin-only.',
     { id: z.string().uuid().describe('The post id, from the tag page listing') },
     async ({ id }) => {
       const denied = await requireAdmin()
