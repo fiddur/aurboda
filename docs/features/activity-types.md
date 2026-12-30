@@ -303,7 +303,7 @@ session that beats it (a measure trend from the [trends API](trends.md), `GET /t
 with record badges and its trend around the session — `Trend e1RM 12.2 kg ↗ 15.2 kg · volume
 250 kg ↗ 296 kg`, just the value where the session did not lift it (the longest hold or most reps
 for an exercise without weights) — with the full sets table collapsed under it. The chart has a ⋮ menu with **Open in Chart
-Explorer** and **Set a goal** for the weekly bars (a measure goal, prefilled on the Goals page),
+Explorer** and **Set a goal** for the weekly bars (a measure goal, whose target is set in a dialog),
 **Add to dashboard** for the chart as shown (a combined chart of the bars and the line when the
 line is drawn, otherwise a bar chart), plus **Set a trend goal** (on the decaying best) and **Open
 trend in Chart Explorer** when the line is drawn. The ⋮ menu of a strength exercise's record card has
@@ -438,7 +438,7 @@ to two decimals.
   `query_chart_data`, the dashboard's bar chart and a combined chart's bars take the same filter.
 - A [measure goal](goals.md#measure-goals) takes the same `filter_field` and `filter_value`, for a
   target such as at least 10 chest sets per week; **Set a goal** in a muscle group's chart menu
-  prefills one.
+  asks only for its target.
 - `GET /activity-types/:name/muscle-groups?field=sets.exercise` lists every muscle group of the
   catalogue, in catalogue order, with its `name` and `last_trained`: the start of the latest session
   of the type or its subtypes in which the group got weighted sets, `null` when never.

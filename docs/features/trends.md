@@ -82,7 +82,7 @@ Parameters (`GET /trends`, the `get_trend` MCP tool):
 - `source_type: 'activity_type'` and `pattern`: the activity type (its sub-types included).
 - `measure`: the measure to trend. Without it, an activity-type trend is the usual EMA rate.
 - `filter_field` / `filter_value`: one exercise, e.g. `sets.exercise` = `Squat`. Only that exercise's sets are measured and sessions without it do not count. Without them, every working set counts.
-- `half_life_days` and `lookback_days` as for any trend. The API default half-life is 15 days; the web app uses **120 days** for measure trends, which suits a strength best.
+- `half_life_days` (whole days, at most 3650) and `lookback_days` as for any trend. The API default half-life is 15 days; the web app uses **120 days** for measure trends, which suits a strength best.
 
 `display_period`, `aggregation`, `breakdown_fields` and `missing_days` do not apply. The result has `aggregation: 'max'`, the measure's unit as `display_unit` (`kg`, `s`, `reps`, or empty for a set count), and echoes `measure`, `filter_field` and `filter_value`.
 
@@ -166,7 +166,7 @@ Hovering a dot (tapping it on a touch screen) shows the session's title or value
 
 ### Chart menu
 
-Charts in the Chart Explorer and on an exercise's page have a ⋮ menu with **Open in Chart Explorer** (not shown in the explorer itself), **Add to dashboard** and **Set a goal**. Set a goal opens the Goals page with a new goal prefilled from the chart (a trend goal for a trend, a measure goal for a measure's bars), so only the target is left to type.
+Charts in the Chart Explorer and on an exercise's page have a ⋮ menu with **Open in Chart Explorer** (not shown in the explorer itself), **Add to dashboard** and **Set a goal**. Set a goal opens a dialog with the goal that measures what the chart shows and its current value, so only the target is left to type; see [Goals: From a chart](goals.md#from-a-chart).
 
 ## What Data It Needs
 

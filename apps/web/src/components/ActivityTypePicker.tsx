@@ -19,6 +19,8 @@ interface ActivityTypePickerProps {
   includeCatalog?: boolean
   id?: string
   invalid?: boolean
+  /** Offer to create a type with a name that is not known. */
+  allowCreate?: boolean
 }
 
 function DropdownItems({
@@ -95,6 +97,9 @@ function DropdownItems({
   )
 }
 
+const displayNameOf = (types: { display_name: string; name: string }[], name: string): string =>
+  name && (types.find((t) => t.name === name)?.display_name ?? toDisplayName(name))
+
 export function ActivityTypePicker({
   value,
   onChange,
@@ -102,6 +107,7 @@ export function ActivityTypePicker({
   includeCatalog = false,
   id,
   invalid = false,
+  allowCreate = true,
 }: ActivityTypePickerProps) {
   const [inputValue, setInputValue] = useState('')
   const [isOpen, setIsOpen] = useState(false)
@@ -131,12 +137,13 @@ export function ActivityTypePicker({
     () => new Set(merged.filter((m) => m.fromCatalog).map((m) => m.def.name)),
     [merged],
   )
-  const { filtered, isNewType, snakeInput } = matchActivityTypes(
-    allDefs,
-    inputValue,
-    isLoading || (includeCatalog && catalogLoading),
-  )
+  const {
+    filtered,
+    isNewType: isUnknown,
+    snakeInput,
+  } = matchActivityTypes(allDefs, inputValue, isLoading || (includeCatalog && catalogLoading))
 
+  const isNewType = allowCreate && isUnknown
   const totalItems = filtered.length + (isNewType ? 1 : 0)
 
   useEffect(() => {
@@ -170,13 +177,11 @@ export function ActivityTypePicker({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setHighlightedIndex((i) => Math.max(i - 1, 0))
-    } else if (e.key === 'Enter' && isOpen && totalItems > 0) {
+    } else if (e.key === 'Enter' && isOpen && (totalItems > 0 || inputValue.trim())) {
       e.preventDefault()
-      if (highlightedIndex < filtered.length) {
-        select(filtered[highlightedIndex].name)
-      } else if (isNewType) {
-        select(snakeInput)
-      }
+      const chosen = filtered[highlightedIndex]
+      if (chosen) select(chosen.name)
+      else if (isNewType) select(snakeInput)
     } else if (e.key === 'Escape') {
       if (isOpen) {
         e.stopPropagation()
@@ -188,10 +193,7 @@ export function ActivityTypePicker({
     }
   }
 
-  const displayValue = value
-    ? (allDefs.find((d) => d.name === value)?.display_name ?? toDisplayName(value))
-    : ''
-  const shownValue = userEditing ? inputValue : displayValue
+  const shownValue = userEditing ? inputValue : displayNameOf(allDefs, value)
 
   return (
     <div class="metric-picker" ref={containerRef}>

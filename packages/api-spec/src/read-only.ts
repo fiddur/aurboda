@@ -19,6 +19,7 @@ const ALLOWED_POSTS = new Set([
   '/food-items/by-barcode',
   '/food-items/recipe-ingredients',
   '/food-items/recipe-preview',
+  '/goals/preview',
   '/notifications/push/subscriptions',
   '/notifications/push/test',
   '/oauth/authorizations',

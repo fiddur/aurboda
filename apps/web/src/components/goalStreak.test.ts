@@ -46,6 +46,7 @@ const trend: TrendGoalProgress = {
   id: ID,
   min: 4,
   pattern: 'running',
+  pattern_name: 'Running',
   source_type: 'activity_type',
 }
 
