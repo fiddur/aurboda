@@ -91,7 +91,8 @@ sign-out it waits on the phone, also while another account is signed in. Once it
 it is back in the list, and the next background sync or **Retry** sends it. **Account & server** says how many
 entries wait for which other account, never what is in them, with **Delete**. When the user name is the signed-in
 one and only the server's address differs, **Move to this account** is there too, for a server that got another
-address. A treadmill session is the account's that was signed in when the belt started. If the app was signed out
+address. The [timer widgets](#activity-timer-widgets)' timers that are still to be sent are counted, moved and deleted
+with them. A treadmill session is the account's that was signed in when the belt started. If the app was signed out
 then, it is the account's that is signed in when the session ends, or last was (`CredentialsManager.lastAccount`:
 signing out removes the token and keeps the server and the user name). A session that was not logged
 automatically is the account's that logs it on the **Live** screen. What a version that did not name the account left queued goes to the account signed in at the update
@@ -273,7 +274,8 @@ refused its token ([Refused tokens](#refused-tokens-and-read-only-accounts)), ev
 account leaves the shade, and the same when another account signs in (`clearAccountNotifications`, called where
 `CredentialsManager` clears or replaces the account). A new token of the same account changes nothing. What is
 ongoing stays: the notification of a running timer, which its widget still shows too, and those of the sensors,
-the phone sensors and the timer sounds. So does "Signed out of Aurboda". A poll or an action button that was under
+the phone sensors and the timer sounds. So does "Signed out of Aurboda". When another account signs in, the running
+timer's notification and its sounds go too ("Whose a timer is" under [Activity timer widgets](#activity-timer-widgets)). A poll or an action button that was under
 way shows nothing afterwards: it posts through `CredentialsManager.whileSignedInTo`, under the same lock as the
 sign-out and only while the app is signed in to the account it asked for (server and user name). What it did not
 get to show is not marked as seen, so it comes after that account's next sign-in, also when another account was signed
@@ -1134,8 +1136,22 @@ place on the chronometer ("Next gong at 4:00", "Ends at 12:00"), a counting chro
 (its types and switches), `timers` (the records the server does not have in their final state yet),
 `last_<widgetId>` (the widget's latest finished record, for the Saved, Logged and Undo display) and `totals`.
 Every read-modify-write holds one lock and commits. Removing a widget drops its config and last result and
-discards its running timer; its finished runs still waiting to be sent are still sent. The timers do not use the
+discards the running timer of the account that is signed in; its finished runs still waiting to be sent are still sent. The timers do not use the
 Add tab's pending queue.
+
+**Whose a timer is.** All of that is one account's, the one signed in or that last was (`account` in the same file). A
+sign-out changes nothing: the widgets go on, and what they log is sent after the account's next sign-in. When
+another account signs in, `ActivityTimerStore.showAccount` puts it all away under the first one's name
+(`<server>/<user>/timers` and so on) and that of the new one in place, so each account has its own widget settings,
+timers and totals: a widget it has not set up says "Tap to choose an activity". The sounds stop, and a broadcast draws
+the widgets and the notifications again (`changeTimerAccount`, called by `CredentialsManager.saveCredentials`). A timer
+that was running goes on without them, on the server too when that has it; when its account is back, so are the widget and
+the notification, not the sounds, and what was not sent is sent. If the widget was removed meanwhile, the timer runs on
+at the server, and the next widget set up for its type takes it over. A sync under way for the first account stores what it learns
+with that account. **Account & server** counts what is still to be sent (see "Whose an entry is" under
+[Navigation](#navigation)); **Delete** there also deletes on the server what already is there, once its account signs in
+again, and **Move to this account** there brings the widget settings too, except for a widget already set
+up again. What an older version stored is the account's that is signed in at the update, or last was.
 
 ## Update channels
 

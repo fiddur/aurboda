@@ -179,6 +179,15 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testGithubDebugUnitTest
 
+      - name: Upload the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-report
+          path: apps/android/app/build/test-results/testGithubDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Build debug APK
         run: ./gradlew assembleGithubDebug assemblePlayDebug assembleFdroidDebug
 

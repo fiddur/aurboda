@@ -187,6 +187,9 @@ Two home-screen widgets start and stop timers from the phone; see
 - **Kept in step with the server**: a timer stopped or discarded on the web is cleared from the
   widget at the next sync, and an idle widget takes up a running activity of its type started
   elsewhere.
+- **More than one account on the phone**: each has its own widget settings and timers. When another
+  account signs in, a running timer leaves the widget and goes on until its account is back or stops it
+  elsewhere; its sounds stop.
 - The widget and the notification count the time with Android's chronometer.
 
 ## API

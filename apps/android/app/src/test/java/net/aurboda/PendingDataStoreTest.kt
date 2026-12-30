@@ -58,7 +58,12 @@ class PendingDataStoreTest {
 
         assertEquals(
             listOf(WaitingEntries(alice.account, 2), WaitingEntries(aliceAtHome, 1)),
-            waitingForOthers(queue, carol.account),
+            waitingForOthers(queue, emptyList(), carol.account),
+        )
+        val dave = accountName("https://aurboda.example", "dave")
+        assertEquals(
+            listOf(WaitingEntries(alice.account, 3), WaitingEntries(aliceAtHome, 1), WaitingEntries(dave, 1)),
+            waitingForOthers(queue, listOf(alice.account, dave, carol.account), carol.account),
         )
         assertEquals(
             "2 entries wait for alice on aurboda.example. They can be sent once alice signs in there on this phone.",

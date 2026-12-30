@@ -138,11 +138,12 @@ fun removePendingEntry(context: Context, id: String) {
     Log.d(TAG, "Removed pending entry $id, remaining: ${entries.size}")
 }
 
-/** What waits on this phone for an account that is not signed in. */
+/** What waits on this phone for an account that is not signed in: entries of the Add tab and timers. */
 data class WaitingEntries(val account: AccountName, val count: Int)
 
-fun waitingForOthers(entries: List<PendingEntry>, account: AccountName): List<WaitingEntries> =
-    entries.mapNotNull { it.account }
+/** [timers] names an account for each timer that waits. */
+fun waitingForOthers(entries: List<PendingEntry>, timers: List<AccountName>, account: AccountName): List<WaitingEntries> =
+    (entries.mapNotNull { it.account } + timers)
         .filter { it != account }
         .groupingBy { it }
         .eachCount()

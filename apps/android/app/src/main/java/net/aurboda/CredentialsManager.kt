@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import net.aurboda.widget.ActivityTimerStore
+import net.aurboda.widget.changeTimerAccount
 
 object CredentialsManager {
     private const val TAG = "CredentialsManager"
@@ -51,6 +53,7 @@ object CredentialsManager {
         val account = accountName(serverUrl, username)
         val before = lastAccount(context)
         claimUnnamedMarks(context, before ?: account)
+        before?.let { ActivityTimerStore.showAccount(context, it) }
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
             putString(KEY_USERNAME, username)
@@ -60,6 +63,7 @@ object CredentialsManager {
         }
         if (account != signedIn?.account) clearAccountNotifications(context)
         if (account != before) clearCachedLists(context)
+        changeTimerAccount(context, account)
         claimUnnamedEntries(context) { account }
     }
 
@@ -90,6 +94,8 @@ object CredentialsManager {
         return true
     }
 
+    /** Waits for a sign-in under way: without that, the name could be one account's and the token the next one's. */
+    @Synchronized
     fun getCredentials(context: Context): Credentials? {
         val prefs = getEncryptedPrefs(context)
         val serverUrl = prefs.getString(KEY_SERVER_URL, null)

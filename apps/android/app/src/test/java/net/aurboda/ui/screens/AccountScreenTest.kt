@@ -9,6 +9,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.WorkManagerTestInitHelper
 import net.aurboda.LOCAL_UNENCRYPTED_MESSAGE
 import net.aurboda.PUBLIC_UNENCRYPTED_MESSAGE
 import net.aurboda.PendingEntry
@@ -19,11 +21,16 @@ import net.aurboda.accountName
 import net.aurboda.addPendingEntry
 import net.aurboda.getPendingEntries
 import net.aurboda.waitingEntriesText
+import net.aurboda.widget.ActivityTimerStore
+import net.aurboda.widget.ActivityTimerWidgetProvider
+import net.aurboda.widget.tapTimer
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,6 +41,10 @@ class AccountScreenTest {
     val composeTestRule = createComposeRule()
 
     private val saved = mutableListOf<String>()
+
+    /** For the timers' sync: moving timers draws the widgets again. */
+    @Before
+    fun setUp() = WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext(), Configuration.Builder().build())
 
     private fun showAccountAndType(serverUrl: String) {
         composeTestRule.setContent {
@@ -82,16 +93,27 @@ class AccountScreenTest {
         ),
     )
 
-    private fun waitingText(serverUrl: String, username: String) =
-        waitingEntriesText(WaitingEntries(accountName(serverUrl, username), 1))
+    private fun waitingText(serverUrl: String, username: String, count: Int = 1) =
+        waitingEntriesText(WaitingEntries(accountName(serverUrl, username), count))
+
+    /** A timer that was running when the account signed in now took the place of this one. */
+    private fun leaveTimerOf(serverUrl: String, username: String) {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        ActivityTimerStore.showAccount(context, accountName(serverUrl, username))
+        ActivityTimerStore.tap(context) { records, _ -> tapTimer(records, widgetId = 7, activityType = "reading", now = 1L, newId = "r1") }
+        ActivityTimerStore.showAccount(context, accountName("https://aurboda.net", "ada"))
+    }
+
+    private fun timers() = ActivityTimerStore.records(ApplicationProvider.getApplicationContext()).map { it.id }
 
     @Test
     fun `what waits for another account is counted, and deleted only when asked twice`() {
         queueFor("https://aurboda.net", "ada")
         queueFor("https://aurboda.net", "alice")
+        leaveTimerOf("https://aurboda.net", "alice")
         showAccountAndType("https://aurboda.net")
 
-        composeTestRule.onNodeWithText(waitingText("https://aurboda.net", "alice")).assertExists()
+        composeTestRule.onNodeWithText(waitingText("https://aurboda.net", "alice", count = 2)).assertExists()
         composeTestRule.onNodeWithText("weight", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
 
@@ -101,7 +123,7 @@ class AccountScreenTest {
 
         composeTestRule.onNodeWithText("Delete").performScrollTo().performClick()
         composeTestRule.onAllNodesWithText("Delete").onLast().performClick()
-        composeTestRule.onNodeWithText(waitingText("https://aurboda.net", "alice")).assertDoesNotExist()
+        composeTestRule.onNodeWithText("alice", substring = true).assertDoesNotExist()
         composeTestRule.runOnIdle { assertEquals(listOf("ada"), queuedFor()) }
     }
 
@@ -116,6 +138,21 @@ class AccountScreenTest {
         composeTestRule.runOnIdle {
             assertEquals(1, getPendingEntries(ApplicationProvider.getApplicationContext(), accountName("https://aurboda.net", "ada")).size)
         }
+    }
+
+    @Test
+    fun `a timer from the server's old address can be moved, and so can be sent`() {
+        leaveTimerOf("http://192.168.1.5:8080", "ada")
+        showAccountAndType("https://aurboda.net")
+        composeTestRule.onNodeWithText(waitingText("http://192.168.1.5:8080", "ada")).assertExists()
+
+        composeTestRule.onNodeWithText("Move to this account").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertEquals(listOf("r1"), timers()) }
+        // What draws the widgets also has the timers sent.
+        val sent = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).broadcastIntents
+        assertEquals(1, sent.count { it.action == ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS })
     }
 
     private fun queuedFor() =
