@@ -7,7 +7,7 @@ export interface PushSubscriptionRecord {
   auth: string
   user_agent: string | null
   created_at: Date
-  /** When the session that last subscribed the browser was issued; null when that is not known. */
+  /** When the session that last subscribed the browser was issued; null in rows from before this was kept. */
   session_issued_at: Date | null
   last_success_at: Date | null
   failure_count: number
@@ -18,7 +18,8 @@ export interface PushSubscriptionInsert {
   p256dh: string
   auth: string
   user_agent: string | null
-  session_issued_at: Date | null
+  /** The epoch for a session that does not say, which never counts once the account's sessions were ended. */
+  session_issued_at: Date
 }
 
 const COLUMNS =
@@ -59,20 +60,26 @@ export const deletePushSubscription = async (user: string, id: string): Promise<
 }
 
 /**
- * Keeps `keepId` and the `max - 1` others most recently reached (or, never reached, created) and
- * deletes the rest. Resolves to how many were deleted.
+ * Keeps `keepId` and `max - 1` others, first those whose session has not ended and then the most recently
+ * reached (or, never reached, created), and deletes the rest. Resolves to how many were deleted.
  */
-export const trimPushSubscriptions = async (user: string, keepId: string, max: number): Promise<number> => {
+export const trimPushSubscriptions = async (
+  user: string,
+  keepId: string,
+  max: number,
+  sessionsValidFrom: Date | null,
+): Promise<number> => {
   const result = await query(
     user,
     `DELETE FROM push_subscriptions
      WHERE id <> $1 AND id NOT IN (
        SELECT id FROM push_subscriptions
        WHERE id <> $1
-       ORDER BY COALESCE(last_success_at, created_at) DESC, id DESC
+       ORDER BY $3::timestamptz IS NULL OR COALESCE(session_issued_at, created_at) > $3 DESC,
+         COALESCE(last_success_at, created_at) DESC, id DESC
        LIMIT $2
      )`,
-    [keepId, Math.max(max - 1, 0)],
+    [keepId, Math.max(max - 1, 0), sessionsValidFrom],
   )
   return result.rowCount ?? 0
 }

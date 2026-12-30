@@ -140,7 +140,7 @@ app's embedded pages (the app delivers natively), in a browser without the Push 
 server does not offer push. On an iPhone or iPad, push works only for a web app added to the home
 screen, which the text says. Signing out unsubscribes the browser and takes its Aurboda notifications
 off the screen. A browser that could not finish that, being offline for example, unsubscribes the next time
-Aurboda opens in it. After signing in again, push is turned on again in Settings. Also, a subscription
+Aurboda opens in it. After signing in again, turn push on again in Settings. Also, a subscription
 that the signed-in account does not list (another account used the browser, or it was removed from
 elsewhere) is dropped when the app loads and before enabling, so one account's notifications never
 show in another's session. When the app loads and the account's own subscription in this browser was
@@ -158,11 +158,11 @@ otherwise.
 the keys `p256dh` and `auth`, `user_agent`, `created_at`, `session_issued_at`, `last_success_at` and
 `failure_count`. Subscribing the same endpoint again updates it. The endpoint must be an HTTPS URL on a public
 address (the outbound check federation uses), checked when subscribing and again before each send.
-A user keeps at most 20; past that the one that has gone longest without a push is dropped. Answers
-never include the keys: a subscription is listed with a browser label derived from its user agent
-("Firefox on Android"). Subscribing [needs a signed-in session](../mcp-server.md#what-needs-a-signed-in-session): an
-API token is answered `403`, since a subscription sends the account's notifications out, and revoking the token
-would not stop it.
+A user keeps at most 20; past that one whose session has ended is dropped, else the one that has gone longest
+without a push. Answers never include the keys: a subscription is listed with a browser label derived from its
+user agent ("Firefox on Android"). Subscribing
+[needs a signed-in session](../mcp-server.md#what-needs-a-signed-in-session): an API token is answered `403`, since
+a subscription sends the account's notifications out, and revoking the token would not stop it.
 
 **When sessions end.** A subscription counts until the session that made it is ended. When the account's
 sessions are ended (a new password, a removed one, **Sign out everywhere**, an admin signing the user out), the
@@ -171,8 +171,9 @@ again by itself. A session that runs out because the browser was not used for 30
 the browser is unsubscribed when Aurboda is next opened in it. `session_issued_at` holds when the session was
 issued (`created_at` stands in for it in older rows) and is compared with `sessions_valid_from`, as the session is
 ([account-recovery.md](../account-recovery.md#existing-sessions)). A push already handed to the push service
-for a browser that is off can still show for up to a day, and one already on the screen stays. Rows that no
-longer count are deleted when a browser subscribes.
+for a browser that is off can still show for up to a day, and one already on the screen stays. A new
+`SESSION_SECRET` signs everyone out but does not stop push: a browser gets it until Aurboda is opened there, or
+until **Sign out everywhere**. Rows that no longer count stay, so that their browser can register again.
 
 **Sending.** When a notification with its push switch on is stored, the notifier queues a job
 (pg-boss queue `web-push`) and returns; the raise never waits for it nor fails because of it.

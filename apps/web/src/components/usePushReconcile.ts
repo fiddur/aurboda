@@ -28,8 +28,12 @@ export const usePushReconcile = (): void => {
           staleTime: PUSH_CONFIG_STALE_MS,
         })
       ).public_key
+    const refresh = () => queryClient.invalidateQueries({ queryKey: PUSH_KEY })
     reconcilePushSubscription(browserPush, pushServerApi, publicKey)
-      .then((changed) => (changed ? queryClient.invalidateQueries({ queryKey: PUSH_KEY }) : undefined))
-      .catch(warn)
+      .then((changed) => (changed ? refresh() : undefined))
+      .catch((error: unknown) => {
+        warn(error)
+        return refresh()
+      })
   }, [token])
 }

@@ -55,7 +55,7 @@ describe('push subscriptions', () => {
 
   test.each([
     ['another session', new Date('2026-12-20T10:00:00.456Z')],
-    ['a session without an issue time', null],
+    ['a session without an issue time', new Date(0)],
   ])('subscribing the same endpoint again for %s replaces the session it counts for', async (_case, at) => {
     const user = getTestUser()
     await upsertPushSubscription(user, input(1))
@@ -111,11 +111,38 @@ describe('push subscriptions', () => {
       [r3!.id],
     )
 
-    expect(await trimPushSubscriptions(user, r1!.id, 3)).toBe(1)
+    expect(await trimPushSubscriptions(user, r1!.id, 3, null)).toBe(1)
     expect((await listPushSubscriptions(user)).map((r) => r.id).sort()).toEqual(
       [r1!.id, r2!.id, r3!.id].sort(),
     )
     expect(r4).toBeDefined()
-    expect(await trimPushSubscriptions(user, r1!.id, 3)).toBe(0)
+    expect(await trimPushSubscriptions(user, r1!.id, 3, null)).toBe(0)
+  })
+
+  test('trim deletes those whose session has ended first, however recently they were reached', async () => {
+    const user = getTestUser()
+    const ended = await upsertPushSubscription(user, input(1))
+    const counting = await upsertPushSubscription(user, input(2))
+    const undatedEnded = await upsertPushSubscription(user, input(3))
+    const undated = await upsertPushSubscription(user, input(4))
+    const asking = await upsertPushSubscription(user, input(5))
+    const validFrom = input(1).session_issued_at
+    const set = (id: string, createdAt: Date, reachedAt: Date | null, issuedAt: Date | null) =>
+      query(
+        user,
+        'UPDATE push_subscriptions SET created_at = $2, last_success_at = $3, session_issued_at = $4 WHERE id = $1',
+        [id, createdAt, reachedAt, issuedAt],
+      )
+    const [longAgo, later, latest] = [-1000, 1000, 9000].map((ms) => new Date(validFrom.getTime() + ms))
+    await set(ended.id, longAgo, latest, validFrom)
+    await set(undatedEnded.id, longAgo, latest, null)
+    await set(counting.id, longAgo, null, later)
+    await set(undated.id, later, null, null)
+
+    const left = async () => (await listPushSubscriptions(user)).map(({ id }) => id).sort()
+    expect(await trimPushSubscriptions(user, asking.id, 3, validFrom)).toBe(2)
+    expect(await left()).toEqual([counting.id, undated.id, asking.id].sort())
+    expect(await trimPushSubscriptions(user, asking.id, 2, validFrom)).toBe(1)
+    expect(await left()).toEqual([undated.id, asking.id].sort())
   })
 })

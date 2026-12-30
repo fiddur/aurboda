@@ -1,5 +1,4 @@
-import { randomBytes } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import { Client } from 'pg'
 import format from 'pg-format'
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
@@ -22,6 +21,7 @@ const CONTAINER_TIMEOUT = 120_000
 const SECRET = 'test-secret-key-32-bytes-long!!!'
 const HERE = 'https://push.example/send/here'
 const ELSEWHERE = 'https://push.example/send/elsewhere'
+const AGAIN = 'https://push.example/send/signed-in-again'
 
 const centralDatabase = `central_push_${randomBytes(4).toString('hex')}`
 let admin: Client
@@ -54,6 +54,14 @@ beforeEach(async () => {
   await cleanTestDb()
   await centralPool.query('TRUNCATE TABLE account_email_tokens, session_confirmations, user_accounts')
 })
+
+/** A session token from before they said when they were issued. */
+const undatedToken = (username: string): string => {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', SECRET, iv)
+  const encrypted = Buffer.concat([cipher.update(username, 'utf8'), cipher.final()])
+  return [encrypted, iv, cipher.getAuthTag()].map((part) => part.toString('base64')).join('-')
+}
 
 /** What one backend process holds: the times it has read, the session check and push. */
 const startProcess = async () => {
@@ -208,27 +216,59 @@ describe('a push subscription counts as long as the session that made it', () =>
     expect(await otherProcess.reachedByPush()).toEqual([])
 
     if (answer && !answer.token) throw new Error(`not done: ${JSON.stringify(answer)}`)
-    const goesOn =
-      answer?.token ?? server.auth.createToken(user, { issuedAt: sessionAfter(server.cache.get(user)!) })
-    expect(await server.subscribe(HERE, goesOn)).toMatchObject({ status: 'ok' })
+    const newSession = () =>
+      server.auth.createToken(user, { issuedAt: sessionAfter(server.cache.get(user)!) })
+    expect(await server.subscribe(AGAIN, newSession())).toMatchObject({ status: 'ok' })
+    expect(await server.webPush.list(user, pushEndpointHash(HERE))).toMatchObject([
+      { current: true, session_ended: true },
+      { current: false },
+    ])
+    expect(await server.subscribe(HERE, answer?.token ?? newSession())).toMatchObject({ status: 'ok' })
     expect(await server.subscribe(ELSEWHERE, elsewhere)).toEqual({ status: 'signed_out' })
-    expect(await server.reachedByPush()).toEqual([HERE])
-    expect(await otherProcess.reachedByPush()).toEqual([HERE])
+    expect(await server.reachedByPush()).toEqual([HERE, AGAIN])
+    expect(await otherProcess.reachedByPush()).toEqual([HERE, AGAIN])
     const listed = await server.webPush.list(user, pushEndpointHash(HERE))
-    expect(listed).toMatchObject([{ current: true }])
+    expect(listed).toMatchObject([{ current: true }, { current: false }])
     expect(listed[0]).not.toHaveProperty('session_ended')
   })
 
-  test('a browser that subscribes while the sessions are ended is not pushed to', async () => {
-    const { here, server } = await twoBrowsers()
+  const SESSIONS: [string, () => string][] = [
+    [
+      'a session',
+      () => createAuth(SECRET).createToken(getTestUser(), { issuedAt: new Date(Date.now() - 1000) }),
+    ],
+    ['a session without an issue time', () => undatedToken(getTestUser())],
+  ]
+
+  test.each(SESSIONS)('a late request of %s does not undo the newer registration', async (_name, make) => {
+    const user = getTestUser()
+    const { server } = await twoBrowsers()
+    const old = make()
     server.lookup.during = async () => {
       server.lookup.during = async () => {}
-      await accountServices(server).sessions.signOutUser(getTestUser(), 'admin')
-      await sleep(5)
+      await accountServices(server).sessions.signOutUser(user, 'admin')
+      const goesOn = server.auth.createToken(user, { issuedAt: sessionAfter(server.cache.get(user)!) })
+      expect(await server.subscribe(HERE, goesOn)).toMatchObject({ status: 'ok' })
     }
-    expect(await server.subscribe(HERE, here)).toEqual({ status: 'signed_out' })
-    expect(await server.reachedByPush()).toEqual([])
+    expect(await server.subscribe(HERE, old)).toEqual({ status: 'signed_out' })
+    expect(await server.reachedByPush()).toEqual([HERE])
   })
+
+  test.each(SESSIONS)(
+    '%s that subscribes through a process that has not heard is not pushed to',
+    async (_name, make) => {
+      const user = getTestUser()
+      const { server } = await twoBrowsers()
+      const behind = await startProcess()
+      const old = make()
+      await accountServices(server).sessions.signOutUser(user, 'admin')
+      expect(server.isSignedIn(old)).toBe(false)
+
+      expect(await behind.subscribe(AGAIN, old)).toMatchObject({ status: 'ok' })
+      expect(await server.reachedByPush()).toEqual([])
+      expect(await (await startProcess()).reachedByPush()).toEqual([])
+    },
+  )
 
   test('also when storing the time fails: in every process the two agree', async () => {
     const { elsewhere, here, server } = await twoBrowsers()

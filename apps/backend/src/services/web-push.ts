@@ -107,7 +107,7 @@ export interface PushSubscriptionStore {
   upsert: (user: string, input: PushSubscriptionInsert) => Promise<PushSubscriptionRecord>
   list: (user: string) => Promise<PushSubscriptionRecord[]>
   delete: (user: string, id: string) => Promise<boolean>
-  trim: (user: string, keepId: string, max: number) => Promise<number>
+  trim: (user: string, keepId: string, max: number, sessionsValidFrom: Date | null) => Promise<number>
   recordSuccess: (user: string, id: string) => Promise<void>
   recordFailure: (user: string, id: string) => Promise<number | null>
 }
@@ -117,7 +117,7 @@ export const pushSubscriptionStore: PushSubscriptionStore = {
   list: (user) => listPushSubscriptions(user),
   recordFailure: (user, id) => recordPushFailure(user, id),
   recordSuccess: (user, id) => recordPushSuccess(user, id),
-  trim: (user, keepId, max) => trimPushSubscriptions(user, keepId, max),
+  trim: (user, keepId, max, validFrom) => trimPushSubscriptions(user, keepId, max, validFrom),
   upsert: (user, input) => upsertPushSubscription(user, input),
 }
 
@@ -341,21 +341,19 @@ export const createWebPush = (deps: WebPushDeps): WebPush => {
 
     subscribe: async (user, body, { askingToken, userAgent }) => {
       if (!enabled) return { status: 'disabled' }
-      const session = sessionOf(askingToken)
-      if (!session) return { status: 'signed_out' }
       const problem = await pushEndpointProblem(body.endpoint, assertPublic)
       if (problem !== null) return { message: problem, status: 'invalid_endpoint' }
+      // Read last: it may have ended during the lookup, and its browser may have registered again since.
+      const session = sessionOf(askingToken)
+      if (!session) return { status: 'signed_out' }
       const record = await store.upsert(user, {
         auth: body.keys.auth,
         endpoint: body.endpoint,
         p256dh: body.keys.p256dh,
-        session_issued_at: session.issuedAt === null ? null : new Date(session.issuedAt),
+        session_issued_at: new Date(session.issuedAt ?? 0),
         user_agent: userAgent ? userAgent.slice(0, USER_AGENT_MAX_LENGTH) : null,
       })
-      const ended = (await store.list(user)).filter((other) => !isCurrent(user, other))
-      await Promise.all(ended.map(({ id }) => store.delete(user, id)))
-      if (!isCurrent(user, record)) return { status: 'signed_out' }
-      await store.trim(user, record.id, MAX_PUSH_SUBSCRIPTIONS)
+      await store.trim(user, record.id, MAX_PUSH_SUBSCRIPTIONS, deps.sessionsValidFrom(user))
       return {
         status: 'ok',
         subscription: serializePushSubscription(record, pushEndpointHash(body.endpoint)),

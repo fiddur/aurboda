@@ -78,8 +78,8 @@ const fakeStore = (initial: PushSubscriptionRecord[] = []) => {
       if (row) row.failure_count = 0
       calls.push(`success ${id}`)
     },
-    trim: async (_user, keepId, max) => {
-      calls.push(`trim ${keepId} ${max}`)
+    trim: async (_user, keepId, max, sessionsValidFrom) => {
+      calls.push(`trim ${keepId} ${max} ${sessionsValidFrom?.toISOString() ?? 'any session'}`)
       return 0
     },
     upsert: async (_user, input) => {
@@ -219,7 +219,7 @@ describe('createWebPush().subscribe', () => {
     const outcome = await webPush.subscribe('alice', body, { ...asking, userAgent: 'x'.repeat(500) })
     expect(outcome).toMatchObject({ status: 'ok', subscription: { current: true, id: 'new' } })
     expect(rows.get('new')?.user_agent).toHaveLength(USER_AGENT_MAX_LENGTH)
-    expect(calls).toEqual([`trim new ${MAX_PUSH_SUBSCRIPTIONS}`])
+    expect(calls).toEqual([`trim new ${MAX_PUSH_SUBSCRIPTIONS} any session`])
   })
 
   test('refuses an endpoint that fails the outbound check', async () => {
@@ -237,7 +237,7 @@ describe('createWebPush().subscribe', () => {
     expect(await webPush.subscribe('alice', body, asking)).toEqual({ status: 'disabled' })
   })
 
-  test('keeps when the asking session was issued, or null for one that does not say', async () => {
+  test('keeps when the asking session was issued, or the epoch for one that does not say', async () => {
     const read: string[] = []
     const dated = setup({
       auth: {
@@ -253,7 +253,7 @@ describe('createWebPush().subscribe', () => {
 
     const undated = setup({ auth: readsAs(null) })
     await undated.webPush.subscribe('alice', body, asking)
-    expect(undated.rows.get('new')?.session_issued_at).toBeNull()
+    expect(undated.rows.get('new')?.session_issued_at).toEqual(new Date(0))
   })
 
   test('is refused to a session that has ended, and stores nothing', async () => {
@@ -269,14 +269,20 @@ describe('createWebPush().subscribe', () => {
     expect(calls).toEqual([])
   })
 
-  test('is refused to a session that ends while the endpoint is looked up, and leaves nothing stored', async () => {
-    let validFrom: Date | null = null
-    const { webPush, rows } = setup({
-      assertPublic: async () => void (validFrom = SESSION_ISSUED_AT),
-      sessionsValidFrom: () => validFrom,
+  test('is refused to a session that ends while the endpoint is looked up, and stores nothing', async () => {
+    let ended = false
+    const { webPush, rows, calls } = setup({
+      assertPublic: async () => void (ended = true),
+      auth: {
+        readToken: (token) => {
+          if (ended) throw new Error('unauthenticated')
+          return readsAs(SESSION_ISSUED_AT).readToken(token)
+        },
+      },
     })
     expect(await webPush.subscribe('alice', body, asking)).toEqual({ status: 'signed_out' })
     expect(rows.size).toBe(0)
+    expect(calls).toEqual([])
   })
 })
 
@@ -487,7 +493,7 @@ describe('a browser whose session has ended', () => {
     expect(current).not.toHaveProperty('session_ended')
   })
 
-  test('is deleted when a browser subscribes, before the oldest beyond the cap are', async () => {
+  test('keeps its row when another browser subscribes, since it may be about to register again', async () => {
     const { webPush, rows: stored, calls } = setup({ ...ended, auth: readsAs(at(1)) }, rows())
     const outcome = await webPush.subscribe(
       'alice',
@@ -495,14 +501,8 @@ describe('a browser whose session has ended', () => {
       { askingToken: 'session' },
     )
     expect(outcome.status).toBe('ok')
-    expect([...stored.keys()]).toEqual([...COUNTING, 'new'])
-    expect(calls).toEqual([
-      'delete issued-before',
-      'delete issued-then',
-      'delete undated-before',
-      'delete undated-then',
-      `trim new ${MAX_PUSH_SUBSCRIPTIONS}`,
-    ])
+    expect([...stored.keys()]).toEqual([...rows().map(({ id }) => id), 'new'])
+    expect(calls).toEqual([`trim new ${MAX_PUSH_SUBSCRIPTIONS} ${VALID_FROM.toISOString()}`])
   })
 })
 
