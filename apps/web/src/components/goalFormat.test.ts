@@ -1,10 +1,12 @@
-import type { GoalProgress } from '@aurboda/api-spec'
+import type { Goal, GoalProgress } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
 import {
   goalBarColor,
   goalCloseness,
+  goalCurrentText,
+  goalDetail,
   goalFormat,
   goalLabel,
   goalValueFormat,
@@ -33,6 +35,7 @@ const trend: GoalProgress = {
   id: ID,
   max: 0.7,
   pattern: 'coffee',
+  pattern_name: 'Morning coffee',
   source_type: 'activity_type',
 }
 
@@ -61,9 +64,9 @@ describe('goalFormat', () => {
     expect(goalFormat({ ...metric, losing_tomorrow: 0 }).losingTomorrow).toBe('')
   })
 
-  test('trend goals use the pattern, display period and display unit, and lose nothing', () => {
+  test('trend goals use the name of their source, with display period and display unit, and lose nothing', () => {
     const f = goalFormat(trend)
-    expect(f.label).toBe('coffee')
+    expect(f.label).toBe('Morning coffee')
     expect(f.windowLabel).toBe('monthly')
     expect(f.format(0.5)).toBe('0.50 per month')
     expect(f.losingTomorrow).toBe('')
@@ -127,7 +130,7 @@ describe('goalLabel', () => {
         pattern: 'coffee',
         source_type: 'activity_type',
       }),
-    ).toBe('coffee')
+    ).toBe('Coffee')
     expect(
       goalLabel({
         activity_type: 'strength_training',
@@ -138,7 +141,7 @@ describe('goalLabel', () => {
         min: 60,
         window: '30d',
       }),
-    ).toBe('strength_training · Longest hold')
+    ).toBe('Strength Training · Longest hold')
   })
 
   test("a measure trend goal takes the measure's title", () => {
@@ -277,5 +280,70 @@ describe('goalBarColor', () => {
 
   test('a goal with no targets is neutral', () => {
     expect(goalBarColor({ current: 1 })).toBe('neutral')
+  })
+})
+
+const steps: Goal = { goal_type: 'metric', id: ID, metric: 'steps', window: '7d' }
+const bestLift: Goal = {
+  activity_type: 'strength_training',
+  aggregation: 'max',
+  goal_type: 'measure',
+  id: ID,
+  measure: 'e1rm',
+  window: '30d',
+}
+const runs: Extract<Goal, { goal_type: 'trend' }> = {
+  aggregation: 'count',
+  display_period: 'monthly',
+  goal_type: 'trend',
+  half_life_days: 15,
+  id: ID,
+  pattern: 'running',
+  source_type: 'activity_type',
+}
+
+describe('goalDetail', () => {
+  test('says what the value of a metric or measure is', () => {
+    expect(goalDetail(steps)).toBe('Total over the window')
+    expect(goalDetail(bestLift)).toBe('Best in the window')
+    expect(goalDetail({ ...bestLift, aggregation: 'sum', measure: 'volume' })).toBe('Total in the window')
+  })
+
+  test.each([
+    [{}, 'Count per month, 15-day half-life'],
+    [{ aggregation: undefined, display_period: 'weekly' }, 'Count per week, 15-day half-life'],
+    [{ aggregation: 'sum' }, 'Hours per month, 15-day half-life'],
+    [{ aggregation: 'mean', half_life_days: 7, source_type: 'metric' }, 'Average, 7-day half-life'],
+    [
+      { aggregation: 'sum', display_period: 'daily', source_type: 'metric' },
+      'Total per day, 15-day half-life',
+    ],
+    [{ source_type: 'productivity_category' }, 'Hours per month, 15-day half-life'],
+    [{ half_life_days: 120, measure: 'e1rm' }, 'Decaying best, 120-day half-life'],
+  ] as const)('a trend with %j is %s', (change, detail) => {
+    expect(goalDetail({ ...runs, ...change })).toBe(detail)
+  })
+})
+
+describe('goalCurrentText', () => {
+  test('a metric in seconds is whole minutes, rounded down', () => {
+    const zone2: Goal = { ...steps, metric: 'hr_zone_2_sec' }
+    expect(goalCurrentText(zone2, { current: 7979, unit: 'sec' })).toBe('132 min')
+    expect(goalCurrentText(zone2, { current: 90_000, unit: 'sec' })).toBe('1,500 min')
+  })
+
+  test('metres stay metres, and a count is grouped', () => {
+    expect(goalCurrentText({ ...steps, metric: 'distance' }, { current: 12_345, unit: 'm' })).toBe('12,345 m')
+    expect(goalCurrentText(steps, { current: 70_412, unit: 'count' })).toBe('70,412')
+  })
+
+  test('a measure takes the unit its target is typed in', () => {
+    expect(goalCurrentText(bestLift, { current: 102.456, unit: 'kg' })).toBe('102.46 kg')
+    expect(goalCurrentText({ ...bestLift, measure: 'max_time' }, { current: 95, unit: 's' })).toBe('95 s')
+    expect(goalCurrentText({ ...bestLift, measure: 'set_count' }, { current: 9.5, unit: '' })).toBe('9.5')
+  })
+
+  test('a trend takes its own unit, without trailing zeros', () => {
+    expect(goalCurrentText(runs, { current: 3.2004, unit: 'per month' })).toBe('3.2 per month')
   })
 })
