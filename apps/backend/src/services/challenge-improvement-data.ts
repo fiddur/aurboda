@@ -78,6 +78,9 @@ const strengthReadings = async (
   }))
 }
 
+const isStrengthScore = (metric: string): boolean =>
+  (strengthScoreMetrics as readonly string[]).includes(metric)
+
 export interface ImprovementReadings {
   /** What the overall strength score is made of: the muscle groups */
   breakdown?: ChallengeBreakdownItem[]
@@ -101,14 +104,18 @@ const metricReadings = async (
     )
     return {
       breakdown: compositeBreakdown(groups, window),
-      groups: compositeLevels(groups, window).map((group) => ({ ...group, step: MILESTONE_POINTS })),
+      groups: compositeLevels(groups, window).map((group) => ({
+        ...group,
+        daily: true,
+        step: MILESTONE_POINTS,
+      })),
       readings: compositeReadings(
         groups.map(({ readings }) => readings),
         window.start,
       ),
     }
   }
-  if ((strengthScoreMetrics as readonly string[]).includes(metric)) {
+  if (isStrengthScore(metric)) {
     return { readings: await strengthReadings(user, metric, window, now) }
   }
   return { readings: await getTimeSeriesWithSource(user, metric, baselineSince(window.start), window.end) }
@@ -209,7 +216,8 @@ export const resolveImprovementMilestoneRows = async (
   const { total } = improvementSeries({ ...input, bucketOf: () => '' })
   const levels = improvementLevels(input)
   const step = spec.source_type === 'metric' ? MILESTONE_POINTS : MILESTONE_RECORD
-  return { rows: groups ?? (levels.length === 0 ? [] : [{ id: SINGLE_ROW, levels, step }]), total }
+  const daily = isStrengthScore(spec.pattern)
+  return { rows: groups ?? (levels.length === 0 ? [] : [{ daily, id: SINGLE_ROW, levels, step }]), total }
 }
 
 const readMetrics = ({ pattern, source_type }: ChallengeSpecFields): string[] => {

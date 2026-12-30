@@ -7,11 +7,11 @@ import type { ChallengeSpecFields } from '../db/index.ts'
 
 import { renderNoteProse } from './activitypub/note-prose.ts'
 import {
+  bestAt,
   MILESTONE_SMOOTHED_POINTS,
   type MilestoneRow,
   milestones,
   milestoneText,
-  presentValues,
   SINGLE_ROW,
 } from './challenge-milestones.ts'
 
@@ -121,14 +121,41 @@ describe('milestones', () => {
     })
   })
 
-  test('nothing that is there when it is switched on is news', () => {
+  test('an announced value that was corrected afterwards does not silence the row', () => {
+    const levels: [number, number][] = [
+      [500, 60],
+      [30, 84],
+    ]
+    expect(milestones({ best: { a: 600 }, now, rows: [row('a', levels)], since })).toEqual({
+      best: { a: 84 },
+      improvements: [],
+    })
+    expect(
+      milestones({ best: { a: 84 }, now, rows: [row('a', [...levels, [1, 90]])], since }).improvements,
+    ).toEqual([{ from: 84, id: 'a', to: 90 }])
+  })
+})
+
+describe('bestAt', () => {
+  test('is the best of the results from up to then, or the start', () => {
     const rows = [
       row('a', [
         [500, 60],
-        [1, 68],
+        [200, 70],
+        [150, 65],
+        [1, 80],
       ]),
+      row('first', [[1, 50]]),
     ]
-    expect(milestones({ best: presentValues(rows), now, rows, since }).improvements).toEqual([])
+    expect(bestAt(rows, since)).toEqual({ a: 70, first: 50 })
+  })
+
+  test('has all that is there of a value stored once a day', () => {
+    const chest = row('chest', [
+      [500, 60],
+      [0, 70],
+    ])
+    expect(bestAt([{ ...chest, daily: true }], since)).toEqual({ chest: 70 })
   })
 })
 

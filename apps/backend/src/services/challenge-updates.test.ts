@@ -226,23 +226,49 @@ describe('postChallengeUpdates', () => {
     expect(calls.length).toBe(before)
   })
 
-  test('at most one post a day, by the days of the user', async () => {
+  test('at most one post a day, by the days of the user, and the next one in the morning', async () => {
     const s = await started('2026-03-10T10:00:00Z', 'Europe/Stockholm')
     s.measure('hang', 80)
     await s.sweep(HOUR)
     s.measure('plank', 80)
-    s.at('2026-03-10T22:50:00Z')
-    await s.run()
+    await s.sweep(24 * HOUR)
+    expect(s.posts).toEqual([
+      { at: '2026-03-10T10:30:00.000Z', message: 'Improved hang from 60 to 80 points (+20).' },
+      { at: '2026-03-11T07:00:00.000Z', message: 'Improved plank from 60 to 80 points (+20).' },
+    ])
+  })
+
+  test('an improvement of the next day does not wait for the morning', async () => {
+    const s = await started('2026-03-10T10:00:00Z', 'Europe/Stockholm')
+    s.measure('hang', 80)
+    await s.sweep(HOUR)
+    s.at('2026-03-10T23:30:00Z')
+    s.measure('plank', 80)
+    await s.sweep(HOUR)
+    expect(s.posts.map(({ at }) => at)).toEqual(['2026-03-10T10:30:00.000Z', '2026-03-10T23:55:00.000Z'])
+  })
+
+  test('a set logged after the post in a session that began before it is in the next one', async () => {
+    const s = await started()
+    s.measure('hang', 80)
+    await s.sweep(40 * MINUTE)
     expect(s.posts).toHaveLength(1)
-    s.at('2026-03-10T22:55:00Z')
-    await s.run()
-    expect(s.posts).toHaveLength(1)
-    s.at('2026-03-10T23:15:00Z')
-    await s.run()
+    s.measure('plank', 75, 40 / 60)
+    await s.sweep(24 * HOUR)
     expect(s.posts.map(({ message }) => message)).toEqual([
       'Improved hang from 60 to 80 points (+20).',
-      'Improved plank from 60 to 80 points (+20).',
+      'Improved plank from 60 to 75 points (+15).',
     ])
+  })
+
+  test('a result logged between switching on and the first look is posted', async () => {
+    const s = setup()
+    s.measure('hang', 60, 100)
+    s.measure('plank', 70, 1)
+    s.measure('hang', 80)
+    await s.sweep(HOUR)
+    expect(s.posts.map(({ message }) => message)).toEqual(['Improved hang from 60 to 80 points (+20).'])
+    expect(s.record()?.best).toEqual({ hang: 80, plank: 70 })
   })
 
   test('a host that does not answer is asked again in an hour, and hears of it once', async () => {
@@ -317,8 +343,8 @@ describe('postChallengeUpdates', () => {
     expect(s.posts.map(({ at }) => at)).toEqual(['2026-04-01T00:10:00.000Z'])
 
     const late = await started('2026-03-31T23:40:00Z')
-    late.at('2026-04-01T01:10:00Z')
-    late.measure('hang', 80, 2)
+    late.at('2026-04-01T12:10:00Z')
+    late.measure('hang', 80, 13)
     await late.sweep(2 * HOUR)
     expect(late.posts).toEqual([])
   })

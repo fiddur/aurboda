@@ -28,7 +28,7 @@ export function ChallengeThread({
   challengeUrl: string
   queryKey: readonly string[]
   fetchPage: (cursor?: string) => Promise<ChallengeThreadResponse>
-  /** The switch for what the viewer posts here by improving */
+  /** The switch for what the viewer posts here by improving; shown only where they can comment */
   updates?: ComponentChildren
 }) {
   const queryClient = useQueryClient()
@@ -62,13 +62,15 @@ export function ChallengeThread({
   return (
     <section id="comments" class="challenge-thread" ref={sectionRef}>
       <h2>Comments</h2>
-      {updates && <div class="challenge-thread-updates">{updates}</div>}
       {viewer?.can_comment && (
-        <ChallengeCommentComposer
-          challengeUrl={challengeUrl}
-          allowed={allowedAudiences(viewer)}
-          onPosted={() => void refresh()}
-        />
+        <>
+          {updates && <div class="challenge-thread-updates">{updates}</div>}
+          <ChallengeCommentComposer
+            challengeUrl={challengeUrl}
+            allowed={allowedAudiences(viewer)}
+            onPosted={() => void refresh()}
+          />
+        </>
       )}
       {hint === 'sign-in' && (
         <p class="public-muted">

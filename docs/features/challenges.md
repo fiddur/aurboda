@@ -738,8 +738,9 @@ by later data.
 joining a challenge and on `PATCH /challenges/participations/:id`. Left out it is off, and it has no effect
 in a challenge scored by a total. In the web app it is a checkbox, "Post in the challenge's thread when I
 improve", in the form and on the join page, checked for an unlisted challenge and unchecked for a public
-one. The challenge's page has the same switch over the comment box, and the row of a hosted challenge on
-`/challenges` has it as "Post when I improve". Leaving or deleting the challenge forgets the choice.
+one. The challenge's page has the same switch over the comment box (so not where the host's server takes no
+comments), and the row of a hosted challenge on `/challenges` has it as "Post when I improve". Leaving or
+deleting the challenge forgets the choice.
 
 **What counts:** a test, a muscle group of the overall strength score, or the one measure of any other
 challenge, that beats the best value announced or already there when the posts were switched on, by at least
@@ -750,15 +751,18 @@ challenge, that beats the best value announced or already there when the posts w
 | A test whose latest result is the mean of a week's readings, such as resting heart rate | 3 points          |
 | The record of an exercise                                                               | any gain          |
 
-The result must be from after the switch was turned on, from after the last post, and from the last 48
-hours. Older results that are imported or synced late raise the best value and are not posted; so does the
-first result of a test. A value that goes down and up again is not posted twice.
+The result must be from after the switch was turned on and from the last 48 hours. Older results that are
+imported or synced late raise the best value and are not posted; so does the first result of a test. A value
+that goes down and up again is not posted twice. When an announced value is corrected downwards, the next
+gain is measured from the corrected one.
 
 **When:** once an improvement has stood unchanged for 20 minutes, so two tests of one session are one post
 and a typing mistake that is corrected is none. At most one post per challenge and day, in the member's
-time zone; what comes after it is posted the next day if it is still within the 48 hours. After the end of the
-challenge the last results are posted within the hour. A post names at most five rows, the largest gain
-first, "and 2 more". When the host's server does not answer, it is tried again every hour, for a day.
+time zone; what comes after it that day is posted from 08:00 the next, also a set that is added to a session
+from before the post. The last results are posted up to 12 hours after the end of the challenge. A post names
+at most five rows, the largest gain first, "and 2 more". When the thread of a challenge on another server has
+never been read and the server does not answer, it is tried again every hour, for a day. Later the post is
+stored like any comment and delivered through the same queue.
 
 **How:** `services/challenge-updates.ts` runs last in the refresh of the computed metrics, seconds after
 an activity is saved and every five minutes, in the member's own server, for hosted and joined challenges alike.

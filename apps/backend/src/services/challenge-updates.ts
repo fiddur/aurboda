@@ -22,15 +22,16 @@ import {
   saveChallengeUpdates,
 } from '../db/index.ts'
 import {
+  bestAt,
   type Milestone,
   MILESTONE_AFTER_END_MS,
   MILESTONE_MAX_ATTEMPTS,
+  MILESTONE_MORNING_HOUR,
   MILESTONE_RETRY_MS,
   MILESTONE_WAIT_MS,
   type MilestoneRows,
   milestones,
   milestoneText,
-  presentValues,
   type RowValues,
 } from './challenge-milestones.ts'
 import { memberMilestoneRows, memberMilestoneStamp, type ScoredChallenge } from './challenge-spec.ts'
@@ -114,11 +115,23 @@ const specKey = ({ spec, start_ts, timezone }: OwnChallenge): string =>
 const elapsed = (since: Date | null, wait: number, now: Date): boolean =>
   since === null || now.getTime() - since.getTime() >= wait
 
+const hourIn = (time: Date, tz: string): number =>
+  Temporal.Instant.fromEpochMilliseconds(time.getTime()).toZonedDateTimeISO(tz).hour
+
+/** One post a day; what came after it waits for the next morning, so that nobody is notified at midnight. */
+const isDayFree = ({ changed_at, last_posted_at }: ChallengeUpdatesState, now: Date, tz: string): boolean => {
+  if (last_posted_at === null) return true
+  const lastDay = dayKey(last_posted_at, tz)
+  if (lastDay === dayKey(now, tz)) return false
+  const heldBack = changed_at !== null && dayKey(changed_at, tz) === lastDay
+  return !heldBack || hourIn(now, tz) >= MILESTONE_MORNING_HOUR
+}
+
 const isDue = (state: ChallengeUpdatesState, now: Date, tz: string): boolean =>
   state.pending !== null &&
   elapsed(state.changed_at, MILESTONE_WAIT_MS, now) &&
   elapsed(state.failed_at, MILESTONE_RETRY_MS, now) &&
-  (state.last_posted_at === null || dayKey(state.last_posted_at, tz) !== dayKey(now, tz))
+  isDayFree(state, now, tz)
 
 const NOTHING_PENDING = { changed_at: null, failed_at: null, failed_attempts: 0, pending: null }
 
@@ -185,14 +198,16 @@ const updateChallengeThread = async (
   if (!isNew && stamp === record.stamp && !isDue(record, now, tz)) return
 
   const { rows, total } = await deps.rowsOf(user, challenge, now)
-  const known = { ...record, spec_key, stamp }
-  if (isNew) {
-    await deps.save(user, record, { ...known, ...NOTHING_PENDING, best: presentValues(rows) })
-    return
-  }
-  const since = new Date(Math.max(record.enabled_at.getTime(), record.last_posted_at?.getTime() ?? 0))
-  const { best, improvements } = milestones({ best: record.best, now, rows, since })
-  const state = withPending({ ...known, best }, improvements, now)
+  const firstLook = record.spec_key === null ? record.enabled_at : now
+  const { best, improvements } = milestones({
+    best: isNew ? bestAt(rows, firstLook) : record.best,
+    now,
+    rows,
+    // Not the last post: a set logged in a session that goes on after it has the time the session started.
+    since: record.enabled_at,
+  })
+  const read = { ...record, ...(isNew && NOTHING_PENDING), best, spec_key, stamp }
+  const state = withPending(read, improvements, now)
   if (isDue(state, now, tz)) {
     await postOrGiveBack(deps, user, record, state, milestoneText(challenge.spec, improvements, total), now)
   } else {

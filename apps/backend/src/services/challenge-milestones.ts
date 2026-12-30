@@ -22,8 +22,10 @@ const HOUR_MS = 60 * MINUTE_MS
 export const MILESTONE_WAIT_MS = 20 * MINUTE_MS
 /** A result older than this is history that was imported or synced late, and no news. */
 export const MILESTONE_MAX_AGE_MS = 48 * HOUR_MS
-/** How long after the end of a challenge its last results can still be posted: the wait, and some sweeps. */
-export const MILESTONE_AFTER_END_MS = HOUR_MS
+/** What the limit of one post a day held back is not posted before this hour of the next, in the member's zone. */
+export const MILESTONE_MORNING_HOUR = 8
+/** How long after the end of a challenge its last results can still be posted: into the morning after it. */
+export const MILESTONE_AFTER_END_MS = 12 * HOUR_MS
 export const MILESTONE_RETRY_MS = HOUR_MS
 export const MILESTONE_MAX_ATTEMPTS = 24
 /** The least gain in points on a test, a muscle group or a metric. */
@@ -45,6 +47,8 @@ export interface Level {
 
 /** One thing a member can get better at: a test, a muscle group, or the one measure of the challenge. */
 export interface MilestoneRow {
+  /** Stored once a day and read as of now, so that the time of a level does not tell when that day it came */
+  daily?: boolean
   id: string
   /** The start value and then each level after it, oldest first; never empty */
   levels: Level[]
@@ -69,16 +73,21 @@ export interface Milestone {
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
 
-const currentOf = ({ levels }: MilestoneRow): Level => levels[levels.length - 1]
+const highest = (levels: readonly Level[]): number => Math.max(...levels.map(({ value }) => value))
 
-/** What a member has when posts are switched on: nothing of it is news. */
-export const presentValues = (rows: readonly MilestoneRow[]): RowValues =>
-  Object.fromEntries(rows.map((row) => [row.id, currentOf(row).value]))
+/** The best a member had at `at`, when posts are switched on: nothing of it is news. */
+export const bestAt = (rows: readonly MilestoneRow[], at: Date): RowValues =>
+  Object.fromEntries(
+    rows.map(({ daily, id, levels }) => [
+      id,
+      highest(levels.filter((level, i) => i === 0 || daily || level.at <= at)),
+    ]),
+  )
 
 /**
  * The rows that beat the best value already announced (`best`) with a result from after `since` and from the
  * last 48 hours. A better value from an older result raises `best` and is no improvement; a first result
- * sets it.
+ * sets it. A value that was announced and is no longer among the results, as it was corrected, does not count.
  */
 export const milestones = ({
   best,
@@ -95,10 +104,10 @@ export const milestones = ({
   const isNews = ({ at }: Level): boolean => at.getTime() > newsFrom
   const results = rows.map((row) => {
     const beats = (value: number, held: number): boolean => value > held && round2(value - held) >= row.step
-    const announced = Math.max(best[row.id] ?? -Infinity, row.levels[0].value)
-    const old = Math.max(...row.levels.filter((level) => !isNews(level)).map(({ value }) => value))
+    const announced = Math.max(Math.min(best[row.id] ?? -Infinity, highest(row.levels)), row.levels[0].value)
+    const old = highest(row.levels.filter((level) => !isNews(level)))
     const held = beats(old, announced) ? old : announced
-    const current = currentOf(row)
+    const current = row.levels[row.levels.length - 1]
     return { held, id: row.id, to: isNews(current) && beats(current.value, held) ? current.value : null }
   })
   return {
