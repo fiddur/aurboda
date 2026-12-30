@@ -46,10 +46,11 @@ object CredentialsManager {
     @Synchronized
     fun saveCredentials(context: Context, serverUrl: String, username: String, token: String) {
         Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
+        // First, since it throws when the store cannot be read, and nothing may have changed then.
+        val signedIn = getCredentials(context)
         val account = accountName(serverUrl, username)
         val before = lastAccount(context)
         claimUnnamedMarks(context, before ?: account)
-        val isSameAccount = Credentials(serverUrl, username, token).isSameAccount(getCredentials(context))
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
             putString(KEY_USERNAME, username)
@@ -57,7 +58,7 @@ object CredentialsManager {
             remove(KEY_TOKEN_RENEWED_AT)
             apply()
         }
-        if (!isSameAccount) clearAccountNotifications(context)
+        if (account != signedIn?.account) clearAccountNotifications(context)
         if (account != before) clearCachedLists(context)
         claimUnnamedEntries(context) { account }
     }

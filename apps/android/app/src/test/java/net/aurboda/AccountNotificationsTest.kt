@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +20,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.security.GeneralSecurityException
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -25,6 +28,7 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -227,6 +231,42 @@ class AccountNotificationsTest {
     signIn("alice")
     assertEquals(unnamedMarks, marks(carol.account))
     assertEquals(null to null, marks(alice.account))
+  }
+
+  @Test
+  fun `the marks of an older version are kept when a sign-in and a poll claim them at the same moment`() {
+    leaveUnnamedMarks()
+    val prefs = context.getSharedPreferences("AurbodaAppPrefs", Context.MODE_PRIVATE)
+    var isOtherDone = false
+    fun <T> T.beforeTheOther(): T {
+      if (!isOtherDone) claimUnnamedMarks(context, alice.account)
+      isOtherDone = true
+      return this
+    }
+    val interrupted = object : SharedPreferences by prefs {
+      override fun contains(key: String?) = prefs.contains(key).beforeTheOther()
+
+      override fun getString(key: String?, defValue: String?) = prefs.getString(key, defValue).beforeTheOther()
+    }
+    val racing = object : ContextWrapper(context) {
+      override fun getSharedPreferences(name: String?, mode: Int) = interrupted
+    }
+
+    claimUnnamedMarks(racing, alice.account)
+
+    assertTrue(isOtherDone)
+    assertEquals(unnamedMarks, marks(alice.account))
+  }
+
+  @Test
+  fun `a sign-in that fails because the store cannot be read leaves the marks of an older version`() {
+    leaveUnnamedMarks()
+    loseMasterKey()
+    assertThrows(GeneralSecurityException::class.java) { signIn("carol") }
+
+    assertEquals(null to null, marks(carol.account))
+    claimUnnamedMarks(context, alice.account)
+    assertEquals(unnamedMarks, marks(alice.account))
   }
 
   @Test

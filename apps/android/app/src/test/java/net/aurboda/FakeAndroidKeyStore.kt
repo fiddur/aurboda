@@ -1,9 +1,11 @@
 package net.aurboda
 
 import android.security.keystore.KeyGenParameterSpec
+import androidx.security.crypto.MasterKey
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
+import java.security.KeyStore
 import java.security.KeyStoreSpi
 import java.security.Provider
 import java.security.SecureRandom
@@ -25,6 +27,9 @@ private val aesKeys = ConcurrentHashMap<String, SecretKey>()
 fun installFakeAndroidKeyStore() {
   if (Security.getProvider(NAME) == null) Security.addProvider(FakeAndroidKeyStore())
 }
+
+/** What the encrypted store holds can no longer be read. */
+fun loseMasterKey() = KeyStore.getInstance(NAME).apply { load(null) }.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
 
 @Suppress("DEPRECATION")
 private class FakeAndroidKeyStore : Provider(NAME, 1.0, "AES keys in memory") {

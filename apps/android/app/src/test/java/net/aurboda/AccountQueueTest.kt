@@ -1,7 +1,6 @@
 package net.aurboda
 
 import android.app.Application
-import androidx.security.crypto.MasterKey
 import androidx.test.core.app.ApplicationProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -21,7 +20,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.security.GeneralSecurityException
-import java.security.KeyStore
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
@@ -149,7 +147,7 @@ class AccountQueueTest {
   fun `with a store that cannot be read the app still starts, and a finished run waits without an account until it can`() {
     signIn(carol)
     addPendingEntry(context, entry("old", null))
-    KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+    loseMasterKey()
     assertThrows(GeneralSecurityException::class.java) { CredentialsManager.getCredentials(context) }
     assertNull(CredentialsManager.signedInAccount(context))
 

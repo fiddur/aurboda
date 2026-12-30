@@ -178,6 +178,13 @@ class InUseListsTest {
     }
 
     @Test
+    fun `lists are not kept, and nothing fails, while the account cannot be read`() {
+        loseMasterKey()
+        cacheOneOfEach(alice)
+        assertEquals(emptyList<String>(), cachedNames())
+    }
+
+    @Test
     fun `the activity types are fetched when none are kept, and only then`() = runTest {
         val http = client(
             mapOf(

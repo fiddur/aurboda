@@ -24,12 +24,16 @@ val defaultActivityTypes = listOf(
     ActivityTypeDefinition(name = "rest", displayName = "Rest", isBuiltin = true),
 )
 
-/** Keeps [items] unless another account, or nobody, is signed in by now. */
+/** Keeps [items] unless another account, or nobody, is signed in by now, or the store that says so cannot be read. */
 private inline fun <reified T> cacheList(context: Context, credentials: CredentialsManager.Credentials, key: String, items: List<T>) {
     val json = appJson.encodeToString(items)
-    CredentialsManager.whileSignedInTo(context, credentials) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(key, json).apply()
-        Log.d(TAG, "Cached ${items.size} $key")
+    try {
+        CredentialsManager.whileSignedInTo(context, credentials) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(key, json).apply()
+            Log.d(TAG, "Cached ${items.size} $key")
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Not caching $key", e)
     }
 }
 

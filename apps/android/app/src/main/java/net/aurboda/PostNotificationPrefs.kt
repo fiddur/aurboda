@@ -60,11 +60,13 @@ fun setCentralNotifyHighWater(context: Context, account: AccountName, highWater:
 /** Gives the marks of a version that kept one per phone to [account]. */
 fun claimUnnamedMarks(context: Context, account: AccountName) {
     val prefs = postNotifPrefs(context)
-    val unnamed = listOf(POST_NOTIF_HIGH_WATER_KEY, CENTRAL_NOTIF_HIGH_WATER_KEY).filter(prefs::contains)
+    // Read once: a poll and a sign-in may claim at the same moment.
+    val unnamed = listOf(POST_NOTIF_HIGH_WATER_KEY, CENTRAL_NOTIF_HIGH_WATER_KEY)
+        .mapNotNull { mark -> prefs.getString(mark, null)?.let { mark to it } }
     if (unnamed.isEmpty()) return
     prefs.edit().apply {
-        unnamed.forEach { mark ->
-            putString(markKey(mark, account), prefs.getString(mark, null))
+        unnamed.forEach { (mark, highWater) ->
+            putString(markKey(mark, account), highWater)
             remove(mark)
         }
         apply()
