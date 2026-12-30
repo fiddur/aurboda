@@ -1262,7 +1262,8 @@ for a branch (_Actions → Android emulator → Run workflow_). It is not a requ
 The job builds the backend image from the same commit, starts it with a throwaway PostGIS
 (`tryouts/docker-compose.yml`) on port 8080 and signs up the user `emulator`. It then builds the
 `github` debug APK and its tests, boots an API 34 `google_apis` x86_64 emulator (Pixel 6 profile,
-AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the server, user and
+made anew for each run: a cached one saved no time and took 2.3 GB per pull request) and runs
+`connectedGithubDebugAndroidTest` with the server, user and
 password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`,
 so the login screenshots show the "Not encrypted" line under the server URL
 ([Server URL and unencrypted servers](#server-url-and-unencrypted-servers)).
