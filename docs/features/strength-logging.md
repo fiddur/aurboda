@@ -338,6 +338,8 @@ the same start time and adopts it, so the retry is an update. Opening
 a session in progress on a device that holds unsaved changes to it keeps those changes and saves
 them; otherwise the server copy wins. A draft with nothing unsaved whose session was finished or discarded
 on another device gives way when a new session is started; without an answer from the server it stays.
+With something unsaved it stays too: the page of a finished session then offers to edit that version or to
+delete it, and **Discard** drops the draft of a session the server no longer has.
 
 A past session sends nothing until **Save**, which creates (or, in edit mode, updates)
 `start_time`, `end_time` (start plus the minutes entered) and `sets`, then opens the session's page.

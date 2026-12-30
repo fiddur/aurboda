@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type * as Embed from '../embed'
 import type * as AuthState from './auth'
 
-import { readNativeAuth } from '../embed'
+import { isEmbedded, readNativeAuth } from '../embed'
 
 vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<{ AxiosError: typeof AxiosError; default: typeof axios }>()
@@ -23,7 +23,7 @@ vi.mock('../utils/passkeyCreate', () => ({ createPasskey: async () => '{}' }))
 vi.mock('../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../embed', async (importOriginal) => ({
   ...(await importOriginal<typeof Embed>()),
-  isEmbedded: () => false,
+  isEmbedded: vi.fn(() => false),
   readNativeAuth: vi.fn(() => null),
 }))
 
@@ -193,6 +193,18 @@ describe('a new session', () => {
     vi.mocked(axios.post).mockRejectedValueOnce(failedRequest())
     expect(await state.requestPasskeySession()).toMatchObject({ reason: 'no_answer' })
   })
+})
+
+it("keeps the app's session out of the storage of the browser", async () => {
+  vi.resetModules()
+  vi.stubGlobal('window', new EventTarget())
+  vi.mocked(isEmbedded).mockReturnValueOnce(true)
+  vi.mocked(readNativeAuth).mockReturnValueOnce({ token: 'a1', user: 'alice' })
+  localStorage.setItem('auth', '{"token":"b1","user":"bob"}')
+  const page: typeof AuthState = await import('./auth')
+  expect(page.auth.value).toEqual({ token: 'a1', user: 'alice' })
+  page.auth.value = { token: 'a2', user: 'alice' }
+  expect(page.storedAuth()).toEqual({ token: 'b1', user: 'bob' })
 })
 
 describe('dropPageSession', () => {

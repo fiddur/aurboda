@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact'
+
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
@@ -17,7 +19,17 @@ export interface EditTarget {
   blocks: ExerciseBlock[]
 }
 
-export const PastSession = ({ edit, back }: { edit?: EditTarget; back?: string }) => {
+export const PastSession = ({
+  edit,
+  back,
+  notice,
+  onSaved,
+}: {
+  edit?: EditTarget
+  back?: string
+  notice?: ComponentChildren
+  onSaved?: () => void
+}) => {
   const queryClient = useQueryClient()
   const { route } = useLocation()
   const storage = useAccountStorage()
@@ -62,6 +74,7 @@ export const PastSession = ({ edit, back }: { edit?: EditTarget; back?: string }
         if (!response.success || !id) throw new Error(response.error ?? 'not saved')
         clearLogDraft(storage)
       }
+      onSaved?.()
       await invalidateStrengthQueries(queryClient)
       route(back ?? detailUrl(id))
     } catch {
@@ -88,6 +101,7 @@ export const PastSession = ({ edit, back }: { edit?: EditTarget; back?: string }
         </div>
       </header>
       {error && <p class="strength-error">{error}</p>}
+      {notice}
       <div class="strength-card strength-times">
         {timeField('date', 'Date', 'date')}
         {timeField('time', 'Start time', 'time')}

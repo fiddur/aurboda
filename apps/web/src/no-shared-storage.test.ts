@@ -51,6 +51,18 @@ describe('what the browser keeps', () => {
     ).toEqual(Object.keys(storageFiles).sort())
   })
 
+  it('is kept apart from the start of the page, before anything is shown', () => {
+    const index = withoutComments(readFileSync(join(srcDir, 'index.tsx'), 'utf8'))
+    const [separate, reload, show] = [
+      '\nseparateAccounts(auth, queryClient)\n',
+      '\nreloadStaleRestoredPages()\n',
+      '\nrender(<App />',
+    ].map((call) => index.indexOf(call))
+    expect(separate).toBeGreaterThan(-1)
+    expect(reload).toBeGreaterThan(-1)
+    expect(show).toBeGreaterThan(Math.max(separate, reload))
+  })
+
   it('is left behind only by signing out through signOut, which loads the page anew', () => {
     expect(
       filesUsing(/\blogout\b(?!-)/),

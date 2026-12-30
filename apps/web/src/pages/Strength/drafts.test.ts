@@ -210,6 +210,72 @@ describe('a session that was already saved, when a new one is started', () => {
   })
 })
 
+describe('a session finished on another device while this one has unsaved sets', () => {
+  const unsaved = {
+    ...live,
+    blocks: [{ ...squat, sets: [...squat.sets, { exercise: 'Squat', reps: 8, weight: 90 }] }],
+    id: 's1',
+    rev: 2,
+    saved_rev: 1,
+  }
+  beforeEach(async () => {
+    api.fetchActivityById.mockResolvedValue(onServer({}, { end_time: new Date('2026-12-29T18:00:00Z') }))
+    writeLiveDraft(unsaved, storageOf('alice'))
+    await open('/strength/live', 'alice')
+  })
+
+  it('opens with a word about them', () => {
+    expect(root.textContent).toContain('never saved: 1 exercise, 2 sets')
+    expect(root.textContent).not.toContain('90 kg × 8')
+  })
+
+  it('can be saved with them, and they are kept until that is done', async () => {
+    await press('Edit that version')
+    expect(root.textContent).toContain('90 kg × 8')
+    expect(root.textContent).not.toContain('never saved')
+    await press('Save')
+    expect(readLiveDraft(storageOf('alice'))).toEqual(unsaved)
+
+    api.updateActivity.mockResolvedValue(undefined)
+    await press('Save')
+    expect(api.updateActivity.mock.lastCall?.[1].data.sets).toHaveLength(2)
+    expect(readLiveDraft(storageOf('alice'))).toBeUndefined()
+  })
+
+  it('keeps them when the version of the server is saved', async () => {
+    api.updateActivity.mockResolvedValue(undefined)
+    await press('Save')
+    expect(root.textContent).toContain('elsewhere')
+    expect(readLiveDraft(storageOf('alice'))).toEqual(unsaved)
+  })
+
+  it('can only drop them when it cannot be edited here', async () => {
+    api.fetchActivityById.mockResolvedValue(onServer({}, { source: 'garmin' }))
+    await open('/strength/session/s1', 'alice')
+    expect(root.textContent).toContain('never saved')
+    expect(root.textContent).not.toContain('Edit that version')
+    await press('Delete it')
+    expect(readLiveDraft(storageOf('alice'))).toBeUndefined()
+  })
+
+  it.each([
+    ['all sets here are saved', { ...unsaved, saved_rev: 2 }],
+    ['the unsaved ones are of another session', { ...unsaved, id: 's2' }],
+  ])('says nothing when %s', async (_case, draft) => {
+    writeLiveDraft(draft, storageOf('alice'))
+    await open('/strength/session/s1', 'alice')
+    expect(root.textContent).toContain('Edit session')
+    expect(root.textContent).not.toContain('never saved')
+  })
+
+  it('can do without them', async () => {
+    await press('Delete it')
+    expect(root.textContent).not.toContain('never saved')
+    expect(root.textContent).toContain('Edit session')
+    expect(readLiveDraft(storageOf('alice'))).toBeUndefined()
+  })
+})
+
 it('discarding from the Workouts page clears it', async () => {
   writeLiveDraft({ ...live, blocks: [], id: 's1', saved_rev: 1 }, storageOf('alice'))
   api.fetchActivities.mockResolvedValue([onServer({ in_progress: true }).activity])

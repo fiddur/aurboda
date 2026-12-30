@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact'
+
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -12,7 +14,7 @@ import { isNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
 import { safeBackPath } from './backPath'
 import { detailUrl, sessionUrl, STRENGTH_TYPE } from './constants'
-import { readLiveDraft, writeLiveDraft } from './draftStorage'
+import { clearLiveDraft, readLiveDraft, writeLiveDraft } from './draftStorage'
 import { timesFromActivity } from './formModel'
 import { LiveSession } from './LiveSession'
 import { PastSession } from './PastSession'
@@ -32,6 +34,7 @@ import {
   setsOfData,
 } from './sessionModel'
 import { resumableDraft } from './startModel'
+import { UnsavedVersion } from './UnfinishedCard'
 import './style.css'
 
 interface LiveState {
@@ -42,7 +45,15 @@ interface LiveState {
 
 const PLAN_GONE = 'That plan no longer exists. Starting an empty session.'
 
-const ReadOnlySession = ({ activity, id }: { activity: Activity; id: string }) => {
+const ReadOnlySession = ({
+  activity,
+  id,
+  notice,
+}: {
+  activity: Activity
+  id: string
+  notice?: ComponentChildren
+}) => {
   const unit = useWeightUnit()
   return (
     <div class="page page--narrow strength-page">
@@ -52,6 +63,7 @@ const ReadOnlySession = ({ activity, id }: { activity: Activity; id: string }) =
           Open the session
         </a>
       </header>
+      {notice}
       <p class="strength-muted">
         This session comes from {activity.source ?? 'another source'}; change it on the session page.
       </p>
@@ -128,6 +140,48 @@ const savedMode = (id: string, query: ActivityQuery, local: SessionDraft | undef
     : { activity, kind: 'read-only' }
 }
 
+const EndedSession = ({
+  activity,
+  back,
+  editable,
+  id,
+  local,
+}: {
+  activity: Activity
+  back?: string
+  editable: boolean
+  id: string
+  local: SessionDraft | undefined
+}) => {
+  const storage = useAccountStorage()
+  const [unsaved, setUnsaved] = useState(() => (local?.id === id && isDirty(local) ? local : undefined))
+  const [editsUnsaved, setEditsUnsaved] = useState(false)
+  const notice = unsaved && !editsUnsaved && (
+    <UnsavedVersion
+      draft={unsaved}
+      onUse={editable ? () => setEditsUnsaved(true) : undefined}
+      onDelete={() => {
+        clearLiveDraft(storage)
+        setUnsaved(undefined)
+      }}
+    />
+  )
+  if (!editable) return <ReadOnlySession activity={activity} id={id} notice={notice} />
+  return (
+    <PastSession
+      key={editsUnsaved ? 'unsaved' : 'saved'}
+      back={back}
+      edit={{
+        blocks: (editsUnsaved && unsaved?.blocks) || blocksFromSets(setsOfData(activity.data)),
+        id,
+        times: timesFromActivity(activity.start_time, activity.end_time),
+      }}
+      notice={notice}
+      onSaved={() => editsUnsaved && clearLiveDraft(storage)}
+    />
+  )
+}
+
 const SavedSession = ({
   id,
   back,
@@ -171,16 +225,14 @@ const SavedSession = ({
     case 'other-draft':
       return <OtherDraftNotice draft={mode.draft} />
     case 'read-only':
-      return <ReadOnlySession activity={mode.activity} id={id} />
     case 'edit':
       return (
-        <PastSession
+        <EndedSession
+          activity={mode.activity}
           back={back}
-          edit={{
-            blocks: blocksFromSets(setsOfData(mode.activity.data)),
-            id,
-            times: timesFromActivity(mode.activity.start_time, mode.activity.end_time),
-          }}
+          editable={mode.kind === 'edit'}
+          id={id}
+          local={local}
         />
       )
   }
