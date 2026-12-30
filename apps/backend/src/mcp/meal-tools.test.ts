@@ -17,6 +17,7 @@ vi.mock('../services/meals.ts', () => ({
 vi.mock('../services/cronometer-import.ts', () => ({ importCronometer: vi.fn() }))
 
 const { importCronometer } = await import('../services/cronometer-import.ts')
+const { queryFrequentFoodItems, queryFrequentMeals } = await import('../services/meals.ts')
 
 type ToolResult = { content: Array<{ text: string }>; isError?: boolean }
 type ToolHandler = (params: Record<string, unknown>) => Promise<ToolResult>
@@ -64,5 +65,35 @@ describe('import_cronometer', () => {
   test('needs the servings export', () => {
     expect(importCronometerBodySchema.safeParse({ daily_summary_csv: 'x' }).success).toBe(false)
     expect(importCronometerBodySchema.safeParse({ servings_csv: '' }).success).toBe(false)
+  })
+})
+
+describe('query_frequent_foods', () => {
+  const frequentFoods = async (params: Record<string, unknown>) =>
+    (await call('query_frequent_foods', { tz: 'UTC', ...params })).content[0].text
+
+  beforeEach(() => {
+    vi.mocked(queryFrequentMeals).mockResolvedValue({ data: [], success: true })
+    vi.mocked(queryFrequentFoodItems).mockResolvedValue({ data: [], success: true })
+  })
+
+  test('each kind has its own default length', async () => {
+    const answer = { data: [], success: true, tz: 'UTC' }
+    expect(JSON.parse(await frequentFoods({ kind: 'meals', meal_type: 'breakfast' }))).toEqual(answer)
+    expect(queryFrequentMeals).toHaveBeenCalledWith('tester', {
+      limit: 6,
+      meal_type: 'breakfast',
+      since_days: 90,
+    })
+    expect(JSON.parse(await frequentFoods({ kind: 'food_items' }))).toEqual(answer)
+    expect(queryFrequentFoodItems).toHaveBeenCalledWith('tester', { limit: 10, since_days: 90 })
+  })
+
+  test.each([
+    [{ kind: 'meals' }, 'kind "meals" needs meal_type.'],
+    [{ kind: 'meals', limit: 21, meal_type: 'lunch' }, 'Too big: expected number to be <=20 at limit'],
+  ])('refuses %j', async (params, error) => {
+    expect(await frequentFoods(params)).toBe(error)
+    expect(queryFrequentMeals).not.toHaveBeenCalled()
   })
 })

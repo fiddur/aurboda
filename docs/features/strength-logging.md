@@ -200,7 +200,7 @@ While a session is open:
   `in_progress: true`; the finishing update queues the normal one. A type change still deletes the
   old type's record, for an activity that was synced before it was set back in progress.
 - It is one of the [running activities](activity-timers.md): the dashboard and timeline list it with
-  **Continue**, and `GET /activities/running` / `list_running_activities` return it.
+  **Continue**, and `GET /activities/running` / `get_recent_activities` with `window: "running"` return it.
 
 Each block shows last time's sets and the best e1RM for the exercise, its muscles when the name
 resolves to a catalogue entry, and, after each save, the records the session set (from the

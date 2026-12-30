@@ -8,14 +8,7 @@ import {
 import { z } from 'zod'
 
 import { importReports } from '../services/report-import.ts'
-import {
-  addReport,
-  deleteReportById,
-  getLatestMetric,
-  getReport,
-  queryReports,
-  updateReport,
-} from '../services/reports.ts'
+import { addReport, deleteReportById, getReport, queryReports, updateReport } from '../services/reports.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 
 export const registerReportTools = (server: McpServer, user: string) => {
@@ -103,16 +96,6 @@ export const registerReportTools = (server: McpServer, user: string) => {
         return errorResponse(result.error ?? 'Report not found')
       }
       return jsonResponse(result)
-    },
-  )
-
-  server.tool(
-    'get_latest_metric',
-    'Get the most recent value for any metric regardless of age. Useful for lab data that may be months old (e.g., "what was last body_fat?", "latest ferritin?").',
-    { metric: z.string().min(1).max(50).describe('Metric name (built-in or custom)'), tz: tzSchema },
-    async ({ metric, tz }) => {
-      const result = await getLatestMetric(user, metric)
-      return tzJsonResponse(result, tz)
     },
   )
 }

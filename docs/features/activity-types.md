@@ -278,7 +278,7 @@ Where item paths are accepted:
 
 The MCP tools mirror them: `query_activity_sessions` and `list_activity_field_values` take an
 item path for `group_by` / `filter_field` / `field`, `get_activity_records` is the records
-endpoint and `get_activity_item_history` is the item-history endpoint.
+endpoint and `get_activity` with `view: "item_history"` is the item-history endpoint.
 
 Measures can be charted and set as goals too. `GET /chart-data` (and `query_chart_data`, and the
 dashboard's bar chart) with `source_type=activity_type` and `measure=<measure>` aggregates each
@@ -449,7 +449,8 @@ to two decimals.
   `session_count` in the period and `last_time`; most sets in the period first, then the most
   recently done) and `sessions` (those of the period that trained the group, newest first, with the
   group's measures and the exercises that trained it). An unknown group or a `start` not before
-  `end` is a 400. MCP: `list_muscle_groups` and `get_muscle_group_history`.
+  `end` is a 400. MCP: `get_muscle_groups`, with
+  `muscle_group` for one group's history.
 - `GET /activities/:id/item-history?field=sets.exercise` carries `muscle_groups` for a
   catalogue-backed field: per group its `muscle_group`, `name` and weighted `measures`, most sets
   first and the two `null` groups last; on those, `in_catalogue` is `true` for No muscle group and
@@ -472,12 +473,12 @@ muscle groups, with recovery and strength score, as rolling 7-day windows over 1
 The [strength score](strength-score.md) builds on the same catalogue matching: per reference lift
 the best estimated one-rep max of the last 90 days against a reference by sex and bodyweight,
 averaged per muscle group and overall (`GET /activity-types/:name/strength-score`, MCP
-`get_strength_score` and `get_strength_score_history`).
+`get_strength_score`, with `view: "history"` for the score over time).
 
 [Muscle recovery](muscle-recovery.md) uses the same recruitment weights over the last 10 days:
 per group how far the fatigue of its working sets has worn off, halving every 24 or 36 hours
-(`GET /activity-types/:name/muscle-groups/recovery`, MCP `get_muscle_recovery` and
-`get_muscle_recovery_history`).
+(`GET /activity-types/:name/muscle-groups/recovery`, MCP `get_muscle_recovery`,
+with `view: "history"` for the recovery over time).
 
 Each muscle group has a page of its own at
 `/activity-type/<type>/muscle/<item path>/<group>` (`/activity-type/strength_training/muscle/sets.exercise/chest`):
@@ -612,7 +613,7 @@ types in the `exercise` display category.
 - `GET /activity-types/:name/muscle-groups/:group?field=<item path>&start=&end=` -- One muscle
   group's totals, exercises and sessions over a period
 
-MCP tools: `list_activity_types`, `list_activity_type_catalog`, `add_activity_type`, `add_activity_type_catalog_fields`, `update_activity_type`, `delete_activity_type`, `merge_activity_type`, `query_activity_sessions`, `get_activity_records`, `get_activity_type_summary`, `list_activity_field_values`, `get_activity_neighbors`, `get_activity_item_history`, `merge_item_values`, `list_item_value_aliases`, `delete_item_value_alias`, `get_item_value_identity`, `set_item_value_identity`, `clear_item_value_identity`, `list_unmapped_item_values`, `list_muscle_groups`, `get_muscle_group_history`.
+MCP tools: `list_activity_types`, `list_activity_type_catalog`, `add_activity_type`, `add_activity_type_catalog_fields`, `update_activity_type`, `delete_activity_type`, `merge_activity_type`, `query_activity_sessions`, `get_activity_records`, `get_activity_type_summary`, `list_activity_field_values`, `get_activity` (`view: "neighbors"` and `view: "item_history"`), `merge_item_values`, `list_item_value_aliases`, `delete_item_value_alias`, `get_item_value_identity`, `set_item_value_identity`, `clear_item_value_identity`, `list_unmapped_item_values`, `get_muscle_groups`.
 
 ## Garmin Meditation Recognition
 

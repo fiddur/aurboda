@@ -10,7 +10,7 @@ import { z } from 'zod'
 
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 
-import { listRunningActivities, startActivity, stopActivity } from '../services/activity-timers.ts'
+import { startActivity, stopActivity } from '../services/activity-timers.ts'
 import {
   addActivity,
   deleteActivity,
@@ -111,13 +111,6 @@ export const registerActivityTools = (
 
       return tzJsonResponse(result.activity, tz)
     },
-  )
-
-  server.tool(
-    'list_running_activities',
-    'List the running activities (timers): those with no end and `data.in_progress: true`, whatever their start, newest first, at most 50. Includes strength sessions logged live.',
-    { tz: tzSchema },
-    async ({ tz }) => tzJsonResponse({ activities: await listRunningActivities(user) }, tz),
   )
 
   server.tool(
