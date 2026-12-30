@@ -613,6 +613,21 @@ describe('Sleep as Android sleeps', () => {
       expect(rows[0]?.end_time).toEqual(new Date('2026-12-11T04:00:00.000Z'))
     })
 
+    test('leaves a copy live that the user kept after deleting its session, when it runs again', async () => {
+      const user = getTestUser()
+      const own = sleepRecord(SLEEP_AS_ANDROID, 'own')
+      const copy = sleepRecord(GOOGLE, 'copy')
+      await storeRaw(user, [own, copy])
+      const id = await oldRow(user, copy)
+      await splitSleepAsAndroidSleepsOnce(user)
+      await query(user, `UPDATE activities SET deleted_at = NOW() WHERE id = $1`, [id])
+      await query(user, `DELETE FROM schema_migrations WHERE name LIKE 'sleep_as_android_source%'`)
+
+      expect(await splitSleepAsAndroidSleepsOnce(user)).toMatchObject({ skipped: false })
+      const kept = (await sleeps(user)).find((row) => row.source === 'health_connect')
+      expect(await liveIds(user)).toEqual([kept?.id])
+    })
+
     test(
       'leaves other sleeps alone, goes past one page and runs once',
       async () => {

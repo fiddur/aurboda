@@ -237,7 +237,8 @@ the limit.
 What a rejection does:
 
 - The **raw record is always kept**, so a changed limit can be applied later by reprocessing it. Nothing
-  already stored is reprocessed when the limits change.
+  already stored is reprocessed when the limits change. The one time it was, for
+  the phases of [Sleep as Android](#sleep-as-android) sessions, took a migration.
 - A rejected **HRV** value is not stored as a metric point.
 - A rejected **sleep** keeps its times, its asleep/awake timeline and its total sleep; only the split goes:
   light, deep and REM stages become plain "sleeping", as a Fitbit night looks.
@@ -300,8 +301,8 @@ app wrote last. The session is therefore told by its writing app and its start, 
 - Sessions stored before this are moved to the new source once at startup (the `sleep_as_android_source_v2`
   migration). The row keeps its id, so its notes, comments and people stay with it. Where a copy had taken the
   row over, it gets the session's title, end and data back from the raw records in the same statement, and the
-  copy a row of its own. A night you deleted stays deleted, with the content it had. A record that cannot be
-  stored is logged and passed over.
+  copy a row of its own. A night you deleted stays deleted, with the content it had, and one you
+  edited keeps the phases your edit holds. A record that cannot be stored is logged and passed over.
 
 Only sleep sessions are stored this way. Heart rate that Sleep as Android writes stays `health_connect`.
 

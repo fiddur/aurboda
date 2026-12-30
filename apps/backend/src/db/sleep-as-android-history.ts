@@ -92,7 +92,10 @@ const claimRow = async (user: string, start: Date, sessions: HealthConnectSessio
   return rows.some((row) => row.overwritten)
 }
 
-/** A session the user deleted takes its copies along: they were one row, and would come back as new ones. */
+/**
+ * A session the user deleted takes along the copies stored after that: they were one row, and would come back as
+ * new ones. A copy that was already there when the user deleted the session is one they kept.
+ */
 const deleteCopiesOfDeleted = async (user: string, start: Date): Promise<void> => {
   await query(
     user,
@@ -101,7 +104,8 @@ const deleteCopiesOfDeleted = async (user: string, start: Date): Promise<void> =
       WHERE own.source = 'sleep_as_android' AND own.deleted_at IS NOT NULL
         AND own.start_time = $1
         AND copy.source = 'health_connect' AND copy.activity_type = 'sleep' AND copy.external_id IS NULL
-        AND copy.start_time = own.start_time AND copy.deleted_at IS NULL`,
+        AND copy.start_time = own.start_time AND copy.deleted_at IS NULL
+        AND copy.created_at > own.deleted_at`,
     [start],
   )
 }
