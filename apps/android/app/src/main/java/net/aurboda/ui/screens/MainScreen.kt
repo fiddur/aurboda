@@ -12,7 +12,6 @@ fun MainScreen(
     items: List<BottomNavItem>,
     currentTab: MainTab,
     onTabSelected: (MainTab) -> Unit,
-    homeContent: @Composable (Modifier) -> Unit,
     placeContent: @Composable (MoreDestination, Modifier) -> Unit,
     moreContent: @Composable (Modifier) -> Unit,
     unreadNotifications: Int = 0,
@@ -28,7 +27,6 @@ fun MainScreen(
         }
     ) { innerPadding ->
         when (currentTab) {
-            MainTab.Home -> homeContent(Modifier.padding(innerPadding))
             MainTab.More -> moreContent(Modifier.padding(innerPadding))
             is MainTab.Place -> placeContent(currentTab.destination, Modifier.padding(innerPadding))
         }

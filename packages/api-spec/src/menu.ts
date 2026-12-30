@@ -280,17 +280,17 @@ export const keepPinnableMenuPaths = (paths: readonly string[]): string[] => {
   return [...new Set(paths)].filter((path) => pinnable.has(path))
 }
 
-export const MAX_APP_TABS = 4
+export const MAX_APP_TABS = 5
 
-/** The places between Home and More on the Android app's bottom bar until the user chooses (`app_tabs`). */
-export const DEFAULT_APP_TABS: readonly string[] = ['/add', '/feed', 'app:sync']
+/** The places before More on the Android app's bottom bar until the user chooses (`app_tabs`). */
+export const DEFAULT_APP_TABS: readonly string[] = ['/', '/add', '/feed', 'app:sync']
 
 /** What the Android app's bottom bar can hold, grouped as the picker in Settings lists it. */
 export const APP_TAB_GROUPS: { id: string; label: string; links: NavLink[] }[] = [
   {
     id: 'main',
     label: 'Main',
-    links: [...NAV_TOP_LINKS.filter((link) => link.href !== '/'), NOTIFICATIONS_LINK],
+    links: [...NAV_TOP_LINKS, NOTIFICATIONS_LINK],
   },
   ...NAV_SECTIONS.map(({ id, label, links }) => ({ id, label, links })),
   { id: 'other', label: 'Other', links: [...APP_SCREENS, SETTINGS_LINK, HELP_LINK, ...APP_ONLY_LINKS] },

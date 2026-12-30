@@ -9,9 +9,6 @@ const appTabLabel = (entry: string): string =>
 
 const USUAL_TABS = DEFAULT_APP_TABS.map(appTabLabel).join(', ')
 
-/** Home is the app's first tab. */
-const FIRST_CHOSEN_TAB = 2
-
 interface Props {
   tabs: readonly string[]
   hidden: readonly string[]
@@ -31,8 +28,8 @@ export function AppTabsSettings({ hidden, isAdmin, loaded, onSave, outdatedApp, 
     <div class="app-tabs">
       <h4 class="menu-group-title">Bottom bar in the Android app</h4>
       <p class="app-tabs-text">
-        Home is always first and More is always last. Choose up to {MAX_APP_TABS} places to go between them.
-        Everything else is under More.
+        Choose up to {MAX_APP_TABS} places. The app opens on the first one. More is always last, with
+        everything else under it.
       </p>
       {outdatedApp && (
         <p class="app-tabs-text">
@@ -41,7 +38,7 @@ export function AppTabsSettings({ hidden, isAdmin, loaded, onSave, outdatedApp, 
       )}
       {places.map((entry, index) => (
         <label class="app-tab" key={index}>
-          <span class="app-tab-name">Tab {index + FIRST_CHOSEN_TAB}</span>
+          <span class="app-tab-name">Tab {index + 1}</span>
           <select
             value={entry}
             disabled={!loaded}

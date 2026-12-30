@@ -490,9 +490,6 @@ fun AurbodaApp(
               }
             },
             unreadNotifications = appState.unreadNotifications,
-            homeContent = { modifier ->
-              key(appState.tabReselections) { page(MoreDestination.Web("/"), modifier) }
-            },
             placeContent = { destination, modifier ->
               // Only a web page is loaded anew by a second tap: a half-filled native form survives it.
               if (destination is MoreDestination.Web) {

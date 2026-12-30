@@ -91,7 +91,7 @@ private fun List<NavLink>.toMoreItems(): List<MoreItem> = mapNotNull { link ->
  * app's own entries. Web entries open the page embedded; Add, Sync, Live and Account are native.
  */
 val moreMenu: MoreMenu = MoreMenu(
-    top = listOf(notificationsLink).toMoreItems() + navTopLinks.filter { it.href != "/" }.toMoreItems(),
+    top = (listOf(notificationsLink) + navTopLinks).toMoreItems(),
     sections = navSections.map { section ->
         MoreSection(
             id = section.id,
@@ -104,7 +104,8 @@ val moreMenu: MoreMenu = MoreMenu(
 )
 
 /** Listed in the hub only while they are not on the bottom bar; every other entry stays, tab or not. */
-private val LISTED_ONLY_OFF_THE_BAR = setOf<MoreDestination>(MoreDestination.Add, MoreDestination.Sync)
+private val LISTED_ONLY_OFF_THE_BAR =
+    setOf<MoreDestination>(MoreDestination.Web("/"), MoreDestination.Add, MoreDestination.Sync)
 
 fun isPageHidden(path: String, hiddenPages: Collection<String>): Boolean =
     path !in menuAlwaysShown && !path.startsWith("/admin/") && path in hiddenPages
@@ -130,8 +131,8 @@ private fun List<MoreItem>.visible(
     }
 
 /**
- * [menu] without the pages in [hiddenPages], without the admin-only pages unless [isAdmin], without Add and
- * Sync while they are [onBar], and without sections left empty; the app's own screens cannot be hidden.
+ * [menu] without the pages in [hiddenPages], without the admin-only pages unless [isAdmin], without Home, Add
+ * and Sync while they are [onBar], and without sections left empty; the app's own screens cannot be hidden.
  * The [pinnedPages] that are left in a section show pinned too, in that order.
  */
 fun visibleMoreMenu(

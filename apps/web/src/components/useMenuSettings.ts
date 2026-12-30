@@ -12,7 +12,7 @@ const NO_PAGES: readonly string[] = []
 export interface MenuSettings {
   hidden: readonly string[]
   pinned: readonly string[]
-  /** The places on the Android app's bottom bar, between Home and More. */
+  /** The places on the Android app's bottom bar, before More. */
   appTabs: readonly string[]
   /** No answer yet, neither the settings nor an error. */
   loading: boolean

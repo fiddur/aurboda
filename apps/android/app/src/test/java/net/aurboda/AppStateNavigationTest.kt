@@ -19,10 +19,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class AppStateNavigationTest {
+    private val home = MainTab.Place(MoreDestination.Web("/"))
     private val feed = MainTab.Place(MoreDestination.Web("/feed"))
 
     private fun appState(
-        initialTab: MainTab = MainTab.Home,
+        initialTab: MainTab? = null,
         initialMoreDestination: MoreDestination? = null,
         menu: MenuSettings? = null,
     ) = AppState(
@@ -45,14 +46,14 @@ class AppStateNavigationTest {
 
     @Test
     fun `tapping the current tab again counts a reselection`() {
-        val state = appState(initialTab = MainTab.Home)
-        state.selectTab(MainTab.Home)
+        val state = appState(initialTab = home)
+        state.selectTab(home)
         assertEquals(1, state.tabReselections)
     }
 
     @Test
     fun `switching to another tab is not a reselection`() {
-        val state = appState(initialTab = MainTab.Home)
+        val state = appState(initialTab = home)
         state.selectTab(feed)
         assertEquals(0, state.tabReselections)
     }
@@ -93,10 +94,10 @@ class AppStateNavigationTest {
     fun `the bar starts with the stored settings and follows new ones`() {
         assertEquals(listOf("Home", "Add", "Feed", "Sync", "More"), appState().bottomBar.map { it.label })
         val state = appState(menu = menuOf("/strength", "/meals", hidden = listOf("/meals")))
-        assertEquals(listOf("Home", "Strength", "More"), state.bottomBar.map { it.label })
+        assertEquals(listOf("Strength", "More"), state.bottomBar.map { it.label })
 
         state.setMenuSettingsFrom(menuOf("app:sync", "/meals"))
-        assertEquals(listOf("Home", "Sync", "Meals", "More"), state.bottomBar.map { it.label })
+        assertEquals(listOf("Sync", "Meals", "More"), state.bottomBar.map { it.label })
 
         state.setMenuSettingsFrom(null)
         assertEquals(listOf("app:sync", "/meals"), state.appTabs)
@@ -112,6 +113,38 @@ class AppStateNavigationTest {
         state.selectTab(MainTab.More)
         assertEquals(MainTab.More, state.currentTab)
         assertNull(state.moreDestination)
+    }
+
+    @Test
+    fun `the app opens on the first tab that shows, and on More when there is none`() {
+        assertEquals(home, appState().currentTab)
+        assertEquals(feed, appState(menu = menuOf("/feed", "/")).currentTab)
+        assertEquals(feed, appState(menu = menuOf("/meals", "/feed", hidden = listOf("/meals"))).currentTab)
+        assertEquals(MainTab.More, appState(menu = menuOf()).currentTab)
+    }
+
+    @Test
+    fun `the first settings after a sign-in say which tab the app opens on, and later ones do not`() {
+        val state = appState()
+        state.setMenuSettingsFrom(null)
+        assertEquals(home, state.currentTab)
+        state.setMenuSettingsFrom(menuOf("/feed", "/"))
+        assertEquals(feed, state.currentTab)
+        state.setMenuSettingsFrom(menuOf("app:sync", "/feed"))
+        assertEquals(feed, state.currentTab)
+    }
+
+    @Test
+    fun `settings that come after a tap, a link or a stored bar leave the tab as it is`() {
+        val tapped = appState().apply { selectTab(MainTab.Place(MoreDestination.Add)) }
+        val linked = appState().apply { open(DeepLink(MainTab.More, "/goals")) }
+        val stored = appState(menu = menuOf("/"))
+        listOf(tapped, linked, stored).forEach { state ->
+            val before = state.currentTab
+            state.setMenuSettingsFrom(menuOf("/feed"))
+            assertEquals(before, state.currentTab)
+        }
+        assertEquals(MoreDestination.Web("/goals"), linked.moreDestination)
     }
 
     @Test
@@ -142,7 +175,7 @@ class AppStateNavigationTest {
         val state = appState(initialTab = MainTab.More)
         state.openMoreDestination(MoreDestination.Live)
 
-        state.selectTab(MainTab.Home)
+        state.selectTab(home)
         state.selectTab(MainTab.More)
 
         assertNull(state.moreDestination)
@@ -170,7 +203,7 @@ class AppStateNavigationTest {
     fun `selecting another tab keeps the deep-linked More destination untouched until More is tapped`() {
         val state = appState(initialTab = MainTab.More, initialMoreDestination = MoreDestination.Web("/goals"))
 
-        state.selectTab(MainTab.Home)
+        state.selectTab(home)
         assertEquals(MoreDestination.Web("/goals"), state.moreDestination)
 
         state.selectTab(MainTab.More)
@@ -179,7 +212,7 @@ class AppStateNavigationTest {
 
     @Test
     fun `a deep link arriving while running navigates to its More page`() {
-        val state = appState(initialTab = MainTab.Home)
+        val state = appState(initialTab = home)
 
         state.open(DeepLink(MainTab.More, "/u/fiddur/august-steppers"))
 

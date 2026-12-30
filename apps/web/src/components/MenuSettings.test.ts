@@ -64,7 +64,7 @@ const chooseTab = async (index: number, value: string) => {
 }
 const usualTabs = () =>
   [...root.querySelectorAll<HTMLButtonElement>('.app-tabs button')].find(
-    (b) => b.textContent === 'Use the usual tabs (Add, Feed, Sync)',
+    (b) => b.textContent === 'Use the usual tabs (Home, Add, Feed, Sync)',
   )
 const count = () => root.querySelector('.menu-pinned-count')?.textContent
 
@@ -229,10 +229,11 @@ describe('MenuSettings', () => {
 describe("the Android app's bottom bar in MenuSettings", () => {
   const none = { hidden_pages: [], pinned_pages: [] }
 
-  it('shows the usual places and an empty one, numbered after Home', async () => {
+  it('shows the usual places and an empty one, numbered', async () => {
     await open(none)
-    expect(tabValues()).toEqual(['/add', '/feed', 'app:sync', ''])
+    expect(tabValues()).toEqual(['/', '/add', '/feed', 'app:sync', ''])
     expect([...root.querySelectorAll('.app-tab-name')].map((name) => name.textContent)).toEqual([
+      'Tab 1',
       'Tab 2',
       'Tab 3',
       'Tab 4',
@@ -243,41 +244,41 @@ describe("the Android app's bottom bar in MenuSettings", () => {
 
   it('chooses, fills the last place, swaps and takes away, and shows each at once', async () => {
     await open(none)
-    await chooseTab(1, '/strength')
-    expect(tabValues()).toEqual(['/add', '/strength', 'app:sync', ''])
+    await chooseTab(0, '/timeline')
+    expect(tabValues()).toEqual(['/timeline', '/add', '/feed', 'app:sync', ''])
     await settle()
-    await chooseTab(3, '/meals')
-    expect(tabValues()).toEqual(['/add', '/strength', 'app:sync', '/meals'])
+    await chooseTab(4, '/')
+    expect(tabValues()).toEqual(['/timeline', '/add', '/feed', 'app:sync', '/'])
     await settle()
-    await chooseTab(0, '/meals')
-    expect(tabValues()).toEqual(['/meals', '/strength', 'app:sync', '/add'])
+    await chooseTab(1, '/')
+    expect(tabValues()).toEqual(['/timeline', '/', '/feed', 'app:sync', '/add'])
     await settle()
-    await chooseTab(1, '')
-    expect(tabValues()).toEqual(['/meals', 'app:sync', '/add', ''])
+    await chooseTab(2, '')
+    expect(tabValues()).toEqual(['/timeline', '/', 'app:sync', '/add', ''])
     await settle()
     expect(mocks.updateUserSettings.mock.calls).toEqual([
-      [{ app_tabs: ['/add', '/strength', 'app:sync'] }],
-      [{ app_tabs: ['/add', '/strength', 'app:sync', '/meals'] }],
-      [{ app_tabs: ['/meals', '/strength', 'app:sync', '/add'] }],
-      [{ app_tabs: ['/meals', 'app:sync', '/add'] }],
+      [{ app_tabs: ['/timeline', '/add', '/feed', 'app:sync'] }],
+      [{ app_tabs: ['/timeline', '/add', '/feed', 'app:sync', '/'] }],
+      [{ app_tabs: ['/timeline', '/', '/feed', 'app:sync', '/add'] }],
+      [{ app_tabs: ['/timeline', '/', 'app:sync', '/add'] }],
     ])
   })
 
   it('moves a place last from the empty one, which stays empty', async () => {
     await open(none)
-    await chooseTab(3, '/add')
-    expect(tabValues()).toEqual(['/feed', 'app:sync', '/add', ''])
+    await chooseTab(4, '/add')
+    expect(tabValues()).toEqual(['/', '/feed', 'app:sync', '/add', ''])
   })
 
   it('goes back to the usual tabs', async () => {
     await open({ ...none, app_tabs: [] })
     expect(tabValues()).toEqual([''])
     await act(() => usualTabs()?.click())
-    expect(tabValues()).toEqual(['/add', '/feed', 'app:sync', ''])
+    expect(tabValues()).toEqual(['/', '/add', '/feed', 'app:sync', ''])
     expect(usualTabs()).toBeUndefined()
     await settle()
     expect(mocks.updateUserSettings.mock.calls).toEqual([[{ app_tabs: null }]])
-    expect(tabValues()).toEqual(['/add', '/feed', 'app:sync', ''])
+    expect(tabValues()).toEqual(['/', '/add', '/feed', 'app:sync', ''])
   })
 
   it('says that a chosen page is hidden', async () => {
@@ -341,6 +342,6 @@ describe("the Android app's bottom bar in MenuSettings", () => {
     await chooseTab(1, '/strength')
     await settle()
     expect(root.textContent).toContain('Saved')
-    expect(tabValues()).toEqual(['/add', '/strength', 'app:sync', ''])
+    expect(tabValues()).toEqual(['/', '/strength', '/feed', 'app:sync', ''])
   })
 })

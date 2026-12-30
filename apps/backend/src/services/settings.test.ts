@@ -852,7 +852,7 @@ describe('validateAndUpdateSettings', () => {
     vi.mocked(db.getOAuthToken).mockResolvedValue(null)
 
     const result = await validateAndUpdateSettings('testuser', {
-      app_tabs: ['app:sync', '/', '/meals', 'app:sync'],
+      app_tabs: ['app:sync', '/nope', '/meals', 'app:sync'],
     })
 
     expect(result.success).toBe(true)

@@ -23,13 +23,19 @@ enum class AppScreen {
 }
 
 sealed interface MainTab {
-    data object Home : MainTab
-
     data object More : MainTab
 
     /** A place the user chose for the bottom bar (`app_tabs`). */
     data class Place(val destination: MoreDestination) : MainTab
 }
+
+/** The tab the app opens on: the first on the bottom bar. */
+fun startTab(menu: MenuSettings?): MainTab =
+    bottomBarItems(
+        appTabs = menu?.appTabs ?: defaultAppTabs,
+        hiddenPages = menu?.hiddenPages ?: emptyList(),
+        isAdmin = menu?.isAdmin == true,
+    ).first().tab
 
 /**
  * Where a widget or notification tap asks the app to go: a tab, and for the More
@@ -99,11 +105,14 @@ private fun String.withoutSentenceEnd(): String {
     return take(end)
 }
 
-/** [menu] is what the menus start with, before the server has answered: the settings kept on the device. */
+/**
+ * [menu] is what the menus start with, before the server has answered: the settings kept on the device.
+ * Without an [initialTab] the app opens on its [startTab].
+ */
 class AppState(
     private val context: Context,
     initialScreen: AppScreen,
-    initialTab: MainTab = MainTab.Home,
+    initialTab: MainTab? = null,
     initialMoreDestination: MoreDestination? = null,
     menu: MenuSettings? = null,
     private val storedCredentials: () -> CredentialsManager.Credentials? = { CredentialsManager.getCredentials(context) }
@@ -111,8 +120,11 @@ class AppState(
     var currentScreen by mutableStateOf(initialScreen)
         private set
 
-    var currentTab by mutableStateOf(initialTab)
+    var currentTab by mutableStateOf(initialTab ?: startTab(menu))
         private set
+
+    /** The app opened on the usual first tab, not knowing the user's, and no other has been asked for since. */
+    private var isStartTabGuessed = initialTab == null && menu == null
 
     /** The sub-page pushed inside the More tab, or null while its hub is showing. */
     var moreDestination by mutableStateOf(initialMoreDestination)
@@ -215,7 +227,8 @@ class AppState(
         AddWhenStore.clear(context)
         MenuSettingsStore.clear(context)
         loginNotice = notice
-        currentTab = MainTab.Home
+        currentTab = startTab(null)
+        isStartTabGuessed = true
         moreDestination = null
         hiddenPages = emptyList()
         pinnedPages = emptyList()
@@ -236,6 +249,7 @@ class AppState(
         // Otherwise those would be unreachable except by the back gesture.
         if (tab == MainTab.More) moreDestination = null
         if (tab == currentTab) tabReselections++
+        isStartTabGuessed = false
         currentTab = tab
     }
 
@@ -245,6 +259,7 @@ class AppState(
 
     /** Follow a deep link. One to a place that is not on the bottom bar opens it inside More. */
     fun open(link: DeepLink) {
+        isStartTabGuessed = false
         val place = link.tab as? MainTab.Place
         if (place != null && bottomBar.none { it.tab == place }) {
             // Not a page link either, for the same reason as below: the page may be showing already.
@@ -278,7 +293,7 @@ class AppState(
 
     /**
      * Null [settings] (the server could not say) keep the last known values, and so does an `is_admin`
-     * the server left out.
+     * the server left out. The first ones after a sign-in also say which tab the app opens on.
      */
     fun setMenuSettingsFrom(settings: MenuSettings?) {
         if (settings == null) return
@@ -286,6 +301,8 @@ class AppState(
         pinnedPages = settings.pinnedPages
         appTabs = settings.appTabs
         settings.isAdmin?.let { isAdmin = it }
+        if (isStartTabGuessed) currentTab = bottomBar.first().tab
+        isStartTabGuessed = false
     }
 
     suspend fun refreshMenuSettings(httpClient: HttpClient) {
@@ -305,20 +322,17 @@ class AppState(
     }
 }
 
-private const val SAVED_HOME = "Home"
 private const val SAVED_MORE = "More"
 private const val SAVED_PLACE_PREFIX = "place:"
 
 private fun MainTab.toSaved(): String =
     when (this) {
-        MainTab.Home -> SAVED_HOME
         MainTab.More -> SAVED_MORE
         is MainTab.Place -> SAVED_PLACE_PREFIX + destination.toSaved()
     }
 
 private fun mainTabFromSaved(saved: String): MainTab? =
     when {
-        saved == SAVED_HOME -> MainTab.Home
         saved == SAVED_MORE -> MainTab.More
         saved.startsWith(SAVED_PLACE_PREFIX) ->
             moreDestinationFromSaved(saved.removePrefix(SAVED_PLACE_PREFIX))?.let { MainTab.Place(it) }
@@ -327,9 +341,9 @@ private fun mainTabFromSaved(saved: String): MainTab? =
 
 fun savedNavigation(tab: MainTab, more: MoreDestination?): List<String> = listOf(tab.toSaved(), more?.toSaved() ?: "")
 
-/** The inverse of [savedNavigation]; a tab this version does not know gives Home. */
-fun restoredNavigation(saved: List<String>): Pair<MainTab, MoreDestination?> {
-    val tab = saved.getOrNull(0)?.let(::mainTabFromSaved) ?: MainTab.Home
+/** The inverse of [savedNavigation]; no tab for one this version does not know. */
+fun restoredNavigation(saved: List<String>): Pair<MainTab?, MoreDestination?> {
+    val tab = saved.getOrNull(0)?.let(::mainTabFromSaved)
     val more = saved.getOrNull(1)?.takeIf { tab == MainTab.More }?.let(::moreDestinationFromSaved)
     return tab to more
 }
@@ -338,13 +352,13 @@ fun restoredNavigation(saved: List<String>): Pair<MainTab, MoreDestination?> {
  * Signed out, the saved place is dropped, so a later login does not land on it. Only a shared recipe is
  * kept: it still waits for that login.
  */
-fun navigationToRestore(saved: List<String>, signedIn: Boolean): Pair<MainTab, MoreDestination?> {
+fun navigationToRestore(saved: List<String>, signedIn: Boolean): Pair<MainTab?, MoreDestination?> {
     val place = restoredNavigation(saved)
     val isShare = (place.second as? MoreDestination.Web)?.path?.startsWith(SHARED_RECIPE_PATH) == true
-    return if (signedIn || isShare) place else MainTab.Home to null
+    return if (signedIn || isShare) place else null to null
 }
 
-private fun newAppState(context: Context, tab: MainTab, more: MoreDestination?): AppState {
+private fun newAppState(context: Context, tab: MainTab?, more: MoreDestination?): AppState {
     val credentials = CredentialsManager.getCredentials(context)
     return AppState(
         context = context,
@@ -369,6 +383,6 @@ private fun appStateSaver(context: Context): Saver<AppState, Any> =
 fun rememberAppState(initialLink: DeepLink? = null): AppState {
     val context = LocalContext.current
     return rememberSaveable(saver = appStateSaver(context)) {
-        newAppState(context, MainTab.Home, null).also { state -> initialLink?.let { state.open(it) } }
+        newAppState(context, null, null).also { state -> initialLink?.let { state.open(it) } }
     }
 }

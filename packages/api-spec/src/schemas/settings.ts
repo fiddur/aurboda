@@ -356,7 +356,7 @@ export const appTabsSchema = z
       .max(200)
       .meta({
         description:
-          'A menu path, e.g. /meals, or a screen of the app: app:sync (Sync), app:live (Live sensors) or app:account (Account & server)',
+          'A menu path, e.g. /meals or / (Home), or a screen of the app: app:sync (Sync), app:live (Live sensors) or app:account (Account & server)',
         example: '/meals',
       }),
   )
@@ -513,7 +513,7 @@ export const updateSettingsInputSchema = z
       .nullable()
       .optional()
       .meta({
-        description: `The places on the Android app's bottom bar between Home and More, in order, at most ${MAX_APP_TABS}: menu paths and the app's own screens app:sync, app:live and app:account, e.g. ["/add", "/meals", "app:sync"]; the whole list is replaced ([] leaves only Home and More, null goes back to the usual ones)`,
+        description: `The places on the Android app's bottom bar before More, in order, at most ${MAX_APP_TABS}: menu paths (/ is Home) and the app's own screens app:sync, app:live and app:account, e.g. ["/", "/meals", "app:sync"]; the app opens on the first; the whole list is replaced ([] leaves only More, null goes back to the usual ones)`,
       }),
     birth_date: birthDateSchema.nullable().optional().meta({
       description: 'Birth date (set to null to clear)',
@@ -816,7 +816,7 @@ export const userSettingsResponseSchema = baseResponseSchema
   .extend({
     app_tabs: appTabsSchema.default([...DEFAULT_APP_TABS]).meta({
       description:
-        "The places on the Android app's bottom bar between Home and More, in order; one that is also in hidden_pages does not show there",
+        "The places on the Android app's bottom bar before More, in order; the app opens on the first, and one that is also in hidden_pages does not show there",
     }),
     birth_date: z.string().nullable().default(null).meta({ description: 'Birth date in YYYY-MM-DD format' }),
     calendars: calendarsSchema.default([]).meta({
@@ -1083,7 +1083,7 @@ export const menuSettingsResponseSchema = baseResponseSchema
   .extend({
     app_tabs: appTabsSchema.default([...DEFAULT_APP_TABS]).meta({
       description:
-        "The places on the Android app's bottom bar between Home and More, in order; one that is also in hidden_pages does not show there",
+        "The places on the Android app's bottom bar before More, in order; the app opens on the first, and one that is also in hidden_pages does not show there",
     }),
     hidden_pages: hiddenPagesSchema.default([]).meta({
       description:

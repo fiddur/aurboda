@@ -134,15 +134,15 @@ class SmokeTest {
 
   /** On the Settings page, whose picker the bar follows without the page being left. */
   private fun choosesTheTabs(api: EmulatorApi) {
-    val feedPicker = "[...document.querySelectorAll('.app-tab select')].find(function(s){return s.value==='/feed'})"
+    val homePicker = "[...document.querySelectorAll('.app-tab select')].find(function(s){return s.value==='/'})"
     steps.inPage {
       val chosen = steps.runInPage(
-        "var s=$feedPicker;if(!s||s.disabled)return false;" +
+        "var s=$homePicker;if(!s||s.disabled)return false;" +
           "s.value='/strength';s.dispatchEvent(new Event('change',{bubbles:true}));return true",
       )
-      check(chosen == "true") { "the picker of Tab 3 is not ready" }
+      check(chosen == "true") { "the picker of Tab 1 is not ready" }
     }
-    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { isOnTheBar("Strength") && !isOnTheBar("Feed") }
+    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { isOnTheBar("Strength") && !isOnTheBar("Home") }
     assertMoreSelected()
     steps.screenshot("tabs-chosen")
 

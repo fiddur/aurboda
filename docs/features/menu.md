@@ -19,7 +19,7 @@ links): the web menus read it, and `pnpm generate` writes it as Kotlin for the A
 tab, which shows the same sections with the same pages, Admin left out (see
 [the Android app](../android-app.md#navigation)). The app adds its own entries around them:
 Notifications on top (above the pinned pages), and Help & support, Settings, the Audit log and its native
-screens at the bottom. Add and the native Sync screen are among them only while they are not on
+screens at the bottom. Home, Add and the native Sync screen are among them only while they are not on
 [its bottom bar](#the-bottom-bar-of-the-android-app).
 
 ### Customize menu
@@ -81,19 +81,21 @@ It closes with ✕, Escape, a tap beside it, or any link in it.
 
 ## The bottom bar of the Android app
 
-The app's bar has **Home** first and **More** last, always. Between them are up to four places you choose, in your order.
-Until you choose, they are **Add**, **Feed** and **Sync**. Everything that is not on the bar is under More.
+The app's bar has up to five places you choose, in your order, and **More** last, always.
+Until you choose, they are **Home**, **Add**, **Feed** and **Sync**. Everything that is not on the bar is under More.
 
+- **The app opens on the first place.** Put the Timeline or Goals first to start there. Home is a place like any other: take it
+  off, and it is under More.
 - **Choose them in Settings → Menu**, under **Bottom bar in the Android app**. In the app that is right after the question
-  what you track, on the web at the end of the section. There is one row per place, **Tab 2** to **Tab 5** (Home is the first tab), and
-  the last row stays empty until all four are taken. Every choice saves at once, and in the app the bar follows without leaving the page.
+  what you track, on the web at the end of the section. There is one row per place, **Tab 1** to **Tab 5**, and
+  the last row stays empty until all five are taken. Every choice saves at once, and in the app the bar follows without leaving the page.
 - **To swap two places**, choose in one row what another row has. **None** takes a place off the bar.
-- **What can be chosen** is everything the More tab lists: Add, Notifications, every page of the five sections (Admin only for
+- **What can be chosen** is everything the More tab lists: Home, Add, Notifications, every page of the five sections (Admin only for
   admins), Settings, Help & support, the Audit log, and the app's own screens Sync, Live sensors and Account & server.
 - **A [hidden page](#choosing-which-pages-show) does not show on the bar.** It keeps its place, marked "(hidden)" in the row, so
   showing the page again brings it back. A hidden page that is not chosen is not offered.
-- **Use the usual tabs** goes back to Add, Feed and Sync.
-- **An older version of the app** always shows Add, Feed and Sync. The settings page says so there, and still saves the choice.
+- **Use the usual tabs** goes back to Home, Add, Feed and Sync.
+- **An older version of the app** always shows Home, Add, Feed and Sync. The settings page says so there, and still saves the choice.
 
 The choice belongs to your account, so every phone you sign in on has the same bar. It is separate from the
 [pinned pages](#pinning-pages), which are at the top of the menus, and the web's own
@@ -212,10 +214,10 @@ unpins every page. It holds at most six paths (`MAX_PINNED_PAGES`), so a longer 
 drops repeats and each path that is not in `PINNABLE_MENU_PATHS`, the links of the menu's sections. The two lists do not
 change each other: hiding a pinned page leaves its path in `pinned_pages`, and the clients leave it out.
 
-`app_tabs` holds the places on the [Android app's bottom bar](#the-bottom-bar-of-the-android-app) between Home and More, in order, in the same
-responses and set the same way: `PATCH /user/settings { "app_tabs": ["/add", "/meals", "app:sync"] }` replaces the list. An entry is a menu path or
-one of the app's own screens, `app:sync`, `app:live` and `app:account`. The list holds at most four (`MAX_APP_TABS`), so a longer
-one is refused with 400. `[]` leaves only Home and More, and `null` goes back to the usual places
+`app_tabs` holds the places on the [Android app's bottom bar](#the-bottom-bar-of-the-android-app) before More, in order, in the same
+responses and set the same way: `PATCH /user/settings { "app_tabs": ["/timeline", "/", "app:sync"] }` replaces the list. The app opens on the first. An entry is a menu path (`/` is Home) or
+one of the app's own screens, `app:sync`, `app:live` and `app:account`. The list holds at most five (`MAX_APP_TABS`), so a longer
+one is refused with 400. `[]` leaves only More, and `null` goes back to the usual places
 (`DEFAULT_APP_TABS`), which is also what the answers carry until something is chosen. When it is saved, the server drops repeats and each entry that is
 not in `APP_TAB_PATHS`. Hiding a page leaves it in `app_tabs`, as it does in `pinned_pages`.
 

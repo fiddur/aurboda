@@ -20,11 +20,10 @@ class MoreScreenTest {
     private fun MoreItem.path(): String? = (destination as? MoreDestination.Web)?.path
 
     @Test
-    fun `every web path is absolute and non-empty`() {
+    fun `every web path is absolute`() {
         assertTrue(webPaths.isNotEmpty())
         webPaths.forEach { path ->
             assertTrue("path should start with '/': $path", path.startsWith("/"))
-            assertTrue("path should have a segment: $path", path.length > 1)
         }
     }
 
@@ -63,7 +62,7 @@ class MoreScreenTest {
     private val usualBar = bottomBarItems(defaultAppTabs, emptyList(), isAdmin = false).places()
 
     @Test
-    fun `with the usual bar the hub lists neither Add nor Sync, and keeps Feed`() {
+    fun `with the usual bar the hub lists neither Home, Add nor Sync, and keeps Feed`() {
         val menu = visibleMoreMenu(moreMenu, emptyList(), onBar = usualBar)
         assertEquals(listOf("Notifications"), menu.top.map { it.label })
         assertEquals(
@@ -74,12 +73,12 @@ class MoreScreenTest {
     }
 
     @Test
-    fun `Add and Sync are listed while they are not on the bar, and Add not when it is hidden`() {
+    fun `Home, Add and Sync are listed while they are not on the bar, and Add not when it is hidden`() {
         val menu = visibleMoreMenu(moreMenu, emptyList(), onBar = listOf(MoreDestination.Live))
-        assertEquals(listOf("Notifications", "Add"), menu.top.map { it.label })
+        assertEquals(listOf("Notifications", "Home", "Add"), menu.top.map { it.label })
         assertEquals(listOf("Sync", "Live sensors", "Account & server"), menu.bottom.map { it.label }.takeLast(3))
         assertEquals(
-            listOf("Notifications"),
+            listOf("Notifications", "Home"),
             visibleMoreMenu(moreMenu, listOf("/add")).top.map { it.label },
         )
     }

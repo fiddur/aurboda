@@ -144,7 +144,7 @@ describe('pinned_pages over GET/PATCH /user/settings', () => {
 })
 
 describe('app_tabs over GET/PATCH /user/settings', () => {
-  const USUAL = ['/add', '/feed', 'app:sync']
+  const USUAL = ['/', '/add', '/feed', 'app:sync']
   const patch = (app_tabs: unknown) => supertest(app()).patch('/user/settings').send({ app_tabs })
   const read = async () => (await supertest(app()).get('/user/settings')).body.app_tabs
 
@@ -153,10 +153,10 @@ describe('app_tabs over GET/PATCH /user/settings', () => {
   })
 
   test('stores the places in order, drops one the bar cannot hold, and reads them back', async () => {
-    const patched = await patch(['app:live', '/', '/meals', 'app:nope'])
+    const patched = await patch(['app:live', '/', '/nope', 'app:nope'])
     expect(patched.status).toBe(200)
-    expect(patched.body.app_tabs).toEqual(['app:live', '/meals'])
-    expect(await read()).toEqual(['app:live', '/meals'])
+    expect(patched.body.app_tabs).toEqual(['app:live', '/'])
+    expect(await read()).toEqual(['app:live', '/'])
   })
 
   test('an empty list stays empty', async () => {
@@ -173,7 +173,7 @@ describe('app_tabs over GET/PATCH /user/settings', () => {
 
   test.each([
     ['an entry that is neither a path nor an app screen', ['sync']],
-    ['a fifth place', ['/add', '/meals', '/strength', '/feed', 'app:sync']],
+    ['a sixth place', ['/', '/add', '/meals', '/strength', '/feed', 'app:sync']],
   ])('refuses %s', async (_label, value) => {
     expect((await patch(value)).status).toBe(400)
     expect(store.settings).toEqual({})
@@ -202,7 +202,7 @@ describe('GET /user/settings/menu', () => {
   test('lists are empty until set, and the app has its usual places', async () => {
     const res = await supertest(app()).get('/user/settings/menu')
     expect(res.body).toMatchObject({
-      app_tabs: ['/add', '/feed', 'app:sync'],
+      app_tabs: ['/', '/add', '/feed', 'app:sync'],
       hidden_pages: [],
       pinned_pages: [],
     })

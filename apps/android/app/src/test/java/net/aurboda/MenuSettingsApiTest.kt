@@ -77,7 +77,7 @@ class MenuSettingsApiTest {
         val http = client(seen) {
             HttpStatusCode.OK to """{"success":true,"hidden_pages":[],"is_admin":false,"pinned_pages":[]}"""
         }
-        assertEquals(listOf("/add", "/feed", "app:sync"), fetchMenuSettings(http, api, "tok")?.appTabs)
+        assertEquals(listOf("/", "/add", "/feed", "app:sync"), fetchMenuSettings(http, api, "tok")?.appTabs)
     }
 
     @Test

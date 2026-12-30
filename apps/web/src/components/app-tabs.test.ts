@@ -7,7 +7,7 @@ const labels = (hidden: string[], isAdmin = false, chosen: string[] = []) =>
   appTabOptions(hidden, isAdmin, chosen).flatMap((group) => group.options.map((option) => option.label))
 
 describe('appTabOptions', () => {
-  it('lists everything the More tab can, grouped, without Home', () => {
+  it('lists everything the More tab can, grouped, Home included', () => {
     const groups = appTabOptions([], false, [])
     expect(groups.map((group) => group.label)).toEqual([
       'Main',
@@ -19,6 +19,7 @@ describe('appTabOptions', () => {
       'Other',
     ])
     expect(groups[0].options).toEqual([
+      { label: 'Home', value: '/' },
       { label: 'Add', value: '/add' },
       { label: 'Notifications', value: '/notifications' },
     ])
@@ -30,7 +31,6 @@ describe('appTabOptions', () => {
       '/help',
       '/audit-log',
     ])
-    expect(labels([])).not.toContain('Home')
   })
 
   it('offers Admin only to admins, and keeps it for a former one who has it chosen', () => {
@@ -54,36 +54,36 @@ describe('setAppTab', () => {
   const usual = [...DEFAULT_APP_TABS]
 
   it('replaces the entry of a place', () => {
-    expect(setAppTab(usual, 1, '/strength')).toEqual(['/add', '/strength', 'app:sync'])
+    expect(setAppTab(usual, 2, '/strength')).toEqual(['/', '/add', '/strength', 'app:sync'])
   })
 
   it('fills the empty place after the last', () => {
-    expect(setAppTab(usual, 3, '/meals')).toEqual(['/add', '/feed', 'app:sync', '/meals'])
+    expect(setAppTab(usual, 4, '/meals')).toEqual(['/', '/add', '/feed', 'app:sync', '/meals'])
     expect(setAppTab([], 0, '/meals')).toEqual(['/meals'])
   })
 
   it('takes a place away and closes the gap', () => {
-    expect(setAppTab(usual, 0, '')).toEqual(['/feed', 'app:sync'])
-    expect(setAppTab(usual, 3, '')).toEqual(usual)
+    expect(setAppTab(usual, 0, '')).toEqual(['/add', '/feed', 'app:sync'])
+    expect(setAppTab(usual, 4, '')).toEqual(usual)
   })
 
   it('swaps with the place that has the entry, and moves it last from the empty place', () => {
-    expect(setAppTab(usual, 0, 'app:sync')).toEqual(['app:sync', '/feed', '/add'])
-    expect(setAppTab(usual, 3, '/add')).toEqual(['/feed', 'app:sync', '/add'])
-    expect(setAppTab(usual, 1, '/feed')).toEqual(usual)
+    expect(setAppTab(usual, 0, 'app:sync')).toEqual(['app:sync', '/add', '/feed', '/'])
+    expect(setAppTab(usual, 4, '/add')).toEqual(['/', '/feed', 'app:sync', '/add'])
+    expect(setAppTab(usual, 2, '/feed')).toEqual(usual)
   })
 
-  it('builds on the entries that can show, and never returns more than four', () => {
+  it('builds on the entries that can show, and never returns more than five', () => {
     expect(setAppTab(['/nope', '/add', '/add', '/feed'], 1, '/meals')).toEqual(['/add', '/meals'])
-    expect(setAppTab(['/add', '/feed', '/meals', '/goals'], 4, '/chart')).toHaveLength(4)
+    expect(setAppTab(['/', '/add', '/feed', '/meals', '/goals'], 5, '/chart')).toHaveLength(5)
   })
 })
 
 describe('isDefaultAppTabs', () => {
   it('is about the places and their order', () => {
     expect(isDefaultAppTabs(DEFAULT_APP_TABS)).toBe(true)
-    expect(isDefaultAppTabs(['/feed', '/add', 'app:sync'])).toBe(false)
-    expect(isDefaultAppTabs(['/add', '/feed'])).toBe(false)
+    expect(isDefaultAppTabs(['/add', '/', '/feed', 'app:sync'])).toBe(false)
+    expect(isDefaultAppTabs(['/', '/add', '/feed'])).toBe(false)
     expect(isDefaultAppTabs([])).toBe(false)
   })
 })

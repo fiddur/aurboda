@@ -100,20 +100,20 @@ describe('pinned_pages through the settings MCP tools', () => {
 describe('app_tabs through the settings MCP tools', () => {
   test('are the usual places until set, keep the order, drop an unknown entry, and null resets them', async () => {
     const call = setup()
-    expect((await call('get_user_settings')).app_tabs).toEqual(['/add', '/feed', 'app:sync'])
+    expect((await call('get_user_settings')).app_tabs).toEqual(['/', '/add', '/feed', 'app:sync'])
 
     const updated = await call('update_user_settings', { app_tabs: ['app:sync', 'app:nope', '/meals'] })
     expect(updated).toMatchObject({ app_tabs: ['app:sync', '/meals'], success: true })
     expect((await call('get_user_settings')).app_tabs).toEqual(['app:sync', '/meals'])
 
     await call('update_user_settings', { app_tabs: null })
-    expect((await call('get_user_settings')).app_tabs).toEqual(['/add', '/feed', 'app:sync'])
+    expect((await call('get_user_settings')).app_tabs).toEqual(['/', '/add', '/feed', 'app:sync'])
   })
 
-  test('refuses a fifth place, without saving', async () => {
+  test('refuses a sixth place, without saving', async () => {
     const call = setup()
-    const five = ['/add', '/meals', '/strength', '/feed', 'app:sync']
-    expect(await call('update_user_settings', { app_tabs: five })).toMatchObject({ success: false })
+    const six = ['/', '/add', '/meals', '/strength', '/feed', 'app:sync']
+    expect(await call('update_user_settings', { app_tabs: six })).toMatchObject({ success: false })
     expect(store.settings).toEqual({})
   })
 })

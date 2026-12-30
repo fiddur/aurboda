@@ -54,7 +54,6 @@ class MoreNavigationUiTest {
                 items = appState.bottomBar,
                 currentTab = appState.currentTab,
                 onTabSelected = { appState.selectTab(it) },
-                homeContent = {},
                 placeContent = { destination, _ -> Text("tab: $destination") },
                 moreContent = { modifier ->
                     MoreScreen(

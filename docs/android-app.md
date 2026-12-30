@@ -7,12 +7,12 @@ implementations of the same UI.
 
 ## Navigation
 
-A bottom navigation bar (`ui/screens/BottomBar.kt`, tabs in `AppState.kt`'s `MainTab`) has **Home** first,
-**More** last and between them up to four places [the user chooses](features/menu.md#the-bottom-bar-of-the-android-app):
+A bottom navigation bar (`ui/screens/BottomBar.kt`, tabs in `AppState.kt`'s `MainTab`) has up to five
+places [the user chooses](features/menu.md#the-bottom-bar-of-the-android-app), and **More** last:
 
 | Tab                  | Kind               | Why                                                                                  |
 | -------------------- | ------------------ | ------------------------------------------------------------------------------------ |
-| Home                 | Embedded           | Web `/` (the dashboard); the default tab on launch                                   |
+| Home, by default     | Embedded           | Web `/` (the dashboard)                                                              |
 | Add, by default      | Native             | Native date/time pickers, offline entry queue; skips `list` data fields (#1316)      |
 | Feed, by default     | Embedded           | Web `/feed`                                                                          |
 | Sync, by default     | Native             | Health Connect permissions, background sync management, phone sensors                |
@@ -26,7 +26,11 @@ version of the app does not know. A place is a `MoreDestination`, the same type 
 (`DestinationPage`) draws it on a tab (`MainTab.Place`) and inside More. Home, Add, Feed, Sync and More have Material icons, every
 other place its emoji from the menu.
 
-Where this page says the Add, Feed or Sync tab, the same screen is under More when the user took it off the bar.
+The app opens on the first tab (`startTab`): Home until something else is put first, and the More hub when the bar has no other
+place. Right after a sign-in the choice is not known yet, so it opens on the usual first tab and moves to the user's when the settings
+arrive, unless another tab or a link was opened meanwhile.
+
+Where this page says the Home, Add, Feed or Sync tab, the same screen is under More when the user took it off the bar.
 
 This bar stands in for the one the web shows [at the bottom of a narrow
 screen](features/menu.md#the-bar-at-the-bottom-of-a-narrow-screen), which embedded pages leave out; its Add tab stands in for
@@ -103,7 +107,7 @@ sections open and close, closed at first, and which are open is remembered on th
 under Sharing, by default — switches to its tab instead of opening the page inside More.
 
 Around the sections sit the entries only the app has. On top is **Notifications** (the web
-`/notifications` page, see [Notifications](features/notifications.md)), then **Add** while it is not on the bottom bar, and under them the
+`/notifications` page, see [Notifications](features/notifications.md)), then **Home** and **Add** while they are not on the bottom bar, and under them the
 [pages the user pinned](features/menu.md#pinning-pages), with their icons; **Reminders** is under
 Setup, as in the web menu (see [Reminders](features/reminders.md)); at the bottom **Help & support** and
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
@@ -1179,8 +1183,8 @@ That server carries no app, so no update prompt covers the screens; `UpdateTest`
 one, still on Notifications) and back, follows the page's own link to **Settings**, recreates the
 activity (`recreated`; the page must still be Settings), checking each time that More is selected. It checks
 that the app renewed its session after the login, presses **Sign out everywhere** on that page
-(`signed-out-everywhere-else`; the app must hold a new token that works, and the old one must not), sets
-Tab 3 to **Strength** on it (`tabs-chosen`; the bar must follow without the page being left), opens that tab
+(`signed-out-everywhere-else`; the app must hold a new token that works, and the old one must not), puts
+**Strength** in the place of Home on it (`tabs-chosen`; the bar must follow without the page being left), opens that tab
 (`chosen-tab`) and puts the usual tabs back over the API, and
 then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with

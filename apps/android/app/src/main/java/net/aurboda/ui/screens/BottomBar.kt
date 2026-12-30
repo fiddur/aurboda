@@ -42,7 +42,7 @@ fun destinationForHref(href: String): MoreDestination? =
     }
 
 /**
- * Home, the places of [appTabs] (`app_tabs`) that show, and More. A page in [hiddenPages], an admin-only page
+ * The places of [appTabs] (`app_tabs`) that show, and More. A page in [hiddenPages], an admin-only page
  * unless [isAdmin], and an entry this version does not know are left out.
  */
 fun bottomBarItems(
@@ -59,14 +59,10 @@ fun bottomBarItems(
             BottomNavItem(MainTab.Place(destination), link.label, link.icon)
         }
     }
-    return buildList {
-        add(BottomNavItem(MainTab.Home, "Home"))
-        addAll(places.take(maxAppTabs))
-        add(BottomNavItem(MainTab.More, "More"))
-    }
+    return places.take(maxAppTabs) + BottomNavItem(MainTab.More, "More")
 }
 
-/** The places between Home and More. */
+/** The places before More. */
 fun List<BottomNavItem>.places(): List<MoreDestination> = mapNotNull { (it.tab as? MainTab.Place)?.destination }
 
 /** The item to mark for [currentTab]: More for a place that is no longer on the bar, since it is under More now. */
@@ -79,8 +75,8 @@ fun unreadBadgeTab(items: List<BottomNavItem>): MainTab =
 
 private fun materialIcon(tab: MainTab): ImageVector? =
     when (tab) {
-        MainTab.Home -> Icons.Default.Home
         MainTab.More -> Icons.Default.Menu
+        MainTab.Place(MoreDestination.Web("/")) -> Icons.Default.Home
         MainTab.Place(MoreDestination.Add) -> Icons.Default.Add
         MainTab.Place(MoreDestination.Web("/feed")) -> Icons.AutoMirrored.Filled.List
         MainTab.Place(MoreDestination.Sync) -> Icons.Default.Refresh

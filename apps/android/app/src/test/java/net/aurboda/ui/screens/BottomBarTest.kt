@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BottomBarTest {
+    private val home = MoreDestination.Web("/")
     private val feed = MoreDestination.Web("/feed")
 
     private fun bar(
@@ -28,7 +29,7 @@ class BottomBarTest {
         assertEquals(listOf("Home", "Add", "Feed", "Sync", "More"), labels(items))
         assertEquals(
             listOf(
-                MainTab.Home,
+                MainTab.Place(home),
                 MainTab.Place(MoreDestination.Add),
                 MainTab.Place(feed),
                 MainTab.Place(MoreDestination.Sync),
@@ -40,12 +41,13 @@ class BottomBarTest {
 
     @Test
     fun `chosen places come in their order, each with its icon`() {
-        val items = bar("app:live", "/meals", "/notifications", "app:account")
-        assertEquals(listOf("Home", "Live sensors", "Meals", "Notifications", "Account & server", "More"), labels(items))
+        val items = bar("app:live", "/meals", "/", "/notifications", "app:account")
+        assertEquals(listOf("Live sensors", "Meals", "Home", "Notifications", "Account & server", "More"), labels(items))
         assertEquals(
             listOf(
                 MoreDestination.Live,
                 MoreDestination.Web("/meals"),
+                home,
                 MoreDestination.Web("/notifications"),
                 MoreDestination.Account,
             ),
@@ -55,26 +57,26 @@ class BottomBarTest {
     }
 
     @Test
-    fun `an empty choice leaves Home and More`() {
-        assertEquals(listOf("Home", "More"), labels(bar()))
+    fun `an empty choice leaves only More`() {
+        assertEquals(listOf("More"), labels(bar()))
     }
 
     @Test
     fun `a hidden page is left off, and a page or screen that cannot be hidden stays`() {
-        assertEquals(listOf("Home", "Sync", "More"), labels(bar("/add", "/feed", "app:sync", hidden = listOf("/add", "/feed"))))
-        assertEquals(listOf("Home", "Settings", "More"), labels(bar("/settings", hidden = listOf("/settings"))))
+        assertEquals(listOf("Sync", "More"), labels(bar("/add", "/feed", "app:sync", hidden = listOf("/add", "/feed"))))
+        assertEquals(listOf("Home", "Settings", "More"), labels(bar("/", "/settings", hidden = listOf("/", "/settings"))))
     }
 
     @Test
     fun `an admin page shows only to admins`() {
-        assertEquals(listOf("Home", "Meals", "More"), labels(bar("/admin", "/meals")))
-        assertEquals(listOf("Home", "Admin", "Meals", "More"), labels(bar("/admin", "/meals", isAdmin = true)))
+        assertEquals(listOf("Meals", "More"), labels(bar("/admin", "/meals")))
+        assertEquals(listOf("Admin", "Meals", "More"), labels(bar("/admin", "/meals", isAdmin = true)))
     }
 
     @Test
-    fun `unknown entries, Home, repeats and a fifth place are left out`() {
-        assertEquals(listOf("Home", "Meals", "More"), labels(bar("/", "/no-such-page", "app:no-such-screen", "/meals", "/meals")))
-        assertEquals(6, bar("/meals", "/goals", "/chart", "/data", "/places").size)
+    fun `unknown entries, repeats and a sixth place are left out`() {
+        assertEquals(listOf("Meals", "More"), labels(bar("/no-such-page", "app:no-such-screen", "/meals", "/meals")))
+        assertEquals(6, bar("/meals", "/goals", "/chart", "/data", "/places", "/").size)
     }
 
     @Test
@@ -93,7 +95,7 @@ class BottomBarTest {
     fun `the current tab is marked, and More for a place that is not on the bar`() {
         val items = bar("/meals")
         val meals = MainTab.Place(MoreDestination.Web("/meals"))
-        assertEquals(MainTab.Home, selectedTab(items, MainTab.Home))
+        assertEquals(MainTab.More, selectedTab(items, MainTab.Place(home)))
         assertEquals(meals, selectedTab(items, meals))
         assertEquals(MainTab.More, selectedTab(items, MainTab.More))
         assertEquals(MainTab.More, selectedTab(items, MainTab.Place(feed)))
