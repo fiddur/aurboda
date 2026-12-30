@@ -123,3 +123,37 @@ describe('following the address of an open Timeline', () => {
     expect(nav.viewLabel).toBe('Mar 3, 2026')
   })
 })
+
+describe('keeping the view on the address', () => {
+  let stop: () => void
+  const press = async (link: string | null) => {
+    if (link) window.history.pushState(null, '', link)
+    window.dispatchEvent(new MouseEvent('click'))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    return `${window.location.pathname}${window.location.hash}`
+  }
+  const shown = timelineDayHref('2026-03-03').replace('/timeline', '')
+
+  beforeEach(() => {
+    stop = module.keepViewHash('/timeline', () => shown)
+  })
+  afterEach(() => stop())
+
+  it('puts it back after a link that took it off', async () => {
+    await visit(timelineDayHref('2026-03-03'))
+    expect(await press('/timeline')).toBe(`/timeline${shown}`)
+  })
+
+  it('leaves another view, today and another page as they are', async () => {
+    await visit(timelineDayHref('2026-05-20'))
+    expect(await press(null)).toBe(timelineDayHref('2026-05-20'))
+    replaceViewHash('/timeline', '')
+    expect(await press(null)).toBe('/timeline')
+    expect(await press('/meals')).toBe('/meals')
+  })
+
+  it('stops with the page', async () => {
+    stop()
+    expect(await press('/timeline')).toBe('/timeline')
+  })
+})

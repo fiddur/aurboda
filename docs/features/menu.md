@@ -57,9 +57,9 @@ The bar is not there while you are in a workout (`/strength/live`, `/strength/lo
 the open menu lie over it. The on-screen keyboard covers it. The pages are chosen by `bottomBarLinks` in
 `apps/web/src/components/nav-links.ts`, and where the bar shows by `shouldShowBottomBar` in `apps/web/src/shell.ts`.
 
-A page keeps clear of the bar by itself: the CSS property `--bottom-bar-height` (the safe area of the phone included) is
-set only while there is a bar, and the page content ends that far up. Something fixed to the bottom of the screen
-adds it to its own `bottom`.
+A page keeps clear of the bar by itself: the CSS property `--bottom-bar-height` (with the phone's safe area, where the
+browser reports one) is set only while there is a bar, and the page content ends that far up. Something fixed to the
+bottom of the screen adds it to its own `bottom`.
 
 The [Android app](../android-app.md#navigation) has its own bottom bar and an Add tab, so its embedded pages never show this one.
 
