@@ -22,6 +22,7 @@ import net.aurboda.addPendingEntry
 import net.aurboda.getPendingEntries
 import net.aurboda.waitingEntriesText
 import net.aurboda.widget.ActivityTimerStore
+import net.aurboda.widget.ActivityTimerWidgetProvider
 import net.aurboda.widget.tapTimer
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -29,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -148,6 +150,9 @@ class AccountScreenTest {
 
         composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
         composeTestRule.runOnIdle { assertEquals(listOf("r1"), timers()) }
+        // What draws the widgets also has the timers sent.
+        val sent = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).broadcastIntents
+        assertEquals(1, sent.count { it.action == ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS })
     }
 
     private fun queuedFor() =

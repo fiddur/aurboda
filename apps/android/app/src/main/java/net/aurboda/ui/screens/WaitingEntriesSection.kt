@@ -82,7 +82,7 @@ private fun WaitingEntriesRow(entries: WaitingEntries, canMove: Boolean, onMove:
     AlertDialog(
       onDismissRequest = { isDeleting = false },
       title = { Text("Delete what waits for ${entries.account.username}?") },
-      text = { Text("It has not been sent, and cannot be brought back.") },
+      text = { Text("It has not been sent, and cannot be brought back. A timer the server already has is deleted there too.") },
       confirmButton = {
         TextButton(onClick = {
           isDeleting = false
