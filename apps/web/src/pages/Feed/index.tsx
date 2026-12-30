@@ -19,7 +19,7 @@ import { claimClick, isPlainLeftClick } from '../../utils/plainClick'
 import { publicAuthor } from '../PublicProfile/public-author'
 import { ArticleDrafts } from './ArticleDrafts'
 import { AutoShareRulesPanel } from './AutoShareRulesPanel'
-import { type FeedTab, feedTabFromQuery, feedTabUrl } from './feed-tab'
+import { FEED_TAB_LABELS, type FeedTab, feedTabFromQuery, feedTabUrl } from './feed-tab'
 import { FeedPostCard, type PostAuthor } from './FeedPostCard'
 import { FollowedTagsPanel } from './FollowedTagsPanel'
 import { FollowersPanel } from './FollowersPanel'
@@ -142,11 +142,7 @@ function OwnPosts({ author }: { author: PostAuthor }) {
   )
 }
 
-const TABS: { id: FeedTab; label: string }[] = [
-  { id: 'following', label: 'Following' },
-  { id: 'mine', label: 'Your posts' },
-  { id: 'manage', label: 'Following & sharing' },
-]
+const TABS: FeedTab[] = ['following', 'mine', 'manage']
 
 const FeedTabPanel = ({ author, tab }: { author: PostAuthor; tab: FeedTab }) => {
   if (tab === 'mine') return <OwnPosts author={author} />
@@ -201,7 +197,7 @@ export function Feed() {
       )}
 
       <div class="tabs" role="tablist" aria-label="Feed">
-        {TABS.map(({ id, label }) => (
+        {TABS.map((id) => (
           <a
             key={id}
             role="tab"
@@ -214,7 +210,7 @@ export function Feed() {
               route(feedTabUrl(path, query, id), true)
             }}
           >
-            {label}
+            {FEED_TAB_LABELS[id]}
           </a>
         ))}
       </div>

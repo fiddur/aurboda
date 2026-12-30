@@ -2,6 +2,12 @@ import { normalizeTag } from '@aurboda/api-spec'
 
 export type FeedTab = 'following' | 'mine' | 'manage'
 
+export const FEED_TAB_LABELS: Record<FeedTab, string> = {
+  following: 'Following',
+  manage: 'Following & sharing',
+  mine: 'Your posts',
+}
+
 export const feedTabFromQuery = (query: Record<string, string | undefined>): FeedTab =>
   query.tab === 'mine' || query.tab === 'manage' ? query.tab : 'following'
 

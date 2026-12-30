@@ -53,6 +53,9 @@ activity:
   types on a dashboard, each a tile with a play button, Stop and Discard, "Today 12 min", the same
   30-second mis-tap rule, an optional one-tap log and an optional jump to the activity after a stop. The
   Android Home tab embeds the dashboard, so the card works there too. Visitors never see it.
+- **Quick capture.** On a narrow screen, **Add** (+) in the bar at the bottom opens a sheet on any page with the running
+  strip and the types of your dashboard's Activity timers cards, one tap each to start. See
+  [the menu](menu.md#quick-capture).
 - **Start timer.** On the Add page, the activity form asks **When**: **Starting now**, **Earlier**
   (Started and Ended, with the length and 15 min / 30 min / 1 h buttons) or **A moment** (one time,
   for something with no length). Its one button follows the choice: **Start timer** for Starting
