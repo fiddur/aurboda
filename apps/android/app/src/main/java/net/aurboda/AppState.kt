@@ -105,7 +105,8 @@ class AppState(
     initialScreen: AppScreen,
     initialTab: MainTab = MainTab.Home,
     initialMoreDestination: MoreDestination? = null,
-    menu: MenuSettings? = null
+    menu: MenuSettings? = null,
+    private val storedCredentials: () -> CredentialsManager.Credentials? = { CredentialsManager.getCredentials(context) }
 ) {
     var currentScreen by mutableStateOf(initialScreen)
         private set
@@ -173,7 +174,7 @@ class AppState(
 
     // Reading the version makes a composition that read the credentials read them again after a change.
     val credentials: CredentialsManager.Credentials?
-        get() = credentialsVersion.let { CredentialsManager.getCredentials(context) }
+        get() = credentialsVersion.let { storedCredentials() }
 
     fun onLoginSuccess() {
         // Before the server is cleared: a composition in between would close a signup that has none.
