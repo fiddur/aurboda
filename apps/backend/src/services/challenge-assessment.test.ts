@@ -340,6 +340,20 @@ describe('assessmentSeries', () => {
     expect(result.buckets).toEqual([{ bucket_start: '2026-03-20', value: 20 }])
   })
 
+  test('a weighing later on the first day is part of the start, whenever that day comes', () => {
+    const card = cardOf([record('squat', { reference: { per: 'bodyweight', value: 1 } })])
+    const weighings = [at('2026-03-20', '19:00'), at('2026-04-10')]
+    const subjectAt = (moment: Date): ScorecardSubject => ({
+      bodyweight_kg: moment < weighings[0] ? 100 : moment < weighings[1] ? 80 : 64,
+    })
+    const result = run(card, inputsOf({}, { squat: [['2026-03-20', 64]] }), {
+      subjectAt,
+      subjectChanges: weighings,
+    })
+    expect(result).toMatchObject({ baseline: 80, total: 20 })
+    expect(result.buckets).toEqual([{ bucket_start: '2026-04-10', value: 20 }])
+  })
+
   test('counts nothing from the end on, and only the sources a row names', () => {
     const card = cardOf([
       row('a', { source: { metric: 'a', pick: 'latest', sources: ['garmin'], type: 'metric' } }),

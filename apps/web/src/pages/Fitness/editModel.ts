@@ -1,15 +1,17 @@
-import type {
-  CustomMetricDefinition,
-  MetricCatalogEntry,
-  Scorecard,
-  ScorecardArea,
-  ScorecardComputedRow,
-  ScorecardDefinition,
-  ScorecardLevel,
-  ScorecardRecordMeasure,
-  ScorecardRow,
-  ScorecardSource,
-  ScorecardTemplate,
+import {
+  activityMeasureUnits,
+  type CustomMetricDefinition,
+  getMetricUnit,
+  type MetricCatalogEntry,
+  type Scorecard,
+  type ScorecardArea,
+  type ScorecardComputedRow,
+  type ScorecardDefinition,
+  type ScorecardLevel,
+  type ScorecardRecordMeasure,
+  type ScorecardRow,
+  type ScorecardSource,
+  type ScorecardTemplate,
 } from '@aurboda/api-spec'
 
 import { getMetricDisplayName } from '../../utils/metricLabels'
@@ -231,12 +233,6 @@ const sourceText = (
     ? `${(names.metricName ?? getMetricDisplayName)(source.metric)}, ${source.pick === 'best' ? `best of ${window_months} months` : 'latest'}`
     : `${MEASURE_LABELS[source.measure]} of ${exerciseLabel(source, names.exerciseNames ?? {})}`
 
-/** Everything a test reads, both sides of a left/right test by name: "VO2 Max, latest". */
-export const testReads = (row: ScorecardRow, names: SummaryNames = {}): string =>
-  [row.source, ...(row.paired_source ? [row.paired_source] : [])]
-    .map((source) => sourceText(source, row, names))
-    .join('; ')
-
 const levelNumber = (n: number, per: ScorecardLevel['per'], unit: string | undefined): string => {
   if (per === 'height') return `${n} × your height`
   if (per === 'bodyweight') return `${n} × your bodyweight`
@@ -258,6 +254,26 @@ export const levelText = (level: ScorecardLevel, unit?: string): string => {
 /** "VO2 Max, latest · 100 points at 50 mL/kg/min for men, 30 mL/kg/min for women". */
 export const testSummary = (row: ScorecardRow, names: SummaryNames = {}): string =>
   `${sourceText(row.source, row, names)}${row.paired_source ? ', left and right' : ''} · ${row.reference ? `100 points at ${levelText(row.reference, names.unit)}` : 'no level'}`
+
+/**
+ * Everything the points of a test follow from: both sides of a left/right test by name, and the level, which can depend
+ * on the member: "Longest time of Dead Hang · 100 points at 1 × your bodyweight".
+ */
+export const testReads = (row: ScorecardRow, names: SummaryNames = {}): string => {
+  const sources = [row.source, ...(row.paired_source ? [row.paired_source] : [])]
+    .map((source) => sourceText(source, row, names))
+    .join('; ')
+  return row.reference ? `${sources} · 100 points at ${levelText(row.reference, names.unit)}` : sources
+}
+
+/** The unit of a test that has not been computed, from its measure, the built-in metrics or the catalogue. */
+export const sourceUnit = (
+  source: ScorecardSource,
+  catalogEntries: readonly Pick<MetricCatalogEntry, 'name' | 'unit'>[],
+): string | undefined =>
+  source.type === 'record'
+    ? activityMeasureUnits[source.measure]
+    : (getMetricUnit(source.metric, []) ?? catalogEntries.find(({ name }) => name === source.metric)?.unit)
 
 /** The unit of each computed row that has one, by row id. */
 export const unitsOf = (scorecard: Pick<Scorecard, 'areas'>): Record<string, string> =>

@@ -301,7 +301,7 @@ export const registerChallengeTools = (
 
   server.tool(
     'join_challenge',
-    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance. It shares the values the challenge counts with everyone who can open it. One with aggregation pct_change also shares the start value, which can be up to 90 days older than the challenge. One on a scorecard shares the points on each test at the start and now, from which the results can be worked out; a start result can be as old as the window_months of its test. Read the challenge with get_challenge first and tell the user, naming what each test reads (its source, whatever its name says).',
+    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance. It shares the values the challenge counts with everyone who can open it. One with aggregation pct_change also shares the start value, which can be up to 90 days older than the challenge. One on a scorecard shares the points on each test at the start and now, from which the results, and the height, bodyweight and sex a reference depends on, can be worked out; a start result can be as old as the window_months of its test. Read the challenge with get_challenge first and tell the user, naming what the points of each test follow from (its source and its reference, which can depend on height, bodyweight or sex), whatever its name says.',
     { ...joinChallengeBodySchema.shape },
     async ({ challenge_url }) => {
       if (!deps.webHost || !deps.apiBaseUrl) {

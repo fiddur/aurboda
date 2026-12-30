@@ -559,6 +559,7 @@ describe('getChallengeStandings integration', () => {
           current: 107,
           id: 'leg_extension',
         })
+        expect(Date.now() - new Date(own.last_updated!).getTime()).toBeLessThan(60_000)
       })
 
       test('keeps a local member until something it follows from changes', async () => {

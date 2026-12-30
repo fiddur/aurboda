@@ -159,7 +159,7 @@ numbers by the sex, height and bodyweight at that moment, and count with at most
 
 - The **start value** is the result the test has when the challenge starts, inside the test's own window.
   Without one it is the level at the end of the first day, in the challenge's timezone, that has a result.
-  That day never counts as a gain, whenever it comes.
+  That day never counts as a gain, whenever it comes, and neither does a weighing on it.
 - After that a `best` test and a strength record keep the best so far, never below the start value; a `latest`
   test follows the latest result. A result does **not** expire inside the challenge.
 - A `latest` test with at least three readings in the seven days up to the last one is read as their mean, so
@@ -178,9 +178,11 @@ the page.
 
 **What a member shares.** The points of each test, at the start and now, as `breakdown`:
 `[{ "id", "baseline", "current" }]`, where `id` is the test's id in the scorecard. The result itself is never
-sent, but it can be worked out from the points, and the join page says so. The names of the tests are the
-host's, so the join page shows what each one reads beside its name, both sides of a left/right test. A host
-keeps only ids its spec has and finite numbers, clamped to 0 to 200, whatever a member's server sends.
+sent, but it can be worked out from the points, and so can the height, bodyweight or sex a level depends on:
+two tests on the same metric, one with a fixed level and one relative to bodyweight, give the bodyweight. The
+join page names all of it. The names of the tests are the host's, so the page shows beside each name what the
+test reads, both sides of a left/right test, and the level its points are counted against. A host keeps only
+ids its spec has and finite numbers, clamped to 0 to 200, whatever a member's server sends.
 
 **Your own tests** (`GET /challenges/own-tests?challenge_url=`, MCP `get_challenge` with `challenge_url` and
 `view: "own_tests"`) are your computed rows for a challenge you host or have joined, with values, units,
