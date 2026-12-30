@@ -198,7 +198,7 @@ describe('changeFormat', () => {
 describe('sharingNote', () => {
   test('says that the points of each test or muscle group are shared', () => {
     expect(sharingNote(assessment)).toBe(
-      'Shares your points on each test, at the start and now, with everyone who can open the challenge. Your results can be worked out from the points.',
+      'Shares your points on each test, at the start and now, with everyone who can open the challenge. A start value can be up to 12 months older than the challenge. Your results can be worked out from the points.',
     )
     expect(sharingNote(strengthScore)).toMatch(/points on each muscle group, at the start and now/)
     expect(sharingNote({ ...strengthScore, pattern: 'strength_score_chest' })).not.toMatch(/muscle group/)

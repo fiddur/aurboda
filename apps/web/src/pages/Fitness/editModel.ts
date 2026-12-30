@@ -222,15 +222,20 @@ export const metricDisplayName = (
   )
 }
 
-const sourceText = (row: ScorecardRow, names: SummaryNames): string => {
-  const { source } = row
-  const metricName = names.metricName ?? getMetricDisplayName
-  const text =
-    source.type === 'metric'
-      ? `${metricName(source.metric)}, ${source.pick === 'best' ? `best of ${row.window_months} months` : 'latest'}`
-      : `${MEASURE_LABELS[source.measure]} of ${exerciseLabel(source, names.exerciseNames ?? {})}`
-  return row.paired_source ? `${text}, left and right` : text
-}
+const sourceText = (
+  source: ScorecardSource,
+  { window_months }: Pick<ScorecardRow, 'window_months'>,
+  names: SummaryNames,
+): string =>
+  source.type === 'metric'
+    ? `${(names.metricName ?? getMetricDisplayName)(source.metric)}, ${source.pick === 'best' ? `best of ${window_months} months` : 'latest'}`
+    : `${MEASURE_LABELS[source.measure]} of ${exerciseLabel(source, names.exerciseNames ?? {})}`
+
+/** Everything a test reads, both sides of a left/right test by name: "VO2 Max, latest". */
+export const testReads = (row: ScorecardRow, names: SummaryNames = {}): string =>
+  [row.source, ...(row.paired_source ? [row.paired_source] : [])]
+    .map((source) => sourceText(source, row, names))
+    .join('; ')
 
 const levelNumber = (n: number, per: ScorecardLevel['per'], unit: string | undefined): string => {
   if (per === 'height') return `${n} × your height`
@@ -252,7 +257,7 @@ export const levelText = (level: ScorecardLevel, unit?: string): string => {
 
 /** "VO2 Max, latest · 100 points at 50 mL/kg/min for men, 30 mL/kg/min for women". */
 export const testSummary = (row: ScorecardRow, names: SummaryNames = {}): string =>
-  `${sourceText(row, names)} · ${row.reference ? `100 points at ${levelText(row.reference, names.unit)}` : 'no level'}`
+  `${sourceText(row.source, row, names)}${row.paired_source ? ', left and right' : ''} · ${row.reference ? `100 points at ${levelText(row.reference, names.unit)}` : 'no level'}`
 
 /** The unit of each computed row that has one, by row id. */
 export const unitsOf = (scorecard: Pick<Scorecard, 'areas'>): Record<string, string> =>

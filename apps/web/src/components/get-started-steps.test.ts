@@ -81,12 +81,12 @@ describe('getStartedSteps', () => {
     expect(ids({ hiddenPages: ['/feed', '/challenges', '/dashboards'] })).not.toContain('social')
   })
 
-  test.each<[string, Partial<GetStartedInput>, boolean]>([
-    ['a wearable delivers', { wearableConnected: true }, false],
-    ['the phone delivers', { hasHealthConnectData: true }, false],
-    ['a wearable delivers and it is done', { hasManualLog: true, wearableConnected: true }, true],
-  ])('the first log step when %s', (_name, input, shown) => {
-    expect(ids(input).includes('first_log')).toBe(shown)
+  test.each<[string, Partial<GetStartedInput>]>([
+    ['a wearable delivers', { wearableConnected: true }],
+    ['the phone delivers', { hasHealthConnectData: true }],
+    ['a wearable delivers and something was logged', { hasManualLog: true, wearableConnected: true }],
+  ])('no first log step when %s', (_name, input) => {
+    expect(ids(input)).not.toContain('first_log')
   })
 
   test('the first log goes to Meals when only nutrition is tracked', () => {
@@ -123,29 +123,30 @@ describe('isGetStartedVisible', () => {
     manualDone: ['ask_ai'],
     wearableConnected: true,
   }
-  const visible = (input: GetStartedInput) => isGetStartedVisible(input, getStartedSteps(input))
 
   test('shows while any step is left', () => {
-    expect(visible(fresh)).toBe(true)
-    expect(visible({ ...originalDone, manualDone: ['focus'] })).toBe(true)
+    expect(isGetStartedVisible(fresh)).toBe(true)
+    expect(isGetStartedVisible({ ...originalDone, manualDone: ['focus'] })).toBe(true)
   })
 
   test('hides once all are done', () => {
-    expect(visible({ ...originalDone, hasManualLog: true, manualDone: ['ask_ai', 'focus'] })).toBe(false)
+    expect(
+      isGetStartedVisible({ ...originalDone, hasManualLog: true, manualDone: ['ask_ai', 'focus'] }),
+    ).toBe(false)
   })
 
   test('does not come back for an account that finished before the focus and first log steps', () => {
-    expect(visible(originalDone)).toBe(false)
+    expect(isGetStartedVisible(originalDone)).toBe(false)
   })
 
   test('a step left out does not keep it open', () => {
     const hiddenPages = ['/screentime-categories', '/feed', '/challenges', '/dashboards']
     const input = { ...originalDone, followingCount: 0, hasDesktopScreenTime: false }
-    expect(visible(input)).toBe(true)
-    expect(visible({ ...input, hiddenPages })).toBe(false)
+    expect(isGetStartedVisible(input)).toBe(true)
+    expect(isGetStartedVisible({ ...input, hiddenPages })).toBe(false)
   })
 
   test('hides once dismissed', () => {
-    expect(visible({ ...fresh, dismissed: true })).toBe(false)
+    expect(isGetStartedVisible({ ...fresh, dismissed: true })).toBe(false)
   })
 })

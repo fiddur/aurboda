@@ -13,9 +13,9 @@ import { useState } from 'preact/hooks'
 
 import { apiErrorMessage, joinChallengeByUrl, previewChallenge } from '../../state/api'
 import { auth } from '../../state/auth'
-import { templateAreas } from '../Fitness/fitnessModel'
-import { useScorecard, useSetScorecard } from '../Fitness/queries'
-import { cardSize } from './assessment-card'
+import { exerciseKeysOf, testReads } from '../Fitness/editModel'
+import { useExerciseNames, useMetricName, useScorecard, useSetScorecard } from '../Fitness/queries'
+import { cardSize, scoredAreas } from './assessment-card'
 import { hasUpdates, UPDATES_HINT, UPDATES_LABEL } from './ChallengeUpdates'
 import { confirmedJoinTarget, hostProfileUrl, joinPagePath, parseJoinQuery } from './join-query'
 import { formatChallengeWindow } from './race-series'
@@ -137,18 +137,29 @@ function UseScorecardButton({
   )
 }
 
-const CardTests = ({ card }: { card: ScorecardDefinition }) => (
-  <section class="challenge-card-tests">
-    <h2>{cardSize(card)}</h2>
-    <ul>
-      {templateAreas(card).map((area) => (
-        <li key={area.name}>
-          <strong>{area.name}</strong>: {area.tests}
-        </li>
-      ))}
-    </ul>
-  </section>
-)
+/** The names are the host's, so each test is shown with what it reads. */
+const CardTests = ({ card }: { card: ScorecardDefinition }) => {
+  const names = { exerciseNames: useExerciseNames(exerciseKeysOf(card)), metricName: useMetricName() }
+  return (
+    <section class="challenge-card-tests">
+      <h2>{cardSize(card)}</h2>
+      <ul>
+        {scoredAreas(card.areas).map((area) => (
+          <li key={area.id}>
+            <strong>{area.name}</strong>
+            <ul>
+              {area.rows.map((row) => (
+                <li key={row.id}>
+                  {row.name} <span class="challenge-card-test-reads">reads {testReads(row, names)}</span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 function ChallengeJoinConfirm({
   challenge,

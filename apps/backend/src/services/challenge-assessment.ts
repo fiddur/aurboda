@@ -54,7 +54,7 @@ interface SmoothedResult extends Result {
  * Every reading as the mean of the readings in the seven days up to it, when those are at least three, so that
  * one good night of resting heart rate or one odd weighing does not decide a challenge.
  */
-const smoothed = (results: readonly Result[]): SmoothedResult[] => {
+export const smoothed = (results: readonly Result[]): SmoothedResult[] => {
   let first = 0
   let sum = 0
   return results.map(({ at, value }, i) => {

@@ -161,7 +161,7 @@ describe('postChallengeUpdates', () => {
     expect(s.posts).toEqual([])
     await s.sweep(3 * HOUR)
     expect(s.posts.map(({ message }) => message)).toEqual([
-      'Improved hang 60 → 84 points (+24) and plank 60 → 68 points (+8).',
+      'Improved hang from 60 to 84 points (+24) and plank from 60 to 68 points (+8).',
     ])
     expect(s.record()?.best).toEqual({ hang: 84, plank: 68 })
   })
@@ -172,7 +172,7 @@ describe('postChallengeUpdates', () => {
       s.measure('hang', value)
       await s.sweep(24 * HOUR)
     }
-    expect(s.posts.map(({ message }) => message)).toEqual(['Improved hang 60 → 65 points (+5).'])
+    expect(s.posts.map(({ message }) => message)).toEqual(['Improved hang from 60 to 65 points (+5).'])
   })
 
   test('results from last year that are imported post nothing, now or with the next result', async () => {
@@ -206,7 +206,7 @@ describe('postChallengeUpdates', () => {
     await s.sweep(20 * MINUTE)
     expect(s.posts).toEqual([])
     await s.sweep(5 * MINUTE)
-    expect(s.posts.map(({ message }) => message)).toEqual(['Improved hang 60 → 66 points (+6).'])
+    expect(s.posts.map(({ message }) => message)).toEqual(['Improved hang from 60 to 66 points (+6).'])
   })
 
   test('two runs at once post once', async () => {
@@ -240,8 +240,8 @@ describe('postChallengeUpdates', () => {
     s.at('2026-03-10T23:15:00Z')
     await s.run()
     expect(s.posts.map(({ message }) => message)).toEqual([
-      'Improved hang 60 → 80 points (+20).',
-      'Improved plank 60 → 80 points (+20).',
+      'Improved hang from 60 to 80 points (+20).',
+      'Improved plank from 60 to 80 points (+20).',
     ])
   })
 

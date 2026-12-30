@@ -724,6 +724,14 @@
   margin-top: 0.25rem;
 }
 
+.challenge-card-tests ul ul {
+  margin: 0.15rem 0 0.5rem;
+}
+
+.challenge-card-test-reads {
+  color: var(--color-text-muted);
+}
+
 .challenge-own-tests,
 .challenge-compare {
   margin-top: 1.75rem;

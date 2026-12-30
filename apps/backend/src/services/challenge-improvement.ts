@@ -28,7 +28,6 @@ export interface Improvement {
 }
 
 interface ImprovementInput {
-  better: 'higher' | 'lower'
   bucketOf: (time: Date) => string
   /** The calendar day of a moment, in the challenge's time zone */
   dayOf: (time: Date) => string
@@ -63,16 +62,8 @@ interface ImprovementTrack {
   since: Date
 }
 
-const improvementTrack = ({
-  better,
-  dayOf,
-  end,
-  level,
-  readings,
-  start,
-}: TrackInput): ImprovementTrack | null => {
-  const next = (held: number, value: number): number =>
-    level === 'latest' ? value : better === 'higher' ? Math.max(held, value) : Math.min(held, value)
+const improvementTrack = ({ dayOf, end, level, readings, start }: TrackInput): ImprovementTrack | null => {
+  const next = (held: number, value: number): number => (level === 'latest' ? value : Math.max(held, value))
   const levelOf = (values: Reading[]): number => values.map((r) => r.value).reduce(next)
 
   const sorted = byTime(readings)
@@ -102,13 +93,12 @@ const improvementTrack = ({
 }
 
 export const improvementSeries = (input: ImprovementInput): Improvement => {
-  const { better, bucketOf } = input
+  const { bucketOf } = input
   const track = improvementTrack(input)
   if (!track) return { baseline: null, buckets: [], current: null, total: 0 }
   const { baseline, held } = track
 
-  const changeAt = (value: number): number =>
-    round2(((better === 'higher' ? value - baseline : baseline - value) / baseline) * 100)
+  const changeAt = (value: number): number => round2(((value - baseline) / baseline) * 100)
 
   const changes = new Map<string, number>()
   let total = 0

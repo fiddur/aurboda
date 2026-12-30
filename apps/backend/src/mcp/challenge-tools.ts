@@ -29,10 +29,11 @@ import {
   upsertChallengeMember,
 } from '../db/index.ts'
 import { bannerUrlFor } from '../services/challenge-banner.ts'
+import { challengeCardError } from '../services/challenge-card-check.ts'
 import { joinChallenge, leaveChallenge, previewChallenge } from '../services/challenge-federation.ts'
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
 import { announcementPending } from '../services/challenge-results.ts'
-import { challengeCardError, getOwnChallengeTests } from '../services/challenge-scorecard.ts'
+import { getOwnChallengeTests } from '../services/challenge-scorecard.ts'
 import {
   announcesUpdates,
   serializeParticipation,
@@ -252,7 +253,7 @@ export const registerChallengeTools = (
 
   server.tool(
     'create_challenge',
-    'Create a challenge you host. You are automatically a member. Times are ISO 8601 instants; pick start_ts at the first day midnight and end_ts at the midnight after the last day (in the given timezone). For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value take it over one exercise: most push-ups in a month is measure total_reps with aggregation sum, the most push-ups in one set is measure max_reps with aggregation max (the best bucket wins), both with filter_field sets.exercise and filter_value Push-ups. To let people of any level compete, aggregation pct_change with unit % scores each member by how much they improved, in percent of their own start value (from the 90 days before start_ts, else their first day in the challenge): on the metrics strength_score, strength_score_<group> and vo2_max, or on one exercise with measure e1rm, max_weight, max_time or max_reps and filter_field sets.exercise. For a fitness assessment give source_type scorecard, pattern scorecard, aggregation change, unit points and a scorecard (from get_scorecard or list_scorecard_templates): each member is scored by the points gained on its tests, whether or not they use that scorecard themselves. Its tests can not read a custom metric or an exercise given by name.',
+    'Create a challenge you host. You are automatically a member. Times are ISO 8601 instants; pick start_ts at the first day midnight and end_ts at the midnight after the last day (in the given timezone). For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value take it over one exercise: most push-ups in a month is measure total_reps with aggregation sum, the most push-ups in one set is measure max_reps with aggregation max (the best bucket wins), both with filter_field sets.exercise and filter_value Push-ups. To let people of any level compete, aggregation pct_change with unit % scores each member by how much they improved, in percent of their own start value (from the 90 days before start_ts, else their first day in the challenge): on the metrics strength_score, strength_score_<group> and vo2_max, or on one exercise with measure e1rm, max_weight, max_time or max_reps and filter_field sets.exercise. For a fitness assessment give source_type scorecard, pattern scorecard, aggregation change, unit points and a scorecard (from get_scorecard or list_scorecard_templates): each member is scored by the points gained on its tests, whether or not they use that scorecard themselves. Its tests can not read a custom metric or an exercise given by name. With pct_change or change everyone who can open the challenge sees the start value and the current value of each member, you included: tell the user before you create one.',
     { ...createChallengeBodySchema.shape },
     async (params) => {
       const cardError = challengeCardError(params.spec)
@@ -348,7 +349,7 @@ export const registerChallengeTools = (
 
   server.tool(
     'join_challenge',
-    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance. With announce_updates, in a challenge scored by improvement, your improvements are posted in its comment thread; ask the user first, as the others are notified.',
+    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance. It shares the values the challenge counts with everyone who can open it. One with aggregation pct_change also shares the start value, which can be up to 90 days older than the challenge. One on a scorecard shares the points on each test at the start and now, from which the results can be worked out; a start result can be as old as the window_months of its test. Read the challenge with get_challenge first and tell the user, naming what each test reads (its source, whatever its name says). With announce_updates, in a challenge scored by improvement, your improvements are posted in its comment thread; ask the user first, as the others are notified.',
     { ...joinChallengeBodySchema.shape },
     async ({ announce_updates, challenge_url }) => {
       if (!deps.webHost || !deps.apiBaseUrl) {

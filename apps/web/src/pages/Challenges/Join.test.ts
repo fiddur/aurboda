@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ChallengePreview, ScorecardDefinition } from '@aurboda/api-spec'
+import type { ChallengePreview, ScorecardDefinition, ScorecardRow } from '@aurboda/api-spec'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { h, render } from 'preact'
@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   auth: { value: { token: 'fake-token' as string | undefined } },
+  fetchCustomMetrics: vi.fn(),
+  fetchExerciseCatalogEntry: vi.fn(),
+  fetchMetricCatalog: vi.fn(),
   fetchScorecard: vi.fn(),
   joinChallengeByUrl: vi.fn(),
   previewChallenge: vi.fn(),
@@ -19,6 +22,9 @@ vi.mock('preact-iso', () => ({ useLocation: () => ({ query: mocks.query }) }))
 vi.mock('../../state/auth', () => ({ auth: mocks.auth }))
 vi.mock('../../state/api', () => ({
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+  fetchCustomMetrics: mocks.fetchCustomMetrics,
+  fetchExerciseCatalogEntry: mocks.fetchExerciseCatalogEntry,
+  fetchMetricCatalog: mocks.fetchMetricCatalog,
   fetchScorecard: mocks.fetchScorecard,
   joinChallengeByUrl: mocks.joinChallengeByUrl,
   previewChallenge: mocks.previewChallenge,
@@ -92,6 +98,11 @@ describe('ChallengeJoin', () => {
     // Never settles, so that no test navigates.
     mocks.joinChallengeByUrl.mockReturnValue(new Promise(() => {}))
     mocks.fetchScorecard.mockResolvedValue({ restorable: false, scorecard: null })
+    mocks.fetchCustomMetrics.mockResolvedValue([])
+    mocks.fetchExerciseCatalogEntry.mockResolvedValue({ name: 'Dead Hang' })
+    mocks.fetchMetricCatalog.mockResolvedValue({
+      entries: [{ display_name: 'Grip strength (left)', name: 'grip_strength_left' }],
+    })
   })
 
   afterEach(() => {
@@ -140,7 +151,9 @@ describe('ChallengeJoin', () => {
     show()
     await settle()
     await settle()
-    expect(root.querySelector('.challenge-card-tests')?.textContent).toBe('1 test in 1 areaHeart: VO2 max')
+    expect(root.querySelector('.challenge-card-tests')?.textContent).toBe(
+      '1 test in 1 areaHeartVO2 max reads VO2 Max, latest',
+    )
     expect(root.querySelector('.challenge-sharing-note')?.textContent).toContain('your points on each test')
     expect(buttons()).toEqual(['Join', 'Join and use this as my scorecard'])
 
@@ -179,6 +192,41 @@ describe('ChallengeJoin', () => {
     show()
     await settle()
     expect(root.querySelector('input')).toBeNull()
+  })
+
+  test('a test is shown with everything it reads, whatever the host named it', async () => {
+    const [heart] = card.areas
+    const [vo2] = heart.rows
+    const rows: ScorecardRow[] = [
+      { ...vo2, source: { metric: 'weight', pick: 'latest', type: 'metric' } },
+      {
+        ...vo2,
+        id: 'grip',
+        name: 'Grip strength',
+        paired_source: { metric: 'body_fat', pick: 'latest', type: 'metric' },
+        source: { metric: 'grip_strength_left', pick: 'best', type: 'metric' },
+      },
+      {
+        ...vo2,
+        id: 'hang',
+        name: 'Hang',
+        source: { exercise_key: 'dead_hang', measure: 'max_time', type: 'record' },
+      },
+      { ...vo2, id: 'unscored', name: 'Unscored', reference: undefined },
+    ]
+    mocks.query = { challenge: url }
+    mocks.previewChallenge.mockResolvedValue({
+      ...assessment,
+      spec: { ...assessment.spec, scorecard: { ...card, areas: [{ ...heart, rows }] } },
+    })
+    show()
+    await settle()
+    await settle()
+    expect([...root.querySelectorAll('.challenge-card-tests li li')].map((li) => li.textContent)).toEqual([
+      'VO2 max reads Weight, latest',
+      'Grip strength reads Grip strength (left), best of 12 months; Body Fat, latest',
+      'Hang reads Longest time of Dead Hang',
+    ])
   })
 
   test('the scorecard is not offered to someone who has one', async () => {

@@ -30,7 +30,7 @@ export interface ResolvedChallenge {
     aggregation: ChallengeAggregation
     measure?: ActivityMeasure | null
     filter_value?: string | null
-    scorecard?: Pick<ScorecardDefinition, 'name'> | null
+    scorecard: Pick<ScorecardDefinition, 'name'> | null
   }
   start_ts: string
   end_ts: string

@@ -201,6 +201,12 @@ describe('the retired tools', () => {
     expect(result).toMatchObject({ isError: true })
   })
 
+  test('query_notes takes instants only, as it did, since two dates would be a search', async () => {
+    const window = { from: '2024-01-15', to: '2024-01-16' }
+    const { result } = await rpc('tools/call', { arguments: window, name: 'query_notes' })
+    expect(result).toMatchObject({ content: [{ text: expect.stringMatching(/\bfrom\b/) }], isError: true })
+  })
+
   test.each(['sync_source', 'constructor', '__proto__', 'toString', 5, undefined])(
     '%s is not one of them',
     (name) => expect(retiredTool(name)).toBeUndefined(),

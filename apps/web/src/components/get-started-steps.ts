@@ -53,6 +53,11 @@ export const showsComputerStep = (hidden: readonly string[]): boolean =>
 export const showsSocialStep = (hidden: readonly string[]): boolean =>
   SHARING_PAGES.some((page) => !isPageHidden(page, hidden))
 
+/** Only for someone whom no watch and no phone brings data. */
+export const showsFirstLogStep = (
+  input: Pick<GetStartedInput, 'hasHealthConnectData' | 'wearableConnected'>,
+): boolean => !input.wearableConnected && !input.hasHealthConnectData
+
 const tracksOnlyNutrition = (hidden: readonly string[]): boolean => {
   const focus = focusFromHidden(hidden)
   return focus.length === 1 && focus[0] === 'nutrition'
@@ -82,66 +87,63 @@ const firstLogStep = (input: GetStartedInput): GetStartedStep => ({
   title: 'Log your first activity or meal',
 })
 
-export const getStartedSteps = (input: GetStartedInput): GetStartedStep[] => {
-  const dataArrives = input.wearableConnected || input.hasHealthConnectData
-  return [
-    focusStep(input),
-    {
-      action: { href: '/data-sources/android-app', label: 'Get the app' },
-      description: 'Steps, sleep, heart rate and workouts from Health Connect.',
-      done: input.hasHealthConnectData,
-      id: 'android_app',
-      manual: false,
-      title: 'Install the Android app',
-    },
-    {
-      action: { href: '/data-sources', label: 'Connect' },
-      description: 'Garmin, Oura, Withings and more, or import what you already have.',
-      done: input.wearableConnected,
-      id: 'wearable',
-      manual: false,
-      title: 'Connect your watch or ring',
-    },
-    ...(input.hasManualLog || !dataArrives ? [firstLogStep(input)] : []),
-    ...(showsComputerStep(input.hiddenPages)
-      ? [
-          {
-            description:
-              'Install ActivityWatch, then paste this into a terminal. It sends app usage here every 5 minutes.',
-            done: input.hasDesktopScreenTime,
-            id: 'computer_time' as const,
-            manual: false,
-            title: 'Track time at your computer',
-          },
-        ]
-      : []),
-    ...(showsSocialStep(input.hiddenPages)
-      ? [
-          {
-            action: { href: '/feed', label: 'Find people' },
-            description: 'Your feed shows people you follow.',
-            done: input.followingCount > 0 || input.challengeCount > 0,
-            id: 'social' as const,
-            manual: false,
-            title: 'Follow a friend or join a challenge',
-          },
-        ]
-      : []),
-    {
-      action: { href: '/data-sources/aurboda#ai-assistant', label: 'Show me how' },
-      description: "Connect Claude or another AI assistant, then ask 'did I sleep better on days I ran?'",
-      done: input.manualDone.includes('ask_ai'),
-      id: 'ask_ai',
-      manual: true,
-      title: 'Ask your data questions',
-    },
-  ]
-}
+export const getStartedSteps = (input: GetStartedInput): GetStartedStep[] => [
+  focusStep(input),
+  {
+    action: { href: '/data-sources/android-app', label: 'Get the app' },
+    description: 'Steps, sleep, heart rate and workouts from Health Connect.',
+    done: input.hasHealthConnectData,
+    id: 'android_app',
+    manual: false,
+    title: 'Install the Android app',
+  },
+  {
+    action: { href: '/data-sources', label: 'Connect' },
+    description: 'Garmin, Oura, Withings and more, or import what you already have.',
+    done: input.wearableConnected,
+    id: 'wearable',
+    manual: false,
+    title: 'Connect your watch or ring',
+  },
+  ...(showsFirstLogStep(input) ? [firstLogStep(input)] : []),
+  ...(showsComputerStep(input.hiddenPages)
+    ? [
+        {
+          description:
+            'Install ActivityWatch, then paste this into a terminal. It sends app usage here every 5 minutes.',
+          done: input.hasDesktopScreenTime,
+          id: 'computer_time' as const,
+          manual: false,
+          title: 'Track time at your computer',
+        },
+      ]
+    : []),
+  ...(showsSocialStep(input.hiddenPages)
+    ? [
+        {
+          action: { href: '/feed', label: 'Find people' },
+          description: 'Your feed shows people you follow.',
+          done: input.followingCount > 0 || input.challengeCount > 0,
+          id: 'social' as const,
+          manual: false,
+          title: 'Follow a friend or join a challenge',
+        },
+      ]
+    : []),
+  {
+    action: { href: '/data-sources/aurboda#ai-assistant', label: 'Show me how' },
+    description: "Connect Claude or another AI assistant, then ask 'did I sleep better on days I ran?'",
+    done: input.manualDone.includes('ask_ai'),
+    id: 'ask_ai',
+    manual: true,
+    title: 'Ask your data questions',
+  },
+]
 
 export const countDone = (steps: readonly GetStartedStep[]): number => steps.filter((s) => s.done).length
 
 /** Steps that came after accounts had finished the guide, which must not bring it back for them. */
 const ADDED_STEPS: readonly GetStartedStepId[] = ['focus', 'first_log']
 
-export const isGetStartedVisible = (input: GetStartedInput, steps: readonly GetStartedStep[]): boolean =>
-  !input.dismissed && steps.some((step) => !step.done && !ADDED_STEPS.includes(step.id))
+export const isGetStartedVisible = (input: GetStartedInput): boolean =>
+  !input.dismissed && getStartedSteps(input).some((step) => !step.done && !ADDED_STEPS.includes(step.id))

@@ -3280,9 +3280,8 @@ describe('MCP Server', () => {
       expect(response.status).toBe(200)
       expect(toolResult.success).toBe(true)
       expect(toolResult.data).toHaveLength(1)
-      expect((await callNoteTool(app, token, 'query_notes', { ...window, limit: 5 })).toolResult).toEqual(
-        toolResult,
-      )
+      const old = { ...window, from: `${window.from} `, limit: 5 }
+      expect((await callNoteTool(app, token, 'query_notes', old)).toolResult).toEqual(toolResult)
       expect(mutations.getNotesInRange).toHaveBeenCalledWith(
         'testuser',
         new Date('2024-01-15T00:00:00Z'),
@@ -3307,7 +3306,7 @@ describe('MCP Server', () => {
           result: { content: { text: string }[]; isError?: boolean }
         }
         expect(parsed.result.isError).toBe(true)
-        expect(parsed.result.content[0].text).toMatch(/Not an IANA timezone|must be a valid IANA timezone/)
+        expect(parsed.result.content[0].text).toContain('tz must be a valid IANA timezone')
       }
       expect(mutations.getNotesInRange).not.toHaveBeenCalledWith(
         'testuser',

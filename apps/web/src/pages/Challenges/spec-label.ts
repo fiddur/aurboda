@@ -15,6 +15,7 @@ import {
   measureSpecLabel,
   metricUnits,
   type MetricType,
+  type ScorecardDefinition,
   standingScore,
 } from '@aurboda/api-spec'
 
@@ -47,10 +48,17 @@ export const describeSpecWithUnit = (spec: ChallengeSpec): string =>
 
 const WORKED_OUT = 'Your results can be worked out from the points.'
 
+/** The longest window of the tests that give points: `12 months`. */
+const longestWindow = ({ areas }: ScorecardDefinition): string => {
+  const scored = areas.flatMap(({ rows }) => rows.filter((row) => row.reference))
+  const months = Math.max(...scored.map((row) => row.window_months))
+  return `${months} month${months === 1 ? '' : 's'}`
+}
+
 /** What joining shares, where it is more than the values of the challenge's own dates. */
 export const sharingNote = (spec: ChallengeSpec): string | undefined => {
-  if (spec.source_type === 'scorecard') {
-    return `Shares your points on each test, at the start and now, with everyone who can open the challenge. ${WORKED_OUT}`
+  if (spec.scorecard) {
+    return `Shares your points on each test, at the start and now, with everyone who can open the challenge. A start value can be up to ${longestWindow(spec.scorecard)} older than the challenge. ${WORKED_OUT}`
   }
   if (spec.aggregation !== 'pct_change') return undefined
   const note = `Shares your start value and your current value of ${improvementSubject(spec)}, and how they change, with everyone who can open the challenge. The start value can be up to ${IMPROVEMENT_BASELINE_DAYS} days older than the challenge.`

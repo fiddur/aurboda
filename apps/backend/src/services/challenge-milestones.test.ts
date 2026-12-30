@@ -191,13 +191,13 @@ describe('milestoneText', () => {
         3.4,
       ),
     ).toBe(
-      'Improved Dead hang 68 → 92 points (+24) and Push-ups 70 → 78 points (+8). +3.4 points in total since the start.',
+      'Improved Dead hang from 68 to 92 points (+24) and Push-ups from 70 to 78 points (+8). +3.4 points in total since the start.',
     )
   })
 
   test('leaves the total out when it is no gain', () => {
     expect(milestoneText(assessment('Dead hang'), [{ from: 68, id: 't0', to: 92 }], -1)).toBe(
-      'Improved Dead hang 68 → 92 points (+24).',
+      'Improved Dead hang from 68 to 92 points (+24).',
     )
   })
 
@@ -205,26 +205,26 @@ describe('milestoneText', () => {
     const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
     const improvements = names.map((_, i) => ({ from: 50, id: `t${i}`, to: 70 - i }))
     expect(milestoneText(assessment(...names), improvements, 0)).toBe(
-      'Improved A 50 → 70 points (+20), B 50 → 69 points (+19), C 50 → 68 points (+18), D 50 → 67 points (+17), E 50 → 66 points (+16) and 2 more.',
+      'Improved A from 50 to 70 points (+20), B from 50 to 69 points (+19), C from 50 to 68 points (+18), D from 50 to 67 points (+17), E from 50 to 66 points (+16) and 2 more.',
     )
   })
 
   test('names the muscle groups of the overall strength score, whose total is in percent', () => {
     expect(milestoneText(spec({}), [{ from: 60.04, id: 'chest', to: 61.31 }], 2.4)).toBe(
-      'Improved Chest 60 → 61.3 points (+1.3). +2.4% in total since the start.',
+      'Improved Chest from 60 to 61.3 points (+1.3). +2.4% in total since the start.',
     )
   })
 
   test('gives one measure in its own unit, in percent since the start', () => {
     expect(milestoneText(exercise(), single(12, 18), 50)).toBe(
-      'Improved Push-ups 12 → 18 reps (+50% since the start).',
+      'Improved Push-ups from 12 to 18 reps (+50% since the start).',
     )
     const hold = exercise({ filter_value: 'Dead Hang', measure: 'max_time' })
     expect(milestoneText(hold, single(90, 105), 16.67)).toBe(
-      'Improved Dead Hang 1:30 → 1:45 (+16.7% since the start).',
+      'Improved Dead Hang from 1:30 to 1:45 (+16.7% since the start).',
     )
     expect(milestoneText(spec({ pattern: 'vo2_max' }), single(44.5, 46), 3.4)).toContain(
-      'Improved VO2 Max 44.5 → 46 ',
+      'Improved VO2 Max from 44.5 to 46 ',
     )
   })
 
@@ -238,7 +238,7 @@ describe('milestoneText', () => {
     const text = milestoneText(assessment(name), [{ from: 1, id: 't0', to: 2 }], 0)
     const html = renderNoteProse(text)
     const shown = html.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
-    expect(shown.trim()).toBe(`<p>Improved ${name} 1 → 2 points (+1).</p>`)
+    expect(shown.trim()).toBe(`<p>Improved ${name} from 1 to 2 points (+1).</p>`)
     expect(extractHashtags(text)).toEqual([])
   })
 })

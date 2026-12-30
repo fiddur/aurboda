@@ -119,7 +119,8 @@ their own start, so a beginner and an experienced lifter can compete.
 - The **level** is the latest reading for a metric, so the score can fall, also below 0. For a record it is
   the best so far, never below the baseline.
 - A stored strength score counts from the end of its day, so a workout on the first day of the challenge is
-  a gain and not part of the start value.
+  a gain and not part of the start value. For a member in another time zone their day counts as the challenge's
+  day of the same date.
 - The **overall strength score** is the mean of the muscle groups the member had a score for at the baseline.
   A group that gets its first score later does not count, so a first curl cannot lower anyone.
 - **Someone without a baseline** has no score: they rank after everyone who has one, also after someone below
@@ -136,7 +137,7 @@ has to match as written. `sum`, `count` and `max` challenges keep matching by na
 
 **What a member shares.** `baseline` and `current`, in the measured value's own unit, are part of the public
 standings next to `total`, so everyone who can open the challenge sees "62 → 71" under "+14.5%". The page you
-join from says so before the Join button. A challenge on the overall strength score also shares the points of
+join from says so before the Join button, and the form says so to you who create one. A challenge on the overall strength score also shares the points of
 each muscle group, at the start and now (`breakdown`), for the [comparison](#the-comparison-table).
 
 ## Assessment challenges
@@ -150,7 +151,8 @@ it came from changes nothing. It needs at least one test with a `reference`, hol
 the reminders. Because it has to mean the same on every server, a test that reads a custom metric (neither
 built in nor in the [metric catalogue](metric-catalog.md)) or an exercise given by name is refused with a `400`
 that names the tests; the computed scorecard marks them `local_only`, and the web form leaves them out and says
-which.
+which. A card from another server is checked in the same way before its challenge is shown or joined, and the
+join page says why it is refused.
 
 **What counts, per test.** The points are those of the [Fitness page](fitness-scorecard.md#the-score), whole
 numbers by the sex, height and bodyweight at that moment, and count with at most 125:
@@ -161,8 +163,8 @@ numbers by the sex, height and bodyweight at that moment, and count with at most
 - After that a `best` test and a strength record keep the best so far, never below the start value; a `latest`
   test follows the latest result. A result does **not** expire inside the challenge.
 - A `latest` test with at least three readings in the seven days up to the last one is read as their mean, so
-  that one good night of resting heart rate or one odd weighing decides nothing. The points can therefore
-  differ by one or two from the Fitness page.
+  that one good night of resting heart rate or one odd weighing decides nothing. The bodyweight a level is
+  relative to is read in the same way. The points can therefore differ a little from the Fitness page.
 - For a left/right test the weaker of the sides that have a start value counts. A side first tested later is
   left out.
 
@@ -176,8 +178,9 @@ the page.
 
 **What a member shares.** The points of each test, at the start and now, as `breakdown`:
 `[{ "id", "baseline", "current" }]`, where `id` is the test's id in the scorecard. The result itself is never
-sent, but it can be worked out from the points, and the join page says so. A host keeps only ids its spec has and
-finite numbers, clamped to 0 to 200, whatever a member's server sends.
+sent, but it can be worked out from the points, and the join page says so. The names of the tests are the
+host's, so the join page shows what each one reads beside its name, both sides of a left/right test. A host
+keeps only ids its spec has and finite numbers, clamped to 0 to 200, whatever a member's server sends.
 
 **Your own tests** (`GET /challenges/own-tests?challenge_url=`, MCP `get_challenge` with `challenge_url` and
 `view: "own_tests"`) are your computed rows for a challenge you host or have joined, with values, units,
@@ -251,10 +254,10 @@ challenge the same way; other implementations ignore it.
 know. `GET /public/:username/challenges` and the challenges in `GET /public/:username/dashboards` therefore leave
 `percentChange` and `change` challenges out unless the reader names them:
 `?scoring=sum,count,max,percentChange,change`, which discovery and the web app send. Discovery now reads a list
-item by item and skips a challenge it cannot read. Such a server cannot join one either: the member's data has to
-echo the scoring, and otherwise the join is refused with `409` _"Your instance does not support challenges scored
-by improvement; update Aurboda to join"_, or for an assessment challenge _"Your instance does not support
-assessment challenges; update Aurboda to join"_.
+item by item and skips a challenge it cannot read. Such a server cannot join one either: it cannot read the
+challenge, and tells its user so. A server that reads it but answers with data that does not echo the scoring is
+refused with `409` _"Your instance does not support challenges scored by improvement; update Aurboda to join"_, or
+for an assessment challenge _"Your instance does not support assessment challenges; update Aurboda to join"_.
 
 Legacy endpoints (served for instances that predate the QuantPub shape):
 
@@ -722,8 +725,8 @@ same **Comments** section, read and written as the signed-in member.
 ## Updates in the thread
 
 In a challenge scored by improvement (`pct_change` or `change`) a member can have what they get better at
-posted in the comment thread, as a comment of their own: "Improved Dead hang 68 → 92 points (+24) and
-Push-ups 70 → 78 points (+8). +3.4 points in total since the start." It is one `participants` comment,
+posted in the comment thread, as a comment of their own: "Improved Dead hang from 68 to 92 points (+24) and
+Push-ups from 70 to 78 points (+8). +3.4 points in total since the start." It is one `participants` comment,
 whatever the visibility of the challenge, so it goes to the host and the members, who are notified as for
 any comment, and to no followers. It is edited and deleted as any comment, and is not changed or taken back
 by later data.

@@ -37,15 +37,13 @@ import {
   type MilestoneRows,
   SINGLE_ROW,
 } from './challenge-milestones.ts'
-import { dayKey } from './day-keys.ts'
+import { dayEndInTz, dayKey, dayStartInTz } from './day-keys.ts'
 import { loadExerciseCatalog } from './exercise-catalog.ts'
 import { dataStamp } from './fitness-score-metrics/stamp.ts'
 import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
 import { loadSessions } from './queries/muscle-group-history.ts'
 import { recordCandidates } from './scorecard/load.ts'
 import { recordKey } from './scorecard/values.ts'
-
-const HALF_DAY_MS = 12 * 60 * 60 * 1000
 
 export interface ImprovementWindow {
   /** Exclusive */
@@ -60,23 +58,22 @@ const isRecordMeasure = (measure: ActivityMeasure | null): measure is RecordMeas
   (recordMeasures as readonly unknown[]).includes(measure)
 
 /**
- * A strength score is stored once per local day, stamped at noon and worth the score at the end of that day,
- * so it is read as of then: a workout on the first day of a challenge must not be in the start value.
+ * A strength score is stored once per local day, stamped at noon and worth the score at the end of that day.
+ * It is read as of the end of the challenge's day of the same date, so that a workout on the first day is not
+ * in the start value, one on the day before is no gain, and one on the last day counts to the end, also for a
+ * member in another time zone.
  */
 const strengthReadings = async (
   user: string,
   metric: string,
-  { end, start }: ImprovementWindow,
+  { end, start, tz }: ImprovementWindow,
   now: Date,
 ): Promise<Reading[]> => {
-  const rows = await getTimeSeriesWithSource(
-    user,
-    metric,
-    new Date(baselineSince(start).getTime() - HALF_DAY_MS),
-    end,
-  )
+  const from = dayStartInTz(dayKey(baselineSince(start), tz), tz)
+  const latest = Math.min(now.getTime(), end.getTime() - 1)
+  const rows = await getTimeSeriesWithSource(user, metric, from, end)
   return rows.map(({ time, value }) => ({
-    time: new Date(Math.min(time.getTime() + HALF_DAY_MS - 1, now.getTime())),
+    time: new Date(Math.min(dayEndInTz(dayKey(time, tz), tz).getTime(), latest)),
     value,
   }))
 }
@@ -170,7 +167,6 @@ const improvementInput = (
   { end, start, tz }: ImprovementWindow,
 ) =>
   ({
-    better: 'higher',
     dayOf: (time: Date) => dayKey(time, tz),
     end,
     level: spec.source_type === 'metric' ? 'latest' : 'best',

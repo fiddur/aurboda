@@ -124,7 +124,7 @@ const testNames = (spec: ChallengeSpecFields): Map<string, string> =>
 
 const pointsText = ({ from, to }: Milestone): string => {
   const [before, after] = [oneDecimal(from), oneDecimal(to)]
-  return `${before} → ${after} points (${formatSigned(after - before)})`
+  return `from ${before} to ${after} points (${formatSigned(after - before)})`
 }
 
 const readingText = (spec: ChallengeSpecFields, value: number): string => {
@@ -133,9 +133,9 @@ const readingText = (spec: ChallengeSpecFields, value: number): string => {
   return `${oneDecimal(value)}${unit ? ` ${unit}` : ''}`
 }
 
-/** `12 → 18 reps`, the unit once; a hold has none (`1:30 → 1:45`). */
+/** `from 12 to 18 reps`, the unit once; a hold has none (`from 1:30 to 1:45`). */
 const readingsText = (spec: ChallengeSpecFields, { from, to }: Milestone): string =>
-  `${readingText(spec, from).split(' ')[0]} → ${readingText(spec, to)}`
+  `from ${readingText(spec, from).split(' ')[0]} to ${readingText(spec, to)}`
 
 const singleName = (spec: ChallengeSpecFields): string =>
   spec.measure ? (spec.filter_value ?? spec.pattern) : getMetricDisplayName(spec.pattern)

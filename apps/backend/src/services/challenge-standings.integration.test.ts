@@ -526,6 +526,41 @@ describe('getChallengeStandings integration', () => {
         expect(standings[1].breakdown).toEqual([{ baseline: 60, current: 200, id: 'vo2_max' }])
       })
 
+      test('one odd weighing does not decide a test relative to bodyweight', async () => {
+        const user = getTestUser()
+        const weighings = [
+          ['2026-05-20T06:00:00Z', 80],
+          ['2026-06-07T06:00:00Z', 80],
+          ['2026-06-08T06:00:00Z', 80],
+          ['2026-06-09T06:00:00Z', 65],
+        ] as const
+        await insertTimeSeries(
+          user,
+          weighings.map(([time, value]) => ({
+            metric: 'weight',
+            source: 'manual',
+            time: new Date(time),
+            value,
+          })),
+        )
+        await insertActivity(user, {
+          activity_type: 'strength_training',
+          data: {
+            sets: [{ exercise: 'Seated Leg Extension Machine', reps: 10, set_type: 'normal', weight: 60 }],
+          },
+          end_time: new Date('2026-05-20T18:00:00Z'),
+          source: 'aurboda',
+          start_time: new Date('2026-05-20T17:00:00Z'),
+        })
+        const standings = await getChallengeStandings(user, await hosted(spec))
+        const own = standings.find((s) => s.display_name === user)!
+        expect(testOf(own, 'leg_extension')).toEqual({
+          baseline: 100,
+          current: 107,
+          id: 'leg_extension',
+        })
+      })
+
       test('keeps a local member until something it follows from changes', async () => {
         const user = getTestUser()
         await hang(user, '2026-05-10T17:00:00Z', 30)

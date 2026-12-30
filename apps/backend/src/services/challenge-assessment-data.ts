@@ -22,6 +22,7 @@ import {
   type AssessmentInput,
   assessmentMilestoneRows,
   assessmentSeries,
+  smoothed,
 } from './challenge-assessment.ts'
 import { dayEndInTz, dayKey } from './day-keys.ts'
 import { loadExerciseCatalog } from './exercise-catalog.ts'
@@ -32,6 +33,7 @@ import { defaultScorecardLoadDeps } from './scorecard/index.ts'
 import { loadScorecardInputs, neededInputs } from './scorecard/load.ts'
 import { computeRow } from './scorecard/score.ts'
 import { type ScorecardInputs, windowStart } from './scorecard/values.ts'
+import { bodyweightLookup } from './strength-score.ts'
 
 /** Bump whenever the scoring changes, so that every stored standing is computed again. */
 const ASSESSMENT_VERSION = 1
@@ -55,17 +57,23 @@ type LoadedInputs = Awaited<ReturnType<typeof loadScorecardInputs>>
 
 const assessmentInput = (
   definition: ScorecardDefinition,
-  { inputs, subjectAt, subjectChanges }: LoadedInputs,
+  { inputs, subjectAt, subjectChanges, weights }: LoadedInputs,
   { end, start, tz }: AssessmentWindow,
-): Omit<AssessmentInput, 'bucketOf'> => ({
-  dayOf: (time) => dayKey(time, tz),
-  definition,
-  end,
-  inputs,
-  start,
-  subjectAt,
-  subjectChanges,
-})
+): Omit<AssessmentInput, 'bucketOf'> => {
+  const bodyweightAt = bodyweightLookup(smoothed(weights).map(({ at, value }) => [at, value]))
+  return {
+    dayOf: (time) => dayKey(time, tz),
+    definition,
+    end,
+    inputs,
+    start,
+    subjectAt: (time) => {
+      const bodyweight = bodyweightAt(time)
+      return { ...subjectAt(time), ...(bodyweight !== undefined && { bodyweight_kg: bodyweight }) }
+    },
+    subjectChanges,
+  }
+}
 
 const scoreAssessment = async (
   user: string,

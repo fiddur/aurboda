@@ -58,6 +58,7 @@ import {
 } from '../db/index.ts'
 import { isAllowedImageType } from '../services/avatar.ts'
 import { CHALLENGE_BANNER_MAX_BYTES, setChallengeBanner } from '../services/challenge-banner.ts'
+import { challengeCardError } from '../services/challenge-card-check.ts'
 import {
   JoinChallengeError,
   joinChallenge,
@@ -65,7 +66,7 @@ import {
   previewChallenge,
 } from '../services/challenge-federation.ts'
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
-import { challengeCardError, getOwnChallengeTests } from '../services/challenge-scorecard.ts'
+import { getOwnChallengeTests } from '../services/challenge-scorecard.ts'
 import { serializeChallenge } from '../services/challenge-serialize.ts'
 import { serializeParticipation, toSpecFields } from '../services/challenge-spec.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'

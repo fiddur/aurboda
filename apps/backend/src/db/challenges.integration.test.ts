@@ -620,6 +620,56 @@ describe('Challenges integration', () => {
     expect((await getParticipationByToken(user, p.data_token))?.spec).toEqual(pushUps)
   })
 
+  test('a scorecard round-trips on a challenge and a participation, and is cleared by another spec', async () => {
+    const user = getTestUser()
+    const cardOf = (name: string): ChallengeSpecFields => ({
+      ...spec,
+      aggregation: 'change',
+      pattern: 'scorecard',
+      scorecard: {
+        areas: [
+          {
+            id: 'heart',
+            name: 'Heart',
+            rows: [
+              {
+                better: 'higher',
+                id: 'vo2',
+                name: 'VO2 max',
+                reference: { female: 30, male: 50 },
+                source: { metric: 'vo2_max', pick: 'latest', type: 'metric' },
+                window_months: 12,
+              },
+            ],
+          },
+        ],
+        name,
+      },
+      source_type: 'scorecard',
+      unit: 'points',
+    })
+    const c = await createChallenge(user, { ...sampleInput('Tests'), spec: cardOf('First') })
+    expect((await getChallengeById(user, c.id))?.spec).toEqual(cardOf('First'))
+    expect((await updateChallenge(user, c.id, { spec: cardOf('Second') }))?.spec).toEqual(cardOf('Second'))
+    expect((await getChallengeById(user, c.id))?.spec).toEqual(cardOf('Second'))
+    expect((await updateChallenge(user, c.id, { spec }))?.spec).toEqual(spec)
+
+    const p = await createChallengeParticipation(user, {
+      challenge_url: 'https://peer.example/u/alice/tests',
+      end_ts: new Date('2026-06-08T00:00:00Z'),
+      host_identity: 'https://peer.example/u/alice',
+      name: 'Tests',
+      spec: cardOf('First'),
+      start_ts: new Date('2026-06-01T00:00:00Z'),
+      timezone: 'UTC',
+    })
+    expect((await getParticipationById(user, p.id))?.spec).toEqual(cardOf('First'))
+    const renamed = await updateChallengeParticipationSnapshot(user, p.id, { spec: cardOf('Second') })
+    expect(renamed?.spec).toEqual(cardOf('Second'))
+    expect((await updateChallengeParticipationSnapshot(user, p.id, { spec }))?.spec).toEqual(spec)
+    expect((await getParticipationById(user, p.id))?.spec).toEqual(spec)
+  })
+
   test('a spec stored without the measure columns reads back with nulls', async () => {
     const user = getTestUser()
     const inserted = await query<{ id: string }>(

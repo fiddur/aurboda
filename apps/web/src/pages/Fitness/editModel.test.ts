@@ -20,6 +20,7 @@ import {
   rowDefinition,
   slugId,
   templateTest,
+  testReads,
   testSummary,
   uniqueId,
   unitsOf,
@@ -231,6 +232,14 @@ describe('testSummary', () => {
         }),
       ),
     ).toBe('VO2 Max, best of 12 months, left and right · no level')
+  })
+
+  test('testReads names both sides of a paired test', () => {
+    const paired = row('x', {
+      paired_source: { metric: 'resting_heart_rate', pick: 'latest', type: 'metric' },
+      source: { metric: 'vo2_max', pick: 'best', type: 'metric' },
+    })
+    expect(testReads(paired)).toBe('VO2 Max, best of 12 months; Resting HR, latest')
   })
 
   test('each record measure, with the catalogue name, the key or the logged name', () => {

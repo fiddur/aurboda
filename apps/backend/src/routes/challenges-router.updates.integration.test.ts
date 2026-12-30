@@ -257,7 +257,7 @@ describe('challenge updates over REST and in the thread (integration)', () => {
       const posts = await threadOf(getTestUser(), share_url)
       expect(posts).toEqual([{ audience: 'participants', content: expect.any(String) }])
       expect(posts[0].content).toContain(
-        'Improved VO2 max 80 → 90 points (+10) and Push-ups 50 → 60 points (+10). +10 points in total since the start.',
+        'Improved VO2 max from 80 to 90 points (+10) and Push-ups from 50 to 60 points (+10). +10 points in total since the start.',
       )
       await vi.waitFor(async () => {
         const raised = await query<{ type: string }>(getTestUser(), 'SELECT type FROM notifications')
@@ -274,7 +274,7 @@ describe('challenge updates over REST and in the thread (integration)', () => {
       await run(me, MINUTE)
       await run(me, 21 * MINUTE)
       expect((await threadOf(me, share_url))[0].content).toContain(
-        'Improved Push-up 12 → 18 reps (+50% since the start).',
+        'Improved Push-up from 12 to 18 reps (+50% since the start).',
       )
     })
 
@@ -290,7 +290,7 @@ describe('challenge updates over REST and in the thread (integration)', () => {
       await run(me, MINUTE)
       await run(me, 21 * MINUTE)
       const [{ content }] = await threadOf(me, share_url)
-      expect(content).toContain('Improved Chest 60 → 62.5 points (+2.5). ')
+      expect(content).toContain('Improved Chest from 60 to 62.5 points (+2.5). ')
       expect(content).toContain('% in total since the start.')
     })
 

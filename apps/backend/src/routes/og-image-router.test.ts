@@ -20,7 +20,7 @@ const resolvedChallenge = (overrides: Partial<ResolvedChallenge> = {}): Resolved
   is_public: true,
   members: [],
   name: 'Step count',
-  spec: { aggregation: 'sum', pattern: 'steps', source_type: 'metric', unit: 'steps' },
+  spec: { aggregation: 'sum', pattern: 'steps', scorecard: null, source_type: 'metric', unit: 'steps' },
   start_ts: '2026-10-04T00:00:00.000Z',
   timezone: 'UTC',
   ...overrides,

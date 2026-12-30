@@ -515,6 +515,28 @@ describe('resolveMemberSeries integration', () => {
       })
     })
 
+    test('a member west of the time zone: the day before is no gain, and the last day counts to the end', async () => {
+      const user = getTestUser()
+      const noonInNewYork = (day: string) => new Date(`${day}T16:00:00Z`)
+      await insertTimeSeries(
+        user,
+        Object.entries({ '2026-05-30': 40, '2026-05-31': 50, '2026-06-14': 60 }).map(([day, value]) => ({
+          metric: 'strength_score_chest' as const,
+          source: 'aurboda' as const,
+          time: noonInNewYork(day),
+          value,
+        })),
+      )
+      expect(
+        await resolveMemberSeries(user, improvement('strength_score_chest'), start, end, 'Europe/Stockholm'),
+      ).toMatchObject({
+        baseline: 50,
+        buckets: [{ bucket_start: '2026-06-13T22:00:00.000Z', value: 20 }],
+        current: 60,
+        total: 20,
+      })
+    })
+
     test('the overall score is the mean of the groups there were at the start', async () => {
       const user = getTestUser()
       await scores(user, 'strength_score_chest', { '2026-05-31': 60, '2026-06-02': 66 })
