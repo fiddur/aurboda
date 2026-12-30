@@ -141,7 +141,7 @@ This is the key architectural feature. When you create a report, every entry is 
 
 - A body fat measurement from an InBody scan shows up in the same weight/body fat trend charts as data from your scale or Health Connect.
 - A ferritin value from blood work is queryable alongside all your other metrics.
-- The `get_latest_metric` tool can find your most recent lab value even if the blood panel is months old.
+- The `list_metrics` tool with `metric` can find your most recent lab value even if the blood panel is months old.
 
 When a report is deleted, the corresponding time-series entries are cleanly removed without affecting data from other sources.
 
@@ -164,15 +164,15 @@ another unit (`mg%`) is refused under those names: give it a name of its own, su
 
 ### MCP Tools
 
-| Tool                | Description                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------- |
-| `add_report`        | Create a report with entries. All entries are written through to metrics.           |
-| `get_report`        | Fetch a single report with all entries and its related journal entries.             |
-| `query_reports`     | List reports, optionally filtered by type and date range.                           |
-| `update_report`     | Change a report's metadata and/or replace all its entries.                          |
-| `delete_report`     | Delete a report and its write-through metric data.                                  |
-| `import_reports`    | Import results from a spreadsheet table given as text (see above).                  |
-| `get_latest_metric` | Get the most recent value for any metric (useful for "what was my last ferritin?"). |
+| Tool             | Description                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
+| `add_report`     | Create a report with entries. All entries are written through to metrics.                          |
+| `get_report`     | Fetch a single report with all entries and its related journal entries.                            |
+| `query_reports`  | List reports, optionally filtered by type and date range.                                          |
+| `update_report`  | Change a report's metadata and/or replace all its entries.                                         |
+| `delete_report`  | Delete a report and its write-through metric data.                                                 |
+| `import_reports` | Import results from a spreadsheet table given as text (see above).                                 |
+| `list_metrics`   | With `metric`: get the most recent value for any metric (useful for "what was my last ferritin?"). |
 
 ### REST API
 

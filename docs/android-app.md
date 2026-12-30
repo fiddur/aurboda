@@ -18,6 +18,10 @@ A bottom navigation bar (`ui/screens/MainScreen.kt`, tabs in `AppState.kt`'s
 | Sync | Native   | Health Connect permissions, background sync management, phone sensors           |
 | More | Hub      | Native list of everything else (`ui/screens/MoreScreen.kt`)                     |
 
+This bar stands in for the one the web shows [at the bottom of a narrow
+screen](features/menu.md#the-bar-at-the-bottom-of-a-narrow-screen), which embedded pages leave out; its Add tab stands in for
+the web's Quick capture.
+
 The Add tab's Activity form starts with **Log a strength session**, which opens the web
 [strength session page](features/strength-logging.md) (`/strength/workouts`) in the More tab's web view:
 sets are logged there, not natively. The form's data fields are sent as the type's `data_schema`
@@ -28,7 +32,7 @@ format) is converted with the cached activity types when it is sent.
 
 As on the web form, a **When** choice under the activity type decides the rest of the form and the
 one button's label. Picking a type chooses the When last used for that type on this device
-(`AddWhenStore`; the web form keeps its own), or Starting now the first time; a choice made by hand
+(`AddWhenStore`; the web form keeps its own, per account), or Starting now the first time; a choice made by hand
 stays when a type is picked, until a save. A choice counts as used once its entry is queued. Times
 nobody has set are those of the moment a type or a When is chosen or the app is shown again, and
 logging out forgets the choices. **Starting now** shows no time fields and its button says **Start
@@ -89,7 +93,8 @@ sections open and close, closed at first, and which are open is remembered on th
 under Sharing — switches to that tab (`mainTabForPath`) instead of opening the page inside More.
 
 Around the sections sit the entries only the app has. On top is **Notifications** (the web
-`/notifications` page, see [Notifications](features/notifications.md)); **Reminders** is under
+`/notifications` page, see [Notifications](features/notifications.md)), and under it the
+[pages the user pinned](features/menu.md#pinning-pages), with their icons; **Reminders** is under
 Setup, as in the web menu (see [Reminders](features/reminders.md)); at the bottom **Help & support** and
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
 the two native-only screens, **Live** sensors ([BLE](#live-sensors)) and **Account** (server URL,
@@ -102,6 +107,16 @@ to the hub (after any embedded page has exhausted its own WebView history), and 
 than inside `MoreScreen`, so `selectTab` can clear it — otherwise the hub would be unreachable from
 a sub-page. To change the menu, change `menu.ts`: the web and the app follow.
 
+The pinned pages are `pinned_pages` in the user settings: `visibleMoreMenu` looks each up among the entries left in the
+sections and puts it in `MoreMenu.pinned`, so a hidden, unknown or (for others) admin-only page does not show. A pinned
+Feed switches to its tab, as its entry under Sharing does. Pages are pinned on the web's Settings page, which the app embeds; the
+hub has no stars.
+
+A section left with one page is that page's own row, and is left out when the page shows pinned (`moreEntries`).
+Under the sections, **Customize menu** opens the web's Settings page at its Menu section (`/settings#menu`); it
+says how many pages are hidden (`hiddenMenuPageCount`, the number that section shows). Closing the page reads the menu
+settings again, so the hub follows what was changed there.
+
 Both the hub and the bottom bar follow the [pages the user hid from the menu](features/menu.md)
 (`hidden_pages` in the user settings). `visibleMoreMenu` leaves out each web entry whose path is
 hidden and any section left empty; the native Live and Account screens and the never-hidden pages
@@ -110,11 +125,12 @@ sources** entry is the web's Data sources overview (`/data-sources`), so it foll
 the bottom bar each embedded tab maps to its web page (`tabWebPath`: Home `/`, Add `/add`, Feed
 `/feed`) and `visibleMainTabs` drops the hidden ones; Home, Sync and More always stay. Hiding only
 removes the entry: a notification or widget link still opens the page. The app holds the last list
-it fetched in `AppState.hiddenPages` (and `is_admin` in `AppState.isAdmin`), fetched with
+it fetched in `AppState.hiddenPages` (the pinned pages in `AppState.pinnedPages`, and `is_admin` in `AppState.isAdmin`), fetched with
 `GET /user/settings/menu` (`fetchMenuSettings`; a server from before that route answers 404, and the
-app then reads the same two fields from `GET /user/settings`) when the main screen starts
-or resumes, when More is tapped and when an embedded page (such as Settings, where the switches
-are) is closed; a failed fetch keeps the last list, and before the first one nothing is hidden.
+app then reads the same fields from `GET /user/settings`) when the main screen starts
+or resumes, when a tab is tapped (so leaving Home after
+[tailoring the menu](features/menu.md#choosing-by-what-you-track) in its guide is enough) and when an embedded page (such as
+Settings, where the switches are) is closed; a failed fetch keeps the last lists, and before the first one nothing is hidden or pinned.
 
 Tapping **Home** or **Feed** while already on it reloads that tab's root page in
 a fresh WebView (with fresh history): `selectTab` bumps `AppState.tabReselections`
@@ -396,6 +412,10 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   origin (`EmbeddedWebScreen`); a page from another instance (a remote challenge)
   gets no `window.AurbodaNative` at all. A page shown logged out (`EmbeddedWebScreen` with no
   username or token, the signup page) gets no auth bridge either.
+- **Storage is shared too.** Every account that has used the app with a server shares the WebView's
+  `localStorage` for it, so what the web app keeps there for an account is kept apart from the others':
+  unsaved drafts and last choices through `apps/web/src/state/account-storage.ts`, loaded dashboards with
+  the account in their key.
 - **Tokens come back through one channel.** A page that gets a new session token hands it to the
   app with `window.AurbodaAuthHandback.postMessage('{"token":"…"}')` (`handBackAuthToNative`):
   after a password change or **Sign out everywhere** on the Settings page, after signing up, and after
@@ -829,7 +849,14 @@ These `AppWidgetProvider`s live in `widget/`:
   signed-in user won (or tied for the win), 🥈 / 🥉 "You came 2nd/3rd" naming
   the winner when they made the podium, otherwise "<winner> won" with where the
   user finished (`challengeResultBanner`) — and medals in the rank column
-  (`rankLabel`; ranks are competition ranks, so equal totals share one). On a
+  (`rankLabel`; ranks are competition ranks, so equal totals share one). A
+  challenge scored by [improvement](features/challenges.md#improvement-in-percent)
+  shows each member's change ("+14.2%", `formatPercentChange`, the twin of the
+  one in `packages/api-spec`), an
+  [assessment challenge](features/challenges.md#assessment-challenges) the points
+  gained ("+4.2", `formatSigned`, unit "points"), "—" ranked last for a member without a start
+  value, "improvement" instead of a percent unit, and a chart that goes below 0 when a
+  line does (`raceRange`). On a
   2×2 cell the chart gives way to the banner + two rows
   (`planChallengeWidgetLayout(showResult = true)` → `showChart = false`). The
   widget flips to final standings as soon as `end_ts` passes, while the host's

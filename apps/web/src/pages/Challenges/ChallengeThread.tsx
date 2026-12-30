@@ -1,5 +1,6 @@
 import type { ChallengeThreadResponse } from '@aurboda/api-spec'
 import type { InfiniteData } from '@tanstack/react-query'
+import type { ComponentChildren } from 'preact'
 
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'preact/hooks'
@@ -22,10 +23,13 @@ export function ChallengeThread({
   challengeUrl,
   queryKey,
   fetchPage,
+  updates,
 }: {
   challengeUrl: string
   queryKey: readonly string[]
   fetchPage: (cursor?: string) => Promise<ChallengeThreadResponse>
+  /** The switch for what the viewer posts here by improving; shown only where they can comment */
+  updates?: ComponentChildren
 }) {
   const queryClient = useQueryClient()
   const isLoggedIn = Boolean(auth.value.token)
@@ -59,11 +63,14 @@ export function ChallengeThread({
     <section id="comments" class="challenge-thread" ref={sectionRef}>
       <h2>Comments</h2>
       {viewer?.can_comment && (
-        <ChallengeCommentComposer
-          challengeUrl={challengeUrl}
-          allowed={allowedAudiences(viewer)}
-          onPosted={() => void refresh()}
-        />
+        <>
+          {updates && <div class="challenge-thread-updates">{updates}</div>}
+          <ChallengeCommentComposer
+            challengeUrl={challengeUrl}
+            allowed={allowedAudiences(viewer)}
+            onPosted={() => void refresh()}
+          />
+        </>
       )}
       {hint === 'sign-in' && (
         <p class="public-muted">

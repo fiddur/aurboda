@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { defaultFeedTags, maxPostTags } from '../hashtags.ts'
+import { MAX_PINNED_PAGES } from '../menu.ts'
 import {
   baseResponseSchema,
   dateOnlySchema,
@@ -276,7 +277,14 @@ export const foodSensitivityMapSchema = z.record(z.string(), z.array(z.string())
 
 const mafHrSchema = z.number().int().min(80).max(220)
 
-export const onboardingStepIds = ['android_app', 'wearable', 'computer_time', 'social', 'ask_ai'] as const
+export const onboardingStepIds = [
+  'focus',
+  'android_app',
+  'wearable',
+  'computer_time',
+  'social',
+  'ask_ai',
+] as const
 
 export const onboardingStepIdSchema = z.enum(onboardingStepIds).meta({
   description: 'A step of the dashboard "Get started" guide',
@@ -324,6 +332,20 @@ export const hiddenPagesSchema = z
     description:
       "Menu paths the user hid from the menus (web sidebar and phone menu, the Android app's More tab and bottom bar). Hiding only removes the menu link: the page, its data and the API stay. Home, Settings, Help, Notifications and the admin pages are always shown, whatever the list says; unknown paths are kept.",
     id: 'HiddenPages',
+  })
+
+export const pinnedPagesSchema = z
+  .array(
+    z.string().startsWith('/', 'A pinned page is a menu path starting with /').max(200).meta({
+      description: 'A menu path, e.g. /meals',
+      example: '/meals',
+    }),
+  )
+  .max(MAX_PINNED_PAGES)
+  .meta({
+    description:
+      "Menu paths the user pinned to the top of the menus (web sidebar and phone menu, the Android app's More tab), in the order they show. A pinned page also stays in its section. Any page of a menu section can be pinned; a path that is not one is dropped when saved.",
+    id: 'PinnedPages',
   })
 
 export const ffmiIgnoredSourcesSchema = z.array(z.string().min(1).max(50)).max(20).meta({
@@ -551,8 +573,14 @@ export const updateSettingsInputSchema = z
     }),
     onboarding_manual_done: z.array(onboardingStepIdSchema).nullable().optional().meta({
       description:
-        'Get-started steps the user marked as done by hand, for steps Aurboda cannot detect by itself (set to null to clear)',
+        'Get-started steps the user marked as done by hand, for steps Aurboda cannot detect by itself, and `focus` once the menu was tailored in the guide (set to null to clear)',
     }),
+    pinned_pages: pinnedPagesSchema
+      .nullable()
+      .optional()
+      .meta({
+        description: `Menu paths to pin to the top of the menus, in order, at most ${MAX_PINNED_PAGES}, e.g. ["/meals", "/strength"]; the whole list is replaced (set to null or [] to unpin all)`,
+      }),
     report_import_mapping: reportImportMappingSchema.nullable().optional().meta({
       description:
         'The column mapping the lab report import remembers from the last import (set to null to forget it)',
@@ -875,7 +903,8 @@ export const userSettingsResponseSchema = baseResponseSchema
       description: 'When the dashboard "Get started" guide was hidden (ISO 8601), or null while it shows',
     }),
     onboarding_manual_done: z.array(onboardingStepIdSchema).default([]).meta({
-      description: 'Get-started steps the user marked as done by hand',
+      description:
+        'Get-started steps the user marked as done by hand, and `focus` once the menu was tailored in the guide',
     }),
     oura_configured: z
       .boolean()
@@ -904,6 +933,10 @@ export const userSettingsResponseSchema = baseResponseSchema
     home_assistant_token_set: z.boolean().default(false).meta({
       description:
         'Whether a Home Assistant access token is stored (the settings API never returns the token itself)',
+    }),
+    pinned_pages: pinnedPagesSchema.default([]).meta({
+      description:
+        'Menu paths pinned to the top of the menus, in the order they show (empty = none); one that is also in hidden_pages does not show there',
     }),
     report_import_mapping: reportImportMappingSchema.nullable().default(null).meta({
       description:
@@ -1027,9 +1060,14 @@ export const menuSettingsResponseSchema = baseResponseSchema
       .boolean()
       .optional()
       .meta({ description: 'Whether you are an admin of this server (read-only)' }),
+    pinned_pages: pinnedPagesSchema.default([]).meta({
+      description:
+        'Menu paths pinned to the top of the menus, in the order they show (empty = none); one that is also in hidden_pages does not show there',
+    }),
   })
   .meta({
-    description: 'What the menus need from the user settings: the hidden pages and whether you are an admin',
+    description:
+      'What the menus need from the user settings: the hidden and pinned pages and whether you are an admin',
     id: 'MenuSettingsResponse',
   })
 

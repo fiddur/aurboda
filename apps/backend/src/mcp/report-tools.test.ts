@@ -8,7 +8,6 @@ import { registerReportTools } from './report-tools.ts'
 vi.mock('../services/reports.ts', () => ({
   addReport: vi.fn(),
   deleteReportById: vi.fn(),
-  getLatestMetric: vi.fn(),
   getReport: vi.fn(),
   queryReports: vi.fn(),
   updateReport: vi.fn(),
@@ -53,7 +52,6 @@ describe('report tools', () => {
     expect([...tools().keys()].sort()).toEqual([
       'add_report',
       'delete_report',
-      'get_latest_metric',
       'get_report',
       'import_reports',
       'query_reports',

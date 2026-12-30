@@ -9,11 +9,15 @@ import type { PostAuthor } from './FeedPostCard'
 const mocks = vi.hoisted(() => ({
   avatarUrl: () => '',
   fetchFeed: vi.fn(),
+  fetchFollowedTags: async () => [],
+  fetchTimeline: async () => ({ entries: [] }),
   fetchUserSettings: vi.fn(),
+  query: { tab: 'mine' } as Record<string, string>,
 }))
 vi.mock('preact-iso', () => ({
-  useLocation: () => ({ path: '/feed', query: { tab: 'mine' }, route: () => {} }),
+  useLocation: () => ({ path: '/feed', query: mocks.query, route: () => {} }),
 }))
+vi.mock('./useTimelineLive', () => ({ useTimelineLive: () => {} }))
 vi.mock('../../state/auth', () => ({ auth: { value: { token: 't', user: 'fredrik' } } }))
 vi.mock('../../state/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...mocks }))
 vi.mock('./ArticleDrafts', () => ({ ArticleDrafts: () => null }))
@@ -24,11 +28,14 @@ vi.mock('./FeedPostCard', () => ({
 import { Feed } from './index'
 
 const root = document.createElement('div')
-const authorShown = async () => {
+const open = async () => {
   act(() => render(h(QueryClientProvider, { client: new QueryClient() }, h(Feed, {})), root))
   for (let round = 0; round < 3; round++) {
     await act(async () => void (await vi.advanceTimersByTimeAsync(20)))
   }
+}
+const authorShown = async () => {
+  await open()
   return root.querySelector('article')?.textContent
 }
 
@@ -54,5 +61,26 @@ describe('your own posts on the feed', () => {
   ])('are by %s', async (_label, display_name, shown) => {
     mocks.fetchUserSettings.mockResolvedValue({ display_name })
     expect(await authorShown()).toBe(shown)
+  })
+})
+
+describe('the empty timeline', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mocks.query = { embed: '1' }
+    mocks.fetchUserSettings.mockResolvedValue({ display_name: null })
+  })
+
+  afterEach(() => {
+    act(() => render(null, root))
+    vi.useRealTimers()
+  })
+
+  it('links to the tab where accounts are followed, by its name', async () => {
+    await open()
+    const link = root.querySelector('.feed-empty a')
+    const tab = [...root.querySelectorAll('[role="tab"]')].at(-1)
+    expect(link?.textContent).toBe(tab?.textContent)
+    expect(link?.getAttribute('href')).toBe('/feed?embed=1&tab=manage')
   })
 })

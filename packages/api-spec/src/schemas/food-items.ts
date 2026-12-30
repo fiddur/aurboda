@@ -246,7 +246,7 @@ export type SharedFoodItemOverride = z.infer<typeof sharedFoodItemOverrideSchema
  * because it would otherwise create a row with every column NULL, which
  * the read path cannot distinguish from "user explicitly chose no value"
  * — silently hiding the central icon. To revert to central, call
- * DELETE /:id/override (or `clear_shared_food_item_override` over MCP).
+ * DELETE /:id/override (`reset: true` over MCP).
  */
 export const setSharedFoodItemOverrideBodySchema = z
   .object({
@@ -278,6 +278,20 @@ export const setSharedFoodItemOverrideBodySchema = z
   })
 
 export type SetSharedFoodItemOverrideBody = z.infer<typeof setSharedFoodItemOverrideBodySchema>
+
+export const setSharedFoodItemOverrideToolSchema = z
+  .object({
+    ...setSharedFoodItemOverrideBodySchema.shape,
+    id: z.string().uuid().meta({ description: 'Central shared food item ID' }),
+    reset: z.boolean().optional().meta({
+      description:
+        "true removes the whole override, so the central item's values apply again. Takes no other field",
+    }),
+  })
+  .meta({
+    description: 'Input for setting or removing an override of a shared food over MCP',
+    id: 'SetSharedFoodItemOverrideToolInput',
+  })
 
 export const sharedFoodItemOverrideResponseSchema = createDataResponseSchema(
   sharedFoodItemOverrideSchema,

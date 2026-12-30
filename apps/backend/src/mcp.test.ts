@@ -51,6 +51,7 @@ import { isMutatingMcpTool } from './services/usage-channel.ts'
 import { createUsageRecorder, installUsageRecorder, type UsageRow } from './services/usage-recorder.ts'
 import { createTestApiTokenAuth } from './test/fake-api-tokens-db.ts'
 import { createFakeOAuthDb } from './test/fake-oauth-db.ts'
+import { everyMcpDep } from './test/mcp-test-deps.ts'
 
 vi.mock('./services/queries/index', async () => ({
   getActivityNeighbors: vi.fn(),
@@ -413,27 +414,6 @@ describe('MCP Server', () => {
         result: { content: { text: string }[]; isError?: boolean; tools?: { name: string }[] }
       }
 
-      /** What makes the server register every tool it has. */
-      const everyDep: Deps = {
-        accountDeleter: {} as never,
-        accountEmail: {} as never,
-        accountPlans: {} as never,
-        adminUsers: {} as never,
-        autosharePreviewDeps: {} as never,
-        centralDb: { isAdmin: async () => true } as never,
-        changelog: [],
-        oidcProviders: {} as never,
-        postUpdateResender: {} as never,
-        publicTagModeration: {} as never,
-        relayActions: {} as never,
-        requestDumpLink: vi.fn(),
-        runNotificationAction: vi.fn(),
-        sessionRevocation: {} as never,
-        signInSettings: {} as never,
-        skipAutoshare: vi.fn(),
-        webPush: {} as never,
-      }
-
       const client = (scopes: string[] | null, deps: Deps = {}) => {
         const tokens = createTestApiTokenAuth([{ scopes, token: 'aur_pat_x', username: 'alice' }])
         const app = express()
@@ -458,20 +438,20 @@ describe('MCP Server', () => {
         }
         return { ...tokens, listed, say, send }
       }
-      const everyTool = () => client(null, everyDep).listed(auth.createToken('alice'))
+      const everyTool = () => client(null, everyMcpDep).listed(auth.createToken('alice'))
       const opens = (scopes: string[], tool: string) =>
         tool === 'describe_tools' || toolNeeds(tool)!.every((need) => tokenScopesAllow(scopes, need))
 
       test('full access is shown every tool a session is, except those that need one', async () => {
         const every = await everyTool()
         expect(every.toSorted()).toEqual([...Object.keys(MCP_TWINS), 'describe_tools'].toSorted())
-        expect(await client(null, everyDep).listed()).toEqual(
+        expect(await client(null, everyMcpDep).listed()).toEqual(
           every.filter((tool) => !isSessionOnlyTool(tool)),
         )
       })
 
       test('is not told about a tool that needs a session, and is refused it whatever the arguments', async () => {
-        const { say } = client(null, everyDep)
+        const { say } = client(null, everyMcpDep)
         expect(await say('describe_tools', { names: ['set_my_email'] })).toEqual({
           isError: true,
           text: 'Unknown tool(s): set_my_email',
@@ -481,7 +461,7 @@ describe('MCP Server', () => {
 
       describe('of someone who is not an admin', () => {
         const withAdmin = (isAdmin: () => Promise<boolean>) =>
-          client(null, { ...everyDep, centralDb: { isAdmin } as never })
+          client(null, { ...everyMcpDep, centralDb: { isAdmin } as never })
 
         test('is shown no admin tool, as a session is not', async () => {
           const { listed } = withAdmin(async () => false)
@@ -491,15 +471,28 @@ describe('MCP Server', () => {
           expect((await listed()).filter(isAdminTool)).toEqual([])
         })
 
-        test('is not told about an admin tool, which refuses it by itself when called by name', async () => {
+        test('is not told about an admin tool, and is refused it by name whatever the arguments', async () => {
           const { say } = withAdmin(async () => false)
           expect(await say('describe_tools', { names: ['list_users'] })).toEqual({
             isError: true,
             text: 'Unknown tool(s): list_users',
           })
-          const refused = await say('list_users')
-          expect(refused.isError).toBe(true)
-          expect(refused.text).toMatch(/admin/i)
+          const refused = { isError: true, text: 'Admin permission required' }
+          expect(await say('list_users')).toEqual(refused)
+          expect(await say('add_relay')).toEqual(refused)
+          expect(await say('add_relay', { url: 5 })).toEqual(refused)
+        })
+
+        test('an admin is told about the arguments, and so is someone the check fails for', async () => {
+          const failing = async () => {
+            throw new Error('connect ECONNREFUSED')
+          }
+          for (const isAdmin of [async () => true, failing]) {
+            expect(await withAdmin(isAdmin).say('add_relay')).toEqual({
+              isError: true,
+              text: expect.stringContaining('url'),
+            })
+          }
         })
 
         test('is what a failure to tell counts as, and the list still answers', async () => {
@@ -527,7 +520,7 @@ describe('MCP Server', () => {
       })
 
       test('no tool of the list requires tz', async () => {
-        const [answer] = await client(null, everyDep).send(
+        const [answer] = await client(null, everyMcpDep).send(
           { id: 1, jsonrpc: '2.0', method: 'tools/list' },
           auth.createToken('alice'),
         )
@@ -549,7 +542,7 @@ describe('MCP Server', () => {
         ['at the top level, as they were', { calories: 120, name: 'Oats', protein: 3.2 }],
         ['in nutrients', { name: 'Oats', nutrients: { calories: 120, protein: 3.2 } }],
       ])('add_food_item stores the nutrients given %s', async (_name, args) => {
-        const { isError } = await client(null, everyDep).say('add_food_item', args)
+        const { isError } = await client(null, everyMcpDep).say('add_food_item', args)
         expect(isError).toBeUndefined()
         expect(db.upsertFoodItem).toHaveBeenCalledExactlyOnceWith('alice', {
           calories: 120,
@@ -559,7 +552,7 @@ describe('MCP Server', () => {
       })
 
       test('add_food_item refuses a nutrient it does not know', async () => {
-        const answer = await client(null, everyDep).say('add_food_item', {
+        const answer = await client(null, everyMcpDep).say('add_food_item', {
           name: 'Oats',
           nutrients: { protien: 3.2 },
         })
@@ -575,21 +568,21 @@ describe('MCP Server', () => {
           ['read', 'write:tomorrow'],
         ].map((scopes) => [scopes]),
       )('is shown what %j opens, and no other tool', async (scopes) => {
-        const every = await client(null, everyDep).listed()
-        const tools = await client(scopes, everyDep).listed()
+        const every = await client(null, everyMcpDep).listed()
+        const tools = await client(scopes, everyMcpDep).listed()
         expect(tools).toEqual(every.filter((tool) => opens(scopes, tool)))
         expect(tools.length).toBeGreaterThan(4)
         expect(tools.length).toBeLessThan(every.length)
       })
 
       test('is shown no tool that changes something with read alone', async () => {
-        expect((await client(['read'], everyDep).listed()).filter(isMutatingMcpTool)).toEqual([])
+        expect((await client(['read'], everyMcpDep).listed()).filter(isMutatingMcpTool)).toEqual([])
       })
 
       test.each([[['write:food']], [['read', 'admin']], [['account']]])(
         'is refused every tool outside %j by name, whatever the arguments',
         async (scopes) => {
-          const { calls, rows, send } = client(scopes, everyDep)
+          const { calls, rows, send } = client(scopes, everyMcpDep)
           const outside = (await everyTool()).filter((tool) => !opens(scopes, tool))
           for (let at = 0; at < outside.length; at += 20) {
             const tools = outside.slice(at, at + 20)
@@ -630,6 +623,27 @@ describe('MCP Server', () => {
           expect(calls.recorded.map(({ needs }) => needs)).toEqual([['read']])
           await recorder.flushNow()
           expect(counted.map(({ count, kind }) => ({ count, kind }))).toEqual([{ count: 1, kind: 'read' }])
+        } finally {
+          installUsageRecorder(null)
+        }
+      })
+
+      test('is refused an old tool name as the tool that took over is, and the call is counted', async () => {
+        const counted: UsageRow[] = []
+        const recorder = createUsageRecorder({ flush: async (rows) => void counted.push(...rows) })
+        installUsageRecorder(recorder)
+        try {
+          const { calls, say } = client(['read'])
+          expect(await say('sync_oura')).toEqual({
+            isError: true,
+            text: apiTokenScopeMessage(['read'], 'write:sources'),
+          })
+          expect(await say('sync_oura')).toEqual(await say('sync_source', { provider: 'oura' }))
+          expect(calls.recorded.flatMap(({ needs }) => needs)).not.toContain('write:sources')
+          await recorder.flushNow()
+          expect(counted.map(({ channel, count, kind }) => ({ channel, count, kind }))).toEqual([
+            { channel: 'sync_oura', count: 2, kind: 'retired' },
+          ])
         } finally {
           installUsageRecorder(null)
         }
@@ -693,7 +707,7 @@ describe('MCP Server', () => {
           )) as TokenResult
           const isAdmin = async () => true
           const app = client(null, {
-            ...everyDep,
+            ...everyMcpDep,
             centralDb: { ...centralDb, isAdmin } as CentralDb,
             ...deps,
           })
@@ -704,12 +718,12 @@ describe('MCP Server', () => {
 
         test('with full access is shown what an API token with full access is', async () => {
           const { listed, pair } = await connected('full')
-          expect(await listed(pair.access_token)).toEqual(await client(null, everyDep).listed())
+          expect(await listed(pair.access_token)).toEqual(await client(null, everyMcpDep).listed())
         })
 
         test('with read only is shown what an API token with read is, after a refresh too', async () => {
           const { client_id, listed, oauth, pair } = await connected('read')
-          const readable = await client(['read'], everyDep).listed()
+          const readable = await client(['read'], everyMcpDep).listed()
           expect(readable.length).toBeGreaterThan(100)
           expect(await listed(pair.access_token)).toEqual(readable)
           const next = await refreshAccessToken(oauth, { client_id, refresh_token: pair.refresh_token })
@@ -1097,7 +1111,12 @@ describe('MCP Server', () => {
             params: { arguments: {}, name: 'get_latest_sleep' },
           },
           { id: 3, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'add_note' } },
-          { id: 4, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'query_tags' } },
+          {
+            id: 4,
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: { arguments: {}, name: 'query_activities' },
+          },
         ])
       await recorder.flushNow()
 
@@ -1106,6 +1125,18 @@ describe('MCP Server', () => {
       ).toEqual([
         { channel: 'mcp', count: 2, kind: 'read', username: 'testuser' },
         { channel: 'mcp', count: 1, kind: 'write', username: 'testuser' },
+      ])
+    })
+
+    test('counts a call by an old tool name as the tool that took over, and by that name', async () => {
+      await mcpPost(createTestApp())
+        .set('Authorization', `Bearer ${auth.createToken('testuser')}`)
+        .send({ id: 1, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'sync_oura' } })
+      await recorder.flushNow()
+
+      expect(recorded.map(({ channel, count, kind }) => ({ channel, count, kind }))).toEqual([
+        { channel: 'sync_oura', count: 1, kind: 'retired' },
+        { channel: 'mcp', count: 1, kind: 'write' },
       ])
     })
 
@@ -1425,6 +1456,13 @@ describe('MCP Server', () => {
       expect(mutations.deleteNoteById).not.toHaveBeenCalled()
     })
 
+    test('refuses an old name of a mutating tool as well', async () => {
+      const result = await callTool('expired', 'sync_dropbox', {})
+
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain('This account is read-only until the plan is renewed.')
+    })
+
     test('runs a reading tool without consulting the gate', async () => {
       vi.mocked(latestSleep.getLatestSleep).mockResolvedValue(null)
 
@@ -1539,7 +1577,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tool: query_tags', () => {
+  describe('Tool: query_activities, tags_only', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -1581,9 +1619,10 @@ describe('MCP Server', () => {
         },
       ])
 
-      const response = await callTool(app, token, 'query_tags', {
+      const response = await callTool(app, token, 'query_activities', {
         end: '2024-01-31T23:59:59Z',
         start: '2024-01-01T00:00:00Z',
+        tags_only: true,
         tz: 'UTC',
       })
 
@@ -1606,9 +1645,10 @@ describe('MCP Server', () => {
 
       vi.mocked(queries.queryTags).mockResolvedValue([])
 
-      const response = await callTool(app, token, 'query_tags', {
+      const response = await callTool(app, token, 'query_activities', {
         end: '2024-01-31T23:59:59Z',
         start: '2024-01-01T00:00:00Z',
+        tags_only: true,
         tz: 'UTC',
       })
 
@@ -1757,7 +1797,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tools: query_activity_sessions, get_activity_neighbors', () => {
+  describe('Tools: query_activity_sessions, get_activity', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -1815,7 +1855,7 @@ describe('MCP Server', () => {
       expect(queries.queryActivitySessions).not.toHaveBeenCalled()
     })
 
-    test('get_activity_neighbors returns the neighbors, or an error for a missing activity', async () => {
+    test('get_activity, view neighbors, returns the neighbors, or an error for a missing activity', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
       vi.mocked(queries.getActivityNeighbors).mockResolvedValueOnce({
@@ -1823,16 +1863,17 @@ describe('MCP Server', () => {
         previous: { id: 'prev-id', start_time: '2024-01-14T07:00:00.000Z' },
       })
 
-      const found = await callTool(app, token, 'get_activity_neighbors', {
+      const found = await callTool(app, token, 'get_activity', {
         id: 'x',
         same_field: 'session_name',
         tz: 'UTC',
+        view: 'neighbors',
       })
       expect(JSON.parse(found.text).data.previous.id).toBe('prev-id')
       expect(queries.getActivityNeighbors).toHaveBeenCalledWith('testuser', 'x', 'session_name')
 
       vi.mocked(queries.getActivityNeighbors).mockResolvedValueOnce(null)
-      const missing = await callTool(app, token, 'get_activity_neighbors', { id: 'y', tz: 'UTC' })
+      const missing = await callTool(app, token, 'get_activity', { id: 'y', tz: 'UTC', view: 'neighbors' })
       expect(missing.text).toBe('Activity not found')
     })
 
@@ -2066,7 +2107,7 @@ describe('MCP Server', () => {
       expect(queries.getMediaSummary).not.toHaveBeenCalled()
     })
 
-    test('query_top_media, query_top_apps and get_places_summary map their arguments onto the services', async () => {
+    test('the top media, the top apps and get_places_summary map their arguments onto the services', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
       const window = { end: '2026-11-01T00:00:00Z', start: '2026-10-01T00:00:00Z' }
@@ -2084,13 +2125,19 @@ describe('MCP Server', () => {
         visits: 12,
       })
 
-      const media = await callTool(app, token, 'query_top_media', {
+      const media = await callTool(app, token, 'get_media_summary', {
         ...window,
         by: 'album',
         source: 'lastfm',
         tz: 'UTC',
+        view: 'top',
       })
-      const apps = await callTool(app, token, 'query_top_apps', { ...window, limit: 5, tz: 'UTC' })
+      const apps = await callTool(app, token, 'query_screen_time', {
+        ...window,
+        limit: 5,
+        tz: 'UTC',
+        view: 'top_apps',
+      })
       const places = await callTool(app, token, 'get_places_summary', {
         ...window,
         home_location: 'Flat',
@@ -2109,7 +2156,7 @@ describe('MCP Server', () => {
       })
     })
 
-    test('query_uncategorized_apps maps its arguments onto the service', async () => {
+    test('query_screen_time, view uncategorized_apps, maps its arguments onto the service', async () => {
       const window = { end: '2026-11-01T00:00:00Z', start: '2026-10-01T00:00:00Z' }
       vi.mocked(queries.getUncategorizedApps).mockResolvedValue({
         distinct_apps: 4,
@@ -2117,16 +2164,12 @@ describe('MCP Server', () => {
         total_duration_sec: 3600,
       })
 
-      const response = await callTool(
-        createTestApp(),
-        auth.createToken('testuser'),
-        'query_uncategorized_apps',
-        {
-          ...window,
-          titles: 3,
-          tz: 'UTC',
-        },
-      )
+      const response = await callTool(createTestApp(), auth.createToken('testuser'), 'query_screen_time', {
+        ...window,
+        titles: 3,
+        tz: 'UTC',
+        view: 'uncategorized_apps',
+      })
 
       expect(JSON.parse(response.text).data).toMatchObject({ distinct_apps: 4, total_duration_sec: 3600 })
       expect(queries.getUncategorizedApps).toHaveBeenCalledWith(
@@ -2155,7 +2198,7 @@ describe('MCP Server', () => {
       expect(queries.getActivityTypeSummary).not.toHaveBeenCalled()
     })
 
-    test('get_activity_item_history returns the history, or an error for a missing activity', async () => {
+    test('get_activity, view item_history, returns the history, or an error for a missing activity', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
       vi.mocked(queries.queryActivityItemHistory).mockResolvedValueOnce({
@@ -2174,10 +2217,11 @@ describe('MCP Server', () => {
         trend_half_life_days: 120,
       })
 
-      const found = await callTool(app, token, 'get_activity_item_history', {
+      const found = await callTool(app, token, 'get_activity', {
         field: 'sets.exercise',
         id: 'merged:x',
         tz: 'UTC',
+        view: 'item_history',
       })
       expect(JSON.parse(found.text).data).toMatchObject({
         groups: [
@@ -2188,15 +2232,16 @@ describe('MCP Server', () => {
       expect(queries.queryActivityItemHistory).toHaveBeenCalledWith('testuser', 'merged:x', 'sets.exercise')
 
       vi.mocked(queries.queryActivityItemHistory).mockResolvedValueOnce(null)
-      const missing = await callTool(app, token, 'get_activity_item_history', {
+      const missing = await callTool(app, token, 'get_activity', {
         field: 'sets.exercise',
         id: 'y',
         tz: 'UTC',
+        view: 'item_history',
       })
       expect(missing.text).toBe('Activity not found')
     })
 
-    test("get_activity_track returns the track of a row the override wraps, with that row's start, or an error without one", async () => {
+    test("get_activity, view track, returns the track of a row the override wraps, with that row's start, or an error without one", async () => {
       const OVERRIDE_ID = '9d0124e7-d161-4855-a54f-fa8bdb45c4f2'
       const SYNCED_ID = '5b7e2c1a-3f4d-4e8a-9b2c-1d0e6f7a8b9c'
       const app = createTestApp()
@@ -2221,7 +2266,10 @@ describe('MCP Server', () => {
         start_time: new Date('2024-01-14T07:00:00Z'),
       })
 
-      const found = await callTool(app, token, 'get_activity_track', { id: `merged:${OVERRIDE_ID}` })
+      const found = await callTool(app, token, 'get_activity', {
+        id: `merged:${OVERRIDE_ID}`,
+        view: 'track',
+      })
       expect(JSON.parse(found.text)).toEqual({
         activity_id: SYNCED_ID,
         full_resolution: true,
@@ -2236,11 +2284,11 @@ describe('MCP Server', () => {
       })
       expect(db.getActivityTrack).toHaveBeenCalledWith('testuser', [OVERRIDE_ID, SYNCED_ID])
 
-      const missing = await callTool(app, token, 'get_activity_track', { id: OVERRIDE_ID })
+      const missing = await callTool(app, token, 'get_activity', { id: OVERRIDE_ID, view: 'track' })
       expect(missing.text).toBe('No track for activity')
 
       vi.mocked(db.getActivityById).mockResolvedValue(null)
-      const gone = await callTool(app, token, 'get_activity_track', { id: OVERRIDE_ID })
+      const gone = await callTool(app, token, 'get_activity', { id: OVERRIDE_ID, view: 'track' })
       expect(gone.text).toBe('No track for activity')
     })
 
@@ -2264,7 +2312,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tool: query_productivity', () => {
+  describe('Tool: query_screen_time', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -2315,7 +2363,7 @@ describe('MCP Server', () => {
         ],
       })
 
-      const response = await callTool(app, token, 'query_productivity', {
+      const response = await callTool(app, token, 'query_screen_time', {
         end: '2024-01-31T23:59:59Z',
         start: '2024-01-01T00:00:00Z',
         tz: 'UTC',
@@ -2444,7 +2492,7 @@ describe('MCP Server', () => {
     })
   })
 
-  describe('Tool: get_stored_detected_locations', () => {
+  describe('Tool: get_detected_locations, view stored', () => {
     async function callTool(
       app: express.Express,
       token: string,
@@ -2503,7 +2551,7 @@ describe('MCP Server', () => {
         },
       ])
 
-      const response = await callTool(app, token, 'get_stored_detected_locations', {})
+      const response = await callTool(app, token, 'get_detected_locations', { view: 'stored' })
 
       expect(response.status).toBe(200)
       expect(response.toolResult.success).toBe(true)
@@ -2520,7 +2568,7 @@ describe('MCP Server', () => {
 
       vi.mocked(db.getDetectedLocations).mockResolvedValue([])
 
-      const response = await callTool(app, token, 'get_stored_detected_locations', {})
+      const response = await callTool(app, token, 'get_detected_locations', { view: 'stored' })
 
       expect(response.status).toBe(200)
       expect(response.toolResult.success).toBe(true)
@@ -2854,6 +2902,50 @@ describe('MCP Server', () => {
     })
   })
 
+  describe('Old tool names', () => {
+    const everything = () => {
+      const app = express()
+      const dropbox = { startSync: vi.fn(async () => 'syncing') }
+      app.use('/mcp', createMcpRouter(auth, { dropbox: dropbox as never }))
+      const send = async (method: string, params: object = {}) => {
+        const response = await mcpPost(app)
+          .set('Authorization', `Bearer ${auth.createToken('testuser')}`)
+          .send({ id: 1, jsonrpc: '2.0', method, params })
+        return (
+          parseSSEResponse(response.text) as {
+            result: { content: { text: string }[]; isError?: boolean; tools: { name: string }[] }
+          }
+        ).result
+      }
+      const say = (name: string, args?: object) => send('tools/call', { arguments: args, name })
+      return { dropbox, say, send }
+    }
+
+    test('answer as the tool that took over does, without what the old tool ignored', async () => {
+      const { dropbox, say } = everything()
+      const answer = await say('sync_dropbox', { full_resync: true })
+      expect(JSON.parse(answer.content[0]!.text)).toEqual({ status: 'syncing', success: true })
+      expect(await say('sync_dropbox')).toEqual(answer)
+      expect(await say('sync_source', { provider: 'dropbox' })).toEqual(answer)
+      expect(dropbox.startSync).toHaveBeenCalledTimes(3)
+      expect(await say('sync_source', { full_resync: true, provider: 'dropbox' })).toMatchObject({
+        isError: true,
+      })
+    })
+
+    test('are described as the tool that took over, and not listed', async () => {
+      const { say, send } = everything()
+      const described = JSON.parse(
+        (await say('describe_tools', { names: ['sync_oura', 'sync_garmin'] })).content[0]!.text,
+      )
+      expect(described).toMatchObject({ tools: [{ name: 'sync_source' }], unknown: [] })
+      expect(described.tools).toHaveLength(1)
+      const listed = (await send('tools/list')).tools.map(({ name }) => name)
+      expect(listed).toContain('sync_source')
+      expect(listed).not.toContain('sync_oura')
+    })
+  })
+
   describe('Tool: reset_sync_state', () => {
     async function callResetSyncState(app: express.Express, token: string, args: Record<string, unknown>) {
       const response = await mcpPost(app)
@@ -3126,7 +3218,7 @@ describe('MCP Server', () => {
       return { response, toolResult: JSON.parse(parsed.result.content[0].text) }
     }
 
-    test('registers the note tools including query_notes', async () => {
+    test('registers the note tools', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
@@ -3138,8 +3230,8 @@ describe('MCP Server', () => {
       const names = parsed.result.tools.map((t) => t.name)
 
       expect(names).toContain('add_note')
-      expect(names).toContain('get_notes')
-      expect(names).toContain('query_notes')
+      expect(names).toContain('get_note')
+      expect(names).toContain('search_notes')
       expect(names).toContain('update_note')
       expect(names).toContain('delete_note')
     })
@@ -3179,7 +3271,7 @@ describe('MCP Server', () => {
       })
     })
 
-    test('query_notes lists comments in a time range', async () => {
+    test('search_notes lists the comments in a window of instants, as query_notes did', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
@@ -3197,15 +3289,14 @@ describe('MCP Server', () => {
         },
       ])
 
-      const { response, toolResult } = await callNoteTool(app, token, 'query_notes', {
-        from: '2024-01-15T00:00:00Z',
-        to: '2024-01-15T23:59:59Z',
-        tz: 'UTC',
-      })
+      const window = { from: '2024-01-15T00:00:00Z', to: '2024-01-15T23:59:59Z', tz: 'UTC' }
+      const { response, toolResult } = await callNoteTool(app, token, 'search_notes', window)
 
       expect(response.status).toBe(200)
       expect(toolResult.success).toBe(true)
       expect(toolResult.data).toHaveLength(1)
+      const old = { ...window, from: `${window.from} `, limit: 5 }
+      expect((await callNoteTool(app, token, 'query_notes', old)).toolResult).toEqual(toolResult)
       expect(mutations.getNotesInRange).toHaveBeenCalledWith(
         'testuser',
         new Date('2024-01-15T00:00:00Z'),
@@ -3215,12 +3306,12 @@ describe('MCP Server', () => {
       )
     })
 
-    test('query_notes and get_note refuse a tz that is not an IANA zone with a tool error', async () => {
+    test('search_notes and get_note refuse a tz that is not an IANA zone with a tool error', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
       for (const [name, args] of [
-        ['query_notes', { from: '2024-01-15T00:00:00Z', to: '2024-01-15T23:59:59Z', tz: 'Mars/Olympus' }],
+        ['search_notes', { from: '2024-01-15T00:00:00Z', to: '2024-01-15T23:59:59Z', tz: 'Mars/Olympus' }],
         ['get_note', { id: '00000000-0000-4000-8000-000000000000', tz: 'Mars/Olympus' }],
       ] as const) {
         const response = await mcpPost(app)
@@ -3230,7 +3321,7 @@ describe('MCP Server', () => {
           result: { content: { text: string }[]; isError?: boolean }
         }
         expect(parsed.result.isError).toBe(true)
-        expect(parsed.result.content[0].text).toContain('Not an IANA timezone')
+        expect(parsed.result.content[0].text).toContain('tz must be a valid IANA timezone')
       }
       expect(mutations.getNotesInRange).not.toHaveBeenCalledWith(
         'testuser',
@@ -3256,7 +3347,6 @@ describe('MCP Server', () => {
         'get_note',
         'get_journal_context',
         'get_note_neighbors',
-        'get_note_link_suggestions',
         'list_note_link_suggestions',
         'dismiss_note_link_suggestion',
         'search_notes',
@@ -3264,7 +3354,6 @@ describe('MCP Server', () => {
         'list_note_tags',
         'merge_note_tags',
         'restore_note',
-        'list_deleted_notes',
         'add_note_attachment',
         'get_note_attachment',
         'delete_note_attachment',
@@ -3291,13 +3380,7 @@ describe('MCP Server', () => {
       const parsed = parseSSEResponse(response.text) as { result: { tools: { name: string }[] } }
       const names = parsed.result.tools.map((t) => t.name)
 
-      for (const name of [
-        'list_people',
-        'add_person',
-        'list_important_dates',
-        'list_person_posts',
-        'list_person_activities',
-      ]) {
+      for (const name of ['list_people', 'add_person', 'list_important_dates', 'list_person_activities']) {
         expect(names).toContain(name)
       }
     })
@@ -3531,7 +3614,7 @@ describe('MCP Server', () => {
 
       expect((await callNoteTool(app, token, 'restore_note', { id })).toolResult.success).toBe(true)
       expect((await callNoteTool(app, token, 'list_note_revisions', { id })).toolResult.data).toEqual([])
-      expect((await callNoteTool(app, token, 'list_deleted_notes', {})).toolResult.data).toEqual([])
+      expect((await callNoteTool(app, token, 'search_notes', { deleted: true })).toolResult.data).toEqual([])
 
       vi.mocked(mutations.getNoteForUser).mockResolvedValue({ success: true })
       expect((await callNoteTool(app, token, 'get_note', { id, tz: 'UTC' })).toolResult.success).toBe(true)

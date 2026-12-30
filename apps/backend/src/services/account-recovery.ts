@@ -5,6 +5,7 @@ import type { CentralDb } from './central-db.ts'
 import type { UserAccount } from './central-user-accounts.ts'
 import type { Mailer } from './email.ts'
 import type { TokenBucketLimiter } from './rate-limit.ts'
+import type { WaysIn } from './ways-in.ts'
 
 import { sessionAfter } from '../auth.ts'
 import { activeRecoveryHold } from './account-email.ts'
@@ -58,6 +59,7 @@ export interface AccountRecoveryDeps {
     | 'isAdmin'
     | 'issueAccountEmailToken'
     | 'markEmailVerified'
+    | 'peekAccountEmailToken'
   >
   mailer: Pick<Mailer, 'isConfigured' | 'send'>
   webHost: string
@@ -69,7 +71,7 @@ export interface AccountRecoveryDeps {
   setPassword: (username: string, password: string, accounts: AccountsInTokenTransaction) => Promise<void>
   /** The admin's switch; off, a recovery link only signs in. */
   passwordSignIn: () => Promise<boolean>
-  createSessionToken: (username: string, issuedAt?: Date) => Promise<string>
+  createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   /** Tells this process at once that sessions issued before `validFrom` are no longer valid. */
   sessionsEnded: (username: string, validFrom: Date) => void
   clearFailedLogins: (username: string) => void
@@ -79,6 +81,7 @@ export interface AccountRecoveryDeps {
   audit: (username: string, message: string) => Promise<void>
   /** Trims the user's audit log to its retention, as every sign-in does. */
   pruneAuditLog: (username: string) => Promise<unknown>
+  waysIn: Pick<WaysIn, 'change'>
   now?: () => Date
   newToken?: () => string
   log?: Pick<Console, 'error'>
@@ -107,6 +110,7 @@ export const createAccountRecovery = ({
   recoveryLimiter,
   audit,
   pruneAuditLog,
+  waysIn,
   now = () => new Date(),
   newToken = newEmailLinkToken,
   log = console,
@@ -148,46 +152,57 @@ export const createAccountRecovery = ({
       .catch(() => log.error('⚠️ Recovery notice mail failed'))
   }
 
+  const complete = async (token: string, newPassword?: string): Promise<RecoveryCompletion> => {
+    if (newPassword !== undefined && !(await passwordSignIn())) return { error: 'passwords_off', ok: false }
+    const checkedFrom = now()
+    const recovered: { account?: UserAccount & { email: string }; validFrom?: Date } = {}
+    await centralDb.consumeAccountEmailToken(
+      hashEmailLinkToken(token),
+      'reset',
+      async (consumed, accounts) => {
+        if (!isValidUsername(consumed.username)) return
+        const found = await accounts.getUserAccount(consumed.username)
+        if (!isRecoverable(found, now()) || found.email !== consumed.email) return
+        if (newPassword !== undefined) {
+          await setPassword(found.username, newPassword, accounts)
+          // As in a password change: no await between the time and refusing older tokens here.
+          // Should the transaction roll back after this, this process has ended the sessions anyway.
+          const validFrom = now()
+          sessionsEnded(found.username, validFrom)
+          await accounts.setSessionsValidFrom(found.username, validFrom)
+          recovered.validFrom = validFrom
+        }
+        recovered.account = found
+      },
+    )
+    const { account } = recovered
+    if (!account) return { error: 'invalid_link', ok: false }
+    const { username } = account
+    const reset = newPassword !== undefined
+    if (reset) clearFailedLogins(username)
+    const kind: RecoveryNoticeKind = reset ? 'password_reset' : 'recovery_sign_in'
+    await audit(username, reset ? 'Password reset by email; other sessions signed out' : 'Recovery sign-in')
+    sendNotice(account.email, username, kind)
+    void pruneAuditLog(username).catch(() => log.error(`⚠️ Pruning the audit log of ${username} failed`))
+    return {
+      is_admin: await centralDb.isAdmin(username),
+      ok: true,
+      token: await createSessionToken(
+        username,
+        recovered.validFrom ? sessionAfter(recovered.validFrom) : checkedFrom,
+      ),
+      username,
+    }
+  }
+
   return {
     completeRecovery: async (token, newPassword) => {
-      if (newPassword !== undefined && !(await passwordSignIn())) return { error: 'passwords_off', ok: false }
-      const recovered: { account?: UserAccount & { email: string }; validFrom?: Date } = {}
-      await centralDb.consumeAccountEmailToken(
-        hashEmailLinkToken(token),
-        'reset',
-        async (consumed, accounts) => {
-          if (!isValidUsername(consumed.username)) return
-          const found = await accounts.getUserAccount(consumed.username)
-          if (!isRecoverable(found, now()) || found.email !== consumed.email) return
-          if (newPassword !== undefined) {
-            await setPassword(found.username, newPassword, accounts)
-            // As in a password change: no await between the time and refusing older tokens here.
-            // Should the transaction roll back after this, this process has ended the sessions anyway.
-            const validFrom = now()
-            sessionsEnded(found.username, validFrom)
-            await accounts.setSessionsValidFrom(found.username, validFrom)
-            recovered.validFrom = validFrom
-          }
-          recovered.account = found
-        },
-      )
-      const { account } = recovered
-      if (!account) return { error: 'invalid_link', ok: false }
-      const { username } = account
-      const reset = newPassword !== undefined
-      if (reset) clearFailedLogins(username)
-      const kind: RecoveryNoticeKind = reset ? 'password_reset' : 'recovery_sign_in'
-      await audit(username, reset ? 'Password reset by email; other sessions signed out' : 'Recovery sign-in')
-      sendNotice(account.email, username, kind)
-      void pruneAuditLog(username).catch(() => log.error(`⚠️ Pruning the audit log of ${username} failed`))
-      return {
-        is_admin: await centralDb.isAdmin(username),
-        ok: true,
-        token: await (recovered.validFrom
-          ? createSessionToken(username, sessionAfter(recovered.validFrom))
-          : createSessionToken(username)),
-        username,
-      }
+      if (newPassword === undefined) return complete(token)
+      if (!(await passwordSignIn())) return { error: 'passwords_off', ok: false }
+      const named = await centralDb.peekAccountEmailToken(hashEmailLinkToken(token), 'reset')
+      if (!named) return { error: 'invalid_link', ok: false }
+      // Before the transaction: a reset that waits must not hold a connection the running change needs.
+      return waysIn.change(named.username, () => complete(token, newPassword))
     },
 
     requestRecovery: async (identifier) => {

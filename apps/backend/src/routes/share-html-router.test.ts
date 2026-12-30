@@ -148,7 +148,7 @@ describe('GET /u/:username/:slug', () => {
     is_public: true,
     members: [{ cached_total: null, display_name: 'fiddur', is_host: true }],
     name: 'Step Count',
-    spec: { pattern: 'steps', source_type: 'metric', unit: 'steps' },
+    spec: { aggregation: 'sum', pattern: 'steps', scorecard: null, source_type: 'metric', unit: 'steps' },
     start_ts: '2999-01-01T00:00:00.000Z',
     timezone: 'UTC',
     ...overrides,
@@ -700,7 +700,7 @@ describe('search indexing switches', () => {
     is_public,
     members: [{ cached_total: null, display_name: 'fiddur', is_host: true }],
     name: 'Step Count',
-    spec: { pattern: 'steps', source_type: 'metric', unit: 'steps' },
+    spec: { aggregation: 'sum', pattern: 'steps', scorecard: null, source_type: 'metric', unit: 'steps' },
     start_ts: '2999-01-01T00:00:00.000Z',
     timezone: 'UTC',
   })

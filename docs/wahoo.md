@@ -147,7 +147,7 @@ instead of at the next poll.
 
 | What        | REST                           | MCP                                         |
 | ----------- | ------------------------------ | ------------------------------------------- |
-| Sync now    | `POST /api/sync/wahoo`         | `sync_wahoo`                                |
+| Sync now    | `POST /api/sync/wahoo`         | `sync_source` with `provider: "wahoo"`      |
 | Sync status | `GET /api/sync/wahoo/status`   | `get_sync_status` with `provider: "wahoo"`  |
 | Reset       | `DELETE /api/sync/wahoo/state` | `reset_sync_state` with `provider: "wahoo"` |
 

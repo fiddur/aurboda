@@ -8,6 +8,7 @@
 import type { ChallengeRaceView } from './challenge-race-view'
 
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
+import { LeaderboardTotal } from '../Challenges/LeaderboardTotal'
 import { memberColor } from '../Challenges/member-colors'
 import { formatUpdated } from '../Challenges/race-series'
 import '../Challenges/style.css'
@@ -25,6 +26,7 @@ export const ChallengeRace = ({ view, height = 280 }: { view: ChallengeRaceView;
           multiSeries={view.series}
           height={height}
           xDomain={view.xDomain}
+          changeFormat={view.changeFormat}
         />
       </div>
     ) : (
@@ -48,7 +50,9 @@ export const ChallengeRace = ({ view, height = 280 }: { view: ChallengeRaceView;
                 {row.name}
                 {row.stale && <span class="challenge-member-updated"> ⚠ stale</span>}
               </td>
-              <td>{row.total}</td>
+              <td>
+                <LeaderboardTotal detail={row.detail} total={row.total} />
+              </td>
             </tr>
           ))}
         </tbody>

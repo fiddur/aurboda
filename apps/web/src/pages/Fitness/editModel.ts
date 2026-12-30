@@ -1,18 +1,21 @@
-import type {
-  CustomMetricDefinition,
-  MetricCatalogEntry,
-  Scorecard,
-  ScorecardArea,
-  ScorecardComputedRow,
-  ScorecardDefinition,
-  ScorecardLevel,
-  ScorecardRecordMeasure,
-  ScorecardRow,
-  ScorecardSource,
-  ScorecardTemplate,
+import {
+  activityMeasureUnits,
+  type CustomMetricDefinition,
+  getMetricUnit,
+  type MetricCatalogEntry,
+  type Scorecard,
+  type ScorecardArea,
+  type ScorecardComputedRow,
+  type ScorecardDefinition,
+  type ScorecardLevel,
+  type ScorecardRecordMeasure,
+  type ScorecardRow,
+  type ScorecardSource,
+  type ScorecardTemplate,
 } from '@aurboda/api-spec'
 
 import { getMetricDisplayName } from '../../utils/metricLabels'
+import { formatSourceLabel } from '../../utils/sourceLabel'
 import { valueText } from './fitnessModel'
 
 const ROW_KEYS = [
@@ -222,15 +225,24 @@ export const metricDisplayName = (
   )
 }
 
-const sourceText = (row: ScorecardRow, names: SummaryNames): string => {
-  const { source } = row
-  const metricName = names.metricName ?? getMetricDisplayName
-  const text =
-    source.type === 'metric'
-      ? `${metricName(source.metric)}, ${source.pick === 'best' ? `best of ${row.window_months} months` : 'latest'}`
-      : `${MEASURE_LABELS[source.measure]} of ${exerciseLabel(source, names.exerciseNames ?? {})}`
-  return row.paired_source ? `${text}, left and right` : text
+/** The limit of a test to certain data sources, as members with other devices get no result on it. */
+export const onlyFrom = (row: Pick<ScorecardRow, 'paired_source' | 'source'>): string | undefined => {
+  const sources = [row.source, row.paired_source].flatMap((side) =>
+    side?.type === 'metric' ? (side.sources ?? []) : [],
+  )
+  return sources.length === 0
+    ? undefined
+    : `only from ${[...new Set(sources)].map(formatSourceLabel).join(' or ')}`
 }
+
+const sourceText = (
+  source: ScorecardSource,
+  { window_months }: Pick<ScorecardRow, 'window_months'>,
+  names: SummaryNames,
+): string =>
+  source.type === 'metric'
+    ? `${(names.metricName ?? getMetricDisplayName)(source.metric)}, ${source.pick === 'best' ? `best of ${window_months} months` : 'latest'}`
+    : `${MEASURE_LABELS[source.measure]} of ${exerciseLabel(source, names.exerciseNames ?? {})}`
 
 const levelNumber = (n: number, per: ScorecardLevel['per'], unit: string | undefined): string => {
   if (per === 'height') return `${n} × your height`
@@ -252,7 +264,28 @@ export const levelText = (level: ScorecardLevel, unit?: string): string => {
 
 /** "VO2 Max, latest · 100 points at 50 mL/kg/min for men, 30 mL/kg/min for women". */
 export const testSummary = (row: ScorecardRow, names: SummaryNames = {}): string =>
-  `${sourceText(row, names)} · ${row.reference ? `100 points at ${levelText(row.reference, names.unit)}` : 'no level'}`
+  `${sourceText(row.source, row, names)}${row.paired_source ? ', left and right' : ''} · ${row.reference ? `100 points at ${levelText(row.reference, names.unit)}` : 'no level'}`
+
+/**
+ * Everything the points of a test follow from: both sides of a left/right test by name, and the level, which can depend
+ * on the member: "Longest time of Dead Hang · 100 points at 1 × your bodyweight".
+ */
+export const testReads = (row: ScorecardRow, names: SummaryNames = {}): string => {
+  const sources = [row.source, ...(row.paired_source ? [row.paired_source] : [])]
+    .map((source) => sourceText(source, row, names))
+    .join('; ')
+  const level = row.reference && `100 points at ${levelText(row.reference, names.unit)}`
+  return [sources, onlyFrom(row), level].filter((part) => part !== undefined).join(' · ')
+}
+
+/** The unit of a test that has not been computed, from its measure, the built-in metrics or the catalogue. */
+export const sourceUnit = (
+  source: ScorecardSource,
+  catalogEntries: readonly Pick<MetricCatalogEntry, 'name' | 'unit'>[],
+): string | undefined =>
+  source.type === 'record'
+    ? activityMeasureUnits[source.measure]
+    : (getMetricUnit(source.metric, []) ?? catalogEntries.find(({ name }) => name === source.metric)?.unit)
 
 /** The unit of each computed row that has one, by row id. */
 export const unitsOf = (scorecard: Pick<Scorecard, 'areas'>): Record<string, string> =>

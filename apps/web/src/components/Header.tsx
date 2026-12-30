@@ -1,34 +1,54 @@
 import type { ComponentChildren } from 'preact'
 
 import { useLocation } from 'preact-iso'
-import { useCallback, useEffect, useState } from 'preact/hooks'
+import { useEffect } from 'preact/hooks'
 
-import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
+import { auth, ensureStatusLoaded, signupMode } from '../state/auth'
+import { signOutFromMenu } from '../state/leave-session'
 import { canGoBackInApp } from '../utils/inAppHistory'
 import { headerAuthHrefs } from '../utils/oidc'
 import { pageParentOf, pageTitleOf } from '../utils/pageTitle'
 import { claimClick, isPlainLeftClick } from '../utils/plainClick'
+import { customizeMenuLabel } from './menu-settings'
 import {
+  CUSTOMIZE_MENU_LINK,
   HELP_LINK,
   isLinkActive,
+  marksSection,
+  menuEntries,
   NAV_TOP_LINKS,
+  type NavLink,
   type NavSection,
   pageTitleForPath,
   parentPathFor,
+  pinnedLinks,
   SETTINGS_LINK,
   visibleLinks,
   visibleSections,
 } from './nav-links'
+import { closeNavDrawer, navDrawerOpen, toggleNavDrawer } from './navDrawer'
 import { NotificationBellLink } from './NotificationBell'
-import { useHiddenPages } from './useHiddenPages'
+import { useMenuSettings } from './useMenuSettings'
 import { useOpenSections } from './useOpenSections'
 
 const DrawerIcon = (props: { children: ComponentChildren }) => (
   <span class="drawer-icon">{props.children}</span>
 )
 
+const DrawerIconLink = (props: { link: NavLink; url: string; onNavigate: () => void }) => (
+  <a
+    href={props.link.href}
+    class={isLinkActive(props.link.href, props.url) ? 'active' : undefined}
+    onClick={props.onNavigate}
+  >
+    <DrawerIcon>{props.link.icon}</DrawerIcon>
+    {props.link.label}
+  </a>
+)
+
 function DrawerSection(props: {
   section: NavSection
+  pinned: readonly NavLink[]
   url: string
   open: boolean
   onToggle: () => void
@@ -36,11 +56,10 @@ function DrawerSection(props: {
 }) {
   const { section, url, open } = props
   const containerId = `drawer-section-${section.id}`
-  const holdsActive = section.links.some((l) => isLinkActive(l.href, url))
   return (
     <>
       <button
-        class={`drawer-section-toggle${!open && holdsActive ? ' active' : ''}`}
+        class={`drawer-section-toggle${!open && marksSection(section, props.pinned, url) ? ' active' : ''}`}
         onClick={props.onToggle}
         type="button"
         aria-expanded={open}
@@ -68,47 +87,45 @@ function DrawerSection(props: {
 
 function DrawerMenu(props: { url: string; onNavigate: () => void }) {
   const { url, onNavigate } = props
-  const hidden = useHiddenPages()
-  const sections = visibleSections(hidden, !!auth.value.is_admin)
-  const { open, toggle } = useOpenSections(url)
-
-  const handleLogout = (e: Event) => {
-    e.preventDefault()
-    logout()
-  }
+  const { hidden, loading, pinned: pinnedPaths } = useMenuSettings()
+  const isAdmin = !!auth.value.is_admin
+  const pinned = pinnedLinks(pinnedPaths, hidden, isAdmin)
+  const { open, toggle } = useOpenSections(url, { loading, pinned })
+  const entries = menuEntries(visibleSections(hidden, isAdmin), pinned)
 
   return (
     <>
       {visibleLinks(NAV_TOP_LINKS, hidden).map((link) => (
-        <a
-          key={link.href}
-          href={link.href}
-          class={isLinkActive(link.href, url) ? 'active' : undefined}
-          onClick={onNavigate}
-        >
-          <DrawerIcon>{link.icon}</DrawerIcon>
-          {link.label}
-        </a>
+        <DrawerIconLink key={link.href} link={link} url={url} onNavigate={onNavigate} />
       ))}
-      {sections.map((section) => (
-        <DrawerSection
-          key={section.id}
-          section={section}
-          url={url}
-          open={open.includes(section.id)}
-          onToggle={() => toggle(section.id)}
-          onNavigate={onNavigate}
-        />
-      ))}
-      <div class="drawer-spacer" />
-      <a
-        href={HELP_LINK.href}
-        class={isLinkActive(HELP_LINK.href, url) ? 'active' : undefined}
-        onClick={onNavigate}
-      >
-        <DrawerIcon>{HELP_LINK.icon}</DrawerIcon>
-        {HELP_LINK.label}
+      {pinned.length > 0 && (
+        <div class="drawer-pinned" role="group" aria-label="Pinned pages">
+          {pinned.map((link) => (
+            <DrawerIconLink key={link.href} link={link} url={url} onNavigate={onNavigate} />
+          ))}
+        </div>
+      )}
+      {entries.map((entry) =>
+        entry.kind === 'link' ? (
+          <DrawerIconLink key={entry.link.href} link={entry.link} url={url} onNavigate={onNavigate} />
+        ) : (
+          <DrawerSection
+            key={entry.section.id}
+            section={entry.section}
+            pinned={pinned}
+            url={url}
+            open={open.includes(entry.section.id)}
+            onToggle={() => toggle(entry.section.id)}
+            onNavigate={onNavigate}
+          />
+        ),
+      )}
+      <a href={CUSTOMIZE_MENU_LINK.href} class="drawer-customize" onClick={onNavigate}>
+        <DrawerIcon>{CUSTOMIZE_MENU_LINK.icon}</DrawerIcon>
+        {customizeMenuLabel(hidden)}
       </a>
+      <div class="drawer-spacer" />
+      <DrawerIconLink link={HELP_LINK} url={url} onNavigate={onNavigate} />
       <a
         href={SETTINGS_LINK.href}
         class={isLinkActive(SETTINGS_LINK.href, url) ? 'active' : undefined}
@@ -118,7 +135,7 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
         {SETTINGS_LINK.label}
         <span class="drawer-user">{auth.value.user}</span>
       </a>
-      <a href="#" onClick={handleLogout} class="logout-link">
+      <a href="#" onClick={signOutFromMenu} class="logout-link">
         <DrawerIcon>🚪</DrawerIcon>
         Log out
       </a>
@@ -166,23 +183,19 @@ export function Header() {
   const authHrefs = headerAuthHrefs(query.next)
   const canSignup = signupMode.value === 'open'
 
-  const [drawerOpen, setDrawerOpen] = useState(false)
-
-  const toggleDrawer = useCallback(() => setDrawerOpen((v) => !v), [])
-  const closeDrawer = useCallback(() => setDrawerOpen(false), [])
+  const drawerOpen = navDrawerOpen.value
 
   useEffect(() => {
     if (!drawerOpen) return
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false)
+      if (e.key === 'Escape') closeNavDrawer()
     }
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
   }, [drawerOpen])
 
-  useEffect(() => {
-    setDrawerOpen(false)
-  }, [url])
+  useEffect(closeNavDrawer, [url])
+  useEffect(() => closeNavDrawer, [])
 
   useEffect(() => {
     if (!isLoggedIn) ensureStatusLoaded()
@@ -194,7 +207,7 @@ export function Header() {
         {parent && <BackLink parent={parent} />}
         <button
           class="hamburger-btn"
-          onClick={toggleDrawer}
+          onClick={toggleNavDrawer}
           aria-label="Open navigation menu"
           aria-expanded={drawerOpen}
           type="button"
@@ -216,27 +229,31 @@ export function Header() {
         )}
       </nav>
 
-      {drawerOpen && <div class="drawer-backdrop" onClick={closeDrawer} />}
+      {drawerOpen && <div class="drawer-backdrop" onClick={closeNavDrawer} />}
 
       <nav class={`nav-drawer${drawerOpen ? ' open' : ''}`} aria-hidden={!drawerOpen}>
         <div class="drawer-header">
           <span class="drawer-title">Menu</span>
-          <button class="drawer-close-btn" onClick={closeDrawer} aria-label="Close menu" type="button">
+          <button class="drawer-close-btn" onClick={closeNavDrawer} aria-label="Close menu" type="button">
             ✕
           </button>
         </div>
         {isLoggedIn ? (
-          <DrawerMenu url={url} onNavigate={closeDrawer} />
+          <DrawerMenu url={url} onNavigate={closeNavDrawer} />
         ) : (
           <>
-            <a href={authHrefs.login} class={url === '/login' ? 'active' : undefined} onClick={closeDrawer}>
+            <a
+              href={authHrefs.login}
+              class={url === '/login' ? 'active' : undefined}
+              onClick={closeNavDrawer}
+            >
               Login
             </a>
             {canSignup && (
               <a
                 href={authHrefs.signup}
                 class={url === '/signup' ? 'active' : undefined}
-                onClick={closeDrawer}
+                onClick={closeNavDrawer}
               >
                 Sign up
               </a>
@@ -244,7 +261,7 @@ export function Header() {
             <a
               href={HELP_LINK.href}
               class={url === HELP_LINK.href ? 'active' : undefined}
-              onClick={closeDrawer}
+              onClick={closeNavDrawer}
             >
               {HELP_LINK.label}
             </a>

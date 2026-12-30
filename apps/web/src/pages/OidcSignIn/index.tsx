@@ -8,7 +8,8 @@ import {
   fetchOidcSignupInfo,
   oidcSignup,
 } from '../../state/api'
-import { auth, logout } from '../../state/auth'
+import { auth } from '../../state/auth'
+import { signOut } from '../../state/leave-session'
 import {
   codeFromHash,
   isUnauthorized,
@@ -244,9 +245,8 @@ function LinkOidcSignedIn() {
           setError(apiErrorMessage(err, 'The provider could not be linked.'))
           return
         }
-        // Signing out re-renders LinkOidc as LinkOidcSignedOut, which logs in and returns here.
         history.replaceState(null, '', linkPageForRetry(code, verifier, window.location))
-        logout()
+        void signOut(loginReturningTo(window.location))
       })
   }, [code])
 

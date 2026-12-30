@@ -182,6 +182,13 @@ Press **Escape**, scroll, or click elsewhere to dismiss the menu.
 - **Double-click** to reset the view to today.
 - Data loads automatically as you pan or zoom beyond the current window.
 
+### Timeline and List
+
+**Timeline | List** first among the controls (not in fullscreen) switches between the Timeline and the
+**Data** page, which lists a day's items one under the other, and keeps the date. **List** opens
+`/data?date=…` on the day in view: the day in the middle of the visible range, or today when that lies
+ahead. **Timeline** on the Data page opens that whole day. The browser's Back returns to the other page with its date.
+
 ### Time Navigation Buttons
 
 - **Day / Week / Month** show the local day, the Monday-to-Sunday week, or the calendar month that
@@ -257,6 +264,10 @@ The current view state is encoded in the URL hash:
 ```
 
 This includes the visible time window, hidden tracks, and orientation override. You can bookmark or share a specific timeline view and it will restore exactly.
+
+A link with a range in its hash always opens on that range, also when the Timeline is already
+open. Opening the Timeline from the menu keeps the range you last looked at, until the page is
+reloaded. Today's default view leaves no range in the hash.
 
 ## Click-Through
 

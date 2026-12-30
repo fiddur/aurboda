@@ -14,6 +14,46 @@ import {
   toSpecFields,
 } from './challenge-spec.ts'
 
+const improvementSpec: ChallengeSpecFields = {
+  activity_type_id: null,
+  aggregation: 'pct_change',
+  bucket_size: 'auto',
+  filter_field: null,
+  filter_value: null,
+  measure: null,
+  pattern: 'strength_score',
+  scorecard: null,
+  source_type: 'metric',
+  unit: '%',
+}
+
+const assessmentSpec: ChallengeSpecFields = {
+  ...improvementSpec,
+  aggregation: 'change',
+  pattern: 'scorecard',
+  scorecard: {
+    areas: [
+      {
+        id: 'aerobic',
+        name: 'Aerobic',
+        rows: [
+          {
+            better: 'higher',
+            id: 'vo2_max',
+            name: 'VO2 max',
+            reference: { value: 50 },
+            source: { metric: 'vo2_max', pick: 'latest', type: 'metric' },
+            window_months: 12,
+          },
+        ],
+      },
+    ],
+    name: 'My card',
+  },
+  source_type: 'scorecard',
+  unit: 'points',
+}
+
 const start = new Date('2026-07-01T00:00:00.000Z')
 const after = (d: number) => new Date(start.getTime() + d * 24 * 60 * 60 * 1000)
 
@@ -52,6 +92,7 @@ const hoursSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'strength_training',
+  scorecard: null,
   source_type: 'activity_type',
   unit: 'hours',
 }
@@ -86,6 +127,22 @@ describe('specToApi / toSpecFields', () => {
     })
     expect(toSpecFields(specToApi(bestSetSpec))).toEqual(bestSetSpec)
   })
+
+  it('carries a scorecard both ways, without its reminders', () => {
+    const api = specToApi(assessmentSpec)
+    expect(toSpecFields(api)).toEqual(assessmentSpec)
+    const [area] = api.scorecard!.areas
+    const reminding = {
+      ...api,
+      scorecard: {
+        areas: [
+          { ...area, rows: area.rows.map((row) => ({ ...row, remind: true, remind_days_before: 14 })) },
+        ],
+        name: 'My card',
+      },
+    }
+    expect(toSpecFields(reminding)).toEqual(assessmentSpec)
+  })
 })
 
 describe('scoreBuckets', () => {
@@ -113,6 +170,12 @@ describe('memberEchoMatches', () => {
 
   it('a spec without a measure accepts any response, an old instance included', () => {
     expect(memberEchoMatches(hoursSpec, { success: true, total: 3 })).toBe(true)
+  })
+
+  it('an improvement on a metric needs the scoring echoed', () => {
+    expect(memberEchoMatches(improvementSpec, { aggregation: 'pct_change', success: true })).toBe(true)
+    expect(memberEchoMatches(improvementSpec, { success: true, total: 3 })).toBe(false)
+    expect(memberEchoMatches(improvementSpec, { aggregation: 'sum', success: true })).toBe(false)
   })
 
   it('accepts the same measure, aggregation and filter, the value compared normalised', () => {
@@ -155,6 +218,13 @@ describe('echoMismatchMessage', () => {
     expect(echoMismatchMessage(bestSetSpec, { ...echo, measure: 'total_reps' })).toBe(unsupported)
   })
 
+  it('an improvement scored as something else: the instance does not support it', () => {
+    const unsupported =
+      'Your instance does not support challenges scored by improvement; update Aurboda to join'
+    expect(echoMismatchMessage(improvementSpec, { success: true, total: 2 })).toBe(unsupported)
+    expect(echoMismatchMessage({ ...bestSetSpec, aggregation: 'pct_change' }, echo)).toBe(unsupported)
+  })
+
   it('the same measure scored with another aggregation or filter: rejoin', () => {
     const differently =
       'Your instance scored this challenge differently (aggregation/filter); update Aurboda and rejoin'
@@ -172,6 +242,7 @@ describe('sameSpec', () => {
     filter_value: null,
     measure: null,
     pattern: 'steps',
+    scorecard: null,
     source_type: 'metric',
     unit: 'steps',
   }
@@ -205,5 +276,33 @@ describe('sameSpec', () => {
     expect(sameSpec(base, required)).toBe(true)
     expect(sameSpec(required, base)).toBe(true)
     expect(sameSpec({ ...required, measure: undefined }, base)).toBe(true)
+  })
+})
+
+describe('an assessment', () => {
+  const echo: ChallengeDataResponse = {
+    aggregation: 'change',
+    last_updated: null,
+    source_type: 'scorecard',
+    success: true,
+  }
+
+  it('matches only an echo of the change and the scorecard', () => {
+    expect(memberEchoMatches(assessmentSpec, echo)).toBe(true)
+    expect(memberEchoMatches(assessmentSpec, { ...echo, aggregation: 'sum' })).toBe(false)
+    expect(memberEchoMatches(assessmentSpec, { ...echo, source_type: undefined })).toBe(false)
+    expect(echoMismatchMessage(assessmentSpec, { ...echo, source_type: undefined })).toBe(
+      'Your instance does not support assessment challenges; update Aurboda to join',
+    )
+  })
+
+  it('is the same spec for the same card, whatever the order of its keys', () => {
+    const card = assessmentSpec.scorecard!
+    const [area] = card.areas
+    const reordered = { name: card.name, areas: [{ name: area.name, rows: area.rows, id: area.id }] }
+    expect(sameSpec(assessmentSpec, JSON.parse(JSON.stringify(assessmentSpec)))).toBe(true)
+    expect(sameSpec(assessmentSpec, { ...assessmentSpec, scorecard: reordered })).toBe(true)
+    expect(sameSpec(assessmentSpec, { ...assessmentSpec, scorecard: { ...card, name: 'Other' } })).toBe(false)
+    expect(sameSpec(assessmentSpec, { ...assessmentSpec, scorecard: null })).toBe(false)
   })
 })

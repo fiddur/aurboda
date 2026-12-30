@@ -1,6 +1,6 @@
 import type { DashboardWidget } from '@aurboda/api-spec'
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { AddToDashboardModal } from '../AddToDashboardModal'
 import './ChartMenu.css'
@@ -19,6 +19,8 @@ export interface ChartMenuProps {
   /** Further links, listed last. */
   extraLinks?: { label: string; href: string }[]
 }
+
+const SCREEN_EDGE_GAP = 8
 
 const NO_FIELDS: string[] = []
 const NO_WIDGETS: NonNullable<ChartMenuProps['extraWidgets']> = []
@@ -45,6 +47,15 @@ export function ChartMenu({
   const [adding, setAdding] = useState<WidgetBuilder | undefined>(undefined)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  // The menu opens leftwards from its button, which on a phone can be too close to the left edge for it.
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    if (!open || !menu) return
+    const { left } = menu.getBoundingClientRect()
+    if (left < SCREEN_EDGE_GAP) menu.style.right = `${left - SCREEN_EDGE_GAP}px`
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -88,7 +99,7 @@ export function ChartMenu({
         <VerticalDots />
       </button>
       {open && (
-        <div role="menu" class="chart-menu">
+        <div role="menu" class="chart-menu" ref={menuRef}>
           {exploreHref && (
             <a role="menuitem" class="chart-menu-item" href={exploreHref} onClick={close}>
               Open in Chart Explorer

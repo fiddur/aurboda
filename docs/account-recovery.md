@@ -101,7 +101,8 @@ Over the API it is `POST /account/password` `{ current_password, new_password }`
 `{ success, token }`: `401` for a wrong current password, or when the session was ended while the
 request ran (the error says whether the password was changed by then), `409` for an account without a
 password sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
-then only says so), `429` after too many failed sign-ins. It needs a signed-in session: an API token
+then only says so), `429` after too many failed sign-ins, `503` when
+[another change](#one-change-at-a-time) is still being saved. It needs a signed-in session: an API token
 is refused with `403`, and there is no MCP tool. A read-only account can change its password.
 
 ## Removing your password
@@ -117,8 +118,23 @@ to a verified address.
 
 Over the API it is `DELETE /account/password` `{ current_password }`, which answers
 `{ success, token }`: `401` for a wrong current password or a session ended meanwhile, as above, `409` for an account without a password
-sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
-change it needs a signed-in session and has no MCP tool.
+sign-in and for one whose password is its only way in, `429` after too many failed sign-ins, `503` when
+[another change](#one-change-at-a-time) is still being saved. Like a change it needs a signed-in session
+and has no MCP tool.
+
+## One change at a time
+
+Changes to how an account signs in run one after the other for each account: setting, changing or removing
+the password, deleting a passkey, and unlinking a provider. So the check that another way in is left always
+sees the result of the change before it.
+
+A change waits up to 10 seconds for its turn, then it answers `503` and changes nothing: try again. One whose
+session was ended while it waited answers `401` and changes nothing either. A reset by email goes before the
+changes that wait in Settings; when it has to give up, its link stays unused. Signing in, adding a passkey or a
+provider, **Sign out everywhere** and what an admin does (signing a user out, turning a provider off) never wait.
+
+The order is kept in the backend process, so it is not shared between the two versions that run during a
+deploy. A change that hangs keeps the others out for a minute at most; after that they can go ahead.
 
 ## How long a session lasts
 
@@ -202,6 +218,12 @@ Changing the password from the Android app's own Settings page keeps the app sig
 hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).
 Recovery itself stays in the browser: the app's login screen opens `/recover-request` there.
 
+**Log out** in the menu ends nothing on the server; it signs this tab out, removes the session stored in the browser and
+stops its push notifications. The page loads again: the login page, the welcome page from Home, or the same page signed out when it
+is a public one, such as someone else's shared dashboard. A page opened from an emailed link, or by a sign-in
+provider, stays as it is, signed out, so that its link still works. When the Back button brings up a page of
+an account that is not signed in any more, it loads again, for whoever is signed in by then. Unsaved journal and strength drafts stay in the browser, for the account that wrote them.
+
 How: each session token carries the time it was issued, authenticated by its encryption, and
 `user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token
 issued at or before it is refused. The process making the change takes the time and starts
@@ -213,13 +235,16 @@ start): the one that sets the password knows at once, another learns within two 
 a deploy, an older version still running does not check the time until it stops, and a sign-in made
 on it right after a reset is refused by the new version, so sign in once more.
 
+A sign-in counts from just before its password, passkey or emailed link was checked, not from when it is answered; one
+with a provider counts from when the provider sent the person back. So a sign-in that is under way when the sessions
+are ended ends with them.
+
 What it does not cover:
 
 - Until another process learns of the change, an old session can still mint a token there, and
   that token, issued after the change, survives it.
-- A sign-in whose old password was checked just before the change and whose token is minted just
-  after it survives too; the window is milliseconds. Clock skew between two instances can refuse a
-  sign-in made in the instant after a change.
+- Clock skew between two instances can refuse a sign-in made in the instant after a change (sign in once more), or let
+  one through that was checked in the instant before it.
 - If storing the time fails after the new password is set, the answer is an error and the other
   sessions end only in the process that served it. Change the password again.
 

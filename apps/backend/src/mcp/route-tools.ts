@@ -52,11 +52,4 @@ export const registerRouteTools = (server: McpServer, user: string, ops: RouteOp
       return result ? jsonResponse({ data: result, success: true }) : errorResponse('Route not found')
     },
   )
-
-  server.tool(
-    'match_routes',
-    'Match every tracked activity without a route: attach it to a covering route of its type, or pair it with another unrouted track and create a route from the older one. Incremental and idempotent; new tracks are matched automatically.',
-    {},
-    async () => jsonResponse({ data: await ops.match(user), success: true }),
-  )
 }

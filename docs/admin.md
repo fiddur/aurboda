@@ -190,11 +190,12 @@ Creating an invitation and cancelling the outstanding ones are both written to t
 
 So an admin can see who uses the server and how, the backend counts, per user and per UTC day:
 
-| Kind     | What is counted                                                                                               | Channel                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `read`   | Successful authenticated REST `GET`/`HEAD` requests, and MCP calls of read-only tools                         | `web`, `android`, `api` (REST) or `mcp`                                |
-| `write`  | Successful authenticated REST `POST`/`PUT`/`PATCH`/`DELETE` requests, and MCP calls of tools that change data | as for `read`                                                          |
-| `ingest` | Each write of raw records or GPS points, with how many were stored                                            | The data source (`garmin`, `oura`, `health_connect`, `owntracks`, ...) |
+| Kind      | What is counted                                                                                                                                                                    | Channel                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `read`    | Successful authenticated REST `GET`/`HEAD` requests, and MCP calls of read-only tools                                                                                              | `web`, `android`, `api` (REST) or `mcp`                                |
+| `write`   | Successful authenticated REST `POST`/`PUT`/`PATCH`/`DELETE` requests, and MCP calls of tools that change data                                                                      | as for `read`                                                          |
+| `retired` | MCP calls by an [old tool name](mcp-server.md#old-tool-names), refused ones too; one that the token's scopes allow also counts as the `read` or `write` of the tool that took over | The old tool name                                                      |
+| `ingest`  | Each write of raw records or GPS points, with how many were stored                                                                                                                 | The data source (`garmin`, `oura`, `health_connect`, `owntracks`, ...) |
 
 Each row in the central `user_usage_daily` table holds a count, the number of items and the time of
 the last event. For `ingest`, items are raw records written (a re-sync that overwrites records
@@ -253,6 +254,8 @@ owns, such as PostGIS's `spatial_ref_sys`, are left out).
 
 The same data is available to admins over REST, `GET /admin/users` and
 `GET /admin/users/:username?days=90` (1–400 days), and over MCP, `list_users` and `get_user_usage`.
+It also has `retired_tools_30d`, the [old MCP tool names](mcp-server.md#old-tool-names) the user's assistants called in the last 30 days,
+which the page does not show.
 
 ## Signing a user out
 
@@ -383,8 +386,8 @@ their account. No new data is stored until the plan is renewed:
   `packages/api-spec/src/read-only.ts` has the list.
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
-  `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notification_read`,
-  `mark_all_notifications_read`, `set_notification_preference`, `delete_push_subscription`,
+  `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notifications_read`,
+  `set_notification_preference`, `delete_push_subscription`,
   `send_test_push`, `disconnect_app` and `revoke_health_bridge_device` still work
   (`run_notification_action` does not).
 - OwnTracks posts answer `402` with the same body.
@@ -622,7 +625,7 @@ come from the same store:
   for confirmation and then removing the affected posts from the page. Hiding removes the post and
   remembers its Note id (central `public_tag_hidden`), so a later `Announce` or edit of it is not
   stored again. REST `DELETE /admin/public-tag-posts/:id` (the post's `id` as the listing gives
-  it), MCP `hide_public_tag_post`.
+  it), MCP `set_public_tag_post_hidden` with `hidden: true`.
 - **Block an author or a domain**: REST `POST /admin/public-tag-blocks` `{ kind, value }`, MCP
   `add_public_tag_block` (central `public_tag_blocks`). `kind: "actor"` takes the author's
   `http(s)` actor URI and matches it exactly; `kind: "domain"` takes a host and matches it and
@@ -638,7 +641,7 @@ come from the same store:
   feed, profile and federation are untouched.
 - **Undo**: `GET /admin/public-tag-hidden` (newest first, at most 200) and
   `DELETE /admin/public-tag-hidden/:id` (MCP `list_hidden_public_tag_posts`,
-  `unhide_public_tag_post`); `GET /admin/public-tag-blocks` and
+  `set_public_tag_post_hidden` with `hidden: false` and the `id` of the hide); `GET /admin/public-tag-blocks` and
   `DELETE /admin/public-tag-blocks/:id` (MCP `list_public_tag_blocks`, `remove_public_tag_block`).
   Unhiding and unblocking only stop the rule; nothing is fetched back, and a post returns when it
   is announced or edited again.

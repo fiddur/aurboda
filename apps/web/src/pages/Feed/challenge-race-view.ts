@@ -6,21 +6,23 @@
  * article's live render, the public challenge and its standings as the
  * challenge page fetches them. DOM-free so it runs under the Node test runner.
  */
-import type {
-  ChallengeStanding,
-  FeedStructuredChallenge,
-  PublicChallenge,
-  QuantChallengeDocument,
-  QuantStandings,
+import {
+  type ChallengeStanding,
+  competitionRanks,
+  type FeedStructuredChallenge,
+  isChangeAggregation,
+  type PublicChallenge,
+  type QuantChallengeDocument,
+  type QuantStandings,
+  standingScore,
 } from '@aurboda/api-spec'
 
 import type { LineSeriesData } from '../../components/charts/TrendLineChart'
 
-import { competitionRanks } from '../../utils/podium'
 import { memberColor, standingColor } from '../Challenges/member-colors'
 import { toCumulativeSeries } from '../Challenges/race-series'
-import { describeSpec, formatTotal, totalHeader } from '../Challenges/spec-label'
-import { challengeLink, formatStandingTotal, standingsRaceSeries } from './timeline-challenge'
+import { changeFormat, describeSpec, standingLabel, totalHeader } from '../Challenges/spec-label'
+import { challengeLink, memberLabel, scoringAggregation, standingsRaceSeries } from './timeline-challenge'
 
 export interface ChallengeRaceRow {
   key: string
@@ -28,6 +30,8 @@ export interface ChallengeRaceRow {
   rank: number
   name: string
   total: string
+  /** An improvement's start value and value now. */
+  detail?: string
   stale: boolean
   /** A podium medal shown in place of the rank, once the challenge has ended. */
   medal?: string
@@ -42,6 +46,8 @@ export interface ChallengeRaceView {
   series: LineSeriesData[]
   xDomain: [Date, Date]
   rows: ChallengeRaceRow[]
+  /** How the lines' values are written when they are changes, which can go below 0. */
+  changeFormat?: (value: number) => string
   /** When a snapshot was taken; absent for live standings. */
   asOf?: string
 }
@@ -56,7 +62,9 @@ const raceDomain = (start: string, end: string): [Date, Date] => [
 export const structuredRaceView = (structured: FeedStructuredChallenge): ChallengeRaceView => {
   const { challenge, standings } = structured
   const spec = challenge.aurboda?.spec
+  const aggregation = scoringAggregation(challenge.scoring)
   return {
+    changeFormat: changeFormat(aggregation),
     link: challengeLink(challenge.url),
     name: challenge.name,
     rows: (standings?.members ?? []).map((member, i) => ({
@@ -65,11 +73,11 @@ export const structuredRaceView = (structured: FeedStructuredChallenge): Challen
       name: member.name,
       rank: member.rank,
       stale: member.stale,
-      total: formatStandingTotal(structured, member.total),
+      ...memberLabel(structured, member),
     })),
     series: standingsRaceSeries(structured),
     specLabel: spec ? describeSpec(spec) : `${challenge.metric} · ${challenge.scoring}`,
-    totalHeader: spec ? totalHeader(spec) : 'Total',
+    totalHeader: spec ? totalHeader(spec) : isChangeAggregation(aggregation) ? 'Change' : 'Total',
     xDomain: raceDomain(challenge.startTime, challenge.endTime),
     ...(standings ? { asOf: standings.asOf } : {}),
   }
@@ -87,9 +95,10 @@ export const liveRaceView = (
   standings: ChallengeStanding[],
 ): ChallengeRaceView => {
   const active = standings.filter((s) => s.status === 'active')
-  const ranks = competitionRanks(active.map((s) => s.total))
   const { spec } = challenge
+  const ranks = competitionRanks(active.map((s) => standingScore(spec.aggregation, s)))
   return {
+    changeFormat: changeFormat(spec.aggregation),
     link: challengeLink(challenge.share_url),
     name: challenge.name,
     rows: active.map((s, i) => ({
@@ -98,7 +107,7 @@ export const liveRaceView = (
       name: s.display_name,
       rank: ranks[i],
       stale: s.stale,
-      total: formatTotal(spec, s.total),
+      ...standingLabel(spec, s),
     })),
     series: active
       .map((s, i) =>

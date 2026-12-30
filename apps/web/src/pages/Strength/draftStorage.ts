@@ -1,9 +1,10 @@
+import type { AccountStorage } from '../../state/account-storage'
 import type { ExerciseBlock, SessionDraft } from './sessionModel'
 
 import { weightSteps } from './formModel'
 import { REST_LENGTHS_S } from './restTimer'
 
-export type DraftStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>
+export type DraftStorage = AccountStorage
 
 export interface PastDraft {
   date: string
@@ -105,21 +106,21 @@ export const browserStorage = (): DraftStorage | undefined => {
   }
 }
 
-export const readLiveDraft = (storage = browserStorage()): SessionDraft | undefined =>
+export const readLiveDraft = (storage: DraftStorage | undefined): SessionDraft | undefined =>
   read(storage, LIVE_DRAFT_KEY, isLiveDraft)
 
-export const writeLiveDraft = (draft: SessionDraft, storage = browserStorage()): void =>
+export const writeLiveDraft = (draft: SessionDraft, storage: DraftStorage | undefined): void =>
   write(storage, LIVE_DRAFT_KEY, draft)
 
-export const clearLiveDraft = (storage = browserStorage()): void => remove(storage, LIVE_DRAFT_KEY)
+export const clearLiveDraft = (storage: DraftStorage | undefined): void => remove(storage, LIVE_DRAFT_KEY)
 
-export const readLogDraft = (storage = browserStorage()): PastDraft | undefined =>
+export const readLogDraft = (storage: DraftStorage | undefined): PastDraft | undefined =>
   read(storage, LOG_DRAFT_KEY, isPastDraft)
 
-export const writeLogDraft = (draft: PastDraft, storage = browserStorage()): void =>
+export const writeLogDraft = (draft: PastDraft, storage: DraftStorage | undefined): void =>
   write(storage, LOG_DRAFT_KEY, draft)
 
-export const clearLogDraft = (storage = browserStorage()): void => remove(storage, LOG_DRAFT_KEY)
+export const clearLogDraft = (storage: DraftStorage | undefined): void => remove(storage, LOG_DRAFT_KEY)
 
 export interface LegacyPrefs {
   found: boolean

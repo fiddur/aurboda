@@ -5,6 +5,8 @@ import {
   endOfDay,
   endOfMonth,
   endOfWeek,
+  formatISO,
+  min,
   startOfDay,
   startOfMonth,
   startOfWeek,
@@ -46,6 +48,10 @@ export const rangePresetOf = (start: Date, end: Date): RangePreset | null => {
     }) ?? null
   )
 }
+
+/** The local day a view stands for elsewhere: the one in its middle, or today when that lies ahead. */
+export const viewDay = (view: ViewRange, now: Date): string =>
+  formatISO(min([midpointOf(view.start, view.end), now]), { representation: 'date' })
 
 const shiftBy: Record<RangePreset, (date: Date, amount: number) => Date> = {
   day: addDays,

@@ -1068,16 +1068,16 @@ and activity in `biodata.json`. Nor the fasting zones and phases the app shows. 
 
 ## REST API and MCP
 
-| REST                                       | MCP                           | What it does                                    |
-| ------------------------------------------ | ----------------------------- | ----------------------------------------------- |
-| `GET /archive-imports/sources`             | `list_archive_import_sources` | The sources, their export steps and their paths |
-| `POST /archive-imports`                    | `start_archive_import`        | Start a run (`{ source }`)                      |
-| `POST /archive-imports/{id}/files`         | `import_archive_file`         | One file: `{ path, content_base64, encoding? }` |
-| `POST /archive-imports/{id}/check`         | `check_archive_import_paths`  | Which item paths are still needed (`{ paths }`) |
-| `POST /archive-imports/{id}/complete`      | `complete_archive_import`     | Finish a run, 200 entries per call              |
-| `GET /archive-imports?source=&limit=`      | `list_archive_imports`        | Runs, newest first                              |
-| `GET /archive-imports/{id}`                | `get_archive_import`          | One run with its counts and warnings            |
-| `GET /archive-imports/{id}/items?outcome=` | `list_archive_import_items`   | A run's items with their outcomes and messages  |
+| REST                                       | MCP                                          | What it does                                    |
+| ------------------------------------------ | -------------------------------------------- | ----------------------------------------------- |
+| `GET /archive-imports/sources`             | `list_archive_import_sources`                | The sources, their export steps and their paths |
+| `POST /archive-imports`                    | `start_archive_import`                       | Start a run (`{ source }`)                      |
+| `POST /archive-imports/{id}/files`         | `import_archive_file`                        | One file: `{ path, content_base64, encoding? }` |
+| `POST /archive-imports/{id}/check`         | `check_archive_import_paths`                 | Which item paths are still needed (`{ paths }`) |
+| `POST /archive-imports/{id}/complete`      | `complete_archive_import`                    | Finish a run, 200 entries per call              |
+| `GET /archive-imports?source=&limit=`      | `list_archive_imports`                       | Runs, newest first                              |
+| `GET /archive-imports/{id}`                | `list_archive_imports` (`id`)                | One run with its counts and warnings            |
+| `GET /archive-imports/{id}/items?outcome=` | `list_archive_imports` (`id`, `items: true`) | A run's items with their outcomes and messages  |
 
 A run that is not open answers `409` to files, check and complete; an unknown run `404`. Runs and
 items live in the user's database (`archive_import_runs`, `archive_import_items`).

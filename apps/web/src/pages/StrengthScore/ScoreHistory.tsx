@@ -2,6 +2,7 @@ import type { StrengthScoreGroup } from '@aurboda/api-spec'
 
 import { useMemo, useState } from 'preact/hooks'
 
+import { strengthChallengeLinks } from '../../components/challengePrefill'
 import { ChartMenu } from '../../components/charts/ChartMenu'
 import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
 import { scoreChartMenu } from '../../components/charts/scoreChartMenu'
@@ -45,7 +46,7 @@ const AllGroupsChart = ({ series }: { series: LineSeriesData[] }) => (
   </>
 )
 
-const ScoreMenu = ({ days, metric }: { days: number; metric: string }) => {
+const ScoreMenu = ({ days, group, metric }: { days: number; group?: StrengthScoreGroup; metric: string }) => {
   const menu = scoreChartMenu(metric, days)
   return (
     <ChartMenu
@@ -55,6 +56,7 @@ const ScoreMenu = ({ days, metric }: { days: number; metric: string }) => {
       extraWidgets={[
         { label: 'Add sparkline card', widget: (title) => menu.sparkline(title, newWidgetId()) },
       ]}
+      extraLinks={strengthChallengeLinks(group)}
     />
   )
 }
@@ -79,6 +81,7 @@ export const ScoreHistory = ({
     series === 'overall' || (series === ALL_GROUPS ? allAvailable : groups.includes(series))
       ? series
       : 'overall'
+  const group = shown === 'overall' || shown === ALL_GROUPS ? undefined : shown
   const data = useMemo(
     () => (shown === ALL_GROUPS ? [] : scoreSeries(query.data, shown)),
     [query.data, shown],
@@ -118,7 +121,7 @@ export const ScoreHistory = ({
             ))}
           </select>
           {metricOf && shown !== ALL_GROUPS && (
-            <ScoreMenu days={days} metric={metricOf(shown === 'overall' ? undefined : shown)} />
+            <ScoreMenu days={days} group={group} metric={metricOf(group)} />
           )}
         </div>
       </div>

@@ -5,6 +5,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { RangePreset } from './rangePreset'
 import type { Orientation } from './types'
 
+import { DayViewSwitch } from '../../components/DayViewSwitch'
+
 const PRESET_LABELS: Record<RangePreset, string> = { day: 'Day', month: 'Month', week: 'Week' }
 const PRESET_STEP_TITLES: Record<RangePreset, [string, string]> = {
   day: ['Previous day', 'Next day'],
@@ -23,6 +25,7 @@ interface TimelineControlsProps {
   onPreset: (preset: RangePreset) => void
   handleResetToToday: () => void
   viewLabel: string
+  listDate: string
   isFetching: boolean
 }
 
@@ -37,6 +40,7 @@ export const TimelineControls: FunctionComponent<TimelineControlsProps> = ({
   onPreset,
   handleResetToToday,
   viewLabel,
+  listDate,
   isFetching,
 }) => {
   const queryClient = useQueryClient()
@@ -46,6 +50,7 @@ export const TimelineControls: FunctionComponent<TimelineControlsProps> = ({
 
   return (
     <div class="timeline-controls">
+      {!isFullscreen && <DayViewSwitch current="timeline" date={listDate} />}
       <div class="timeline-nav">
         <button class="nav-btn" onClick={() => handleJumpDays(-30)} title="Back 1 month">
           {'<<'}
@@ -63,11 +68,11 @@ export const TimelineControls: FunctionComponent<TimelineControlsProps> = ({
           {'>>'}
         </button>
       </div>
-      <div class="timeline-range-presets" role="group" aria-label="Range">
+      <div class="segmented timeline-range-presets" role="group" aria-label="Range">
         {(['day', 'week', 'month'] as const).map((preset) => (
           <button
             key={preset}
-            class={`nav-btn timeline-range-preset${rangePreset === preset ? ' active' : ''}`}
+            class={`segmented-item${rangePreset === preset ? ' active' : ''}`}
             aria-pressed={rangePreset === preset}
             onClick={() => onPreset(preset)}
             type="button"

@@ -15,6 +15,8 @@ import {
   createApiBaseResolver,
   createChallengeDiscovery,
   parseActorUri,
+  parseChallengeList,
+  parsePeerProfile,
   sortDiscovered,
   toPublicChallengeListItem,
 } from './challenge-discovery.ts'
@@ -33,6 +35,7 @@ const spec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -116,6 +119,46 @@ const deps = (overrides: Partial<ChallengeDiscoveryDeps> = {}): ChallengeDiscove
   resolveApiBase: async (base) => ({ apiBase: `${base}/api`, kind: 'aurboda' }),
   webHost: WEB_HOST,
   ...overrides,
+})
+
+describe('reading a peer list item by item', () => {
+  const ctx = {
+    apiBaseUrl: 'https://peer.example/api',
+    now: NOW,
+    username: 'alice',
+    webHost: 'https://peer.example',
+  }
+  const improvement: ChallengeSpecFields = {
+    ...spec,
+    aggregation: 'pct_change',
+    pattern: 'strength_score',
+    unit: '%',
+  }
+
+  test('a challenge scored in an unknown way is skipped, the rest of the list stays', () => {
+    const known = [record('steps'), record('strength', { spec: improvement })].map((r) =>
+      buildChallengeListItem(r, ctx),
+    )
+    const list = parseChallengeList({
+      items: [{ ...known[0], scoring: 'elo' }, ...known, 'nonsense'],
+      kind: 'challengeList',
+    })
+    expect(list.items.map((i) => [i.name, i.scoring])).toEqual([
+      ['Challenge steps', 'sum'],
+      ['Challenge strength', 'percentChange'],
+    ])
+    expect(() => parseChallengeList({ items: [], kind: 'other' })).toThrow()
+  })
+
+  test('a profile listing keeps the challenges it can read', () => {
+    const listing = profile('alice', 'https://peer.example', [record('steps')])
+    const strange = {
+      ...listing.challenges![0],
+      spec: { ...listing.challenges![0].spec, aggregation: 'elo' },
+    }
+    expect(parsePeerProfile({ ...listing, challenges: [strange, ...listing.challenges!] })).toEqual(listing)
+    expect(parsePeerProfile({ success: true })).toEqual({ success: true })
+  })
 })
 
 describe('parseActorUri', () => {
@@ -328,6 +371,7 @@ describe('createChallengeDiscovery', () => {
       filter_value: undefined,
       measure: undefined,
       pattern: 'steps',
+      scorecard: undefined,
     })
   })
 

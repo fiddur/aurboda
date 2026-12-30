@@ -1,12 +1,16 @@
 import {
   type ActivityMeasure,
+  type ChallengeAggregation,
   type ChallengeSourceType,
   challengeRangeLabel,
   challengeTimePhrase,
   challengeTimeStatus,
   type ChallengeTimeStatus,
+  compareScores,
   getMetricDisplayName,
   measureSpecLabel,
+  type ScorecardDefinition,
+  standingScore,
 } from '@aurboda/api-spec'
 
 import type { ChallengeMemberRecord } from '../db/challenges.ts'
@@ -23,8 +27,10 @@ export interface ResolvedChallenge {
     source_type: ChallengeSourceType
     pattern: string
     unit: string
+    aggregation: ChallengeAggregation
     measure?: ActivityMeasure | null
     filter_value?: string | null
+    scorecard: Pick<ScorecardDefinition, 'name'> | null
   }
   start_ts: string
   end_ts: string
@@ -36,6 +42,7 @@ export interface ResolvedChallenge {
 }
 
 export interface ChallengeDescription {
+  aggregation: ChallengeAggregation
   measure: string
   unit: string
   range: string
@@ -48,12 +55,6 @@ export interface ChallengeDescription {
   theme: ChallengeTheme
 }
 
-const byTotalDesc = (a: OgChallengeMember, b: OgChallengeMember): number => {
-  if (a.total === null) return b.total === null ? 0 : 1
-  if (b.total === null) return -1
-  return b.total - a.total
-}
-
 /** `trail_running` → `Trail running`; activity-type ids have no display name yet. */
 const humanizeActivityType = (pattern: string): string => {
   const words = pattern.replaceAll(/[_-]+/g, ' ').trim()
@@ -64,14 +65,18 @@ const humanizeActivityType = (pattern: string): string => {
 export const cardMembers = (
   members: readonly Pick<
     ChallengeMemberRecord,
-    'cached_total' | 'display_name' | 'kind' | 'local_user' | 'status'
+    'cached_baseline' | 'cached_total' | 'display_name' | 'kind' | 'local_user' | 'status'
   >[],
   host: string,
+  aggregation: ChallengeAggregation,
 ): ResolvedChallenge['members'] =>
   members
     .filter((m) => m.status === 'active')
     .map((m) => ({
-      cached_total: m.cached_total,
+      cached_total:
+        m.cached_total === null
+          ? null
+          : standingScore(aggregation, { baseline: m.cached_baseline, total: m.cached_total }),
       display_name: m.display_name,
       is_host: m.kind === 'local' && m.local_user === host,
     }))
@@ -80,20 +85,26 @@ export const countJoined = (members: readonly { is_host: boolean }[]): number =>
   members.filter((m) => !m.is_host).length
 
 /** What is measured: the metric or activity, or for a measure spec the exercise and the measure ("Push-ups · most reps in a set"). */
-const measureLabel = (spec: ResolvedChallenge['spec']): string => {
+const measuredLabel = (spec: ResolvedChallenge['spec']): string => {
   if (spec.source_type === 'metric') return getMetricDisplayName(spec.pattern)
   if (!spec.measure) return humanizeActivityType(spec.pattern)
   return measureSpecLabel(spec.measure, spec.filter_value, humanizeActivityType(spec.pattern))
 }
 
+const measureLabel = (spec: ResolvedChallenge['spec']): string => {
+  if (spec.scorecard) return `${spec.scorecard.name} · points gained`
+  return spec.aggregation === 'pct_change' ? `${measuredLabel(spec)} · improvement` : measuredLabel(spec)
+}
+
 export const describeChallenge = (resolved: ResolvedChallenge, now: Date): ChallengeDescription => {
   const { end_ts, spec, start_ts, timezone } = resolved
   return {
+    aggregation: spec.aggregation,
     joined: countJoined(resolved.members),
     measure: measureLabel(spec),
     members: resolved.members
       .map((m) => ({ name: m.display_name, total: m.cached_total }))
-      .toSorted(byTotalDesc),
+      .toSorted((a, b) => compareScores(a.total, b.total)),
     phrase: challengeTimePhrase(start_ts, end_ts, timezone, now, 'en-GB'),
     range: challengeRangeLabel(start_ts, end_ts, timezone, 'en-GB'),
     status: challengeTimeStatus(start_ts, end_ts, now),

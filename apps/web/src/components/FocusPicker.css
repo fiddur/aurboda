@@ -1,0 +1,49 @@
+.focus-picker-hint {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.focus-picker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.875rem;
+}
+
+.focus-chip {
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--color-accent-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.focus-chip:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+.focus-chip[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--white);
+}
+
+.focus-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.focus-picker-save {
+  min-height: 44px;
+}
+
+.focus-picker-error {
+  margin: 0.5rem 0 0;
+  color: var(--color-danger-text);
+  font-size: 0.9rem;
+}

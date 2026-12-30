@@ -7,7 +7,7 @@
  */
 import type { ChangelogRelease, HomeAssistantSyncResult, TokenNeed } from '@aurboda/api-spec'
 
-import { tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
+import { isAdminTool, tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import {
@@ -85,6 +85,7 @@ import {
   missingToolNeed,
   READ_ONLY_CLIENT_INSTRUCTIONS,
   readOnlyClientMessage,
+  refuseAdminTools,
   refuseSessionOnlyTools,
   SESSION_ONLY_INSTRUCTIONS,
   sessionOnlyRefusals,
@@ -125,6 +126,7 @@ import { registerRecipeSiteTools } from './mcp/recipe-site-tools.ts'
 import { registerReminderTools } from './mcp/reminder-tools.ts'
 import { registerReportTools } from './mcp/report-tools.ts'
 import { mcpRequestBudgetError } from './mcp/request-budget.ts'
+import { retiredTool } from './mcp/retired-tools.ts'
 import { registerRouteTools } from './mcp/route-tools.ts'
 import { registerScorecardTools } from './mcp/scorecard-tools.ts'
 import { registerScreentimeCategoryTools } from './mcp/screentime-category-tools.ts'
@@ -133,6 +135,7 @@ import { registerSensitivityTools } from './mcp/sensitivity-tools.ts'
 import { registerSettingsTools } from './mcp/settings-tools.ts'
 import { registerSharedDashboardTools } from './mcp/shared-dashboard-tools.ts'
 import { registerSharedExerciseTools } from './mcp/shared-exercise-tools.ts'
+import { registerSourceConnectionTools } from './mcp/source-connection-tools.ts'
 import { registerStrengthPlanTools } from './mcp/strength-plan-tools.ts'
 import { registerSyncTools } from './mcp/sync-tools.ts'
 import { registerTestRunTools } from './mcp/test-run-tools.ts'
@@ -140,6 +143,7 @@ import { annotateTools } from './mcp/tool-annotations.ts'
 import { currentToolCall, mapToolCalls, trimToolCallArguments } from './mcp/tool-calls.ts'
 import { installToolCatalogue } from './mcp/tool-catalogue.ts'
 import { guardToolErrors } from './mcp/tool-errors.ts'
+import { registerTrackTaskTools } from './mcp/track-task-tools.ts'
 import { registerTrainingInstructionsTools } from './mcp/training-instructions-tools.ts'
 import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTrendTools } from './mcp/trend-tools.ts'
@@ -152,7 +156,7 @@ import { auditInfo } from './services/audit-log.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { validateAccessToken } from './services/oauth.ts'
-import { defaultPeopleDeps } from './services/people.ts'
+import { defaultPeopleDeps, listPersonPosts } from './services/people.ts'
 import { accountUploadLimiter } from './services/rate-limit.ts'
 import { getUserTimezone } from './services/settings.ts'
 import { isMutatingMcpTool, mcpToolCallNames } from './services/usage-channel.ts'
@@ -207,7 +211,7 @@ interface McpDeps {
   centralDb?: CentralDb
   authorizeApiToken?: ApiTokenAuth['authorizeTools']
   deductionQueue?: DeductionQueue
-  /** Open challenges from followed peers (`discover_challenges`). */
+  /** Open challenges from followed peers (`list_challenges`). */
   discoverChallenges?: DiscoverChallenges
   engineDeps?: DeductionEngineDeps
   feedDeliver?: FeedDeliver
@@ -240,7 +244,7 @@ interface McpDeps {
   /** The article preview (`preview_article`), shared with the REST route. */
   previewArticle?: ArticlePreviewer
   reactionActions?: ReactionActions
-  /** `reprocess_garmin_pushes`: queues the stored Connect with Garmin pushes for processing again. */
+  /** `run_source_task`: queues the stored Connect with Garmin pushes for processing again. */
   reprocessGarminPushes?: (user: string, since?: Date) => Promise<number>
   /** The tag actor host (`tag_actor_host` server setting); its accounts' boosts are hashtag feeds, not people. */
   tagActorHost?: () => Promise<string>
@@ -257,7 +261,7 @@ interface McpDeps {
   requestDumpLink?: DumpLinkIssuer
   stravaQueue?: StravaQueue
   sync?: SyncProvider
-  /** The Home Assistant location pull, bound to its deps (`sync_home_assistant`). */
+  /** The Home Assistant location pull, bound to its deps (`sync_source`). */
   syncHomeAssistant?: (
     user: string,
     options?: { fullResync?: boolean; startDate?: Date },
@@ -309,12 +313,14 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
     registerAutoshareRuleTools(server, user, deps.autosharePreviewDeps, deps.skipAutoshare)
   }
   registerNextcloudTools(server, user, deps.nextcloud)
+  registerSourceConnectionTools(server, user, { dropbox: deps.dropbox, nextcloud: deps.nextcloud })
   registerSyncTools(server, user, {
     dropbox: deps.dropbox,
     wahoo: deps.wahoo,
     garmin: deps.garmin,
     gravl: deps.gravl,
     homeAssistant: deps.homeAssistant,
+    nextcloud: deps.nextcloud,
     notifier: deps.onActivityMutated,
     onDetailSynced: deps.onActivityDetailSynced,
     onTrackWritten: deps.onTrackWritten,
@@ -343,7 +349,8 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
   registerReminderTools(server, user)
   registerCheckInTools(server, user, { ...checkInDeps, activityMutated: deps.onActivityMutated })
   registerTestRunTools(server, user)
-  registerPeopleTools(server, user, defaultPeopleDeps(deps.followActions?.resolve))
+  const peopleDeps = defaultPeopleDeps(deps.followActions?.resolve)
+  registerPeopleTools(server, user, peopleDeps)
   registerMealTools(server, user)
   registerNutrientRecommendationTools(server, user)
   if (deps.centralDb) {
@@ -372,6 +379,7 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
   registerReportTools(server, user)
   registerRouteTools(server, user)
   registerSegmentTools(server, user)
+  registerTrackTaskTools(server, user)
   registerSharedDashboardTools(server, user)
   registerDataSourceTools(server, user)
   registerArchiveImportTools(
@@ -395,6 +403,7 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
     followActions: deps.followActions,
     threadFederation: deps.threadFederation,
     followerActions: deps.followerActions,
+    listPersonPosts: (owner, personId, limit) => listPersonPosts(peopleDeps, owner, personId, limit),
     previewArticle: deps.previewArticle,
     publicTagActions: deps.publicTagActions,
     reactionActions: deps.reactionActions,
@@ -512,6 +521,15 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     res.status(refusal?.status ?? 401).json({ error: refusal?.message ?? 'Unauthorized' })
   }
 
+  /** False when it cannot be told: the tool then asks again, and answers that failure as any other. */
+  const isKnownNonAdmin = async (user: string): Promise<boolean> => {
+    try {
+      return (await deps.centralDb?.isAdmin(user)) === false
+    } catch {
+      return false
+    }
+  }
+
   const parseBody = json({ limit: '4mb' })
 
   // The credential comes first, so a caller without one cannot make the server parse a body.
@@ -525,7 +543,10 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       return
     }
 
-    const body = trimToolCallArguments(mapToolCalls(req.body, currentToolCall))
+    for (const name of mcpToolCallNames(req.body)) {
+      if (retiredTool(name)) recordUsage(user, 'retired', name)
+    }
+    const body = mapToolCalls(trimToolCallArguments(req.body), currentToolCall)
     const tools = mcpToolCallNames(body).filter((tool) => missingToolNeed(scopes, tool) === null)
     recordUse?.(tools.flatMap((tool) => (isSessionOnlyTool(tool) ? [] : (toolNeeds(tool) ?? []))))
     for (const tool of tools) {
@@ -535,6 +556,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       deps.accountGate && tools.some(isMutatingMcpTool) ? await safeRefusal(deps.accountGate, user) : null
 
     const server = createMcpServer(res.locals.credential, deps)
+    if (tools.some(isAdminTool) && (await isKnownNonAdmin(user))) refuseAdminTools(server)
     if (refusal) refuseMutatingTools(server, refusal)
     limitTools(server, scopes, (need) =>
       kind === 'oauth' ? readOnlyClientMessage(need) : apiTokenToolMessage(scopes, need),

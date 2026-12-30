@@ -60,19 +60,10 @@ const periodLockHelp =
 export const registerSharedDashboardTools = (server: McpServer, user: string) => {
   server.tool(
     'list_shared_dashboards',
-    'List the user’s shared dashboards (published, independently-editable copies of a dashboard config). Includes the slug, name, visibility, period lock (period_lock, period_fixed, period_from) and config for each.',
-    {},
-    async () => {
-      const records = await listSharedDashboards(user)
-      return jsonResponse(records.map(serialize))
-    },
-  )
-
-  server.tool(
-    'get_shared_dashboard',
-    'Get one of the user’s shared dashboards by ID: its slug, name, visibility, period lock and config.',
-    { id: z.string().uuid().describe('The shared dashboard ID') },
+    'List the user’s shared dashboards, or get one by `id` (published, independently-editable copies of a dashboard config). Includes the slug, name, visibility, period lock (period_lock, period_fixed, period_from) and config for each.',
+    { id: z.string().uuid().optional().describe('Only this shared dashboard') },
     async ({ id }) => {
+      if (id === undefined) return jsonResponse((await listSharedDashboards(user)).map(serialize))
       const record = await getSharedDashboardById(user, id)
       return record ? jsonResponse(serialize(record)) : errorResponse('Shared dashboard not found')
     },
@@ -153,7 +144,7 @@ export const registerSharedDashboardTools = (server: McpServer, user: string) =>
 
   server.tool(
     'get_dashboard_data',
-    "Get the data each widget of a dashboard renders, keyed by widget id: the home dashboard, or a shared dashboard by dashboard_id. A rolling dashboard answers each widget over its own lookback ending now, or, for a chart widget with a fixed `since` date, from that date to now (period and window are null). A calendar-period dashboard (config.period set) answers the latest finished period unless `period` is given (2026-10, 2026-W44 or 2026; it must be finished and match the granularity), with each figure compared against the previous period (previous_value, previous_* fields, trend_percent). A day overview card is answered only when its config has visible_to_visitors true, the switch that also shows it to visitors of a shared dashboard; it is null on a period dashboard. A latest activities card is always answered to you, with each activity's id; visitors of a shared dashboard get it only with visible_to_visitors, and without the ids. On a period dashboard it lists the latest activities inside the period. Activity timer and challenge cards are never answered; a challenge card's standings are read with get_joined_challenge or get_challenge_standings.",
+    "Get the data each widget of a dashboard renders, keyed by widget id: the home dashboard, or a shared dashboard by dashboard_id. A rolling dashboard answers each widget over its own lookback ending now, or, for a chart widget with a fixed `since` date, from that date to now (period and window are null). A calendar-period dashboard (config.period set) answers the latest finished period unless `period` is given (2026-10, 2026-W44 or 2026; it must be finished and match the granularity), with each figure compared against the previous period (previous_value, previous_* fields, trend_percent). A day overview card is answered only when its config has visible_to_visitors true, the switch that also shows it to visitors of a shared dashboard; it is null on a period dashboard. A latest activities card is always answered to you, with each activity's id; visitors of a shared dashboard get it only with visible_to_visitors, and without the ids. On a period dashboard it lists the latest activities inside the period. Activity timer and challenge cards are never answered; a challenge card's standings are read with get_challenge (participation_id, or id with view standings).",
     {
       dashboard_id: z
         .string()

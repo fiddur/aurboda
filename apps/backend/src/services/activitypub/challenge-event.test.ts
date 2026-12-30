@@ -24,6 +24,7 @@ const stepsSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -35,6 +36,7 @@ const bestSetSpec: ChallengeSpecFields = {
   filter_value: 'Push-ups',
   measure: 'max_reps',
   pattern: 'strength_training',
+  scorecard: null,
   source_type: 'activity_type',
   unit: 'reps',
 }

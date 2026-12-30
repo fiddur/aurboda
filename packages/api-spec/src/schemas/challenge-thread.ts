@@ -178,6 +178,17 @@ export const challengeThreadHideQuerySchema = z
 
 export type ChallengeThreadHideQuery = z.infer<typeof challengeThreadHideQuerySchema>
 
+export const setChallengeCommentHiddenToolSchema = z
+  .object({
+    challenge_url: challengeUrlSchema,
+    entry_id: z.string().uuid().meta({ description: 'Thread entry ID' }),
+    hidden: z.boolean().meta({ description: 'true to hide the entry, false to show it again' }),
+  })
+  .meta({
+    description: 'Input for hiding an entry of a challenge thread over MCP',
+    id: 'SetChallengeCommentHiddenToolInput',
+  })
+
 export const challengePostFollowBodySchema = z
   .object({
     challenge_url: challengeUrlSchema,

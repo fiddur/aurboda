@@ -1,3 +1,5 @@
+import type { ChallengeStanding } from '@aurboda/api-spec'
+
 /**
  * Integration test for challenge standings aggregation: a local member computed
  * in-process plus a remote member fetched (mocked) from a data endpoint, with
@@ -5,13 +7,31 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
 
+import type { ChallengeSpecFields } from '../db/index.ts'
 import type * as FederationModule from './challenge-federation.ts'
 
-import { _setDbForUser, createChallenge, insertTimeSeries, upsertChallengeMember } from '../db/index.ts'
-import { createRolePool } from '../db/pool.ts'
-import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import {
+  _setDbForUser,
+  createChallenge,
+  insertActivity,
+  insertTimeSeries,
+  listChallengeMembers,
+  upsertChallengeMember,
+  upsertUserSettings,
+} from '../db/index.ts'
+import { createRolePool, type UserDb } from '../db/pool.ts'
+import {
+  cleanTestDb,
+  createTestDatabase,
+  getTestUser,
+  startTestDb,
+  stopTestDb,
+  type TestDatabase,
+} from '../test/db-test-helper.ts'
 import { fetchMemberData } from './challenge-federation.ts'
+import { getOwnChallengeTests } from './challenge-scorecard.ts'
 import { getChallengeStandings } from './challenge-standings.ts'
+import { scorecardTemplates } from './scorecard/templates.ts'
 
 vi.mock('./challenge-federation.ts', async (importActual) => {
   const actual = await importActual<typeof FederationModule>()
@@ -56,6 +76,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'resting_heart_rate',
+        scorecard: null,
         source_type: 'metric',
         unit: 'bpm',
       },
@@ -136,6 +157,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'resting_heart_rate',
+        scorecard: null,
         source_type: 'metric',
         unit: 'bpm',
       },
@@ -187,6 +209,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },
@@ -231,6 +254,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },
@@ -276,6 +300,7 @@ describe('getChallengeStandings integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'resting_heart_rate',
+        scorecard: null,
         source_type: 'metric',
         unit: 'bpm',
       },
@@ -292,5 +317,301 @@ describe('getChallengeStandings integration', () => {
     const [standing] = await getChallengeStandings(user, challenge)
 
     expect(standing.buckets).toEqual([{ bucket_start: '2026-06-01T22:00:00.000Z', value: 50 }])
+  })
+
+  describe('scored by improvement', () => {
+    const start = new Date('2026-06-01T00:00:00Z')
+    const end = new Date('2026-07-01T00:00:00Z')
+    let otherDb: TestDatabase
+    let otherPool: UserDb
+
+    beforeAll(async () => {
+      otherDb = await createTestDatabase()
+      otherPool = createRolePool({ connectionString: otherDb.uri, max: 2 })
+      _setDbForUser('other', otherPool)
+    }, CONTAINER_TIMEOUT)
+
+    afterAll(async () => {
+      await otherPool.end()
+      await otherDb.drop()
+    })
+
+    const improvementSpec: ChallengeSpecFields = {
+      activity_type_id: null,
+      aggregation: 'pct_change',
+      bucket_size: '1d',
+      filter_field: null,
+      filter_value: null,
+      measure: null,
+      pattern: 'strength_score',
+      scorecard: null,
+      source_type: 'metric',
+      unit: '%',
+    }
+
+    const hosted = async (spec: ChallengeSpecFields, end_ts: Date = end) => {
+      const user = getTestUser()
+      const challenge = await createChallenge(user, {
+        announce_winner: true,
+        end_ts,
+        is_public: true,
+        name: 'Strength improvement',
+        spec,
+        start_ts: start,
+        timezone: 'UTC',
+      })
+      for (const local_user of [user, 'other']) {
+        await upsertChallengeMember(user, challenge.id, {
+          display_name: local_user,
+          identity_base_url: `https://local/u/${local_user}`,
+          kind: 'local',
+          local_user,
+        })
+      }
+      await upsertChallengeMember(user, challenge.id, {
+        data_endpoint_url: 'https://remote.example/challenge-data/u/tok',
+        display_name: 'remote-bob',
+        identity_base_url: 'https://remote.example/u/bob',
+        kind: 'remote',
+      })
+      return challenge
+    }
+
+    const read = (standings: ChallengeStanding[]) =>
+      standings.map(({ baseline, current, display_name, total }) => [display_name, total, baseline, current])
+
+    test('over the strength score: by percent, a member without a start value last', async () => {
+      const user = getTestUser()
+      const noon = (day: string) => new Date(`${day}T12:00:00Z`)
+      await insertTimeSeries(user, [
+        { metric: 'strength_score_chest', source: 'aurboda', time: noon('2026-05-31'), value: 60 },
+        { metric: 'strength_score_chest', source: 'aurboda', time: noon('2026-06-10'), value: 63 },
+      ])
+      const challenge = await hosted(improvementSpec)
+      vi.mocked(fetchMemberData).mockResolvedValue({
+        aggregation: 'pct_change',
+        baseline: 40,
+        buckets: [{ bucket_start: '2026-06-03T00:00:00.000Z', value: -2.5 }],
+        current: 39,
+        last_updated: null,
+        success: true,
+        total: -2.5,
+      })
+
+      const expected = [
+        [user, 5, 60, 63],
+        ['remote-bob', -2.5, 40, 39],
+        ['other', 0, null, null],
+      ]
+      const fresh = await getChallengeStandings(user, challenge)
+      expect(read(fresh)).toEqual(expected)
+      expect(fresh[0].buckets).toEqual([{ bucket_start: '2026-06-10T00:00:00.000Z', value: 5 }])
+
+      expect(fresh[0].breakdown?.[0]).toEqual({ baseline: 60, current: 63, id: 'chest' })
+      expect(fresh[2].breakdown?.[0]).toEqual({ baseline: null, current: null, id: 'chest' })
+
+      const cached = await getChallengeStandings(user, challenge)
+      expect(read(cached)).toEqual(expected)
+      expect(fetchMemberData).toHaveBeenCalledTimes(1)
+    })
+
+    test('over an exercise, and a member who cannot be fetched keeps the last known values', async () => {
+      const user = getTestUser()
+      const lift = (who: string, time: string, reps: number) =>
+        insertActivity(who, {
+          activity_type: 'strength_training',
+          data: { sets: [{ exercise: 'Push-up', reps, set_type: 'normal' }] },
+          end_time: new Date(new Date(time).getTime() + 3_600_000),
+          source: 'aurboda',
+          start_time: new Date(time),
+        })
+      await lift(user, '2026-05-20T17:00:00Z', 20)
+      await lift(user, '2026-06-10T17:00:00Z', 22)
+      await lift('other', '2026-05-21T17:00:00Z', 10)
+      await lift('other', '2026-06-11T17:00:00Z', 15)
+      const challenge = await hosted({
+        ...improvementSpec,
+        filter_field: 'sets.exercise',
+        filter_value: 'Push-up',
+        measure: 'max_reps',
+        pattern: 'strength_training',
+        scorecard: null,
+        source_type: 'activity_type',
+      })
+      vi.mocked(fetchMemberData).mockResolvedValueOnce({
+        aggregation: 'pct_change',
+        baseline: 10,
+        buckets: [],
+        current: 12,
+        last_updated: null,
+        success: true,
+        total: 20,
+      })
+      const expected = [
+        ['other', 50, 10, 15],
+        ['remote-bob', 20, 10, 12],
+        [user, 10, 20, 22],
+      ]
+      expect(read(await getChallengeStandings(user, challenge))).toEqual(expected)
+
+      vi.mocked(fetchMemberData).mockRejectedValue(new Error('timeout'))
+      const stale = await getChallengeStandings(user, challenge, { refresh: true })
+      expect(read(stale)).toEqual(expected)
+      expect(stale[1].stale).toBe(true)
+    })
+
+    describe('over an assessment', () => {
+      const { areas, name } = scorecardTemplates[0]
+      const spec: ChallengeSpecFields = {
+        ...improvementSpec,
+        aggregation: 'change',
+        pattern: 'scorecard',
+        scorecard: { areas, name },
+        source_type: 'scorecard',
+        unit: 'points',
+      }
+      const hang = (who: string, time: string, seconds: number) =>
+        insertActivity(who, {
+          activity_type: 'strength_training',
+          data: { sets: [{ exercise: 'Dead Hang', set_type: 'normal', time: seconds }] },
+          end_time: new Date(new Date(time).getTime() + 3_600_000),
+          source: 'aurboda',
+          start_time: new Date(time),
+        })
+      const vo2 = (who: string, time: string, value: number) =>
+        insertTimeSeries(who, [{ metric: 'vo2_max', source: 'manual', time: new Date(time), value }])
+      const testOf = (standing: ChallengeStanding, id: string) => standing.breakdown?.find((t) => t.id === id)
+
+      beforeEach(() => {
+        vi.mocked(fetchMemberData).mockResolvedValue({
+          aggregation: 'change',
+          baseline: 50,
+          breakdown: [
+            { baseline: 60, current: 500, id: 'vo2_max' },
+            { baseline: 10, current: 20, id: 'my_secret_test' },
+          ],
+          buckets: [],
+          current: 51,
+          last_updated: null,
+          source_type: 'scorecard',
+          success: true,
+          total: 1,
+        })
+      })
+
+      test('ranks by points gained and shows the tests of the card, whoever has a scorecard', async () => {
+        const user = getTestUser()
+        await upsertUserSettings(user, { sex: 'male' })
+        await vo2(user, '2026-05-01T08:00:00Z', 40)
+        await vo2(user, '2026-06-10T08:00:00Z', 45)
+        await hang(user, '2026-05-10T17:00:00Z', 30)
+        await hang(user, '2026-06-05T17:00:00Z', 45)
+        await hang('other', '2026-06-02T17:00:00Z', 45)
+        await hang('other', '2026-06-20T17:00:00Z', 60)
+        const challenge = await hosted(spec)
+
+        const standings = await getChallengeStandings(user, challenge)
+        expect(read(standings)).toEqual([
+          [user, 1.41, 6.56, 7.97],
+          ['remote-bob', 1, 50, 51],
+          ['other', 0.78, 2.34, 3.12],
+        ])
+        expect(testOf(standings[0], 'vo2_max')).toEqual({ baseline: 80, current: 90, id: 'vo2_max' })
+        expect(testOf(standings[0], 'dead_hang')).toEqual({ baseline: 50, current: 75, id: 'dead_hang' })
+        expect(testOf(standings[0], 'push_ups')).toEqual({ baseline: null, current: null, id: 'push_ups' })
+        expect(standings[0].buckets).toEqual([
+          { bucket_start: '2026-06-05T00:00:00.000Z', value: 0.78 },
+          { bucket_start: '2026-06-10T00:00:00.000Z', value: 0.63 },
+        ])
+        expect(standings[1].breakdown).toEqual([{ baseline: 60, current: 200, id: 'vo2_max' }])
+      })
+
+      test('one odd weighing does not decide a test relative to bodyweight', async () => {
+        const user = getTestUser()
+        const weighings = [
+          ['2026-05-20T06:00:00Z', 80],
+          ['2026-06-07T06:00:00Z', 80],
+          ['2026-06-08T06:00:00Z', 80],
+          ['2026-06-09T06:00:00Z', 65],
+        ] as const
+        await insertTimeSeries(
+          user,
+          weighings.map(([time, value]) => ({
+            metric: 'weight',
+            source: 'manual',
+            time: new Date(time),
+            value,
+          })),
+        )
+        await insertActivity(user, {
+          activity_type: 'strength_training',
+          data: {
+            sets: [{ exercise: 'Seated Leg Extension Machine', reps: 10, set_type: 'normal', weight: 60 }],
+          },
+          end_time: new Date('2026-05-20T18:00:00Z'),
+          source: 'aurboda',
+          start_time: new Date('2026-05-20T17:00:00Z'),
+        })
+        const standings = await getChallengeStandings(user, await hosted(spec))
+        const own = standings.find((s) => s.display_name === user)!
+        expect(testOf(own, 'leg_extension')).toEqual({
+          baseline: 100,
+          current: 107,
+          id: 'leg_extension',
+        })
+        expect(Date.now() - new Date(own.last_updated!).getTime()).toBeLessThan(60_000)
+      })
+
+      test('keeps a local member until something it follows from changes', async () => {
+        const user = getTestUser()
+        await hang(user, '2026-05-10T17:00:00Z', 30)
+        const challenge = await hosted(spec)
+        const cacheOf = async () =>
+          (await listChallengeMembers(user, challenge.id)).find((m) => m.local_user === user)
+
+        const standingOf = async () =>
+          (await getChallengeStandings(user, challenge)).find((s) => s.display_name === user)
+
+        const first = await standingOf()
+        const stored = await cacheOf()
+        expect(stored).toMatchObject({ cached_breakdown: first?.breakdown, cached_total: 0 })
+        expect(await standingOf()).toEqual(first)
+        expect((await cacheOf())?.last_fetched_at).toEqual(stored?.last_fetched_at)
+
+        await hang(user, '2026-06-05T17:00:00Z', 45)
+        expect((await standingOf())?.total).toBe(0.78)
+        expect((await cacheOf())?.cache_stamp).not.toBe(stored?.cache_stamp)
+      })
+
+      test('a member sees their own results on the tests, and nobody else theirs', async () => {
+        const user = getTestUser()
+        await vo2(user, '2026-06-10T08:00:00Z', 45)
+        await hang(user, '2026-05-10T17:00:00Z', 30)
+        await hang(user, '2026-06-05T17:00:00Z', 45)
+        const challenge = await hosted(spec)
+        const own = (who: string) =>
+          getOwnChallengeTests({
+            challengeUrl: `https://local/u/${user}/${challenge.slug}`,
+            now: new Date('2026-06-15T00:00:00Z'),
+            user: who,
+            webHost: 'https://local',
+          })
+
+        const result = await own(user)
+        const rows = result.ok ? result.areas.flatMap((area) => area.rows) : []
+        expect(rows).toHaveLength(19)
+        expect(rows.find((row) => row.id === 'dead_hang')).toMatchObject({
+          current_points: 75,
+          points: 75,
+          start_points: 50,
+          unit: 's',
+          value: 45,
+        })
+        const vo2Row = rows.find((row) => row.id === 'vo2_max')
+        expect(vo2Row).toMatchObject({ missing: ['sex'], value: 45 })
+        expect(vo2Row).not.toHaveProperty('current_points')
+        expect(await own('other')).toMatchObject({ ok: false, status: 404 })
+      })
+    })
   })
 })

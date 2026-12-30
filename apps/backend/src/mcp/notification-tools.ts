@@ -1,6 +1,7 @@
 import {
   type ChangelogRelease,
   changelogQuerySchema,
+  markNotificationsReadToolSchema,
   notificationsQuerySchema,
   setNotificationPreferenceBodySchema,
   UUID_RE,
@@ -19,7 +20,7 @@ import {
   serializeNotification,
   setNotificationTypePreference,
 } from '../services/notifications.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, exactlyOneError, jsonResponse, type McpServer } from './helpers.ts'
 
 export const registerNotificationTools = (
   server: McpServer,
@@ -54,10 +55,15 @@ export const registerNotificationTools = (
   )
 
   server.tool(
-    'mark_notification_read',
-    'Mark one notification read by its ID. An already read one keeps its first read time, and a `confirm_wait` one stays unread for its first three days.',
-    { id: z.string().describe('The notification ID') },
-    async ({ id }) => {
+    'mark_notifications_read',
+    `Mark one notification read by its \`id\`, or every unread one with \`all: true\`. Give exactly one of id and all. A \`confirm_wait\` notification stays unread for its first three days.
+- id: answers the notification. An already read one keeps its first read time.
+- all: answers how many were \`updated\`.`,
+    { ...markNotificationsReadToolSchema.shape },
+    async ({ all, id }) => {
+      const notOne = exactlyOneError({ id, all: all || undefined })
+      if (notOne) return errorResponse(notOne)
+      if (id === undefined) return jsonResponse({ success: true, updated: await store.markAllRead(user) })
       const record = UUID_RE.test(id) ? await store.markRead(user, id) : null
       if (!record) return errorResponse('Notification not found')
       return jsonResponse({ notification: serializeNotification(record), success: true })
@@ -80,13 +86,6 @@ export const registerNotificationTools = (
       },
     )
   }
-
-  server.tool(
-    'mark_all_notifications_read',
-    'Mark every unread notification read. A `confirm_wait` notification stays unread for its first three days.',
-    {},
-    async () => jsonResponse({ success: true, updated: await store.markAllRead(user) }),
-  )
 
   server.tool(
     'list_notification_types',

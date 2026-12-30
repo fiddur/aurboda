@@ -15,7 +15,9 @@ import type { WebAuthnService } from '../services/webauthn.ts'
 
 import * as dbIndex from '../db/index.ts'
 import * as webauthnDb from '../db/webauthn.ts'
+import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
 import { createSignupBudget, RATE_LIMITS, type SignupBudget } from '../services/rate-limit.ts'
+import { createWaysIn, WAYS_IN_BUSY_ERROR, type WaysIn } from '../services/ways-in.ts'
 import { createTestConfirmations } from '../test/confirmations.ts'
 import { createWebAuthnRouter } from './webauthn-router.ts'
 
@@ -46,8 +48,10 @@ const buildApp = (
     authenticatedUser?: string | null
     invitation?: InvitationValidationResult
     loginMethods?: number
+    now?: () => Date
     recordPasskeyCount?: (username: string) => Promise<void>
     signupBudget?: SignupBudget
+    waysIn?: Pick<WaysIn, 'changeSignedIn'>
   } = {},
 ) => {
   const app = express()
@@ -82,12 +86,18 @@ const buildApp = (
         validateInvitationToken: vi.fn(async () => options.invitation ?? { valid: true }),
       } as unknown as InvitationAuth,
       loginMethods: options.loginMethods === undefined ? undefined : async () => options.loginMethods!,
+      now: options.now,
       recordPasskeyCount: options.recordPasskeyCount,
       signupBudget: options.signupBudget ?? createSignupBudget(Date.now),
       userDb: {} as Client,
+      waysIn: options.waysIn ?? createWaysIn({ auth: { getUsernameFromToken: () => 'alice' } }),
       webAuthn: webAuthn as WebAuthnService,
     }),
   )
+  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const status = isHttpError(err) ? err.status : 500
+    res.status(status).json(errorResponseBody(err, status))
+  })
   return app
 }
 
@@ -185,6 +195,24 @@ describe('POST /webauthn/auth/verify', () => {
     expect(await confirmations.confirmedUntil('alice', res.body.token)).toBeInstanceOf(Date)
     // The response must not contain a refresh field — it was deliberately removed.
     expect(res.body).not.toHaveProperty('refresh')
+  })
+
+  test('the session counts from before the passkey was checked', async () => {
+    const checkedFrom = Date.UTC(2026, 11, 25, 12)
+    let clock = checkedFrom
+    const createToken = vi.fn(() => 'fake-token')
+    const app = buildApp(
+      {
+        verifyAuthentication: async () => {
+          clock += 1000
+          return { user: 'alice', verified: true }
+        },
+      },
+      { confirmations: createTestConfirmations({ auth: { createToken } }), now: () => new Date(clock) },
+    )
+    const res = await supertest(app).post('/webauthn/auth/verify').send({ response_json: '{}' })
+    expect(res.status).toBe(200)
+    expect(createToken).toHaveBeenCalledExactlyOnceWith('alice', { issuedAt: new Date(checkedFrom) })
   })
 })
 
@@ -862,6 +890,23 @@ describe('DELETE /webauthn/credentials/:id', () => {
     const res = await supertest(app).delete('/webauthn/credentials/cred-1')
     expect(res.status).toBe(200)
     expect(recordPasskeyCount).toHaveBeenCalledWith('alice')
+  })
+
+  test('503 without deleting when another change does not finish in time', async () => {
+    const deleteCredential = vi.fn(async () => true)
+    const changeSignedIn = vi.fn(
+      async (_username: string, _askingToken: string, _run: unknown): Promise<never> => {
+        throw httpError(503, WAYS_IN_BUSY_ERROR)
+      },
+    )
+    const app = buildApp({ deleteCredential }, { authenticatedUser: 'alice', waysIn: { changeSignedIn } })
+    const res = await supertest(app)
+      .delete('/webauthn/credentials/cred-1')
+      .set('Authorization', 'Bearer a-session')
+    expect(res.status).toBe(503)
+    expect(res.body).toEqual({ error: WAYS_IN_BUSY_ERROR, success: false })
+    expect(changeSignedIn).toHaveBeenCalledExactlyOnceWith('alice', 'a-session', expect.any(Function))
+    expect(deleteCredential).not.toHaveBeenCalled()
   })
 
   test('409 when it is the last way to log in', async () => {

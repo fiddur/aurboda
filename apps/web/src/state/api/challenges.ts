@@ -1,5 +1,7 @@
 import type {
   Challenge,
+  ChallengeOwnTestArea,
+  ChallengeOwnTestsResponse,
   ChallengeParticipation,
   ChallengeParticipationResponse,
   ChallengeParticipationsResponse,
@@ -16,11 +18,13 @@ import type {
   ChallengeThreadResponse,
   CreateChallengeBody,
   DiscoverChallengesResponse,
+  JoinChallengeBody,
   JoinedChallengeResponse,
   PublicChallengeResponse,
   PublicSharedDashboardResponse,
   PublicSharedExerciseResponse,
   UpdateChallengeBody,
+  UpdateChallengeParticipationBody,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -79,10 +83,13 @@ export const listMyChallengeParticipations = async (): Promise<ChallengeParticip
   return res.data.participations
 }
 
-export const joinChallengeByUrl = async (challengeUrl: string): Promise<ChallengeParticipation> => {
+export const joinChallengeByUrl = async (
+  challengeUrl: string,
+  options: Omit<JoinChallengeBody, 'challenge_url'> = {},
+): Promise<ChallengeParticipation> => {
   const res = await axios.post<ChallengeParticipationResponse>(
     `${API_URL}/challenges/join`,
-    { challenge_url: challengeUrl },
+    { challenge_url: challengeUrl, ...options },
     { headers: authHeaders() },
   )
   if (!res.data.participation) throw new Error(res.data.error ?? 'Failed to join challenge')
@@ -97,6 +104,15 @@ export const previewChallenge = async (challengeUrl: string): Promise<ChallengeP
   })
   if (!res.data.challenge) throw new Error(res.data.error ?? 'Failed to read the challenge')
   return res.data.challenge
+}
+
+export const updateChallengeParticipation = async (
+  participationId: string,
+  body: UpdateChallengeParticipationBody,
+): Promise<void> => {
+  await axios.patch(`${API_URL}/challenges/participations/${participationId}`, body, {
+    headers: authHeaders(),
+  })
 }
 
 export const leaveChallenge = async (participationId: string): Promise<void> => {
@@ -146,6 +162,22 @@ export const fetchPublicChallengeStandings = async (
     { params: options.bustCache ? { _: Date.now() } : undefined },
   )
   return res.data.members ?? []
+}
+
+/** The user's own results on an assessment challenge's tests; null when they are not in it. */
+export const fetchOwnChallengeTests = async (
+  challengeUrl: string,
+): Promise<ChallengeOwnTestArea[] | null> => {
+  try {
+    const res = await axios.get<ChallengeOwnTestsResponse>(`${API_URL}/challenges/own-tests`, {
+      headers: authHeaders(),
+      params: { challenge_url: challengeUrl },
+    })
+    return res.data.areas ?? null
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) return null
+    throw new Error(apiErrorMessage(error, 'Couldn’t load your tests.'))
+  }
 }
 
 /** A challenge the user joined, as their own server shows it; `null` when they are not in it. */

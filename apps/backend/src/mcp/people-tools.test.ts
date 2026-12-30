@@ -42,7 +42,6 @@ describe('people tools', () => {
       'list_important_dates',
       'list_people',
       'list_person_activities',
-      'list_person_posts',
       'merge_people',
       'restore_person',
       'update_person',
@@ -97,7 +96,6 @@ describe('people tools', () => {
     })
     const { person } = await call('add_person', { name: 'Bo' })
     expect(await call('update_person', { id: person.id })).toHaveProperty('error')
-    expect(await call('list_person_posts', { id: person.id })).toHaveProperty('error')
   })
 
   test('dates and the important dates', async () => {

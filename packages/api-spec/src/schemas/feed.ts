@@ -1321,6 +1321,39 @@ export const followTagBodySchema = z
 
 export type FollowTagBody = z.infer<typeof followTagBodySchema>
 
+export const followAccountToolSchema = z
+  .object({
+    handle: followActorBodySchema.shape.handle.optional(),
+    tag: followTagBodySchema.shape.tag.optional(),
+  })
+  .meta({ description: 'Input for following an account or a hashtag over MCP', id: 'FollowAccountToolInput' })
+
+const followedAccountIdSchema = z.string().uuid().optional().meta({
+  description: 'An account you follow: the local follow id, from list_follows (kind following)',
+})
+
+const followedHashtagSchema = followTagBodySchema.shape.tag
+  .optional()
+  .meta({ description: 'A hashtag you follow, with or without `#`' })
+
+export const unfollowAccountToolSchema = z
+  .object({ id: followedAccountIdSchema, tag: followedHashtagSchema })
+  .meta({
+    description: 'Input for unfollowing an account or a hashtag over MCP',
+    id: 'UnfollowAccountToolInput',
+  })
+
+export const setFollowNotifyToolSchema = z
+  .object({
+    id: followedAccountIdSchema,
+    notify_on_post: updateFollowingBodySchema.shape.notify_on_post,
+    tag: followedHashtagSchema,
+  })
+  .meta({
+    description: 'Input for turning the notifications of a follow on or off over MCP',
+    id: 'SetFollowNotifyToolInput',
+  })
+
 /** A followed hashtag: the follow of its tag actor (`<tag>@<tag actor host>`), plus the tag. */
 export const followedTagSchema = followingActorSchema
   .extend({ tag: z.string().meta({ description: 'The followed hashtag, lowercase without `#`' }) })
@@ -1359,6 +1392,22 @@ export const followersQuerySchema = z
   .meta({ id: 'FollowersQuery' })
 
 export type FollowersQuery = z.infer<typeof followersQuerySchema>
+
+export const followKinds = ['following', 'followers', 'tags'] as const
+
+export type FollowKind = (typeof followKinds)[number]
+
+export const listFollowsToolSchema = z
+  .object({
+    kind: z.enum(followKinds).meta({
+      description:
+        'following: accounts you follow; followers: accounts that follow you; tags: hashtags you follow',
+    }),
+    status: followerStatusSchema.optional().meta({
+      description: 'Only for followers: `pending` (awaiting your approval), `accepted` or `all` (default)',
+    }),
+  })
+  .meta({ description: 'Input for listing follows over MCP', id: 'ListFollowsToolInput' })
 
 /**
  * A remote actor that follows this user. Internal delivery details (the
@@ -1556,6 +1605,30 @@ export const publicTagPostsQuerySchema = z
 
 export type PublicTagPostsQuery = z.infer<typeof publicTagPostsQuerySchema>
 
+export const postFeeds = ['mine', 'timeline', 'public_tag', 'person'] as const
+
+export type PostFeed = (typeof postFeeds)[number]
+
+export const listPostsToolSchema = z
+  .object({
+    cursor: feedPostsQuerySchema.shape.cursor.meta({
+      description: "Opaque cursor from a previous page's `next_cursor`; not for person",
+    }),
+    feed: z.enum(postFeeds).meta({
+      description:
+        'mine: published by you; timeline: received by you; public_tag: a public tag page; person: by one of your people',
+    }),
+    limit: feedPostsQuerySchema.shape.limit.unwrap().optional().meta({
+      description: 'Max posts to return (1–50, default 20); not for public_tag, whose pages are 20',
+    }),
+    person_id: z.string().optional().meta({ description: 'Only for person, which needs it: the person ID' }),
+    tag: hashtagInputSchema.optional().meta({
+      description:
+        'A hashtag such as `running`: public_tag needs it, and timeline lists only the entries carrying it',
+    }),
+  })
+  .meta({ description: 'Input for listing posts over MCP', id: 'ListPostsToolInput' })
+
 export const publicTagPostSchema = timelineEntrySchema
   .pick({
     actor_uri: true,
@@ -1624,6 +1697,19 @@ export const publicTagBlockSchema = z
   })
 
 export type PublicTagBlock = z.infer<typeof publicTagBlockSchema>
+
+export const setPublicTagPostHiddenToolSchema = z
+  .object({
+    hidden: z.boolean().meta({ description: 'true to hide the post, false to stop hiding it' }),
+    id: z.string().uuid().meta({
+      description:
+        'To hide: the post id (list_posts, feed public_tag); to show again: the hide id (list_hidden_public_tag_posts)',
+    }),
+  })
+  .meta({
+    description: 'Input for hiding a post from the public tag pages over MCP',
+    id: 'SetPublicTagPostHiddenToolInput',
+  })
 
 export const addPublicTagBlockBodySchema = z
   .object({
@@ -1890,6 +1976,19 @@ export const feedPostReactionSchema = z
   .meta({ id: 'FeedPostReaction' })
 
 export type FeedPostReaction = z.infer<typeof feedPostReactionSchema>
+
+export const settableReactions = ['like', 'boost'] as const
+
+export const setPostReactionToolSchema = z
+  .object({
+    id: z
+      .string()
+      .uuid()
+      .meta({ description: 'Home-timeline entry id (the `id` from list_posts, feed timeline)' }),
+    on: z.boolean().meta({ description: 'true to like or boost the post, false to take that back' }),
+    reaction: z.enum(settableReactions).meta({ description: 'like (favourite) or boost (reblog)' }),
+  })
+  .meta({ description: 'Input for liking or boosting a post over MCP', id: 'SetPostReactionToolInput' })
 
 /** Who liked, boosted or quoted one of the owner's posts, newest first. */
 export const feedPostReactionsResponseSchema = baseResponseSchema

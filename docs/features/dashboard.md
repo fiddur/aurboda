@@ -4,23 +4,36 @@ The Dashboard is the home page for logged-in users. It presents your key health 
 
 ## Get started guide
 
-Above the widgets, a new account sees a **Get started** checklist of five steps, each ticked off as
+Above the widgets, a new account sees a **Get started** checklist, each step ticked off as
 soon as Aurboda sees it happen:
 
 | Step                                | Done when                                                             |
 | ----------------------------------- | --------------------------------------------------------------------- |
+| What are you tracking?              | You press **Tailor my menu**, or already hid or pinned a page         |
 | Install the Android app             | Health Connect records arrived in the last 30 days                    |
-| Connect your watch or ring          | Garmin, Oura or Strava is connected                                   |
+| Connect your watch or ring          | A source is connected or an import is complete (see below)            |
+| Log your first activity or meal     | You logged one by hand in the last 30 days                            |
 | Track time at your computer         | ActivityWatch desktop screen time arrived in the last 7 days          |
 | Follow a friend or join a challenge | You follow someone or take part in a challenge                        |
 | Ask your data questions             | You press **Mark as done** (Aurboda cannot see your AI assistant ask) |
 
 The computer step carries the [one-line ActivityWatch installer](../activitywatch.md#quick-install)
-inline. The guide disappears once all five are done, or for good with **Hide this guide**. The
+inline.
+
+- **What are you tracking?** is the [question from Settings → Menu](menu.md#choosing-by-what-you-track) with nothing picked
+  yet. Once answered it says "Your menu is tailored", with a link to change it.
+- **The wearable step** counts Garmin, Oura, Strava, Gravl, Withings, Wahoo, Health Bridge and Dropbox, Nextcloud once a
+  folder of activity files is chosen, and any completed [import](../data-import.md).
+- **Log your first activity or meal** shows only while neither a wearable nor the Android app brings data.
+- **Steps for pages you hid are left out** and do not count: the computer step without Screen time, the friend step
+  without Feed, Challenges and Dashboards.
+
+The guide disappears once every step that shows is done, or for good with **Hide this guide**. The question and the first log
+do not keep it open by themselves, so an account that finished the guide before they existed does not get it back. The
 dismissal and the steps marked done by hand are user settings, so REST
 (`PATCH /api/user/settings`) and MCP (`update_user_settings`) read and set them too:
 `onboarding_dismissed_at` (an ISO date-time; `null` shows the guide again) and
-`onboarding_manual_done` (step ids: `android_app`, `wearable`, `computer_time`, `social`,
+`onboarding_manual_done` (step ids: `focus`, `android_app`, `wearable`, `computer_time`, `social`,
 `ask_ai`). While the guide shows, it makes a few small requests; once it is hidden, none.
 
 ## Default Layout
@@ -214,7 +227,8 @@ metrics section's add-widget dialog (source, plays from, limit, title) or throug
 [Querying media](../media.md#querying)), `limit` (1--10, default 3; a place list shows at most 5), optional `lookback_days` (default
 30; a period dashboard uses its period) and optional `title` (default "Top artists", "Top albums",
 "Top tracks", "Top apps" or "Top places"). Data comes from `GET /media/plays/top` (MCP:
-`query_top_media`), `GET /productivity/top-apps` (`query_top_apps`) and
+`get_media_summary` with `view: "top"`), `GET /productivity/top-apps` (`query_screen_time` with
+`view: "top_apps"`) and
 `GET /locations/places-summary` (`get_places_summary`).
 
 ### Places Card
@@ -380,7 +394,7 @@ dashboard.
 - **API.** No endpoint of its own: `POST /activities/start`, `POST /activities/{id}/stop`,
   `DELETE /activities/{id}`, `POST /activities`, `GET /activities/running` and `GET /activities`
   (MCP: `start_activity`, `stop_activity`, `delete_activity`, `add_activity`,
-  `list_running_activities`, `query_activities`).
+  `get_recent_activities` with `window: "running"`, `query_activities`).
 
 ### Challenge
 
@@ -415,7 +429,8 @@ offered in chart sections, not on a period dashboard.
   `get_dashboard_data` give no entry for it. The layout is saved with `PUT /dashboard`
   (`set_dashboard_layout`); the card reads `GET /challenges`, `GET /challenges/participations/mine`,
   `GET /challenges/participations/:id` and `GET /public/:user/:slug` with its `/standings` (MCP:
-  `list_challenges`, `list_joined_challenges`, `get_joined_challenge`, `get_challenge_standings`).
+  `list_challenges` of kind `hosted` and `joined`, and `get_challenge` with `participation_id` or with `id`
+  and `view: "standings"`).
 
 ### Correlation Impact
 

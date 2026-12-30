@@ -11,6 +11,7 @@ import { hasDuplicateTimerIds } from '@aurboda/api-spec'
 
 import type { Queryable } from './pool.ts'
 
+import { httpError } from '../http-error.ts'
 import {
   catalogAdoptionChain,
   findCatalogActivityType,
@@ -90,12 +91,12 @@ const validateParentTypeUpdate = async (
 ): Promise<void> => {
   if (candidateParent === null) return
   if (candidateParent === name) {
-    throw new Error('parent_type cannot reference the type itself')
+    throw httpError(400, 'parent_type cannot reference the type itself')
   }
   const parentExists = await activityTypeExists(user, candidateParent)
-  if (!parentExists) throw new Error(`parent_type "${candidateParent}" does not exist`)
+  if (!parentExists) throw httpError(400, `parent_type "${candidateParent}" does not exist`)
   if (await wouldCreateCycle(user, name, candidateParent)) {
-    throw new Error(`setting parent_type to "${candidateParent}" would create a cycle`)
+    throw httpError(400, `setting parent_type to "${candidateParent}" would create a cycle`)
   }
 }
 
@@ -104,7 +105,7 @@ const validateParentTypeUpdate = async (
  * a cycle. Walks candidateParent's ancestor chain via recursive CTE; if
  * typeName appears in that chain, the edge would close a loop.
  */
-async function wouldCreateCycle(
+export async function wouldCreateCycle(
   db: string | Queryable,
   typeName: string,
   candidateParent: string,
@@ -202,10 +203,10 @@ const insertDefinitionRow = async (
   const aliases = normalizeAliases(def.name, def.aliases)
   if (def.parent_type) {
     if (def.parent_type === def.name) {
-      throw new Error('parent_type cannot reference the type itself')
+      throw httpError(400, 'parent_type cannot reference the type itself')
     }
     const parentExists = await activityTypeExists(db, def.parent_type)
-    if (!parentExists) throw new Error(`parent_type "${def.parent_type}" does not exist`)
+    if (!parentExists) throw httpError(400, `parent_type "${def.parent_type}" does not exist`)
   }
   const result = await query(
     db,
@@ -564,8 +565,8 @@ const mergeInTransaction = async (
   if (await wouldCreateCycle(tx, sourceName, targetName)) {
     await query(
       tx,
-      `UPDATE activity_type_definitions SET parent_type = NULLIF($1, name), updated_at = NOW() WHERE name = $2`,
-      [sourceDef.parent_type ?? null, targetName],
+      `UPDATE activity_type_definitions SET parent_type = NULLIF(NULLIF($1, name), $3), updated_at = NOW() WHERE name = $2`,
+      [sourceDef.parent_type ?? null, targetName, sourceName],
     )
   }
   await query(

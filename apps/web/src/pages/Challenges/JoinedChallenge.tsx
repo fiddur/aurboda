@@ -8,13 +8,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 
 import { fetchChallengeThreadAsViewer, fetchJoinedChallenge, leaveChallenge } from '../../state/api'
+import { auth } from '../../state/auth'
 import { usePageTitle } from '../../utils/pageTitle'
 import '../PublicDashboard/style.css'
 import { ChallengeThread } from './ChallengeThread'
+import { hasUpdates, UpdatesSwitch } from './ChallengeUpdates'
 import { ChallengeView } from './ChallengeView'
 import { hostPageLink } from './joined-link'
+import { ownProfileUrl } from './own-tests'
+import { OwnTests } from './OwnTests'
 import { formatChallengeWindow } from './race-series'
-import { describeSpec } from './spec-label'
+import { describeSpecWithUnit } from './spec-label'
 import './style.css'
 
 function ParticipationSummary({ participation }: { participation: ChallengeParticipation }) {
@@ -25,7 +29,7 @@ function ParticipationSummary({ participation }: { participation: ChallengeParti
         <span class="public-attribution">{participation.host_identity}</span>
       </div>
       <p class="challenge-view-meta">
-        {describeSpec(participation.spec)} ({participation.spec.unit}) ·{' '}
+        {describeSpecWithUnit(participation.spec)} ·{' '}
         {formatChallengeWindow(participation.start_ts, participation.end_ts, participation.timezone)}
       </p>
       <p class="public-muted">Standings are on the host’s page.</p>
@@ -88,6 +92,13 @@ export function JoinedChallenge() {
   }
 
   const hostLink = hostPageLink(data.host_page_url)
+  const ownTests = (
+    <OwnTests
+      challengeUrl={participation.challenge_url}
+      endTs={participation.end_ts}
+      spec={participation.spec}
+    />
+  )
   const actions = (
     <>
       {hostLink && (
@@ -114,11 +125,14 @@ export function JoinedChallenge() {
           loading={false}
           attribution={<span class="public-attribution">{participation.host_identity}</span>}
           actions={actions}
+          ownTests={ownTests}
+          you={ownProfileUrl(window.location.origin, auth.value.user)}
         />
       ) : (
         <>
           <ParticipationSummary participation={participation} />
           <div class="challenge-view-actions">{actions}</div>
+          {ownTests}
         </>
       )}
 
@@ -126,6 +140,11 @@ export function JoinedChallenge() {
         challengeUrl={participation.challenge_url}
         queryKey={['challengeThread', 'joined', id]}
         fetchPage={(cursor) => fetchChallengeThreadAsViewer(participation.challenge_url, cursor)}
+        updates={
+          hasUpdates(participation) && (
+            <UpdatesSwitch checked={participation.announce_updates} id={participation.id} kind="joined" />
+          )
+        }
       />
     </div>
   )

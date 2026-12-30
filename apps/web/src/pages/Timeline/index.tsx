@@ -40,14 +40,19 @@ import { fetchWindowFromRange } from './fetchRange'
 import { findOverlappingScrobbles } from './findOverlappingScrobbles'
 import { formatTimelineTick } from './formatting'
 import { importantDatesWindow } from './importantDatesWindow'
-import { isMultiDaySpan, type RangePreset } from './rangePreset'
+import { isMultiDaySpan, type RangePreset, viewDay } from './rangePreset'
 import { TimelineContextMenu } from './TimelineContextMenu'
 import { TimelineControls } from './TimelineControls'
 import { TimelineLegend } from './TimelineLegend'
 import { buildTooltipHtml } from './tooltipBuilder'
 import { useTimelineContextMenu } from './useTimelineContextMenu'
 import { useTimelineData } from './useTimelineData'
-import { _initialHash, useTimelineNavigation } from './useTimelineNavigation'
+import {
+  followViewHash,
+  keepViewHash,
+  openViewFromHash,
+  useTimelineNavigation,
+} from './useTimelineNavigation'
 import { HORIZONTAL_MARGIN, useTimelineZoom, VERTICAL_MARGIN } from './useTimelineZoom'
 import { layoutVerticalTracks, verticalTrackSpecs } from './verticalLayout'
 import { buildViewHash, getDefaultOrientation, replaceViewHash } from './viewHash'
@@ -55,10 +60,13 @@ import './style.css'
 
 // eslint-disable-next-line complexity -- D3 visualization component
 export const Timeline = () => {
+  const { route, url } = useLocation()
+  const [openingHash] = useState(openViewFromHash)
+
   // Declared before the navigation hook so we can derive the time-axis pixel
   // dimension (#658 pixel-aware collapse depth) from the current orientation.
   const [orientation, setOrientation] = useState<Orientation>(
-    () => _initialHash.orientation ?? getDefaultOrientation(),
+    () => openingHash.orientation ?? getDefaultOrientation(),
   )
 
   const orientationRef = useRef(orientation)
@@ -133,7 +141,7 @@ export const Timeline = () => {
   }, [isFullscreen])
 
   const [hiddenCategories, setHiddenCategories] = useState<Set<LegendCategory>>(
-    () => new Set(_initialHash.hide),
+    () => new Set(openingHash.hide),
   )
   const hiddenCategoriesRef = useRef<Set<LegendCategory>>(hiddenCategories)
   hiddenCategoriesRef.current = hiddenCategories
@@ -178,21 +186,34 @@ export const Timeline = () => {
 
   const timelinePath = useRef(window.location.pathname)
 
+  const shownHash = useCallback(
+    () => buildViewHash(viewStart.value, viewEnd.value, hiddenCategoriesRef.current, orientationRef.current),
+    [],
+  )
+
+  const followAddress = useCallback(() => {
+    const asked = followViewHash(timelinePath.current, shownHash())
+    if (!asked) return
+    setHiddenCategories(new Set(asked.hide))
+    setOrientation(asked.orientation ?? getDefaultOrientation())
+  }, [])
+
+  // A link pushes its hash without a `hashchange`, and an address typed over another hash does not change `url`.
+  useEffect(followAddress, [url])
+  useEffect(() => {
+    window.addEventListener('hashchange', followAddress)
+    return () => window.removeEventListener('hashchange', followAddress)
+  }, [])
+
+  useEffect(() => keepViewHash(timelinePath.current, shownHash), [])
+
   // Sync view state + orientation → URL hash
-  useSignalEffect(() => {
-    const hash = buildViewHash(
-      viewStart.value,
-      viewEnd.value,
-      hiddenCategoriesRef.current,
-      orientationRef.current,
-    )
-    replaceViewHash(timelinePath.current, hash)
-  })
+  useSignalEffect(() => replaceViewHash(timelinePath.current, shownHash()))
 
   useEffect(() => {
     const hash = buildViewHash(viewStart.value, viewEnd.value, hiddenCategories, orientation)
     replaceViewHash(timelinePath.current, hash)
-  }, [hiddenCategories, orientation])
+  }, [hiddenCategories, orientation, url])
 
   const queryClient = useQueryClient()
   const dailyPickMutation = useMutation({
@@ -257,7 +278,6 @@ export const Timeline = () => {
   )
   const showCommentsTrack = commentItems.length > 0 || dayMarkers.length > 0
 
-  const { route } = useLocation()
   const handleDayMarkerClick = useCallback(
     (group: AllDayMarkerGroup) => {
       const [first] = group.markers
@@ -1202,6 +1222,7 @@ export const Timeline = () => {
         onPreset={handleRangePreset}
         handleResetToToday={handleResetToToday}
         viewLabel={viewLabel}
+        listDate={viewDay({ end: effectiveViewEnd, start: effectiveViewStart }, new Date())}
         isFetching={isFetching}
       />
 

@@ -5,7 +5,7 @@
  * agree. The username scopes which per-user database to read; the unguessable
  * token is the capability.
  */
-import type { ChallengeDataResponse } from '@aurboda/api-spec'
+import { type ChallengeDataResponse, isChangeAggregation } from '@aurboda/api-spec'
 
 import { isValidUsername } from '../api/auth-routes.ts'
 import { getParticipationByToken, isMissingDatabase } from '../db/index.ts'
@@ -27,23 +27,26 @@ export const createChallengeDataRouter = (): TypedRouter => {
         if (!participation || participation.status === 'withdrawn') {
           return res.status(404).json({ error: 'Not found', success: false })
         }
-        const { buckets, last_updated, total } = await resolveMemberSeries(
+        const { baseline, breakdown, buckets, current, last_updated, total } = await resolveMemberSeries(
           username,
           participation.spec,
           participation.start_ts,
           participation.end_ts,
           participation.timezone,
         )
-        const { aggregation, filter_field, filter_value, measure } = participation.spec
+        const { aggregation, filter_field, filter_value, measure, source_type } = participation.spec
         res.setHeader('Cache-Control', 'public, max-age=60')
         res.json({
           aggregation,
           buckets,
           display_name: username,
           last_updated,
+          source_type,
           success: true,
           total,
           unit: participation.spec.unit,
+          ...(isChangeAggregation(aggregation) ? { baseline, current } : {}),
+          ...(breakdown ? { breakdown } : {}),
           ...(measure !== null ? { measure } : {}),
           ...(filter_field !== null ? { filter_field } : {}),
           ...(filter_value !== null ? { filter_value } : {}),

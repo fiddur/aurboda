@@ -13,9 +13,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToLong
 
 /**
@@ -67,6 +69,17 @@ fun standingColor(standing: ChallengeStanding, rankIndex: Int): Int =
 
 const val DAY_MILLIS: Long = 24L * 60 * 60 * 1000
 
+/** What the score counts: the unit, or for an improvement that it is one ("%" says little on its own). */
+fun challengeUnitLabel(unit: String, aggregation: ChallengeAggregation): String =
+    if (aggregation == ChallengeAggregation.pct_change) "improvement" else unit
+
+private fun challengeDetail(unit: String, aggregation: ChallengeAggregation): String =
+    when (aggregation) {
+        ChallengeAggregation.pct_change -> "improvement (%)"
+        ChallengeAggregation.change -> "$unit gained"
+        else -> "$unit · ${aggregation.value}"
+    }
+
 /** A challenge the widget can be pointed at: hosted by the user, or one they joined. */
 data class ChallengePick(
     val url: String,
@@ -96,7 +109,7 @@ fun challengePicks(hosted: List<Challenge>, joined: List<ChallengeParticipation>
             ChallengePick(
                 url = it.shareUrl,
                 name = it.name,
-                detail = "${it.spec.unit} · ${it.spec.aggregation.value}",
+                detail = challengeDetail(it.spec.unit, it.spec.aggregation),
                 hosted = true,
                 startTs = it.startTs,
                 endTs = it.endTs,
@@ -112,7 +125,7 @@ fun challengePicks(hosted: List<Challenge>, joined: List<ChallengeParticipation>
                 ChallengePick(
                     url = it.challengeUrl,
                     name = it.name,
-                    detail = "${it.spec.unit} · ${it.spec.aggregation.value}",
+                    detail = challengeDetail(it.spec.unit, it.spec.aggregation),
                     hosted = false,
                     startTs = it.startTs,
                     endTs = it.endTs,
@@ -200,6 +213,18 @@ data class RacePoint(val timeMillis: Long, val value: Double)
 /** One member's line in the race chart. */
 data class RaceSeries(val color: Int, val points: List<RacePoint>)
 
+/** The values the race chart's height spans; 0 is always among them. */
+data class RaceRange(val min: Double, val max: Double)
+
+/** From 0 to just above the leading line, and from just below the last one when an improvement has gone below 0. */
+fun raceRange(series: List<RaceSeries>): RaceRange {
+    val values = series.flatMap { s -> s.points.map { it.value } }
+    val lowest = min(0.0, values.minOrNull() ?: 0.0)
+    val highest = max(0.0, values.maxOrNull() ?: 0.0)
+    if (lowest == 0.0 && highest == 0.0) return RaceRange(0.0, 1.0)
+    return RaceRange(lowest * 1.05, highest * 1.05)
+}
+
 /**
  * The bucket length the standings were aggregated with, inferred as the smallest
  * gap between consecutive bucket starts of any member (the host doesn't send it
@@ -285,24 +310,41 @@ data class LeaderboardRow(
     val total: Double,
     /** The signed-in user's own row (rendered emphasised). */
     val isMe: Boolean,
+    /** False for a member of an improvement challenge who has no start value yet; [total] is then 0. */
+    val hasResult: Boolean = true,
 )
+
+/** Scored from each member's own start, so nothing is scored without one. The twin of `isChangeAggregation` in `packages/api-spec`. */
+private fun isChange(aggregation: ChallengeAggregation): Boolean =
+    aggregation == ChallengeAggregation.pct_change || aggregation == ChallengeAggregation.change
+
+/** What a member is ranked by, null without a result. The twin of `standingScore` in `packages/api-spec`. */
+private fun standingScore(aggregation: ChallengeAggregation, standing: ChallengeStanding): Double? =
+    if (isChange(aggregation) && standing.baseline == null) null else standing.total
 
 /**
  * Active members in leaderboard order, each with its member colour and
  * competition rank: equal totals share a rank and the next rank skips (1, 1, 3),
  * so a tie for first is two winners — the same ranking the host's completion
- * post uses.
+ * post uses. A member without a result comes after everyone who has one.
  */
-fun leaderboard(standings: List<ChallengeStanding>, myIdentityUrl: String?): List<LeaderboardRow> {
+fun leaderboard(
+    standings: List<ChallengeStanding>,
+    myIdentityUrl: String?,
+    aggregation: ChallengeAggregation = ChallengeAggregation.sum,
+): List<LeaderboardRow> {
     val me = myIdentityUrl?.trimEnd('/')
     val active = standings.filter { it.status == ChallengeStanding.Status.active }
+    val scores = active.map { standingScore(aggregation, it) }
     return active.mapIndexed { i, s ->
+        val score = scores[i]
         LeaderboardRow(
-            rank = 1 + active.count { it.total > s.total },
+            rank = 1 + scores.count { it != null && (score == null || it > score) },
             name = s.displayName,
             color = standingColor(s, i),
             total = s.total,
             isMe = me != null && s.identityBaseUrl.trimEnd('/') == me,
+            hasResult = score != null,
         )
     }
 }
@@ -361,15 +403,21 @@ private fun joinNames(names: List<String>): String =
  * just the winner when the user isn't a member). Null while the challenge is
  * still running or when nobody scored — then there is no result to show.
  */
-fun challengeResultBanner(rows: List<LeaderboardRow>, ended: Boolean, unit: String): ChallengeResultBanner? {
+fun challengeResultBanner(
+    rows: List<LeaderboardRow>,
+    ended: Boolean,
+    unit: String,
+    aggregation: ChallengeAggregation = ChallengeAggregation.sum,
+): ChallengeResultBanner? {
     if (!ended) return null
     val winners = rows.filter { it.rank == 1 && it.total > 0 }
     if (winners.isEmpty()) return null
     val me = rows.firstOrNull { it.isMe }
     val winnerNames = joinNames(winners.map { it.name })
-    val winnerTotal = "${formatChallengeTotal(winners[0].total)} $unit"
+    val total = challengeTotalText(winners[0], aggregation)
+    val winnerTotal = if (aggregation == ChallengeAggregation.pct_change) total else "$total $unit"
     return when {
-        me == null -> ChallengeResultBanner("🏆", "$winnerNames won", winnerTotal)
+        me == null || !me.hasResult -> ChallengeResultBanner("🏆", "$winnerNames won", winnerTotal)
         // A 0 never medals (matches the web page / the announcement), so it falls through to "won · you finished #n".
         me.total <= 0 -> ChallengeResultBanner("🏆", "$winnerNames won", "$winnerTotal · you finished #${me.rank}")
         me.rank == 1 && winners.size == 1 -> ChallengeResultBanner("🏆", "You won!", winnerTotal)
@@ -464,6 +512,26 @@ fun planChallengeWidgetLayout(
 
 /** "138,989" — a whole-number total with locale grouping, like the web leaderboard. */
 fun formatChallengeTotal(total: Double): String = NumberFormat.getIntegerInstance().format(total.roundToLong())
+
+/** `+4.2`, `−3.1`, `0`. The twin of `formatSigned` in `packages/api-spec`. */
+fun formatSigned(value: Double): String {
+    val tenths = (abs(value) * 10).roundToLong()
+    val number = if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+    val sign = if (tenths == 0L) "" else if (value > 0) "+" else "−"
+    return "$sign$number"
+}
+
+/** `+14.2%`, `−3.1%`, `0%`. The twin of `formatPercentChange` in `packages/api-spec`. */
+fun formatPercentChange(value: Double): String = "${formatSigned(value)}%"
+
+/** A row's total: the change of an improvement or an assessment, "—" while there is none, else the whole number. */
+fun challengeTotalText(row: LeaderboardRow, aggregation: ChallengeAggregation): String =
+    when {
+        !row.hasResult -> "—"
+        aggregation == ChallengeAggregation.pct_change -> formatPercentChange(row.total)
+        aggregation == ChallengeAggregation.change -> formatSigned(row.total)
+        else -> formatChallengeTotal(row.total)
+    }
 
 /**
  * The widget's second line: the unit and where the challenge is in its window

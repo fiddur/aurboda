@@ -20,6 +20,7 @@ That file is the only one that defines a brand colour.
 | `--color-chrome-hover`  | `#173a66` | `#14294a` | hovered nav item                                                       |
 | `--color-chrome-active` | `#1d4270` | `#173357` | active nav item                                                        |
 | `--color-chrome-text`   | `#d6e2f0` | `#c3cfdd` | nav link text (active and brand text are `#fff`)                       |
+| `--color-chrome-danger` | `#fca5a5` | `#fca5a5` | an error on the chrome, such as a pin that could not be saved          |
 | `--color-accent`        | `#17707a` | `#4cc3cc` | links, text accents, outlines, focus rings, underlines, accent borders |
 | `--color-accent-hover`  | `#0f5a62` | `#8fe3e9` | hovered links and accents                                              |
 | `--color-accent-soft`   | `#e7f4f5` | `#11262b` | tinted backgrounds (selected rows, chips, hovered cards)               |

@@ -438,6 +438,38 @@ export const activityItemHistoryQuerySchema = z
 
 export type ActivityItemHistoryQuery = z.infer<typeof activityItemHistoryQuerySchema>
 
+export const activityViews = ['detail', 'neighbors', 'item_history', 'track'] as const
+
+export type ActivityView = (typeof activityViews)[number]
+
+export const getActivityToolSchema = z
+  .object({
+    field: activityItemHistoryQuerySchema.shape.field.optional().meta({
+      description:
+        'Only for item_history, which needs it: the item path to group by (list field and item field), e.g. sets.exercise',
+    }),
+    id: z.string().meta({
+      description:
+        'Activity ID, plain or with the "merged:" prefix of an activity merged from several sources',
+    }),
+    include_gps: z.boolean().optional().meta({
+      description: 'Only for detail: include the GPS trace if there is one (default true)',
+    }),
+    metrics: z.string().optional().meta({
+      description:
+        "Only for detail: comma-separated metric names, or 'all', to get as time series. Without it no series",
+    }),
+    same_field: activityNeighborsQuerySchema.shape.same_field.meta({
+      description:
+        'Only for neighbors: step only to activities with the same value of this data field, e.g. session_name',
+    }),
+    view: z.enum(activityViews).optional().meta({
+      description:
+        'detail (default); neighbors: the previous and next one; item_history: its items per value; track: its GPS points',
+    }),
+  })
+  .meta({ description: 'Input for reading one activity over MCP', id: 'GetActivityToolInput' })
+
 export const activityItemPreviousSchema = z
   .object({
     id: z.string().meta({ description: 'Activity ID, prefixed "merged:" when merged from several sources' }),

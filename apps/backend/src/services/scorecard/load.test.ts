@@ -136,6 +136,27 @@ describe('loadScorecardInputs', () => {
     expect(subjectAt(AT).bodyweight_kg).toBe(80)
   })
 
+  test('with a start reads results from then on, and all of the heights and weights', async () => {
+    const deps = fakeDeps()
+    const from = new Date('2026-01-01T00:00:00Z')
+    const { subjectChanges } = await loadScorecardInputs(
+      'alice',
+      areas(row('a', { reference: { per: 'bodyweight', value: 1 } })),
+      AT,
+      NOW,
+      deps,
+      from,
+    )
+    const starts = vi
+      .mocked(deps.getTimeSeriesWithSource)
+      .mock.calls.map(([, metric, start]) => [metric, start])
+    expect(starts).toEqual([
+      ['vo2_max', from],
+      ['weight', new Date(0)],
+    ])
+    expect(subjectChanges.length).toBeGreaterThan(0)
+  })
+
   test('units: built-in, custom, catalogue, record measure', async () => {
     const { unitOf } = await loadScorecardInputs('alice', areas(row('a', {})), AT, NOW, fakeDeps())
     const metric = (name: string) => row('x', { source: { metric: name, pick: 'latest', type: 'metric' } })

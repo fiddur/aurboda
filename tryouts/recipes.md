@@ -466,7 +466,7 @@ Oracles:
   a second followed tag, add none.
 - With `PATCH /api/feed/followed-tags/running {"notify_on_post":false}` a new post via that tag
   gets a timeline entry but no notification. Unknown tag → 404 `Not following that tag`; a
-  non-boolean → zod 400. MCP twin: `set_followed_tag_notify`.
+  non-boolean → zod 400. MCP twin: `set_follow_notify` with `tag`.
 - The same Announce with `object` = an own post (`${ORIGIN}/users/<user>/feed/<id>`) is a tag
   account boosting your post. A `feed_post_reaction` row is stored, but `boost_count` on
   `GET /api/feed`, `GET /api/feed/<id>/reactions` and MCP `list_feed_post_reactions` (arg `id`,
@@ -597,11 +597,12 @@ exercises both sides without seeding. Read the PNG back with the Read tool, or p
 
 ### The `/timeline` page (#979)
 
-- **Hash view state needs a real reload.** `/timeline` reads `#from=<ISO>&to=<ISO>&o=h|v` once, at
-  module load, into module-level signals. A `page.goto()` that changes only the hash is a
-  _same-document_ navigation, so the view silently keeps the previous range while `location.hash`
-  shows the new one. Always `page.goto(url)` then `page.reload({ waitUntil: 'domcontentloaded' })`
-  and a 3–4 s sleep (a signed-in page never reaches `networkidle0`, see Traps; #2464).
+- **Hash view state: reload to be sure.** `/timeline` reads
+  `#from=<ISO>&to=<ISO>&o=h|v` when it opens, and since #2718 also when the hash changes while it
+  is open. A `page.goto()` that changes only the hash is a _same-document_ navigation without a
+  load event to wait for, so for a first draw you can time: `page.goto(url)`, then
+  `page.reload({ waitUntil: 'domcontentloaded' })` and a 3–4 s sleep (a signed-in page never
+  reaches `networkidle0`, see Traps; #2464).
   Keep the ISO strings UTC-`Z` and encoded: `parseViewHash` uses `URLSearchParams`, which turns a
   literal `+02:00` into a space.
 - **Picking spans by pixels**: `timeAxisPixels = .timeline-chart-container clientWidth - 120`

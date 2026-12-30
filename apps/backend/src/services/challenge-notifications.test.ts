@@ -51,6 +51,7 @@ const spec = {
   filter_value: null,
   measure: null,
   pattern: 'distance',
+  scorecard: null,
   source_type: 'metric' as const,
   unit: 'km',
 }
@@ -76,7 +77,11 @@ const challenge = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord =>
 const member = (overrides: Partial<ChallengeMemberRecord> = {}): ChallengeMemberRecord => ({
   actor: null,
   actor_verified_at: null,
+  cache_stamp: null,
+  cached_baseline: null,
+  cached_breakdown: null,
   cached_buckets: null,
+  cached_current: null,
   cached_total: null,
   challenge_id: 'c1',
   data_endpoint_url: null,
@@ -111,18 +116,48 @@ describe('challengePlacing', () => {
   ]
 
   test('ranks active members by competition ranking, withdrawn members left out', () => {
-    expect(challengePlacing(standings, 'a')).toEqual({ member_count: 4, rank: 1, tied: false, total: 50 })
-    expect(challengePlacing(standings, 'd')).toEqual({ member_count: 4, rank: 4, tied: false, total: 10 })
+    expect(challengePlacing(standings, 'a', 'sum')).toEqual({
+      member_count: 4,
+      rank: 1,
+      tied: false,
+      total: 50,
+    })
+    expect(challengePlacing(standings, 'd', 'sum')).toEqual({
+      member_count: 4,
+      rank: 4,
+      tied: false,
+      total: 10,
+    })
   })
 
   test('marks a tie', () => {
-    expect(challengePlacing(standings, 'b')).toEqual({ member_count: 4, rank: 2, tied: true, total: 40 })
-    expect(challengePlacing(standings, 'c')).toMatchObject({ rank: 2, tied: true })
+    expect(challengePlacing(standings, 'b', 'sum')).toEqual({
+      member_count: 4,
+      rank: 2,
+      tied: true,
+      total: 40,
+    })
+    expect(challengePlacing(standings, 'c', 'sum')).toMatchObject({ rank: 2, tied: true })
+  })
+
+  test('of an improvement: no placing without a start value, and none of those tie with a score of 0', () => {
+    const improvement = [
+      { ...standing('new', 0), baseline: null },
+      { ...standing('same', 0), baseline: 40 },
+      { ...standing('up', 14.52), baseline: 62 },
+    ]
+    expect(challengePlacing(improvement, 'new', 'pct_change')).toBeNull()
+    expect(challengePlacing(improvement, 'same', 'pct_change')).toEqual({
+      member_count: 3,
+      rank: 2,
+      tied: false,
+      total: 0,
+    })
   })
 
   test('is null for a withdrawn member or someone not in the challenge', () => {
-    expect(challengePlacing(standings, 'gone')).toBeNull()
-    expect(challengePlacing(standings, 'nobody')).toBeNull()
+    expect(challengePlacing(standings, 'gone', 'sum')).toBeNull()
+    expect(challengePlacing(standings, 'nobody', 'sum')).toBeNull()
   })
 })
 
@@ -186,7 +221,13 @@ describe('notifyChallengeJoined', () => {
 })
 
 describe('challengeFinishedNotice', () => {
-  const base = { challengeUrl: `${WEB}/u/alice/aug`, link: '/u/alice/aug', name: 'August run', unit: 'km' }
+  const base = {
+    aggregation: 'sum' as const,
+    challengeUrl: `${WEB}/u/alice/aug`,
+    link: '/u/alice/aug',
+    name: 'August run',
+    unit: 'km',
+  }
 
   test('gives the placing, rounded to one decimal', () => {
     expect(
@@ -199,6 +240,17 @@ describe('challengeFinishedNotice', () => {
       title: 'August run has ended',
       type: 'challenge_finished',
     })
+  })
+
+  test('writes an improvement in percent', () => {
+    expect(
+      challengeFinishedNotice({
+        ...base,
+        aggregation: 'pct_change',
+        placing: { member_count: 3, rank: 2, tied: false, total: 14.23 },
+        unit: '%',
+      }).body,
+    ).toBe('You placed 2nd of 3 with +14.2%.')
   })
 
   test('says tied on a tie', () => {

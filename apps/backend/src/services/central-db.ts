@@ -62,6 +62,7 @@ import {
 } from './central-nutrient-recommendations.ts'
 import {
   createOidcApi,
+  ALTER_OIDC_CODES_COLUMNS,
   ALTER_OIDC_FLOWS_COLUMNS,
   ALTER_OIDC_PROVIDERS_COLUMNS,
   CREATE_OIDC_CODES_TABLE,
@@ -824,8 +825,9 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_OIDC_LINKS_TABLE)
       await client.query(CREATE_OIDC_FLOWS_TABLE)
       for (const stmt of ALTER_OIDC_FLOWS_COLUMNS) await client.query(stmt)
-      await client.query(CREATE_OIDC_CODES_TABLE)
-      for (const stmt of CREATE_OIDC_INDEXES) await client.query(stmt)
+      for (const stmt of [CREATE_OIDC_CODES_TABLE, ...ALTER_OIDC_CODES_COLUMNS, ...CREATE_OIDC_INDEXES]) {
+        await client.query(stmt)
+      }
 
       await client.query(CREATE_SHARED_NUTRIENT_RECOMMENDATIONS_TABLE)
       await deps.withTransaction((tx) => seedSharedNutrientRecommendations(tx))

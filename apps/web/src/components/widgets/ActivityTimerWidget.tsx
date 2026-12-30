@@ -7,50 +7,28 @@ import { useState } from 'preact/hooks'
 import type { Activity, ActivityTypeDefinition } from '../../state/api'
 import type { TimerRun } from '../TimerPlayer/timerRun'
 
-import { newTypeToCreate } from '../../pages/AddData/activityData'
 import { detailUrl } from '../../pages/Strength/constants'
-import {
-  addActivity,
-  addActivityTypeDefinition,
-  apiErrorMessage,
-  fetchActivities,
-  fetchActivityTypeCatalog,
-  fetchActivityTypeDefinitions,
-  fetchRunningActivities,
-  softDeleteActivity,
-  startActivity,
-  stopActivity,
-} from '../../state/api'
+import { apiErrorMessage, fetchActivities, softDeleteActivity } from '../../state/api'
 import { IconPreview } from '../IconPreview'
 import { DiscardButton } from '../RunningActivities/DiscardButton'
-import { invalidateRunningViews } from '../RunningActivities/queries'
-import { elapsedLabel, RUNNING_QUERY_KEY, runningAction, sinceLabel } from '../RunningActivities/runningModel'
+import { elapsedLabel, runningAction, sinceLabel } from '../RunningActivities/runningModel'
 import { timerAudio, timerRunner } from '../TimerPlayer/runner'
 import { activityTimerProgress, resumableTimer, timerProgress } from '../TimerPlayer/timerLabels'
 import { ResumeSoundsLink, TimerProgressBar } from '../TimerPlayer/TimerPlayer'
 import { useNow } from '../useNow'
+import { canUndo, isSingleTap, type TimerTile, timerTiles, todayLabel, todayMinutes } from './activityTimer'
+import { PlayIcon, PlusIcon } from './timerIcons'
 import {
-  cancelsCountIn,
-  canUndo,
-  isMisTap,
-  isSingleTap,
-  loggedLabel,
-  MIS_TAP_LABEL,
-  savedLabel,
-  switchStops,
-  type TimerTile,
-  timerTiles,
-  todayLabel,
-  todayMinutes,
-} from './activityTimer'
+  logMoment,
+  type Notice,
+  noticeLabel,
+  refreshTimerViews,
+  startCardTimer,
+  stopOrDiscard,
+  TODAY_QUERY_KEY,
+} from './timerStart'
+import { useTimerSources } from './useTimerSources'
 import './ActivityTimerWidget.css'
-
-const TODAY_QUERY_KEY = 'activity-timer-today'
-
-type Notice =
-  | { id: string; kind: 'saved'; label: string }
-  | { kind: 'mistap' }
-  | { at: Date; id: string; kind: 'logged' }
 
 type Action =
   | { kind: 'start'; type: string }
@@ -59,42 +37,10 @@ type Action =
   | { kind: 'log'; type: string }
   | { id: string; kind: 'undo'; type: string }
 
-type NoticePatch = Record<string, Notice | null>
-
 interface ActionResult {
-  notices: NoticePatch
+  notices: Record<string, Notice | null>
   openId?: string
 }
-
-const stopOrDiscard = async (id: string, start: Date): Promise<Notice> => {
-  const now = Date.now()
-  if (isMisTap(start, now)) {
-    await softDeleteActivity(id)
-    return { kind: 'mistap' }
-  }
-  await stopActivity(id)
-  return { id, kind: 'saved', label: savedLabel(start, now) }
-}
-
-const PlayIcon = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M8 5v14l11-7z" />
-  </svg>
-)
-
-const PlusIcon = () => (
-  <svg
-    width="22"
-    height="22"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2.5"
-    aria-hidden="true"
-  >
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-)
 
 const NoticeLine = ({
   notice,
@@ -107,11 +53,10 @@ const NoticeLine = ({
   busy: boolean
   onUndo: (id: string) => void
 }) => {
-  if (notice.kind === 'mistap') return <p class="activity-timer-notice">{MIS_TAP_LABEL}</p>
-  const label = notice.kind === 'saved' ? notice.label : loggedLabel(notice.at)
+  if (notice.kind === 'mistap') return <p class="activity-timer-notice">{noticeLabel(notice)}</p>
   return (
     <p class="activity-timer-notice">
-      {label}
+      {noticeLabel(notice)}
       {notice.kind === 'logged' && canUndo(notice.at, now) && (
         <>
           {' · '}
@@ -236,7 +181,7 @@ const IdleBody = ({
         onClick={onStart}
         disabled={disabled}
       >
-        {singleTap ? <PlusIcon /> : <PlayIcon />}
+        {singleTap ? <PlusIcon size={22} /> : <PlayIcon size={22} />}
       </button>
     </>
   )
@@ -316,23 +261,7 @@ export function ActivityTimerWidget({ config, note }: { config: ActivityTimerCon
   const singleTap = isSingleTap(config)
   const [notices, setNotices] = useState<Record<string, Notice>>({})
 
-  const running = useQuery({
-    queryFn: fetchRunningActivities,
-    queryKey: [...RUNNING_QUERY_KEY],
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
-  })
-  const { data: defs = [] } = useQuery({
-    queryFn: fetchActivityTypeDefinitions,
-    queryKey: ['activityTypeDefinitions'],
-    staleTime: 30 * 60 * 1000,
-  })
-  const { data: catalog = [] } = useQuery({
-    queryFn: fetchActivityTypeCatalog,
-    queryKey: ['activityTypeCatalog'],
-    select: (result) => result.entries,
-    staleTime: 30 * 60 * 1000,
-  })
+  const { catalog, defs, running } = useTimerSources()
   const dayStart = startOfDay(new Date())
   const today = useQuery({
     queryFn: () => fetchActivities(dayStart, new Date(), types),
@@ -350,36 +279,13 @@ export function ActivityTimerWidget({ config, note }: { config: ActivityTimerCon
     Object.values(notices).some((n) => n.kind === 'logged')
   const now = useNow(1000, ticking)
 
-  /** Stops the card's other timers, then starts the type: through the player when its tile has a timer. */
-  const startTile = async (type: string): Promise<ActionResult> => {
-    // One at a time on the card: another tile's run still counting in is cancelled, nothing of it logged.
-    if (cancelsCountIn(timerRunner.run.value, type, Date.now())) timerRunner.cancel()
-    const stops = switchStops(types, runningActivities, type, Date.now())
-    for (const stop of stops) timerRunner.release(stop.id)
-    const stopped = await Promise.all(
-      stops.map(async (stop) => {
-        const activity = runningActivities.find((a) => a.id === stop.id)
-        return [stop.type, await stopOrDiscard(stop.id, activity?.start_time ?? new Date())] as const
-      }),
-    )
-    const timer = tiles.find((t) => t.name === type)?.timer
-    if (timer) {
-      if (!timerRunner.start({ activity_type: type, timer })) {
-        throw new Error('A timer is already playing on this page: stop it first.')
-      }
-    } else {
-      const newType = newTypeToCreate(type, defs, catalog)
-      if (newType) await addActivityTypeDefinition({ ...newType, separate_type: true })
-      await startActivity({ activity_type: type })
-    }
-    return { notices: Object.fromEntries(stopped) }
-  }
+  const sources = { catalog, defs, running: runningActivities }
 
   const mutation = useMutation<ActionResult, Error, Action>({
     mutationFn: async (action) => {
       switch (action.kind) {
         case 'start':
-          return startTile(action.type)
+          return { notices: await startCardTimer(config, action.type, sources) }
         case 'stop': {
           const id = action.activity.id
           if (!id) return { notices: {} }
@@ -394,25 +300,16 @@ export function ActivityTimerWidget({ config, note }: { config: ActivityTimerCon
           await softDeleteActivity(action.id)
           return { notices: { [action.type]: null } }
         case 'log': {
-          const newType = newTypeToCreate(action.type, defs, catalog)
-          if (newType) await addActivityTypeDefinition({ ...newType, separate_type: true })
-          const at = new Date()
-          const result = await addActivity({ activity_type: action.type, start_time: at.toISOString() })
-          const id = result.data?.id
-          if (!id) return { notices: {} }
+          const notice = await logMoment(action.type, sources)
+          if (!notice) return { notices: {} }
           return {
-            notices: { [action.type]: { at, id, kind: 'logged' } },
-            openId: config.open_after_stop ? id : undefined,
+            notices: { [action.type]: notice },
+            openId: config.open_after_stop ? notice.id : undefined,
           }
         }
       }
     },
-    onSettled: () =>
-      Promise.all([
-        invalidateRunningViews(queryClient),
-        queryClient.invalidateQueries({ queryKey: [TODAY_QUERY_KEY] }),
-        queryClient.invalidateQueries({ queryKey: ['activityTypeDefinitions'] }),
-      ]),
+    onSettled: () => refreshTimerViews(queryClient),
     onSuccess: ({ notices: patch, openId }) => {
       setNotices((prev) => {
         const next = { ...prev }

@@ -230,6 +230,7 @@ const challenge: ChallengeRecord = {
     filter_value: null,
     measure: null,
     pattern: 'steps',
+    scorecard: null,
     source_type: 'metric',
     unit: 'steps',
   },
@@ -239,6 +240,7 @@ const challenge: ChallengeRecord = {
 }
 
 const runDeps = (handlers: Partial<UploadHandlers> = {}): RunUploadDeps => ({
+  announcedChallengeUrls: async () => new Set(),
   apiBaseUrl: API,
   handlers: {
     challenge_banner: vi.fn(async () => ({ ok: true as const, record: challenge })),

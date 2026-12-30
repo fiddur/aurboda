@@ -121,7 +121,7 @@ The training instructions have their own pair, `GET` and `PUT /training-instruct
 
 ## MCP
 
-`list_strength_plans` (`status`), `get_strength_plan` (`id`), `create_strength_plan` (`name`,
+`list_strength_plans` (`status`, or `id` for one plan), `create_strength_plan` (`name`,
 `sets`, `planned_for`, `note`), `update_strength_plan` (`id` and the fields to change, as the
 PATCH, except that an empty string instead of `null` clears `planned_for` or `note`) and
 `delete_strength_plan` (`id`). `get_training_instructions` and `set_training_instructions`
@@ -136,7 +136,7 @@ An assistant combines:
 2. `get_muscle_recovery`: which muscle groups are ready (80 and above), also at a later `at` for
    the day of a plan ahead.
 3. `get_strength_score`: the best recent sets per reference lift, to pick weights.
-4. `get_activity_item_history` or `query_activities`: what was done last time.
+4. `get_activity` with `view: "item_history"` or `query_activities`: what was done last time.
 5. `list_activity_field_values` (`field: "sets.exercise"`): the user's own exercise names, used
    first so the history continues; otherwise `search_exercise_catalog` (with `muscle` for the
    ready groups) for a catalogue name and its key as `exercise_key`.

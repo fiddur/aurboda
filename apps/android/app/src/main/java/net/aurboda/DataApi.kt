@@ -50,12 +50,16 @@ data class WidgetGoalsProgressResponse(
     @SerialName(value = "goals") val goals: List<WidgetGoalProgress>,
 )
 
-/** What the menus need from the user's settings: the hidden pages and, when the server says, whether the user is an admin. */
-data class MenuSettings(val hiddenPages: List<String>, val isAdmin: Boolean?)
+/** What the menus need from the user's settings: the hidden and pinned pages and, when the server says, whether the user is an admin. */
+data class MenuSettings(
+    val hiddenPages: List<String>,
+    val isAdmin: Boolean?,
+    val pinnedPages: List<String> = emptyList(),
+)
 
 /**
  * The user's [MenuSettings] from `GET /user/settings/menu`, or null when the call failed. A server from
- * before that route answers 404, and then the full `GET /user/settings` carries the same two fields.
+ * before that route answers 404, and then the full `GET /user/settings` carries the same fields.
  * Either body is read with the small generated model: the full settings' `goals` (`GoalOutput`) does not
  * decode natively, and the defaulted fields are optional, so an older body without them still reads.
  * The body is not logged: the full settings hold stored keys.
@@ -72,7 +76,11 @@ suspend fun fetchMenuSettings(httpClient: HttpClient, apiUrl: String, authToken:
         }
         if (response.status == HttpStatusCode.OK) {
             val settings = appJson.decodeFromString<MenuSettingsResponse>(response.bodyAsText())
-            MenuSettings(settings.hiddenPages ?: emptyList(), settings.isAdmin)
+            MenuSettings(
+                hiddenPages = settings.hiddenPages ?: emptyList(),
+                isAdmin = settings.isAdmin,
+                pinnedPages = settings.pinnedPages ?: emptyList(),
+            )
         } else {
             Log.w("DataApi", "Menu settings returned ${response.status}")
             null

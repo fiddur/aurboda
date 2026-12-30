@@ -9,6 +9,7 @@ import type { AnyMiddleware } from '../typed-router.ts'
 
 import { registerAuthRoutes } from '../api/auth-routes.ts'
 import {
+  ALTER_OIDC_CODES_COLUMNS,
   ALTER_OIDC_FLOWS_COLUMNS,
   ALTER_OIDC_PROVIDERS_COLUMNS,
   createOidcApi,
@@ -31,6 +32,7 @@ import { createDiscoveryCache, createOidcClient } from '../services/oidc-client.
 import { createOidcDiscovery, WEBFINGER_ISSUER_REL } from '../services/oidc-discovery.ts'
 import { createOidcService } from '../services/oidc.ts'
 import { createConfirmationWays } from '../services/session-confirmations.ts'
+import { createWaysIn } from '../services/ways-in.ts'
 import { createTestConfirmations } from '../test/confirmations.ts'
 import { getTestDbClient, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { createOidcRouter } from './oidc-router.ts'
@@ -293,7 +295,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         }
         return result
       },
-      createSessionToken: confirmations.signIn,
+      createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       discardAccount: async (username) => {
         await accounts.deleteUserAccount(username)
       },
@@ -346,6 +348,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
           passwordSignIn: async () => true,
           store,
         }),
+        waysIn: createWaysIn({ auth: { getUsernameFromToken: (token) => token.replace('session-', '') } }),
       }),
     )
     return app
@@ -361,6 +364,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       CREATE_OIDC_FLOWS_TABLE,
       ...ALTER_OIDC_FLOWS_COLUMNS,
       CREATE_OIDC_CODES_TABLE,
+      ...ALTER_OIDC_CODES_COLUMNS,
       CREATE_USER_ACCOUNTS_TABLE,
       ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
       ...ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,

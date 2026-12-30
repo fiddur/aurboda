@@ -1,25 +1,25 @@
-import type {
-  CreateSharedDashboardBody,
-  CreateSharedExerciseBody,
-  FeedPostKind,
-  FeedPostResponse,
-  FeedPostsResponse,
-  OfficialFeedQuery,
-  OfficialFeedResponse,
-  PublicTagPostsQuery,
-  PublicTagPostsResponse,
-  PublicPostsQuery,
-  PublicProfileResponse,
-  SharedDashboard,
-  SharedDashboardResponse,
-  SharedDashboardsResponse,
-  SharedExercise,
-  SharedExerciseResponse,
-  SharedExercisesResponse,
-  UpdateSharedDashboardBody,
-  UpdateSharedExerciseBody,
+import {
+  type CreateSharedDashboardBody,
+  type CreateSharedExerciseBody,
+  type FeedPostKind,
+  type FeedPostResponse,
+  type FeedPostsResponse,
+  type OfficialFeedQuery,
+  type OfficialFeedResponse,
+  type PublicPostsQuery,
+  type PublicProfileResponse,
+  type PublicTagPostsQuery,
+  type PublicTagPostsResponse,
+  QUANT_CHALLENGE_SCORING_PARAM,
+  type SharedDashboard,
+  type SharedDashboardResponse,
+  type SharedDashboardsResponse,
+  type SharedExercise,
+  type SharedExerciseResponse,
+  type SharedExercisesResponse,
+  type UpdateSharedDashboardBody,
+  type UpdateSharedExerciseBody,
 } from '@aurboda/api-spec'
-
 import axios from 'axios'
 
 import { API_URL } from '../../config'
@@ -91,6 +91,7 @@ export const deleteSharedExercise = async (id: string): Promise<void> => {
 export const fetchPublicProfile = async (username: string): Promise<PublicProfileResponse> => {
   const response = await axios.get<PublicProfileResponse>(
     `${API_URL}/public/${encodeURIComponent(username)}/dashboards`,
+    { params: { scoring: QUANT_CHALLENGE_SCORING_PARAM } },
   )
   return response.data
 }

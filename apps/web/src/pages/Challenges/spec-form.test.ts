@@ -2,17 +2,19 @@ import { describe, expect, test } from 'vitest'
 
 import {
   aggregationOptions,
+  assessmentForm,
   buildSpec,
+  changeSpec as apply,
   defaultUnit,
   emptySpecForm,
+  improvementName,
+  isScorable,
   type SpecForm,
-  specPatch,
+  startingForm,
+  startingMeasures,
+  strengthScoreOptions,
+  withKnownScore,
 } from './spec-form'
-
-const apply = (form: SpecForm, change: Parameters<typeof specPatch>[1]): SpecForm => ({
-  ...form,
-  ...specPatch(form, change),
-})
 
 const strength: SpecForm = { ...emptySpecForm, pattern: 'strength_training', source_type: 'activity_type' }
 
@@ -26,16 +28,27 @@ describe('defaultUnit', () => {
 })
 
 describe('aggregationOptions', () => {
+  const options = (form: SpecForm) => aggregationOptions(form).map((o) => o.value)
+
   test('sum or count without a measure', () => {
-    expect(aggregationOptions(undefined).map((o) => o.value)).toEqual(['sum', 'count'])
+    expect(options(strength)).toEqual(['sum', 'count'])
+    expect(options({ ...emptySpecForm, pattern: 'steps' })).toEqual(['sum', 'count'])
   })
 
   test('sum or the best single session with a measure', () => {
-    expect(aggregationOptions('max_reps').map((o) => o.value)).toEqual(['sum', 'max'])
+    expect(options({ ...strength, measure: 'max_reps' })).toEqual(['sum', 'max'])
+  })
+
+  test('an improvement for the strength scores, VO2 max and a record on one exercise', () => {
+    expect(options({ ...emptySpecForm, pattern: 'strength_score_chest' })).toContain('pct_change')
+    expect(options({ ...emptySpecForm, pattern: 'vo2_max' })).toContain('pct_change')
+    const pushUps = { ...strength, filter_field: 'sets.exercise', filter_value: 'Push-ups' }
+    expect(options({ ...pushUps, measure: 'max_reps' })).toContain('pct_change')
+    expect(options({ ...pushUps, measure: 'total_reps' })).not.toContain('pct_change')
   })
 })
 
-describe('specPatch', () => {
+describe('changeSpec', () => {
   test('choosing a measure sets its default aggregation and unit', () => {
     expect(apply(strength, { kind: 'measure', measure: 'max_reps' })).toMatchObject({
       aggregation: 'max',
@@ -114,6 +127,167 @@ describe('specPatch', () => {
     const counted = { ...strength, aggregation: 'count' as const }
     expect(apply(counted, { kind: 'pattern', pattern: 'running' }).aggregation).toBe('count')
   })
+})
+
+describe('an improvement', () => {
+  const score: SpecForm = { ...emptySpecForm, pattern: 'strength_score', unit: 'score' }
+  const improving = apply(score, { aggregation: 'pct_change', kind: 'aggregation' })
+
+  test('is in percent, and leaving it empties the unit of a metric', () => {
+    expect(improving).toMatchObject({ aggregation: 'pct_change', unit: '%' })
+    expect(apply(improving, { aggregation: 'sum', kind: 'aggregation' }).unit).toBe('')
+  })
+
+  test('leaving it brings back the unit of a measure', () => {
+    const form = startingForm({ exercise: 'Bench Press', new: 'exercise' })
+    expect(apply(form, { aggregation: 'max', kind: 'aggregation' })).toMatchObject({
+      aggregation: 'max',
+      unit: 'kg',
+    })
+  })
+
+  test('stays between metrics it can score, and falls back to a sum on others', () => {
+    expect(apply(improving, { kind: 'pattern', pattern: 'vo2_max' })).toMatchObject({
+      aggregation: 'pct_change',
+      unit: '%',
+    })
+    expect(apply(improving, { kind: 'pattern', pattern: 'steps' })).toMatchObject({
+      aggregation: 'sum',
+      unit: '',
+    })
+    expect(apply(improving, { kind: 'source_type', source_type: 'activity_type' })).toMatchObject({
+      aggregation: 'sum',
+      unit: '',
+    })
+  })
+
+  test('needs its exercise', () => {
+    const form = startingForm({ exercise: 'Bench Press', measure: 'max_reps', new: 'exercise' })
+    expect(apply(form, { kind: 'filter', path: 'sets.exercise', value: 'Squat' }).aggregation).toBe(
+      'pct_change',
+    )
+    expect(apply(form, { kind: 'filter', path: 'sets.exercise', value: '' })).toMatchObject({
+      aggregation: 'max',
+      unit: 'reps',
+    })
+  })
+})
+
+describe('startingForm', () => {
+  test('the strength score, or one of a muscle group', () => {
+    expect(startingForm({ new: 'strength' })).toEqual({
+      aggregation: 'pct_change',
+      pattern: 'strength_score',
+      source_type: 'metric',
+      unit: '%',
+    })
+    expect(startingForm({ group: 'chest', new: 'strength' }).pattern).toBe('strength_score_chest')
+  })
+
+  test('an exercise, by its best e1RM until another measure is chosen', () => {
+    expect(startingForm({ exercise: 'Bench Press', new: 'exercise' })).toEqual({
+      aggregation: 'pct_change',
+      filter_field: 'sets.exercise',
+      filter_value: 'Bench Press',
+      measure: 'e1rm',
+      pattern: 'strength_training',
+      source_type: 'activity_type',
+      unit: '%',
+    })
+  })
+
+  test('without its exercise it is no improvement yet', () => {
+    const form = startingForm({ new: 'exercise' })
+    expect(form.filter_field).toBeUndefined()
+    expect(withKnownScore(form)).toMatchObject({ aggregation: 'max', unit: 'kg' })
+  })
+})
+
+describe('startingMeasures', () => {
+  test('all three before the exercise is known, else those it has a record in', () => {
+    expect(startingMeasures([], undefined)).toEqual(['e1rm', 'max_reps', 'max_time'])
+    expect(startingMeasures(['max_time'], 'e1rm')).toEqual(['max_time'])
+    expect(startingMeasures(['max_reps'], 'e1rm')).toEqual(['max_reps'])
+    expect(startingMeasures(['e1rm', 'max_weight', 'max_reps'], 'e1rm')).toEqual(['e1rm', 'max_reps'])
+  })
+
+  test('keeps the max weight a link came with', () => {
+    expect(startingMeasures(['e1rm', 'max_weight'], 'max_weight')).toEqual(['e1rm', 'max_weight'])
+  })
+})
+
+describe('an assessment', () => {
+  const card = {
+    areas: [
+      {
+        id: 'a',
+        name: 'A',
+        rows: [
+          {
+            better: 'higher' as const,
+            id: 'vo2',
+            name: 'VO2 max',
+            reference: { value: 50 },
+            source: { metric: 'vo2_max', pick: 'latest' as const, type: 'metric' as const },
+            window_months: 12,
+          },
+        ],
+      },
+    ],
+    name: 'Our tests',
+  }
+
+  test('waits for its scorecard, then carries it into the spec and lends the challenge its name', () => {
+    const waiting = startingForm({ new: 'assessment' })
+    expect(isScorable(waiting)).toBe(false)
+    expect(improvementName(waiting)).toBe('')
+
+    const form = assessmentForm(card)
+    expect(isScorable(form)).toBe(true)
+    expect(improvementName(form)).toBe('Our tests')
+    expect(buildSpec(form, 'auto')).toEqual({
+      aggregation: 'change',
+      bucket_size: 'auto',
+      pattern: 'scorecard',
+      scorecard: card,
+      source_type: 'scorecard',
+      unit: 'points',
+    })
+  })
+
+  test('is not created on a card without a level to reach', () => {
+    expect(isScorable(assessmentForm({ ...card, areas: [] }))).toBe(false)
+  })
+
+  test('leaves nothing behind in a custom challenge', () => {
+    expect(withKnownScore(assessmentForm(card))).toEqual(emptySpecForm)
+  })
+})
+
+describe('improvementName', () => {
+  test('names what improves', () => {
+    expect(improvementName(startingForm({ new: 'strength' }))).toBe('Strength improvement')
+    expect(improvementName(startingForm({ group: 'chest', new: 'strength' }))).toBe(
+      'Chest strength improvement',
+    )
+    expect(improvementName(startingForm({ exercise: 'Bench Press', new: 'exercise' }))).toBe(
+      'Bench Press improvement',
+    )
+  })
+
+  test('is empty while nothing is chosen, and for other challenges', () => {
+    expect(improvementName(startingForm({ new: 'exercise' }))).toBe('')
+    expect(improvementName({ ...emptySpecForm, pattern: 'strength_score' })).toBe('')
+  })
+})
+
+test('strengthScoreOptions: the overall score first, then each group', () => {
+  expect(strengthScoreOptions[0]).toEqual({
+    group: undefined,
+    label: 'Strength Score',
+    value: 'strength_score',
+  })
+  expect(strengthScoreOptions[1]).toMatchObject({ group: 'chest', value: 'strength_score_chest' })
 })
 
 describe('buildSpec', () => {

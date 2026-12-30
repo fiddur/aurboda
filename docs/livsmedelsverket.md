@@ -15,7 +15,7 @@ The shared library is read-only from a user's perspective — one canonical LSV 
 - `icon` — `string` sets the icon, `null` hides the central icon, missing row falls through. Because `null` is a meaningful "hide" value, a companion `icon_overridden` boolean distinguishes "user explicitly chose an icon value (including null)" from "column left at its default because only another field was set" — without it, setting only `default_portion_id` would leave `icon` at the column-default `NULL` and silently hide the central icon.
 - `default_portion_id` — the user's preselected portion for this central food (see [Meals & Nutrition → Food Items & Portions](features/meals.md#food-items--portions)). `null`/missing falls through to the central row's own default (currently always the base portion). Surfaced as `effective_default_portion_id` on the food-item detail response.
 
-REST endpoints (per shared item id): `GET /api/food-items/:id/override`, `PUT /api/food-items/:id/override`, `DELETE /api/food-items/:id/override`. MCP equivalents: `set_shared_food_item_override`, `clear_shared_food_item_override`. All reject ids that resolve to a per-user item — those are editable directly via the standard food-item routes.
+REST endpoints (per shared item id): `GET /api/food-items/:id/override`, `PUT /api/food-items/:id/override`, `DELETE /api/food-items/:id/override`. MCP equivalent: `set_shared_food_item_override`, with `reset: true` to remove the override. All reject ids that resolve to a per-user item — those are editable directly via the standard food-item routes.
 
 ## What's synced
 
@@ -68,8 +68,7 @@ REST:
 MCP:
 
 - `start_livsmedelsverket_import` _(admin-only)_
-- `list_import_jobs` _(admin-only)_
-- `get_import_job` _(admin-only)_
+- `list_import_jobs` _(admin-only)_, with `id` for one job
 
 ## Attribution and license
 

@@ -13,6 +13,7 @@ import type { SendResult } from './email.ts'
 import { createTestConfirmations } from '../test/confirmations.ts'
 import { createAccountRecovery, hashEmailLinkToken } from './account-recovery.ts'
 import { createTokenBucketLimiter } from './rate-limit.ts'
+import { createWaysIn } from './ways-in.ts'
 
 const T0 = new Date('2026-11-15T12:00:00Z').getTime()
 
@@ -60,6 +61,10 @@ const setup = ({
 
   const verifiedWith = (email: string) =>
     [...rows.values()].find((a) => a.email?.toLowerCase() === email.toLowerCase() && a.email_verified_at)
+  const usableToken = (hash: string, purpose: AccountEmailTokenPurpose) =>
+    tokens.find(
+      (t) => t.token_hash === hash && t.purpose === purpose && !t.used && t.expires_at.getTime() > clock,
+    )
   const centralDb = {
     consumeAccountEmailToken: vi.fn(
       async (
@@ -67,9 +72,7 @@ const setup = ({
         purpose: AccountEmailTokenPurpose,
         use?: (consumed: ConsumedAccountEmailToken, accounts: AccountsInTokenTransaction) => Promise<void>,
       ) => {
-        const token = tokens.find(
-          (t) => t.token_hash === hash && t.purpose === purpose && !t.used && t.expires_at.getTime() > clock,
-        )
+        const token = usableToken(hash, purpose)
         if (!token) return null
         const consumed = { email: token.email, username: token.username }
         await use?.(consumed, txAccounts)
@@ -95,6 +98,10 @@ const setup = ({
       row.email_verified_at = now()
       return 'verified' as const
     }),
+    peekAccountEmailToken: vi.fn(async (hash: string, purpose: AccountEmailTokenPurpose) => {
+      const token = usableToken(hash, purpose)
+      return token ? { email: token.email, username: token.username } : null
+    }),
   }
   const setPassword = vi.fn(
     async (_username: string, _password: string, _accounts: AccountsInTokenTransaction) => {},
@@ -107,11 +114,14 @@ const setup = ({
     auth: { createToken: (username) => `session-for-${username}` },
     now,
   })
-  const createSessionToken = vi.fn((username: string, issuedAt?: Date) =>
+  const createSessionToken = vi.fn((username: string, issuedAt: Date) =>
     confirmations.signIn(username, { issuedAt }),
   )
   const audit = vi.fn(async () => {})
+  const passwordSignIn = vi.fn(async () => passwordsOn)
   const pruneAuditLog = vi.fn(async (_username: string) => {})
+  const waysIn = createWaysIn({ auth: { getUsernameFromToken: () => 'alice' } })
+  const change = vi.spyOn(waysIn, 'change')
   const recovery = createAccountRecovery({
     audit,
     centralDb,
@@ -128,7 +138,7 @@ const setup = ({
     },
     newToken: () => `token-${++counter}`,
     now,
-    passwordSignIn: async () => passwordsOn,
+    passwordSignIn,
     pruneAuditLog,
     recoveryLimiter: createTokenBucketLimiter({ capacity: mailCapacity, refill_per_second: 0 }, () => clock),
     sessionsEnded,
@@ -137,6 +147,7 @@ const setup = ({
       { capacity: mailCapacity, refill_per_second: 0 },
       () => clock,
     ),
+    waysIn,
     webHost: 'https://aurboda.example',
   })
   return {
@@ -145,9 +156,11 @@ const setup = ({
     },
     audit,
     centralDb,
+    change,
     clearFailedLogins,
     confirmations,
     createSessionToken,
+    passwordSignIn,
     pruneAuditLog,
     recovery,
     rows,
@@ -156,6 +169,7 @@ const setup = ({
     setPassword,
     tokens,
     txAccounts,
+    waysIn,
     writesInTransaction,
   }
 }
@@ -359,6 +373,16 @@ describe('completeRecovery', () => {
     expect(sessionsEnded).not.toHaveBeenCalled()
   })
 
+  test('without a password: the session counts from before the link was checked', async () => {
+    const { advance, centralDb, createSessionToken, recovery, txAccounts } = await requested()
+    txAccounts.getUserAccount.mockImplementationOnce(async (username) => {
+      advance(1000)
+      return centralDb.getUserAccount(username)
+    })
+    expect((await recovery.completeRecovery('token-1')).ok).toBe(true)
+    expect(createSessionToken).toHaveBeenCalledExactlyOnceWith('alice', new Date(T0))
+  })
+
   test('a refused link ends no sessions', async () => {
     const { recovery, sessionsEnded, txAccounts } = await requested()
     expect((await recovery.completeRecovery('not-a-token', 'pw')).ok).toBe(false)
@@ -413,6 +437,66 @@ describe('completeRecovery', () => {
     expect(setPassword).not.toHaveBeenCalled()
     expect(sessionsEnded).not.toHaveBeenCalled()
     expect(await recovery.completeRecovery('token-1')).toMatchObject({ ok: true, username: 'alice' })
+  })
+
+  /** Holds a turn of alice, as a change in Settings that is still being saved does. */
+  const holdTurn = ({ waysIn }: Pick<ReturnType<typeof setup>, 'waysIn'>) => {
+    const gate = Promise.withResolvers<void>()
+    const held = waysIn.changeSignedIn('alice', 'a session', () => gate.promise)
+    return async () => {
+      gate.resolve()
+      await held
+    }
+  }
+
+  test('with a password: waits for the running change before it uses the link', async () => {
+    const ctx = await requested()
+    const { centralDb, recovery, setPassword } = ctx
+    const release = holdTurn(ctx)
+    const completed = recovery.completeRecovery('token-1', 'new secret')
+    await vi.waitFor(() => expect(centralDb.peekAccountEmailToken).toHaveBeenCalled())
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(centralDb.consumeAccountEmailToken).not.toHaveBeenCalled()
+    expect(setPassword).not.toHaveBeenCalled()
+
+    await release()
+    expect(await completed).toMatchObject({ ok: true, username: 'alice' })
+    expect(setPassword).toHaveBeenCalledExactlyOnceWith('alice', 'new secret', expect.anything())
+  })
+
+  test('with a password: the switch for passwords decides when the turn comes', async () => {
+    const ctx = await requested()
+    const { centralDb, passwordSignIn, recovery } = ctx
+    const release = holdTurn(ctx)
+    const completed = recovery.completeRecovery('token-1', 'new secret')
+    await vi.waitFor(() => expect(centralDb.peekAccountEmailToken).toHaveBeenCalled())
+    passwordSignIn.mockResolvedValue(false)
+    await release()
+    expect(await completed).toEqual({ error: 'passwords_off', ok: false })
+    expect(centralDb.consumeAccountEmailToken).not.toHaveBeenCalled()
+  })
+
+  test('without a password: waits for no other change', async () => {
+    const ctx = await requested()
+    const release = holdTurn(ctx)
+    expect(await ctx.recovery.completeRecovery('token-1')).toMatchObject({ ok: true, username: 'alice' })
+    await release()
+    expect(ctx.change).not.toHaveBeenCalled()
+  })
+
+  test('an unknown link asks for no turn, and passwords off does not tell whether a link exists', async () => {
+    const on = await requested()
+    expect(await on.recovery.completeRecovery('not-a-token', 'pw')).toEqual({
+      error: 'invalid_link',
+      ok: false,
+    })
+    expect(on.change).not.toHaveBeenCalled()
+
+    const off = await requested(false)
+    for (const token of ['token-1', 'not-a-token']) {
+      expect(await off.recovery.completeRecovery(token, 'pw')).toEqual({ error: 'passwords_off', ok: false })
+    }
+    expect(off.centralDb.peekAccountEmailToken).not.toHaveBeenCalled()
   })
 
   test('a refused link says so', async () => {

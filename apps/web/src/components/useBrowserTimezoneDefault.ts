@@ -23,7 +23,8 @@ export const useBrowserTimezoneDefault = () => {
     if (!token || !user) return
     void adopt({
       browserTz: browserTimezone(),
-      onSaved: (settings) => queryClient.setQueryData(['userSettings'], settings),
+      // Read again rather than filled in from the answer, which may arrive when another account is signed in.
+      onSaved: () => void queryClient.invalidateQueries({ queryKey: ['userSettings'] }),
       save: updateUserSettings,
       storedTz,
       user,

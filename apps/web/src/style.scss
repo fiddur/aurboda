@@ -1,6 +1,7 @@
 @use 'styles/tokens';
 @use 'styles/layout';
 @use 'styles/mixins';
+@use 'styles/segmented';
 @use 'styles/tabs';
 
 :root {
@@ -45,6 +46,7 @@ body {
   .app-content {
     height: auto;
     flex: 1;
+    padding-bottom: var(--bottom-bar-height, 0px);
   }
 }
 
@@ -220,6 +222,10 @@ header.app-header {
   background-color: var(--color-chrome-hover);
 }
 
+.drawer-pinned {
+  border-bottom: 1px solid var(--white-a15);
+}
+
 .drawer-section-toggle {
   background: transparent;
   border: none;
@@ -261,6 +267,11 @@ header.app-header {
 .drawer-sub-link {
   padding-left: 3.25rem !important;
   font-size: 0.9rem !important;
+}
+
+.nav-drawer a.drawer-customize {
+  font-size: 0.85rem;
+  color: color-mix(in srgb, var(--color-chrome-text) 80%, var(--color-chrome));
 }
 
 .drawer-spacer {

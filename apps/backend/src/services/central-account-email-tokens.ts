@@ -42,6 +42,14 @@ export type AccountsInTokenTransaction = Pick<
 
 export interface AccountEmailTokensApi {
   /**
+   * Whom and which address an unused, unexpired token of the given purpose is for, or null. It decides
+   * nothing: the token can be used right after, so only `consumeAccountEmailToken` tells whether it counts.
+   */
+  peekAccountEmailToken: (
+    tokenHash: string,
+    purpose: AccountEmailTokenPurpose,
+  ) => Promise<ConsumedAccountEmailToken | null>
+  /**
    * Stores a token, dropping the user's earlier unused tokens of the same purpose and every
    * expired row.
    */
@@ -60,18 +68,21 @@ export interface AccountEmailTokensApi {
   ) => Promise<ConsumedAccountEmailToken | null>
 }
 
+const SELECT_USABLE_TOKEN = `
+  SELECT username, email FROM account_email_tokens
+  WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > NOW()
+`
+
 export const createAccountEmailTokensApi = (
   getClient: () => Promise<Queryable>,
   withTransaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>,
 ): AccountEmailTokensApi => ({
   consumeAccountEmailToken: (tokenHash, purpose, use) =>
     withTransaction(async (tx) => {
-      const result = await tx.query<ConsumedAccountEmailToken>(
-        `SELECT username, email FROM account_email_tokens
-         WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > NOW()
-         FOR UPDATE`,
-        [tokenHash, purpose],
-      )
+      const result = await tx.query<ConsumedAccountEmailToken>(`${SELECT_USABLE_TOKEN} FOR UPDATE`, [
+        tokenHash,
+        purpose,
+      ])
       const consumed = result.rows[0]
       if (!consumed) return null
       await use?.(
@@ -95,4 +106,10 @@ export const createAccountEmailTokensApi = (
         [token.token_hash, token.username, token.purpose, token.email, token.expires_at],
       )
     }),
+
+  peekAccountEmailToken: async (tokenHash, purpose) => {
+    const client = await getClient()
+    const result = await client.query<ConsumedAccountEmailToken>(SELECT_USABLE_TOKEN, [tokenHash, purpose])
+    return result.rows[0] ?? null
+  },
 })
