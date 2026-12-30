@@ -37,6 +37,7 @@ const YOGA_DEFINITION = `yoga_definition_${suffix}`
 const SLEEP_TIMES = `sleep_times_${suffix}`
 const STRAVA_IDS = `strava_ids_${suffix}`
 const ITEM_ICONS = `item_icons_${suffix}`
+const PARENT_TYPES = `parent_types_${suffix}`
 
 /** A new database prepared the way `makeNewUserDb` prepares one, routed to `user`. */
 const freshUserDb = async (user: string, database = `init_${user}`): Promise<UserDb> => {
@@ -291,6 +292,45 @@ describe('initializeSchema', () => {
       expect(await icons()).toEqual({ Coffee: '🍵' })
     },
     SCHEMA_TIMEOUT,
+  )
+
+  test(
+    'migration gives the built-in types a parent once, and leaves one the user cleared alone',
+    async () => {
+      const db = await freshUserDb(PARENT_TYPES, `aurboda_${PARENT_TYPES}`)
+      await initializeSchema(PARENT_TYPES)
+      const parents = async (): Promise<Record<string, string | null>> =>
+        Object.fromEntries(
+          (
+            await db.query(
+              `SELECT name, parent_type FROM activity_type_definitions
+                WHERE name IN ('exercise', 'meditation', 'nap', 'rest', 'sleep', 'walking')`,
+            )
+          ).rows.map((row) => [row.name, row.parent_type]),
+        )
+      const seeded = {
+        exercise: null,
+        meditation: null,
+        nap: 'sleep',
+        rest: 'sleep',
+        sleep: null,
+        walking: 'exercise',
+      }
+      expect(await parents()).toEqual(seeded)
+
+      await db.query(
+        `UPDATE activity_type_definitions SET parent_type = NULL WHERE name IN ('rest', 'walking')`,
+      )
+      await db.query(`UPDATE activity_type_definitions SET parent_type = 'rest' WHERE name = 'sleep'`)
+      await db.query(`DELETE FROM activity_type_definitions WHERE name = 'nap'`)
+      await migrateSchema(PARENT_TYPES, { force: true })
+      expect(await parents()).toEqual({ ...seeded, rest: null, sleep: 'rest', walking: null })
+
+      await db.query(`ALTER TABLE activity_type_definitions DROP COLUMN parent_type`)
+      await migrateSchema(PARENT_TYPES, { force: true })
+      expect(await parents()).toEqual(seeded)
+    },
+    SCHEMA_TIMEOUT * 2,
   )
 
   /** A database whose last sweep predates this build, holding legacy `tags` rows still to migrate. */

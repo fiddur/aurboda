@@ -89,7 +89,8 @@ sections open and close, closed at first, and which are open is remembered on th
 under Sharing — switches to that tab (`mainTabForPath`) instead of opening the page inside More.
 
 Around the sections sit the entries only the app has. On top is **Notifications** (the web
-`/notifications` page, see [Notifications](features/notifications.md)); **Reminders** is under
+`/notifications` page, see [Notifications](features/notifications.md)), and under it the
+[pages the user pinned](features/menu.md#pinning-pages), with their icons; **Reminders** is under
 Setup, as in the web menu (see [Reminders](features/reminders.md)); at the bottom **Help & support** and
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
 the two native-only screens, **Live** sensors ([BLE](#live-sensors)) and **Account** (server URL,
@@ -102,6 +103,11 @@ to the hub (after any embedded page has exhausted its own WebView history), and 
 than inside `MoreScreen`, so `selectTab` can clear it — otherwise the hub would be unreachable from
 a sub-page. To change the menu, change `menu.ts`: the web and the app follow.
 
+The pinned pages are `pinned_pages` in the user settings: `visibleMoreMenu` looks each up among the entries left in the
+sections and puts it in `MoreMenu.pinned`, so a hidden, unknown or (for others) admin-only page does not show. A pinned
+Feed switches to its tab, as its entry under Sharing does. Pages are pinned on the web's Settings page, which the app embeds; the
+hub has no stars.
+
 Both the hub and the bottom bar follow the [pages the user hid from the menu](features/menu.md)
 (`hidden_pages` in the user settings). `visibleMoreMenu` leaves out each web entry whose path is
 hidden and any section left empty; the native Live and Account screens and the never-hidden pages
@@ -110,11 +116,11 @@ sources** entry is the web's Data sources overview (`/data-sources`), so it foll
 the bottom bar each embedded tab maps to its web page (`tabWebPath`: Home `/`, Add `/add`, Feed
 `/feed`) and `visibleMainTabs` drops the hidden ones; Home, Sync and More always stay. Hiding only
 removes the entry: a notification or widget link still opens the page. The app holds the last list
-it fetched in `AppState.hiddenPages` (and `is_admin` in `AppState.isAdmin`), fetched with
+it fetched in `AppState.hiddenPages` (the pinned pages in `AppState.pinnedPages`, and `is_admin` in `AppState.isAdmin`), fetched with
 `GET /user/settings/menu` (`fetchMenuSettings`; a server from before that route answers 404, and the
-app then reads the same two fields from `GET /user/settings`) when the main screen starts
+app then reads the same fields from `GET /user/settings`) when the main screen starts
 or resumes, when More is tapped and when an embedded page (such as Settings, where the switches
-are) is closed; a failed fetch keeps the last list, and before the first one nothing is hidden.
+are) is closed; a failed fetch keeps the last lists, and before the first one nothing is hidden or pinned.
 
 Tapping **Home** or **Feed** while already on it reloads that tab's root page in
 a fresh WebView (with fresh history): `selectTab` bumps `AppState.tabReselections`
@@ -269,7 +275,8 @@ embedded page to the More hub, a tab opened from the More hub, a web page opened
 from the Add tab, and the back gesture walking the WebView history all ask; a deep
 link (widget, notification) and logout do not. Only a page on the signed-in
 server's origin is asked. The live strength session uses it, so a tab tap does not
-lose an unsaved session.
+lose an unsaved session, and so does the **Settings & fields** tab of an activity type
+with unsaved changes.
 
 ### Keeping the screen on
 
@@ -376,10 +383,11 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   the web app keeps auth in memory only: the bridge or nothing, never read from or written to
   `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
   and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
-  in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
+  in a page that is already open (a renewed token, or `is_admin` learnt after the Home or Feed tab loaded), the app
   updates the bridge and dispatches a window event, `aurboda-native-auth`, only while the page shown is on
   the server's own origin (the refresh carries the token); the web
-  app reads the bridge again and applies it as at startup, without a reload. This
+  app reads the bridge again and applies it as at startup, without a reload. A page signed in to
+  another account than the app (by a recovery link) keeps its own. This
   works because both the web app (localStorage) and the Android app
   (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app renews it
   ([below](#the-apps-session)) and passes the new one on the same way; an embedded page never does.
@@ -420,7 +428,7 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
   `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
   Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
-  buttons.
+  buttons. A Settings page signed in to another account than the app's asks for no link either.
 - **Passkeys are created through a third object.** The WebView has no WebAuthn, so a page asks the
   app to create a passkey with `window.AurbodaPasskey.postMessage(…)` (`createPasskeyNatively` in
   `embed.ts`, used by `createPasskey` in `utils/passkeyCreate.ts`): **Sign up with passkey** on the

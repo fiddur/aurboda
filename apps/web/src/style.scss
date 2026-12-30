@@ -220,6 +220,10 @@ header.app-header {
   background-color: var(--color-chrome-hover);
 }
 
+.drawer-pinned {
+  border-bottom: 1px solid var(--white-a15);
+}
+
 .drawer-section-toggle {
   background: transparent;
   border: none;

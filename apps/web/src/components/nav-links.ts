@@ -1,12 +1,15 @@
 import {
   APP_ONLY_LINKS,
   HELP_LINK,
+  keepPinnableMenuPaths,
+  MAX_PINNED_PAGES,
   MENU_ALWAYS_SHOWN,
   NAV_SECTIONS,
   NAV_TOP_LINKS,
   type NavLink,
   type NavSectionId,
   type NavSection,
+  PINNABLE_MENU_PATHS,
 } from '@aurboda/api-spec'
 
 import { isPublicPage } from '../shell'
@@ -14,6 +17,7 @@ import { isPublicPage } from '../shell'
 export {
   APP_ONLY_LINKS,
   HELP_LINK,
+  MAX_PINNED_PAGES,
   MENU_ALWAYS_SHOWN,
   NAV_SECTIONS,
   NAV_TOP_LINKS,
@@ -48,6 +52,23 @@ export const visibleSections = (hidden: readonly string[], isAdmin: boolean): Na
     ...s,
     links: visibleLinks(s.links, hidden).filter((l) => isAdmin || !l.adminOnly),
   })).filter((s) => s.links.length > 0)
+
+/** The pinned pages that show at the top of the menu, in the order they were pinned. */
+export const pinnedLinks = (
+  pinned: readonly string[],
+  hidden: readonly string[],
+  isAdmin: boolean,
+): NavLink[] => {
+  const links = visibleSections(hidden, isAdmin).flatMap((s) => s.links)
+  return keepPinnableMenuPaths(pinned).flatMap((path) => links.find((l) => l.href === path) ?? [])
+}
+
+export const holdsPage = (links: readonly NavLink[], url: string): boolean =>
+  links.some((l) => isLinkActive(l.href, url))
+
+/** Whether a closed section is marked for the current page: a page that shows pinned is marked there instead. */
+export const marksSection = (section: NavSection, pinned: readonly NavLink[], url: string): boolean =>
+  holdsPage(section.links, url) && !holdsPage(pinned, url)
 
 const SECTION_IDS = NAV_SECTIONS.map((s) => s.id)
 
@@ -167,6 +188,8 @@ export interface MenuSwitch {
   path: string
   label: string
   description: string
+  hideable: boolean
+  pinnable: boolean
 }
 
 export interface MenuSwitchGroup {
@@ -175,21 +198,39 @@ export interface MenuSwitchGroup {
   switches: MenuSwitch[]
 }
 
-const toSwitches = (links: readonly NavLink[]): MenuSwitch[] =>
+const toSwitches = (links: readonly NavLink[], isAdmin: boolean): MenuSwitch[] =>
   links
-    .filter((link) => !isAlwaysShown(link.href))
-    .map((link) => ({ description: link.description ?? '', label: link.label, path: link.href }))
+    .filter((link) => !isAlwaysShown(link.href) || (isAdmin && link.adminOnly))
+    .map((link) => ({
+      description: link.description ?? '',
+      hideable: !isAlwaysShown(link.href),
+      label: link.label,
+      path: link.href,
+      pinnable: PINNABLE_MENU_PATHS.includes(link.href),
+    }))
 
-/** The pages the Settings → Menu section offers a switch for, grouped as the menus show them. */
-export const menuSwitches = (): MenuSwitchGroup[] => [
-  { id: 'main', label: 'Main', switches: toSwitches(NAV_TOP_LINKS) },
-  ...NAV_SECTIONS.map((s) => ({ id: s.id, label: s.label, switches: toSwitches(s.links) })),
-  { id: 'app', label: 'Only in the Android app', switches: toSwitches(APP_ONLY_LINKS) },
+/** The pages the Settings → Menu section has a row for, grouped as the menus show them. */
+export const menuSwitches = (isAdmin: boolean): MenuSwitchGroup[] => [
+  { id: 'main', label: 'Main', switches: toSwitches(NAV_TOP_LINKS, isAdmin) },
+  ...NAV_SECTIONS.map((s) => ({ id: s.id, label: s.label, switches: toSwitches(s.links, isAdmin) })),
+  { id: 'app', label: 'Only in the Android app', switches: toSwitches(APP_ONLY_LINKS, isAdmin) },
 ]
 
 /** `hidden` with `path` added or removed, keeping every other entry (unknown paths included). */
 export const toggleHiddenPage = (hidden: readonly string[], path: string, show: boolean): string[] =>
   show ? hidden.filter((p) => p !== path) : hidden.includes(path) ? [...hidden] : [...hidden, path]
+
+/** How many pins count towards the limit; a hidden page's pin does, a path no longer in the menu does not. */
+export const countPinnedPages = (pinned: readonly string[]): number => keepPinnableMenuPaths(pinned).length
+
+export const isPinLimitReached = (pinned: readonly string[]): boolean =>
+  countPinnedPages(pinned) >= MAX_PINNED_PAGES
+
+/** `pinned` with `path` added last or removed, without the paths no menu has any more. */
+export const togglePinnedPage = (pinned: readonly string[], path: string): string[] => {
+  const kept = keepPinnableMenuPaths(pinned)
+  return kept.includes(path) ? kept.filter((p) => p !== path) : [...kept, path]
+}
 
 const OTHER_PAGE_TITLES = [
   { href: '/shared-dashboards', label: 'Dashboards' },

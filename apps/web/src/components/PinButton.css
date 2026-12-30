@@ -1,0 +1,25 @@
+.pin-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pin-button.pinned {
+  color: var(--color-accent);
+}
+
+.pin-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

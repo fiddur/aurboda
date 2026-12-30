@@ -512,6 +512,12 @@
   width: auto;
 }
 
+.menu-pinned-count {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
 .menu-show-all {
   margin-bottom: 0.75rem;
 }
@@ -526,12 +532,11 @@
 
 .menu-setting {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: 0.75rem;
   padding: 0.5rem 0;
   border-top: 1px solid var(--color-border);
-  cursor: pointer;
 }
 
 .menu-setting-text {
@@ -541,12 +546,17 @@
   overflow-wrap: anywhere;
 }
 
+label.menu-setting-text {
+  cursor: pointer;
+}
+
 .menu-setting-description {
   color: var(--color-text-muted);
   font-size: 0.85rem;
 }
 
 .menu-setting-switch {
+  grid-column: 3;
   width: 1.1rem;
   height: 1.1rem;
 }
