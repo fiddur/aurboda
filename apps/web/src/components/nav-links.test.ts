@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { shouldShowNav } from '../shell'
 import {
   APP_ONLY_LINKS,
+  bottomBarLinks,
   countPinnedPages,
   CUSTOMIZE_MENU_LINK,
   DATA_SOURCE_LINKS,
@@ -114,6 +115,37 @@ describe('pinnedLinks', () => {
   test('shows an admin page to admins only', () => {
     expect(hrefs(['/admin', '/meals'])).toEqual(['/meals'])
     expect(hrefs(['/admin', '/meals'], [], true)).toEqual(['/admin', '/meals'])
+  })
+})
+
+describe('bottomBarLinks', () => {
+  const paths = (pinned: string[], hidden: string[] = [], isAdmin = false) =>
+    bottomBarLinks(pinned, hidden, isAdmin).map((l) => l.href)
+
+  test('are the Timeline and Strength without pins', () => {
+    expect(paths([])).toEqual(['/timeline', '/strength'])
+  })
+
+  test('have the first pinned page second, never the Timeline twice', () => {
+    expect(paths(['/goals', '/strength'])).toEqual(['/timeline', '/goals'])
+    expect(paths(['/timeline', '/places'])).toEqual(['/timeline', '/places'])
+    expect(paths(['/timeline'])).toEqual(['/timeline', '/strength'])
+  })
+
+  test('take the next ones in the place of hidden pages', () => {
+    expect(paths(['/goals', '/places'], ['/goals'])).toEqual(['/timeline', '/places'])
+    expect(paths(['/goals'], ['/timeline'])).toEqual(['/goals', '/strength'])
+    expect(paths([], ['/timeline', '/strength'])).toEqual(['/meals', '/feed'])
+  })
+
+  test('are fewer when nothing is left', () => {
+    expect(paths([], ['/strength', '/meals', '/feed'])).toEqual(['/timeline'])
+    expect(paths([], ['/timeline', '/strength', '/meals', '/feed'])).toEqual([])
+  })
+
+  test('hold a pinned Admin for admins only', () => {
+    expect(paths(['/admin'], [], true)).toEqual(['/timeline', '/admin'])
+    expect(paths(['/admin'])).toEqual(['/timeline', '/strength'])
   })
 })
 
