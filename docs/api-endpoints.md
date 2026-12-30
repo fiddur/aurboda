@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 534        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 535        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -475,6 +475,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/challenges`                                           | `user`   | Create a challenge                                    |
 | GET    | `/api/challenges/discover`                                  | `user`   | Discover challenges from people I follow              |
 | POST   | `/api/challenges/join`                                      | `user`   | Join a challenge by URL                               |
+| GET    | `/api/challenges/own-tests`                                 | `user`   | My own tests in an assessment challenge               |
 | GET    | `/api/challenges/participations/mine`                       | `user`   | List my challenge participations                      |
 | DELETE | `/api/challenges/participations/{id}`                       | `user`   | Leave a challenge                                     |
 | GET    | `/api/challenges/participations/{id}`                       | `user`   | Get a joined challenge                                |
@@ -1036,6 +1037,7 @@ bearer token, so a proxy sees only that path.
 | `get_activity_records`              | GET    | `/api/activity-types/{name}/records`                        | Get activity records                                  |
 | `get_activity_type_summary`         | GET    | `/api/activity-types/{name}/summary`                        | Get activity type summary                             |
 | `get_baseline`                      | GET    | `/api/correlations/baseline`                                | Get physiological baseline                            |
+| `get_challenge`                     | GET    | `/api/challenges/own-tests`                                 | My own tests in an assessment challenge               |
 | `get_challenge`                     | GET    | `/api/challenges/participations/{id}`                       | Get a joined challenge                                |
 | `get_challenge`                     | GET    | `/api/challenges/preview`                                   | Preview a challenge by URL                            |
 | `get_challenge`                     | GET    | `/api/challenges/{id}`                                      | Get a hosted challenge                                |
@@ -1443,6 +1445,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | POST   | `/api/autoshare-rules/preview`                              | `preview_autoshare_rule`                | Preview an auto-share rule                 |
 | GET    | `/api/challenges`                                           | `list_challenges`                       | List my challenges                         |
 | GET    | `/api/challenges/discover`                                  | `list_challenges`                       | Discover challenges from people I follow   |
+| GET    | `/api/challenges/own-tests`                                 | `get_challenge`                         | My own tests in an assessment challenge    |
 | GET    | `/api/challenges/participations/mine`                       | `list_challenges`                       | List my challenge participations           |
 | GET    | `/api/challenges/participations/{id}`                       | `get_challenge`                         | Get a joined challenge                     |
 | GET    | `/api/challenges/preview`                                   | `get_challenge`                         | Preview a challenge by URL                 |

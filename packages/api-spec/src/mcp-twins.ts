@@ -115,6 +115,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   get_activity_type_summary: ['GET /activity-types/{name}/summary'],
   get_baseline: ['GET /correlations/baseline'],
   get_challenge: [
+    'GET /challenges/own-tests',
     'GET /challenges/participations/{id}',
     'GET /challenges/preview',
     'GET /challenges/{id}',

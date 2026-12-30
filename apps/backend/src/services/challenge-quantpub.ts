@@ -7,6 +7,7 @@
 import type {
   ActivityMeasure,
   ChallengeAggregation,
+  ChallengeBreakdownItem,
   ChallengeDataResponse,
   ChallengeEffectiveBucketSize,
   ChallengeStanding,
@@ -19,7 +20,14 @@ import type {
   QuantStandings,
 } from '@aurboda/api-spec'
 
-import { activityMeasures, compareScores, competitionRanks, standingScore } from '@aurboda/api-spec'
+import {
+  activityMeasures,
+  CHALLENGE_SCORECARD_PATTERN,
+  compareScores,
+  competitionRanks,
+  isChangeAggregation,
+  standingScore,
+} from '@aurboda/api-spec'
 
 import type {
   ChallengeMemberRecord,
@@ -29,6 +37,7 @@ import type {
 } from '../db/index.ts'
 
 import { toWireKey } from './activitypub/quant-wire.ts'
+import { startAndCurrent } from './challenge-breakdown.ts'
 import { effectiveBucketSize, type MemberSeries, specToApi } from './challenge-spec.ts'
 import {
   buildActorUrl,
@@ -67,6 +76,9 @@ export const quantMetricForSpec = (
     if (recommended) return { key: toWireKey(spec.pattern), ...recommended }
     return { factor: 1, key: `${EXTENSION_PREFIX}:${toWireKey(spec.pattern)}`, unit: spec.unit }
   }
+  if (spec.source_type === 'scorecard') {
+    return { factor: 1, key: `${EXTENSION_PREFIX}:${CHALLENGE_SCORECARD_PATTERN}`, unit: spec.unit }
+  }
   const name = spec.measure === null ? 'activityDuration' : toWireKey(spec.measure)
   return { factor: 1, key: `${EXTENSION_PREFIX}:${name}`, unit: spec.unit }
 }
@@ -79,14 +91,14 @@ export const scoringFromWire = (scoring: QuantChallengeScoring): ChallengeAggreg
 
 /**
  * Which challenges to list for a reader that sent `scoring` (comma-separated, or nothing): a server from
- * before `percentChange` refuses a whole list over one scoring it does not know, so only a reader that
+ * before `percentChange` or `change` refuses a whole list over one scoring it does not know, so only a reader that
  * names it gets those.
  */
 export const scoringsKnownTo = (
   scoring: string | undefined,
 ): ((spec: Pick<ChallengeSpecFields, 'aggregation'>) => boolean) => {
   const named = (scoring ?? '').split(',').map((s) => s.trim())
-  return (spec) => spec.aggregation !== 'pct_change' || named.includes(toWireScoring(spec.aggregation))
+  return (spec) => !isChangeAggregation(spec.aggregation) || named.includes(toWireScoring(spec.aggregation))
 }
 
 const QUANT_BUCKETS: Record<ChallengeEffectiveBucketSize, string> = {
@@ -155,12 +167,18 @@ export const samplesToBuckets = (
 const isActivityMeasure = (value: string | undefined): value is ActivityMeasure =>
   value !== undefined && (activityMeasures as readonly string[]).includes(value)
 
-/** The start and current value, in the measured value's own unit on both sides, so they take no `factor`. */
-const startAndCurrent = (
-  aggregation: ChallengeAggregation,
-  { baseline, current }: { baseline?: number | null; current?: number | null },
-): { baseline?: number | null; current?: number | null } =>
-  aggregation === 'pct_change' ? { baseline: baseline ?? null, current: current ?? null } : {}
+const fromVendorBlock = (
+  vendor: NonNullable<QuantChallengeEntry['aurboda']>,
+): Pick<
+  ChallengeDataResponse,
+  'breakdown' | 'filter_field' | 'filter_value' | 'measure' | 'source_type'
+> => ({
+  ...(vendor.breakdown ? { breakdown: vendor.breakdown } : {}),
+  ...(vendor.sourceType ? { source_type: vendor.sourceType } : {}),
+  ...(isActivityMeasure(vendor.measure) ? { measure: vendor.measure } : {}),
+  ...(vendor.filterField !== undefined ? { filter_field: vendor.filterField } : {}),
+  ...(vendor.filterValue !== undefined ? { filter_value: vendor.filterValue } : {}),
+})
 
 /**
  * A member's entry as the data response standings are built from: samples
@@ -186,10 +204,25 @@ export const entryToMemberData = (
     success: true,
     ...(entry.total !== undefined ? { total: entry.total / factor } : {}),
     ...startAndCurrent(aggregation, entry),
-    ...(isActivityMeasure(vendor?.measure) ? { measure: vendor.measure } : {}),
-    ...(vendor?.filterField !== undefined ? { filter_field: vendor.filterField } : {}),
-    ...(vendor?.filterValue !== undefined ? { filter_value: vendor.filterValue } : {}),
+    ...(vendor ? fromVendorBlock(vendor) : {}),
   }
+}
+
+/** How the entry was scored, for the host's echo check, and what the score is made of. */
+const entryVendorBlock = (
+  spec: ChallengeSpecFields,
+  breakdown: ChallengeBreakdownItem[] | undefined,
+): Pick<QuantChallengeEntry, 'aurboda'> => {
+  const measured = {
+    aggregation: spec.aggregation,
+    ...(spec.measure !== null ? { measure: spec.measure } : {}),
+    ...(spec.filter_field !== null ? { filterField: spec.filter_field } : {}),
+    ...(spec.filter_value !== null ? { filterValue: spec.filter_value } : {}),
+    ...(spec.source_type === 'scorecard' ? { sourceType: spec.source_type } : {}),
+  }
+  const echoed = spec.measure !== null || spec.source_type === 'scorecard'
+  if (!echoed && !breakdown) return {}
+  return { aurboda: { ...(echoed ? measured : {}), ...(breakdown ? { breakdown } : {}) } }
 }
 
 /** The entry a member serves for one participation (§5). */
@@ -214,16 +247,7 @@ export const buildEntryDocument = (
     total: series.total * factor,
     unit,
     ...startAndCurrent(spec.aggregation, series),
-    ...(spec.measure !== null
-      ? {
-          aurboda: {
-            aggregation: spec.aggregation,
-            measure: spec.measure,
-            ...(spec.filter_field !== null ? { filterField: spec.filter_field } : {}),
-            ...(spec.filter_value !== null ? { filterValue: spec.filter_value } : {}),
-          },
-        }
-      : {}),
+    ...entryVendorBlock(spec, series.breakdown),
   }
 }
 
@@ -316,6 +340,7 @@ export const buildStandingsDocument = (
         total: s.total * factor,
         url: s.identity_base_url,
         ...startAndCurrent(aggregation, s),
+        ...(s.breakdown ? { aurboda: { breakdown: s.breakdown } } : {}),
       }
     }),
   }

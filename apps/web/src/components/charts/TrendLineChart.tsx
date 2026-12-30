@@ -1,4 +1,3 @@
-import { formatPercentChange } from '@aurboda/api-spec'
 import * as d3 from 'd3'
 import { useEffect, useRef } from 'preact/hooks'
 
@@ -32,8 +31,8 @@ export interface TrendLineChartProps {
    * buckets only cover the start). Falls back to the data extent when omitted.
    */
   xDomain?: [Date, Date]
-  /** With `multiSeries`: the values are changes in percent, signed, with a line at 0 that the areas start from. */
-  percentChange?: boolean
+  /** With `multiSeries`: the values are changes, written like this, with a line at 0 that the areas start from. */
+  changeFormat?: (value: number) => string
 }
 
 const formatValue = (value: number): string => value.toFixed(1)
@@ -54,11 +53,11 @@ function renderAxes(
   y: d3.ScaleLinear<number, number>,
   innerHeight: number,
   axis: TimeAxisLayout,
-  percentChange = false,
+  changeFormat?: (value: number) => string,
 ) {
   renderTimeAxis(g, x, innerHeight, axis)
   const yAxis = d3.axisLeft(y).ticks(5)
-  if (percentChange) yAxis.tickFormat((v) => formatPercentChange(Number(v)))
+  if (changeFormat) yAxis.tickFormat((v) => changeFormat(Number(v)))
   g.append('g').call(yAxis).selectAll('text').attr('font-size', '11px')
 }
 
@@ -155,7 +154,7 @@ function renderMultiSeries(
   dateDomain: [Date, Date],
   axis: TimeAxisLayout,
   linesOnly: boolean,
-  percentChange: boolean,
+  changeFormat: ((value: number) => string) | undefined,
 ): {
   x: d3.ScaleTime<number, number>
   y: d3.ScaleLinear<number, number>
@@ -179,7 +178,7 @@ function renderMultiSeries(
     .range([innerHeight, 0])
 
   if (!compact) renderGrid(g, y, innerWidth)
-  if (percentChange) renderZeroLine(g, y, innerWidth)
+  if (changeFormat) renderZeroLine(g, y, innerWidth)
   renderYearBreaks(g, x, innerHeight, axis)
 
   const parsedSeries = series.map((s) => ({
@@ -190,13 +189,13 @@ function renderMultiSeries(
 
   for (const s of parsedSeries) {
     if (s.data.length < 2) continue
-    renderAreaAndLine(g, s.data, x, y, percentChange ? y(0) : innerHeight, s.color, !linesOnly)
+    renderAreaAndLine(g, s.data, x, y, changeFormat ? y(0) : innerHeight, s.color, !linesOnly)
   }
 
-  renderAxes(g, x, y, innerHeight, axis, percentChange)
+  renderAxes(g, x, y, innerHeight, axis, changeFormat)
 
   return {
-    format: percentChange ? formatPercentChange : formatValue,
+    format: changeFormat ?? formatValue,
     parsedSeries,
     tooltipFormat: buildTooltipFormat(dateDomain),
     x,
@@ -437,7 +436,7 @@ export function TrendLineChart({
   multiSeries,
   linesOnly = false,
   xDomain,
-  percentChange = false,
+  changeFormat,
 }: TrendLineChartProps) {
   const { element: container, ref: containerRef, width: measuredWidth } = useMeasuredWidth<HTMLDivElement>()
   const svgRef = useRef<SVGSVGElement>(null)
@@ -486,7 +485,7 @@ export function TrendLineChart({
         dateDomain,
         axis,
         linesOnly,
-        percentChange,
+        changeFormat,
       )
 
       if (!compact && tooltipRef.current && result) {
@@ -529,7 +528,7 @@ export function TrendLineChart({
     compact,
     multiSeries,
     linesOnly,
-    percentChange,
+    changeFormat,
     xDomainStartMs,
     xDomainEndMs,
   ])

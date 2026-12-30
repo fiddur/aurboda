@@ -1,5 +1,7 @@
 import type {
   Challenge,
+  ChallengeOwnTestArea,
+  ChallengeOwnTestsResponse,
   ChallengeParticipation,
   ChallengeParticipationResponse,
   ChallengeParticipationsResponse,
@@ -146,6 +148,22 @@ export const fetchPublicChallengeStandings = async (
     { params: options.bustCache ? { _: Date.now() } : undefined },
   )
   return res.data.members ?? []
+}
+
+/** The user's own results on an assessment challenge's tests; null when they are not in it. */
+export const fetchOwnChallengeTests = async (
+  challengeUrl: string,
+): Promise<ChallengeOwnTestArea[] | null> => {
+  try {
+    const res = await axios.get<ChallengeOwnTestsResponse>(`${API_URL}/challenges/own-tests`, {
+      headers: authHeaders(),
+      params: { challenge_url: challengeUrl },
+    })
+    return res.data.areas ?? null
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) return null
+    throw new Error(apiErrorMessage(error, 'Couldn’t load your tests.'))
+  }
 }
 
 /** A challenge the user joined, as their own server shows it; `null` when they are not in it. */

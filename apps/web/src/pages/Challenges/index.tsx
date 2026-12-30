@@ -26,6 +26,7 @@ import { CreatePanel } from '../../components/CreatePanel'
 import { ShareChallengeDialog } from '../../components/ShareChallengeDialog'
 import { tabHref } from '../../components/tab-href'
 import {
+  apiErrorMessage,
   deleteChallenge,
   deleteChallengeBanner,
   discoverChallenges,
@@ -352,11 +353,8 @@ function ChallengeRows({ items, now }: { items: ChallengeItem[]; now: Date }) {
 }
 
 /** Whether joining shares more than the pasted link lets on, so that the join page has to say it first. */
-const needsSharingNote = (url: string): Promise<boolean> =>
-  previewChallenge(url).then(
-    ({ spec }) => sharingNote(spec) !== undefined,
-    () => false,
-  )
+const needsSharingNote = async (url: string): Promise<boolean> =>
+  sharingNote((await previewChallenge(url)).spec) !== undefined
 
 export function Challenges() {
   const { query, route } = useLocation()
@@ -393,7 +391,8 @@ export function Challenges() {
       if (await needsSharingNote(url)) return route(tabHref(joinPagePath(url), query))
       await joinChallengeByUrl(url)
     },
-    onError: (e) => alert(e instanceof Error ? e.message : 'Failed to join the challenge.'),
+    onError: (e) =>
+      alert(apiErrorMessage(e, e instanceof Error ? e.message : 'Failed to join the challenge.')),
     onSuccess: () => {
       setJoinUrl('')
       queryClient.invalidateQueries({ queryKey: ['challengeParticipations'] })

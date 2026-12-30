@@ -12,6 +12,7 @@ const queryOf = (href: string) =>
 
 describe('challengesHref', () => {
   test('writes the addresses the links use', () => {
+    expect(challengesHref({ new: 'assessment' })).toBe('/challenges?new=assessment')
     expect(challengesHref({ new: 'strength' })).toBe('/challenges?new=strength')
     expect(challengesHref({ group: 'chest', new: 'strength' })).toBe('/challenges?new=strength&group=chest')
     expect(challengesHref({ exercise: 'Bench Press', measure: 'e1rm', new: 'exercise' })).toBe(
@@ -21,6 +22,7 @@ describe('challengesHref', () => {
 
   test('is read back as it was written', () => {
     const prefills: ChallengePrefill[] = [
+      { new: 'assessment' },
       { new: 'strength' },
       { group: 'back', new: 'strength' },
       { new: 'exercise' },

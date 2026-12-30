@@ -10,7 +10,13 @@
  */
 import { z } from 'zod'
 
-import { challengeAggregationSchema, challengeNameSchema, challengeSpecSchema } from './challenges.ts'
+import {
+  challengeAggregationSchema,
+  challengeBreakdownItemSchema,
+  challengeNameSchema,
+  challengeSourceTypeSchema,
+  challengeSpecSchema,
+} from './challenges.ts'
 import { httpUrlSchema } from './http-url.ts'
 
 const quantBucketSchema = z
@@ -18,11 +24,11 @@ const quantBucketSchema = z
   .regex(/^\d+[smhd]$/, 'Must be {number}{unit} where unit is s, m, h or d')
   .meta({ description: 'Sample width: an integer followed by s, m, h or d (FEP-302f §6 syntax), e.g. `1d`' })
 
-export const quantChallengeScorings = ['sum', 'count', 'max', 'percentChange'] as const
+export const quantChallengeScorings = ['sum', 'count', 'max', 'percentChange', 'change'] as const
 
 export const quantChallengeScoringSchema = z.enum(quantChallengeScorings).meta({
   description:
-    "How a member's samples become a score: their sums added, the samples counted, the best one, or (`percentChange`) the improvement in percent of the member's own start value, where each sample's `sum` is the change in percentage points",
+    "How a member's samples become a score: their sums added, the samples counted, the best one, or the improvement since the member's own start value, in percent of it (`percentChange`) or in the challenge's unit (`change`), where each sample's `sum` is the change of the score",
   id: 'QuantChallengeScoring',
 })
 
@@ -35,7 +41,7 @@ export const quantChallengeListQuerySchema = z
   .object({
     scoring: z.string().optional().meta({
       description:
-        'The scorings the reader knows, comma-separated, e.g. `sum,count,max,percentChange`. A `percentChange` challenge is listed only when it is named here, since a reader from before it would refuse the whole list',
+        'The scorings the reader knows, comma-separated, e.g. `sum,count,max,percentChange,change`. A `percentChange` or `change` challenge is listed only when it is named here, since a reader from before it would refuse the whole list',
       example: QUANT_CHALLENGE_SCORING_PARAM,
     }),
   })
@@ -167,26 +173,35 @@ export type QuantChallengeSeries = z.infer<typeof quantChallengeSeriesSchema>
 
 const quantBaselineSchema = z.number().nullable().optional().meta({
   description:
-    "With `percentChange`: the value the improvement is measured from, in the metric's own unit; null while the member has no result yet",
+    "With `percentChange` and `change`: the value the improvement is measured from, in the metric's own unit; null while the member has no result yet",
 })
 
 const quantCurrentSchema = z
   .number()
   .nullable()
   .optional()
-  .meta({ description: "With `percentChange`: the value now, in the metric's own unit" })
+  .meta({ description: "With `percentChange` and `change`: the value now, in the metric's own unit" })
+
+const quantBreakdownSchema = z.array(challengeBreakdownItemSchema).optional().meta({
+  description: 'Points per test or muscle group, at the start and now; never the results themselves',
+})
 
 export const quantChallengeEntrySchema = z
   .object({
     aurboda: z
       .object({
         aggregation: challengeAggregationSchema.optional(),
+        breakdown: quantBreakdownSchema,
         filterField: z.string().optional(),
         filterValue: z.string().optional(),
         measure: z.string().optional(),
+        sourceType: challengeSourceTypeSchema.optional(),
       })
       .optional()
-      .meta({ description: 'Vendor block: how an Aurboda member scored a measure challenge' }),
+      .meta({
+        description:
+          'Vendor block: how an Aurboda member scored a measure or assessment challenge, and the breakdown',
+      }),
     baseline: quantBaselineSchema,
     challenge: z.string().meta({ description: 'The challenge this entry is for' }),
     current: quantCurrentSchema,
@@ -211,6 +226,10 @@ export type QuantChallengeEntry = z.infer<typeof quantChallengeEntrySchema>
 
 export const quantStandingsMemberSchema = quantPersonSchema
   .extend({
+    aurboda: z
+      .object({ breakdown: quantBreakdownSchema })
+      .optional()
+      .meta({ description: 'Vendor block: what the total is made of' }),
     baseline: quantBaselineSchema,
     current: quantCurrentSchema,
     lastUpdated: z.string().nullable(),

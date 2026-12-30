@@ -35,6 +35,7 @@ const spec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -370,6 +371,7 @@ describe('createChallengeDiscovery', () => {
       filter_value: undefined,
       measure: undefined,
       pattern: 'steps',
+      scorecard: undefined,
     })
   })
 
