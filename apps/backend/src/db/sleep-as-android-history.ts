@@ -7,7 +7,8 @@ import {
   storeHealthConnectActivity,
 } from './health-connect.ts'
 
-const MARKER = 'sleep_as_android_source_v1'
+/** v2 runs it again, for the phases the plausibility limit had taken out of the stored sessions. */
+const MARKER = 'sleep_as_android_source_v2'
 const PAGE_SIZE = 200
 
 interface StoredSleep {
