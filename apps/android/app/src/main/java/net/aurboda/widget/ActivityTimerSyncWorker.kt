@@ -128,9 +128,9 @@ suspend fun runActivityTimerSync(
     val account = credentials.account
     // Already so, unless the app was killed in the middle of a sign-in, so the sync does not depend on it.
     try {
-        CredentialsManager.whileSignedInTo(context, credentials) { ActivityTimerStore.showAccount(context, account) }
+        CredentialsManager.whileSignedInTo(context, credentials) { showWidgetsOf(context, account) }
     } catch (e: Exception) {
-        Log.w(TAG, "Checking whose timers are shown failed", e)
+        Log.w(TAG, "Checking whose widgets are shown failed", e)
     }
     val httpClient = newClient()
     try {

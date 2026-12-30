@@ -30,6 +30,8 @@ import net.aurboda.waitingEntriesText
 import net.aurboda.waitingForOthers
 import net.aurboda.widget.ActivityTimerStore
 import net.aurboda.widget.ActivityTimerWidgetProvider
+import net.aurboda.widget.refreshDataWidgets
+import net.aurboda.widget.takeOverWidgetsOf
 
 /** What waits on this phone for other accounts than [account]: how many entries and timers, never what is in them. */
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
@@ -51,8 +53,9 @@ fun WaitingEntriesSection(account: AccountName) {
         canMove = entries.account.username == account.username,
         onMove = {
           movePendingEntries(context, from = entries.account, to = account)
-          ActivityTimerStore.takeOver(context, from = entries.account)
+          takeOverWidgetsOf(context, from = entries.account)
           ActivityTimerWidgetProvider.triggerUpdate(context)
+          refreshDataWidgets(context)
           waiting = load()
         },
         onDelete = {

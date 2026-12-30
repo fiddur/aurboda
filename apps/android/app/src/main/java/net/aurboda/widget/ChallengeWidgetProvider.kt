@@ -153,6 +153,8 @@ suspend fun renderChallengeWidget(
         )
         return
     }
+    // Another account has its own choice for this widget, and is drawn by the refresh its sign-in asks for.
+    fun ifStillSignedIn(change: () -> Unit) = CredentialsManager.whileSignedInTo(context, credentials, change)
     val loaded =
         when (lists) {
             is DataResult.Error -> {
@@ -172,13 +174,13 @@ suspend fun renderChallengeWidget(
             is WidgetTarget.Keep -> {
                 // Refresh the cached name so a rename shows up in the loading/error states too.
                 if (target.pick.name != config.name) {
-                    saveChallengeWidgetConfig(context, appWidgetId, config.copy(name = target.pick.name))
+                    ifStillSignedIn { saveChallengeWidgetConfig(context, appWidgetId, config.copy(name = target.pick.name)) }
                 }
                 standingsViews(context, appWidgetManager, appWidgetId, httpClient, credentials, target.pick)
             }
             is WidgetTarget.Advance -> {
                 Log.i(TAG, "Widget $appWidgetId: moving on from \"${config.name}\" to \"${target.pick.name}\"")
-                saveChallengeWidgetConfig(context, appWidgetId, ChallengeWidgetConfig(target.pick.url, target.pick.name))
+                ifStillSignedIn { saveChallengeWidgetConfig(context, appWidgetId, ChallengeWidgetConfig(target.pick.url, target.pick.name)) }
                 standingsViews(context, appWidgetManager, appWidgetId, httpClient, credentials, target.pick)
             }
             is WidgetTarget.Suggest -> {
@@ -191,7 +193,7 @@ suspend fun renderChallengeWidget(
                 }
             }
         }
-    appWidgetManager.updateAppWidget(appWidgetId, views)
+    ifStillSignedIn { appWidgetManager.updateAppWidget(appWidgetId, views) }
 }
 
 /** The race chart + leaderboard of [pick], or a status line when its standings can't be loaded. */

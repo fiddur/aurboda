@@ -269,7 +269,7 @@ suspend fun renderMetricWidget(
                 }
             }
         }
-    appWidgetManager.updateAppWidget(appWidgetId, views)
+    CredentialsManager.whileSignedInTo(context, credentials) { appWidgetManager.updateAppWidget(appWidgetId, views) }
 }
 
 private fun metricConfigureIntent(context: Context, appWidgetId: Int): PendingIntent {

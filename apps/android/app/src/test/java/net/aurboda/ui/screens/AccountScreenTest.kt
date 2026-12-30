@@ -19,12 +19,18 @@ import net.aurboda.PendingPayload
 import net.aurboda.WaitingEntries
 import net.aurboda.accountName
 import net.aurboda.addPendingEntry
+import net.aurboda.api.models.SparklineCardConfig
 import net.aurboda.getPendingEntries
 import net.aurboda.waitingEntriesText
 import net.aurboda.widget.ActivityTimerStore
 import net.aurboda.widget.ActivityTimerWidgetProvider
+import net.aurboda.widget.MetricWidgetProvider
+import net.aurboda.widget.loadMetricWidgetConfig
+import net.aurboda.widget.saveMetricWidgetConfig
+import net.aurboda.widget.showWidgetsOf
 import net.aurboda.widget.tapTimer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -96,15 +102,18 @@ class AccountScreenTest {
     private fun waitingText(serverUrl: String, username: String, count: Int = 1) =
         waitingEntriesText(WaitingEntries(accountName(serverUrl, username), count))
 
-    /** A timer that was running when the account signed in now took the place of this one. */
+    /** A timer that was running, and a metric chosen, when the account signed in now took the place of this one. */
     private fun leaveTimerOf(serverUrl: String, username: String) {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
-        ActivityTimerStore.showAccount(context, accountName(serverUrl, username))
+        showWidgetsOf(context, accountName(serverUrl, username))
+        saveMetricWidgetConfig(context, appWidgetId = 7, SparklineCardConfig(metric = "steps"))
         ActivityTimerStore.tap(context) { records, _ -> tapTimer(records, widgetId = 7, activityType = "reading", now = 1L, newId = "r1") }
-        ActivityTimerStore.showAccount(context, accountName("https://aurboda.net", "ada"))
+        showWidgetsOf(context, accountName("https://aurboda.net", "ada"))
     }
 
     private fun timers() = ActivityTimerStore.records(ApplicationProvider.getApplicationContext()).map { it.id }
+
+    private fun chosenMetric() = loadMetricWidgetConfig(ApplicationProvider.getApplicationContext(), appWidgetId = 7)?.metric
 
     @Test
     fun `what waits for another account is counted, and deleted only when asked twice`() {
@@ -149,10 +158,14 @@ class AccountScreenTest {
         composeTestRule.onNodeWithText("Move to this account").performScrollTo().performClick()
 
         composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
-        composeTestRule.runOnIdle { assertEquals(listOf("r1"), timers()) }
-        // What draws the widgets also has the timers sent.
-        val sent = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).broadcastIntents
-        assertEquals(1, sent.count { it.action == ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS })
+        composeTestRule.runOnIdle {
+            assertEquals(listOf("r1"), timers())
+            assertEquals("steps", chosenMetric())
+        }
+        // Both draw their widgets anew, and the timers' has them sent as well.
+        val sent = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).broadcastIntents.map { it.action }
+        assertEquals(1, sent.count { it == ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS })
+        assertTrue(MetricWidgetProvider.ACTION_UPDATE_WIDGETS in sent)
     }
 
     private fun queuedFor() =

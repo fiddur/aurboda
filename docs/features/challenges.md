@@ -955,6 +955,9 @@ of your own open it **suggests** the first discovered challenge (see _Discovery_
 — "Join a challenge?" with its name, host and window; a tap opens your own
 instance's join page, which shows the challenge with a Join button. Without a
 suggestion the finished challenge's result stays up.
+
+With more than one account on the phone, each picks its own challenge for a widget. Signed out, the widget shows no
+standings.
 See `docs/android-app.md` → _Home-screen widgets_.
 
 The dashboard's [Challenge card](dashboard.md#challenge) is the web counterpart, keyed by the same challenge

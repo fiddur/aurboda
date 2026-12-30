@@ -5,8 +5,9 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import net.aurboda.widget.ActivityTimerStore
-import net.aurboda.widget.changeTimerAccount
+import net.aurboda.widget.changeWidgetAccount
+import net.aurboda.widget.refreshDataWidgets
+import net.aurboda.widget.showWidgetsOf
 
 object CredentialsManager {
     private const val TAG = "CredentialsManager"
@@ -53,7 +54,7 @@ object CredentialsManager {
         val account = accountName(serverUrl, username)
         val before = lastAccount(context)
         claimUnnamedMarks(context, before ?: account)
-        before?.let { ActivityTimerStore.showAccount(context, it) }
+        before?.let { showWidgetsOf(context, it) }
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
             putString(KEY_USERNAME, username)
@@ -63,8 +64,9 @@ object CredentialsManager {
         }
         if (account != signedIn?.account) clearAccountNotifications(context)
         if (account != before) clearCachedLists(context)
-        changeTimerAccount(context, account)
+        changeWidgetAccount(context, account)
         claimUnnamedEntries(context) { account }
+        if (account != signedIn?.account) refreshDataWidgets(context)
     }
 
     /**
@@ -84,8 +86,8 @@ object CredentialsManager {
 
     /**
      * Runs [show] while the app is signed in to [account]; false, without running it, when it no longer is. Signing out
-     * waits for [show] and then clears the shade, and another sign-in the cached lists, so work that was under way for
-     * an account leaves nothing behind.
+     * waits for [show] and then clears the shade and has the widgets drawn anew, and another sign-in clears the cached
+     * lists, so work that was under way for an account leaves nothing behind.
      */
     @Synchronized
     fun whileSignedInTo(context: Context, account: Credentials, show: () -> Unit): Boolean {
@@ -148,6 +150,7 @@ object CredentialsManager {
         Log.d(TAG, "Clearing credentials")
         getEncryptedPrefs(context).edit().remove(KEY_AUTH_TOKEN).remove(KEY_TOKEN_RENEWED_AT).apply()
         clearAccountNotifications(context)
+        refreshDataWidgets(context)
     }
 
     fun hasCredentials(context: Context): Boolean {

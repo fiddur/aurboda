@@ -78,7 +78,11 @@ class LastSleepWidgetWorker(
     context: Context,
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = refresh()
+
+    internal suspend fun refresh(
+        newClient: () -> HttpClient = { syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) }) },
+    ): Result {
         val manager = AppWidgetManager.getInstance(applicationContext)
         val ids = manager.getAppWidgetIds(ComponentName(applicationContext, LastSleepWidgetProvider::class.java))
         if (ids.isEmpty()) return Result.success()
@@ -89,8 +93,7 @@ class LastSleepWidgetWorker(
             }
             return Result.success()
         }
-        val httpClient: HttpClient =
-            syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) })
+        val httpClient = newClient()
         val result =
             try {
                 fetchLatestSleep(httpClient, credentials.apiUrl, credentials.authToken)
@@ -114,7 +117,7 @@ class LastSleepWidgetWorker(
                             }
                         }
                     }
-                manager.updateAppWidget(id, views)
+                CredentialsManager.whileSignedInTo(applicationContext, credentials) { manager.updateAppWidget(id, views) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
