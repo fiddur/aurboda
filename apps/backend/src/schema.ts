@@ -342,6 +342,7 @@ export const tableCreationOrder = [
   'notifications_indexes',
   'notification_preferences',
   'push_subscriptions',
+  'push_subscriptions_session',
   'reminders',
   'check_in_forms',
   'check_in_form_versions',

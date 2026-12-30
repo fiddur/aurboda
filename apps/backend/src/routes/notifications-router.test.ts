@@ -14,6 +14,7 @@ import type { NotificationStore } from '../services/notifications.ts'
 import type { WebPush } from '../services/web-push.ts'
 
 import { encodeKeysetCursor } from '../services/keyset-cursor.ts'
+import { SIGNED_OUT_ERROR } from '../services/ways-in.ts'
 import { createNotificationsRouter } from './notifications-router.ts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
@@ -92,8 +93,8 @@ const fakeWebPush = (overrides: Partial<WebPush> = {}) => {
       calls.push(['sendTest', user])
       return { reached: 1, total: 2 }
     },
-    subscribe: async (user, body, userAgent) => {
-      calls.push(['subscribe', user, body, userAgent])
+    subscribe: async (user, body, asking) => {
+      calls.push(['subscribe', user, body, asking])
       return { status: 'ok', subscription: SUBSCRIPTION }
     },
     ...overrides,
@@ -351,17 +352,30 @@ describe('browser push routes', () => {
     expect(res.status).toBe(400)
   })
 
-  test('POST /push/subscriptions stores the browser subscription with its user agent', async () => {
+  test('POST /push/subscriptions stores the browser subscription for the asking session, with its user agent', async () => {
     const { webPush, calls } = fakeWebPush()
     const res = await supertest(pushApp(webPush))
       .post('/notifications/push/subscriptions')
+      .set('Authorization', 'Bearer a-session-token')
       .set('User-Agent', 'Firefox')
       .send(body)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ subscription: SUBSCRIPTION, success: true })
     expect(calls).toEqual([
-      ['subscribe', 'tester', { endpoint: ENDPOINT, keys: { auth: 'a', p256dh: 'p' } }, 'Firefox'],
+      [
+        'subscribe',
+        'tester',
+        { endpoint: ENDPOINT, keys: { auth: 'a', p256dh: 'p' } },
+        { askingToken: 'a-session-token', userAgent: 'Firefox' },
+      ],
     ])
+  })
+
+  test('POST /push/subscriptions answers 401 when the asking session has ended meanwhile', async () => {
+    const { webPush } = fakeWebPush({ subscribe: async () => ({ status: 'signed_out' }) })
+    const res = await supertest(pushApp(webPush)).post('/notifications/push/subscriptions').send(body)
+    expect(res.status).toBe(401)
+    expect(res.body).toEqual({ error: SIGNED_OUT_ERROR, success: false })
   })
 
   test('POST /push/subscriptions needs a signed-in session: an API token gets 403 and nothing is stored', async () => {

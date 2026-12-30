@@ -123,11 +123,15 @@ export interface PushBrowser {
   requestPermission: () => Promise<NotificationPermission>
   /** This browser's subscription endpoint, or null when it has none. */
   endpoint: () => Promise<string | null>
+  /** This browser's subscription as it is, or null when it has none. */
+  subscription: () => Promise<PushSubscriptionJSON | null>
   /** The VAPID public key (URL-safe base64) this browser's subscription was made with; null when it has none or the browser does not say. */
   subscriptionKey: () => Promise<string | null>
   subscribe: (publicKey: string) => Promise<PushSubscriptionJSON>
   /** Resolves to the endpoint it dropped, or null when there was none. */
   unsubscribe: () => Promise<string | null>
+  /** Takes the push notifications this browser shows off the screen. */
+  closeShown: () => Promise<void>
 }
 
 export interface PushServerApi {
@@ -147,18 +151,19 @@ export const toSubscriptionBody = (json: PushSubscriptionJSON): AddPushSubscript
 /**
  * A subscription in this browser that the signed-in account does not list belongs to another
  * account that used the browser, or was removed from elsewhere. It is dropped, so that account's
- * notifications stop showing here. Resolves to whether one was dropped.
+ * notifications stop showing here. Resolves to whether one was dropped, and to the account's `own` one.
  */
 export const dropUnknownSubscription = async (
   browser: PushBrowser,
   api: Pick<PushServerApi, 'list'>,
-): Promise<boolean> => {
+): Promise<{ dropped: boolean; own?: PushSubscriptionInfo }> => {
   const endpoint = await browser.endpoint()
-  if (endpoint === null) return false
-  if ((await api.list(endpoint)).some((subscription) => subscription.current)) return false
-  if ((await browser.endpoint()) !== endpoint) return false
+  if (endpoint === null) return { dropped: false }
+  const own = (await api.list(endpoint)).find((subscription) => subscription.current)
+  if (own) return { dropped: false, own }
+  if ((await browser.endpoint()) !== endpoint) return { dropped: false }
   await browser.unsubscribe()
-  return true
+  return { dropped: true }
 }
 
 /**
@@ -190,18 +195,32 @@ export const renewStaleSubscription = async (
 }
 
 /**
- * On sign-in: drops a subscription another account left in this browser, else renews the
- * account's own one when the server's key changed. Resolves to whether anything changed.
+ * Sends the subscription this browser has once more, for the session it is signed in with now. It makes no new
+ * one: the browser has none when someone logged out meanwhile. Resolves to whether there was one to send.
+ */
+const registerAgain = async (browser: PushBrowser, api: PushServerApi): Promise<boolean> => {
+  const subscription = await browser.subscription()
+  if (subscription === null) return false
+  await api.add(toSubscriptionBody(subscription))
+  return true
+}
+
+/**
+ * On sign-in: drops a subscription another account left in this browser, else renews the account's own one when
+ * the server's key changed, or registers it again when the session that made it has ended. Resolves to whether
+ * anything changed.
  */
 export const reconcilePushSubscription = async (
   browser: PushBrowser,
   api: PushServerApi,
   publicKey: () => Promise<string | undefined>,
 ): Promise<boolean> => {
-  if (await dropUnknownSubscription(browser, api)) return true
-  if ((await browser.endpoint()) === null) return false
+  const { dropped, own } = await dropUnknownSubscription(browser, api)
+  if (!own) return dropped
   const key = await publicKey()
-  return key ? renewStaleSubscription(browser, api, key) : false
+  if (!key) return false
+  if (await renewStaleSubscription(browser, api, key)) return true
+  return own.session_ended === true && registerAgain(browser, api)
 }
 
 /** Asks for permission, subscribes this browser and tells the server. Resolves to the state it ends in. */

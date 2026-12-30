@@ -30,6 +30,10 @@ const currentSubscription = async (): Promise<PushSubscription | null> =>
   (await (await existingRegistration())?.pushManager.getSubscription()) ?? null
 
 export const browserPush: PushBrowser = {
+  closeShown: async () => {
+    const shown = (await (await existingRegistration())?.getNotifications()) ?? []
+    for (const notification of shown) notification.close()
+  },
   endpoint: async () => (await currentSubscription())?.endpoint ?? null,
   needsHomeScreen:
     typeof navigator !== 'undefined' &&
@@ -48,6 +52,7 @@ export const browserPush: PushBrowser = {
       }))
     return subscription.toJSON()
   },
+  subscription: async () => (await currentSubscription())?.toJSON() ?? null,
   subscriptionKey: async () => {
     const key = (await currentSubscription())?.options.applicationServerKey
     return key ? uint8ArrayToUrlBase64(new Uint8Array(key)) : null

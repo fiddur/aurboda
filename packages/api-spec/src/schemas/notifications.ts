@@ -522,6 +522,10 @@ export const pushSubscriptionSchema = z
     last_success_at: iso8601DateTimeSchema
       .nullable()
       .meta({ description: 'When a push last reached it, or null if none has yet' }),
+    session_ended: z.boolean().optional().meta({
+      description:
+        'True when the session that subscribed this browser has ended: it gets no pushes until it subscribes again. Only the asking browser’s own subscription (`current`) is listed then.',
+    }),
   })
   .meta({ description: 'A browser subscribed to this user’s push notifications', id: 'PushSubscription' })
 
