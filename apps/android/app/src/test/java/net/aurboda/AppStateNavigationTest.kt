@@ -291,6 +291,17 @@ class AppStateNavigationTest {
     }
 
     @Test
+    fun `pinned pages start empty and a failed fetch keeps the last list`() {
+        val state = appState()
+        assertEquals(emptyList<String>(), state.pinnedPages)
+        val settings = MenuSettings(hiddenPages = emptyList(), isAdmin = null, pinnedPages = listOf("/meals", "/feed"))
+        state.setMenuSettingsFrom(settings)
+        assertEquals(listOf("/meals", "/feed"), state.pinnedPages)
+        state.setMenuSettingsFrom(null)
+        assertEquals(listOf("/meals", "/feed"), state.pinnedPages)
+    }
+
+    @Test
     fun `admin is unknown until the server says, and a failed fetch or a server that leaves it out keeps it`() {
         val state = appState()
         assertNull(state.isAdmin)

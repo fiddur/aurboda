@@ -74,6 +74,29 @@ describe('hidden_pages through the settings MCP tools', () => {
   })
 })
 
+describe('pinned_pages through the settings MCP tools', () => {
+  test('is empty until set, keeps the order, drops an unknown path, and null unpins all', async () => {
+    const call = setup()
+    expect((await call('get_user_settings')).pinned_pages).toEqual([])
+
+    const updated = await call('update_user_settings', {
+      pinned_pages: ['/strength', '/no-such-page', '/meals'],
+    })
+    expect(updated).toMatchObject({ hidden_pages: [], pinned_pages: ['/strength', '/meals'], success: true })
+    expect((await call('get_user_settings')).pinned_pages).toEqual(['/strength', '/meals'])
+
+    await call('update_user_settings', { pinned_pages: null })
+    expect((await call('get_user_settings')).pinned_pages).toEqual([])
+  })
+
+  test('refuses a seventh page, without saving', async () => {
+    const call = setup()
+    const seven = ['/meals', '/strength', '/feed', '/goals', '/chart', '/data', '/media']
+    expect(await call('update_user_settings', { pinned_pages: seven })).toMatchObject({ success: false })
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('stored secrets through the settings MCP tools', () => {
   test('neither tool answers a key or a calendar address, and a list read is accepted back', async () => {
     const work = { name: 'Work', url: 'https://cal.example.org/private-abc/basic.ics' }

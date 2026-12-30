@@ -5,8 +5,13 @@ import { describe, expect, test } from 'vitest'
 
 import { shouldShowNav } from '../shell'
 import {
+  APP_ONLY_LINKS,
+  countPinnedPages,
   DATA_SOURCE_LINKS,
+  HELP_LINK,
   isLinkActive,
+  isPinLimitReached,
+  marksSection,
   MENU_ALWAYS_SHOWN,
   MENU_PAGE_LINKS,
   menuPath,
@@ -14,11 +19,15 @@ import {
   NAV_SECTIONS,
   NAV_TOP_LINKS,
   type NavSectionId,
+  NOTIFICATIONS_LINK,
   pageTitleForPath,
   parentPathFor,
   parseOpenSections,
+  pinnedLinks,
   sectionForUrl,
+  SETTINGS_LINK,
   toggleHiddenPage,
+  togglePinnedPage,
   toggleSection,
   visibleLinks,
   visibleSections,
@@ -64,6 +73,74 @@ describe('NAV_TOP_LINKS and NAV_SECTIONS', () => {
     expect(hrefs).toContain('/strength')
     expect(hrefs).not.toContain('/admin')
     expect(new Set(hrefs).size).toBe(hrefs.length)
+  })
+})
+
+describe('the icons of the menu', () => {
+  test('are there for every link and section, and no two are the same', () => {
+    const icons = [
+      ...NAV_TOP_LINKS,
+      ...NAV_SECTIONS.flatMap((s) => [s, ...s.links]),
+      HELP_LINK,
+      SETTINGS_LINK,
+      NOTIFICATIONS_LINK,
+      ...APP_ONLY_LINKS,
+    ].map((entry) => entry.icon)
+    expect(icons.every(Boolean)).toBe(true)
+    expect(new Set(icons).size).toBe(icons.length)
+  })
+})
+
+describe('pinnedLinks', () => {
+  const hrefs = (pinned: string[], hidden: string[] = [], isAdmin = false) =>
+    pinnedLinks(pinned, hidden, isAdmin).map((l) => l.href)
+
+  test('shows the pages in the order they were pinned, with their icons', () => {
+    expect(pinnedLinks(['/strength', '/meals'], [], false)).toMatchObject([
+      { href: '/strength', icon: '💪', label: 'Strength' },
+      { href: '/meals', icon: '🍽️', label: 'Meals' },
+    ])
+  })
+
+  test('leaves out hidden, unknown and repeated pages, and ones no section has', () => {
+    expect(hrefs(['/meals', '/feed', '/no-such-page', '/feed', '/add', '/settings'], ['/meals'])).toEqual([
+      '/feed',
+    ])
+  })
+
+  test('shows an admin page to admins only', () => {
+    expect(hrefs(['/admin', '/meals'])).toEqual(['/meals'])
+    expect(hrefs(['/admin', '/meals'], [], true)).toEqual(['/admin', '/meals'])
+  })
+})
+
+describe('marksSection', () => {
+  const log = NAV_SECTIONS[0]
+
+  test('marks the section of the current page, unless the page shows pinned', () => {
+    expect(marksSection(log, [], '/meals/m1')).toBe(true)
+    expect(marksSection(log, pinnedLinks(['/feed'], [], false), '/meals/m1')).toBe(true)
+    expect(marksSection(log, pinnedLinks(['/meals'], [], false), '/meals/m1')).toBe(false)
+    expect(marksSection(log, [], '/feed')).toBe(false)
+  })
+})
+
+describe('togglePinnedPage and the limit', () => {
+  const six = ['/meals', '/strength', '/feed', '/goals', '/chart', '/data']
+
+  test('adds a page last and removes one in place', () => {
+    expect(togglePinnedPage(['/meals'], '/feed')).toEqual(['/meals', '/feed'])
+    expect(togglePinnedPage(['/meals', '/feed', '/goals'], '/feed')).toEqual(['/meals', '/goals'])
+  })
+
+  test('drops a path no menu has, which does not count either', () => {
+    expect(togglePinnedPage(['/no-such-page', '/meals'], '/feed')).toEqual(['/meals', '/feed'])
+    expect(countPinnedPages(['/no-such-page', '/meals'])).toBe(1)
+  })
+
+  test('is reached at six', () => {
+    expect(isPinLimitReached(six.slice(1))).toBe(false)
+    expect(isPinLimitReached(six)).toBe(true)
   })
 })
 
@@ -503,7 +580,7 @@ describe('visibleLinks', () => {
 })
 
 describe('menuSwitches', () => {
-  const groups = menuSwitches()
+  const groups = menuSwitches(false)
   const paths = groups.flatMap((g) => g.switches.map((s) => s.path))
 
   test('groups the switches as the menus show them', () => {
@@ -535,6 +612,14 @@ describe('menuSwitches', () => {
 
   test('offers no switch for the never-hidden pages', () => {
     for (const path of MENU_ALWAYS_SHOWN) expect(paths).not.toContain(path)
+    expect(groups.every((g) => g.switches.every((s) => s.hideable))).toBe(true)
+  })
+
+  test('gives an admin a row for Admin, to pin but not to hide', () => {
+    const added = menuSwitches(true)
+      .flatMap((g) => g.switches)
+      .filter((s) => !paths.includes(s.path))
+    expect(added).toMatchObject([{ hideable: false, path: '/admin', pinnable: true }])
   })
 
   test('offers Check-ins and People under Log, and Strength under Training', () => {

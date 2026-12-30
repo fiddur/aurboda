@@ -13,7 +13,7 @@ import { type QuickAction, sameAction, useQuickCheckIn } from '../pages/CheckIns
 import { fetchCheckInForms, fetchDue } from '../state/api'
 import { auth } from '../state/auth'
 import { isPageHidden } from './nav-links'
-import { useHiddenPages } from './useHiddenPages'
+import { useMenuSettings } from './useMenuSettings'
 import './DueTodayCard.css'
 
 /**
@@ -21,7 +21,7 @@ import './DueTodayCard.css'
  * due slot is Done or skipped in place, with Undo; any other slot links to filling it in.
  */
 export function DueTodayCard() {
-  const hidden = isPageHidden('/check-ins', useHiddenPages())
+  const hidden = isPageHidden('/check-ins', useMenuSettings().hidden)
   const loggedIn = Boolean(auth.value.token)
   const { feedback, quick } = useQuickCheckIn()
   const forms = useQuery({
