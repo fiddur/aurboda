@@ -81,6 +81,14 @@ describe('usePushReconcile', () => {
     expect(mocks.browserPush.unsubscribe).not.toHaveBeenCalled()
   })
 
+  it('registers again when the page goes on with a new session, without loading again', async () => {
+    mocks.fetchPushSubscriptions.mockResolvedValueOnce([{ current: true, id: 'mine' }])
+    await open({ stored: 'session', token: 'session' })
+    expect(mocks.addPushSubscription).not.toHaveBeenCalled()
+    await open({ stored: 'next', token: 'next' })
+    expect(mocks.addPushSubscription).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION)
+  })
+
   it('has the page look again when registering fails, so that it does not say push is on', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     mocks.addPushSubscription.mockRejectedValueOnce(new Error('offline'))
