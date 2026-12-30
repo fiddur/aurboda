@@ -2,7 +2,7 @@
  * Challenge schemas — federated, cross-instance competitions.
  *
  * A *challenge* is hosted by one user and measures a single metric or activity
- * type (cumulative total) over a date span. Members join — possibly from a
+ * type over a date span. Members join — possibly from a
  * different Aurboda instance — and each contributes a bucketed series via a
  * capability data endpoint. Members are identified by their full public base
  * URL (the federation identity), and "same instance" is just the host reading a
@@ -14,13 +14,19 @@
 
 import { z } from 'zod'
 
-import { activityMeasureSchema } from './activity-measures.ts'
+import { activityMeasureSchema, recordMeasures } from './activity-measures.ts'
 import { chartDataBucketSchema } from './chart-data.ts'
-import { baseResponseSchema, dataFieldPathSchema, queryBooleanSchema } from './common.ts'
+import {
+  baseResponseSchema,
+  dataFieldPathSchema,
+  type MetricType,
+  queryBooleanSchema,
+  strengthScoreMetrics,
+} from './common.ts'
 import { httpUrlSchema } from './http-url.ts'
 import { shareVisibilitySchema } from './visibility.ts'
 
-/** What a challenge measures. v1: one built-in metric or activity type, summed. */
+/** What a challenge measures: one built-in metric or activity type. */
 export const challengeSourceTypeSchema = z.enum(['metric', 'activity_type']).meta({
   description: 'Whether the challenge measures a metric or an activity type',
   id: 'ChallengeSourceType',
@@ -28,13 +34,46 @@ export const challengeSourceTypeSchema = z.enum(['metric', 'activity_type']).met
 
 export type ChallengeSourceType = z.infer<typeof challengeSourceTypeSchema>
 
-/** Aggregation across the period. v1: sum (e.g. total steps, total hours) or count. */
-export const challengeAggregationSchema = z.enum(['sum', 'count', 'max']).meta({
-  description: "How a member's buckets are scored: sum or count of them, or (with a measure) the best bucket",
+export const challengeAggregationSchema = z.enum(['sum', 'count', 'max', 'pct_change']).meta({
+  description:
+    "How a member's buckets are scored: `sum` or `count` of them, (with a measure) the best bucket as `max`, or `pct_change`: how much the member improved, in percent of their own start value (`baseline`). With `pct_change` a bucket holds the change of the score in that bucket, in percentage points, so the buckets add up to the score as they do for `sum`",
   id: 'ChallengeAggregation',
 })
 
 export type ChallengeAggregation = z.infer<typeof challengeAggregationSchema>
+
+/** The metrics an improvement in percent can be scored on. */
+export const improvementMetrics = [
+  ...strengthScoreMetrics,
+  'vo2_max',
+] as const satisfies readonly MetricType[]
+
+export type ImprovementMetric = (typeof improvementMetrics)[number]
+
+export const isImprovementMetric = (metric: string): metric is ImprovementMetric =>
+  (improvementMetrics as readonly string[]).includes(metric)
+
+/** The item path of the one exercise an improvement on a record is scored on. */
+export const IMPROVEMENT_EXERCISE_FIELD = 'sets.exercise'
+
+/** How long before the start of a challenge a member's start value may be from. */
+export const IMPROVEMENT_BASELINE_DAYS = 90
+
+interface ImprovementSource {
+  filter_field?: string | null
+  filter_value?: string | null
+  measure?: string | null
+  pattern: string
+  source_type: 'metric' | 'activity_type'
+}
+
+/** Whether `pct_change` can score this source: a strength score, VO2 max, or a record on one exercise. */
+export const canScoreImprovement = (spec: ImprovementSource): boolean =>
+  spec.source_type === 'metric'
+    ? isImprovementMetric(spec.pattern)
+    : (recordMeasures as readonly unknown[]).includes(spec.measure) &&
+      spec.filter_field === IMPROVEMENT_EXERCISE_FIELD &&
+      !!spec.filter_value
 
 /**
  * Chart bucket granularity the creator picks. `auto` adapts to the challenge window
@@ -49,16 +88,22 @@ export const challengeBucketSizeSchema = z.enum(['auto', '1d', '1w', '1M']).meta
 export type ChallengeBucketSizeChoice = z.infer<typeof challengeBucketSizeSchema>
 
 /**
- * Concrete bucket size the race chart is actually rendered with, resolved from
- * `bucket_size` + the challenge window.
- */
-/**
  * Shared by `ChallengeStanding.last_updated` and `ChallengeDataResponse.last_updated`
  * (one member's own report of the same value), so the two cannot drift.
  */
 const lastUpdatedDescription =
   "When this member's contributing data last changed: the newest point's value-change time (daily aggregates like steps are rewritten in place all day), falling back to the point's own timestamp for data stored before that was tracked. A metric worked out from another series, such as time in a heart rate zone, goes by that series' newest reading. Null if they have no data yet"
 
+const baselineDescription =
+  "With aggregation pct_change: the value the improvement is measured from, in the measured value's own unit. The latest reading (a metric) or best record (an exercise) in the 90 days before the start, or else the level at the end of the first day after the start that has one. Null while the member has none: they have no score yet and rank last"
+
+const currentDescription =
+  "With aggregation pct_change: the value now, in the measured value's own unit: the latest reading, or the best record so far. Null without a baseline"
+
+/**
+ * Concrete bucket size the race chart is actually rendered with, resolved from
+ * `bucket_size` + the challenge window.
+ */
 export const challengeEffectiveBucketSizeSchema = z.enum(['5m', '15m', '1h', '1d', '1w', '1M']).meta({
   description: 'Resolved chart bucket size (from bucket_size + window) the race chart is rendered with',
   id: 'ChallengeEffectiveBucketSize',
@@ -91,7 +136,9 @@ export const challengeSpecSchema = z
       .min(1)
       .meta({ description: 'Metric name, or activity-type name/regex — what is measured' }),
     source_type: challengeSourceTypeSchema,
-    unit: z.string().min(1).meta({ description: 'Display unit (e.g. "steps", "hours", "reps")' }),
+    unit: z.string().min(1).meta({
+      description: 'Display unit of the score (e.g. "steps", "hours", "reps"); "%" for pct_change',
+    }),
   })
   .refine((spec) => spec.measure === undefined || spec.source_type === 'activity_type', {
     message: 'measure applies to activity_type sources only',
@@ -109,7 +156,30 @@ export const challengeSpecSchema = z
     message: 'a filter needs a measure',
     path: ['filter_field'],
   })
-  .meta({ id: 'ChallengeSpec' })
+  .refine(
+    (spec) => spec.aggregation !== 'pct_change' || spec.source_type !== 'metric' || canScoreImprovement(spec),
+    {
+      message: 'Improvement can be scored for the strength scores and VO2 max only',
+      path: ['pattern'],
+    },
+  )
+  .refine(
+    (spec) => spec.aggregation !== 'pct_change' || spec.source_type === 'metric' || canScoreImprovement(spec),
+    {
+      message:
+        'Improvement on an activity needs one exercise and a record to beat: best e1RM, max weight, longest hold or most reps in a set',
+      path: ['measure'],
+    },
+  )
+  .refine((spec) => spec.aggregation !== 'pct_change' || spec.unit === '%', {
+    message: 'The unit of an improvement is %',
+    path: ['unit'],
+  })
+  .meta({
+    description:
+      'What a challenge measures and how it is scored. `aggregation: pct_change` (unit `%`) scores improvement in percent and is for strength_score, strength_score_<group>, vo2_max, or an activity type with a record measure (e1rm, max_weight, max_time, max_reps) and filter_field `sets.exercise`',
+    id: 'ChallengeSpec',
+  })
 
 export type ChallengeSpec = z.infer<typeof challengeSpecSchema>
 
@@ -214,7 +284,12 @@ export type ChallengeMember = z.infer<typeof challengeMemberSchema>
 
 export const challengeStandingSchema = z
   .object({
-    buckets: z.array(chartDataBucketSchema).meta({ description: 'Per-bucket values over the window' }),
+    baseline: z.number().nullable().optional().meta({ description: baselineDescription }),
+    buckets: z.array(chartDataBucketSchema).meta({
+      description:
+        'Per-bucket values over the window; for pct_change the change in each bucket, in percentage points',
+    }),
+    current: z.number().nullable().optional().meta({ description: currentDescription }),
     display_name: z.string(),
     identity_base_url: z.string(),
     join_order: z.number().int().min(0).optional().meta({
@@ -228,7 +303,8 @@ export const challengeStandingSchema = z
     }),
     status: z.enum(['active', 'withdrawn']),
     total: z.number().meta({
-      description: 'The score over the window: the cumulative total, or the best bucket for a max challenge',
+      description:
+        'The score over the window: the cumulative total, the best bucket for a max challenge, or the improvement in percent for pct_change (0 without a baseline, which is no score)',
     }),
   })
   .meta({ id: 'ChallengeStanding' })
@@ -274,7 +350,7 @@ export const challengeResultEntrySchema = z
     rank: z.number().int().min(1).meta({
       description: 'Competition rank (members with equal totals share a rank, e.g. 1, 1, 3)',
     }),
-    total: z.number().meta({ description: 'Final cumulative total over the window' }),
+    total: z.number().meta({ description: 'Final score over the window' }),
   })
   .meta({ id: 'ChallengeResultEntry' })
 
@@ -288,6 +364,10 @@ export type ChallengeResultEntry = z.infer<typeof challengeResultEntrySchema>
  */
 export const challengeResultSchema = z
   .object({
+    aggregation: challengeAggregationSchema.optional().meta({
+      description:
+        'How the totals were scored, so pct_change can be written as `+14.2%`; absent on older posts',
+    }),
     member_count: z
       .number()
       .int()
@@ -357,7 +437,9 @@ export const challengeDataResponseSchema = baseResponseSchema
     aggregation: challengeAggregationSchema.optional().meta({
       description: 'How this instance scored the series; echoed so the host can verify both sides agree',
     }),
+    baseline: z.number().nullable().optional().meta({ description: baselineDescription }),
     buckets: z.array(chartDataBucketSchema).optional(),
+    current: z.number().nullable().optional().meta({ description: currentDescription }),
     display_name: z.string().optional(),
     filter_field: dataFieldPathSchema
       .optional()
@@ -368,10 +450,10 @@ export const challengeDataResponseSchema = baseResponseSchema
       description:
         "The measure this instance scored; a host refuses a member whose instance does not echo the challenge's measure, so an instance too old to know it cannot report hours as reps",
     }),
-    total: z
-      .number()
-      .optional()
-      .meta({ description: 'The score: the buckets summed or counted, or the best bucket for max' }),
+    total: z.number().optional().meta({
+      description:
+        'The score: the buckets summed or counted, the best bucket for max, or the improvement in percent for pct_change',
+    }),
     unit: z.string().optional(),
   })
   .meta({ id: 'ChallengeDataResponse' })

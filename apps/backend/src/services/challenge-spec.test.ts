@@ -14,6 +14,18 @@ import {
   toSpecFields,
 } from './challenge-spec.ts'
 
+const improvementSpec: ChallengeSpecFields = {
+  activity_type_id: null,
+  aggregation: 'pct_change',
+  bucket_size: 'auto',
+  filter_field: null,
+  filter_value: null,
+  measure: null,
+  pattern: 'strength_score',
+  source_type: 'metric',
+  unit: '%',
+}
+
 const start = new Date('2026-07-01T00:00:00.000Z')
 const after = (d: number) => new Date(start.getTime() + d * 24 * 60 * 60 * 1000)
 
@@ -115,6 +127,12 @@ describe('memberEchoMatches', () => {
     expect(memberEchoMatches(hoursSpec, { success: true, total: 3 })).toBe(true)
   })
 
+  it('an improvement on a metric needs the scoring echoed', () => {
+    expect(memberEchoMatches(improvementSpec, { aggregation: 'pct_change', success: true })).toBe(true)
+    expect(memberEchoMatches(improvementSpec, { success: true, total: 3 })).toBe(false)
+    expect(memberEchoMatches(improvementSpec, { aggregation: 'sum', success: true })).toBe(false)
+  })
+
   it('accepts the same measure, aggregation and filter, the value compared normalised', () => {
     expect(memberEchoMatches(bestSetSpec, echo)).toBe(true)
     expect(memberEchoMatches(bestSetSpec, { ...echo, filter_value: ' push-UPS ' })).toBe(true)
@@ -153,6 +171,13 @@ describe('echoMismatchMessage', () => {
       "Your instance does not support this challenge's measure (max_reps); update Aurboda to join"
     expect(echoMismatchMessage(bestSetSpec, { success: true, total: 2 })).toBe(unsupported)
     expect(echoMismatchMessage(bestSetSpec, { ...echo, measure: 'total_reps' })).toBe(unsupported)
+  })
+
+  it('an improvement scored as something else: the instance does not support it', () => {
+    const unsupported =
+      'Your instance does not support challenges scored by improvement; update Aurboda to join'
+    expect(echoMismatchMessage(improvementSpec, { success: true, total: 2 })).toBe(unsupported)
+    expect(echoMismatchMessage({ ...bestSetSpec, aggregation: 'pct_change' }, echo)).toBe(unsupported)
   })
 
   it('the same measure scored with another aggregation or filter: rejoin', () => {

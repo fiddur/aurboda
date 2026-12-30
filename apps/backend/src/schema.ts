@@ -247,6 +247,7 @@ export const tableCreationOrder = [
   'challenge_members_indexes',
   'challenge_members_actor_column',
   'challenge_members_actor_verified_column',
+  'challenge_members_improvement_columns',
   'challenge_banner',
   'feed_image',
   'challenge_participations',

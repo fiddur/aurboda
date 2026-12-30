@@ -55,7 +55,9 @@ const record: ChallengeRecord = {
 const member: ChallengeMemberRecord = {
   actor: null,
   actor_verified_at: null,
+  cached_baseline: null,
   cached_buckets: null,
+  cached_current: null,
   cached_total: null,
   challenge_id: 'c1',
   data_endpoint_url: null,

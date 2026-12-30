@@ -9,7 +9,7 @@ const october = (overrides: Partial<ResolvedChallenge> = {}): ResolvedChallenge 
   is_public: true,
   members: [],
   name: 'October steps',
-  spec: { pattern: 'steps', source_type: 'metric', unit: 'steps' },
+  spec: { aggregation: 'sum', pattern: 'steps', source_type: 'metric', unit: 'steps' },
   start_ts: '2026-10-04T00:00:00.000Z',
   timezone: 'UTC',
   ...overrides,
@@ -53,7 +53,9 @@ describe('describeChallenge', () => {
 
   test('an ended activity-type challenge is measured by the activity name', () => {
     const d = describeChallenge(
-      october({ spec: { pattern: 'trail_running', source_type: 'activity_type', unit: 'km' } }),
+      october({
+        spec: { aggregation: 'sum', pattern: 'trail_running', source_type: 'activity_type', unit: 'km' },
+      }),
       new Date('2026-11-05T12:00:00Z'),
     )
     expect(d).toMatchObject({
@@ -67,7 +69,12 @@ describe('describeChallenge', () => {
 
   test('a measure challenge names the exercise and the measure', () => {
     const now = new Date('2026-10-20T12:00:00Z')
-    const pushUps = { pattern: 'strength_training', source_type: 'activity_type', unit: 'reps' } as const
+    const pushUps = {
+      aggregation: 'max',
+      pattern: 'strength_training',
+      source_type: 'activity_type',
+      unit: 'reps',
+    } as const
     expect(
       describeChallenge(october({ spec: { ...pushUps, filter_value: 'Push-ups', measure: 'max_reps' } }), now)
         .measure,
@@ -83,12 +90,38 @@ describe('describeChallenge', () => {
       describeChallenge(october({ spec: { ...pushUps, filter_value: null, measure: null } }), now).measure,
     ).toBe('Strength training')
   })
+
+  test('an improvement says so', () => {
+    const now = new Date('2026-10-20T12:00:00Z')
+    const spec = { aggregation: 'pct_change', unit: '%' } as const
+    expect(
+      describeChallenge(
+        october({ spec: { ...spec, pattern: 'strength_score', source_type: 'metric' } }),
+        now,
+      ),
+    ).toMatchObject({ aggregation: 'pct_change', measure: 'Strength Score · improvement' })
+    expect(
+      describeChallenge(
+        october({
+          spec: {
+            ...spec,
+            filter_value: 'Push-ups',
+            measure: 'max_reps',
+            pattern: 'strength_training',
+            source_type: 'activity_type',
+          },
+        }),
+        now,
+      ).measure,
+    ).toBe('Push-ups · most reps in a set · improvement')
+  })
 })
 
 describe('cardMembers', () => {
   const member = (
     overrides: Partial<Parameters<typeof cardMembers>[0][number]> = {},
   ): Parameters<typeof cardMembers>[0][number] => ({
+    cached_baseline: null,
     cached_total: null,
     display_name: 'fiddur',
     kind: 'local',
@@ -98,7 +131,7 @@ describe('cardMembers', () => {
   })
 
   test("flags the owner's own local membership as the host", () => {
-    expect(cardMembers([member()], 'fiddur')).toEqual([
+    expect(cardMembers([member()], 'fiddur', 'sum')).toEqual([
       { cached_total: null, display_name: 'fiddur', is_host: true },
     ])
   })
@@ -112,12 +145,28 @@ describe('cardMembers', () => {
         member({ display_name: 'cecilia', local_user: 'cecilia', status: 'withdrawn' }),
       ],
       'fiddur',
+      'sum',
     )
     expect(members.map((m) => [m.display_name, m.is_host])).toEqual([
       ['fiddur', true],
       ['anna', false],
       ['bo@elsewhere', false],
     ])
+  })
+})
+
+describe('cardMembers of an improvement', () => {
+  test('a member without a start value has no total', () => {
+    const remote = { kind: 'remote', local_user: null, status: 'active' } as const
+    const members = cardMembers(
+      [
+        { ...remote, cached_baseline: null, cached_total: 0, display_name: 'new' },
+        { ...remote, cached_baseline: 62, cached_total: 14.52, display_name: 'up' },
+      ],
+      'fiddur',
+      'pct_change',
+    )
+    expect(members.map((m) => m.cached_total)).toEqual([null, 14.52])
   })
 })
 

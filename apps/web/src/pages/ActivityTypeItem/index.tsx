@@ -5,6 +5,7 @@ import { useMemo, useState } from 'preact/hooks'
 
 import type { WeightUnit } from '../../utils/weightUnit'
 
+import { exerciseChallengeLinks } from '../../components/challengePrefill'
 import { BarChart } from '../../components/charts/BarChart'
 import { ChartMenu } from '../../components/charts/ChartMenu'
 import { goalsHref } from '../../components/goalPrefill'
@@ -23,6 +24,7 @@ import { MEASURE_HALF_LIFE_DEFAULT } from '../../utils/half-life'
 import { defaultAggregation } from '../../utils/measures'
 import { usePageTitle } from '../../utils/pageTitle'
 import { newWidgetId } from '../../utils/widget-id'
+import { SETS_PATH, STRENGTH_TYPE } from '../Strength/constants'
 import { itemFieldCatalog } from './catalogEntryView'
 import { ExerciseIdentity } from './ExerciseIdentity'
 import { HoldTimerSectionFor } from './HoldTimerSection'
@@ -101,6 +103,11 @@ const Records = ({
                   }),
                 },
               ]}
+              extraLinks={
+                item.name === STRENGTH_TYPE && item.field === SETS_PATH
+                  ? exerciseChallengeLinks(item.value, r.measure)
+                  : undefined
+              }
             />
           }
         />

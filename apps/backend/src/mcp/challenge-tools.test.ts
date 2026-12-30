@@ -129,7 +129,9 @@ const memberId = '00000000-0000-4000-8000-0000000000a1'
 const withdrawnMember: ChallengeMemberRecord = {
   actor: null,
   actor_verified_at: null,
+  cached_baseline: null,
   cached_buckets: null,
+  cached_current: null,
   cached_total: null,
   challenge_id: challenge.id,
   data_endpoint_url: null,

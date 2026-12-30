@@ -1,6 +1,7 @@
 export * from './schemas/index.ts'
 export * from './data-sources.ts'
 export * from './challenge-time.ts'
+export * from './challenge-score.ts'
 export * from './read-only.ts'
 export * from './session-only.ts'
 export * from './confirm.ts'

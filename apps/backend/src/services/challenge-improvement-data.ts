@@ -1,0 +1,152 @@
+/** Reads what an improvement challenge is measured on: metric readings, or the records of one exercise. */
+import {
+  type ActivityMeasure,
+  type ChallengeEffectiveBucketSize,
+  recordMeasures,
+  strengthScoreGroups,
+  strengthScoreMetricOf,
+  strengthScoreMetrics,
+} from '@aurboda/api-spec'
+
+import type { ChallengeSpecFields } from '../db/index.ts'
+
+import { getTimeBucketStarts, getTimeSeriesWithSource } from '../db/index.ts'
+import { normalizeItemValue } from './activity-measures.ts'
+import {
+  baselineSince,
+  compositeReadings,
+  type Improvement,
+  improvementSeries,
+  type Reading,
+} from './challenge-improvement.ts'
+import { dayKey } from './day-keys.ts'
+import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
+import { loadSessions } from './queries/muscle-group-history.ts'
+import { recordCandidates } from './scorecard/load.ts'
+import { recordKey } from './scorecard/values.ts'
+
+const HALF_DAY_MS = 12 * 60 * 60 * 1000
+
+export interface ImprovementWindow {
+  /** Exclusive */
+  end: Date
+  start: Date
+  tz: string
+}
+
+type RecordMeasure = (typeof recordMeasures)[number]
+
+const isRecordMeasure = (measure: ActivityMeasure | null): measure is RecordMeasure =>
+  (recordMeasures as readonly unknown[]).includes(measure)
+
+/**
+ * A strength score is stored once per local day, stamped at noon and worth the score at the end of that day,
+ * so it is read as of then: a workout on the first day of a challenge must not be in the start value.
+ */
+const strengthReadings = async (
+  user: string,
+  metric: string,
+  { end, start }: ImprovementWindow,
+  now: number,
+): Promise<Reading[]> => {
+  const rows = await getTimeSeriesWithSource(
+    user,
+    metric,
+    new Date(baselineSince(start).getTime() - HALF_DAY_MS),
+    end,
+  )
+  return rows.map(({ time, value }) => ({
+    time: new Date(Math.min(time.getTime() + HALF_DAY_MS - 1, now)),
+    value,
+  }))
+}
+
+const metricReadings = async (
+  user: string,
+  metric: string,
+  window: ImprovementWindow,
+): Promise<Reading[]> => {
+  // One clock for all groups: today's rows are read as of now, and the groups are matched by time.
+  const now = Date.now()
+  if (metric === strengthScoreMetricOf()) {
+    const groups = await Promise.all(
+      strengthScoreGroups.map((group) => strengthReadings(user, strengthScoreMetricOf(group), window, now)),
+    )
+    return compositeReadings(groups, window.start)
+  }
+  if ((strengthScoreMetrics as readonly string[]).includes(metric)) {
+    return strengthReadings(user, metric, window, now)
+  }
+  return getTimeSeriesWithSource(user, metric, baselineSince(window.start), window.end)
+}
+
+/**
+ * Every working set of the exercise with the measure: under any logged name of the same catalogue exercise,
+ * or, for an exercise the catalogue does not know, under the same name.
+ */
+const recordReadings = async (
+  user: string,
+  spec: ChallengeSpecFields,
+  measure: RecordMeasure,
+  window: ImprovementWindow,
+): Promise<Reading[]> => {
+  const value = spec.filter_value ?? ''
+  const field = spec.filter_field ?? ''
+  const period = { end: new Date(window.end.getTime() - 1), start: baselineSince(window.start) }
+  const loaded = await loadSessions(user, spec.pattern, field, period)
+  if (!loaded.success) {
+    const measured = await queryMeasuredActivities(
+      user,
+      spec.pattern,
+      period.start,
+      period.end,
+      measureFilter(field, value),
+    )
+    return measured.flatMap(({ activity, measures }) =>
+      measures[measure] === undefined ? [] : [{ time: activity.start_time, value: measures[measure] }],
+    )
+  }
+  const { key, resolverOf, sessions } = loaded.data
+  const entry = resolverOf(spec.pattern)(value)
+  const exercise = entry ? `key:${entry.key}` : `name:${normalizeItemValue(value) ?? ''}`
+  return (
+    recordCandidates(sessions, key, resolverOf, new Set([exercise])).get(recordKey(exercise, measure)) ?? []
+  )
+}
+
+/** What the member's improvement is read from, from 90 days before the start of the window. */
+export const loadImprovementReadings = async (
+  user: string,
+  spec: ChallengeSpecFields,
+  window: ImprovementWindow,
+): Promise<Reading[]> => {
+  if (spec.source_type === 'metric') return metricReadings(user, spec.pattern, window)
+  return isRecordMeasure(spec.measure) ? recordReadings(user, spec, spec.measure, window) : []
+}
+
+export const scoreImprovement = async (
+  user: string,
+  spec: ChallengeSpecFields,
+  readings: Reading[],
+  { bucketSize, end, start, tz }: ImprovementWindow & { bucketSize: ChallengeEffectiveBucketSize },
+): Promise<Improvement> => {
+  const times = [...new Set(readings.map((r) => r.time.getTime()))].filter(
+    (time) => time >= start.getTime() && time < end.getTime(),
+  )
+  const starts = await getTimeBucketStarts(
+    user,
+    times.map((time) => new Date(time)),
+    bucketSize,
+    tz,
+  )
+  const buckets = new Map(times.map((time, i) => [time, starts[i].toISOString()]))
+  return improvementSeries({
+    better: 'higher',
+    bucketOf: (time) => buckets.get(time.getTime()) ?? time.toISOString(),
+    dayOf: (time) => dayKey(time, tz),
+    end,
+    level: spec.source_type === 'metric' ? 'latest' : 'best',
+    readings,
+    start,
+  })
+}

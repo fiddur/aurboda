@@ -9,6 +9,7 @@ import {
   quantChallengeJoinResponseSchema,
   quantChallengeLeaveBodySchema,
   quantChallengeLeaveResponseSchema,
+  quantChallengeListQuerySchema,
   quantChallengeListSchema,
   quantErrorSchema,
   quantStandingsSchema,
@@ -207,8 +208,9 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/public/{username}/challenges': {
     get: {
-      description: "A host's public challenges as QuantPub challenge documents. No authentication.",
-      requestParams: { path: usernamePath },
+      description:
+        "A host's public challenges as QuantPub challenge documents; `percentChange` ones only when the reader names that scoring in `scoring`. No authentication.",
+      requestParams: { path: usernamePath, query: quantChallengeListQuerySchema },
       responses: {
         200: {
           content: { 'application/json': { schema: quantChallengeListSchema } },
@@ -301,8 +303,8 @@ export const paths: ZodOpenApiPathsObject = {
   '/public/{username}/dashboards': {
     get: {
       description:
-        "A user's public profile: their public shared dashboards, challenges and shared exercises, display name and whether they have public articles. No authentication.",
-      requestParams: { path: usernamePath },
+        "A user's public profile: their public shared dashboards, challenges and shared exercises, display name and whether they have public articles. Challenges scored by improvement are listed only when `scoring` names `percentChange`. No authentication.",
+      requestParams: { path: usernamePath, query: quantChallengeListQuerySchema },
       responses: {
         200: {
           content: { 'application/json': { schema: publicProfileResponseSchema } },

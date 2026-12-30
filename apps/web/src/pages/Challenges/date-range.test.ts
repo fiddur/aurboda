@@ -6,6 +6,7 @@ import {
   defaultWeekRange,
   thisMonthRange,
   thisWeekRange,
+  threeMonthRange,
   toDateInput,
 } from './date-range'
 
@@ -38,5 +39,11 @@ describe('date-range', () => {
   test('thisMonthRange covers the whole calendar month', () => {
     expect(thisMonthRange(at('2026-06-15T12:00:00'))).toEqual({ end: '2026-06-30', start: '2026-06-01' })
     expect(thisMonthRange(at('2026-02-10T12:00:00'))).toEqual({ end: '2026-02-28', start: '2026-02-01' })
+  })
+
+  test('threeMonthRange ends on the same day three months on, or the last day of a shorter month', () => {
+    expect(threeMonthRange(at('2026-06-15T12:00:00'))).toEqual({ end: '2026-09-15', start: '2026-06-15' })
+    expect(threeMonthRange(at('2026-11-30T12:00:00'))).toEqual({ end: '2027-02-28', start: '2026-11-30' })
+    expect(threeMonthRange(at('2026-12-31T12:00:00'))).toEqual({ end: '2027-03-31', start: '2026-12-31' })
   })
 })

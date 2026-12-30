@@ -15,6 +15,8 @@
  */
 import type { ChallengeResult, ChallengeResultEntry, ChallengeShare } from '@aurboda/api-spec'
 
+import { formatPercentChange } from '@aurboda/api-spec'
+
 import { challengeWinners } from '../challenge-results.ts'
 import { escapeXml } from '../charts/chart-svg.ts'
 import { renderNoteProse } from './note-prose.ts'
@@ -63,8 +65,11 @@ export const identityToActorUri = (identityBaseUrl: string): string | null => {
 
 const medal = (rank: number): string => (rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`)
 
-/** Whole-number totals with grouping, locale-independent (this is federated content). */
-const formatTotal = (total: number): string => Math.round(total).toLocaleString('en-US')
+/** A whole number with grouping and its unit, or an improvement as `+14.2%`; locale-independent (this is federated content). */
+const formatTotal = (total: number, { aggregation, unit }: ChallengeResult): string =>
+  aggregation === 'pct_change'
+    ? formatPercentChange(total)
+    : `${Math.round(total).toLocaleString('en-US')} ${escapeXml(unit)}`
 
 /** `a`, `a and b`, `a, b and c`. */
 const joinNames = (names: string[]): string =>
@@ -82,14 +87,13 @@ const mentionHtml = (entry: ChallengeResultEntry): string => {
 
 /** The result block of a completion post: winner line (mentions), runners-up, member count. */
 export const renderChallengeResultHtml = (result: ChallengeResult): string => {
-  const unit = escapeXml(result.unit)
   const winners = challengeWinners(result)
   const parts: string[] = []
   if (winners.length === 1) {
-    parts.push(`<p>🏆 Winner: ${mentionHtml(winners[0])} with ${formatTotal(winners[0].total)} ${unit}</p>`)
+    parts.push(`<p>🏆 Winner: ${mentionHtml(winners[0])} with ${formatTotal(winners[0].total, result)}</p>`)
   } else if (winners.length > 1) {
     parts.push(
-      `<p>🏆 Tied winners: ${joinNames(winners.map(mentionHtml))} with ${formatTotal(winners[0].total)} ${unit}</p>`,
+      `<p>🏆 Tied winners: ${joinNames(winners.map(mentionHtml))} with ${formatTotal(winners[0].total, result)}</p>`,
     )
   }
   const runnersUp = result.podium.filter((entry) => entry.rank > 1)
@@ -98,7 +102,7 @@ export const renderChallengeResultHtml = (result: ChallengeResult): string => {
       `<p>${runnersUp
         .map(
           (entry) =>
-            `${medal(entry.rank)} ${escapeXml(entry.display_name)} · ${formatTotal(entry.total)} ${unit}`,
+            `${medal(entry.rank)} ${escapeXml(entry.display_name)} · ${formatTotal(entry.total, result)}`,
         )
         .join('<br>')}</p>`,
     )

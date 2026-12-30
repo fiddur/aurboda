@@ -1,13 +1,19 @@
-import type { ChallengeStanding, PublicChallenge } from '@aurboda/api-spec'
 import type { ComponentChildren } from 'preact'
 
+import {
+  type ChallengeStanding,
+  competitionRanks,
+  type PublicChallenge,
+  standingScore,
+} from '@aurboda/api-spec'
 import { useMemo } from 'preact/hooks'
 
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
-import { competitionRanks, podiumMedal } from '../../utils/podium'
+import { podiumMedal } from '../../utils/podium'
+import { LeaderboardTotal } from './LeaderboardTotal'
 import { memberColor, standingColor } from './member-colors'
 import { formatChallengeWindow, formatUpdated, toCumulativeSeries } from './race-series'
-import { describeSpec, formatTotal, totalHeader } from './spec-label'
+import { describeSpecWithUnit, standingLabel, totalHeader } from './spec-label'
 import './style.css'
 
 const shortHost = (identityBaseUrl: string): string => {
@@ -41,8 +47,8 @@ export function ChallengeView({
   // the host's announcement freezes it (grace period, up to 24 h with a stale
   // member) — late-syncing last-day data can still reorder it (#1076).
   const ended = Date.now() >= new Date(challenge.end_ts).getTime()
-  const ranks = competitionRanks(standings.map((s) => s.total))
   const { start_ts, effective_bucket_size, spec } = challenge
+  const ranks = competitionRanks(standings.map((s) => standingScore(spec.aggregation, s)))
   const series = useMemo(
     () =>
       (allStandings ?? [])
@@ -71,7 +77,7 @@ export function ChallengeView({
       </div>
 
       <p class="challenge-view-meta">
-        {describeSpec(spec)} ({spec.unit}) ·{' '}
+        {describeSpecWithUnit(spec)} ·{' '}
         {formatChallengeWindow(challenge.start_ts, challenge.end_ts, challenge.timezone)}
       </p>
 
@@ -90,6 +96,7 @@ export function ChallengeView({
             color={memberColor(0)}
             multiSeries={series}
             height={280}
+            percentChange={spec.aggregation === 'pct_change'}
             // end_ts is the exclusive window end (midnight after the last day); step back
             // one ms so the axis ends on the inclusive last competing day (matching the
             // header) rather than drawing a trailing tick on the day after.
@@ -135,7 +142,9 @@ export function ChallengeView({
                   {s.display_name}{' '}
                   <span class="challenge-member-host">· {shortHost(s.identity_base_url)}</span>
                 </td>
-                <td>{formatTotal(spec, s.total)}</td>
+                <td>
+                  <LeaderboardTotal {...standingLabel(spec, s)} />
+                </td>
                 <td class="challenge-member-updated">
                   {s.stale ? '⚠ stale' : s.last_updated ? formatUpdated(s.last_updated) : '—'}
                 </td>
