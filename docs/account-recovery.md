@@ -212,18 +212,27 @@ sign-ins** and **Health Bridge devices** keep working; revoke any you do not rec
 The browsers that are signed out also stop getting push notifications ([how](features/notifications.md#browser-push)).
 
 A browser whose session was ended goes to the login page with "You were signed out", which says to try the
-new password first if you were just setting one. A page that visitors can see, such as someone else's shared
+new password first if you were just setting one. All its tabs go there as soon as one of them notices, and signing in
+once brings each back to its own page. A page that visitors can see, such as someone else's shared
 dashboard, stays open instead, signed out. The page of an emailed link stays as it is until you go on from it. The
 Android app goes to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
 Changing the password from the Android app's own Settings page keeps the app signed in: the page
 hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).
 Recovery itself stays in the browser: the app's login screen opens `/recover-request` there.
 
-**Log out** in the menu ends nothing on the server; it signs this tab out, removes the session stored in the browser and
-stops its push notifications. The page loads again: the login page, the welcome page from Home, or the same page signed out when it
+**Log out** in the menu ends nothing on the server; it signs this browser out, in all its tabs: it removes the session stored
+in the browser and stops its push notifications. The page loads again: the login page, the welcome page from Home, or the same page signed out when it
 is a public one, such as someone else's shared dashboard. A page opened from an emailed link, or by a sign-in
 provider, stays as it is, signed out, so that its link still works. When the Back button brings up a page of
 an account that is not signed in any more, it loads again, for whoever is signed in by then. Unsaved journal and strength drafts stay in the browser, for the account that wrote them.
+
+**The browser's other tabs** follow by themselves, also in the background. They sign out with the tab you log out in, and
+load again when someone signs in to another account in one of them. Only the tab you log out in asks about unsaved
+changes: in the others, text without a draft is lost and an import that is still sending files stops (choose
+the file again to go on). A page opened from an emailed link, or by a sign-in provider, does not load again: it goes on
+as whoever is signed in now, or signed out. A tab where nobody is signed in stays as it is when someone signs in elsewhere,
+except the login page, which goes on as that account. A new session of the same account changes nothing in them: the daily renewal, "Confirm it's you",
+a new password or **Sign out everywhere**. Pages inside the Android app follow the app's session instead.
 
 How: each session token carries the time it was issued, authenticated by its encryption, and
 `user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token

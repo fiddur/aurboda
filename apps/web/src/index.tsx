@@ -25,7 +25,7 @@ import { separateAccounts } from './state/account-change.js'
 import { renewSessionToken } from './state/api/sessions.js'
 import { auth, storedAuth } from './state/auth.js'
 import { createConfirmRetry, markSessionUser } from './state/confirm.js'
-import { leaveEndedSession, reloadStaleRestoredPages } from './state/leave-session.js'
+import { followOtherTabs, leaveEndedSession, reloadStaleRestoredPages } from './state/leave-session.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
@@ -362,6 +362,7 @@ axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
 
 separateAccounts(auth, queryClient)
 reloadStaleRestoredPages()
+followOtherTabs()
 
 const checkSession = createSessionCheck({
   adopt: (state) => {

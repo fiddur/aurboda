@@ -217,6 +217,15 @@ describe('nextFromQuery and authPageHref', () => {
     }
   })
 
+  test('a next that is the login or the sign-up page itself goes to the start page', () => {
+    for (const next of ['/login', '/login/', '/login?next=%2Fjournal', '/signup', '/signup#x']) {
+      expect(nextFromQuery(next)).toBe('/')
+    }
+    for (const next of ['/login/oidc?code=c', '/logins', '/settings?from=/login']) {
+      expect(nextFromQuery(next)).toBe(next)
+    }
+  })
+
   test('the sign-up link carries next, and sign-up goes on to it', () => {
     const href = authPageHref('/signup', consent)
     expect(href).toBe(`/signup?next=${encodeURIComponent(consent)}`)

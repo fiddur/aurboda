@@ -1730,7 +1730,8 @@ the running pick ending soonest, Advance at once for an unknown URL, Suggest(fal
   and a second `browser.newPage()` in the same browser shares that origin's storage. So an
   "anonymous" `/login` or `/u/<user>` page is in fact signed in, and `/login` redirects away
   (`No element found for selector: #identifier`). Use `(await browser.createBrowserContext()).newPage()`
-  for anything that has to be logged out (#1768).
+  for anything that has to be logged out (#1768). Two accounts need a context each as well: the pages
+  of one browser follow the account it holds, so both would end up as the same one, without an error.
 - **Typing into a textarea and clicking the submit button immediately drops the last character**
   (a Preact render race, not a bug). Type with `{delay: 40}` and sleep before clicking.
 - **Re-`evaluateHandle` a button immediately before clicking**: re-renders detach handles taken
