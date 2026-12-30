@@ -94,5 +94,6 @@ function BottomBar({ url }: { url: string }) {
 export function MobileBottomBar() {
   const { path, url } = useLocation()
   if (isEmbedded() || !shouldShowBottomBar(path, Boolean(auth.value.token))) return null
-  return <BottomBar url={url} />
+  // Anew for another account: the open sheet says what the first one just logged.
+  return <BottomBar key={auth.value.user} url={url} />
 }

@@ -383,8 +383,9 @@ asked goes on by itself. **Continue in this tab** does the same without a new ta
 that page. In the Android app the button opens the provider in a browser tab, and the page goes on when
 the app has signed you in again ([In the Android app](#in-the-android-app)).
 
-Each prompt goes on by itself only after its own sign-in. If you confirm in another tab, or log out and
-in again there, an open prompt offers **Go on** instead, and nothing is sent until you press it.
+Each prompt goes on by itself only after its own sign-in. If you confirm in another tab, an open prompt
+offers **Go on** instead, and nothing is sent until you press it. Logging out in another tab closes the prompt
+with its page.
 
 - The start carries `{"confirm": true}`, and the provider is sent `max_age=60`: check again who it is
   unless you signed in there within the last minute. The server does not check that the provider did, so

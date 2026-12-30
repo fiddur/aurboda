@@ -4,7 +4,7 @@ import type * as LeaveSession from './leave-session'
 
 import { isEmbedded } from '../embed'
 import { mayLeave, setLeaveGuard } from '../leaveGuard'
-import { auth, dropPageSession, logout, storedAuth } from './auth'
+import { auth, type AuthState, dropPageSession, logout, storedAuth } from './auth'
 import { periodDataKey } from './periodDataCache'
 import { forgetBrowserPush } from './push-signout'
 
@@ -42,6 +42,7 @@ const kept = periodDataKey({
   viewer: 'alice',
 })
 const alice = { token: 'ended', user: 'alice' }
+const bob = { token: 'bobs', user: 'bob' }
 let storage = memoryStorage([])
 let page: typeof LeaveSession
 const leaveEndedSession = (ended?: string) => page.leaveEndedSession(ended)
@@ -76,7 +77,7 @@ describe('leaveEndedSession', () => {
     'loads %s again with the other session the browser holds, without what the tab kept',
     (pathname) => {
       location.pathname = pathname
-      vi.mocked(storedAuth).mockReturnValue({ token: 'bobs', user: 'bob' })
+      vi.mocked(storedAuth).mockReturnValue(bob)
       leaveEndedSession()
       expect(location.reload).toHaveBeenCalledOnce()
       expect(location.assign).not.toHaveBeenCalled()
@@ -101,7 +102,7 @@ describe('leaveEndedSession', () => {
   ])('signs out and goes to the login page when the browser holds %s', (_case, saved) => {
     vi.mocked(storedAuth).mockReturnValue(saved)
     leaveEndedSession()
-    expect(logout).toHaveBeenCalledOnce()
+    expect(logout).toHaveBeenCalledExactlyOnceWith(true)
     expect(location.assign).toHaveBeenCalledWith('/login?signed_out=1&next=%2Fsettings%3Ftab%3Da%26b%3Dc')
     expect(location.reload).not.toHaveBeenCalled()
   })
@@ -125,7 +126,7 @@ describe('leaveEndedSession', () => {
 
   it.each([
     ['the ended session', alice],
-    ['another one', { token: 'bobs', user: 'bob' }],
+    ['another one', bob],
   ])('leaves the page of an emailed link alone when the browser holds %s', (_case, saved) => {
     vi.mocked(storedAuth).mockReturnValue(saved)
     location.pathname = '/verify-email'
@@ -148,9 +149,15 @@ describe('leaveEndedSession', () => {
 describe('signOut', () => {
   it('goes to the login page, which does not lead the next account back to where the first one was', async () => {
     await signOut()
-    expect(logout).toHaveBeenCalledOnce()
+    expect(logout).toHaveBeenCalledExactlyOnceWith(false)
     expect(location.assign).toHaveBeenCalledExactlyOnceWith('/login')
     expect(location.reload).not.toHaveBeenCalled()
+  })
+
+  it('says that the session ended by itself for a page that sees to the way back', async () => {
+    await page.signOut('/login?next=%2Fsettings%2Foidc-link', true)
+    expect(logout).toHaveBeenCalledExactlyOnceWith(true)
+    expect(location.assign).toHaveBeenCalledExactlyOnceWith('/login?next=%2Fsettings%2Foidc-link')
   })
 
   it.each(['/', '/blog', '/u/carol/week'])('loads %s again, which visitors can see', async (pathname) => {
@@ -243,8 +250,158 @@ describe('signOutFromMenu', () => {
   })
 })
 
+describe('followOtherTabs', () => {
+  const ENDED: AuthState = { session_ended: true }
+  const HERE = '%3Ftab%3Da%26b%3Dc'
+  const tab = { addEventListener: vi.fn(), visibilityState: 'visible' }
+  const tell = (target: { addEventListener: typeof addEventListener }, type: string, event = {}) =>
+    target.addEventListener.mock.calls.filter(([on]) => on === type).forEach(([, heard]) => heard(event))
+  const otherTabStores = (held: AuthState, key: string | null = 'auth') => {
+    vi.mocked(storedAuth).mockReturnValue(held)
+    tell(window as never, 'storage', { key })
+  }
+  const loads = () => [
+    ...location.assign.mock.calls.map(([to]) => to),
+    ...location.reload.mock.calls.map(() => 'again'),
+  ]
+
+  beforeEach(() => {
+    tab.visibilityState = 'visible'
+    vi.stubGlobal('document', tab)
+    vi.mocked(dropPageSession).mockImplementation(() => void (auth.value = {}))
+    page.followOtherTabs()
+  })
+  afterEach(() => void vi.mocked(dropPageSession).mockReset())
+
+  it.each<[string, string, AuthState, string]>([
+    ['/settings', 'nobody', {}, '/login'],
+    ['/settings', 'an ended session', ENDED, `/login?signed_out=1&next=%2Fsettings${HERE}`],
+    ['/settings', 'another account', bob, 'again'],
+    ['/confirm/oidc', 'nobody', {}, '/login'],
+    ['/confirm/oidc', 'an ended session', ENDED, `/login?signed_out=1&next=%2Fconfirm%2Foidc${HERE}`],
+    ['/confirm/oidc', 'another account', bob, 'again'],
+    ['/', 'nobody', {}, 'again'],
+    ['/', 'an ended session', ENDED, `/login?signed_out=1&next=%2F${HERE}`],
+    ['/', 'another account', bob, 'again'],
+    ['/blog', 'nobody', {}, 'again'],
+    ['/blog', 'an ended session', ENDED, 'again'],
+    ['/blog', 'another account', bob, 'again'],
+    ['/u/carol/week', 'nobody', {}, 'again'],
+    ['/u/alice/week', 'nobody', {}, '/login'],
+    ['/u/alice/week', 'an ended session', ENDED, `/login?signed_out=1&next=%2Fu%2Falice%2Fweek${HERE}`],
+    ['/u/alice/week', 'another account', bob, 'again'],
+    ['/oauth/authorize', 'nobody', {}, 'again'],
+    ['/oauth/authorize', 'an ended session', ENDED, `/login?signed_out=1&next=%2Foauth%2Fauthorize${HERE}`],
+    ['/oauth/authorize', 'another account', bob, 'again'],
+  ])('%s gives way when the browser holds %s', (pathname, _case, held, loaded) => {
+    location.pathname = pathname
+    otherTabStores(held)
+    expect(loads()).toEqual([loaded])
+    expect(dropPageSession).toHaveBeenCalledOnce()
+    expect(setLeaveGuard).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(mayLeave).not.toHaveBeenCalled()
+    expect(storage.getItem(kept)).toBeNull()
+    expect(storage.getItem('other')).toBe('stays')
+    expect(logout).not.toHaveBeenCalled()
+    expect(forgetBrowserPush).not.toHaveBeenCalled()
+  })
+
+  it('acts for nobody by the time the page is left', () => {
+    location.assign.mockImplementationOnce(() => expect(auth.value).toEqual({}))
+    otherTabStores({})
+    expect(location.assign).toHaveBeenCalledOnce()
+  })
+
+  it.each<[string, AuthState]>([
+    ['a renewed token', { ...alice, token: 'renewed', token_renewed_at: 5 }],
+    ['a confirmed session', { ...alice, confirmed_for: 'prompt', token: 'confirmed' }],
+    ['another admin flag', { ...alice, is_admin: true }],
+    ['the same session', { ...alice }],
+  ])('changes nothing for %s of the same account, on any page', (_case, held) => {
+    for (const pathname of ['/settings', '/', '/blog', '/oauth/authorize', '/recover', '/login']) {
+      location.pathname = pathname
+      otherTabStores(held)
+      tell(tab, 'visibilitychange')
+    }
+    expect(auth.value).toBe(alice)
+    expect(loads()).toEqual([])
+    expect(dropPageSession).not.toHaveBeenCalled()
+    expect(setLeaveGuard).not.toHaveBeenCalled()
+    expect(storage.getItem(kept)).toBe('{}')
+  })
+
+  it.each(['/recover-request', '/recover', '/verify-email', '/login/oidc', '/signup/oidc'])(
+    'takes any change over in place on %s, which may not load again',
+    (pathname) => {
+      location.pathname = pathname
+      for (const held of [bob, {}, alice, ENDED, bob]) {
+        otherTabStores(held)
+        expect(auth.value).toBe(held)
+      }
+      expect(loads()).toEqual([])
+      expect(dropPageSession).not.toHaveBeenCalled()
+      expect(logout).not.toHaveBeenCalled()
+    },
+  )
+
+  it('loads the login page of a signed-out tab again, as whoever signed in', () => {
+    auth.value = {}
+    location.pathname = '/login'
+    otherTabStores(ENDED)
+    expect(loads()).toEqual([])
+    otherTabStores(alice)
+    expect(loads()).toEqual(['again'])
+    expect(dropPageSession).toHaveBeenCalledOnce()
+  })
+
+  it.each(['/', '/blog', '/signup', '/settings'])('leaves a signed-out tab at %s as it is', (pathname) => {
+    auth.value = {}
+    location.pathname = pathname
+    otherTabStores(alice)
+    expect(auth.value).toEqual({})
+    expect(loads()).toEqual([])
+  })
+
+  it('does nothing more in a tab that is on its way out, whatever is stored next', () => {
+    location.pathname = '/oauth/authorize'
+    otherTabStores({})
+    location.pathname = '/login'
+    otherTabStores(bob)
+    tell(tab, 'visibilitychange')
+    location.pathname = '/recover'
+    otherTabStores(bob)
+    expect(loads()).toEqual(['again'])
+    expect(auth.value).toEqual({})
+  })
+
+  it('hears of nothing else that is stored, but of everything being cleared', () => {
+    otherTabStores({}, 'aurboda.add.whenModes.alice')
+    expect(loads()).toEqual([])
+    otherTabStores({}, null)
+    expect(loads()).toEqual(['/login'])
+  })
+
+  it('looks again when the tab is shown, in case it heard of nothing', () => {
+    vi.mocked(storedAuth).mockReturnValue({})
+    tab.visibilityState = 'hidden'
+    tell(tab, 'visibilitychange')
+    expect(loads()).toEqual([])
+    tab.visibilityState = 'visible'
+    tell(tab, 'visibilitychange')
+    expect(loads()).toEqual(['/login'])
+  })
+
+  it('listens to nothing in the app, which has a session of its own', () => {
+    addEventListener.mockClear()
+    tab.addEventListener.mockClear()
+    vi.mocked(isEmbedded).mockReturnValue(true)
+    page.followOtherTabs()
+    expect(addEventListener).not.toHaveBeenCalled()
+    expect(tab.addEventListener).not.toHaveBeenCalled()
+  })
+})
+
 describe('reloadStaleRestoredPages', () => {
-  const bob = { token: 'bobs', user: 'bob' }
   const comesBack = (persisted: boolean) => {
     const [type, shown] = addEventListener.mock.calls[0]
     expect(type).toBe('pageshow')

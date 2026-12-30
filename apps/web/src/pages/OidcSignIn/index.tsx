@@ -246,7 +246,7 @@ function LinkOidcSignedIn() {
           return
         }
         history.replaceState(null, '', linkPageForRetry(code, verifier, window.location))
-        void signOut(loginReturningTo(window.location))
+        void signOut(loginReturningTo(window.location), true)
       })
   }, [code])
 

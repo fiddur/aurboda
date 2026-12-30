@@ -35,6 +35,8 @@ export type AuthState = {
   token_renewed_at?: number
   /** The prompt whose own sign-in gave this session. It is part of the session, so that it ends with it. */
   confirmed_for?: string
+  /** Kept in the place of a session that ended by itself: the browser's other tabs then come back after signing in. */
+  session_ended?: true
 }
 
 /** A session a sign-in gave. */
@@ -236,10 +238,13 @@ export const clearKeptData = (): void => {
   clearPeriodData(() => sessionStorage)
 }
 
-/** Pages sign out with `signOut` (leave-session.ts), which also takes the browser off push and leaves the page. */
-export const logout = (): void => {
+/**
+ * Pages sign out with `signOut` (leave-session.ts), which also takes the browser off push and leaves the page.
+ * `ended`: nobody asked to, the session ended by itself.
+ */
+export const logout = (ended = false): void => {
   clearKeptData()
-  auth.value = {}
+  auth.value = ended ? { session_ended: true } : {}
 }
 
 /**
