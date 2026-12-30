@@ -21,7 +21,7 @@ import {
 } from '../db/index.ts'
 import { mapWithConcurrency } from '../utils.ts'
 import { getCustomMetrics } from './custom-metrics.ts'
-import { dayEndInTz, dayKey, dayStartInTz, shiftDayKey } from './day-keys.ts'
+import { dayEndInTz, dayKey, dayStartInTz, shiftDayKey, daysBetween } from './day-keys.ts'
 import { type DerivedMetric, derivedMetric } from './derived-metrics.ts'
 import { moonPhase } from './moon.ts'
 import { queryMetrics } from './queries/index.ts'
@@ -398,9 +398,6 @@ export const journalTrainingLoadDeps: TrainingLoadDeps = { ...createTrainingLoad
 const TREND_LOOKBACK_DAYS = 90
 
 const TREND_CLUSTER_MAX_GAP_DAYS = 30
-
-const daysBetween = (from: string, to: string): number =>
-  Temporal.PlainDate.from(from).until(Temporal.PlainDate.from(to), { largestUnit: 'days' }).days
 
 /** `days` sorted and deduplicated, split where consecutive days are more than `maxGap` days apart. */
 export const clusterDays = (days: readonly string[], maxGap = TREND_CLUSTER_MAX_GAP_DAYS): string[][] => {

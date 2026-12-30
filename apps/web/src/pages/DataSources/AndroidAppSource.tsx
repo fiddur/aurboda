@@ -133,7 +133,10 @@ export function AndroidAppSource() {
           </a>
         </div>
 
-        <StaleAlertField sourceId="android_app" />
+        <StaleAlertField
+          sourceId="android_app"
+          note="It also tells you when one app stops sending a type of data it usually sends, such as heart rate, while others go on."
+        />
 
         {!hasData && (
           <div class="setup-instructions">

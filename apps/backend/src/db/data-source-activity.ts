@@ -112,3 +112,51 @@ export const getLastSourceData = async (
       .map(([source, value]) => [source, new Date(value)]),
   ) as Partial<Record<StaleAlertSourceId, Date>>
 }
+
+export interface HealthConnectStream {
+  app: string
+  record_type: string
+  /** The UTC days with a record in the range, ascending `YYYY-MM-DD`. */
+  days: string[]
+  /** The newest UTC day on which one of its records first arrived; null for rows from before `first_received_at` was kept. */
+  last_received_day: string | null
+}
+
+export interface HealthConnectStreams {
+  streams: HealthConnectStream[]
+  /** The UTC days on which any Health Connect record first arrived, ascending. */
+  arrival_days: string[]
+}
+
+/** What each app wrote to Health Connect within `[since, now]`, per record type. Reads the JSON of every raw row in it. */
+export const getHealthConnectStreams = async (
+  user: string,
+  { since, now }: { since: Date; now: Date },
+): Promise<HealthConnectStreams> => {
+  const utcDay = (column: string) => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+  const [streams, arrivals] = await Promise.all([
+    query<HealthConnectStream>(
+      user,
+      `SELECT app, record_type, array_agg(day ORDER BY day) AS days,
+              ${utcDay('max(received)')} AS last_received_day
+         FROM (SELECT data->'metadata'->>'dataOrigin' AS app, record_type,
+                      ${utcDay('recorded_at')} AS day, max(first_received_at) AS received
+                 FROM raw_records
+                WHERE source = 'health_connect' AND recorded_at BETWEEN $1 AND $2
+                GROUP BY 1, 2, 3) per_day
+        WHERE app <> ''
+        GROUP BY app, record_type
+        ORDER BY app, record_type`,
+      [since, now],
+    ),
+    query<{ day: string }>(
+      user,
+      `SELECT DISTINCT ${utcDay('first_received_at')} AS day
+         FROM raw_records
+        WHERE source = 'health_connect' AND first_received_at BETWEEN $1 AND $2
+        ORDER BY day`,
+      [since, now],
+    ),
+  ])
+  return { arrival_days: arrivals.rows.map(({ day }) => day), streams: streams.rows }
+}

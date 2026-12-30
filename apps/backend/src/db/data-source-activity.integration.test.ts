@@ -4,7 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
-import { getLastSourceData, getRecentSourceActivity } from './data-source-activity.ts'
+import {
+  getHealthConnectStreams,
+  getLastSourceData,
+  getRecentSourceActivity,
+} from './data-source-activity.ts'
 import { insertLocations } from './locations.ts'
 import { insertProductivity } from './productivity.ts'
 import { insertRawRecord } from './raw-records.ts'
@@ -333,6 +337,127 @@ describe('getLastSourceData', () => {
     expect(await getLastSourceData(user, { now, since })).toEqual({
       android_app: new Date('2026-11-14T10:00:00Z'),
       health_bridge: new Date('2026-11-18T00:00:00Z'),
+    })
+  })
+})
+
+describe('getHealthConnectStreams', () => {
+  const since = new Date('2026-11-01T00:00:00Z')
+  const now = new Date('2026-12-01T12:00:00Z')
+  let inserted = 0
+
+  const write = async ({
+    app = 'com.garmin',
+    at,
+    metadata = { dataOrigin: app },
+    received = null,
+    source = 'health_connect',
+    type = 'HeartRateRecord',
+  }: {
+    app?: string
+    at: string
+    metadata?: Record<string, unknown>
+    received?: string | null
+    source?: DataSource
+    type?: string
+  }) => {
+    const external_id = `record-${inserted++}`
+    await insertRawRecord(getTestUser(), {
+      data: { metadata },
+      external_id,
+      record_type: type,
+      recorded_at: new Date(at),
+      source,
+    })
+    await query(getTestUser(), `UPDATE raw_records SET first_received_at = $2 WHERE external_id = $1`, [
+      external_id,
+      received,
+    ])
+  }
+
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test('answers nothing on an account without data', async () => {
+    expect(await getHealthConnectStreams(getTestUser(), { now, since })).toEqual({
+      arrival_days: [],
+      streams: [],
+    })
+  })
+
+  test('groups the days by app and record type, each day once', async () => {
+    await write({ at: '2026-11-12T10:00:00Z', received: '2026-11-12T11:00:00Z' })
+    await write({ at: '2026-11-10T10:00:00Z', received: '2026-11-13T11:00:00Z' })
+    await write({ at: '2026-11-10T11:00:00Z', received: '2026-11-10T11:30:00Z' })
+    await write({ at: '2026-11-11T10:00:00Z', type: 'StepsRecord' })
+    await write({ app: 'com.samsung', at: '2026-11-14T10:00:00Z', received: '2026-11-14T11:00:00Z' })
+
+    expect(await getHealthConnectStreams(getTestUser(), { now, since })).toEqual({
+      arrival_days: ['2026-11-10', '2026-11-12', '2026-11-13', '2026-11-14'],
+      streams: [
+        {
+          app: 'com.garmin',
+          days: ['2026-11-10', '2026-11-12'],
+          last_received_day: '2026-11-13',
+          record_type: 'HeartRateRecord',
+        },
+        {
+          app: 'com.garmin',
+          days: ['2026-11-11'],
+          last_received_day: null,
+          record_type: 'StepsRecord',
+        },
+        {
+          app: 'com.samsung',
+          days: ['2026-11-14'],
+          last_received_day: '2026-11-14',
+          record_type: 'HeartRateRecord',
+        },
+      ],
+    })
+  })
+
+  test('leaves out other sources, days outside the range and records without an app', async () => {
+    await write({ at: '2026-11-10T10:00:00Z', source: 'apple_health' })
+    await write({ at: '2026-10-31T23:59:59Z' })
+    await write({ at: '2026-12-01T12:00:01Z' })
+    await write({ at: '2026-11-10T10:00:00Z', metadata: {} })
+    await write({ app: '', at: '2026-11-10T10:00:00Z' })
+
+    expect((await getHealthConnectStreams(getTestUser(), { now, since })).streams).toEqual([])
+  })
+
+  test('counts an old record as an arrival on the day it came', async () => {
+    await write({ at: '2024-01-10T10:00:00Z', received: '2026-11-20T10:00:00Z' })
+    await write({ at: '2026-11-10T10:00:00Z', received: '2026-10-20T10:00:00Z' })
+
+    expect((await getHealthConnectStreams(getTestUser(), { now, since })).arrival_days).toEqual([
+      '2026-11-20',
+    ])
+  })
+
+  test('goes by the UTC day', async () => {
+    await write({ at: '2026-11-10T23:30:00-05:00', received: '2026-11-12T00:30:00+02:00' })
+
+    expect(await getHealthConnectStreams(getTestUser(), { now, since })).toEqual({
+      arrival_days: ['2026-11-11'],
+      streams: [
+        {
+          app: 'com.garmin',
+          days: ['2026-11-11'],
+          last_received_day: '2026-11-11',
+          record_type: 'HeartRateRecord',
+        },
+      ],
     })
   })
 })
