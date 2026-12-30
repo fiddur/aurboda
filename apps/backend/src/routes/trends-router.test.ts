@@ -79,7 +79,7 @@ describe('GET /trends half_life_days', () => {
     vi.clearAllMocks()
   })
 
-  test.each(['0', '3651', 'slow'])('refuses %s with 400 without querying', async (halfLife) => {
+  test.each(['0', '7.5', '3651', 'slow'])('refuses %s with 400 without querying', async (halfLife) => {
     const res = await supertest(app).get(
       `/trends?source_type=metric&pattern=weight&half_life_days=${halfLife}`,
     )
@@ -89,8 +89,8 @@ describe('GET /trends half_life_days', () => {
 
   test('reads the number that was checked', async () => {
     vi.mocked(getTrend).mockResolvedValue(trendResult)
-    await supertest(app).get('/trends?source_type=metric&pattern=weight&half_life_days=0.5')
-    expect(vi.mocked(getTrend).mock.lastCall![1].half_life_days).toBe(0.5)
+    await supertest(app).get('/trends?source_type=metric&pattern=weight&half_life_days=1e3')
+    expect(vi.mocked(getTrend).mock.lastCall![1].half_life_days).toBe(1000)
   })
 })
 

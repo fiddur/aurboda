@@ -291,13 +291,14 @@ describe('goalPreviewBodySchema', () => {
 })
 
 describe('goalSchema', () => {
-  it('refuses a window that no date can hold and a half-life of more than ten years', () => {
+  it('refuses a window that no date can hold and a half-life of part of a day or over ten years', () => {
     const steps = { goal_type: 'metric', id, metric: 'steps', min: 1 }
     assert.equal(goalSchema.safeParse({ ...steps, window: '7d' }).success, true)
     assert.equal(goalSchema.safeParse({ ...steps, window: '99999999d' }).success, false)
     const runs = { goal_type: 'trend', id, min: 1, pattern: 'running', source_type: 'activity_type' }
     assert.equal(goalSchema.safeParse({ ...runs, half_life_days: 3650 }).success, true)
     assert.equal(goalSchema.safeParse({ ...runs, half_life_days: 3651 }).success, false)
+    assert.equal(goalSchema.safeParse({ ...runs, half_life_days: 7.5 }).success, false)
   })
 })
 

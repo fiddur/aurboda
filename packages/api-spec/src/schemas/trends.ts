@@ -91,7 +91,7 @@ const TREND_INCLUDE_FLAGGED =
 /** Ten years: a measure's trend is worked out over three half-lives of days, and a trend that slow stands still. */
 export const MAX_HALF_LIFE_DAYS = 3650
 
-export const halfLifeDaysSchema = z.number().positive().max(MAX_HALF_LIFE_DAYS)
+export const halfLifeDaysSchema = z.number().int().positive().max(MAX_HALF_LIFE_DAYS)
 
 export const getTrendQuerySchema = z
   .object({
@@ -210,10 +210,10 @@ export const trendQuerySchema = z
     half_life_days: z
       .string()
       .refine((value) => halfLifeDaysSchema.safeParse(Number(value)).success, {
-        message: `The half-life must be a number of days, at most ${MAX_HALF_LIFE_DAYS}`,
+        message: `The half-life must be in whole days, at most ${MAX_HALF_LIFE_DAYS}`,
       })
       .optional()
-      .meta({ description: `EMA half-life in days, at most ${MAX_HALF_LIFE_DAYS}`, example: '15' }),
+      .meta({ description: `EMA half-life in whole days, at most ${MAX_HALF_LIFE_DAYS}`, example: '15' }),
     lookback_days: z
       .string()
       .optional()

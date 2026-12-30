@@ -247,9 +247,6 @@ const metricGoalPreviewSchema = metricGoalObject
 const trendGoalPreviewSchema = trendGoalObject
   .omit(idAndTargets)
   .extend({
-    half_life_days: trendGoalObject.shape.half_life_days
-      .refine(Number.isInteger, { message: 'The half-life must be whole days' })
-      .meta({ description: 'EMA half-life in whole days' }),
     pattern: trendGoalObject.shape.pattern.min(1),
   })
   .meta({ description: 'A trend goal without its ID and targets', id: 'TrendGoalPreview' })

@@ -141,7 +141,7 @@ export const trendChartConfigSchema = z
       .enum(['daily', 'weekly', 'monthly'])
       .optional()
       .meta({ description: 'Display period for rate' }),
-    half_life_days: halfLifeDaysSchema.int().optional().meta({ description: 'EMA half-life in days' }),
+    half_life_days: halfLifeDaysSchema.optional().meta({ description: 'EMA half-life in days' }),
     lookback_days: chartLookbackDaysSchema
       .optional()
       .meta({ description: `Days of data to analyze; ${chartLookbackAllTimeNote}` }),
