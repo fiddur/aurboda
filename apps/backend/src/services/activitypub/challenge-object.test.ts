@@ -100,6 +100,20 @@ describe('renderChallengeShareHtml with a result (completion post)', () => {
     expect(html).not.toContain('🥈')
   })
 
+  test('writes an improvement in percent', () => {
+    const html = renderChallengeResultHtml({
+      ...result,
+      aggregation: 'pct_change',
+      podium: [
+        { ...result.podium[0], total: 14.23 },
+        { ...result.podium[1], total: 3 },
+      ],
+      unit: '%',
+    })
+    expect(html).toContain('</span> with +14.2%</p>')
+    expect(html).toContain('🥈 bob · +3%</p>')
+  })
+
   test('escapes names and units from the result (they came from other instances)', () => {
     const html = renderChallengeResultHtml({
       member_count: 1,

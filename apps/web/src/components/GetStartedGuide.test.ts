@@ -31,6 +31,9 @@ const NEW_ACCOUNT = {
   pinned_pages: [] as string[],
 }
 
+/** As in `state/queryClient.ts`. */
+const APP_STALE_MS = 5 * 60 * 1000
+
 let root: HTMLElement
 let client: QueryClient
 
@@ -57,7 +60,7 @@ const open = async (settings: Partial<typeof NEW_ACCOUNT> = {}, activeSources: s
     kinds: [],
     sources: ['aurboda', ...activeSources].map((id) => ({ id, status: 'active' })),
   })
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: APP_STALE_MS } } })
   await show()
 }
 
@@ -251,6 +254,33 @@ describe('GetStartedGuide', () => {
     await act(() => client.invalidateQueries({ queryKey: ['recent-activities'] }))
     await settle()
     expect(steps()).toContain('✓ Log your first activity or meal')
+  })
+
+  it('ticks a first log of a type that is new to the account while the page stays open', async () => {
+    await open()
+    mocks.fetchActivityTypeDefinitions.mockResolvedValue([{ name: 'exercise' }, { name: 'sauna' }])
+    mocks.fetchRecentActivities.mockImplementation(async ({ types }: { types: string }) => ({
+      activities: types.includes('sauna') ? [{ id: 'a' }] : [],
+    }))
+    await act(() => client.invalidateQueries({ queryKey: ['recent-activities'] }))
+    await act(() => client.invalidateQueries({ queryKey: ['activityTypeDefinitions'] }))
+    await settle()
+    expect(steps()).toContain('✓ Log your first activity or meal')
+  })
+
+  it('shows before it knows whether something was logged', async () => {
+    mocks.fetchRecentActivities.mockReturnValue(new Promise(() => {}))
+    const opened = open()
+    await vi.waitFor(() => expect(steps()).toContain('○ Log your first activity or meal'))
+    await act(() => client.cancelQueries())
+    await opened
+  })
+
+  it('looks for a log only while nothing else brings data', async () => {
+    await open({}, ['garmin'])
+    expect(steps()).toContain('✓ Connect your watch or ring')
+    expect(mocks.fetchRecentActivities).not.toHaveBeenCalled()
+    expect(mocks.fetchMeals).not.toHaveBeenCalled()
   })
 
   it('does not count a synced meal as logged by hand', async () => {

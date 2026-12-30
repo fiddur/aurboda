@@ -185,7 +185,9 @@ describe('Challenges integration', () => {
 
     const reportedUpdate = new Date('2026-06-02T09:30:00.000Z')
     await updateChallengeMemberCache(user, m1.id, {
+      baseline: 62,
       buckets: [{ bucket_start: '2026-06-01T00:00:00.000Z', value: 1000 }],
+      current: 71.5,
       dataLastUpdated: reportedUpdate,
       error: null,
       total: 1000,
@@ -193,6 +195,7 @@ describe('Challenges integration', () => {
     members = await listChallengeMembers(user, c.id)
     const cached = members.find((m) => m.id === m1.id)
     expect(cached?.cached_total).toBe(1000)
+    expect(cached).toMatchObject({ cached_baseline: 62, cached_current: 71.5 })
     expect(cached?.cached_buckets).toEqual([{ bucket_start: '2026-06-01T00:00:00.000Z', value: 1000 }])
     expect(cached?.last_fetched_at).not.toBeNull()
     // data_last_updated is the member-reported data time, independent of the fetch time.

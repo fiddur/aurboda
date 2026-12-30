@@ -174,6 +174,29 @@ describe('liveRaceView', () => {
     expect(view.series.map((s) => s.color)).toEqual([memberColor(0), memberColor(1)])
   })
 
+  test('an improvement: ranked by percent, last without a start value, each with where it started', () => {
+    const spec = {
+      ...publicChallenge.spec,
+      aggregation: 'pct_change' as const,
+      pattern: 'strength_score',
+      unit: '%',
+    }
+    const bucket = (value: number) => [{ bucket_start: '2026-11-01T00:00:00.000Z', value }]
+    const view = liveRaceView({ ...publicChallenge, spec }, [
+      standing('freja', 14.5, { baseline: 62, current: 71 }),
+      standing('olle', -3.1, { baseline: 65, buckets: bucket(-3.1), current: 63 }),
+      standing('eva', 0, { baseline: null, buckets: [], current: null }),
+    ])
+    expect(view.percentChange).toBe(true)
+    expect(view.totalHeader).toBe('Change')
+    expect(view.rows.map((r) => [r.name, r.rank, r.total, r.detail])).toEqual([
+      ['freja', 1, '+14.5%', '62 → 71'],
+      ['olle', 2, '−3.1%', '65 → 63'],
+      ['eva', 3, '—', 'No result yet'],
+    ])
+    expect(view.series.map((s) => s.data.at(-1)?.value)).toEqual([14.5, -3.1])
+  })
+
   test('no standings yet draws nothing', () => {
     const view = liveRaceView(publicChallenge, [])
     expect(view.rows).toEqual([])

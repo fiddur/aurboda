@@ -1,6 +1,6 @@
-import type { ChallengeStanding, PublicChallenge } from '@aurboda/api-spec'
+import type { ChallengeAggregation, ChallengeStanding, PublicChallenge } from '@aurboda/api-spec'
 
-import { canonicalChallengeUrl } from '@aurboda/api-spec'
+import { canonicalChallengeUrl, compareScores, formatPercentChange, standingScore } from '@aurboda/api-spec'
 
 import type { ChallengeMemberRecord, ChallengeParticipationRecord, ChallengeRecord } from '../db/index.ts'
 
@@ -29,19 +29,22 @@ export interface ChallengePlacing {
   total: number
 }
 
-/** Where `identity` placed among the active members, by competition ranking (1, 1, 3); null when not an active member. */
+/** Where `identity` placed among the active members, by competition ranking (1, 1, 3); null when not an active member or without a score. */
 export const challengePlacing = (
   standings: ChallengeStanding[],
   identity: string,
+  aggregation: ChallengeAggregation,
 ): ChallengePlacing | null => {
   const active = standings.filter((s) => s.status === 'active')
   const mine = active.find((s) => s.identity_base_url === identity)
-  if (mine == null) return null
+  const score = mine ? standingScore(aggregation, mine) : null
+  if (score === null) return null
+  const others = active.filter((s) => s !== mine).map((s) => standingScore(aggregation, s))
   return {
     member_count: active.length,
-    rank: 1 + active.filter((s) => s.total > mine.total).length,
-    tied: active.some((s) => s !== mine && s.total === mine.total),
-    total: mine.total,
+    rank: 1 + others.filter((other) => compareScores(other, score) < 0).length,
+    tied: others.includes(score),
+    total: score,
   }
 }
 
@@ -84,15 +87,18 @@ export const ordinal = (n: number): string => {
   return `${n}${suffix}`
 }
 
-const roundTotal = (total: number): number => Math.round(total * 10) / 10
+const totalPhrase = (total: number, aggregation: ChallengeAggregation, unit: string): string =>
+  aggregation === 'pct_change' ? formatPercentChange(total) : `${Math.round(total * 10) / 10} ${unit}`
 
 export const challengeFinishedNotice = ({
+  aggregation,
   challengeUrl,
   link,
   name,
   placing,
   unit,
 }: {
+  aggregation: ChallengeAggregation
   challengeUrl: string
   link: string
   name: string
@@ -102,7 +108,7 @@ export const challengeFinishedNotice = ({
   body:
     placing == null
       ? 'The final standings are on the challenge page.'
-      : `You placed ${placing.tied ? 'tied ' : ''}${ordinal(placing.rank)} of ${placing.member_count} with ${roundTotal(placing.total)} ${unit}.`,
+      : `You placed ${placing.tied ? 'tied ' : ''}${ordinal(placing.rank)} of ${placing.member_count} with ${totalPhrase(placing.total, aggregation, unit)}.`,
   data: {
     challenge_url: challengeUrl,
     member_count: placing?.member_count ?? null,
@@ -140,10 +146,15 @@ export const notifyHostedChallengeFinished =
         deps.raiseBestEffort(
           recipient,
           challengeFinishedNotice({
+            aggregation: challenge.spec.aggregation,
             challengeUrl,
             link: `/u/${enc(host)}/${enc(challenge.slug)}`,
             name: challenge.name,
-            placing: challengePlacing(standings, buildProfileUrl(deps.webHost, recipient)),
+            placing: challengePlacing(
+              standings,
+              buildProfileUrl(deps.webHost, recipient),
+              challenge.spec.aggregation,
+            ),
             unit: challenge.spec.unit,
           }),
         ),
@@ -209,10 +220,14 @@ const finishParticipation = async (
   await deps.raiseBestEffort(
     user,
     challengeFinishedNotice({
+      aggregation: participation.spec.aggregation,
       challengeUrl: canonicalChallengeUrl(participation.challenge_url) ?? participation.challenge_url,
       link: `/challenges/joined/${enc(participation.id)}`,
       name: view?.challenge.name ?? participation.name,
-      placing: standings == null ? null : challengePlacing(standings, buildProfileUrl(deps.webHost, user)),
+      placing:
+        standings == null
+          ? null
+          : challengePlacing(standings, buildProfileUrl(deps.webHost, user), participation.spec.aggregation),
       unit: participation.spec.unit,
     }),
   )

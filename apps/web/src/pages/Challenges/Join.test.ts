@@ -67,6 +67,25 @@ describe('ChallengeJoin', () => {
     expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url)
   })
 
+  test('an improvement says what joining shares, other challenges do not', async () => {
+    mocks.query = { challenge: url }
+    show()
+    await settle()
+    expect(root.querySelector('.challenge-sharing-note')).toBeNull()
+    render(null, root)
+
+    mocks.previewChallenge.mockReturnValue({
+      ...preview,
+      spec: { ...preview.spec, aggregation: 'pct_change', pattern: 'strength_score', unit: '%' },
+    })
+    show()
+    await settle()
+    const note = root.querySelector('.challenge-sharing-note')
+    expect(note?.textContent).toContain('your start value and your current value of Strength Score')
+    const button = root.querySelector('button')!
+    expect(note!.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   test('logged out, it reads nothing and links to login and back', async () => {
     mocks.auth.value.token = undefined
     mocks.query = { challenge: url, confirm: '1' }

@@ -22,12 +22,16 @@ import {
   canonicalChallengeUrl,
   type DiscoveredChallenge,
   type PublicChallengeListItem,
+  publicChallengeListItemSchema,
   type PublicProfileResponse,
   publicProfileResponseSchema,
+  QUANT_CHALLENGE_SCORING_PARAM,
   type QuantChallengeDocument,
+  quantChallengeDocumentSchema,
   type QuantChallengeList,
   quantChallengeListSchema,
 } from '@aurboda/api-spec'
+import { z } from 'zod'
 
 import type { ChallengeParticipationRecord, ChallengeRecord, FeedFollowingRecord } from '../db/index.ts'
 
@@ -336,19 +340,48 @@ export const createChallengeDiscovery =
     return { challenges: sortDiscovered(found), peers_unreachable: unreachableBases.size }
   }
 
+/** The items `schema` knows; one a newer server added in a shape this one does not know is skipped. */
+const knownItems = <T>(schema: z.ZodType<T>, items: unknown[]): T[] =>
+  items.flatMap((item) => {
+    const parsed = schema.safeParse(item)
+    return parsed.success ? [parsed.data] : []
+  })
+
+const looseChallengeListSchema = quantChallengeListSchema.extend({ items: z.array(z.unknown()) })
+
+const looseProfileSchema = publicProfileResponseSchema.extend({ challenges: z.array(z.unknown()).optional() })
+
+/** A host's challenge listing, item by item: one unknown challenge does not hide the rest. */
+export const parseChallengeList = (data: unknown): QuantChallengeList => {
+  const list = looseChallengeListSchema.parse(data)
+  return { ...list, items: knownItems(quantChallengeDocumentSchema, list.items) }
+}
+
+/** A host's public profile, its challenges item by item like `parseChallengeList`. */
+export const parsePeerProfile = (data: unknown): PublicProfileResponse => {
+  const { challenges, ...profile } = looseProfileSchema.parse(data)
+  return {
+    ...profile,
+    ...(challenges && { challenges: knownItems(publicChallengeListItemSchema, challenges) }),
+  }
+}
+
+const peerListUrl = (apiBase: string, username: string, list: 'challenges' | 'dashboards'): string =>
+  `${apiBase}/public/${encodeURIComponent(username)}/${list}?scoring=${QUANT_CHALLENGE_SCORING_PARAM}`
+
 /** The production wiring: real DB reads, SSRF-guarded peer fetches, a memoised well-known probe. */
 export const defaultChallengeDiscoveryDeps = (webHost: string): ChallengeDiscoveryDeps => ({
   fetchPeerChallenges: async (apiBase, username) => {
-    const res = await safeFetchGet(`${apiBase}/public/${encodeURIComponent(username)}/challenges`, {
+    const res = await safeFetchGet(peerListUrl(apiBase, username, 'challenges'), {
       timeout: PEER_TIMEOUT_MS,
     })
-    return quantChallengeListSchema.parse(res.data)
+    return parseChallengeList(res.data)
   },
   fetchPeerProfile: async (apiBase, username) => {
-    const res = await safeFetchGet(`${apiBase}/public/${encodeURIComponent(username)}/dashboards`, {
+    const res = await safeFetchGet(peerListUrl(apiBase, username, 'dashboards'), {
       timeout: PEER_TIMEOUT_MS,
     })
-    return publicProfileResponseSchema.parse(res.data)
+    return parsePeerProfile(res.data)
   },
   listFollowing: listAcceptedFeedFollowing,
   listHosted: listChallenges,

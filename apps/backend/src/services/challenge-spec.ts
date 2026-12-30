@@ -14,11 +14,18 @@ import { isKnownTimezone, metricDerivedFrom } from '@aurboda/api-spec'
  * Translate a stored challenge spec into a chart-data query and compute a
  * member's series + score. Reuses the same `getChartData` engine the dashboards
  * use, so a challenge is a bucketed series scored by its sum, count or best bucket.
+ * An improvement in percent reads the values themselves (`challenge-improvement-data.ts`).
  */
 import type { ChallengeParticipationRecord, ChallengeSpecFields } from '../db/index.ts'
 
 import { expandActivityTypes, query, sourceFilterFor } from '../db/index.ts'
 import { normalizeItemValue } from './activity-measures.ts'
+import {
+  type ImprovementWindow,
+  loadImprovementReadings,
+  scoreImprovement,
+} from './challenge-improvement-data.ts'
+import { baselineSince } from './challenge-improvement.ts'
 import { getChartData } from './chart-data.ts'
 import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
 
@@ -102,7 +109,7 @@ const SPEC_KEYS = [
 export const sameSpec = (a: Partial<ChallengeSpecFields>, b: Partial<ChallengeSpecFields>): boolean =>
   SPEC_KEYS.every((key) => (a[key] ?? null) === (b[key] ?? null))
 
-/** A member's score from their buckets: the best bucket for `max` (0 with none), else their sum. */
+/** A member's score from their buckets: the best bucket for `max` (0 with none), else their sum (`pct_change` buckets are changes). */
 export const scoreBuckets = (buckets: { value: number }[], aggregation: ChallengeAggregation): number =>
   aggregation === 'max'
     ? buckets.reduce((best, b) => Math.max(best, b.value), 0)
@@ -111,22 +118,29 @@ export const scoreBuckets = (buckets: { value: number }[], aggregation: Challeng
 /**
  * Whether a member's data response was scored the way a measure challenge asks: the same measure,
  * aggregation and item filter. An instance too old to know the measure omits it (and would report
- * plain duration), so it does not match. A spec without a measure matches any response.
+ * plain duration), so it does not match. An improvement must be echoed for a metric too. Any other
+ * spec without a measure matches any response.
  */
 export const memberEchoMatches = (spec: ChallengeSpecFields, data: ChallengeDataResponse): boolean =>
-  spec.measure === null ||
-  (data.measure === spec.measure &&
-    data.aggregation === spec.aggregation &&
-    (data.filter_field ?? null) === spec.filter_field &&
-    normalizeItemValue(data.filter_value) === normalizeItemValue(spec.filter_value))
+  (spec.aggregation !== 'pct_change' || data.aggregation === 'pct_change') &&
+  (spec.measure === null ||
+    (data.measure === spec.measure &&
+      data.aggregation === spec.aggregation &&
+      (data.filter_field ?? null) === spec.filter_field &&
+      normalizeItemValue(data.filter_value) === normalizeItemValue(spec.filter_value)))
 
 export const unsupportedMeasureMessage = (measure: string): string =>
   `Your instance does not support this challenge's measure (${measure}); update Aurboda to join`
 
+export const UNSUPPORTED_IMPROVEMENT_MESSAGE =
+  'Your instance does not support challenges scored by improvement; update Aurboda to join'
+
 export const echoMismatchMessage = (spec: ChallengeSpecFields, data: ChallengeDataResponse): string =>
-  data.measure === spec.measure
-    ? 'Your instance scored this challenge differently (aggregation/filter); update Aurboda and rejoin'
-    : unsupportedMeasureMessage(spec.measure ?? '')
+  spec.aggregation === 'pct_change' && data.aggregation !== 'pct_change'
+    ? UNSUPPORTED_IMPROVEMENT_MESSAGE
+    : (data.measure ?? null) === spec.measure
+      ? 'Your instance scored this challenge differently (aggregation/filter); update Aurboda and rejoin'
+      : unsupportedMeasureMessage(spec.measure ?? '')
 
 export interface MemberSeries {
   buckets: ChartDataBucket[]
@@ -139,6 +153,9 @@ export interface MemberSeries {
    * "last updated" for standings — a member with no data reports null, not "now".
    */
   last_updated: string | null
+  /** `pct_change` only: the start value (null while the member has none) and the value now. */
+  baseline?: number | null
+  current?: number | null
 }
 
 /** The start of the latest session in the window that has the measure (over the filtered items). */
@@ -228,6 +245,26 @@ const resolveLastDataTime = async (
   return null
 }
 
+/** A start value from before the window counts as contributing data, so `last_updated` looks at it too. */
+const resolveImprovement = async (
+  user: string,
+  spec: ChallengeSpecFields,
+  window: ImprovementWindow,
+): Promise<MemberSeries> => {
+  const { end, start } = window
+  const readings = await loadImprovementReadings(user, spec, window)
+  const [improvement, lastDataTime] = await Promise.all([
+    scoreImprovement(user, spec, readings, {
+      ...window,
+      bucketSize: effectiveBucketSize(spec.bucket_size, start, end),
+    }),
+    spec.source_type === 'metric'
+      ? resolveLastDataTime(user, spec, baselineSince(start), new Date(end.getTime() - 1))
+      : (readings.at(-1)?.time ?? null),
+  ])
+  return { ...improvement, last_updated: lastDataTime?.toISOString() ?? null }
+}
+
 /**
  * Resolve a member's series for a challenge window. `user` is the *local* user
  * whose data is being measured (the member, on this instance). Buckets follow
@@ -245,6 +282,10 @@ export const resolveMemberSeries = async (
   // sit at local midnight — exactly at `end` — so without this step back the day after the
   // challenge would count.
   const lastInstant = new Date(end.getTime() - 1)
+  const tz = isKnownTimezone(timezone) ? timezone : 'UTC'
+  if (spec.aggregation === 'pct_change') {
+    return resolveImprovement(user, spec, { end, start, tz })
+  }
   const [{ buckets }, lastDataTime] = await Promise.all([
     getChartData(user, {
       activity_type_id: spec.activity_type_id ?? undefined,
@@ -257,7 +298,7 @@ export const resolveMemberSeries = async (
       pattern: spec.pattern ?? undefined,
       source_type: spec.source_type,
       start: start.toISOString(),
-      tz: isKnownTimezone(timezone) ? timezone : 'UTC',
+      tz,
     }),
     resolveLastDataTime(user, spec, start, lastInstant),
   ])

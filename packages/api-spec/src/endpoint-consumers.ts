@@ -61,19 +61,19 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/state/api/social.ts',
-    line: 122,
+    line: 123,
     operations: ['GET /public/{username}/articles.atom'],
     reason: 'buildArticlesAtomUrl appends the feed path to API_URL; a subscribe link',
   },
   {
     file: 'apps/web/src/state/api/social.ts',
-    line: 133,
+    line: 134,
     operations: ['GET /public/official-feed.atom'],
     reason: 'buildOfficialFeedAtomUrl appends the feed path to API_URL; a subscribe link',
   },
   {
     file: 'apps/web/src/state/api/social.ts',
-    line: 148,
+    line: 149,
     operations: ['GET /public/tags/{tag}.atom'],
     reason: 'buildPublicTagAtomUrl appends the feed path to API_URL; a subscribe link',
   },

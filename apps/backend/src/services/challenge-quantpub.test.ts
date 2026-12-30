@@ -18,12 +18,14 @@ import {
   buildChallengeListItem,
   buildEntryDocument,
   buildStandingsDocument,
-  competitionRanks,
   entryToMemberData,
   fromQuantBucket,
   quantMetricForSpec,
   samplesToBuckets,
+  scoringFromWire,
+  scoringsKnownTo,
   toQuantBucket,
+  toWireScoring,
 } from './challenge-quantpub.ts'
 
 const stepsSpec: ChallengeSpecFields = {
@@ -47,6 +49,13 @@ const bestSetSpec: ChallengeSpecFields = {
   pattern: 'strength_training',
   source_type: 'activity_type',
   unit: 'reps',
+}
+
+const improvementSpec: ChallengeSpecFields = {
+  ...stepsSpec,
+  aggregation: 'pct_change',
+  pattern: 'strength_score',
+  unit: '%',
 }
 
 const START = new Date('2026-10-31T23:00:00Z')
@@ -73,7 +82,9 @@ const challenge = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord =>
 const member = (overrides: Partial<ChallengeMemberRecord>): ChallengeMemberRecord => ({
   actor: null,
   actor_verified_at: null,
+  cached_baseline: null,
   cached_buckets: null,
+  cached_current: null,
   cached_total: null,
   challenge_id: 'c1',
   data_endpoint_url: null,
@@ -124,6 +135,31 @@ describe('quantMetricForSpec', () => {
     const hours = { ...stepsSpec, pattern: 'running', source_type: 'activity_type' as const, unit: 'hours' }
     expect(quantMetricForSpec(hours)).toEqual({ factor: 1, key: 'aurboda:activityDuration', unit: 'hours' })
     expect(quantMetricForSpec(bestSetSpec)).toEqual({ factor: 1, key: 'aurboda:maxReps', unit: 'reps' })
+  })
+})
+
+describe('scoring', () => {
+  test('an improvement is percentChange on the wire, the others keep their name', () => {
+    expect((['sum', 'count', 'max', 'pct_change'] as const).map(toWireScoring)).toEqual([
+      'sum',
+      'count',
+      'max',
+      'percentChange',
+    ])
+    expect((['sum', 'count', 'max', 'percentChange'] as const).map(scoringFromWire)).toEqual([
+      'sum',
+      'count',
+      'max',
+      'pct_change',
+    ])
+  })
+
+  test('an improvement is listed only for a reader that names it', () => {
+    const listed = (scoring?: string) => [stepsSpec, improvementSpec].filter(scoringsKnownTo(scoring)).length
+    expect(listed()).toBe(1)
+    expect(listed('sum,count,max')).toBe(1)
+    expect(listed('sum, percentChange')).toBe(2)
+    expect(listed('sum,count,max,percentChange')).toBe(2)
   })
 })
 
@@ -257,6 +293,56 @@ describe('entries', () => {
     })
   })
 
+  test('an improvement entry carries the change in points with the start and current value, both ways', () => {
+    const series = {
+      baseline: 62,
+      buckets: [
+        { bucket_start: '2026-11-01T23:00:00.000Z', value: 4.84 },
+        { bucket_start: '2026-11-02T23:00:00.000Z', value: -1.61 },
+      ],
+      current: 64,
+      last_updated: null,
+      total: 3.23,
+    }
+    const entry = buildEntryDocument({ ...participation, spec: improvementSpec }, series)
+    expect(quantChallengeEntrySchema.parse(entry)).toEqual(entry)
+    expect(entry).toMatchObject({
+      baseline: 62,
+      current: 64,
+      metric: 'aurboda:strengthScore',
+      scoring: 'percentChange',
+      series: {
+        samples: [
+          { count: 1, offset: 86_400, sum: 4.84 },
+          { count: 1, offset: 172_800, sum: -1.61 },
+        ],
+      },
+      total: 3.23,
+      unit: '%',
+    })
+    expect(entryToMemberData(entry, { spec: improvementSpec, start_ts: START })).toEqual({
+      aggregation: 'pct_change',
+      baseline: 62,
+      buckets: series.buckets,
+      current: 64,
+      last_updated: null,
+      success: true,
+      total: 3.23,
+    })
+  })
+
+  test('an improvement entry without a start value says so', () => {
+    const entry = buildEntryDocument(
+      { ...participation, spec: improvementSpec },
+      { baseline: null, buckets: [], current: null, last_updated: null, total: 0 },
+    )
+    expect(entry).toMatchObject({ baseline: null, current: null, total: 0 })
+    expect(entryToMemberData(entry, { spec: improvementSpec, start_ts: START })).toMatchObject({
+      baseline: null,
+      current: null,
+    })
+  })
+
   test('a third-party entry converts: samples to buckets, no total left for standings to compute', () => {
     const data = entryToMemberData(
       {
@@ -351,10 +437,6 @@ describe('challenge documents', () => {
 })
 
 describe('standings', () => {
-  test('competition ranks share equal totals and skip the next rank', () => {
-    expect(competitionRanks([10, 10, 5, 1])).toEqual([1, 1, 3, 4])
-  })
-
   test('ranks active members by total and leaves out the withdrawn', () => {
     const standing = (name: string, total: number, status: 'active' | 'withdrawn' = 'active') => ({
       buckets: [{ bucket_start: START.toISOString(), value: total }],
@@ -381,5 +463,37 @@ describe('standings', () => {
       ['a', 3, 5, null],
     ])
     expect(doc.members[0].samples).toEqual([{ count: 1, offset: 0, sum: 9 }])
+  })
+
+  test('ranks an improvement by percent, a member without a start value last', () => {
+    const standing = (name: string, total: number, baseline: number | null) => ({
+      baseline,
+      buckets: [],
+      current: baseline,
+      display_name: name,
+      identity_base_url: `https://${name}.example/`,
+      last_updated: null,
+      stale: false,
+      status: 'active' as const,
+      total,
+    })
+    const doc = buildStandingsDocument(
+      challenge({ spec: improvementSpec }),
+      [
+        standing('new', 0, null),
+        standing('same', 0, 40),
+        standing('down', -5, 60),
+        standing('up', 14.52, 62),
+      ],
+      [],
+      ctx,
+    )
+    expect(quantStandingsSchema.parse(doc)).toEqual(doc)
+    expect(doc.members.map((m) => [m.name, m.rank, m.total, m.baseline])).toEqual([
+      ['up', 1, 14.52, 62],
+      ['same', 2, 0, 40],
+      ['down', 3, -5, 60],
+      ['new', 4, 0, null],
+    ])
   })
 })

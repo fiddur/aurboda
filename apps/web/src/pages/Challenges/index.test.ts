@@ -11,10 +11,14 @@ const mocks = vi.hoisted(() => ({
   auth: { value: { token: 'token', user: 'maja' } },
   createChallenge: vi.fn(),
   discoverChallenges: vi.fn(),
+  fetchActivityFieldValues: vi.fn(),
+  fetchActivityRecords: vi.fn(),
   fetchActivityTypeDefinitions: vi.fn(),
   fetchCustomMetrics: vi.fn(),
+  joinChallengeByUrl: vi.fn(),
   listChallenges: vi.fn(),
   listMyChallengeParticipations: vi.fn(),
+  previewChallenge: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
 vi.mock('../../state/auth', () => mocks)
@@ -63,11 +67,36 @@ const type = (input: HTMLInputElement, value: string) =>
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 
+const choose = async (label: string, value: string) => {
+  const select = [...panel().querySelectorAll('label')]
+    .find((l) => l.firstChild?.textContent === label)!
+    .querySelector('select')!
+  act(() => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await settle()
+}
+const visit = async (url: string) => {
+  render(null, root)
+  history.replaceState(null, '', url)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  act(() => render(h(QueryClientProvider, { client }, h(LocationProvider, null, h(Challenges, null))), root))
+  await settle()
+}
+const created = () => mocks.createChallenge.mock.calls[0][0] as CreateChallengeBody
+
 beforeEach(async () => {
   document.body.append(root)
   mocks.listChallenges.mockResolvedValue([])
   mocks.listMyChallengeParticipations.mockResolvedValue([])
   mocks.discoverChallenges.mockResolvedValue({ challenges: [], peers_unreachable: 0 })
+  mocks.fetchActivityFieldValues.mockResolvedValue({ values: [{ value: 'Bench Press' }, { value: 'Plank' }] })
+  mocks.fetchActivityRecords.mockImplementation(async (_type: string, query: { filter_value: string }) => ({
+    records: (query.filter_value === 'Plank' ? ['max_time'] : ['e1rm', 'max_weight', 'max_reps']).map(
+      (measure) => ({ measure }),
+    ),
+  }))
   mocks.fetchActivityTypeDefinitions.mockResolvedValue([])
   mocks.fetchCustomMetrics.mockResolvedValue([])
   mocks.createChallenge.mockImplementation(async (body: CreateChallengeBody) => {
@@ -75,10 +104,7 @@ beforeEach(async () => {
     mocks.listChallenges.mockResolvedValue([challenge])
     return challenge
   })
-  history.replaceState(null, '', '/challenges')
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  act(() => render(h(QueryClientProvider, { client }, h(LocationProvider, null, h(Challenges, null))), root))
-  await settle()
+  await visit('/challenges')
 })
 afterEach(() => {
   render(null, root)
@@ -121,5 +147,118 @@ describe('Challenges', () => {
     expect(root.querySelector('[role="status"]')!.textContent).toBe('Created Step race')
     expect(root.querySelector('.challenge-row-name')!.textContent).toBe('Step race')
     expect(nameField().value).toBe('')
+  })
+
+  it('starts from the strength score: named, and ready to create', async () => {
+    await click(button('+ New challenge'))
+    await click(button('Strength score'))
+    expect(nameField().value).toBe('Strength improvement')
+    await choose('Score', 'strength_score_chest')
+    expect(nameField().value).toBe('Chest strength improvement')
+    await click(button('Create challenge'))
+    expect(created()).toMatchObject({
+      name: 'Chest strength improvement',
+      spec: {
+        aggregation: 'pct_change',
+        pattern: 'strength_score_chest',
+        source_type: 'metric',
+        unit: '%',
+      },
+    })
+    expect(Date.parse(created().end_ts) - Date.parse(created().start_ts)).toBeGreaterThan(88 * 86_400_000)
+  })
+
+  it('starts from an exercise, and gives a hold its time', async () => {
+    await click(button('+ New challenge'))
+    await click(button('An exercise'))
+    expect(nameField().value).toBe('')
+    expect((button('Create challenge') as HTMLButtonElement).disabled).toBe(true)
+
+    await choose('Exercise', 'Plank')
+    expect(nameField().value).toBe('Plank improvement')
+    await click(button('Create challenge'))
+    expect(created().spec).toMatchObject({
+      aggregation: 'pct_change',
+      filter_field: 'sets.exercise',
+      filter_value: 'Plank',
+      measure: 'max_time',
+      pattern: 'strength_training',
+      unit: '%',
+    })
+  })
+
+  it('keeps a name of your own when the starting point changes', async () => {
+    await click(button('+ New challenge'))
+    type(nameField(), 'Spring lift')
+    await click(button('Strength score'))
+    expect(nameField().value).toBe('Spring lift')
+  })
+
+  it('shows what a starting point filled in as Custom, without a unit to type', async () => {
+    await click(button('+ New challenge'))
+    await click(button('Strength score'))
+    await click(button('Custom'))
+    expect(panel().querySelector<HTMLInputElement>('#metric')!.value).toBe('strength_score')
+    expect(panel().querySelector('input[placeholder="e.g. steps"]')).toBeNull()
+    await choose('Aggregation', 'sum')
+    expect(panel().querySelector('input[placeholder="e.g. steps"]')).not.toBeNull()
+  })
+
+  it('opens filled in from a link, and drops it from the address', async () => {
+    await visit('/challenges?new=exercise&exercise=Bench%20Press&measure=max_weight&embed=1')
+    expect(panel().hidden).toBe(false)
+    expect(nameField().value).toBe('Bench Press improvement')
+    expect(location.pathname + location.search).toBe('/challenges?embed=1')
+    await click(button('Create challenge'))
+    expect(created().spec).toMatchObject({ filter_value: 'Bench Press', measure: 'max_weight' })
+  })
+})
+
+describe('joining from the list', () => {
+  const url = 'https://other.example/u/jonas/bench'
+  const steps = { aggregation: 'sum', pattern: 'steps', source_type: 'metric', unit: 'steps' }
+  const strength = { aggregation: 'pct_change', pattern: 'strength_score', source_type: 'metric', unit: '%' }
+  const joinPage = `/challenges/join?challenge=${encodeURIComponent(url)}`
+  const paste = async (preview: () => Promise<unknown>) => {
+    mocks.previewChallenge.mockImplementation(preview)
+    await visit('/challenges')
+    type(root.querySelector<HTMLInputElement>('.challenges-join input')!, url)
+    await click(root.querySelector<HTMLButtonElement>('.challenges-join button')!)
+  }
+
+  beforeEach(() => mocks.joinChallengeByUrl.mockReset().mockResolvedValue({}))
+
+  it('joins by a pasted link', async () => {
+    await paste(() => Promise.resolve({ spec: steps }))
+    expect(mocks.joinChallengeByUrl).toHaveBeenCalledWith(url)
+  })
+
+  it('goes to the join page first when joining shares a start value', async () => {
+    await paste(() => Promise.resolve({ spec: strength }))
+    expect(mocks.joinChallengeByUrl).not.toHaveBeenCalled()
+    expect(location.pathname + location.search).toBe(joinPage)
+  })
+
+  it('leaves it to the join itself to say that a link cannot be read', async () => {
+    await paste(() => Promise.reject(new Error('unreachable')))
+    expect(mocks.joinChallengeByUrl).toHaveBeenCalledWith(url)
+  })
+
+  it('links a discovered improvement challenge to the join page', async () => {
+    const discovered = (spec: object) => ({
+      ...challengeOf({
+        end_ts: '2027-01-31T00:00:00Z',
+        name: 'Bench',
+        spec,
+        start_ts: '2026-11-01T00:00:00Z',
+      } as CreateChallengeBody),
+      host_handle: '@jonas@other.example',
+      host_identity: 'https://other.example/u/jonas',
+      share_url: url,
+    })
+    mocks.discoverChallenges.mockResolvedValue({ challenges: [discovered(strength)], peers_unreachable: 0 })
+    await visit('/challenges')
+    const join = root.querySelector('.challenge-group-discover .btn-primary')
+    expect(join?.getAttribute('href')).toBe(joinPage)
   })
 })
