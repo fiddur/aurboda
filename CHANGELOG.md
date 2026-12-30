@@ -7,6 +7,19 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-30
+
+- **Challenge friends to improve.** A challenge can count how much each of you gets better, in percent of where you start, on the strength score, VO2 max or one exercise. [Read more](docs/features/challenges.md#improvement-in-percent)
+- **Challenges on a whole fitness assessment.** Everyone takes the same tests, the most points gained wins, and a table sets you side by side test by test. [Read more](docs/features/challenges.md#assessment-challenges)
+- **Your progress shows in the challenge's comments.** Choose it when you create or join, and a short post tells the others what you improved, at most once a day. [Read more](docs/features/challenges.md#updates-in-the-thread)
+- **A bar at the bottom on phones.** Home, Timeline, a page of your own choice and the menu are one tap away, and Add opens what you log most. [Read more](docs/features/menu.md#the-bar-at-the-bottom-of-a-narrow-screen)
+- **Pin your pages to the top of the menu.** Up to six, in your own order, in the web app and on the More tab of the Android app. [Read more](docs/features/menu.md#pinning-pages)
+- **Tell Aurboda what you track.** Pick from seven areas and the menu keeps only the pages that fit, which you can change at any time. [Read more](docs/features/menu.md#choosing-by-what-you-track)
+- **Timeline and List are one page in the menu.** A switch on the page changes between the two and keeps the day you are on. [Read more](docs/features/timeline.md#timeline-and-list)
+- **Sharing a browser keeps your things yours.** A workout with unsaved sets is offered only to the account it is from, and logging out asks first when something is unsaved. [Read more](docs/features/strength-logging.md)
+- **Your AI assistant has fewer tools to choose from.** 369 instead of 451, as related ones have become one, and the old names keep working. [Read more](docs/mcp-server.md#old-tool-names)
+- **Update the Android app for the new challenges.** An older one cannot read your list of challenges once one of the two new kinds is in it.
+
 ## 2026-12-29.2
 
 - **A way back in the web app on phones.** The bar on top names the page you are on, and a page below a menu page has an arrow that goes back to where you came from. [Read more](docs/features/menu.md#the-bar-on-a-narrow-screen)
