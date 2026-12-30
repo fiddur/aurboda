@@ -471,15 +471,28 @@ describe('MCP Server', () => {
           expect((await listed()).filter(isAdminTool)).toEqual([])
         })
 
-        test('is not told about an admin tool, which refuses it by itself when called by name', async () => {
+        test('is not told about an admin tool, and is refused it by name whatever the arguments', async () => {
           const { say } = withAdmin(async () => false)
           expect(await say('describe_tools', { names: ['list_users'] })).toEqual({
             isError: true,
             text: 'Unknown tool(s): list_users',
           })
-          const refused = await say('list_users')
-          expect(refused.isError).toBe(true)
-          expect(refused.text).toMatch(/admin/i)
+          const refused = { isError: true, text: 'Admin permission required' }
+          expect(await say('list_users')).toEqual(refused)
+          expect(await say('add_relay')).toEqual(refused)
+          expect(await say('add_relay', { url: 5 })).toEqual(refused)
+        })
+
+        test('an admin is told about the arguments, and so is someone the check fails for', async () => {
+          const failing = async () => {
+            throw new Error('connect ECONNREFUSED')
+          }
+          for (const isAdmin of [async () => true, failing]) {
+            expect(await withAdmin(isAdmin).say('add_relay')).toEqual({
+              isError: true,
+              text: expect.stringContaining('url'),
+            })
+          }
         })
 
         test('is what a failure to tell counts as, and the list still answers', async () => {

@@ -33,7 +33,7 @@ The list has only what the connection can use, since an assistant reads all of i
 - an API token or a connected MCP client is not shown the tools that [need a signed-in session](#what-needs-a-signed-in-session);
 - someone who is not an admin is not shown the admin tools, those whose REST operations are all under `/admin/`.
 
-`describe_tools` knows only the listed tools. One that is left out still answers when it is called by name, with a tool error that says why it is refused.
+`describe_tools` knows only the listed tools. One that is left out still answers when it is called by name, with a tool error that says why it is refused, whatever its arguments are.
 
 ```json
 {
@@ -873,7 +873,7 @@ These keys keep their value exactly as sent, wherever they appear: passwords (`p
 
 `tz`, the IANA time zone that dates (`YYYY-MM-DD`) are read in and times are answered in, can be left out of every
 tool that takes it, and is then the account's own (`tz` in the settings, UTC when there is none). Pass it only for
-another zone. In `update_user_settings` it is the setting itself, and leaving it out changes nothing. The REST API
+another zone; one that does not exist is a tool error that says so. In `update_user_settings` it is the setting itself, and leaving it out changes nothing. The REST API
 keeps its own defaults, which for some endpoints is UTC.
 
 A time that is passed in does not depend on `tz`: it is UTC and ends in `Z` (`2026-12-29T13:00:00Z`).

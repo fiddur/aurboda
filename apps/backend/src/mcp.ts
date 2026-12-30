@@ -7,7 +7,7 @@
  */
 import type { ChangelogRelease, HomeAssistantSyncResult, TokenNeed } from '@aurboda/api-spec'
 
-import { tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
+import { isAdminTool, tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import {
@@ -85,6 +85,7 @@ import {
   missingToolNeed,
   READ_ONLY_CLIENT_INSTRUCTIONS,
   readOnlyClientMessage,
+  refuseAdminTools,
   refuseSessionOnlyTools,
   SESSION_ONLY_INSTRUCTIONS,
   sessionOnlyRefusals,
@@ -518,6 +519,15 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     res.status(refusal?.status ?? 401).json({ error: refusal?.message ?? 'Unauthorized' })
   }
 
+  /** False when it cannot be told: the tool then asks again, and answers that failure as any other. */
+  const isKnownNonAdmin = async (user: string): Promise<boolean> => {
+    try {
+      return (await deps.centralDb?.isAdmin(user)) === false
+    } catch {
+      return false
+    }
+  }
+
   const parseBody = json({ limit: '4mb' })
 
   // The credential comes first, so a caller without one cannot make the server parse a body.
@@ -544,6 +554,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       deps.accountGate && tools.some(isMutatingMcpTool) ? await safeRefusal(deps.accountGate, user) : null
 
     const server = createMcpServer(res.locals.credential, deps)
+    if (tools.some(isAdminTool) && (await isKnownNonAdmin(user))) refuseAdminTools(server)
     if (refusal) refuseMutatingTools(server, refusal)
     limitTools(server, scopes, (need) =>
       kind === 'oauth' ? readOnlyClientMessage(need) : apiTokenToolMessage(scopes, need),
