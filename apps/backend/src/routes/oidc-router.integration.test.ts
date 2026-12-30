@@ -9,6 +9,7 @@ import type { AnyMiddleware } from '../typed-router.ts'
 
 import { registerAuthRoutes } from '../api/auth-routes.ts'
 import {
+  ALTER_OIDC_CODES_COLUMNS,
   ALTER_OIDC_FLOWS_COLUMNS,
   ALTER_OIDC_PROVIDERS_COLUMNS,
   createOidcApi,
@@ -293,7 +294,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         }
         return result
       },
-      createSessionToken: confirmations.signIn,
+      createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       discardAccount: async (username) => {
         await accounts.deleteUserAccount(username)
       },
@@ -361,6 +362,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       CREATE_OIDC_FLOWS_TABLE,
       ...ALTER_OIDC_FLOWS_COLUMNS,
       CREATE_OIDC_CODES_TABLE,
+      ...ALTER_OIDC_CODES_COLUMNS,
       CREATE_USER_ACCOUNTS_TABLE,
       ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
       ...ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,

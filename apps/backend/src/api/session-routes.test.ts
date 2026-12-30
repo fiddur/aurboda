@@ -327,6 +327,16 @@ describe('GET /auth/token', () => {
     expect(res.status).toBe(200)
     expect(await confirmedUntil(res.body.token)).toBeNull()
   })
+
+  test('mints nothing when the sessions end while the request is being handled', async () => {
+    const { auth, clock, get, hooks, sessionsValidFrom } = setup()
+    const token = auth.createToken('alice')
+    clock.now += 1000
+    hooks.afterAuthentication = () => sessionsValidFrom.set('alice', new Date(clock.now - 1))
+    const res = await get('/auth/token', token)
+    expect(res.status).toBe(401)
+    expect(res.body).not.toHaveProperty('token')
+  })
 })
 
 describe.each(['/auth/session/renew', '/auth/sessions/revoke-all'])(

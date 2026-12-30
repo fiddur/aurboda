@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { getTestDbClient, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
+  ALTER_OIDC_CODES_COLUMNS,
   ALTER_OIDC_FLOWS_COLUMNS,
   ALTER_OIDC_PROVIDERS_COLUMNS,
   createOidcApi,
@@ -47,6 +48,7 @@ describe('central OIDC store', () => {
       CREATE_OIDC_FLOWS_TABLE,
       ...ALTER_OIDC_FLOWS_COLUMNS,
       CREATE_OIDC_CODES_TABLE,
+      ...ALTER_OIDC_CODES_COLUMNS,
       ...CREATE_OIDC_INDEXES,
       CREATE_USER_ACCOUNTS_TABLE,
       ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
@@ -198,6 +200,7 @@ describe('central OIDC store', () => {
     }
     await a.saveOidcFlow(appFlow)
     const code = {
+      answered_at: new Date('2026-11-16T09:59:57Z'),
       code_hash: 'c1',
       created_at: fresh,
       email: 'ada@example.com',
@@ -213,10 +216,12 @@ describe('central OIDC store', () => {
     }
     await a.saveOidcCode(code)
     await a.saveOidcCode({ ...code, code_hash: 'c2', created_at: old })
+    await a.saveOidcCode({ ...code, answered_at: null, code_hash: 'c3' })
 
     expect(await a.peekOidcCode('c1')).toEqual(code)
     expect(await a.takeOidcCode('c1')).toEqual(code)
     expect(await a.takeOidcCode('c1')).toBeNull()
+    expect(await a.takeOidcCode('c3')).toMatchObject({ answered_at: null })
     expect(await a.takeOidcFlow('h1')).toEqual(flow)
     expect(await a.takeOidcFlow('h1')).toBeNull()
     expect(await a.takeOidcFlow('h3')).toEqual(appFlow)

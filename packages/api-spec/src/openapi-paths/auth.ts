@@ -368,6 +368,7 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: authTokenResponseSchema } },
           description: 'A fresh token',
         },
+        401: errorResponse('Not signed in, or the session was ended while the request ran'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Create a session token (deprecated)',

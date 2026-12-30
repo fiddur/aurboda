@@ -11,9 +11,11 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { SessionConfirmations } from '../services/session-confirmations.ts'
 
+import { type Auth, createAuth } from '../auth.ts'
 import { httpError, isHttpError } from '../http-error.ts'
 import { plainTokenHash } from '../services/api-token-hash.ts'
 import { createSignupBudget, createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
+import { createSessionsValidFrom } from '../services/sessions-valid-from.ts'
 import { createMemoryConfirmationStore, createTestConfirmations } from '../test/confirmations.ts'
 import { createFakeApiTokensDb } from '../test/fake-api-tokens-db.ts'
 import { createRateLimits, mountRateLimits, type RateLimits } from './rate-limit-middleware.ts'
@@ -63,14 +65,16 @@ const confirmationWays = async () => ({
   recovery_email: false,
 })
 
-const auth = { createToken: vi.fn(() => 'signed-token') }
+const fakeAuth = { createToken: vi.fn(() => 'signed-token'), getUsernameFromToken: () => 'alice' }
 
 const buildApp = ({
   androidApp = null,
+  auth = fakeAuth,
   blogUsername = null,
   confirmations = createTestConfirmations({ auth }),
   limits,
   failedLogins = createFailedLogins(),
+  now,
   signupMode = 'closed',
   settings = {},
   users = ['fiddur', 'alice'],
@@ -78,11 +82,13 @@ const buildApp = ({
   userExists = async (username) => users.includes(username),
 }: {
   androidApp?: AndroidApp | null
+  auth?: Pick<Auth, 'createToken' | 'getUsernameFromToken'>
   blogUsername?: string | null
   confirmations?: SessionConfirmations
   /** Mounts these limits ahead of the routes, as the server does. */
   limits?: RateLimits
   failedLogins?: ReturnType<typeof createFailedLogins>
+  now?: () => Date
   signupMode?: string
   settings?: Record<string, unknown>
   users?: string[]
@@ -118,6 +124,7 @@ const buildApp = ({
     failedLogins,
     httpd,
     invitationAuth: {} as never,
+    now,
     passwordOnly: { isPasswordOnly: vi.fn(passwordOnly) },
     serviceRole: 'aurboda_service',
     sessionRevocation: {} as never,
@@ -280,7 +287,7 @@ describe('POST /login', () => {
   })
 
   test('confirms the session it starts', async () => {
-    const confirmations = createTestConfirmations({ auth })
+    const confirmations = createTestConfirmations({ auth: fakeAuth })
     const response = await supertest(buildApp({ confirmations }))
       .post('/login')
       .send({ password: 'secret', username: 'alice' })
@@ -290,7 +297,7 @@ describe('POST /login', () => {
   test('answers as before when the confirmation cannot be recorded, and logs that', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const confirmations = createTestConfirmations({
-      auth,
+      auth: fakeAuth,
       store: {
         ...createMemoryConfirmationStore().store,
         saveSessionConfirmation: async () => {
@@ -306,6 +313,81 @@ describe('POST /login', () => {
     expect(response.body).toEqual({ is_admin: false, token: 'signed-token' })
     expect(consoleError).toHaveBeenCalledTimes(1)
     consoleError.mockRestore()
+  })
+
+  describe('while the sessions of the account are being ended', () => {
+    const setup = () => {
+      const clock = { now: Date.UTC(2026, 11, 25, 12) }
+      const sessionsValidFrom = createSessionsValidFrom({ list: async () => [] })
+      const auth = createAuth('test-secret-key-32-bytes-long!!!', {
+        now: () => clock.now,
+        sessionsValidFrom: sessionsValidFrom.get,
+      })
+      const http = supertest(
+        buildApp({
+          auth,
+          failedLogins: createFailedLogins(() => clock.now),
+          now: () => new Date(clock.now),
+        }),
+      )
+      return {
+        auth,
+        clock,
+        endSessions: () => sessionsValidFrom.set('alice', new Date(clock.now)),
+        signIn: () => http.post('/login').send({ password: 'secret', username: 'alice' }),
+      }
+    }
+
+    test.each([0, 5])(
+      'a password checked %i ms before starts no session, and the next one does',
+      async (ms) => {
+        const { auth, clock, endSessions, signIn } = setup()
+        vi.mocked(db.loginToUserDb).mockImplementationOnce(async () => {
+          clock.now += ms
+          endSessions()
+          clock.now += 5
+        })
+        const refused = await signIn()
+        expect(refused.status).toBe(401)
+        expect(refused.body).toEqual({ error: 'Unauthorized', success: false })
+
+        const next = await signIn()
+        expect(next.status).toBe(200)
+        expect(auth.getUsernameFromToken(next.body.token)).toBe('alice')
+      },
+    )
+
+    test('a password checked right after starts one', async () => {
+      const { auth, clock, endSessions, signIn } = setup()
+      endSessions()
+      clock.now += 1
+      expect(auth.getUsernameFromToken((await signIn()).body.token)).toBe('alice')
+    })
+
+    test('such a refusal is not a failed login', async () => {
+      const { clock, endSessions, signIn } = setup()
+      vi.mocked(db.loginToUserDb).mockImplementation(async () => endSessions())
+      for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures; i++) {
+        expect((await signIn()).status).toBe(401)
+      }
+      vi.mocked(db.loginToUserDb).mockResolvedValue(undefined)
+      clock.now += 1
+      expect((await signIn()).status).toBe(200)
+    })
+
+    test('nor does it clear the failed ones before it', async () => {
+      const { endSessions, signIn } = setup()
+      vi.mocked(db.isInvalidPasswordError).mockReturnValue(true)
+      vi.mocked(db.loginToUserDb).mockRejectedValue(new Error('bad password'))
+      const fail = async (times: number) => {
+        for (let i = 0; i < times; i++) expect((await signIn()).status).toBe(401)
+      }
+      await fail(RATE_LIMITS.failed_logins_by_username.free_failures)
+      vi.mocked(db.loginToUserDb).mockImplementationOnce(async () => endSessions())
+      await fail(1)
+      await fail(1)
+      expect((await signIn()).status).toBe(429)
+    })
   })
 
   test('trims the username but sends the password exactly as typed', async () => {
@@ -608,7 +690,7 @@ describe('POST /signup', () => {
 
   test('confirms the session it starts', async () => {
     vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
-    const confirmations = createTestConfirmations({ auth })
+    const confirmations = createTestConfirmations({ auth: fakeAuth })
 
     const response = await supertest(buildApp({ confirmations, signupMode: 'open' }))
       .post('/signup')

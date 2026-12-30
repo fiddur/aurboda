@@ -46,6 +46,7 @@ const buildApp = (
     authenticatedUser?: string | null
     invitation?: InvitationValidationResult
     loginMethods?: number
+    now?: () => Date
     recordPasskeyCount?: (username: string) => Promise<void>
     signupBudget?: SignupBudget
   } = {},
@@ -82,6 +83,7 @@ const buildApp = (
         validateInvitationToken: vi.fn(async () => options.invitation ?? { valid: true }),
       } as unknown as InvitationAuth,
       loginMethods: options.loginMethods === undefined ? undefined : async () => options.loginMethods!,
+      now: options.now,
       recordPasskeyCount: options.recordPasskeyCount,
       signupBudget: options.signupBudget ?? createSignupBudget(Date.now),
       userDb: {} as Client,
@@ -185,6 +187,24 @@ describe('POST /webauthn/auth/verify', () => {
     expect(await confirmations.confirmedUntil('alice', res.body.token)).toBeInstanceOf(Date)
     // The response must not contain a refresh field — it was deliberately removed.
     expect(res.body).not.toHaveProperty('refresh')
+  })
+
+  test('the session counts from before the passkey was checked', async () => {
+    const checkedFrom = Date.UTC(2026, 11, 25, 12)
+    let clock = checkedFrom
+    const createToken = vi.fn(() => 'fake-token')
+    const app = buildApp(
+      {
+        verifyAuthentication: async () => {
+          clock += 1000
+          return { user: 'alice', verified: true }
+        },
+      },
+      { confirmations: createTestConfirmations({ auth: { createToken } }), now: () => new Date(clock) },
+    )
+    const res = await supertest(app).post('/webauthn/auth/verify').send({ response_json: '{}' })
+    expect(res.status).toBe(200)
+    expect(createToken).toHaveBeenCalledExactlyOnceWith('alice', { issuedAt: new Date(checkedFrom) })
   })
 })
 
