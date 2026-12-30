@@ -15,6 +15,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { getMetricDisplayName } from '../../utils/metricLabels'
+import { formatSourceLabel } from '../../utils/sourceLabel'
 import { valueText } from './fitnessModel'
 
 const ROW_KEYS = [
@@ -224,6 +225,16 @@ export const metricDisplayName = (
   )
 }
 
+/** The limit of a test to certain data sources, as members with other devices get no result on it. */
+export const onlyFrom = (row: Pick<ScorecardRow, 'paired_source' | 'source'>): string | undefined => {
+  const sources = [row.source, row.paired_source].flatMap((side) =>
+    side?.type === 'metric' ? (side.sources ?? []) : [],
+  )
+  return sources.length === 0
+    ? undefined
+    : `only from ${[...new Set(sources)].map(formatSourceLabel).join(' or ')}`
+}
+
 const sourceText = (
   source: ScorecardSource,
   { window_months }: Pick<ScorecardRow, 'window_months'>,
@@ -263,7 +274,8 @@ export const testReads = (row: ScorecardRow, names: SummaryNames = {}): string =
   const sources = [row.source, ...(row.paired_source ? [row.paired_source] : [])]
     .map((source) => sourceText(source, row, names))
     .join('; ')
-  return row.reference ? `${sources} · 100 points at ${levelText(row.reference, names.unit)}` : sources
+  const level = row.reference && `100 points at ${levelText(row.reference, names.unit)}`
+  return [sources, onlyFrom(row), level].filter((part) => part !== undefined).join(' · ')
 }
 
 /** The unit of a test that has not been computed, from its measure, the built-in metrics or the catalogue. */

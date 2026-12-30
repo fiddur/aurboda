@@ -240,6 +240,7 @@ const challenge: ChallengeRecord = {
 }
 
 const runDeps = (handlers: Partial<UploadHandlers> = {}): RunUploadDeps => ({
+  announcedChallengeUrls: async () => new Set(),
   apiBaseUrl: API,
   handlers: {
     challenge_banner: vi.fn(async () => ({ ok: true as const, record: challenge })),

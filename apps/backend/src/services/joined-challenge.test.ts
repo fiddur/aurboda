@@ -85,6 +85,7 @@ const deps = (over: Partial<JoinedChallengeDeps> & { participation?: ChallengePa
       return { challenge: publicChallenge, success: true, type: 'challenge' }
     },
     getParticipation: async (_user, id) => (id === 'p1' ? (over.participation ?? null) : null),
+    listAnnounced: async () => new Set(),
     loadLocal: async (username, slug, webHost) => {
       local.push([username, slug, webHost])
       return { challenge: publicChallenge, standings: [standing] }

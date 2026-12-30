@@ -277,6 +277,25 @@ export const socialTables: Record<string, string> = {
     )
   `,
 
+  // Whether the user's improvements are posted in the thread of a challenge they host or joined, keyed by
+  // its canonical URL, and how far that has come. `enabled_at` is null when it is off; `best` holds the
+  // value per test already announced (or present when it was switched on), `pending` what waits to be
+  // posted since `changed_at`. `spec_key` and `stamp` say what they were computed for and from.
+  challenge_updates: `
+    CREATE TABLE IF NOT EXISTS challenge_updates (
+      challenge_url   TEXT PRIMARY KEY,
+      enabled_at      TIMESTAMPTZ,
+      spec_key        TEXT,
+      best            JSONB NOT NULL DEFAULT '{}',
+      pending         JSONB,
+      changed_at      TIMESTAMPTZ,
+      last_posted_at  TIMESTAMPTZ,
+      stamp           TEXT,
+      failed_at       TIMESTAMPTZ,
+      failed_attempts INTEGER NOT NULL DEFAULT 0
+    )
+  `,
+
   // Challenges the user LEFT (#1093). Leaving hard-deletes the participation
   // row, so the "don't suggest this again" fact needs its own record to survive
   // the delete — discovery excludes these the way it excludes joined ones.

@@ -10,6 +10,7 @@ vi.mock('../db/index.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
   deleteChallengeBanner: vi.fn(),
   getChallengeById: vi.fn(),
+  listEnabledChallengeUpdates: vi.fn(async () => []),
   upsertChallengeBanner: vi.fn(),
 }))
 

@@ -388,6 +388,7 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'POST /challenges',
     'POST /challenges/join',
     'DELETE /challenges/participations/{id}',
+    'PATCH /challenges/participations/{id}',
     'POST /challenges/thread/comments',
     'PUT /challenges/thread/entries/{entryId}/following',
     'POST /challenges/thread/entries/{entryId}/hidden',

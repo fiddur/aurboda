@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   compositeBreakdown,
+  compositeLevels,
   compositeReadings,
+  improvementLevels,
   improvementSeries,
   type Reading,
 } from './challenge-improvement.ts'
@@ -229,5 +231,70 @@ describe('compositeBreakdown', () => {
     expect(compositeBreakdown([{ id: 'chest', readings: [] }], window)).toEqual([
       { baseline: null, current: null, id: 'chest' },
     ])
+  })
+})
+
+describe('improvementLevels', () => {
+  const levels = (readings: Reading[], level: 'best' | 'latest' = 'best') =>
+    improvementLevels({ dayOf: day, end, level, readings, start })
+
+  it('is the start value and each value after it that differs from the one before', () => {
+    const readings = [
+      reading('2026-05-20T08:00:00Z', 20),
+      reading('2026-06-02T08:00:00Z', 18),
+      reading('2026-06-05T08:00:00Z', 25),
+      reading('2026-06-07T08:00:00Z', 22),
+    ]
+    expect(levels(readings)).toEqual([
+      { at: start, value: 20 },
+      { at: new Date('2026-06-05T08:00:00Z'), value: 25 },
+    ])
+    expect(levels(readings, 'latest').map(({ value }) => value)).toEqual([20, 18, 25, 22])
+  })
+
+  it('starts at the last reading of the first day without one before the start', () => {
+    expect(
+      levels([
+        reading('2026-06-04T08:00:00Z', 50),
+        reading('2026-06-04T18:00:00Z', 60),
+        reading('2026-06-06T08:00:00Z', 66),
+      ]),
+    ).toEqual([
+      { at: new Date('2026-06-04T18:00:00Z'), value: 60 },
+      { at: new Date('2026-06-06T08:00:00Z'), value: 66 },
+    ])
+  })
+
+  it('is empty without a start value', () => {
+    expect(levels([])).toEqual([])
+  })
+})
+
+describe('compositeLevels', () => {
+  it('has the groups in the mean, from the day it is measured from', () => {
+    const parts = [
+      {
+        id: 'chest',
+        readings: [
+          reading('2026-05-20T12:00:00Z', 55),
+          reading('2026-05-30T12:00:00Z', 60),
+          reading('2026-06-02T12:00:00Z', 70),
+          reading('2026-06-03T12:00:00Z', 70),
+          reading('2026-06-20T12:00:00Z', 90),
+        ],
+      },
+      { id: 'biceps', readings: [reading('2026-06-02T12:00:00Z', 10)] },
+      { id: 'glutes', readings: [] },
+    ]
+    expect(compositeLevels(parts, { end, start })).toEqual([
+      {
+        id: 'chest',
+        levels: [
+          { at: new Date('2026-05-30T12:00:00Z'), value: 60 },
+          { at: new Date('2026-06-02T12:00:00Z'), value: 70 },
+        ],
+      },
+    ])
+    expect(compositeLevels([], { end, start })).toEqual([])
   })
 })

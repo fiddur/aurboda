@@ -243,6 +243,15 @@ describe('testSummary', () => {
     expect(testReads(row('x', { reference: { per: 'height', value: 1 } }))).toBe(
       'VO2 Max, latest · 100 points at 1 × your height',
     )
+    const limited: ScorecardRow['source'] = {
+      metric: 'vo2_max',
+      pick: 'latest',
+      sources: ['garmin', 'oura'],
+      type: 'metric',
+    }
+    expect(testReads(row('x', { paired_source: limited, source: limited }))).toBe(
+      'VO2 Max, latest; VO2 Max, latest · only from Garmin or Oura',
+    )
   })
 
   test('each record measure, with the catalogue name, the key or the logged name', () => {

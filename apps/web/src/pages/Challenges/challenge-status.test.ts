@@ -133,6 +133,7 @@ describe('groupChallengeItems', () => {
   }
 
   const hostedAt = (id: string, startLocal: string, endLocal: string): Challenge => ({
+    announce_updates: false,
     announce_winner: true,
     announcement_pending: true,
     created_at: iso(startLocal),
@@ -149,6 +150,7 @@ describe('groupChallengeItems', () => {
   })
 
   const joinedAt = (id: string, startLocal: string, endLocal: string): ChallengeParticipation => ({
+    announce_updates: false,
     challenge_url: `https://example.test/c/${id}`,
     created_at: iso(startLocal),
     end_ts: iso(endLocal),

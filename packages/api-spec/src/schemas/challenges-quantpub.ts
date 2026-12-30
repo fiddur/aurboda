@@ -18,6 +18,7 @@ import {
   challengeSpecSchema,
 } from './challenges.ts'
 import { httpUrlSchema } from './http-url.ts'
+import { shareVisibilitySchema } from './visibility.ts'
 
 const quantBucketSchema = z
   .string()
@@ -67,9 +68,13 @@ export const quantChallengeMemberSchema = quantPersonSchema.meta({
 
 export const quantChallengeDocumentSchema = z
   .object({
-    aurboda: z.object({ spec: challengeSpecSchema }).optional().meta({
-      description: 'Vendor block: the exact Aurboda spec, so an Aurboda joiner scores it the same way',
-    }),
+    aurboda: z
+      .object({ spec: challengeSpecSchema, visibility: shareVisibilitySchema.optional() })
+      .optional()
+      .meta({
+        description:
+          'Vendor block: the exact Aurboda spec, so an Aurboda joiner scores it the same way, and whether the challenge is public or reachable only by its link',
+      }),
     bucket: quantBucketSchema.optional(),
     endTime: z.string().meta({ description: 'End of the window, exclusive (ISO 8601)' }),
     host: quantChallengeHostSchema,

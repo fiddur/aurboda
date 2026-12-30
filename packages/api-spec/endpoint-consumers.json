@@ -353,6 +353,7 @@
     "PATCH /admin/users/{username}/plan",
     "PATCH /auth/tokens/{id}",
     "PATCH /autoshare-rules/{id}",
+    "PATCH /challenges/participations/{id}",
     "PATCH /check-in-forms/{id}",
     "PATCH /check-ins/{id}",
     "PATCH /deduction-rules/{id}",
