@@ -107,9 +107,9 @@ const lastResultChange = async (
   from: Date,
   until: Date,
 ): Promise<Date | null> => {
-  const changes = await Promise.all(
-    [...neededInputs(definition.areas).metrics].map((metric) => metricLastChange(user, metric, from, until)),
-  )
+  const { bodyweight, height, metrics } = neededInputs(definition.areas)
+  const read = new Set([...metrics, ...(bodyweight ? ['weight'] : []), ...(height ? ['height'] : [])])
+  const changes = await Promise.all([...read].map((metric) => metricLastChange(user, metric, from, until)))
   const recorded = [...records.values()].map((list) => list.at(-1)?.time ?? null)
   const latest = [...changes, ...recorded].filter((time) => time !== null).map((time) => time.getTime())
   return latest.length === 0 ? null : new Date(Math.max(...latest))
@@ -138,7 +138,7 @@ export const resolveAssessment = async (
     scoreAssessment(user, definition, loaded, window, now),
     lastResultChange(user, definition, loaded.inputs, from, until),
   ])
-  return { ...assessment, last_updated: changed?.toISOString() ?? null }
+  return { ...assessment, last_updated: (assessment.baseline !== null && changed?.toISOString()) || null }
 }
 
 export const resolveAssessmentMilestoneRows = async (

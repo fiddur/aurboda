@@ -126,6 +126,9 @@ interface RowTrack {
 
 type RowInput = Omit<AssessmentInput, 'bucketOf'>
 
+const byTime = <T extends { at: Date }>(items: readonly T[]): T[] =>
+  items.toSorted((a, b) => a.at.getTime() - b.at.getTime())
+
 /** The sides that have a start value on the test's first day; a side first tested later is left out. */
 const startedSides = (row: ScorecardRow, period: Period): Track[] => {
   const tracks = [row.source, ...(row.paired_source ? [row.paired_source] : [])].flatMap(
@@ -136,7 +139,7 @@ const startedSides = (row: ScorecardRow, period: Period): Track[] => {
 }
 
 const rowTrack = (row: ScorecardRow, input: RowInput): RowTrack => {
-  const { end, subjectAt, subjectChanges } = input
+  const { dayOf, end, subjectAt, subjectChanges } = input
   const noResult = { baseline: null, changes: [], id: row.id, levels: [], smoothed: false }
   const sides = startedSides(row, input)
   if (sides.length === 0) return noResult
@@ -148,26 +151,27 @@ const rowTrack = (row: ScorecardRow, input: RowInput): RowTrack => {
     return reference === undefined ? null : (pointsFor(value, reference, row.better, row.zero_at) ?? null)
   }
   const startedAt = new Date(Math.max(...sides.map(({ start }) => start.at.getTime())))
-  const baseline = pointsAt(startedAt)
+  const weighed = row.reference?.per
+    ? byTime(
+        subjectChanges.filter((at) => at > startedAt && at < end).map((at) => ({ at, result: undefined })),
+      )
+    : []
+  const onFirstDay = weighed.filter(({ at }) => dayOf(at) === sides[0].day)
+  const baseline = pointsAt(onFirstDay.at(-1)?.at ?? startedAt)
   if (baseline === null) return noResult
 
   const measured = sides.flatMap(({ changes }, side) =>
     changes.map(({ at, value }) => ({ at, result: { side, value } })),
   )
-  const relative = row.reference?.per
-    ? subjectChanges.filter((at) => at > startedAt && at < end).map((at) => ({ at, result: undefined }))
-    : []
   let points = baseline
   const levels: Level[] = [{ at: startedAt, value: baseline }]
-  const changes = [...measured, ...relative]
-    .toSorted((a, b) => a.at.getTime() - b.at.getTime())
-    .map(({ at, result }) => {
-      if (result) held[result.side] = result.value
-      const before = points
-      points = pointsAt(at) ?? points
-      if (points !== before) levels.push({ at: result ? at : levels[levels.length - 1].at, value: points })
-      return { at, points }
-    })
+  const changes = byTime([...measured, ...weighed.slice(onFirstDay.length)]).map(({ at, result }) => {
+    if (result) held[result.side] = result.value
+    const before = points
+    points = pointsAt(at) ?? points
+    if (points !== before) levels.push({ at: result ? at : levels[levels.length - 1].at, value: points })
+    return { at, points }
+  })
   return {
     baseline,
     changes,

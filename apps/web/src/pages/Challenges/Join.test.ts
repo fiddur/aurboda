@@ -101,7 +101,7 @@ describe('ChallengeJoin', () => {
     mocks.fetchCustomMetrics.mockResolvedValue([])
     mocks.fetchExerciseCatalogEntry.mockResolvedValue({ name: 'Dead Hang' })
     mocks.fetchMetricCatalog.mockResolvedValue({
-      entries: [{ display_name: 'Grip strength (left)', name: 'grip_strength_left' }],
+      entries: [{ display_name: 'Grip strength (left)', name: 'grip_strength_left', unit: 'kg' }],
     })
   })
 
@@ -152,7 +152,7 @@ describe('ChallengeJoin', () => {
     await settle()
     await settle()
     expect(root.querySelector('.challenge-card-tests')?.textContent).toBe(
-      '1 test in 1 areaHeartVO2 max reads VO2 Max, latest',
+      '1 test in 1 areaHeartVO2 max reads VO2 Max, latest · 100 points at 50 mL/kg/min',
     )
     expect(root.querySelector('.challenge-sharing-note')?.textContent).toContain('your points on each test')
     expect(buttons()).toEqual(['Join', 'Join and use this as my scorecard'])
@@ -194,7 +194,7 @@ describe('ChallengeJoin', () => {
     expect(root.querySelector('input')).toBeNull()
   })
 
-  test('a test is shown with everything it reads, whatever the host named it', async () => {
+  test('a test is shown with everything its points follow from, whatever the host named it', async () => {
     const [heart] = card.areas
     const [vo2] = heart.rows
     const rows: ScorecardRow[] = [
@@ -212,6 +212,8 @@ describe('ChallengeJoin', () => {
         name: 'Hang',
         source: { exercise_key: 'dead_hang', measure: 'max_time', type: 'record' },
       },
+      { ...vo2, id: 'per_kg', name: 'Fitness', reference: { per: 'bodyweight', value: 0.5 } },
+      { ...vo2, id: 'by_sex', name: 'Endurance', reference: { female: 40, male: 50 } },
       { ...vo2, id: 'unscored', name: 'Unscored', reference: undefined },
     ]
     mocks.query = { challenge: url }
@@ -223,10 +225,15 @@ describe('ChallengeJoin', () => {
     await settle()
     await settle()
     expect([...root.querySelectorAll('.challenge-card-tests li li')].map((li) => li.textContent)).toEqual([
-      'VO2 max reads Weight, latest',
-      'Grip strength reads Grip strength (left), best of 12 months; Body Fat, latest',
-      'Hang reads Longest time of Dead Hang',
+      'VO2 max reads Weight, latest · 100 points at 50 kg',
+      'Grip strength reads Grip strength (left), best of 12 months; Body Fat, latest · 100 points at 50 kg',
+      'Hang reads Longest time of Dead Hang · 100 points at 50 s',
+      'Fitness reads VO2 Max, latest · 100 points at 0.5 × your bodyweight',
+      'Endurance reads VO2 Max, latest · 100 points at 50 mL/kg/min for men, 40 mL/kg/min for women',
     ])
+    expect(root.querySelector('.challenge-sharing-note')?.textContent).toContain(
+      'Your results, bodyweight and sex can be worked out from the points.',
+    )
   })
 
   test('the scorecard is not offered to someone who has one', async () => {

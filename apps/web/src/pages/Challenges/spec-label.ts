@@ -16,10 +16,12 @@ import {
   metricUnits,
   type MetricType,
   type ScorecardDefinition,
+  type ScorecardRow,
   standingScore,
 } from '@aurboda/api-spec'
 
 import { formatMeasure, formatOneDecimal } from '../../utils/measures'
+import { joinNames } from '../Fitness/fitnessModel'
 
 type ScoredStanding = {
   baseline?: number | null
@@ -46,24 +48,37 @@ export const describeSpec = (spec: ChallengeSpec): string => {
 export const describeSpecWithUnit = (spec: ChallengeSpec): string =>
   isChangeAggregation(spec.aggregation) ? describeSpec(spec) : `${describeSpec(spec)} (${spec.unit})`
 
-const WORKED_OUT = 'Your results can be worked out from the points.'
+const workedOut = (what: string): string => `Your ${what} can be worked out from the points.`
+
+const scoredTests = ({ areas }: ScorecardDefinition): ScorecardRow[] =>
+  areas.flatMap(({ rows }) => rows.filter((row) => row.reference))
 
 /** The longest window of the tests that give points: `12 months`. */
-const longestWindow = ({ areas }: ScorecardDefinition): string => {
-  const scored = areas.flatMap(({ rows }) => rows.filter((row) => row.reference))
-  const months = Math.max(...scored.map((row) => row.window_months))
+const longestWindow = (card: ScorecardDefinition): string => {
+  const months = Math.max(...scoredTests(card).map((row) => row.window_months))
   return `${months} month${months === 1 ? '' : 's'}`
+}
+
+/** What the points follow from, with what a level can be relative to: `results, height, bodyweight and sex`. */
+const givenAway = (card: ScorecardDefinition): string => {
+  const levels = scoredTests(card).flatMap(({ reference }) => reference ?? [])
+  return joinNames([
+    'results',
+    ...(levels.some(({ per }) => per === 'height') ? ['height'] : []),
+    ...(levels.some(({ per }) => per === 'bodyweight') ? ['bodyweight'] : []),
+    ...(levels.some(({ female, male }) => female !== undefined || male !== undefined) ? ['sex'] : []),
+  ])
 }
 
 /** What joining shares, where it is more than the values of the challenge's own dates. */
 export const sharingNote = (spec: ChallengeSpec): string | undefined => {
   if (spec.scorecard) {
-    return `Shares your points on each test, at the start and now, with everyone who can open the challenge. A start value can be up to ${longestWindow(spec.scorecard)} older than the challenge. ${WORKED_OUT}`
+    return `Shares your points on each test, at the start and now, with everyone who can open the challenge. A start value can be up to ${longestWindow(spec.scorecard)} older than the challenge. ${workedOut(givenAway(spec.scorecard))}`
   }
   if (spec.aggregation !== 'pct_change') return undefined
   const note = `Shares your start value and your current value of ${improvementSubject(spec)}, and how they change, with everyone who can open the challenge. The start value can be up to ${IMPROVEMENT_BASELINE_DAYS} days older than the challenge.`
   return challengeBreakdownKind(spec) === 'strength_groups'
-    ? `${note} Also shares your points on each muscle group, at the start and now. ${WORKED_OUT}`
+    ? `${note} Also shares your points on each muscle group, at the start and now. ${workedOut('results')}`
     : note
 }
 

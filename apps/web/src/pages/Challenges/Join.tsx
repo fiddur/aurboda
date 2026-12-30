@@ -13,8 +13,14 @@ import { useState } from 'preact/hooks'
 
 import { apiErrorMessage, joinChallengeByUrl, previewChallenge } from '../../state/api'
 import { auth } from '../../state/auth'
-import { exerciseKeysOf, testReads } from '../Fitness/editModel'
-import { useExerciseNames, useMetricName, useScorecard, useSetScorecard } from '../Fitness/queries'
+import { exerciseKeysOf, sourceUnit, testReads } from '../Fitness/editModel'
+import {
+  useExerciseNames,
+  useMetricCatalogEntries,
+  useMetricName,
+  useScorecard,
+  useSetScorecard,
+} from '../Fitness/queries'
 import { cardSize, scoredAreas } from './assessment-card'
 import { hasUpdates, UPDATES_HINT, UPDATES_LABEL } from './ChallengeUpdates'
 import { confirmedJoinTarget, hostProfileUrl, joinPagePath, parseJoinQuery } from './join-query'
@@ -137,9 +143,10 @@ function UseScorecardButton({
   )
 }
 
-/** The names are the host's, so each test is shown with what it reads. */
+/** The names are the host's, so each test is shown with all that its points can give away. */
 const CardTests = ({ card }: { card: ScorecardDefinition }) => {
   const names = { exerciseNames: useExerciseNames(exerciseKeysOf(card)), metricName: useMetricName() }
+  const entries = useMetricCatalogEntries()
   return (
     <section class="challenge-card-tests">
       <h2>{cardSize(card)}</h2>
@@ -150,7 +157,10 @@ const CardTests = ({ card }: { card: ScorecardDefinition }) => {
             <ul>
               {area.rows.map((row) => (
                 <li key={row.id}>
-                  {row.name} <span class="challenge-card-test-reads">reads {testReads(row, names)}</span>
+                  {row.name}{' '}
+                  <span class="challenge-card-test-reads">
+                    reads {testReads(row, { ...names, unit: sourceUnit(row.source, entries) })}
+                  </span>
                 </li>
               ))}
             </ul>
