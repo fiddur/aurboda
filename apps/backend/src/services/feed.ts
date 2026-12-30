@@ -482,7 +482,7 @@ const withReactionCounts = async (
 /**
  * One keyset page of the owner's feed (newest first) plus the cursor for the
  * next page — null when there are no more. Shared by the REST `GET
- * /feed` route and the MCP `list_feed` tool (parity), like `getTimelinePage`
+ * /feed` route and the MCP `list_posts` tool (parity), like `getTimelinePage`
  * for the home timeline: fetch `limit + 1` rows to detect a next page without a
  * second query, serialise the page, and encode the last row's `(created_at,
  * id)` as the opaque cursor. The row fetcher is injected (defaulting to the

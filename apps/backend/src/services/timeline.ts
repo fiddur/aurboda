@@ -1,6 +1,6 @@
 /**
  * Shared home-timeline read logic, used by the REST `/feed/timeline` route and
- * the MCP `list_timeline` tool (parity).
+ * the MCP `list_posts` tool (parity).
  *
  * A page is keyset-paginated on `(published_at, id)`; the opaque `next_cursor`
  * encodes that pair. To decide whether a next page exists we fetch one extra row

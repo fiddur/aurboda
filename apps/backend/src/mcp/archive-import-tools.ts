@@ -1,11 +1,14 @@
 /** Mirrors the REST `/archive-imports` capability. */
 import {
   ARCHIVE_IMPORT_COMPLETE_BATCH,
+  ARCHIVE_IMPORT_ITEMS_MAX_LIMIT,
   ARCHIVE_IMPORT_MAX_BASE64_LENGTH,
+  ARCHIVE_IMPORTS_MAX_LIMIT,
   archiveImportItemsQuerySchema,
   archiveImportsQuerySchema,
   checkArchiveImportPathsBodySchema,
   importArchiveFileBodySchema,
+  listArchiveImportsToolSchema,
   startArchiveImportBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
@@ -23,7 +26,7 @@ import {
   listArchiveImportSources,
   startArchiveImport,
 } from '../services/archive-imports/index.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 
 const FLOW =
   'An import of a data export runs: start_archive_import, then import_archive_file for each index file, then check_archive_import_paths with the item paths of the archive, then import_archive_file for each path it says is needed, then complete_archive_import, again until the import status is completed.'
@@ -69,24 +72,37 @@ export const registerArchiveImportTools = (server: McpServer, user: string, deps
     async ({ id }) => answer(await completeArchiveImport(user, id, deps)),
   )
 
+  const allImports = async (given: Record<string, unknown>) => {
+    const query = archiveImportsQuerySchema.safeParse(given)
+    if (!query.success) {
+      return errorResponse(
+        `limit is at most ${ARCHIVE_IMPORTS_MAX_LIMIT} for a list of imports, and ${ARCHIVE_IMPORT_ITEMS_MAX_LIMIT} for items.`,
+      )
+    }
+    return jsonResponse({ data: await listArchiveImports(user, query.data, deps), success: true })
+  }
+
   server.tool(
     'list_archive_imports',
-    'Imports of data exports, newest first, with their status and counts; optionally of one source.',
-    { ...archiveImportsQuerySchema.shape },
-    async (query) => jsonResponse({ data: await listArchiveImports(user, query, deps), success: true }),
-  )
-
-  server.tool(
-    'get_archive_import',
-    'One import of a data export, with its status, warnings and how many items have each outcome.',
-    { ...idParam },
-    async ({ id }) => answer(await getArchiveImport(user, id, deps)),
-  )
-
-  server.tool(
-    'list_archive_import_items',
-    "An import's items (e.g. activities) and what became of each, most recently changed first; outcome filters, e.g. skipped or failed to see why.",
-    { ...idParam, ...archiveImportItemsQuerySchema.shape },
-    async ({ id, ...query }) => answer(await listArchiveImportItems(user, id, query, deps)),
+    `List imports of data exports with their status and counts, or get one import by \`id\`, or its items and what became of each.
+- Without id: every import, newest first; optionally of one source.
+- id: that import, with its status, warnings and how many items have each outcome.
+- id with items: true: its items (e.g. activities) and what became of each, most recently changed first; outcome filters, e.g. skipped or failed to see why.`,
+    { ...listArchiveImportsToolSchema.shape },
+    async ({ id, items, ...given }) => {
+      if (id === undefined) {
+        const problem = items
+          ? 'items needs id.'
+          : untakenParameters('A list of imports', given, ['limit', 'source'])
+        return problem ? errorResponse(problem) : allImports(given)
+      }
+      const untaken = items
+        ? untakenParameters('items', given, ['limit', 'outcome'])
+        : untakenParameters('id without items', given, [])
+      if (untaken) return errorResponse(untaken)
+      if (!items) return answer(await getArchiveImport(user, id, deps))
+      const query = archiveImportItemsQuerySchema.parse(given)
+      return answer(await listArchiveImportItems(user, id, query, deps))
+    },
   )
 }

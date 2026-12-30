@@ -534,6 +534,41 @@ export const challengePreviewQuerySchema = z
 
 export type ChallengePreviewQuery = z.infer<typeof challengePreviewQuerySchema>
 
+export const challengeListKinds = ['hosted', 'joined', 'open'] as const
+
+export type ChallengeListKind = (typeof challengeListKinds)[number]
+
+export const listChallengesToolSchema = z
+  .object({
+    kind: z.enum(challengeListKinds).optional().meta({
+      description:
+        'hosted (default): those you host; joined: those you joined; open: those of people you follow that you have not joined',
+    }),
+  })
+  .meta({ description: 'Input for listing challenges over MCP', id: 'ListChallengesToolInput' })
+
+export const challengeViews = ['challenge', 'standings', 'members'] as const
+
+export type ChallengeView = (typeof challengeViews)[number]
+
+export const getChallengeToolSchema = z
+  .object({
+    challenge_url: challengePreviewQuerySchema.shape.challenge_url.optional().meta({
+      description: 'Any challenge, by its absolute URL, without joining it',
+    }),
+    id: z.string().uuid().optional().meta({ description: 'A challenge you host, by its ID' }),
+    participation_id: z.string().uuid().optional().meta({
+      description: 'A challenge you joined, by its participation ID from list_challenges (kind joined)',
+    }),
+    refresh: challengeStandingsQuerySchema.shape.refresh.meta({
+      description: 'Only for the standings view: fetch every remote member again instead of using the cache',
+    }),
+    view: z.enum(challengeViews).optional().meta({
+      description: 'With id: the challenge itself (default), its standings or its members',
+    }),
+  })
+  .meta({ description: 'Input for reading one challenge over MCP', id: 'GetChallengeToolInput' })
+
 export const challengePreviewSchema = z
   .object({
     end_ts: z.string().meta({ description: 'End instant, exclusive (ISO 8601)' }),

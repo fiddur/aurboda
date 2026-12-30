@@ -67,19 +67,80 @@ beforeAll(async () => {
 
 const WINDOW = { full_resync: true, start_date: '2026-01-01' }
 
+const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
+const CHALLENGE = 'https://aurboda.test/u/bob/abc'
+const NOTES_WINDOW = { from: '2024-01-15T00:00:00Z', to: '2024-01-16T00:00:00Z' }
+
 /** Per old name: a call as it was made, with an argument the old tool ignored, and what it is now. */
 const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
+  discover_challenges: [{ kind: 'x' }, { kind: 'open' }],
+  get_archive_import: [{ id: ID, outcome: 'failed' }, { id: ID }],
+  get_article_draft: [{ id: ID, x: 1 }, { id: ID }],
+  get_challenge_members: [
+    { id: ID, refresh: true },
+    { id: ID, view: 'members' },
+  ],
+  get_challenge_standings: [
+    { challenge_url: CHALLENGE, id: ID, refresh: 'true' },
+    { id: ID, refresh: 'true', view: 'standings' },
+  ],
+  get_check_in_form: [{ deleted: true, id: 'form' }, { id: 'form' }],
   get_dropbox_folder: [{ path: '/' }, { provider: 'dropbox' }],
+  get_feed_post_replies: [{ id: ID, limit: 5 }, { id: ID }],
+  get_import_job: [{ id: ID, limit: 5 }, { id: ID }],
+  get_joined_challenge: [{ id: ID, participation_id: ID }, { participation_id: ID }],
   get_nextcloud_connection: [{ provider: 'other' }, { provider: 'nextcloud' }],
+  get_note_link_suggestions: [{ id: ID, limit: 5, tz: 'UTC' }, { id: ID }],
+  get_notes: [
+    { entity_id: '2024-01-15T10:30:00.000Z|heart_rate|oura', entity_type: 'metric', q: 'x', tz: 'UTC' },
+    { entity_id: '2024-01-15T10:30:00.000Z|heart_rate|oura', entity_type: 'metric', tz: 'UTC' },
+  ],
   get_outbound_sync_history: [
     { limit: 5, tz: 'UTC', view: 'pending' },
     { limit: 5, tz: 'UTC', view: 'history' },
   ],
+  get_shared_dashboard: [{ id: ID, x: 1 }, { id: ID }],
+  get_shared_exercise: [{ id: ID, x: 1 }, { id: ID }],
+  get_strength_plan: [{ id: 'plan', status: 'all' }, { id: 'plan' }],
+  get_timeline_replies: [{ id: ID, limit: 5 }, { id: ID }],
+  list_archive_import_items: [
+    { id: ID, limit: 500, outcome: 'failed', source: 'strava' },
+    { id: ID, items: true, limit: 500, outcome: 'failed' },
+  ],
+  list_deleted_notes: [{ q: 'x', tz: 'UTC' }, { deleted: true }],
+  list_feed: [
+    { cursor: 'c', limit: 50, tag: 'run' },
+    { cursor: 'c', feed: 'mine', limit: 50 },
+  ],
+  list_followed_tags: [{ status: 'pending' }, { kind: 'tags' }],
+  list_followers: [
+    { kind: 'x', status: 'pending' },
+    { kind: 'followers', status: 'pending' },
+  ],
+  list_following: [{ status: 'pending' }, { kind: 'following' }],
+  list_joined_challenges: [{ kind: 'x' }, { kind: 'joined' }],
   list_nextcloud_calendars: [{ path: '/Sport' }, { kind: 'calendars' }],
   list_nextcloud_contacts: [{ path: '/Sport' }, { kind: 'contacts' }],
   list_nextcloud_folders: [
     { path: '/Sport', q: 'x' },
     { kind: 'folders', path: '/Sport' },
+  ],
+  list_person_posts: [
+    { cursor: 'c', id: 'person', limit: 50 },
+    { feed: 'person', limit: 50, person_id: 'person' },
+  ],
+  list_public_tag_posts: [
+    { cursor: 'c', limit: 5, tag: '#Running' },
+    { cursor: 'c', feed: 'public_tag', tag: '#Running' },
+  ],
+  list_timeline: [
+    { cursor: 'c', id: ID, limit: 50, tag: '#Running' },
+    { cursor: 'c', feed: 'timeline', limit: 50, tag: '#Running' },
+  ],
+  preview_challenge: [{ challenge_url: CHALLENGE, id: ID }, { challenge_url: CHALLENGE }],
+  query_notes: [
+    { ...NOTES_WINDOW, include_context: true, limit: 5, needs_text: 'false', tz: 'UTC' },
+    { ...NOTES_WINDOW, include_context: true, needs_text: 'false', tz: 'UTC' },
   ],
   set_dropbox_folder: [
     { folder_path: '/Rides', x: 1 },
@@ -122,6 +183,22 @@ describe('the retired tools', () => {
     expect(mapped).toEqual(now)
     expect(Object.keys(mapped).filter((key) => !(key in schema.properties))).toEqual([])
     expect(ajv.validate(schema, mapped), ajv.errorsText()).toBe(true)
+  })
+
+  test.each([
+    'get_archive_import',
+    'get_article_draft',
+    'get_check_in_form',
+    'get_import_job',
+    'get_note_link_suggestions',
+    'get_notes',
+    'get_shared_dashboard',
+    'get_shared_exercise',
+    'get_strength_plan',
+    'query_notes',
+  ])('%s without what it needed is refused, not answered with a list', async (name) => {
+    const { result } = await rpc('tools/call', { arguments: {}, name })
+    expect(result).toMatchObject({ isError: true })
   })
 
   test.each(['sync_source', 'constructor', '__proto__', 'toString', 5, undefined])(

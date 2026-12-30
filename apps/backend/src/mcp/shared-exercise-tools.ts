@@ -23,19 +23,12 @@ export const registerSharedExerciseTools = (server: McpServer, user: string, web
 
   server.tool(
     'list_shared_exercises',
-    `List the user’s shared exercises: one item value of one activity type (an exercise such as sets.exercise = Bench Press), published at its share_url. ${EXPOSES}`,
-    {},
-    async () => jsonResponse((await listSharedExercises(user)).map(serialize)),
-  )
-
-  server.tool(
-    'get_shared_exercise',
-    'Get one shared exercise by ID, with its share_url and visibility.',
-    { id: z.string().uuid().describe('The shared exercise ID') },
+    `List the user’s shared exercises, or get one by \`id\`: one item value of one activity type (an exercise such as sets.exercise = Bench Press), published at its share_url with its visibility. ${EXPOSES}`,
+    { id: z.string().uuid().optional().describe('Only this shared exercise') },
     async ({ id }) => {
+      if (id === undefined) return jsonResponse((await listSharedExercises(user)).map(serialize))
       const record = await getSharedExerciseById(user, id)
-      if (!record) return errorResponse('Shared exercise not found')
-      return jsonResponse(serialize(record))
+      return record ? jsonResponse(serialize(record)) : errorResponse('Shared exercise not found')
     },
   )
 

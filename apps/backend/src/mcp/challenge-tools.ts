@@ -1,13 +1,17 @@
 /** Mirrors the REST `/challenges` capability. */
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+
 import {
   challengeCommentBodySchema,
   challengePostFollowBodySchema,
-  challengePreviewQuerySchema,
-  challengeStandingsQuerySchema,
+  type ChallengeListKind,
   challengeThreadHideBodySchema,
   challengeThreadQuerySchema,
+  type ChallengeView,
   createChallengeBodySchema,
+  getChallengeToolSchema,
   joinChallengeBodySchema,
+  listChallengesToolSchema,
   updateChallengeBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
@@ -46,7 +50,7 @@ import {
 } from '../services/joined-challenge.ts'
 import { buildProfileUrl, buildShareUrl } from '../services/share-urls.ts'
 import { isPublicToVisibility, visibilityToIsPublic } from '../services/visibility.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 import { toolErrorMessage } from './tool-errors.ts'
 
 const serialize = (record: ChallengeRecord, webHost: string | undefined, user: string) => ({
@@ -65,6 +69,8 @@ const serialize = (record: ChallengeRecord, webHost: string | undefined, user: s
   timezone: record.timezone,
   visibility: isPublicToVisibility(record.is_public),
 })
+
+const NO_FEDERATION = 'Federation is not configured on this server'
 
 export const registerChallengeTools = (
   server: McpServer,
@@ -90,7 +96,7 @@ export const registerChallengeTools = (
     return acts
   }
   const setHidden = async (challenge_url: string, entry_id: string, hidden: boolean) => {
-    if (!thread) return errorResponse('Federation is not configured on this server')
+    if (!thread) return errorResponse(NO_FEDERATION)
     const result = await setChallengeThreadEntryHidden(
       thread,
       user,
@@ -102,51 +108,95 @@ export const registerChallengeTools = (
     return result.ok ? jsonResponse(result.entry) : errorResponse(result.error)
   }
 
+  const challengesOf: Record<ChallengeListKind, () => Promise<CallToolResult>> = {
+    hosted: async () =>
+      jsonResponse((await listChallenges(user)).map((record) => serialize(record, deps.webHost, user))),
+    joined: async () => {
+      if (!deps.webHost) return errorResponse(NO_FEDERATION)
+      const records = await listParticipationsFresh(user, { webHost: deps.webHost })
+      return jsonResponse(records.map(serializeParticipation))
+    },
+    open: async () =>
+      deps.discoverChallenges
+        ? jsonResponse(await deps.discoverChallenges(user))
+        : errorResponse(NO_FEDERATION),
+  }
+
   server.tool(
     'list_challenges',
-    'List challenges you host (federated competitions on a metric or activity type over a date span).',
-    {},
-    async () => {
-      const records = await listChallenges(user)
-      return jsonResponse(records.map((r) => serialize(r, deps.webHost, user)))
-    },
+    `List challenges (federated competitions on a metric or activity type over a date span): those you host, those you joined, or open ones hosted by people you follow.
+- hosted (default): those you host.
+- joined: those you joined, on this or another Aurboda instance: name, host, window and spec. A challenge hosted on this instance shows its current name, window and scoring; one hosted elsewhere refreshes its name from the host every few hours.
+- open: ongoing or upcoming public challenges hosted by people you follow, on this or any Aurboda instance, that you have not joined, as \`challenges\` (ongoing first, soonest to end), with how many servers did not answer in \`peers_unreachable\`. Join one with join_challenge and its share_url.`,
+    { ...listChallengesToolSchema.shape },
+    async ({ kind = 'hosted' }) => challengesOf[kind](),
   )
+
+  const hostedChallenge = async (id: string, view: ChallengeView, refresh?: boolean) => {
+    if (view === 'standings') return getHostedChallengeStandings(user, id, { refresh })
+    if (view === 'members') return getHostedChallengeMembers(user, id)
+    const record = await getChallengeById(user, id)
+    return record && serialize(record, deps.webHost, user)
+  }
+
+  const joinedChallenge = async (participationId: string) => {
+    if (!deps.webHost) return errorResponse(NO_FEDERATION)
+    const result = await getJoinedChallenge(
+      deps.joined ?? createJoinedChallengeDeps(),
+      user,
+      participationId,
+      { webHost: deps.webHost },
+    )
+    return result.ok ? jsonResponse(result.response) : errorResponse(result.error)
+  }
+
+  const challengeAt = async (challengeUrl: string) => {
+    if (!deps.webHost) return errorResponse(NO_FEDERATION)
+    try {
+      return jsonResponse(await previewChallenge({ challengeUrl, webHost: deps.webHost }))
+    } catch (error) {
+      return errorResponse(toolErrorMessage('get_challenge', error, 'Failed to read the challenge'))
+    }
+  }
 
   server.tool(
     'get_challenge',
-    'Get a challenge you host by ID: name, spec, date range, visibility, share URL and banner.',
-    { id: z.string().uuid().describe('Challenge ID') },
-    async ({ id }) => {
-      const record = await getChallengeById(user, id)
-      return record
-        ? jsonResponse(serialize(record, deps.webHost, user))
-        : errorResponse('Challenge not found')
-    },
-  )
-
-  server.tool(
-    'get_challenge_standings',
-    "The standings of a challenge you host: each member's series per bucket and score (the cumulative total, the best bucket for a max challenge, or the improvement in percent for pct_change, with the start value in baseline and the value now in current; a null baseline is no result yet, ranked last), with the bucket size the series were aggregated with. Remote members come from a cache of up to five minutes, flagged stale when the last fetch failed; refresh fetches every one of them again.",
-    { id: z.string().uuid().describe('Challenge ID'), ...challengeStandingsQuerySchema.shape },
-    async ({ id, refresh }) => {
-      const standings = await getHostedChallengeStandings(user, id, { refresh })
-      return standings ? jsonResponse(standings) : errorResponse('Challenge not found')
-    },
-  )
-
-  server.tool(
-    'get_challenge_members',
-    'The members of a challenge you host, on this and other instances: id, display name, profile URL and whether they are active or withdrew. Remove one with remove_challenge_member.',
-    { id: z.string().uuid().describe('Challenge ID') },
-    async ({ id }) => {
-      const members = await getHostedChallengeMembers(user, id)
-      return members ? jsonResponse(members) : errorResponse('Challenge not found')
+    `Get one challenge: one you host (with its standings or members), one you joined, or any by its URL without joining it. Give exactly one of id, participation_id and challenge_url.
+- id, view challenge (default): name, spec, date range, visibility, share URL and banner.
+- id, view standings: each member's series per bucket and score (the cumulative total, the best bucket for a max challenge, or the improvement in percent for pct_change, with the start value in baseline and the value now in current; a null baseline is no result yet, ranked last), with the bucket size the series were aggregated with. Remote members come from a cache of up to five minutes, flagged stale when the last fetch failed; refresh fetches every one of them again.
+- id, view members: the members on this and other instances: id, display name, profile URL and whether they are active or withdrew. Remove one with remove_challenge_member.
+- participation_id: your participation, the host's page URL and, when the host can be read, the challenge and its standings as the host's page shows them.
+- challenge_url: name, host, window and what it counts, as join_challenge would join it. Works for challenges on this or another Aurboda instance.`,
+    { ...getChallengeToolSchema.shape },
+    async ({ challenge_url, id, participation_id, refresh, view }) => {
+      const chosen = Object.entries({ challenge_url, id, participation_id }).filter(
+        ([, value]) => value !== undefined,
+      )
+      if (chosen.length !== 1) {
+        return errorResponse('Give exactly one of id, participation_id and challenge_url.')
+      }
+      if (id === undefined) {
+        const untaken = untakenParameters(chosen[0]![0], { refresh, view }, [])
+        if (untaken) return errorResponse(untaken)
+        return participation_id === undefined
+          ? challengeAt(challenge_url!)
+          : joinedChallenge(participation_id)
+      }
+      const shown = view ?? 'challenge'
+      const untaken = untakenParameters(
+        `view "${shown}"`,
+        { refresh },
+        shown === 'standings' ? ['refresh'] : [],
+      )
+      if (untaken) return errorResponse(untaken)
+      const answer = await hostedChallenge(id, shown, refresh)
+      return answer ? jsonResponse(answer) : errorResponse('Challenge not found')
     },
   )
 
   server.tool(
     'remove_challenge_member',
-    'Remove a member from a challenge you host, by the member id from get_challenge_members.',
+    'Remove a member from a challenge you host, by the member id from get_challenge (view members).',
     {
       id: z.string().uuid().describe('Challenge ID'),
       member_id: z.string().uuid().describe('Member ID'),
@@ -234,23 +284,12 @@ export const registerChallengeTools = (
   )
 
   server.tool(
-    'list_joined_challenges',
-    'List challenges you joined, on this or another Aurboda instance: name, host, window and spec. A challenge hosted on this instance shows its current name, window and scoring; one hosted elsewhere refreshes its name from the host every few hours.',
-    {},
-    async () => {
-      if (!deps.webHost) return errorResponse('Federation is not configured on this server')
-      const records = await listParticipationsFresh(user, { webHost: deps.webHost })
-      return jsonResponse(records.map(serializeParticipation))
-    },
-  )
-
-  server.tool(
     'join_challenge',
     'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance.',
     { ...joinChallengeBodySchema.shape },
     async ({ challenge_url }) => {
       if (!deps.webHost || !deps.apiBaseUrl) {
-        return errorResponse('Federation is not configured on this server')
+        return errorResponse(NO_FEDERATION)
       }
       try {
         const participation = await joinChallenge({
@@ -269,11 +308,11 @@ export const registerChallengeTools = (
 
   server.tool(
     'leave_challenge',
-    'Leave a challenge you joined, by its participation id (from list_joined_challenges). On a challenge hosted on this instance you are removed from its members; a QuantPub host elsewhere is told, best effort.',
+    'Leave a challenge you joined, by its participation id (from list_challenges, kind joined). On a challenge hosted on this instance you are removed from its members; a QuantPub host elsewhere is told, best effort.',
     { participation_id: z.string().uuid().describe('Participation ID') },
     async ({ participation_id }) => {
       if (!deps.webHost || !deps.apiBaseUrl) {
-        return errorResponse('Federation is not configured on this server')
+        return errorResponse(NO_FEDERATION)
       }
       const left = await leaveChallenge(user, participation_id, {
         apiBaseUrl: deps.apiBaseUrl,
@@ -286,53 +325,11 @@ export const registerChallengeTools = (
   )
 
   server.tool(
-    'get_joined_challenge',
-    "A challenge you joined, by its participation id (from list_joined_challenges): your participation, the host's page URL and, when the host can be read, the challenge and its standings as the host's page shows them.",
-    { participation_id: z.string().uuid().describe('Participation ID') },
-    async ({ participation_id }) => {
-      if (!deps.webHost) return errorResponse('Federation is not configured on this server')
-      const result = await getJoinedChallenge(
-        deps.joined ?? createJoinedChallengeDeps(),
-        user,
-        participation_id,
-        {
-          webHost: deps.webHost,
-        },
-      )
-      return result.ok ? jsonResponse(result.response) : errorResponse(result.error)
-    },
-  )
-
-  server.tool(
-    'preview_challenge',
-    'Read a challenge by its URL without joining it: name, host, window and what it counts (as join_challenge would join it). Works for challenges on this or another Aurboda instance.',
-    { ...challengePreviewQuerySchema.shape },
-    async ({ challenge_url }) => {
-      if (!deps.webHost) return errorResponse('Federation is not configured on this server')
-      try {
-        return jsonResponse(await previewChallenge({ challengeUrl: challenge_url, webHost: deps.webHost }))
-      } catch (error) {
-        return errorResponse(toolErrorMessage('preview_challenge', error, 'Failed to read the challenge'))
-      }
-    },
-  )
-
-  server.tool(
-    'discover_challenges',
-    'Open (ongoing or upcoming) public challenges hosted by people you follow — on this or any Aurboda instance — that you have not joined. Ongoing first, soonest to end. Join one with join_challenge and its share_url.',
-    {},
-    async () => {
-      if (!deps.discoverChallenges) return errorResponse('Federation is not configured on this server')
-      return jsonResponse(await deps.discoverChallenges(user))
-    },
-  )
-
-  server.tool(
     'get_challenge_thread',
     'Read the comment thread of a challenge, by its page URL: one hosted on this instance, or one on another server that you joined (read from a copy pulled from the host at most five minutes ago). top-level entries (comments, share notes, the result post) newest first, 20 a page, each with its replies oldest first. Entries for `participants` show only to the host and members; hidden entries only to the host and admins. Your own entries carry `own_post_id` (edit or delete them with update_feed_post / delete_feed_post). For the host and members each top-level entry carries `following`: whether a reply under it notifies you (`challenge_reply`), by your own choice (set_challenge_post_follow), else because you wrote it or replied under it. `viewer` says your role and the audiences you may comment with. Pass `cursor` from `next_cursor` to page.',
     { ...challengeThreadQuerySchema.shape },
     async ({ challenge_url, cursor }) => {
-      if (!thread) return errorResponse('Federation is not configured on this server')
+      if (!thread) return errorResponse(NO_FEDERATION)
       const result = await readChallengeThread(
         thread,
         user,
@@ -351,7 +348,7 @@ export const registerChallengeTools = (
     "Comment in a challenge's thread (by its page URL: one hosted on this instance, or one on another server that you joined, where the comment is delivered to the host and the other members), or reply to an entry with `in_reply_to_id`. `audience` `participants` is read by the host and members only and is all an unlisted challenge takes; `public` is open to anyone signed in on a public challenge. A reply is never wider than the entry it answers. The comment is a feed post of yours: edit or delete it with update_feed_post / delete_feed_post (its audience cannot change). Returns the new entry.",
     { ...challengeCommentBodySchema.shape },
     async (body) => {
-      if (!thread) return errorResponse('Federation is not configured on this server')
+      if (!thread) return errorResponse(NO_FEDERATION)
       const result = await addChallengeComment(thread, user, body)
       return result.ok ? jsonResponse(result.entry) : errorResponse(result.error)
     },
@@ -365,7 +362,7 @@ export const registerChallengeTools = (
       ...challengePostFollowBodySchema.shape,
     },
     async ({ challenge_url, entry_id, following }) => {
-      if (!thread) return errorResponse('Federation is not configured on this server')
+      if (!thread) return errorResponse(NO_FEDERATION)
       const result = await setChallengePostFollowing(thread, user, challenge_url, entry_id, following)
       return result.ok ? jsonResponse({ following: result.following }) : errorResponse(result.error)
     },

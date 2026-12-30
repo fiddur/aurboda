@@ -1019,7 +1019,6 @@ bearer token, so a proxy sees only that path.
 | `disconnect_app`                    | DELETE | `/api/oauth/connections/{client_id}`                        | Disconnect an app                                     |
 | `disconnect_nextcloud`              | DELETE | `/api/nextcloud`                                            | Disconnect Nextcloud                                  |
 | `disconnect_recipe_site`            | POST   | `/api/recipe-sites/{id}/disconnect`                         | Sign out of a recipe site                             |
-| `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow              |
 | `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                             |
 | `dismiss_suggested_segment`         | POST   | `/api/segments/suggested/{id}/dismiss`                      | Dismiss suggested segment                             |
 | `duplicate_food_item`               | POST   | `/api/food-items/{id}/duplicate`                            | Duplicate food item                                   |
@@ -1036,17 +1035,16 @@ bearer token, so a proxy sees only that path.
 | `get_activity_records`              | GET    | `/api/activity-types/{name}/records`                        | Get activity records                                  |
 | `get_activity_track`                | GET    | `/api/activities/{id}/track`                                | Get activity track                                    |
 | `get_activity_type_summary`         | GET    | `/api/activity-types/{name}/summary`                        | Get activity type summary                             |
-| `get_archive_import`                | GET    | `/api/archive-imports/{id}`                                 | Get archive import                                    |
-| `get_article_draft`                 | GET    | `/api/feed/article-drafts/{id}`                             | Get an article draft                                  |
 | `get_baseline`                      | GET    | `/api/correlations/baseline`                                | Get physiological baseline                            |
+| `get_challenge`                     | GET    | `/api/challenges/participations/{id}`                       | Get a joined challenge                                |
+| `get_challenge`                     | GET    | `/api/challenges/preview`                                   | Preview a challenge by URL                            |
 | `get_challenge`                     | GET    | `/api/challenges/{id}`                                      | Get a hosted challenge                                |
-| `get_challenge_members`             | GET    | `/api/challenges/{id}/members`                              | List challenge members                                |
-| `get_challenge_standings`           | GET    | `/api/challenges/{id}/standings`                            | Get challenge standings                               |
+| `get_challenge`                     | GET    | `/api/challenges/{id}/members`                              | List challenge members                                |
+| `get_challenge`                     | GET    | `/api/challenges/{id}/standings`                            | Get challenge standings                               |
 | `get_challenge_thread`              | GET    | `/api/challenges/thread`                                    | Read a challenge's comment thread                     |
 | `get_changelog`                     | GET    | `/api/changelog`                                            | Get the changelog                                     |
 | `get_chart_first_day`               | GET    | `/api/chart-data/first-day`                                 | Get the first day of a chart source                   |
 | `get_check_in_adherence`            | GET    | `/api/check-in-forms/{id}/adherence`                        | Get check-in adherence                                |
-| `get_check_in_form`                 | GET    | `/api/check-in-forms/{id}`                                  | Get a check-in form                                   |
 | `get_daily_summary`                 | GET    | `/api/daily-summary`                                        | Get daily summary                                     |
 | `get_dashboard_data`                | GET    | `/api/dashboard/data`                                       | Get dashboard data                                    |
 | `get_dashboard_data`                | GET    | `/api/shared-dashboards/{id}/data`                          | Get shared dashboard data                             |
@@ -1057,7 +1055,6 @@ bearer token, so a proxy sees only that path.
 | `get_event_probability`             | POST   | `/api/correlations/event-probability`                       | Get event probability                                 |
 | `get_exercise_catalog_entry`        | GET    | `/api/exercise-catalog/{key}`                               | Get exercise catalogue entry                          |
 | `get_feed_post`                     | GET    | `/api/feed/{postId}`                                        | Get a post                                            |
-| `get_feed_post_replies`             | GET    | `/api/feed/{postId}/replies`                                | List a post's replies                                 |
 | `get_food_item`                     | GET    | `/api/food-items/{id}`                                      | Get food item                                         |
 | `get_generic_correlation`           | POST   | `/api/correlations/generic`                                 | Get generic correlation                               |
 | `get_goal_history`                  | GET    | `/api/goals/{id}/history`                                   | Get goal history                                      |
@@ -1065,9 +1062,7 @@ bearer token, so a proxy sees only that path.
 | `get_goal_streaks`                  | GET    | `/api/goals/streaks`                                        | Get goal streaks                                      |
 | `get_hrv_activities_correlation`    | GET    | `/api/correlations/hrv-activities`                          | Correlate HRV with activities                         |
 | `get_impact_metrics`                | GET    | `/api/correlations/impact-metrics`                          | List impact metrics                                   |
-| `get_import_job`                    | GET    | `/api/admin/imports/{id}`                                   | Get an import job                                     |
 | `get_item_value_identity`           | GET    | `/api/activity-types/{name}/item-values/identity`           | Get item value identity                               |
-| `get_joined_challenge`              | GET    | `/api/challenges/participations/{id}`                       | Get a joined challenge                                |
 | `get_journal_context`               | GET    | `/api/journal-context`                                      | Get the journal context line for a day                |
 | `get_latest_metric`                 | GET    | `/api/metrics/latest/{metric}`                              | Get latest metric value                               |
 | `get_latest_sleep`                  | GET    | `/api/latest-sleep`                                         | Get last night's sleep                                |
@@ -1085,33 +1080,29 @@ bearer token, so a proxy sees only that path.
 | `get_nextcloud_files_folder`        | GET    | `/api/nextcloud/files/folder`                               | Get the Nextcloud folder of activity files            |
 | `get_note`                          | GET    | `/api/notes/{id}`                                           | Get a comment                                         |
 | `get_note_attachment`               | GET    | `/api/notes/{id}/attachments/{attachment_id}`               | Get an entry attachment                               |
-| `get_note_link_suggestions`         | GET    | `/api/notes/{id}/link-suggestions`                          | Get link suggestions for a journal entry              |
 | `get_note_neighbors`                | GET    | `/api/notes/{id}/neighbors`                                 | Get the neighbouring Journal entries                  |
-| `get_notes`                         | GET    | `/api/notes`                                                | List comments                                         |
 | `get_nutrient_recommendations`      | GET    | `/api/nutrient-recommendations`                             | List nutrient recommendations                         |
 | `get_outbound_sync`                 | GET    | `/api/sync/outbound`                                        | Get pending outbound sync entries                     |
 | `get_outbound_sync`                 | GET    | `/api/sync/outbound/history`                                | Get outbound sync history                             |
 | `get_person`                        | GET    | `/api/people/{id}`                                          | Get a person                                          |
 | `get_places_summary`                | GET    | `/api/locations/places-summary`                             | Places summary                                        |
+| `get_post_replies`                  | GET    | `/api/feed/timeline/{id}/replies`                           | Read a timeline post's replies                        |
+| `get_post_replies`                  | GET    | `/api/feed/{postId}/replies`                                | List a post's replies                                 |
 | `get_raw_locations`                 | GET    | `/api/locations/raw`                                        | Get raw location points                               |
 | `get_recent_activities`             | GET    | `/api/activities/recent`                                    | Get the latest activities                             |
 | `get_report`                        | GET    | `/api/reports/{id}`                                         | Get report                                            |
 | `get_route`                         | GET    | `/api/routes/{id}`                                          | Get route                                             |
 | `get_scorecard`                     | GET    | `/api/scorecard`                                            | Get fitness scorecard                                 |
 | `get_segment`                       | GET    | `/api/segments/{id}`                                        | Get segment                                           |
-| `get_shared_dashboard`              | GET    | `/api/shared-dashboards/{id}`                               | Get a shared dashboard                                |
-| `get_shared_exercise`               | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                                 |
 | `get_sign_in_settings`              | GET    | `/api/admin/sign-in-settings`                               | Get sign-in settings                                  |
 | `get_sleep_debt`                    | GET    | `/api/sleep-debt`                                           | Get sleep debt                                        |
 | `get_source_connection`             | GET    | `/api/dropbox/folder`                                       | Get the Dropbox import folder                         |
 | `get_source_connection`             | GET    | `/api/nextcloud`                                            | Get the Nextcloud connection                          |
 | `get_stored_detected_locations`     | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                         |
-| `get_strength_plan`                 | GET    | `/api/strength-plans/{id}`                                  | Get strength plan                                     |
 | `get_strength_score`                | GET    | `/api/activity-types/{name}/strength-score`                 | Get strength score                                    |
 | `get_strength_score_history`        | GET    | `/api/activity-types/{name}/strength-score/history`         | Get strength score history                            |
 | `get_sync_status`                   | GET    | `/api/sync/status`                                          | Get sync status                                       |
 | `get_tag_mappings`                  | GET    | `/api/user/settings`                                        | Get user settings                                     |
-| `get_timeline_replies`              | GET    | `/api/feed/timeline/{id}/replies`                           | Read a timeline post's replies                        |
 | `get_training_instructions`         | GET    | `/api/training-instructions`                                | Get training instructions                             |
 | `get_training_load`                 | GET    | `/api/training-load`                                        | Get training load                                     |
 | `get_trend`                         | GET    | `/api/trends`                                               | Get trend                                             |
@@ -1133,37 +1124,40 @@ bearer token, so a proxy sees only that path.
 | `list_activity_field_values`        | GET    | `/api/activity-types/{name}/field-values`                   | List activity field values                            |
 | `list_activity_type_catalog`        | GET    | `/api/activity-type-catalog`                                | List built-in activity type catalogue                 |
 | `list_activity_types`               | GET    | `/api/activity-types`                                       | List activity types                                   |
-| `list_archive_import_items`         | GET    | `/api/archive-imports/{id}/items`                           | List archive import items                             |
 | `list_archive_import_sources`       | GET    | `/api/archive-imports/sources`                              | List archive import sources                           |
 | `list_archive_imports`              | GET    | `/api/archive-imports`                                      | List archive imports                                  |
+| `list_archive_imports`              | GET    | `/api/archive-imports/{id}`                                 | Get archive import                                    |
+| `list_archive_imports`              | GET    | `/api/archive-imports/{id}/items`                           | List archive import items                             |
 | `list_article_drafts`               | GET    | `/api/feed/article-drafts`                                  | List my article drafts                                |
+| `list_article_drafts`               | GET    | `/api/feed/article-drafts/{id}`                             | Get an article draft                                  |
 | `list_autoshare_rules`              | GET    | `/api/autoshare-rules`                                      | List auto-share rules                                 |
 | `list_challenges`                   | GET    | `/api/challenges`                                           | List my challenges                                    |
+| `list_challenges`                   | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow              |
+| `list_challenges`                   | GET    | `/api/challenges/participations/mine`                       | List my challenge participations                      |
 | `list_check_in_forms`               | GET    | `/api/check-in-forms`                                       | List check-in forms                                   |
+| `list_check_in_forms`               | GET    | `/api/check-in-forms/{id}`                                  | Get a check-in form                                   |
 | `list_check_in_templates`           | GET    | `/api/check-in-templates`                                   | List check-in templates                               |
 | `list_connected_apps`               | GET    | `/api/oauth/connections`                                    | List connected apps                                   |
 | `list_correlation_selectors`        | GET    | `/api/correlations/selectors`                               | List correlation selectors                            |
 | `list_custom_metrics`               | GET    | `/api/metrics/custom`                                       | List custom metrics                                   |
 | `list_deduction_rules`              | GET    | `/api/deduction-rules`                                      | List deduction rules                                  |
 | `list_deleted_note_attachments`     | GET    | `/api/notes/{id}/attachments`                               | List entry attachments                                |
-| `list_deleted_notes`                | GET    | `/api/notes/deleted`                                        | List deleted comments                                 |
 | `list_due`                          | GET    | `/api/due`                                                  | List due check-ins                                    |
 | `list_exercise_timers`              | GET    | `/api/exercise-timers`                                      | List exercise timers                                  |
 | `list_federation_delivery_failures` | GET    | `/api/admin/federation/delivery-failures`                   | List failing delivery servers                         |
-| `list_feed`                         | GET    | `/api/feed`                                                 | List my posts                                         |
 | `list_feed_images`                  | GET    | `/api/feed/images`                                          | List my pictures                                      |
 | `list_feed_post_reactions`          | GET    | `/api/feed/{postId}/reactions`                              | List a post's reactions                               |
-| `list_followed_tags`                | GET    | `/api/feed/followed-tags`                                   | List my followed hashtags                             |
-| `list_followers`                    | GET    | `/api/feed/followers`                                       | List my followers                                     |
-| `list_following`                    | GET    | `/api/feed/following`                                       | List who I follow                                     |
+| `list_follows`                      | GET    | `/api/feed/followed-tags`                                   | List my followed hashtags                             |
+| `list_follows`                      | GET    | `/api/feed/followers`                                       | List my followers                                     |
+| `list_follows`                      | GET    | `/api/feed/following`                                       | List who I follow                                     |
 | `list_food_item_portions`           | GET    | `/api/food-items/{id}/portions`                             | List food item portions                               |
 | `list_health_bridge_devices`        | GET    | `/api/health-bridge/devices`                                | List Health Bridge devices                            |
 | `list_hidden_public_tag_posts`      | GET    | `/api/admin/public-tag-hidden`                              | List hidden tag page posts                            |
 | `list_home_assistant_entities`      | GET    | `/api/home-assistant/entities`                              | List Home Assistant tracker entities                  |
 | `list_import_jobs`                  | GET    | `/api/admin/imports`                                        | List import jobs                                      |
+| `list_import_jobs`                  | GET    | `/api/admin/imports/{id}`                                   | Get an import job                                     |
 | `list_important_dates`              | GET    | `/api/people/dates`                                         | List important dates                                  |
 | `list_item_value_aliases`           | GET    | `/api/activity-types/{name}/item-values/aliases`            | List item value aliases                               |
-| `list_joined_challenges`            | GET    | `/api/challenges/participations/mine`                       | List my challenge participations                      |
 | `list_measurements`                 | GET    | `/api/metrics/{metric}/measurements`                        | List a metric's measurements                          |
 | `list_media_artist_kinds`           | GET    | `/api/media/artist-kinds`                                   | List artist kinds                                     |
 | `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue                        |
@@ -1173,6 +1167,7 @@ bearer token, so a proxy sees only that path.
 | `list_nextcloud`                    | GET    | `/api/nextcloud/contacts`                                   | List the Nextcloud contacts                           |
 | `list_nextcloud`                    | GET    | `/api/nextcloud/files/folders`                              | List the folders in a Nextcloud folder                |
 | `list_note_link_suggestions`        | GET    | `/api/notes/link-suggestions`                               | List link suggestions over journal entries            |
+| `list_note_link_suggestions`        | GET    | `/api/notes/{id}/link-suggestions`                          | Get link suggestions for a journal entry              |
 | `list_note_revisions`               | GET    | `/api/notes/{id}/revisions`                                 | List comment revisions                                |
 | `list_note_tags`                    | GET    | `/api/notes/tags`                                           | List journal tags                                     |
 | `list_note_templates`               | GET    | `/api/note-templates`                                       | List entry templates                                  |
@@ -1181,9 +1176,11 @@ bearer token, so a proxy sees only that path.
 | `list_oidc_providers`               | GET    | `/api/admin/oidc-providers`                                 | List sign-in providers (admin)                        |
 | `list_people`                       | GET    | `/api/people`                                               | List people                                           |
 | `list_person_activities`            | GET    | `/api/people/{id}/activities`                               | List a person's activities                            |
-| `list_person_posts`                 | GET    | `/api/people/{id}/posts`                                    | List a person's posts                                 |
+| `list_posts`                        | GET    | `/api/feed`                                                 | List my posts                                         |
+| `list_posts`                        | GET    | `/api/feed/timeline`                                        | List the home timeline                                |
+| `list_posts`                        | GET    | `/api/people/{id}/posts`                                    | List a person's posts                                 |
+| `list_posts`                        | GET    | `/api/public/tags/{tag}/posts`                              | List a public tag page                                |
 | `list_public_tag_blocks`            | GET    | `/api/admin/public-tag-blocks`                              | List tag page blocks                                  |
-| `list_public_tag_posts`             | GET    | `/api/public/tags/{tag}/posts`                              | List a public tag page                                |
 | `list_push_subscriptions`           | GET    | `/api/notifications/push/subscriptions`                     | List push subscriptions                               |
 | `list_recent_recipes`               | GET    | `/api/food-items/recent-recipes`                            | List recent recipes                                   |
 | `list_recipe_site_suggestions`      | GET    | `/api/recipe-sites/suggestions`                             | List recipe site suggestions                          |
@@ -1197,10 +1194,12 @@ bearer token, so a proxy sees only that path.
 | `list_segments`                     | GET    | `/api/segments`                                             | List segments                                         |
 | `list_sensitivity_flags`            | GET    | `/api/sensitivity-flags`                                    | List sensitivity flags                                |
 | `list_shared_dashboards`            | GET    | `/api/shared-dashboards`                                    | List shared dashboards                                |
+| `list_shared_dashboards`            | GET    | `/api/shared-dashboards/{id}`                               | Get a shared dashboard                                |
 | `list_shared_exercises`             | GET    | `/api/shared-exercises`                                     | List shared exercises                                 |
+| `list_shared_exercises`             | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                                 |
 | `list_strength_plans`               | GET    | `/api/strength-plans`                                       | List strength plans                                   |
+| `list_strength_plans`               | GET    | `/api/strength-plans/{id}`                                  | Get strength plan                                     |
 | `list_suggested_segments`           | GET    | `/api/segments/suggested`                                   | List suggested segments                               |
-| `list_timeline`                     | GET    | `/api/feed/timeline`                                        | List the home timeline                                |
 | `list_unmapped_item_values`         | GET    | `/api/activity-types/{name}/item-values/unmapped`           | List unmapped item values                             |
 | `list_users`                        | GET    | `/api/admin/users`                                          | List users                                            |
 | `mark_all_notifications_read`       | POST   | `/api/notifications/read-all`                               | Mark all notifications read                           |
@@ -1220,7 +1219,6 @@ bearer token, so a proxy sees only that path.
 | `preview_activity_share`            | POST   | `/api/feed/activities/{id}/preview`                         | Preview sharing an activity                           |
 | `preview_article`                   | POST   | `/api/feed/articles/preview`                                | Preview an article                                    |
 | `preview_autoshare_rule`            | POST   | `/api/autoshare-rules/preview`                              | Preview an auto-share rule                            |
-| `preview_challenge`                 | GET    | `/api/challenges/preview`                                   | Preview a challenge by URL                            |
 | `preview_check_in_schedule`         | POST   | `/api/check-ins/schedule-preview`                           | Preview a check-in schedule                           |
 | `preview_dashboard_period_share`    | POST   | `/api/feed/dashboards/preview`                              | Preview sharing a dashboard period                    |
 | `preview_deduction_rule`            | POST   | `/api/deduction-rules/preview`                              | Preview a deduction rule                              |
@@ -1243,7 +1241,6 @@ bearer token, so a proxy sees only that path.
 | `query_media_plays`                 | GET    | `/api/media/plays`                                          | Query media plays                                     |
 | `query_metrics`                     | GET    | `/api/metrics/{metric}`                                     | Query time series metrics                             |
 | `query_metrics_bucketed`            | GET    | `/api/metrics/bucketed`                                     | Query bucketed metrics                                |
-| `query_notes`                       | GET    | `/api/notes`                                                | List comments                                         |
 | `query_overnight_stays`             | GET    | `/api/locations/overnight-stays`                            | Get overnight stays                                   |
 | `query_period_summary`              | GET    | `/api/period-summary`                                       | Get period summary                                    |
 | `query_productivity`                | GET    | `/api/productivity`                                         | Get productivity data                                 |
@@ -1300,6 +1297,8 @@ bearer token, so a proxy sees only that path.
 | `scan_suggested_segments`           | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                           |
 | `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                             |
 | `search_food_items`                 | GET    | `/api/food-items`                                           | Search food items                                     |
+| `search_notes`                      | GET    | `/api/notes`                                                | List comments                                         |
+| `search_notes`                      | GET    | `/api/notes/deleted`                                        | List deleted comments                                 |
 | `search_notes`                      | GET    | `/api/notes/search`                                         | Search comments                                       |
 | `search_recipes`                    | GET    | `/api/recipe-sites/search`                                  | Search recipe sites                                   |
 | `send_email_verification`           | POST   | `/api/account/email/verification`                           | Resend my email verification link                     |
@@ -1439,24 +1438,24 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/activity-types/{name}/summary`                        | `get_activity_type_summary`              | Get activity type summary                  |
 | GET    | `/api/archive-imports`                                      | `list_archive_imports`                   | List archive imports                       |
 | GET    | `/api/archive-imports/sources`                              | `list_archive_import_sources`            | List archive import sources                |
-| GET    | `/api/archive-imports/{id}`                                 | `get_archive_import`                     | Get archive import                         |
-| GET    | `/api/archive-imports/{id}/items`                           | `list_archive_import_items`              | List archive import items                  |
+| GET    | `/api/archive-imports/{id}`                                 | `list_archive_imports`                   | Get archive import                         |
+| GET    | `/api/archive-imports/{id}/items`                           | `list_archive_imports`                   | List archive import items                  |
 | GET    | `/api/auth/session`                                         |                                          | Who is signed in                           |
 | GET    | `/api/autoshare-rules`                                      | `list_autoshare_rules`                   | List auto-share rules                      |
 | POST   | `/api/autoshare-rules/preview`                              | `preview_autoshare_rule`                 | Preview an auto-share rule                 |
 | GET    | `/api/challenges`                                           | `list_challenges`                        | List my challenges                         |
-| GET    | `/api/challenges/discover`                                  | `discover_challenges`                    | Discover challenges from people I follow   |
-| GET    | `/api/challenges/participations/mine`                       | `list_joined_challenges`                 | List my challenge participations           |
-| GET    | `/api/challenges/participations/{id}`                       | `get_joined_challenge`                   | Get a joined challenge                     |
-| GET    | `/api/challenges/preview`                                   | `preview_challenge`                      | Preview a challenge by URL                 |
+| GET    | `/api/challenges/discover`                                  | `list_challenges`                        | Discover challenges from people I follow   |
+| GET    | `/api/challenges/participations/mine`                       | `list_challenges`                        | List my challenge participations           |
+| GET    | `/api/challenges/participations/{id}`                       | `get_challenge`                          | Get a joined challenge                     |
+| GET    | `/api/challenges/preview`                                   | `get_challenge`                          | Preview a challenge by URL                 |
 | GET    | `/api/challenges/thread`                                    | `get_challenge_thread`                   | Read a challenge's comment thread          |
 | GET    | `/api/challenges/{id}`                                      | `get_challenge`                          | Get a hosted challenge                     |
-| GET    | `/api/challenges/{id}/members`                              | `get_challenge_members`                  | List challenge members                     |
-| GET    | `/api/challenges/{id}/standings`                            | `get_challenge_standings`                | Get challenge standings                    |
+| GET    | `/api/challenges/{id}/members`                              | `get_challenge`                          | List challenge members                     |
+| GET    | `/api/challenges/{id}/standings`                            | `get_challenge`                          | Get challenge standings                    |
 | GET    | `/api/chart-data`                                           | `query_chart_data`                       | Get chart data                             |
 | GET    | `/api/chart-data/first-day`                                 | `get_chart_first_day`                    | Get the first day of a chart source        |
 | GET    | `/api/check-in-forms`                                       | `list_check_in_forms`                    | List check-in forms                        |
-| GET    | `/api/check-in-forms/{id}`                                  | `get_check_in_form`                      | Get a check-in form                        |
+| GET    | `/api/check-in-forms/{id}`                                  | `list_check_in_forms`                    | Get a check-in form                        |
 | GET    | `/api/check-in-forms/{id}/adherence`                        | `get_check_in_adherence`                 | Get check-in adherence                     |
 | GET    | `/api/check-in-templates`                                   | `list_check_in_templates`                | List check-in templates                    |
 | GET    | `/api/check-ins`                                            | `query_check_ins`                        | List check-ins                             |
@@ -1481,23 +1480,23 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/exercise-catalog`                                     | `search_exercise_catalog`                | Search exercise catalogue                  |
 | GET    | `/api/exercise-catalog/{key}`                               | `get_exercise_catalog_entry`             | Get exercise catalogue entry               |
 | GET    | `/api/exercise-timers`                                      | `list_exercise_timers`                   | List exercise timers                       |
-| GET    | `/api/feed`                                                 | `list_feed`                              | List my posts                              |
+| GET    | `/api/feed`                                                 | `list_posts`                             | List my posts                              |
 | POST   | `/api/feed/activities/{id}/preview`                         | `preview_activity_share`                 | Preview sharing an activity                |
 | GET    | `/api/feed/article-drafts`                                  | `list_article_drafts`                    | List my article drafts                     |
-| GET    | `/api/feed/article-drafts/{id}`                             | `get_article_draft`                      | Get an article draft                       |
+| GET    | `/api/feed/article-drafts/{id}`                             | `list_article_drafts`                    | Get an article draft                       |
 | POST   | `/api/feed/articles/preview`                                | `preview_article`                        | Preview an article                         |
 | GET    | `/api/feed/articles/{postId}/export`                        | `export_article_markdown`                | Export an article as markdown              |
 | POST   | `/api/feed/dashboards/preview`                              | `preview_dashboard_period_share`         | Preview sharing a dashboard period         |
 | POST   | `/api/feed/exercises/preview`                               | `preview_exercise_share`                 | Preview sharing an exercise                |
-| GET    | `/api/feed/followed-tags`                                   | `list_followed_tags`                     | List my followed hashtags                  |
-| GET    | `/api/feed/followers`                                       | `list_followers`                         | List my followers                          |
-| GET    | `/api/feed/following`                                       | `list_following`                         | List who I follow                          |
+| GET    | `/api/feed/followed-tags`                                   | `list_follows`                           | List my followed hashtags                  |
+| GET    | `/api/feed/followers`                                       | `list_follows`                           | List my followers                          |
+| GET    | `/api/feed/following`                                       | `list_follows`                           | List who I follow                          |
 | GET    | `/api/feed/images`                                          | `list_feed_images`                       | List my pictures                           |
-| GET    | `/api/feed/timeline`                                        | `list_timeline`                          | List the home timeline                     |
-| GET    | `/api/feed/timeline/{id}/replies`                           | `get_timeline_replies`                   | Read a timeline post's replies             |
+| GET    | `/api/feed/timeline`                                        | `list_posts`                             | List the home timeline                     |
+| GET    | `/api/feed/timeline/{id}/replies`                           | `get_post_replies`                       | Read a timeline post's replies             |
 | GET    | `/api/feed/{postId}`                                        | `get_feed_post`                          | Get a post                                 |
 | GET    | `/api/feed/{postId}/reactions`                              | `list_feed_post_reactions`               | List a post's reactions                    |
-| GET    | `/api/feed/{postId}/replies`                                | `get_feed_post_replies`                  | List a post's replies                      |
+| GET    | `/api/feed/{postId}/replies`                                | `get_post_replies`                       | List a post's replies                      |
 | GET    | `/api/food-items`                                           | `search_food_items`                      | Search food items                          |
 | GET    | `/api/food-items/recent-recipes`                            | `list_recent_recipes`                    | List recent recipes                        |
 | GET    | `/api/food-items/{id}`                                      | `get_food_item`                          | Get food item                              |
@@ -1538,15 +1537,15 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/metrics/{metric}/measurements`                        | `list_measurements`                      | List a metric's measurements               |
 | GET    | `/api/nextcloud/files/folder`                               | `get_nextcloud_files_folder`             | Get the Nextcloud folder of activity files |
 | GET    | `/api/note-templates`                                       | `list_note_templates`                    | List entry templates                       |
-| GET    | `/api/notes`                                                | `get_notes`, `query_notes`               | List comments                              |
-| GET    | `/api/notes/deleted`                                        | `list_deleted_notes`                     | List deleted comments                      |
+| GET    | `/api/notes`                                                | `search_notes`                           | List comments                              |
+| GET    | `/api/notes/deleted`                                        | `search_notes`                           | List deleted comments                      |
 | GET    | `/api/notes/link-suggestions`                               | `list_note_link_suggestions`             | List link suggestions over journal entries |
 | GET    | `/api/notes/search`                                         | `search_notes`                           | Search comments                            |
 | GET    | `/api/notes/tags`                                           | `list_note_tags`                         | List journal tags                          |
 | GET    | `/api/notes/{id}`                                           | `get_note`                               | Get a comment                              |
 | GET    | `/api/notes/{id}/attachments`                               | `list_deleted_note_attachments`          | List entry attachments                     |
 | GET    | `/api/notes/{id}/attachments/{attachment_id}`               | `get_note_attachment`                    | Get an entry attachment                    |
-| GET    | `/api/notes/{id}/link-suggestions`                          | `get_note_link_suggestions`              | Get link suggestions for a journal entry   |
+| GET    | `/api/notes/{id}/link-suggestions`                          | `list_note_link_suggestions`             | Get link suggestions for a journal entry   |
 | GET    | `/api/notes/{id}/neighbors`                                 | `get_note_neighbors`                     | Get the neighbouring Journal entries       |
 | GET    | `/api/notes/{id}/revisions`                                 | `list_note_revisions`                    | List comment revisions                     |
 | GET    | `/api/notifications`                                        | `list_notifications`                     | List notifications                         |
@@ -1558,7 +1557,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/people/{id}`                                          | `get_person`                             | Get a person                               |
 | GET    | `/api/people/{id}/activities`                               | `list_person_activities`                 | List a person's activities                 |
 | GET    | `/api/people/{id}/dates`                                    |                                          | List a person's dates                      |
-| GET    | `/api/people/{id}/posts`                                    | `list_person_posts`                      | List a person's posts                      |
+| GET    | `/api/people/{id}/posts`                                    | `list_posts`                             | List a person's posts                      |
 | GET    | `/api/period-summary`                                       | `query_period_summary`                   | Get period summary                         |
 | GET    | `/api/productivity`                                         | `query_productivity`                     | Get productivity data                      |
 | GET    | `/api/productivity/apps`                                    |                                          | List apps                                  |
@@ -1585,13 +1584,13 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/segments/{id}`                                        | `get_segment`                            | Get segment                                |
 | GET    | `/api/sensitivity-flags`                                    | `list_sensitivity_flags`                 | List sensitivity flags                     |
 | GET    | `/api/shared-dashboards`                                    | `list_shared_dashboards`                 | List shared dashboards                     |
-| GET    | `/api/shared-dashboards/{id}`                               | `get_shared_dashboard`                   | Get a shared dashboard                     |
+| GET    | `/api/shared-dashboards/{id}`                               | `list_shared_dashboards`                 | Get a shared dashboard                     |
 | GET    | `/api/shared-dashboards/{id}/data`                          | `get_dashboard_data`                     | Get shared dashboard data                  |
 | GET    | `/api/shared-exercises`                                     | `list_shared_exercises`                  | List shared exercises                      |
-| GET    | `/api/shared-exercises/{id}`                                | `get_shared_exercise`                    | Get a shared exercise                      |
+| GET    | `/api/shared-exercises/{id}`                                | `list_shared_exercises`                  | Get a shared exercise                      |
 | GET    | `/api/sleep-debt`                                           | `get_sleep_debt`                         | Get sleep debt                             |
 | GET    | `/api/strength-plans`                                       | `list_strength_plans`                    | List strength plans                        |
-| GET    | `/api/strength-plans/{id}`                                  | `get_strength_plan`                      | Get strength plan                          |
+| GET    | `/api/strength-plans/{id}`                                  | `list_strength_plans`                    | Get strength plan                          |
 | GET    | `/api/sync/activitywatch/status`                            |                                          | Get ActivityWatch sync status              |
 | GET    | `/api/sync/calendars/status`                                |                                          | Get calendar sync status                   |
 | GET    | `/api/sync/dropbox/status`                                  |                                          | Get Dropbox sync status                    |
@@ -1982,7 +1981,7 @@ Everything above, and these:
 | POST   | `/api/admin/federation/resend-post-updates` | `resend_post_updates`               | Re-send post Updates                         |
 | GET    | `/api/admin/imports`                        | `list_import_jobs`                  | List import jobs                             |
 | POST   | `/api/admin/imports/livsmedelsverket`       | `start_livsmedelsverket_import`     | Start a Livsmedelsverket import              |
-| GET    | `/api/admin/imports/{id}`                   | `get_import_job`                    | Get an import job                            |
+| GET    | `/api/admin/imports/{id}`                   | `list_import_jobs`                  | Get an import job                            |
 | GET    | `/api/admin/oidc-providers`                 | `list_oidc_providers`               | List sign-in providers (admin)               |
 | GET    | `/api/admin/public-tag-blocks`              | `list_public_tag_blocks`            | List tag page blocks                         |
 | POST   | `/api/admin/public-tag-blocks`              | `add_public_tag_block`              | Block an author or domain from the tag pages |

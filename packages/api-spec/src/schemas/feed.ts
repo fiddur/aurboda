@@ -1360,6 +1360,22 @@ export const followersQuerySchema = z
 
 export type FollowersQuery = z.infer<typeof followersQuerySchema>
 
+export const followKinds = ['following', 'followers', 'tags'] as const
+
+export type FollowKind = (typeof followKinds)[number]
+
+export const listFollowsToolSchema = z
+  .object({
+    kind: z.enum(followKinds).meta({
+      description:
+        'following: accounts you follow; followers: accounts that follow you; tags: hashtags you follow',
+    }),
+    status: followerStatusSchema.optional().meta({
+      description: 'Only for followers: `pending` (awaiting your approval), `accepted` or `all` (default)',
+    }),
+  })
+  .meta({ description: 'Input for listing follows over MCP', id: 'ListFollowsToolInput' })
+
 /**
  * A remote actor that follows this user. Internal delivery details (the
  * follower's inbox / shared-inbox URIs) are deliberately NOT exposed — only
@@ -1555,6 +1571,30 @@ export const publicTagPostsQuerySchema = z
   .meta({ description: 'Query of a public tag page listing', id: 'PublicTagPostsQuery' })
 
 export type PublicTagPostsQuery = z.infer<typeof publicTagPostsQuerySchema>
+
+export const postFeeds = ['mine', 'timeline', 'public_tag', 'person'] as const
+
+export type PostFeed = (typeof postFeeds)[number]
+
+export const listPostsToolSchema = z
+  .object({
+    cursor: feedPostsQuerySchema.shape.cursor.meta({
+      description: "Opaque cursor from a previous page's `next_cursor`; not for person",
+    }),
+    feed: z.enum(postFeeds).meta({
+      description:
+        'mine: published by you; timeline: received by you; public_tag: a public tag page; person: by one of your people',
+    }),
+    limit: feedPostsQuerySchema.shape.limit.unwrap().optional().meta({
+      description: 'Max posts to return (1–50, default 20); not for public_tag, whose pages are 20',
+    }),
+    person_id: z.string().optional().meta({ description: 'Only for person, which needs it: the person ID' }),
+    tag: hashtagInputSchema.optional().meta({
+      description:
+        'A hashtag such as `running`: public_tag needs it, and timeline lists only the entries carrying it',
+    }),
+  })
+  .meta({ description: 'Input for listing posts over MCP', id: 'ListPostsToolInput' })
 
 export const publicTagPostSchema = timelineEntrySchema
   .pick({

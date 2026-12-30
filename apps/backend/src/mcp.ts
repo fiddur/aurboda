@@ -7,7 +7,7 @@
  */
 import type { ChangelogRelease, HomeAssistantSyncResult, TokenNeed } from '@aurboda/api-spec'
 
-import { tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
+import { isAdminTool, tokenScopesAllow, toolNeeds } from '@aurboda/api-spec'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import {
@@ -85,6 +85,7 @@ import {
   missingToolNeed,
   READ_ONLY_CLIENT_INSTRUCTIONS,
   readOnlyClientMessage,
+  refuseAdminTools,
   refuseSessionOnlyTools,
   SESSION_ONLY_INSTRUCTIONS,
   sessionOnlyRefusals,
@@ -154,7 +155,7 @@ import { auditInfo } from './services/audit-log.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { validateAccessToken } from './services/oauth.ts'
-import { defaultPeopleDeps } from './services/people.ts'
+import { defaultPeopleDeps, listPersonPosts } from './services/people.ts'
 import { accountUploadLimiter } from './services/rate-limit.ts'
 import { getUserTimezone } from './services/settings.ts'
 import { isMutatingMcpTool, mcpToolCallNames } from './services/usage-channel.ts'
@@ -209,7 +210,7 @@ interface McpDeps {
   centralDb?: CentralDb
   authorizeApiToken?: ApiTokenAuth['authorizeTools']
   deductionQueue?: DeductionQueue
-  /** Open challenges from followed peers (`discover_challenges`). */
+  /** Open challenges from followed peers (`list_challenges`). */
   discoverChallenges?: DiscoverChallenges
   engineDeps?: DeductionEngineDeps
   feedDeliver?: FeedDeliver
@@ -347,7 +348,8 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
   registerReminderTools(server, user)
   registerCheckInTools(server, user, { ...checkInDeps, activityMutated: deps.onActivityMutated })
   registerTestRunTools(server, user)
-  registerPeopleTools(server, user, defaultPeopleDeps(deps.followActions?.resolve))
+  const peopleDeps = defaultPeopleDeps(deps.followActions?.resolve)
+  registerPeopleTools(server, user, peopleDeps)
   registerMealTools(server, user)
   registerNutrientRecommendationTools(server, user)
   if (deps.centralDb) {
@@ -399,6 +401,7 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
     followActions: deps.followActions,
     threadFederation: deps.threadFederation,
     followerActions: deps.followerActions,
+    listPersonPosts: (owner, personId, limit) => listPersonPosts(peopleDeps, owner, personId, limit),
     previewArticle: deps.previewArticle,
     publicTagActions: deps.publicTagActions,
     reactionActions: deps.reactionActions,
@@ -516,6 +519,15 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     res.status(refusal?.status ?? 401).json({ error: refusal?.message ?? 'Unauthorized' })
   }
 
+  /** False when it cannot be told: the tool then asks again, and answers that failure as any other. */
+  const isKnownNonAdmin = async (user: string): Promise<boolean> => {
+    try {
+      return (await deps.centralDb?.isAdmin(user)) === false
+    } catch {
+      return false
+    }
+  }
+
   const parseBody = json({ limit: '4mb' })
 
   // The credential comes first, so a caller without one cannot make the server parse a body.
@@ -542,6 +554,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       deps.accountGate && tools.some(isMutatingMcpTool) ? await safeRefusal(deps.accountGate, user) : null
 
     const server = createMcpServer(res.locals.credential, deps)
+    if (tools.some(isAdminTool) && (await isKnownNonAdmin(user))) refuseAdminTools(server)
     if (refusal) refuseMutatingTools(server, refusal)
     limitTools(server, scopes, (need) =>
       kind === 'oauth' ? readOnlyClientMessage(need) : apiTokenToolMessage(scopes, need),

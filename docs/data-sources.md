@@ -74,7 +74,7 @@ Livsmedelsverket food library.
 
 **Pull-based sources** (Oura, Garmin, Strava, RescueTime, Last.fm, Calendars, [Nextcloud](./nextcloud.md), Gravl, Withings, [Dropbox](./dropbox.md), [Wahoo](./wahoo.md), Home Assistant, Weather) support:
 
-- **Manual sync** via REST API (`POST /api/sync/{provider}`) or MCP tool (`sync_{provider}`)
+- **Manual sync** via REST API (`POST /api/sync/{provider}`) or the MCP tool `sync_source` with the `provider`
 - **Background polling**: a scheduler ticks every 5 minutes and syncs whatever is older than its poll interval. The interval is a user setting, `sync_intervals`, keyed by provider (`gravl`, `garmin`, `oura`, `rescuetime`, `lastfm`, `calendar`, `nextcloud`, `dropbox`, `wahoo`, `home_assistant`, `weather`, `withings`) with `default` as the fallback; the server default is 30 minutes (10 for [Home Assistant](./home-assistant.md), 60 for [Withings](./withings.md), which never polls more often than every 10 minutes, 180 for [Weather](./open-meteo.md)). Set it per source on that source's page under Data Sources, or the default on the Data Sources page. Five minutes is the smallest interval, 24 hours the largest. Sources the user has not connected are skipped without any audit entry or sync state. A second per-source setting, `sync_stale_days`, says when a source that has gone quiet raises an alert; see [Sync alerts](#sync-alerts).
 - **Auto-sync before queries** with the same interval, so a query never reads data staler than the user's setting even if the scheduler is off (no job queue). Home Assistant and Weather are the exceptions: they are polled by the scheduler and synced by hand only.
 - **Full resync** option to re-fetch historical data
