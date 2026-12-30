@@ -12,6 +12,8 @@ import { isDeepStrictEqual } from 'node:util'
 
 import type { Activity, MergedActivity } from '../types.ts'
 
+import { STAGE_TOTAL_KEYS } from '../../services/plausibility.ts'
+
 /** Max start_time difference (ms) for cross-source merge eligibility. */
 const CROSS_MERGE_THRESHOLD_MS = 120_000
 
@@ -28,6 +30,7 @@ export const CROSS_MERGE_SOURCES = new Set([
   'manual',
   'oura',
   'polar',
+  'sleep_as_android',
   'strava',
 ])
 
@@ -40,7 +43,7 @@ export const CROSS_MERGEABLE_CATEGORIES = new Set<string>(['exercise', 'meditati
  *   health_connect, google_fit, apple_health — generic aggregators; often duplicated by a specific source
  *   oura, google_health — activity detection is inferred from sensors, not explicit
  *   strava — explicit exercise entry, but usually downstream of Garmin
- *   garmin, polar — raw device data, richest metrics
+ *   garmin, polar, sleep_as_android — raw device data, richest metrics
  *   gravl — the user's own log of a strength session (sets), explicit like a manual entry
  *   deduction-rule / manual — explicit user intent
  *   aurboda — edited inside the app, most authoritative
@@ -54,6 +57,7 @@ const SOURCE_PRIORITY: Record<string, number> = {
   strava: 3,
   garmin: 4,
   polar: 4,
+  sleep_as_android: 4,
   gravl: 5,
   'deduction-rule': 6,
   manual: 7,
@@ -321,8 +325,24 @@ const DISCRETE_SESSION_SOURCES = new Set<DataSource>([
   'strava',
 ])
 
-const bridgesTouch = (a: Activity, b: Activity): boolean =>
-  !DISCRETE_SESSION_SOURCES.has(a.source) || !DISCRETE_SESSION_SOURCES.has(b.source)
+const isRecording = (a: Activity): boolean => a.source === 'sleep_as_android'
+
+/** The ids of the rows that hold the user's edit of a Sleep as Android session. */
+const editedRecordingIds = (activities: Activity[]): Set<string> => {
+  const recordings = new Set(activities.filter(isRecording).map((a) => a.id))
+  return new Set(
+    activities.flatMap((a) =>
+      a.id && a.source === 'aurboda' && a.override_target_ids?.some((id) => recordings.has(id)) ? [a.id] : [],
+    ),
+  )
+}
+
+const isEdit = (a: Activity, edits: Set<string>): boolean => a.id !== undefined && edits.has(a.id)
+
+/** Never for a Sleep as Android session: a copy of the session before it ends exactly where it begins. */
+const bridgesTouch = (a: Activity, b: Activity, edits: Set<string>): boolean =>
+  ![a, b].some((row) => isRecording(row) || isEdit(row, edits)) &&
+  (!DISCRETE_SESSION_SOURCES.has(a.source) || !DISCRETE_SESSION_SOURCES.has(b.source))
 
 const isPointInTime = (a: Activity): boolean => !a.end_time || a.end_time.getTime() === a.start_time.getTime()
 
@@ -401,6 +421,110 @@ const clusterSameInstantPoints = (
 }
 
 /**
+ * Sources whose sleeps are read back from another app or guessed from a sensor, and so give way to a
+ * Sleep as Android recording. Garmin and Oura, which measure the night themselves, are not among them.
+ */
+const PASSED_ON_SLEEP_SOURCES = new Set<DataSource>([
+  'apple_health',
+  'google_fit',
+  'google_health',
+  'health_connect',
+  'withings',
+])
+
+/** Health Connect's light, deep and REM. A timeline of only awake and sleeping tells no phases. */
+const SLEEP_PHASES = new Set<unknown>([4, 5, 6])
+
+/** Told by a timeline, or by a total per phase, which is all a Withings export holds. */
+const hasSleepPhases = ({ data }: Activity): boolean =>
+  (Array.isArray(data?.stages) &&
+    data.stages.some((s: { stage?: unknown } | null) => SLEEP_PHASES.has(s?.stage))) ||
+  STAGE_TOTAL_KEYS.some((key) => Number(data?.[key]) > 0)
+
+const sharedMs = (a: Activity, b: Activity): number =>
+  Math.min((a.end_time ?? a.start_time).getTime(), (b.end_time ?? b.start_time).getTime()) -
+  Math.max(a.start_time.getTime(), b.start_time.getTime())
+
+/** Whether [sleep] holds more than half of [recording]. */
+const coversMost = (sleep: Activity, recording: Activity): boolean =>
+  sharedMs(sleep, recording) > durationMs(recording) / 2
+
+const mostOverlapping = (sleep: Activity, among: MergedActivity[]): MergedActivity | undefined =>
+  among
+    .filter((other) => other !== sleep && sharedMs(other, sleep) > 0)
+    .toSorted((a, b) => sharedMs(b, sleep) - sharedMs(a, sleep))[0]
+
+const isPassedOn = (a: Activity): boolean => PASSED_ON_SLEEP_SOURCES.has(a.source)
+
+/** Folds each sleep that `givesWay` into the leader it overlaps most, as `source_ids`. Returns what is left. */
+const foldSleeps = (
+  sleeps: MergedActivity[],
+  leaders: MergedActivity[],
+  givesWay: (a: Activity) => boolean,
+): MergedActivity[] =>
+  sleeps.filter((sleep) => {
+    const leader = givesWay(sleep) && !leaders.includes(sleep) ? mostOverlapping(sleep, leaders) : undefined
+    if (leader) leader.source_ids = [...memberIds(leader), ...memberIds(sleep)]
+    return !leader
+  })
+
+/**
+ * Folds each sleep an edit targets into that edit, for a read whose cross-source pass has not joined them. The
+ * link decides and not the overlap, as the user may have moved the edit away from the sleeps it covers.
+ */
+const foldEditedSleeps = (sleeps: MergedActivity[], edits: MergedActivity[]): MergedActivity[] =>
+  sleeps.filter((sleep) => {
+    const edit = edits.find((e) => e !== sleep && isOverrideLinked(e, sleep))
+    if (edit) edit.source_ids = [...memberIds(edit), ...memberIds(sleep)]
+    return !edit
+  })
+
+/**
+ * Settles which sleep leads where a Sleep as Android recording overlaps passed-on ones. The leader keeps its
+ * own times, title and stages, since the other may span two recordings, start earlier or hold no stages.
+ * A recording with sleep phases leads. Sleep as Android also saves sleeps without phases, and there a
+ * passed-on sleep that has them and covers most of the recording leads, and otherwise the recording: a
+ * fragment of the night with phases does not stand for the night. A recording the user edited leads whether or
+ * not the edit holds phases. Sleeps that no recording overlaps, and those of other sources, pass through.
+ */
+const foldSleepsAroundRecordings = (sleeps: MergedActivity[], editIds: Set<string>): MergedActivity[] => {
+  if (!sleeps.some((a) => isRecording(a) || isEdit(a, editIds))) return sleeps
+  const rows = sleeps.map((a) => ({ ...a }))
+  const edits = rows.filter((a) => isEdit(a, editIds))
+  const all = foldEditedSleeps(rows, edits)
+  const measured = [...edits, ...all.filter((a) => isRecording(a) && hasSleepPhases(a))]
+  const estimated = all.filter((a) => isRecording(a) && !hasSleepPhases(a))
+
+  const afterMeasured = foldSleeps(all, measured, isPassedOn)
+  const fillIns = afterMeasured.filter(
+    (a) => isPassedOn(a) && hasSleepPhases(a) && estimated.some((r) => coversMost(a, r)),
+  )
+  // A passed-on sleep without phases follows whichever leader it overlaps, a recording only one that covers it.
+  const afterFillIns = foldSleeps(
+    afterMeasured,
+    fillIns,
+    (a) => !hasSleepPhases(a) && (isRecording(a) ? fillIns.some((f) => coversMost(f, a)) : isPassedOn(a)),
+  )
+  return foldSleeps(
+    afterFillIns,
+    estimated.filter((a) => afterFillIns.includes(a)),
+    (a) => isPassedOn(a) && !fillIns.includes(a),
+  )
+}
+
+/**
+ * The members of a merge group whose times, title and data the merged activity shows, in the order given: the
+ * user's edit when there is one, and around a Sleep as Android session the sleeps that did not give way.
+ * Every member of any other group.
+ */
+export const leadingMembers = (members: Activity[]): Activity[] => {
+  const override = pickOverrideWinner(members)
+  if (override) return [override]
+  const leading = new Set(foldSleepsAroundRecordings(members, editedRecordingIds(members)).map((a) => a.id))
+  return members.filter((a) => leading.has(a.id))
+}
+
+/**
  * When the same activity is logged in multiple apps (e.g., Polar for HR data
  * and Gravl for workout details), this function merges them into a single
  * activity using the earliest start time and latest end time.
@@ -421,6 +545,7 @@ const mergeSettledActivities = (
   if (activities.length === 0) return []
 
   const input = categoryMap ? mergeCrossSources(activities, categoryMap) : activities
+  const edits = editedRecordingIds(activities)
 
   const byType = new Map<string, Activity[]>()
   for (const a of input) {
@@ -429,7 +554,8 @@ const mergeSettledActivities = (
 
   const result: MergedActivity[] = []
 
-  for (const [, typeActivities] of byType) {
+  for (const [type, sameType] of byType) {
+    const typeActivities = type === 'sleep' ? foldSleepsAroundRecordings(sameType, edits) : sameType
     const { detached, rows: sorted } = clusterSameInstantPoints(typeActivities.toSorted(byStartThenLongest))
 
     let current: MergedActivity = { ...sorted[0] }
@@ -446,7 +572,7 @@ const mergeSettledActivities = (
       const overlaps = currentEnd > nextStart || sharesStart
       const touches = currentEnd === nextStart
 
-      if (!separateEvent && (overlaps || (touches && bridgesTouch(endingRow, next)))) {
+      if (!separateEvent && (overlaps || (touches && bridgesTouch(endingRow, next, edits)))) {
         const nextEnd = next.end_time?.getTime()
         if (nextEnd !== undefined && nextEnd >= currentEnd) endingRow = next
         if (
@@ -562,5 +688,9 @@ export const findMergedGroupForActivity = (
     .sort((a, b) => a.start_time.getTime() - b.start_time.getTime())
 }
 
-/** Cheap eligibility check: activity is a candidate for cross-source/same-type merge. */
-export const isSupersedable = (a: Activity): boolean => CROSS_MERGE_SOURCES.has(a.source)
+/**
+ * Cheap eligibility check: activity is a candidate for cross-source/same-type merge. A sleep is one from
+ * every source, so a Withings night that arrives after the same night from another source is marked too.
+ */
+export const isSupersedable = (a: Activity): boolean =>
+  CROSS_MERGE_SOURCES.has(a.source) || a.activity_type === 'sleep'

@@ -18,8 +18,7 @@ vi.mock('../db/index.ts', async () => ({
   getAllActivityTypeNames: vi.fn().mockResolvedValue(['running']),
   getNearbyActivities: vi.fn(),
   getRouteForActivity: vi.fn().mockResolvedValue(null),
-  pickOverrideWinner: (await vi.importActual<typeof MergeModule>('../db/activities/merge.ts'))
-    .pickOverrideWinner,
+  leadingMembers: (await vi.importActual<typeof MergeModule>('../db/activities/merge.ts')).leadingMembers,
   blendGroupData: (await vi.importActual<typeof MergeModule>('../db/activities/merge.ts')).blendGroupData,
 }))
 
@@ -422,6 +421,56 @@ describe('journal entries on the activity detail', () => {
 
     expect(res.status).toBe(200)
     expect(res.body.data.journal_entries).toEqual([entry])
+  })
+})
+
+describe('GET /activities/merged:id of a Sleep as Android session with a longer copy', () => {
+  const COPY_ID = '1f5c2e8a-3b4d-4e6f-9a0b-1c2d3e4f5a6b'
+  const night = (overrides: Record<string, unknown>) =>
+    activityRow({
+      activity_type: 'sleep',
+      start_time: new Date('2026-06-08T21:00:00Z'),
+      ...overrides,
+    }) as NonNullable<Awaited<ReturnType<typeof db.getActivityById>>>
+  const session = night({
+    data: { stages: [{ stage: 5 }] },
+    end_time: new Date('2026-06-09T05:00:00Z'),
+    source: 'sleep_as_android',
+    title: 'Sleep as Android',
+  })
+  const copy = night({
+    data: { copied: true, stages: [{ stage: 4 }] },
+    end_time: new Date('2026-06-09T05:30:00Z'),
+    id: COPY_ID,
+    source: 'health_connect',
+    title: 'Sleep',
+  })
+
+  test('shows the times, title and stages of the session, with the copy as a source', async () => {
+    vi.clearAllMocks()
+    vi.mocked(queries.computeActivityDetailMetrics).mockResolvedValue(
+      {} as Awaited<ReturnType<typeof queries.computeActivityDetailMetrics>>,
+    )
+    vi.mocked(queries.getCommentsMap).mockResolvedValue(new Map())
+    vi.mocked(queries.dedupeCommentsForIds).mockReturnValue([])
+    vi.mocked(db.getActivityById).mockResolvedValue(session)
+    vi.mocked(db.getOverlappingActivities).mockResolvedValue([copy, session])
+
+    const { data } = (await supertest(buildApp()).get(`/activities/merged:${ACTIVITY_ID}`)).body
+
+    expect(data).toMatchObject({
+      data: session.data,
+      merged_end_time: '2026-06-09T05:00:00.000Z',
+      merged_start_time: '2026-06-08T21:00:00.000Z',
+      title: 'Sleep as Android',
+    })
+    expect(data.data).not.toHaveProperty('copied')
+    expect(data.source_records).toHaveLength(2)
+    expect(queries.computeActivityDetailMetrics).toHaveBeenLastCalledWith('tester', {
+      data: session.data,
+      end_time: session.end_time,
+      start_time: session.start_time,
+    })
   })
 })
 
