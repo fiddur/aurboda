@@ -139,7 +139,8 @@ user whose browser is not subscribed; while the page is open the dropdown leaves
 app's embedded pages (the app delivers natively), in a browser without the Push API, or when the
 server does not offer push. On an iPhone or iPad, push works only for a web app added to the home
 screen, which the text says. Signing out unsubscribes the browser and takes its Aurboda notifications
-off the screen. A browser that could not finish that, being offline for example, unsubscribes the next time
+off the screen; the Android app does the same with the phone's shade ([Notifications in the app](../android-app.md#notifications)).
+A browser that could not finish that, being offline for example, unsubscribes the next time
 Aurboda opens in it. After signing in again, turn push on again in Settings. Also, a subscription
 that the signed-in account does not list (another account used the browser, or it was removed from
 elsewhere) is dropped when the app loads and before enabling, so one account's notifications never
