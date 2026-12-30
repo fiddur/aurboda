@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { fetchOwnChallengeTests } from '../../state/api'
+import { onlyFrom } from '../Fitness/editModel'
 import { missingNotices, rowActions } from '../Fitness/fitnessModel'
 import '../Fitness/style.scss'
 import { testsWithoutResult, withoutResultLabel } from './own-tests'
@@ -41,7 +42,10 @@ function TestsToAdd({ challengeUrl }: { challengeUrl: string }) {
         {(showAll ? tests : tests.slice(0, FIRST_SHOWN)).map((row) => (
           <li key={row.id} class="fitness-row">
             <div class="fitness-row-head">
-              <span class="fitness-row-name">{row.name}</span>
+              <span class="fitness-row-name">
+                {row.name}
+                {onlyFrom(row) && <span class="fitness-muted"> {onlyFrom(row)}</span>}
+              </span>
               <span class="fitness-row-end">
                 {rowActions(row).map((a) => (
                   <a key={a.label} href={a.href} class="fitness-pill fitness-pill--action">

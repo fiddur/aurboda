@@ -181,8 +181,9 @@ the page.
 sent, but it can be worked out from the points, and so can the height, bodyweight or sex a level depends on:
 two tests on the same metric, one with a fixed level and one relative to bodyweight, give the bodyweight. The
 join page names all of it. The names of the tests are the host's, so the page shows beside each name what the
-test reads, both sides of a left/right test, and the level its points are counted against. A host keeps only
-ids its spec has and finite numbers, clamped to 0 to 200, whatever a member's server sends.
+test reads, both sides of a left/right test, and the level its points are counted against. A test limited to
+certain data sources says so there and under "Your tests", as a member with another device gets no result on it. A
+host keeps only ids its spec has and finite numbers, clamped to 0 to 200, whatever a member's server sends.
 
 **Your own tests** (`GET /challenges/own-tests?challenge_url=`, MCP `get_challenge` with `challenge_url` and
 `view: "own_tests"`) are your computed rows for a challenge you host or have joined, with values, units,
