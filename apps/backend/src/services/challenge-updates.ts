@@ -200,11 +200,9 @@ const updateChallengeThread = async (
   const { rows, total } = await deps.rowsOf(user, challenge, now)
   const firstLook = record.spec_key === null ? record.enabled_at : now
   const { best, improvements } = milestones({
-    best: isNew ? bestAt(rows, firstLook) : record.best,
+    best: isNew ? bestAt(rows, firstLook, now) : record.best,
     now,
     rows,
-    // Not the last post: a set logged in a session that goes on after it has the time the session started.
-    since: record.enabled_at,
   })
   const read = { ...record, ...(isNew && NOTHING_PENDING), best, spec_key, stamp }
   const state = withPending(read, improvements, now)

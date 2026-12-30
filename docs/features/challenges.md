@@ -751,10 +751,10 @@ challenge, that beats the best value announced or already there when the posts w
 | A test whose latest result is the mean of a week's readings, such as resting heart rate | 3 points          |
 | The record of an exercise                                                               | any gain          |
 
-The result must be from after the switch was turned on and from the last 48 hours. Older results that are
-imported or synced late raise the best value and are not posted; so does the first result of a test. A value
-that goes down and up again is not posted twice. When an announced value is corrected downwards, the next
-gain is measured from the corrected one.
+The result must be from the last 48 hours. Older results that are imported or synced late raise the best
+value and are not posted; so does the first result of a test, and a weighing that makes a result from before
+it worth more points. A value that goes down and up again is not posted twice. When an announced value is
+corrected downwards, the next gain is measured from the corrected one.
 
 **When:** once an improvement has stood unchanged for 20 minutes, so two tests of one session are one post
 and a typing mistake that is corrected is none. At most one post per challenge and day, in the member's

@@ -25,8 +25,6 @@ const row = (id: string, levels: [hoursAgo: number, value: number][], step = 1):
   step,
 })
 
-const since = ago(100)
-
 describe('milestones', () => {
   test('is a result that beats the best announced by a point', () => {
     const rows = [
@@ -36,7 +34,7 @@ describe('milestones', () => {
       ]),
       row('b', [[500, 50]]),
     ]
-    expect(milestones({ best: { a: 60, b: 50 }, now, rows, since })).toEqual({
+    expect(milestones({ best: { a: 60, b: 50 }, now, rows })).toEqual({
       best: { a: 60, b: 50 },
       improvements: [{ from: 60, id: 'a', to: 68 }],
     })
@@ -50,11 +48,9 @@ describe('milestones', () => {
       [2, 105],
     ]
     expect(
-      milestones({ best: { rhr: 100 }, now, rows: [row('rhr', levels.slice(0, 2))], since }).improvements,
+      milestones({ best: { rhr: 100 }, now, rows: [row('rhr', levels.slice(0, 2))] }).improvements,
     ).toHaveLength(1)
-    expect(milestones({ best: { rhr: 105 }, now, rows: [row('rhr', levels)], since }).improvements).toEqual(
-      [],
-    )
+    expect(milestones({ best: { rhr: 105 }, now, rows: [row('rhr', levels)] }).improvements).toEqual([])
   })
 
   test('a mean of a week needs three points, an exercise record any gain', () => {
@@ -63,7 +59,7 @@ describe('milestones', () => {
       [2, 72],
     ]
     const of = (step: number) =>
-      milestones({ best: { a: 70 }, now, rows: [row('a', levels, step)], since }).improvements.length
+      milestones({ best: { a: 70 }, now, rows: [row('a', levels, step)] }).improvements.length
     expect(of(MILESTONE_SMOOTHED_POINTS)).toBe(0)
     expect(of(0)).toBe(1)
   })
@@ -76,22 +72,19 @@ describe('milestones', () => {
         [2, 61.2],
       ]),
     ]
-    expect(milestones({ best: { chest: 60 }, now, rows, since }).improvements).toEqual([
+    expect(milestones({ best: { chest: 60 }, now, rows }).improvements).toEqual([
       { from: 60, id: 'chest', to: 61.2 },
     ])
   })
 
-  test.each([
-    ['older than 48 hours', since, 49],
-    ['from before the last post or the switch', ago(1), 2],
-  ])('a result %s is no news and raises the best', (_, from, hours) => {
+  test('a result older than 48 hours is no news and raises the best', () => {
     const rows = [
       row('a', [
         [500, 60],
-        [hours, 90],
+        [49, 90],
       ]),
     ]
-    expect(milestones({ best: { a: 60 }, now, rows, since: from })).toEqual({
+    expect(milestones({ best: { a: 60 }, now, rows })).toEqual({
       best: { a: 90 },
       improvements: [],
     })
@@ -105,17 +98,15 @@ describe('milestones', () => {
         [2, 85],
       ]),
     ]
-    expect(milestones({ best: { a: 60 }, now, rows, since }).improvements).toEqual([
-      { from: 80, id: 'a', to: 85 },
-    ])
+    expect(milestones({ best: { a: 60 }, now, rows }).improvements).toEqual([{ from: 80, id: 'a', to: 85 }])
   })
 
   test('a first result sets the best, and the rest of its first day counts as the start', () => {
-    expect(milestones({ best: {}, now, rows: [row('new', [[2, 60]])], since })).toEqual({
+    expect(milestones({ best: {}, now, rows: [row('new', [[2, 60]])] })).toEqual({
       best: { new: 60 },
       improvements: [],
     })
-    expect(milestones({ best: { new: 60 }, now, rows: [row('new', [[1, 70]])], since })).toEqual({
+    expect(milestones({ best: { new: 60 }, now, rows: [row('new', [[1, 70]])] })).toEqual({
       best: { new: 70 },
       improvements: [],
     })
@@ -126,13 +117,43 @@ describe('milestones', () => {
       [500, 60],
       [30, 84],
     ]
-    expect(milestones({ best: { a: 600 }, now, rows: [row('a', levels)], since })).toEqual({
+    expect(milestones({ best: { a: 600 }, now, rows: [row('a', levels)] })).toEqual({
       best: { a: 84 },
       improvements: [],
     })
-    expect(
-      milestones({ best: { a: 84 }, now, rows: [row('a', [...levels, [1, 90]])], since }).improvements,
-    ).toEqual([{ from: 84, id: 'a', to: 90 }])
+    expect(milestones({ best: { a: 84 }, now, rows: [row('a', [...levels, [1, 90]])] }).improvements).toEqual(
+      [{ from: 84, id: 'a', to: 90 }],
+    )
+  })
+})
+
+describe('milestones where points follow the bodyweight', () => {
+  const start = { at: ago(500), value: 70 }
+  const tested = { at: ago(20), value: 80 }
+  const weighed = (value: number) => ({ at: ago(20), rescored: true, value })
+  const of = (best: number, ...levels: MilestoneRow['levels']) =>
+    milestones({ best: { a: best }, now, rows: [{ id: 'a', levels: [start, ...levels], step: 1 }] })
+
+  test('more points for a result that was announced raise the best and are no improvement', () => {
+    expect(of(80, tested, weighed(82))).toEqual({ best: { a: 82 }, improvements: [] })
+    expect(of(82, tested, weighed(82), { at: ago(1), value: 85 }).improvements).toEqual([
+      { from: 82, id: 'a', to: 85 },
+    ])
+  })
+
+  test('a result that was not announced yet is told with the points it is worth now', () => {
+    expect(of(70, tested, weighed(82))).toEqual({
+      best: { a: 70 },
+      improvements: [{ from: 70, id: 'a', to: 82 }],
+    })
+    expect(of(70, tested, weighed(70.5)).improvements).toEqual([])
+  })
+
+  test('a weighing before the first test is no improvement', () => {
+    expect(of(70, { at: ago(500), rescored: true, value: 75 })).toEqual({
+      best: { a: 75 },
+      improvements: [],
+    })
   })
 })
 
@@ -147,7 +168,7 @@ describe('bestAt', () => {
       ]),
       row('first', [[1, 50]]),
     ]
-    expect(bestAt(rows, since)).toEqual({ a: 70, first: 50 })
+    expect(bestAt(rows, ago(100), now)).toEqual({ a: 70, first: 50 })
   })
 
   test('has all that is there of a value stored once a day', () => {
@@ -155,7 +176,15 @@ describe('bestAt', () => {
       [500, 60],
       [0, 70],
     ])
-    expect(bestAt([{ ...chest, daily: true }], since)).toEqual({ chest: 70 })
+    expect(bestAt([{ ...chest, daily: true }], ago(100), now)).toEqual({ chest: 70 })
+  })
+
+  test('has a value that is dated noon of the day before it is noon', () => {
+    const vo2 = row(SINGLE_ROW, [
+      [500, 44],
+      [-3, 46],
+    ])
+    expect(bestAt([vo2], ago(1), now)).toEqual({ [SINGLE_ROW]: 46 })
   })
 })
 

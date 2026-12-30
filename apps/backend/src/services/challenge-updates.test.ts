@@ -271,6 +271,14 @@ describe('postChallengeUpdates', () => {
     expect(s.record()?.best).toEqual({ hang: 80, plank: 70 })
   })
 
+  test('a value dated earlier on the day of switching on is posted when it comes after it', async () => {
+    const s = await started('2026-03-10T15:00:00Z')
+    s.at('2026-03-10T19:00:00Z')
+    s.measure('hang', 80, 7)
+    await s.sweep(HOUR)
+    expect(s.posts.map(({ message }) => message)).toEqual(['Improved hang from 60 to 80 points (+20).'])
+  })
+
   test('a host that does not answer is asked again in an hour, and hears of it once', async () => {
     const s = await started()
     s.post.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(false)
@@ -342,11 +350,28 @@ describe('postChallengeUpdates', () => {
     await s.sweep(HOUR)
     expect(s.posts.map(({ at }) => at)).toEqual(['2026-04-01T00:10:00.000Z'])
 
-    const late = await started('2026-03-31T23:40:00Z')
-    late.at('2026-04-01T12:10:00Z')
-    late.measure('hang', 80, 13)
-    await late.sweep(2 * HOUR)
-    expect(late.posts).toEqual([])
+    for (const [synced, posts] of [
+      ['2026-04-01T11:00:00Z', 1],
+      ['2026-04-01T12:00:00Z', 0],
+    ] as const) {
+      const late = await started('2026-03-31T20:00:00Z')
+      late.at(synced)
+      late.measure('hang', 80, 13)
+      await late.sweep(2 * HOUR)
+      expect(late.posts).toHaveLength(posts)
+    }
+  })
+
+  test('what the limit of a day held back on the last evening is posted the morning after the end', async () => {
+    const s = await started('2026-03-31T18:00:00Z')
+    s.measure('hang', 80)
+    await s.sweep(2 * HOUR)
+    s.measure('plank', 75)
+    await s.sweep(24 * HOUR)
+    expect(s.posts).toEqual([
+      { at: '2026-03-31T18:30:00.000Z', message: 'Improved hang from 60 to 80 points (+20).' },
+      { at: '2026-04-01T08:00:00.000Z', message: 'Improved plank from 60 to 75 points (+15).' },
+    ])
   })
 
   test('one hosted challenge that fails does not stop the others, and is told', async () => {

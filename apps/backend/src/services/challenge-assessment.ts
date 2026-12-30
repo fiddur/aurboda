@@ -169,7 +169,10 @@ const rowTrack = (row: ScorecardRow, input: RowInput): RowTrack => {
     if (result) held[result.side] = result.value
     const before = points
     points = pointsAt(at) ?? points
-    if (points !== before) levels.push({ at: result ? at : levels[levels.length - 1].at, value: points })
+    if (points !== before) {
+      const level = result ? { at } : { at: levels[levels.length - 1].at, rescored: true }
+      levels.push({ ...level, value: points })
+    }
     return { at, points }
   })
   return {
@@ -227,9 +230,9 @@ export const assessmentMilestoneRows = (input: RowInput): MilestoneRows => {
         : [
             {
               id,
-              levels: levels.map(({ at, value }) => ({
-                at,
-                value: Math.min(value, SCORECARD_AREA_POINTS_CAP),
+              levels: levels.map((level) => ({
+                ...level,
+                value: Math.min(level.value, SCORECARD_AREA_POINTS_CAP),
               })),
               step: isMean ? MILESTONE_SMOOTHED_POINTS : MILESTONE_POINTS,
             },

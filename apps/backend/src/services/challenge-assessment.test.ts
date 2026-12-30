@@ -487,7 +487,7 @@ describe('assessmentMilestoneRows', () => {
     expect(rows[0].levels).toEqual([
       { at: start, value: 60 },
       { at: at('2026-03-10'), value: 80 },
-      { at: at('2026-03-10'), value: 100 },
+      { at: at('2026-03-10'), rescored: true, value: 100 },
     ])
   })
 })

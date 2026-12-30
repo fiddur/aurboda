@@ -42,6 +42,8 @@ export const SINGLE_ROW = 'score'
 export interface Level {
   /** When the result behind the value is from */
   at: Date
+  /** The result of the level before it, worth other points as the bodyweight or height changed: no news */
+  rescored?: boolean
   value: number
 }
 
@@ -75,40 +77,47 @@ const round2 = (value: number): number => Math.round(value * 100) / 100
 
 const highest = (levels: readonly Level[]): number => Math.max(...levels.map(({ value }) => value))
 
-/** The best a member had at `at`, when posts are switched on: nothing of it is news. */
-export const bestAt = (rows: readonly MilestoneRow[], at: Date): RowValues =>
+/**
+ * The best a member had at `at`, when posts are switched on, read at `now`: nothing of it is news. A result
+ * dated later than now is there already: a source that gives one value a day may date it noon.
+ */
+export const bestAt = (rows: readonly MilestoneRow[], at: Date, now: Date): RowValues =>
   Object.fromEntries(
     rows.map(({ daily, id, levels }) => [
       id,
-      highest(levels.filter((level, i) => i === 0 || daily || level.at <= at)),
+      highest(levels.filter((level, i) => i === 0 || daily || level.at <= at || level.at > now)),
     ]),
   )
 
 /**
- * The rows that beat the best value already announced (`best`) with a result from after `since` and from the
- * last 48 hours. A better value from an older result raises `best` and is no improvement; a first result
- * sets it. A value that was announced and is no longer among the results, as it was corrected, does not count.
+ * The rows that beat the best value already announced (`best`) with a result from the last 48 hours. A better
+ * value from an older result, or from an announced one that is worth more by now, raises `best` and is no
+ * improvement; a first result sets it. A value that was announced and is no longer among the results, as it
+ * was corrected, does not count.
  */
 export const milestones = ({
   best,
   now,
   rows,
-  since,
 }: {
   best: RowValues
   now: Date
   rows: readonly MilestoneRow[]
-  since: Date
 }): { best: RowValues; improvements: Milestone[] } => {
-  const newsFrom = Math.max(since.getTime(), now.getTime() - MILESTONE_MAX_AGE_MS)
-  const isNews = ({ at }: Level): boolean => at.getTime() > newsFrom
+  const isNews = ({ at }: Level): boolean => now.getTime() - at.getTime() < MILESTONE_MAX_AGE_MS
   const results = rows.map((row) => {
     const beats = (value: number, held: number): boolean => value > held && round2(value - held) >= row.step
     const announced = Math.max(Math.min(best[row.id] ?? -Infinity, highest(row.levels)), row.levels[0].value)
     const old = highest(row.levels.filter((level) => !isNews(level)))
-    const held = beats(old, announced) ? old : announced
-    const current = row.levels[row.levels.length - 1]
-    return { held, id: row.id, to: isNews(current) && beats(current.value, held) ? current.value : null }
+    const { gained, held } = row.levels.filter(isNews).reduce(
+      (before, { rescored, value }) => {
+        if (!rescored) return { ...before, gained: beats(value, before.held) }
+        return before.gained ? before : { ...before, held: Math.max(before.held, value) }
+      },
+      { gained: false, held: beats(old, announced) ? old : announced },
+    )
+    const current = row.levels[row.levels.length - 1].value
+    return { held, id: row.id, to: gained && beats(current, held) ? current : null }
   })
   return {
     best: { ...best, ...Object.fromEntries(results.map(({ held, id }) => [id, held])) },
