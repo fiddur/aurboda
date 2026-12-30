@@ -2,21 +2,6 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { McpServer } from './helpers.ts'
 
-vi.mock('../services/central-db.ts', () => ({
-  getCentralDb: () => ({ getLastFmApiKey: vi.fn().mockResolvedValue('api-key') }),
-}))
-
-vi.mock('../services/settings.ts', () => ({
-  getSettings: vi.fn().mockResolvedValue({ lastfm_username: 'bob' }),
-}))
-
-vi.mock('../integrations/lastfm/sync.ts', () => ({
-  DEFAULT_SYNC_HISTORY_DAYS: 30,
-  syncLastFmData: vi.fn(),
-}))
-
-vi.mock('../integrations/ical/sync.ts', () => ({ syncAllCalendars: vi.fn() }))
-
 vi.mock('../services/sync-states.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof SyncStates>()),
   getVisibleSyncStates: vi.fn(async () => []),
@@ -24,6 +9,8 @@ vi.mock('../services/sync-states.ts', async (importOriginal) => ({
 
 vi.mock('../db/index.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
+  getOutboundSyncHistory: vi.fn(),
+  getPendingOutboundSync: vi.fn(),
   getWahooHistory: vi.fn(async () => ({ complete: false, next_page: 4 })),
 }))
 
@@ -42,11 +29,9 @@ import type * as Db from '../db/index.ts'
 import type * as GarminResync from '../services/garmin-resync-detail.ts'
 import type * as SyncStates from '../services/sync-states.ts'
 
+import { getOutboundSyncHistory, getPendingOutboundSync } from '../db/index.ts'
 import { garminDetailResync } from '../integrations/garmin/sync.ts'
-import { syncAllCalendars } from '../integrations/ical/sync.ts'
-import { syncLastFmData } from '../integrations/lastfm/sync.ts'
 import { resyncGarminActivityDetail } from '../services/garmin-resync-detail.ts'
-import { getSettings } from '../services/settings.ts'
 import { registerSyncTools } from './sync-tools.ts'
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
@@ -60,53 +45,6 @@ const buildFakeServer = (): { server: McpServer; tools: Map<string, ToolHandler>
   } as unknown as McpServer
   return { server, tools }
 }
-
-describe('MCP sync_lastfm tool', () => {
-  beforeEach(() => vi.clearAllMocks())
-
-  test('triggers deduction evaluation after a successful sync with new scrobbles', async () => {
-    vi.mocked(syncLastFmData).mockResolvedValue({ scrobbles_processed: 2, status: 'success' })
-    const notifier = vi.fn()
-    const { server, tools } = buildFakeServer()
-    registerSyncTools(server, 'alice', { notifier })
-
-    await tools.get('sync_lastfm')!({})
-
-    expect(notifier).toHaveBeenCalledTimes(1)
-    const [user, activityType] = notifier.mock.calls[0]
-    expect(user).toBe('alice')
-    expect(activityType).toBe('*')
-  })
-
-  test('does not trigger deduction when no new scrobbles were processed', async () => {
-    vi.mocked(syncLastFmData).mockResolvedValue({ scrobbles_processed: 0, status: 'success' })
-    const notifier = vi.fn()
-    const { server, tools } = buildFakeServer()
-    registerSyncTools(server, 'alice', { notifier })
-
-    await tools.get('sync_lastfm')!({})
-
-    expect(notifier).not.toHaveBeenCalled()
-  })
-})
-
-describe('MCP sync_calendars tool', () => {
-  test('answers the events stored and removed per calendar', async () => {
-    const results = [
-      { calendar: 'Work', events_processed: 12, events_removed: 3, status: 'success' as const },
-    ]
-    vi.mocked(getSettings).mockResolvedValueOnce({
-      calendars: [{ name: 'Work', url: 'https://example.com/cal.ics' }],
-    })
-    vi.mocked(syncAllCalendars).mockResolvedValueOnce(results)
-    const { server, tools } = buildFakeServer()
-    registerSyncTools(server, 'alice')
-
-    const result = await tools.get('sync_calendars')!({})
-
-    expect(JSON.parse(result.content[0]!.text)).toEqual({ results, success: true })
-  })
-})
 
 describe('MCP reprocess_garmin_pushes tool', () => {
   const register = (reprocess?: (user: string, since?: Date) => Promise<number>) => {
@@ -175,40 +113,6 @@ describe('MCP resync_garmin_activity_detail tool', () => {
   })
 })
 
-describe('MCP sync_weather tool', () => {
-  test('passes the options to the weather sync and reports its result', async () => {
-    const syncWeather = vi
-      .fn()
-      .mockResolvedValue({ cells: 1, cells_deferred: 0, hours_stored: 24, status: 'success' })
-    const { server, tools } = buildFakeServer()
-    registerSyncTools(server, 'alice', { syncWeather })
-
-    const response = await tools.get('sync_weather')!({ full_resync: true, start_date: '2024-01-01' })
-
-    expect(syncWeather).toHaveBeenCalledWith('alice', { fullResync: true, startDate: new Date('2024-01-01') })
-    expect(JSON.parse(response.content[0].text)).toEqual({
-      result: { cells: 1, cells_deferred: 0, hours_stored: 24, status: 'success' },
-      success: true,
-    })
-  })
-
-  test('a skipped sync is not a success', async () => {
-    const syncWeather = vi.fn().mockResolvedValue({
-      cells: 0,
-      cells_deferred: 0,
-      error: 'Weather is not enabled',
-      hours_stored: 0,
-      status: 'skipped',
-    })
-    const { server, tools } = buildFakeServer()
-    registerSyncTools(server, 'alice', { syncWeather })
-
-    const response = await tools.get('sync_weather')!({})
-
-    expect(JSON.parse(response.content[0].text).success).toBe(false)
-  })
-})
-
 describe('MCP get_sync_status tool', () => {
   const statusOf = async (provider: string) => {
     const { server, tools } = buildFakeServer()
@@ -227,5 +131,54 @@ describe('MCP get_sync_status tool', () => {
 
   test('leaves the Wahoo history out for another provider', async () => {
     expect(await statusOf('oura')).toEqual({ states: { oura: [] }, success: true })
+  })
+})
+
+describe('MCP get_outbound_sync tool', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const entry = {
+    created_at: new Date('2026-11-10T10:00:00Z'),
+    entity_id: 'a1',
+    entity_type: 'activity',
+    fail_count: 0,
+    hc_record_type: 'ExerciseSessionRecord',
+    id: 'q1',
+    operation: 'insert' as const,
+    payload: {},
+    status: 'pending' as const,
+  }
+
+  const outbound = async (params: Record<string, unknown>) => {
+    const { server, tools } = buildFakeServer()
+    registerSyncTools(server, 'alice')
+    const response = await tools.get('get_outbound_sync')!({ tz: 'UTC', ...params })
+    return JSON.parse(response.content[0]!.text)
+  }
+
+  test.each([{}, { view: 'pending' }])('answers what is pending, with the total, for %j', async (params) => {
+    vi.mocked(getPendingOutboundSync).mockResolvedValue({ entries: [entry], total_pending: 7 })
+    expect(await outbound({ ...params, limit: 1 })).toMatchObject({
+      count: 1,
+      data: [{ id: 'q1' }],
+      success: true,
+      total_pending: 7,
+    })
+    expect(getPendingOutboundSync).toHaveBeenCalledWith('alice', 1)
+    expect(getOutboundSyncHistory).not.toHaveBeenCalled()
+  })
+
+  test('answers the history, each view with a default limit of its own', async () => {
+    const failed = { ...entry, fail_count: 2, fail_reason: 'denied', status: 'failed' as const }
+    vi.mocked(getOutboundSyncHistory).mockResolvedValue([failed])
+    const answer = await outbound({ view: 'history' })
+    expect(answer).toMatchObject({
+      count: 1,
+      data: [{ fail_reason: 'denied', status: 'failed' }],
+      success: true,
+    })
+    expect(answer).not.toHaveProperty('total_pending')
+    expect(getOutboundSyncHistory).toHaveBeenCalledWith('alice', undefined)
+    expect(getPendingOutboundSync).not.toHaveBeenCalled()
   })
 })

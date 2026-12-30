@@ -190,11 +190,12 @@ Creating an invitation and cancelling the outstanding ones are both written to t
 
 So an admin can see who uses the server and how, the backend counts, per user and per UTC day:
 
-| Kind     | What is counted                                                                                               | Channel                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `read`   | Successful authenticated REST `GET`/`HEAD` requests, and MCP calls of read-only tools                         | `web`, `android`, `api` (REST) or `mcp`                                |
-| `write`  | Successful authenticated REST `POST`/`PUT`/`PATCH`/`DELETE` requests, and MCP calls of tools that change data | as for `read`                                                          |
-| `ingest` | Each write of raw records or GPS points, with how many were stored                                            | The data source (`garmin`, `oura`, `health_connect`, `owntracks`, ...) |
+| Kind      | What is counted                                                                                                                                                                    | Channel                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `read`    | Successful authenticated REST `GET`/`HEAD` requests, and MCP calls of read-only tools                                                                                              | `web`, `android`, `api` (REST) or `mcp`                                |
+| `write`   | Successful authenticated REST `POST`/`PUT`/`PATCH`/`DELETE` requests, and MCP calls of tools that change data                                                                      | as for `read`                                                          |
+| `retired` | MCP calls by an [old tool name](mcp-server.md#old-tool-names), refused ones too; one that the token's scopes allow also counts as the `read` or `write` of the tool that took over | The old tool name                                                      |
+| `ingest`  | Each write of raw records or GPS points, with how many were stored                                                                                                                 | The data source (`garmin`, `oura`, `health_connect`, `owntracks`, ...) |
 
 Each row in the central `user_usage_daily` table holds a count, the number of items and the time of
 the last event. For `ingest`, items are raw records written (a re-sync that overwrites records
@@ -253,6 +254,8 @@ owns, such as PostGIS's `spatial_ref_sys`, are left out).
 
 The same data is available to admins over REST, `GET /admin/users` and
 `GET /admin/users/:username?days=90` (1–400 days), and over MCP, `list_users` and `get_user_usage`.
+It also has `retired_tools_30d`, the [old MCP tool names](mcp-server.md#old-tool-names) the user's assistants called in the last 30 days,
+which the page does not show.
 
 ## Signing a user out
 

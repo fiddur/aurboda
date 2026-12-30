@@ -47,7 +47,7 @@ import { TimelineLegend } from './TimelineLegend'
 import { buildTooltipHtml } from './tooltipBuilder'
 import { useTimelineContextMenu } from './useTimelineContextMenu'
 import { useTimelineData } from './useTimelineData'
-import { openViewFromHash, useTimelineNavigation } from './useTimelineNavigation'
+import { followViewHash, openViewFromHash, useTimelineNavigation } from './useTimelineNavigation'
 import { HORIZONTAL_MARGIN, useTimelineZoom, VERTICAL_MARGIN } from './useTimelineZoom'
 import { layoutVerticalTracks, verticalTrackSpecs } from './verticalLayout'
 import { buildViewHash, getDefaultOrientation, replaceViewHash } from './viewHash'
@@ -180,6 +180,26 @@ export const Timeline = () => {
   } = data
 
   const timelinePath = useRef(window.location.pathname)
+
+  const followAddress = useCallback(() => {
+    const shown = buildViewHash(
+      viewStart.value,
+      viewEnd.value,
+      hiddenCategoriesRef.current,
+      orientationRef.current,
+    )
+    const asked = followViewHash(timelinePath.current, shown)
+    if (!asked) return
+    setHiddenCategories(new Set(asked.hide))
+    setOrientation(asked.orientation ?? getDefaultOrientation())
+  }, [])
+
+  // A link pushes its hash without a `hashchange`, and an address typed over another hash does not change `url`.
+  useEffect(followAddress, [url])
+  useEffect(() => {
+    window.addEventListener('hashchange', followAddress)
+    return () => window.removeEventListener('hashchange', followAddress)
+  }, [])
 
   // Sync view state + orientation → URL hash
   useSignalEffect(() => {

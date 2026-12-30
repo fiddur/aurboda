@@ -37,7 +37,7 @@ with `rescue_time_key`, or remove it with `null`.
 ### Manual Sync
 
 - **REST:** `POST /api/sync/rescuetime`
-- **MCP:** `sync_rescuetime()`
+- **MCP:** `sync_source(provider: "rescuetime")`
 
 Options:
 

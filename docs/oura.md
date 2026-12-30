@@ -165,7 +165,7 @@ sync stores, through the same processing, and skips those already synced. See
 Manually trigger a sync to fetch the latest data:
 
 - **REST:** `POST /api/sync/oura`
-- **MCP:** `sync_oura()`
+- **MCP:** `sync_source(provider: "oura")`
 
 Options:
 

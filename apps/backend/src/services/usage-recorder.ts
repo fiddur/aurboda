@@ -4,7 +4,8 @@
  * on the database: a failed flush is logged and its rows are dropped.
  */
 
-export type UsageKind = 'read' | 'write' | 'ingest'
+/** `retired` is a call by an old MCP tool name, which is its `channel`; a call its scopes allow counts as a read or write too. */
+export type UsageKind = 'read' | 'write' | 'ingest' | 'retired'
 
 export interface UsageRow {
   username: string

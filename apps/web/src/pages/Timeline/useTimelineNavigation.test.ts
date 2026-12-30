@@ -81,3 +81,45 @@ describe('opening the Timeline', () => {
     expect(nav.toDate.value).toBe(iso(new Date()))
   })
 })
+
+describe('following the address of an open Timeline', () => {
+  const follow = async (url: string, shown: string, state: unknown = null) => {
+    window.history.pushState(state, '', url)
+    let asked: ViewHash | null = null
+    await act(() => void (asked = module.followViewHash('/timeline', shown)))
+    return asked
+  }
+
+  it('moves to the range of another link, with its hidden tracks', async () => {
+    await visit(timelineDayHref('2026-03-03'))
+    const seq = nav.navigationSeq
+    const asked = await follow(`${timelineDayHref('2026-05-20')}&hide=music`, window.location.hash)
+    expect(asked).toMatchObject({ hide: ['music'], orientation: null })
+    expect(nav.viewLabel).toBe('May 20, 2026')
+    expect(nav.navigationSeq).toBe(seq + 1)
+  })
+
+  it('stays on the view it shows, and on one without a hash', async () => {
+    await visit(timelineDayHref('2026-03-03'))
+    const seq = nav.navigationSeq
+    expect(await follow(timelineDayHref('2026-03-03'), window.location.hash)).toBeNull()
+    expect(await follow('/timeline', '#from=x')).toBeNull()
+    expect(nav.viewLabel).toBe('Mar 3, 2026')
+    expect(nav.navigationSeq).toBe(seq)
+  })
+
+  it('goes back to today on an entry that showed it', async () => {
+    await visit(timelineDayHref('2026-03-03'))
+    const shown = window.location.hash
+    replaceViewHash('/timeline', '')
+    const { state } = window.history
+    await follow('/timeline', shown, state)
+    expect(iso(nav.effectiveViewStart)).toBe(iso(new Date()))
+  })
+
+  it('leaves the hash of another page alone', async () => {
+    await visit(timelineDayHref('2026-03-03'))
+    expect(await follow('/settings#menu', '')).toBeNull()
+    expect(nav.viewLabel).toBe('Mar 3, 2026')
+  })
+})

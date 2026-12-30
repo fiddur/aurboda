@@ -34,7 +34,7 @@ describe('isMutatingMcpTool', () => {
     'delete_note',
     'set_tag_mapping',
     'merge_routes',
-    'sync_garmin',
+    'sync_source',
     'reprocess_garmin_pushes',
     'resync_garmin_activity_detail',
     'start_livsmedelsverket_import',
@@ -65,7 +65,7 @@ describe('isMutatingMcpTool', () => {
     'poll_nextcloud_login',
     'link_nextcloud_contacts',
     'unlink_nextcloud_contact',
-    'set_nextcloud_files_folder',
+    'set_import_folder',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -87,9 +87,9 @@ describe('isMutatingMcpTool', () => {
     'get_dashboard_layout',
     'list_running_activities',
     'list_health_bridge_devices',
-    'list_nextcloud_contacts',
+    'list_nextcloud',
     'get_nextcloud_files_folder',
-    'list_nextcloud_folders',
+    'get_source_connection',
     'match_recipe_ingredients',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
