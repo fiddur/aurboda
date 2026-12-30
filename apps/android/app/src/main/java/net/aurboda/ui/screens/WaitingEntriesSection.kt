@@ -28,15 +28,19 @@ import net.aurboda.observePendingEntries
 import net.aurboda.removePendingEntriesOf
 import net.aurboda.waitingEntriesText
 import net.aurboda.waitingForOthers
+import net.aurboda.widget.ActivityTimerStore
+import net.aurboda.widget.ActivityTimerWidgetProvider
 
-/** What waits on this phone for other accounts than [account]: how many entries, never what is in them. */
+/** What waits on this phone for other accounts than [account]: how many entries and timers, never what is in them. */
+@Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun WaitingEntriesSection(account: AccountName) {
   val context = LocalContext.current
-  var waiting by remember(account) { mutableStateOf(waitingForOthers(getPendingEntries(context), account)) }
+  fun load() = waitingForOthers(getPendingEntries(context), ActivityTimerStore.waitingFor(context), account)
+  var waiting by remember(account) { mutableStateOf(load()) }
 
   DisposableEffect(context, account) {
-    val stop = observePendingEntries(context) { waiting = waitingForOthers(getPendingEntries(context), account) }
+    val stop = observePendingEntries(context) { waiting = load() }
     onDispose { stop() }
   }
 
@@ -45,8 +49,17 @@ fun WaitingEntriesSection(account: AccountName) {
       WaitingEntriesRow(
         entries = entries,
         canMove = entries.account.username == account.username,
-        onMove = { movePendingEntries(context, from = entries.account, to = account) },
-        onDelete = { removePendingEntriesOf(context, entries.account) },
+        onMove = {
+          movePendingEntries(context, from = entries.account, to = account)
+          ActivityTimerStore.takeOver(context, from = entries.account)
+          ActivityTimerWidgetProvider.triggerUpdate(context)
+          waiting = load()
+        },
+        onDelete = {
+          removePendingEntriesOf(context, entries.account)
+          ActivityTimerStore.removeTimersOf(context, entries.account)
+          waiting = load()
+        },
       )
     }
   }

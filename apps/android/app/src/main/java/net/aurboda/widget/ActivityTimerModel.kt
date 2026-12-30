@@ -76,6 +76,9 @@ data class TimerRecord(
     /** The id stop, delete and the detail link use: the server's when known. */
     val sendId: String get() = server_id ?: id
 
+    /** The server does not have it, or not its end. One it refused, or that was discarded, is not waited for. */
+    val waitsToBeSent: Boolean get() = !refused && !discarded && (server_id == null || end_millis != null)
+
     /** On the server in its final state, so it leaves the timers list. */
     val isSettled: Boolean get() = server_done && !discarded
 }
