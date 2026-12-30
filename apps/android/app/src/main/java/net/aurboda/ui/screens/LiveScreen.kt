@@ -278,7 +278,7 @@ fun LiveScreen(modifier: Modifier = Modifier) {
             val client = httpClient.value
             val (updated, payload) = outcomesAfterLogging(TreadmillAutoLogPrefs.outcomes(context), outcome) ?: return@launch
             TreadmillAutoLogPrefs.saveOutcomes(context, updated)
-            val entry = queueTreadmillActivity(context, payload)
+            val entry = queueTreadmillActivity(context, payload, account = null)
             sendQueuedTreadmillActivity(context.applicationContext, client, entry)
           }
         },

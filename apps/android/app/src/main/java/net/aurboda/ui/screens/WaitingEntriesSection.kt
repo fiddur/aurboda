@@ -1,0 +1,82 @@
+package net.aurboda.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import net.aurboda.AccountName
+import net.aurboda.WaitingEntries
+import net.aurboda.getPendingEntries
+import net.aurboda.movePendingEntries
+import net.aurboda.observePendingEntries
+import net.aurboda.removePendingEntriesOf
+import net.aurboda.waitingEntriesText
+import net.aurboda.waitingForOthers
+
+/** What waits on this phone for other accounts than [account]: how many entries, never what is in them. */
+@Composable
+fun WaitingEntriesSection(account: AccountName) {
+  val context = LocalContext.current
+  var waiting by remember(account) { mutableStateOf(waitingForOthers(getPendingEntries(context), account)) }
+
+  DisposableEffect(context, account) {
+    val stop = observePendingEntries(context) { waiting = waitingForOthers(getPendingEntries(context), account) }
+    onDispose { stop() }
+  }
+
+  waiting.forEach { entries ->
+    key(entries.account) {
+      WaitingEntriesRow(
+        entries = entries,
+        canMove = entries.account.username == account.username,
+        onMove = { movePendingEntries(context, from = entries.account, to = account) },
+        onDelete = { removePendingEntriesOf(context, entries.account) },
+      )
+    }
+  }
+}
+
+@Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
+@Composable
+private fun WaitingEntriesRow(entries: WaitingEntries, canMove: Boolean, onMove: () -> Unit, onDelete: () -> Unit) {
+  var isDeleting by remember { mutableStateOf(false) }
+
+  Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    Text(waitingEntriesText(entries), style = MaterialTheme.typography.bodyMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (canMove) OutlinedButton(onClick = onMove) { Text("Move to this account") }
+      OutlinedButton(onClick = { isDeleting = true }) { Text("Delete") }
+    }
+  }
+
+  if (isDeleting) {
+    AlertDialog(
+      onDismissRequest = { isDeleting = false },
+      title = { Text("Delete what waits for ${entries.account.username}?") },
+      text = { Text("It has not been sent, and cannot be brought back.") },
+      confirmButton = {
+        TextButton(onClick = {
+          isDeleting = false
+          onDelete()
+        }) { Text("Delete") }
+      },
+      dismissButton = { TextButton(onClick = { isDeleting = false }) { Text("Cancel") } },
+    )
+  }
+}

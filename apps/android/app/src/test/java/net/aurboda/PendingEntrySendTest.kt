@@ -41,6 +41,7 @@ class PendingEntrySendTest {
     comment: DataResult<Unit> = DataResult.Success(Unit),
     metric: DataResult<Unit> = DataResult.Success(Unit),
   ) = PendingEntrySenders(
+    account = alice.account,
     sendActivity = { body ->
       activities += body
       activity()
@@ -61,6 +62,7 @@ class PendingEntrySendTest {
       PendingActivityPayload(activity_type = "walk", start_time = "2026-11-01T08:00:00Z", comment = comment),
     ),
     created_at = "2026-11-01T08:00:00Z",
+    account = alice.account,
   )
 
   private fun metricEntry(id: String) = PendingEntry(
@@ -69,6 +71,7 @@ class PendingEntrySendTest {
       PendingMetricPayload(metric = "weight", value = 72.5, time = "2026-11-01T08:00:00Z", unit = "kg"),
     ),
     created_at = "2026-11-01T08:00:00Z",
+    account = alice.account,
   )
 
   private suspend fun send(

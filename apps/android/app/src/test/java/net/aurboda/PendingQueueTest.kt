@@ -37,6 +37,7 @@ class PendingQueueTest {
             PendingActivityPayload(activity_type = "walk", start_time = "2026-11-01T08:00:00Z", comment = "Nice walk"),
         ),
         created_at = "2026-11-01T08:00:00Z",
+        account = alice.account,
     )
 
     private fun inParallel(threads: Int, work: (Int) -> Unit) {

@@ -33,8 +33,7 @@ fun DestinationPage(
 
         MoreDestination.Add ->
             AddDataScreen(
-                apiUrl = credentials.apiUrl,
-                authToken = credentials.authToken,
+                credentials = credentials,
                 modifier = modifier,
                 onOpenWebPage = onOpenWebPage,
             )

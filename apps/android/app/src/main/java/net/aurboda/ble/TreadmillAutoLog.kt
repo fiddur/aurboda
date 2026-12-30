@@ -8,6 +8,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import net.aurboda.AccountName
 import net.aurboda.PendingActivityPayload
 import java.time.Instant
 import java.time.ZoneId
@@ -27,7 +28,8 @@ const val TREADMILL_WALK_TYPE = "walking"
 /**
  * [last_active_millis] is the last moving reading, or the first zero right after one. The activity
  * ends there, so the pause that ends a session is never part of it. A zero that follows a dropout
- * does not count: the belt may have stopped at any time in the gap.
+ * does not count: the belt may have stopped at any time in the gap. [account] is the one signed in
+ * when the belt started: null with nobody signed in, and in a session an older version stored.
  */
 @Serializable
 data class TreadmillSession(
@@ -38,6 +40,7 @@ data class TreadmillSession(
   val moving_millis: Long = 0,
   val fast_millis: Long = 0,
   val distance_meters: Double = 0.0,
+  val account: AccountName? = null,
 )
 
 data class FinishedTreadmillSession(
@@ -46,6 +49,7 @@ data class FinishedTreadmillSession(
   val moving_millis: Long,
   val fast_millis: Long,
   val distance_meters: Double,
+  val account: AccountName?,
 )
 
 /** What was done with a session that qualified for an activity. [logged] means queued, not yet sent. */
@@ -77,6 +81,7 @@ private fun TreadmillSession.finish() =
     moving_millis = moving_millis,
     fast_millis = fast_millis,
     distance_meters = distance_meters,
+    account = account,
   )
 
 private fun TreadmillSession.next(
@@ -101,6 +106,7 @@ private fun TreadmillSession.next(
 private fun startedSession(
   timestampMillis: Long,
   kmh: Float,
+  account: () -> AccountName?,
 ): TreadmillSession? =
   if (kmh > 0f) {
     TreadmillSession(
@@ -108,18 +114,21 @@ private fun startedSession(
       last_active_millis = timestampMillis,
       last_reading_millis = timestampMillis,
       last_speed_kmh = kmh,
+      account = account(),
     )
   } else {
     null
   }
 
+/** [account] is asked for only when the reading starts a session. */
 fun onTreadmillSpeed(
   session: TreadmillSession?,
   timestampMillis: Long,
   kmh: Float,
+  account: () -> AccountName?,
 ): AutoLogStep {
   val ticked = onTreadmillTick(session, timestampMillis)
-  val next = ticked.session?.next(timestampMillis, kmh) ?: startedSession(timestampMillis, kmh)
+  val next = ticked.session?.next(timestampMillis, kmh) ?: startedSession(timestampMillis, kmh, account)
   return AutoLogStep(next, ticked.finished)
 }
 
@@ -154,7 +163,8 @@ fun onTreadmillSpeed(
   address: String,
   timestampMillis: Long,
   kmh: Float,
-): AutoLogSteps = sessions.after(address, onTreadmillSpeed(sessions[address], timestampMillis, kmh))
+  account: () -> AccountName?,
+): AutoLogSteps = sessions.after(address, onTreadmillSpeed(sessions[address], timestampMillis, kmh, account))
 
 fun onTreadmillsTick(
   sessions: Map<String, TreadmillSession>,
@@ -214,6 +224,7 @@ fun TreadmillSessionOutcome.finished() =
     moving_millis = moving_millis,
     fast_millis = fast_millis,
     distance_meters = distance_meters,
+    account = null,
   )
 
 /** The outcome once the user logs it, with the activity to queue. Null when it is logged already. */

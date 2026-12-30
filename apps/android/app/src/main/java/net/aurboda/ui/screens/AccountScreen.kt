@@ -43,6 +43,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.aurboda.NotificationWorker
+import net.aurboda.accountName
 import net.aurboda.allowedUrl
 import net.aurboda.checkServerUrl
 import net.aurboda.isPostNotificationsEnabled
@@ -218,6 +219,8 @@ fun AccountScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+
+        WaitingEntriesSection(remember(serverUrl, username) { accountName(serverUrl, username) })
 
         OutlinedButton(
             onClick = onLogout,

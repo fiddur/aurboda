@@ -85,6 +85,18 @@ lost answer that can leave the first one there too, where it shows and can be de
 The pending list follows the queue as it changes: an entry queued by a submit, marked failed, or sent
 by Retry or by the background sync shows up or goes away without leaving the tab.
 
+**Whose an entry is.** An entry names the account it was added for (`PendingEntry.account`: the server's
+address and the user name) and is listed and sent only while the app is signed in to that account. After a
+sign-out it waits on the phone, also while another account is signed in. Once its own account is signed in again
+it is back in the list, and the next background sync or **Retry** sends it. **Account & server** says how many
+entries wait for which other account, never what is in them, with **Delete**. When the user name is the signed-in
+one and only the server's address differs, **Move to this account** is there too, for a server that got another
+address. A treadmill session is the account's that was signed in when the belt started. If the app was signed out
+then, it is the account's that is signed in when the session ends, or last was (`CredentialsManager.lastAccount`:
+signing out removes the token and keeps the server and the user name). A session that was not logged
+automatically is the account's that logs it on the **Live** screen. What a version that did not name the account left queued goes to the account signed in at the update
+or, with none, to the first one to sign in after it.
+
 Like the web Add data form, the Add tab offers the built-in catalogues. The activity type picker lists
 the [activity type catalogue](features/activity-type-catalog.md)'s types not in use yet under
 **Built-in**, after your own (matched by name, display name or alias; variants are not listed), and a
@@ -258,7 +270,8 @@ sign-out and only while the app is signed in to the account it asked for (server
 get to show is not marked as seen, so it comes after the next sign-in, unless another account was signed in
 meanwhile: the mark is one per phone. What was already shown does not come back; it is still on the Notifications
 page. A poll that ends with nobody signed in clears once more, since Android lists a notification only a moment
-after it was posted.
+after it was posted. Entries of the Add tab that were not sent yet wait for their account ("Whose an entry is" under
+[Navigation](#navigation)).
 
 **Showing one.** Each notification shows its title and body on a channel per notification
 group (`notifications_<group>`, named after the group, e.g. "Feed"; a type the server lists
@@ -735,7 +748,8 @@ or a token a page handed back. Requests under way with the old token are answere
 
 The app leaves its sign-in store (`AurbodaSecurePrefs`) and the local ActivityWatch key out of Android's
 cloud backup and device transfer: both are encrypted with a key that never leaves the device, so a copy
-could not be read elsewhere. A restored or transferred install asks to sign in again. The stores with data
+could not be read elsewhere. A restored or transferred install asks to sign in again; Add entries that moved with
+it wait there for their account. The stores with data
 still queued for upload (`PendingDataStore`, the phone sensors' `PhoneSensors` and the timer widgets'
 `activity_timers`) are left out of cloud backup but move with a direct device transfer on Android 12 and
 newer. The last two hold their settings as well, so after a cloud restore the phone sensors are off until
@@ -1231,8 +1245,8 @@ origin.
 passkey with the software authenticator (the server refuses to turn passwords off for an admin
 without another way in), signs up a fresh password-only `pw…` account and turns the switch off
 (`PATCH /admin/sign-in-settings`). In the app the `pw…` account logs in with its password and lands
-on Settings with the notice to add another way in (`add-method`); after **Log Out** on
-**More → Account & server**, the admin's password is turned away with the server's sentence and the
+on Settings with the notice to add another way in (`add-method`). **More → Account & server** says that an
+entry the test queued for the admin waits (`another-account-waits`); after **Log Out** there, the admin's password is turned away with the server's sentence and the
 app stays signed out (`refused`; its screenshots are prefixed `password-off-`). The switch is turned
 back on in a `finally`, and the test fails when that does not work, so the other tests find it on.
 

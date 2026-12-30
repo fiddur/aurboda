@@ -37,8 +37,10 @@ object CredentialsManager {
     ) {
         val apiUrl: String get() = "${serverUrl.trimEnd('/')}/api"
 
+        val account: AccountName get() = accountName(serverUrl, username)
+
         /** Whatever the token: a renewed or replaced one is for the same account. */
-        fun isSameAccount(other: Credentials?): Boolean = serverUrl == other?.serverUrl && username == other.username
+        fun isSameAccount(other: Credentials?): Boolean = account == other?.account
     }
 
     @Synchronized
@@ -53,6 +55,7 @@ object CredentialsManager {
             apply()
         }
         if (!isSameAccount) clearAccountNotifications(context)
+        claimUnnamedEntries(context) { accountName(serverUrl, username) }
     }
 
     /**
@@ -97,6 +100,29 @@ object CredentialsManager {
         }
     }
 
+    /**
+     * The account signed in now, or that last was: what the app keeps while signed out is still that one's.
+     * Null as well when the store cannot be read, since the app's start asks for it.
+     */
+    fun lastAccount(context: Context): AccountName? =
+        accountOrNull {
+            val prefs = getEncryptedPrefs(context)
+            val serverUrl = prefs.getString(KEY_SERVER_URL, null)
+            val username = prefs.getString(KEY_USERNAME, null)
+            if (serverUrl != null && username != null) accountName(serverUrl, username) else null
+        }
+
+    /** Null with nobody signed in, and when the store cannot be read. */
+    fun signedInAccount(context: Context): AccountName? = accountOrNull { getCredentials(context)?.account }
+
+    private inline fun accountOrNull(read: () -> AccountName?): AccountName? =
+        try {
+            read()
+        } catch (e: Exception) {
+            Log.w(TAG, "Reading the account failed", e)
+            null
+        }
+
     fun getActivityWatchKey(context: Context): String? =
         getEncryptedPrefs(context, "ActivityWatchLocalSecrets").getString("key", null)
 
@@ -104,10 +130,11 @@ object CredentialsManager {
         getEncryptedPrefs(context, "ActivityWatchLocalSecrets").edit().putString("key", key).apply()
     }
 
+    /** Signs out. The server and the user name stay, for [lastAccount]. */
     @Synchronized
     fun clearCredentials(context: Context) {
         Log.d(TAG, "Clearing credentials")
-        getEncryptedPrefs(context).edit().clear().apply()
+        getEncryptedPrefs(context).edit().remove(KEY_AUTH_TOKEN).remove(KEY_TOKEN_RENEWED_AT).apply()
         clearAccountNotifications(context)
     }
 

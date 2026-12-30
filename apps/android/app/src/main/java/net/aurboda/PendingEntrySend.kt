@@ -10,19 +10,22 @@ private const val TAG = "PendingEntrySend"
 const val BEING_SENT_NOTICE = "Being sent, try again in a moment"
 const val SENT_BEFORE_EDIT_NOTICE = "Already sent, with its old time"
 
+/** All of them send for [account], and only its entries. */
 class PendingEntrySenders(
+  val account: AccountName,
   val sendActivity: suspend (AddActivityBody) -> DataResult<AddActivityResponse>,
   val sendComment: suspend (activityId: String, content: String) -> DataResult<Unit>,
   val sendMetric: suspend (AddMetricBody) -> DataResult<*>,
 )
 
-fun pendingEntrySenders(httpClient: HttpClient, serverUrl: String, authToken: String): PendingEntrySenders =
+fun pendingEntrySenders(httpClient: HttpClient, credentials: CredentialsManager.Credentials): PendingEntrySenders =
   PendingEntrySenders(
-    sendActivity = { body -> postActivity(httpClient, serverUrl, authToken, body) },
+    account = credentials.account,
+    sendActivity = { body -> postActivity(httpClient, credentials.apiUrl, credentials.authToken, body) },
     sendComment = { activityId, content ->
-      postEntityComment(httpClient, serverUrl, authToken, "activity", activityId, content)
+      postEntityComment(httpClient, credentials.apiUrl, credentials.authToken, "activity", activityId, content)
     },
-    sendMetric = { body -> postMetric(httpClient, serverUrl, authToken, body) },
+    sendMetric = { body -> postMetric(httpClient, credentials.apiUrl, credentials.authToken, body) },
   )
 
 /** [created]: the activity exists now, also when its comment is what failed. */
@@ -34,8 +37,8 @@ data class PendingEntryAttempt(
 
 /**
  * Sends a queued entry, then removes it or, when [countsAsFailure], marks it failed. Null, with
- * nothing sent, when another sender holds it, when it is gone, or when [wanted] turns it down as it
- * is once claimed.
+ * nothing sent, when another sender holds it, when it is gone, or when it is another account's or
+ * [wanted] turns it down as it is once claimed.
  */
 suspend fun sendAndSettlePendingEntry(
   context: Context,
@@ -46,7 +49,7 @@ suspend fun sendAndSettlePendingEntry(
   countsAsFailure: (DataResult.Error) -> Boolean = { true },
 ): PendingEntryAttempt? =
   sendingPendingEntry(context, id) { entry ->
-    if (!wanted(entry)) return@sendingPendingEntry null
+    if (entry.account != senders.account || !wanted(entry)) return@sendingPendingEntry null
     val attempt = sendPendingEntry(context, entry, types, senders)
     when {
       attempt.error == null -> {

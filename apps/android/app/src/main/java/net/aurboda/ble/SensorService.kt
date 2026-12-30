@@ -793,7 +793,11 @@ class SensorService : Service() {
       serviceScope.launch {
         manager.treadmillReadings.collect { reading ->
           val kmh = reading.speedKmh ?: return@collect
-          applyAutoLogSteps(onTreadmillSpeed(treadmillSessions, deviceAddress, reading.timestamp.toEpochMilli(), kmh))
+          applyAutoLogSteps(
+            onTreadmillSpeed(treadmillSessions, deviceAddress, reading.timestamp.toEpochMilli(), kmh) {
+              CredentialsManager.signedInAccount(this@SensorService)
+            },
+          )
           synchronized(bufferLock) {
             if (shouldRecordSpeed(lastRecordedSpeedKmh, kmh)) {
               speedSampleBuffer.add(
@@ -851,7 +855,7 @@ class SensorService : Service() {
     Log.d(TAG, "Treadmill session ended, $start to ${Instant.ofEpochMilli(finished.end_millis)}: $verdict")
     if (!enabled) return
     val payload = autoLoggedTreadmillActivity(finished) ?: return
-    val entry = queueTreadmillActivity(this, payload)
+    val entry = queueTreadmillActivity(this, payload, finished.account)
     flushScope.launch { sendQueuedTreadmillActivity(this@SensorService, httpClient, entry) }
   }
 
