@@ -97,6 +97,19 @@ describe('raceLinesFromStandings', () => {
     ])
   })
 
+  test('percentChange adds up the changes, down as well as up', () => {
+    const lines = raceLinesFromStandings(
+      challenge({ scoring: 'percentChange' }),
+      standings([
+        member('alice', [
+          { offset: 0, sum: 5 },
+          { offset: DAY, sum: -8 },
+        ]),
+      ]),
+    )
+    expect(lines[0].points.map(([, v]) => v)).toEqual([0, 5, -3])
+  })
+
   test('max scoring takes the running best', () => {
     const lines = raceLinesFromStandings(
       challenge({ scoring: 'max' }),
@@ -223,6 +236,50 @@ describe('buildRaceChartSvg', () => {
     expect(svg).not.toContain('>member8</text>')
     expect(svg).toContain('+2 more')
     expect([...svg.matchAll(/<polyline /g)]).toHaveLength(10)
+  })
+
+  test('goes below 0 when a line does, with the 0 line where 0 is and the axis in percent', () => {
+    const svg = buildRaceChartSvg(
+      data({
+        lines: [
+          {
+            color: '#8b5cf6',
+            name: 'alice',
+            points: [
+              [new Date(START), 0],
+              [new Date(END), 10],
+            ],
+          },
+          {
+            color: '#10b981',
+            name: 'bob',
+            points: [
+              [new Date(START), 0],
+              [new Date(END), -10],
+            ],
+          },
+        ],
+        percent: true,
+      }),
+    )
+    const [plotTop, plotBottom] = [96, 360]
+    expect(svg).toContain(`y1="${(plotTop + plotBottom) / 2}"`)
+    const ends = [...svg.matchAll(/<polyline points="[^"]*,([\d.]+)"/g)].map((m) => Number(m[1]))
+    expect(ends).toEqual([plotTop, plotBottom])
+    expect(svg).toContain('>0%</text>')
+    expect(svg).toContain('>+10%</text>')
+    expect(svg).toContain('>−10%</text>')
+  })
+
+  test('nobody has moved from 0: the lines lie on the 0 line', () => {
+    const flat = {
+      color: '#8b5cf6',
+      name: 'a',
+      points: [START, END].map((t): [Date, number] => [new Date(t), 0]),
+    }
+    const svg = buildRaceChartSvg(data({ lines: [flat], percent: true }))
+    expect(/<polyline points="[^"]*,([\d.]+)"/.exec(svg)?.[1]).toBe('360.0')
+    expect(svg.match(/>0%<\/text>/g)).toHaveLength(1)
   })
 
   test('labels 0 and the max total, the window dates and the snapshot time', () => {

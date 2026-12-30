@@ -14,7 +14,7 @@ import { ChallengeThread } from './ChallengeThread'
 import { ChallengeView } from './ChallengeView'
 import { hostPageLink } from './joined-link'
 import { formatChallengeWindow } from './race-series'
-import { describeSpec } from './spec-label'
+import { describeSpecWithUnit } from './spec-label'
 import './style.css'
 
 function ParticipationSummary({ participation }: { participation: ChallengeParticipation }) {
@@ -25,7 +25,7 @@ function ParticipationSummary({ participation }: { participation: ChallengeParti
         <span class="public-attribution">{participation.host_identity}</span>
       </div>
       <p class="challenge-view-meta">
-        {describeSpec(participation.spec)} ({participation.spec.unit}) ·{' '}
+        {describeSpecWithUnit(participation.spec)} ·{' '}
         {formatChallengeWindow(participation.start_ts, participation.end_ts, participation.timezone)}
       </p>
       <p class="public-muted">Standings are on the host’s page.</p>

@@ -13,7 +13,9 @@ import type {
   QuantStandings,
 } from '@aurboda/api-spec'
 
-import { maxOf } from '../numeric-extremes.ts'
+import { formatPercentChange } from '@aurboda/api-spec'
+
+import { maxOf, minOf } from '../numeric-extremes.ts'
 import { CHART_HEIGHT, CHART_WIDTH, escapeXml, scale } from './chart-svg.ts'
 
 export interface RaceLine {
@@ -29,6 +31,8 @@ export interface RaceChartSvgData {
   endTime: Date
   timezone: string
   lines: RaceLine[]
+  /** The lines are improvements in percent, so the axis is written as `+14.2%`. */
+  percent?: boolean
 }
 
 export interface RaceChartSvgOptions {
@@ -50,6 +54,7 @@ const TEXT_COLOR = '#e5e7eb'
 const MUTED_COLOR = '#9ca3af'
 const FONT = 'Liberation Sans, sans-serif'
 const MIN_DRAWABLE_POINTS = 2
+const AXIS_LABEL_GAP = 22
 const BARE_PAD = 6
 
 /**
@@ -119,6 +124,7 @@ export const raceChartDataFor = (structured: FeedStructuredChallenge): RaceChart
     asOf: new Date(standings.asOf),
     endTime: new Date(challenge.endTime),
     lines: raceLinesFromStandings(challenge, standings),
+    percent: challenge.scoring === 'percentChange',
     startTime: new Date(challenge.startTime),
     timezone: challenge.timezone,
     title: challenge.name,
@@ -168,8 +174,8 @@ const legendSvg = (lines: RaceLine[], x: number): string => {
 
 /**
  * Build the race chart as a self-contained SVG string: title and snapshot time
- * top-left, the plot with a baseline, `0` and max-total labels and the window's
- * start/end dates, one polyline per drawable line, and a legend in the
+ * top-left, the plot with a line at 0, `0`, max-total and (when a line falls below 0)
+ * min-total labels and the window's start/end dates, one polyline per drawable line, and a legend in the
  * right-hand column (first eight members).
  */
 export const buildRaceChartSvg = (data: RaceChartSvgData, opts: RaceChartSvgOptions = {}): string => {
@@ -187,11 +193,13 @@ export const buildRaceChartSvg = (data: RaceChartSvgData, opts: RaceChartSvgOpti
       points: line.points.filter(([t, v]) => Number.isFinite(v) && !Number.isNaN(t.getTime())),
     }))
     .filter((line) => line.points.length >= MIN_DRAWABLE_POINTS)
-  const vMax = maxOf(lines.flatMap((line) => line.points.map(([, v]) => v))) ?? 0
-  const top = Math.max(vMax, 0)
+  const values = lines.flatMap((line) => line.points.map(([, v]) => v))
+  const top = Math.max(maxOf(values) ?? 0, 0)
+  const bottom = Math.min(minOf(values) ?? 0, 0)
 
   const x = (t: number) => scale(Math.min(Math.max(t, tStart), tEnd), tStart, tEnd, plotLeft, plotRight)
-  const y = (v: number) => scale(v, 0, top, plotBottom, plotTop)
+  const y = (v: number) => (bottom === top ? plotBottom : scale(v, bottom, top, plotBottom, plotTop))
+  const yZero = Number(y(0).toFixed(1))
   const polylines = lines
     .map((line) => {
       const points = line.points.map(([t, v]) => `${x(t.getTime()).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
@@ -199,7 +207,7 @@ export const buildRaceChartSvg = (data: RaceChartSvgData, opts: RaceChartSvgOpti
     })
     .join('\n  ')
 
-  const baseline = `<line x1="${plotLeft}" y1="${plotBottom}" x2="${plotRight}" y2="${plotBottom}" stroke="${AXIS_COLOR}" stroke-width="1"/>`
+  const baseline = `<line x1="${plotLeft}" y1="${yZero}" x2="${plotRight}" y2="${yZero}" stroke="${AXIS_COLOR}" stroke-width="1"/>`
 
   if (opts.bare) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -208,13 +216,26 @@ export const buildRaceChartSvg = (data: RaceChartSvgData, opts: RaceChartSvgOpti
 </svg>`
   }
   const asOf = formatChartDateTime(data.asOf, data.timezone)
+  const axisLabel = (v: number, at: number): string =>
+    text(
+      plotLeft - 10,
+      at + 6,
+      18,
+      MUTED_COLOR,
+      data.percent ? formatPercentChange(v) : Math.round(v).toLocaleString('en-US'),
+      ' text-anchor="end"',
+    )
+  /** A label for the end of the axis, unless it would sit on the one at 0. */
+  const endLabel = (v: number, at: number): string =>
+    v !== 0 && Math.abs(at - yZero) >= AXIS_LABEL_GAP ? axisLabel(v, at) : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <rect width="${width}" height="${height}" fill="${BG}" rx="16"/>
   ${text(PAD, PAD + 4, 26, TEXT_COLOR, data.title, ' font-weight="700"')}
   ${asOf ? text(PAD, PAD + 30, 18, MUTED_COLOR, `as of ${asOf}`) : ''}
   ${baseline}
-  ${text(plotLeft - 10, plotBottom + 6, 18, MUTED_COLOR, '0', ' text-anchor="end"')}
-  ${top > 0 ? text(plotLeft - 10, PLOT_TOP + 6, 18, MUTED_COLOR, Math.round(top).toLocaleString('en-US'), ' text-anchor="end"') : ''}
+  ${axisLabel(0, yZero)}
+  ${endLabel(top, plotTop)}
+  ${endLabel(bottom, plotBottom)}
   ${text(plotLeft, height - PAD + 10, 18, MUTED_COLOR, formatChartDate(data.startTime, data.timezone))}
   ${text(plotRight, height - PAD + 10, 18, MUTED_COLOR, formatChartDate(data.endTime, data.timezone), ' text-anchor="end"')}
   ${polylines}

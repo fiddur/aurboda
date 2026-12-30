@@ -1,6 +1,6 @@
 import type { OnboardingStepId } from '@aurboda/api-spec'
 
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { subDays } from 'date-fns'
 import { useState } from 'preact/hooks'
 
@@ -24,6 +24,7 @@ import {
   type GetStartedStep,
   getStartedSteps,
   isGetStartedVisible,
+  showsFirstLogStep,
   showsSocialStep,
   WEARABLE_SOURCES,
 } from './get-started-steps'
@@ -87,36 +88,29 @@ const useSourceSignals = (active: boolean): Signal<SourceSignals> => {
 }
 
 /** Read again on every visit, and under the keys that logging invalidates: the step is ticked on the way back from it. */
-const useManualLogSignal = (active: boolean): Signal<boolean> => {
+const useManualLogSignal = (active: boolean): boolean => {
   const typeDefs = useQuery({
     enabled: active,
     queryFn: fetchActivityTypeDefinitions,
     queryKey: ['activityTypeDefinitions'],
     staleTime: SIGNAL_STALE_MS,
   })
+  const params = recentTypesParams(typeDefs.data ?? [])
   const activities = useQuery({
     enabled: active && !typeDefs.isPending,
-    queryFn: () =>
-      fetchRecentActivities({
-        ...recentTypesParams(typeDefs.data ?? []),
-        limit: 1,
-        lookback_days: MANUAL_LOG_DAYS,
-      }),
-    queryKey: ['recent-activities', 'get-started'],
+    placeholderData: keepPreviousData,
+    queryFn: () => fetchRecentActivities({ ...params, limit: 1, lookback_days: MANUAL_LOG_DAYS }),
+    queryKey: ['recent-activities', 'get-started', params.types],
     refetchOnMount: 'always',
   })
   const hasActivity = (activities.data?.activities.length ?? 0) > 0
-  const asksMeals = active && !activities.isPending && !hasActivity
   const meals = useQuery({
-    enabled: asksMeals,
+    enabled: active && !activities.isPending && !hasActivity,
     queryFn: () => fetchMeals({ start: subDays(new Date(), MANUAL_LOG_DAYS).toISOString() }),
     queryKey: ['meals', 'get-started'],
     refetchOnMount: 'always',
   })
-  return {
-    settled: !activities.isPending && (!asksMeals || !meals.isPending),
-    value: hasActivity || !!meals.data?.meals.some((meal) => meal.source === 'manual'),
-  }
+  return hasActivity || !!meals.data?.meals.some((meal) => meal.source === 'manual')
 }
 
 const useSocialSignal = (active: boolean): Signal<{ followingCount: number; challengeCount: number }> => {
@@ -247,12 +241,12 @@ export function GetStartedGuide() {
     manualDone,
     pinnedPages: pinned,
   }
-  // The first log never decides whether the guide shows, so it is looked for only once the guide does.
+  // The first log never decides whether the guide shows, so it is looked for only once its step does.
   const visible = signals.settled && isGetStartedVisible({ ...known, hasManualLog: false })
-  const manualLog = useManualLogSignal(visible)
-  if (!visible || !manualLog.settled) return null
+  const hasManualLog = useManualLogSignal(visible && showsFirstLogStep(known))
+  if (!visible) return null
 
-  const steps = getStartedSteps({ ...known, hasManualLog: manualLog.value })
+  const steps = getStartedSteps({ ...known, hasManualLog })
 
   const dismiss = () => {
     setHiddenNow(true)

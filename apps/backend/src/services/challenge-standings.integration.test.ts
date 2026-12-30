@@ -1,3 +1,5 @@
+import type { ChallengeStanding } from '@aurboda/api-spec'
+
 /**
  * Integration test for challenge standings aggregation: a local member computed
  * in-process plus a remote member fetched (mocked) from a data endpoint, with
@@ -5,11 +7,25 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
 
+import type { ChallengeSpecFields } from '../db/index.ts'
 import type * as FederationModule from './challenge-federation.ts'
 
-import { _setDbForUser, createChallenge, insertTimeSeries, upsertChallengeMember } from '../db/index.ts'
-import { createRolePool } from '../db/pool.ts'
-import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import {
+  _setDbForUser,
+  createChallenge,
+  insertActivity,
+  insertTimeSeries,
+  upsertChallengeMember,
+} from '../db/index.ts'
+import { createRolePool, type UserDb } from '../db/pool.ts'
+import {
+  cleanTestDb,
+  createTestDatabase,
+  getTestUser,
+  startTestDb,
+  stopTestDb,
+  type TestDatabase,
+} from '../test/db-test-helper.ts'
 import { fetchMemberData } from './challenge-federation.ts'
 import { getChallengeStandings } from './challenge-standings.ts'
 
@@ -292,5 +308,142 @@ describe('getChallengeStandings integration', () => {
     const [standing] = await getChallengeStandings(user, challenge)
 
     expect(standing.buckets).toEqual([{ bucket_start: '2026-06-01T22:00:00.000Z', value: 50 }])
+  })
+
+  describe('scored by improvement', () => {
+    const start = new Date('2026-06-01T00:00:00Z')
+    const end = new Date('2026-07-01T00:00:00Z')
+    let otherDb: TestDatabase
+    let otherPool: UserDb
+
+    beforeAll(async () => {
+      otherDb = await createTestDatabase()
+      otherPool = createRolePool({ connectionString: otherDb.uri, max: 2 })
+      _setDbForUser('other', otherPool)
+    }, CONTAINER_TIMEOUT)
+
+    afterAll(async () => {
+      await otherPool.end()
+      await otherDb.drop()
+    })
+
+    const improvementSpec: ChallengeSpecFields = {
+      activity_type_id: null,
+      aggregation: 'pct_change',
+      bucket_size: '1d',
+      filter_field: null,
+      filter_value: null,
+      measure: null,
+      pattern: 'strength_score',
+      source_type: 'metric',
+      unit: '%',
+    }
+
+    const hosted = async (spec: ChallengeSpecFields) => {
+      const user = getTestUser()
+      const challenge = await createChallenge(user, {
+        announce_winner: true,
+        end_ts: end,
+        is_public: true,
+        name: 'Strength improvement',
+        spec,
+        start_ts: start,
+        timezone: 'UTC',
+      })
+      for (const local_user of [user, 'other']) {
+        await upsertChallengeMember(user, challenge.id, {
+          display_name: local_user,
+          identity_base_url: `https://local/u/${local_user}`,
+          kind: 'local',
+          local_user,
+        })
+      }
+      await upsertChallengeMember(user, challenge.id, {
+        data_endpoint_url: 'https://remote.example/challenge-data/u/tok',
+        display_name: 'remote-bob',
+        identity_base_url: 'https://remote.example/u/bob',
+        kind: 'remote',
+      })
+      return challenge
+    }
+
+    const read = (standings: ChallengeStanding[]) =>
+      standings.map(({ baseline, current, display_name, total }) => [display_name, total, baseline, current])
+
+    test('over the strength score: by percent, a member without a start value last', async () => {
+      const user = getTestUser()
+      const noon = (day: string) => new Date(`${day}T12:00:00Z`)
+      await insertTimeSeries(user, [
+        { metric: 'strength_score_chest', source: 'aurboda', time: noon('2026-05-31'), value: 60 },
+        { metric: 'strength_score_chest', source: 'aurboda', time: noon('2026-06-10'), value: 63 },
+      ])
+      const challenge = await hosted(improvementSpec)
+      vi.mocked(fetchMemberData).mockResolvedValue({
+        aggregation: 'pct_change',
+        baseline: 40,
+        buckets: [{ bucket_start: '2026-06-03T00:00:00.000Z', value: -2.5 }],
+        current: 39,
+        last_updated: null,
+        success: true,
+        total: -2.5,
+      })
+
+      const expected = [
+        [user, 5, 60, 63],
+        ['remote-bob', -2.5, 40, 39],
+        ['other', 0, null, null],
+      ]
+      const fresh = await getChallengeStandings(user, challenge)
+      expect(read(fresh)).toEqual(expected)
+      expect(fresh[0].buckets).toEqual([{ bucket_start: '2026-06-10T00:00:00.000Z', value: 5 }])
+
+      const cached = await getChallengeStandings(user, challenge)
+      expect(read(cached)).toEqual(expected)
+      expect(fetchMemberData).toHaveBeenCalledTimes(1)
+    })
+
+    test('over an exercise, and a member who cannot be fetched keeps the last known values', async () => {
+      const user = getTestUser()
+      const lift = (who: string, time: string, reps: number) =>
+        insertActivity(who, {
+          activity_type: 'strength_training',
+          data: { sets: [{ exercise: 'Push-up', reps, set_type: 'normal' }] },
+          end_time: new Date(new Date(time).getTime() + 3_600_000),
+          source: 'aurboda',
+          start_time: new Date(time),
+        })
+      await lift(user, '2026-05-20T17:00:00Z', 20)
+      await lift(user, '2026-06-10T17:00:00Z', 22)
+      await lift('other', '2026-05-21T17:00:00Z', 10)
+      await lift('other', '2026-06-11T17:00:00Z', 15)
+      const challenge = await hosted({
+        ...improvementSpec,
+        filter_field: 'sets.exercise',
+        filter_value: 'Push-up',
+        measure: 'max_reps',
+        pattern: 'strength_training',
+        source_type: 'activity_type',
+      })
+      vi.mocked(fetchMemberData).mockResolvedValueOnce({
+        aggregation: 'pct_change',
+        baseline: 10,
+        buckets: [],
+        current: 12,
+        last_updated: null,
+        success: true,
+        total: 20,
+      })
+      const expected = [
+        ['other', 50, 10, 15],
+        ['remote-bob', 20, 10, 12],
+        [user, 10, 20, 22],
+      ]
+      expect(read(await getChallengeStandings(user, challenge))).toEqual(expected)
+
+      vi.mocked(fetchMemberData).mockRejectedValue(new Error('timeout'))
+      const stale = await getChallengeStandings(user, challenge, { refresh: true })
+      expect(read(stale)).toEqual(expected)
+      expect(stale[1].stale).toBe(true)
+    })
   })
 })

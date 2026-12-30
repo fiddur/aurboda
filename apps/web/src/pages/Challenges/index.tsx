@@ -10,321 +10,44 @@
  * for one-click joining. Federation happens server-side.
  */
 import {
-  type ActivityMeasure,
   type Challenge,
-  type ChallengeAggregation,
-  type ChallengeBucketSizeChoice,
   type ChallengeParticipation,
   challengeRangeLabel,
   challengeTimePhrase,
   challengeTimeStatus,
-  type CreateChallengeBody,
   type DiscoveredChallenge,
-  type ShareVisibility,
 } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'preact/hooks'
+import { useLocation } from 'preact-iso'
+import { useEffect, useState } from 'preact/hooks'
 
-import { ActivityTypePicker } from '../../components/ActivityTypePicker'
+import { challengePrefillFromQuery } from '../../components/challengePrefill'
 import { CreatePanel } from '../../components/CreatePanel'
-import { MetricPicker } from '../../components/MetricPicker'
 import { ShareChallengeDialog } from '../../components/ShareChallengeDialog'
-import { SHARE_VISIBILITY_OPTIONS, VisibilitySelector } from '../../components/VisibilitySelector'
+import { tabHref } from '../../components/tab-href'
 import {
-  type ActivityTypeDefinition,
-  createChallenge,
   deleteChallenge,
   deleteChallengeBanner,
   discoverChallenges,
-  fetchActivityFieldValues,
-  fetchActivityTypeDefinitions,
   joinChallengeByUrl,
   leaveChallenge,
   listChallenges,
   listMyChallengeParticipations,
+  previewChallenge,
   updateChallenge,
   uploadChallengeBanner,
 } from '../../state/api'
-import { measurableTypes, measureFilter, measureOptions } from '../../utils/measures'
 import {
   type ChallengeItem,
   challengeItemKey,
   discoveredHostLabel,
   groupChallengeItems,
 } from './challenge-status'
-import {
-  browserTz,
-  dateToEndIso,
-  dateToStartIso,
-  defaultWeekRange,
-  thisMonthRange,
-  thisWeekRange,
-} from './date-range'
+import { CreateChallengeForm } from './CreateChallengeForm'
+import { joinPagePath } from './join-query'
 import { joinedChallengeHref } from './joined-link'
-import {
-  aggregationOptions,
-  buildSpec,
-  emptySpecForm,
-  type SpecChange,
-  type SpecForm,
-  specPatch,
-} from './spec-form'
-import { describeSpec } from './spec-label'
+import { describeSpec, sharingNote } from './spec-label'
 import './style.css'
-
-const selectValue = (e: Event): string => (e.target as HTMLSelectElement).value
-
-/** For an activity type with list items: score a measure of them, optionally for one item value (exercise). */
-function MeasureFields({
-  form,
-  typeDef,
-  onChange,
-}: {
-  form: SpecForm
-  typeDef: ActivityTypeDefinition
-  onChange: (change: SpecChange) => void
-}) {
-  const filter = measureFilter(typeDef)
-  const filterPath = filter?.path ?? ''
-  const { data: fieldValues } = useQuery({
-    enabled: Boolean(form.measure && filterPath),
-    queryFn: () => fetchActivityFieldValues(form.pattern, filterPath),
-    queryKey: ['activity-field-values', form.pattern, filterPath],
-    staleTime: 5 * 60 * 1000,
-  })
-  const valueKnown = !form.filter_value || fieldValues?.values.some((v) => v.value === form.filter_value)
-
-  return (
-    <div class="challenge-create-row">
-      <label>
-        Measure
-        <select
-          value={form.measure ?? ''}
-          onChange={(e) =>
-            onChange({
-              kind: 'measure',
-              measure: (selectValue(e) || undefined) as ActivityMeasure | undefined,
-            })
-          }
-        >
-          <option value="">Duration / count</option>
-          {measureOptions().map(({ label, value }) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {form.measure && filter && (
-        <label>
-          {filter.label}
-          <select
-            value={form.filter_value ?? ''}
-            onChange={(e) => onChange({ kind: 'filter', path: filter.path, value: selectValue(e) })}
-          >
-            <option value="">All</option>
-            {!valueKnown && <option value={form.filter_value}>{form.filter_value}</option>}
-            {fieldValues?.values.map((v) => (
-              <option key={v.value} value={v.value}>
-                {v.value}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-    </div>
-  )
-}
-
-function CreateChallengeForm({
-  onCancel,
-  onCreated,
-}: {
-  onCancel: () => void
-  onCreated: (challenge: Challenge) => void
-}) {
-  const initialRange = defaultWeekRange()
-  const [name, setName] = useState('')
-  const [form, setForm] = useState<SpecForm>(emptySpecForm)
-  const [startDate, setStartDate] = useState(initialRange.start)
-  const [endDate, setEndDate] = useState(initialRange.end)
-  const [bucketSize, setBucketSize] = useState<ChallengeBucketSizeChoice>('auto')
-  const [visibility, setVisibility] = useState<ShareVisibility>('unlisted')
-  const [announceWinner, setAnnounceWinner] = useState(true)
-
-  const { data: activityTypes = [] } = useQuery({
-    queryFn: fetchActivityTypeDefinitions,
-    queryKey: ['activityTypeDefinitions'],
-    staleTime: 5 * 60 * 1000,
-  })
-  const measurableTypeDef =
-    form.source_type === 'activity_type' && form.pattern
-      ? measurableTypes(activityTypes).find((d) => d.name === form.pattern)
-      : undefined
-
-  const change = (c: SpecChange) => setForm((f) => ({ ...f, ...specPatch(f, c) }))
-
-  const createMutation = useMutation({
-    mutationFn: (body: CreateChallengeBody) => createChallenge(body),
-    onError: () => alert('Failed to create the challenge. Please try again.'),
-    onSuccess: (challenge) => {
-      setName('')
-      setForm((f) => ({ ...f, ...specPatch(f, { kind: 'pattern', pattern: '' }), unit: '' }))
-      onCreated(challenge)
-    },
-  })
-
-  const applyRange = ({ start, end }: { start: string; end: string }) => {
-    setStartDate(start)
-    setEndDate(end)
-  }
-
-  const canSubmit = name.trim() && form.pattern.trim() && form.unit.trim() && !createMutation.isPending
-
-  const handleSubmit = (e: Event) => {
-    e.preventDefault()
-    if (!canSubmit) return
-    createMutation.mutate({
-      announce_winner: announceWinner,
-      end_ts: dateToEndIso(endDate),
-      name: name.trim(),
-      spec: buildSpec(form, bucketSize),
-      start_ts: dateToStartIso(startDate),
-      timezone: browserTz(),
-      visibility,
-    })
-  }
-
-  return (
-    <form class="challenge-create" onSubmit={handleSubmit}>
-      <h2>New challenge</h2>
-      <label>
-        Name
-        <input type="text" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-      </label>
-
-      <label>
-        Measures
-        <select
-          value={form.source_type}
-          onChange={(e) =>
-            change({ kind: 'source_type', source_type: selectValue(e) as 'metric' | 'activity_type' })
-          }
-        >
-          <option value="metric">Metric</option>
-          <option value="activity_type">Activity type</option>
-        </select>
-      </label>
-
-      <label>
-        {form.source_type === 'metric' ? 'Metric' : 'Activity type'}
-        {form.source_type === 'metric' ? (
-          <MetricPicker value={form.pattern} onChange={(pattern) => change({ kind: 'pattern', pattern })} />
-        ) : (
-          <ActivityTypePicker
-            value={form.pattern}
-            onChange={(pattern) => change({ kind: 'pattern', pattern })}
-          />
-        )}
-      </label>
-
-      {measurableTypeDef && <MeasureFields form={form} typeDef={measurableTypeDef} onChange={change} />}
-
-      <div class="challenge-create-row">
-        <label>
-          Aggregation
-          <select
-            value={form.aggregation}
-            onChange={(e) => setForm((f) => ({ ...f, aggregation: selectValue(e) as ChallengeAggregation }))}
-          >
-            {aggregationOptions(form.measure).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Unit
-          <input
-            type="text"
-            value={form.unit}
-            placeholder={form.source_type === 'metric' ? 'e.g. steps' : 'e.g. hours'}
-            onInput={(e) => setForm((f) => ({ ...f, unit: (e.target as HTMLInputElement).value }))}
-          />
-        </label>
-      </div>
-
-      <div class="challenge-create-row">
-        <label>
-          From
-          <input
-            type="date"
-            value={startDate}
-            onInput={(e) => setStartDate((e.target as HTMLInputElement).value)}
-          />
-        </label>
-        <label>
-          To
-          <input
-            type="date"
-            value={endDate}
-            onInput={(e) => setEndDate((e.target as HTMLInputElement).value)}
-          />
-        </label>
-      </div>
-      <div class="challenge-quick-spans">
-        <button type="button" class="btn-secondary" onClick={() => applyRange(thisWeekRange())}>
-          This week
-        </button>
-        <button type="button" class="btn-secondary" onClick={() => applyRange(thisMonthRange())}>
-          This month
-        </button>
-      </div>
-
-      <label>
-        Chart detail
-        <select
-          value={bucketSize}
-          onChange={(e) => setBucketSize((e.target as HTMLSelectElement).value as ChallengeBucketSizeChoice)}
-        >
-          <option value="auto">Auto (adapts to the date range)</option>
-          <option value="1d">Daily</option>
-          <option value="1w">Weekly</option>
-          <option value="1M">Monthly</option>
-        </select>
-      </label>
-
-      <VisibilitySelector
-        name="challenge-visibility"
-        options={SHARE_VISIBILITY_OPTIONS}
-        value={visibility}
-        onChange={setVisibility}
-      />
-
-      <label class="challenge-checkbox">
-        <input
-          type="checkbox"
-          checked={announceWinner}
-          onChange={(e) => setAnnounceWinner((e.target as HTMLInputElement).checked)}
-        />
-        <span>
-          Announce the winner to my feed when it ends
-          <small>Posts the final standings, tagging the winner. You can change this later.</small>
-        </span>
-      </label>
-
-      <div class="create-panel-actions">
-        <button type="submit" class="btn-primary" disabled={!canSubmit}>
-          Create challenge
-        </button>
-        <button type="button" class="btn-secondary" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  )
-}
 
 const ROLE_LABELS = { hosted: 'Hosted by you', joined: 'Joined', open: 'Open to join' } as const
 
@@ -544,6 +267,7 @@ function DiscoveredRow({
   now: Date
   onJoin: (url: string) => void
 }) {
+  const { query } = useLocation()
   return (
     <li class="challenge-row">
       <RowMain
@@ -560,9 +284,15 @@ function DiscoveredRow({
         <a class="btn-secondary" href={challenge.share_url}>
           View
         </a>
-        <button class="btn-primary" disabled={joining} onClick={() => onJoin(challenge.share_url)}>
-          Join
-        </button>
+        {sharingNote(challenge.spec) ? (
+          <a class="btn-primary" href={tabHref(joinPagePath(challenge.share_url), query)}>
+            Join
+          </a>
+        ) : (
+          <button class="btn-primary" disabled={joining} onClick={() => onJoin(challenge.share_url)}>
+            Join
+          </button>
+        )}
       </div>
     </li>
   )
@@ -621,11 +351,24 @@ function ChallengeRows({ items, now }: { items: ChallengeItem[]; now: Date }) {
   )
 }
 
+/** Whether joining shares more than the pasted link lets on, so that the join page has to say it first. */
+const needsSharingNote = (url: string): Promise<boolean> =>
+  previewChallenge(url).then(
+    ({ spec }) => sharingNote(spec) !== undefined,
+    () => false,
+  )
+
 export function Challenges() {
+  const { query, route } = useLocation()
   const queryClient = useQueryClient()
+  const [prefill] = useState(() => challengePrefillFromQuery(query))
   const [joinUrl, setJoinUrl] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(prefill !== undefined)
   const [createdName, setCreatedName] = useState<string>()
+
+  useEffect(() => {
+    if (query.new) route(query.embed === '1' ? '/challenges?embed=1' : '/challenges', true)
+  }, [])
 
   const changeOpen = (open: boolean) => {
     if (open) setCreatedName(undefined)
@@ -646,7 +389,10 @@ export function Challenges() {
   })
 
   const joinMutation = useMutation({
-    mutationFn: (url: string) => joinChallengeByUrl(url),
+    mutationFn: async (url: string) => {
+      if (await needsSharingNote(url)) return route(tabHref(joinPagePath(url), query))
+      await joinChallengeByUrl(url)
+    },
     onError: (e) => alert(e instanceof Error ? e.message : 'Failed to join the challenge.'),
     onSuccess: () => {
       setJoinUrl('')
@@ -670,7 +416,7 @@ export function Challenges() {
         onOpenChange={changeOpen}
         status={createdName && `Created ${createdName}`}
       >
-        <CreateChallengeForm onCancel={() => changeOpen(false)} onCreated={handleCreated} />
+        <CreateChallengeForm prefill={prefill} onCancel={() => changeOpen(false)} onCreated={handleCreated} />
       </CreatePanel>
 
       <p class="challenges-intro">

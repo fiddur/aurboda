@@ -8,8 +8,9 @@
  * passed-in card data — callers resolve visibility first and never render a
  * private resource.
  */
-import type { ChallengeTimeStatus } from '@aurboda/api-spec'
+import type { ChallengeAggregation, ChallengeTimeStatus } from '@aurboda/api-spec'
 
+import { formatPercentChange } from '@aurboda/api-spec'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
@@ -34,6 +35,7 @@ export interface OgChallengeDetails {
   theme: ChallengeTheme
   /** "Steps", "Running" — what is measured, for the eyebrow. */
   measure: string
+  aggregation: ChallengeAggregation
   unit: string
   range: string
   phrase: string
@@ -206,10 +208,19 @@ const callToAction = ({ headline, invite }: ChallengeCallToAction): El =>
     ...(invite ? [mutedLine('Join from any Aurboda instance')] : []),
   ])
 
-const formatTotal = (total: number, unit: string): string =>
-  `${total.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${unit}`.trimEnd()
+const formatTotal = (
+  total: number,
+  { aggregation, unit }: Pick<OgChallengeDetails, 'aggregation' | 'unit'>,
+): string =>
+  aggregation === 'pct_change'
+    ? formatPercentChange(total)
+    : `${total.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${unit}`.trimEnd()
 
-const standingRow = (member: OgChallengeMember & { total: number }, best: number, unit: string): El =>
+const standingRow = (
+  member: OgChallengeMember & { total: number },
+  best: number,
+  challenge: OgChallengeDetails,
+): El =>
   el('div', { alignItems: 'center', display: 'flex', marginTop: 8 }, [
     el(
       'div',
@@ -226,7 +237,7 @@ const standingRow = (member: OgChallengeMember & { total: number }, best: number
     el(
       'div',
       { display: 'flex', flexShrink: 0, fontSize: 30, marginLeft: 20, whiteSpace: 'nowrap' },
-      formatTotal(member.total, unit),
+      formatTotal(member.total, challenge),
     ),
   ])
 
@@ -240,7 +251,7 @@ const challengeMiddle = (challenge: OgChallengeDetails): El[] => {
     const more = challenge.members.length - shown.length
     return [
       el('div', { display: 'flex', flexDirection: 'column' }, [
-        ...shown.map((m) => standingRow(m, shown[0].total, challenge.unit)),
+        ...shown.map((m) => standingRow(m, shown[0].total, challenge)),
         ...(more > 0 ? [mutedLine(`+${more} more`, 4)] : []),
       ]),
     ]
@@ -397,7 +408,7 @@ const bannerBackground = (dataUri: string): El[] => [
 export const eyebrowOf = ({ challenge, eyebrow, exercise, kind }: OgCard): string => {
   if (eyebrow) return eyebrow
   const qualifier = challenge?.measure ?? exercise?.activityTypeName
-  return qualifier ? `${KIND_LABEL[kind]} · ${clampTitle(qualifier, 24)}` : KIND_LABEL[kind]
+  return qualifier ? `${KIND_LABEL[kind]} · ${clampTitle(qualifier, 28)}` : KIND_LABEL[kind]
 }
 
 const middleOf = ({ challenge, chart, exercise, title }: OgCard): El[] => {

@@ -173,9 +173,10 @@ export const createShareResolvers = (): Pick<
         end_ts: challenge.end_ts.toISOString(),
         id: challenge.id,
         is_public: challenge.is_public,
-        members: cardMembers(members, username),
+        members: cardMembers(members, username, challenge.spec.aggregation),
         name: challenge.name,
         spec: {
+          aggregation: challenge.spec.aggregation,
           filter_value: challenge.spec.filter_value,
           measure: challenge.spec.measure,
           pattern: challenge.spec.pattern,

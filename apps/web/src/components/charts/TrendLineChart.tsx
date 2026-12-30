@@ -1,3 +1,4 @@
+import { formatPercentChange } from '@aurboda/api-spec'
 import * as d3 from 'd3'
 import { useEffect, useRef } from 'preact/hooks'
 
@@ -31,7 +32,11 @@ export interface TrendLineChartProps {
    * buckets only cover the start). Falls back to the data extent when omitted.
    */
   xDomain?: [Date, Date]
+  /** With `multiSeries`: the values are changes in percent, signed, with a line at 0 that the areas start from. */
+  percentChange?: boolean
 }
+
+const formatValue = (value: number): string => value.toFixed(1)
 
 interface ParsedPoint {
   date: Date
@@ -49,9 +54,12 @@ function renderAxes(
   y: d3.ScaleLinear<number, number>,
   innerHeight: number,
   axis: TimeAxisLayout,
+  percentChange = false,
 ) {
   renderTimeAxis(g, x, innerHeight, axis)
-  g.append('g').call(d3.axisLeft(y).ticks(5)).selectAll('text').attr('font-size', '11px')
+  const yAxis = d3.axisLeft(y).ticks(5)
+  if (percentChange) yAxis.tickFormat((v) => formatPercentChange(Number(v)))
+  g.append('g').call(yAxis).selectAll('text').attr('font-size', '11px')
 }
 
 function renderGrid(
@@ -73,12 +81,26 @@ function renderGrid(
     .attr('stroke-dasharray', '3,3')
 }
 
+function renderZeroLine(
+  g: d3.Selection<SVGGElement, unknown, null, undefined>,
+  y: d3.ScaleLinear<number, number>,
+  innerWidth: number,
+) {
+  g.append('line')
+    .attr('class', 'zero-line')
+    .attr('x2', innerWidth)
+    .attr('y1', y(0))
+    .attr('y2', y(0))
+    .attr('stroke', 'currentColor')
+    .attr('stroke-opacity', 0.5)
+}
+
 function renderAreaAndLine(
   g: d3.Selection<SVGGElement, unknown, null, undefined>,
   parsedData: ParsedPoint[],
   x: d3.ScaleTime<number, number>,
   y: d3.ScaleLinear<number, number>,
-  innerHeight: number,
+  areaBase: number,
   color: string,
   withArea = true,
 ) {
@@ -86,7 +108,7 @@ function renderAreaAndLine(
     const area = d3
       .area<ParsedPoint>()
       .x((d) => x(d.date))
-      .y0(innerHeight)
+      .y0(areaBase)
       .y1((d) => y(d.value))
       .curve(d3.curveMonotoneX)
 
@@ -133,11 +155,13 @@ function renderMultiSeries(
   dateDomain: [Date, Date],
   axis: TimeAxisLayout,
   linesOnly: boolean,
+  percentChange: boolean,
 ): {
   x: d3.ScaleTime<number, number>
   y: d3.ScaleLinear<number, number>
   parsedSeries: { name: string; color: string; data: ParsedPoint[] }[]
   tooltipFormat: (date: Date) => string
+  format: (value: number) => string
 } | null {
   const allPoints = series.flatMap((s) => s.data.map((d) => ({ date: new Date(d.date), value: d.value })))
   if (allPoints.length < 2) return null
@@ -155,6 +179,7 @@ function renderMultiSeries(
     .range([innerHeight, 0])
 
   if (!compact) renderGrid(g, y, innerWidth)
+  if (percentChange) renderZeroLine(g, y, innerWidth)
   renderYearBreaks(g, x, innerHeight, axis)
 
   const parsedSeries = series.map((s) => ({
@@ -165,12 +190,18 @@ function renderMultiSeries(
 
   for (const s of parsedSeries) {
     if (s.data.length < 2) continue
-    renderAreaAndLine(g, s.data, x, y, innerHeight, s.color, !linesOnly)
+    renderAreaAndLine(g, s.data, x, y, percentChange ? y(0) : innerHeight, s.color, !linesOnly)
   }
 
-  renderAxes(g, x, y, innerHeight, axis)
+  renderAxes(g, x, y, innerHeight, axis, percentChange)
 
-  return { parsedSeries, tooltipFormat: buildTooltipFormat(dateDomain), x, y }
+  return {
+    format: percentChange ? formatPercentChange : formatValue,
+    parsedSeries,
+    tooltipFormat: buildTooltipFormat(dateDomain),
+    x,
+    y,
+  }
 }
 
 function attachTooltip(
@@ -228,7 +259,7 @@ function attachTooltip(
       highlightDot.attr('cx', cx).attr('cy', cy).style('display', null)
 
       const dateLabel = tooltipFormat(nearest.date)
-      tooltip.textContent = `${dateLabel}: ${nearest.value.toFixed(1)}`
+      tooltip.textContent = `${dateLabel}: ${formatValue(nearest.value)}`
       tooltip.style.display = 'block'
 
       const containerRect = container.getBoundingClientRect()
@@ -257,6 +288,7 @@ function attachMultiSeriesTooltip(
   tooltip: HTMLDivElement,
   margin: { top: number; left: number },
   tooltipFormat: (date: Date) => string,
+  format: (value: number) => string,
 ) {
   const crosshair = g
     .append('line')
@@ -313,7 +345,7 @@ function attachMultiSeriesTooltip(
         const cy = y(nearest.value)
         dots[i].attr('cx', cx).attr('cy', cy).style('display', null)
 
-        lines.push(`${s.name}: ${nearest.value.toFixed(1)}`)
+        lines.push(`${s.name}: ${format(nearest.value)}`)
       }
 
       // Build with text nodes, not innerHTML: series names can be untrusted,
@@ -405,6 +437,7 @@ export function TrendLineChart({
   multiSeries,
   linesOnly = false,
   xDomain,
+  percentChange = false,
 }: TrendLineChartProps) {
   const { element: container, ref: containerRef, width: measuredWidth } = useMeasuredWidth<HTMLDivElement>()
   const svgRef = useRef<SVGSVGElement>(null)
@@ -453,6 +486,7 @@ export function TrendLineChart({
         dateDomain,
         axis,
         linesOnly,
+        percentChange,
       )
 
       if (!compact && tooltipRef.current && result) {
@@ -467,6 +501,7 @@ export function TrendLineChart({
           tooltipRef.current,
           margin,
           result.tooltipFormat,
+          result.format,
         )
       }
     } else {
@@ -494,6 +529,7 @@ export function TrendLineChart({
     compact,
     multiSeries,
     linesOnly,
+    percentChange,
     xDomainStartMs,
     xDomainEndMs,
   ])

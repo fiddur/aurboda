@@ -19,7 +19,9 @@ import type {
   FeedVisibility,
 } from '@aurboda/api-spec'
 
-import type { ChallengePostInput, ChallengeRecord, FeedPostRecord } from '../db/index.ts'
+import { compareScores, competitionRanks, standingScore } from '@aurboda/api-spec'
+
+import type { ChallengePostInput, ChallengeRecord, ChallengeSpecFields, FeedPostRecord } from '../db/index.ts'
 
 import { auditError } from './audit-log.ts'
 import { buildChallengeObjectUrl, buildShareUrl } from './share-urls.ts'
@@ -78,23 +80,23 @@ const PODIUM_MAX_ENTRIES = 10
  */
 export const computeChallengeResult = (
   standings: ChallengeStanding[],
-  unit: string,
+  { aggregation, unit }: Pick<ChallengeSpecFields, 'aggregation' | 'unit'>,
 ): ChallengeResult | null => {
   const active = standings.filter((s) => s.status === 'active')
-  const scored = active.filter((s) => s.total > 0).sort((a, b) => b.total - a.total)
+  const score = (s: ChallengeStanding) => standingScore(aggregation, s)
+  const scored = active.filter((s) => (score(s) ?? 0) > 0).sort((a, b) => compareScores(score(a), score(b)))
   if (scored.length === 0) return null
-  const podium: ChallengeResultEntry[] = []
-  for (const standing of scored) {
-    const rank = 1 + scored.filter((other) => other.total > standing.total).length
-    if (rank > PODIUM_MAX_RANK || podium.length >= PODIUM_MAX_ENTRIES) break
-    podium.push({
+  const ranks = competitionRanks(scored.map(score))
+  const podium: ChallengeResultEntry[] = scored
+    .map((standing, i) => ({
       display_name: standing.display_name,
       identity_base_url: standing.identity_base_url,
-      rank,
+      rank: ranks[i],
       total: standing.total,
-    })
-  }
-  return { member_count: active.length, podium, unit }
+    }))
+    .filter((entry) => entry.rank <= PODIUM_MAX_RANK)
+    .slice(0, PODIUM_MAX_ENTRIES)
+  return { aggregation, member_count: active.length, podium, unit }
 }
 
 /** The winners of a result: every rank-1 entry (several on a tie). */
@@ -197,7 +199,7 @@ const announceResult = async (
   challenge: ChallengeRecord,
   standings: ChallengeStanding[],
 ): Promise<boolean> => {
-  const result = computeChallengeResult(standings, challenge.spec.unit)
+  const result = computeChallengeResult(standings, challenge.spec)
   if (!(await deps.claim(user, challenge.id))) return false
   if (result == null) return false
   const post = await deps.createPost(user, buildChallengeResultPost(challenge, result, deps.webHost, user))

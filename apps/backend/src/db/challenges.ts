@@ -92,6 +92,9 @@ export interface ChallengeMemberRecord {
   data_last_updated: Date | null
   cached_total: number | null
   cached_buckets: ChartDataBucket[] | null
+  /** With `pct_change`: the member's start value, null while they have none. */
+  cached_baseline: number | null
+  cached_current: number | null
   last_error: string | null
 }
 
@@ -159,7 +162,7 @@ const CHALLENGE_COLUMNS =
 const CHALLENGE_SELECT_COLUMNS = `${CHALLENGE_COLUMNS}, (SELECT b.updated_at FROM challenge_banner b WHERE b.challenge_id = challenges.id) AS banner_updated_at`
 
 const MEMBER_COLUMNS =
-  'id, challenge_id, identity_base_url, display_name, kind, local_user, data_endpoint_url, actor, actor_verified_at, status, joined_at, last_fetched_at, data_last_updated, cached_total, cached_buckets, last_error'
+  'id, challenge_id, identity_base_url, display_name, kind, local_user, data_endpoint_url, actor, actor_verified_at, status, joined_at, last_fetched_at, data_last_updated, cached_total, cached_buckets, cached_baseline, cached_current, last_error'
 
 export const PARTICIPATION_COLUMNS =
   'id, challenge_url, host_identity, name, source_type, pattern, activity_type_id, aggregation, unit, bucket_size, measure, filter_field, filter_value, start_ts, end_ts, timezone, data_token, status, protocol, host_checked_at, challenge_object_uri, host_actor_uri, thread_url, thread_synced_at, thread_attendees, thread_audiences, created_at'
@@ -628,6 +631,8 @@ export const updateChallengeMemberCache = async (
   data: {
     total: number | null
     buckets: ChartDataBucket[] | null
+    baseline: number | null
+    current: number | null
     error: string | null
     dataLastUpdated: Date | null
   },
@@ -636,13 +641,15 @@ export const updateChallengeMemberCache = async (
     user,
     `UPDATE challenge_members
        SET cached_total = $1, cached_buckets = $2::jsonb, last_error = $3,
-           data_last_updated = $4, last_fetched_at = NOW()
-     WHERE id = $5`,
+           data_last_updated = $4, cached_baseline = $5, cached_current = $6, last_fetched_at = NOW()
+     WHERE id = $7`,
     [
       data.total,
       data.buckets ? JSON.stringify(data.buckets) : null,
       data.error,
       data.dataLastUpdated,
+      data.baseline,
+      data.current,
       memberId,
     ],
   )

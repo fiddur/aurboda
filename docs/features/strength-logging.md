@@ -59,7 +59,8 @@ Top to bottom, under the line "Best lifts of the last 90 days":
 - **Score over time**: overall, one muscle group, or "All muscle groups" (one line per group, with
   a legend), over 90 days, a year or three years. For overall or one group its ⋮ menu opens the
   stored score metric in the Chart Explorer, adds it to a dashboard as a chart or a sparkline card,
-  or sets a goal on it.
+  sets a goal on it, or starts an [improvement challenge](challenges.md#improvement-in-percent) on it
+  (**Challenge friends**).
 - **What moved in 30 days**: the groups whose score differs from 30 days ago, first or lost scores
   first, then the largest change: "91 → 110 +19" with the reason, a new best lift of the last 30
   days ("New best: Bench press, 80 kg × 5 on" and the day, linking to the session), a better lift
