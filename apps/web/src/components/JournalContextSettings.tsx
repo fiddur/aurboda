@@ -1,5 +1,6 @@
 import type { DataSource, JournalContextItem, UserSettingsResponse } from '@aurboda/api-spec'
 
+import { MAX_HALF_LIFE_DAYS } from '@aurboda/api-spec'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
@@ -146,10 +147,11 @@ const TrendFields = ({
       <input
         type="number"
         min={1}
+        max={MAX_HALF_LIFE_DAYS}
         value={item.half_life_days ?? 15}
         onChange={(e) => {
           const days = parseInt(inputValue(e), 10)
-          onChange({ ...item, half_life_days: days > 0 ? days : undefined })
+          onChange({ ...item, half_life_days: days > 0 ? Math.min(days, MAX_HALF_LIFE_DAYS) : undefined })
         }}
       />
     </div>

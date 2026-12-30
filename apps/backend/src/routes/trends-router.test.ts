@@ -86,6 +86,12 @@ describe('GET /trends half_life_days', () => {
     expect(res.status).toBe(400)
     expect(getTrend).not.toHaveBeenCalled()
   })
+
+  test('reads the number that was checked', async () => {
+    vi.mocked(getTrend).mockResolvedValue(trendResult)
+    await supertest(app).get('/trends?source_type=metric&pattern=weight&half_life_days=0.5')
+    expect(vi.mocked(getTrend).mock.lastCall![1].half_life_days).toBe(0.5)
+  })
 })
 
 describe('GET /trends activity_type_id', () => {

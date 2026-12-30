@@ -250,8 +250,8 @@ all goals). The MCP twins are `get_user_settings` and `update_user_settings`.
 - `GET /goals/{id}/history` (`get_goals` with `id` and `view: "history"`): see [History](#history).
 - `POST /goals/preview` (`get_goals` with `view: "preview"` and `goal`): the `current` value, `unit` and `title` of a
   goal that is not saved. The body is what the goal measures (`goal_type` and the fields of that type, without `id`,
-  `min` and `max`), and the value is the one its progress would have. Nothing is stored. A window reaches back at
-  most 1000 years, and a trend's half-life is in whole days, at most 3650.
+  `min` and `max`), and the value is the one its progress would have. Nothing is stored. As in a saved goal, a
+  window reaches back at most 1000 years and a trend's half-life is at most 3650 days; here it is in whole days.
 - `GET /goals/streaks` (`get_goals` with `view: "streaks"`): per goal, `completed_days` (finished days in a row on
   target, ending yesterday, from the goal's first data on) and, when there is one, `streak` with its `state` (`open`, `locked` or
   `on_target`), `days`, and `needed_today` or `needed_tomorrow`; see [Streaks](#streaks). It is

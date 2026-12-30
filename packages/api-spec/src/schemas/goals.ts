@@ -89,13 +89,22 @@ export const parseDuration = (duration: string): ParsedDuration => {
 export const isCalendarBasedUnit = (unit: DurationUnit): boolean =>
   unit === 'd' || unit === 'w' || unit === 'M'
 
+/** A window further back would start in a year of fewer than four digits, which day keys cannot hold. */
+const MAX_WINDOW_MS = 1000 * 365 * 86_400_000
+
+const goalWindowSchema = durationStringSchema.refine(
+  // Zod runs this also on a value that is no duration, which parseDuration throws on.
+  (window) => !durationStringSchema.safeParse(window).success || parseDuration(window).ms <= MAX_WINDOW_MS,
+  { message: 'The window is longer than 1000 years' },
+)
+
 const metricGoalObject = z.object({
   goal_type: z.literal('metric').default('metric').meta({ description: 'Goal type discriminant' }),
   id: z.string().uuid().meta({ description: 'Unique identifier for the goal' }),
   max: z.number().positive().optional().meta({ description: 'Maximum target value' }),
   metric: metricTypeSchema.meta({ description: 'Metric to track' }),
   min: z.number().positive().optional().meta({ description: 'Minimum target value' }),
-  window: durationStringSchema.default('7d').meta({ description: 'Rolling window duration' }),
+  window: goalWindowSchema.default('7d').meta({ description: 'Rolling window duration' }),
 })
 
 export const metricGoalSchema = metricGoalObject
@@ -183,7 +192,7 @@ const measureGoalObject = z.object({
   max: z.number().positive().optional().meta({ description: 'Maximum target value' }),
   measure: activityMeasureSchema.meta({ description: 'The list-item measure the goal is on' }),
   min: z.number().positive().optional().meta({ description: 'Minimum target value' }),
-  window: durationStringSchema.default('30d').meta({ description: 'Rolling window duration' }),
+  window: goalWindowSchema.default('30d').meta({ description: 'Rolling window duration' }),
 })
 
 const withMeasureFilterChecks = <
@@ -229,23 +238,10 @@ export const goalSchema = z
 
 export type Goal = z.infer<typeof goalSchema>
 
-/** A window further back would start in a year of fewer than four digits, which day keys cannot hold. */
-const MAX_WINDOW_MS = 1000 * 365 * 86_400_000
-
-// Zod runs this also on a value that is no duration, which parseDuration throws on.
-const reachesTooFar = (window: string): boolean =>
-  durationStringSchema.safeParse(window).success && parseDuration(window).ms > MAX_WINDOW_MS
-
-const withinDates = <T extends z.ZodType<string>>(window: T): T =>
-  window.refine((value) => !reachesTooFar(value), {
-    message: 'The window is longer than 1000 years',
-  })
-
 const idAndTargets = { id: true, max: true, min: true } as const
 
 const metricGoalPreviewSchema = metricGoalObject
   .omit(idAndTargets)
-  .extend({ window: withinDates(metricGoalObject.shape.window) })
   .meta({ description: 'A metric goal without its ID and targets', id: 'MetricGoalPreview' })
 
 const trendGoalPreviewSchema = trendGoalObject
@@ -258,9 +254,10 @@ const trendGoalPreviewSchema = trendGoalObject
   })
   .meta({ description: 'A trend goal without its ID and targets', id: 'TrendGoalPreview' })
 
-const measureGoalPreviewSchema = withMeasureFilterChecks(
-  measureGoalObject.omit(idAndTargets).extend({ window: withinDates(measureGoalObject.shape.window) }),
-).meta({ description: 'A measure goal without its ID and targets', id: 'MeasureGoalPreview' })
+const measureGoalPreviewSchema = withMeasureFilterChecks(measureGoalObject.omit(idAndTargets)).meta({
+  description: 'A measure goal without its ID and targets',
+  id: 'MeasureGoalPreview',
+})
 
 export const goalPreviewBodySchema = z
   .discriminatedUnion('goal_type', [

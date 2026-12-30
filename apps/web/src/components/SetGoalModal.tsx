@@ -23,6 +23,9 @@ function NewGoalTarget({ goal: initial, onClose }: { goal: Goal; onClose: () => 
   const { error, goal } = draft
   const { onEdit: _onEdit, ...target } = draft.fields
   const preview = useGoalPreview(goal)
+  // Kept while a new window is typed, whose value is not there yet.
+  const title = useRef<string>()
+  if (preview.status === 'ready') title.current = preview.title
 
   if (save.isSuccess) return <GoalCreated goal={goal} onDone={onClose} />
 
@@ -38,7 +41,7 @@ function NewGoalTarget({ goal: initial, onClose }: { goal: Goal; onClose: () => 
     >
       <div class="set-goal-content">
         <div>
-          <p class="set-goal-label">{preview.status === 'ready' ? preview.title : goalLabel(goal)}</p>
+          <p class="set-goal-label">{title.current ?? goalLabel(goal)}</p>
           <p class="set-goal-detail">{goalDetail(goal)}</p>
         </div>
         <GoalCurrentValue goal={goal} />

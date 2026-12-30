@@ -111,6 +111,21 @@ describe('SetGoalModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the name while the value for another window is awaited', async () => {
+    mocks.previewGoal.mockResolvedValue({ current: 100, title: 'Gym · Best e1RM', unit: 'kg' })
+    await open({
+      activity_type: 'strength_training',
+      aggregation: 'max',
+      goal_type: 'measure',
+      id: 'new',
+      measure: 'e1rm',
+      window: '30d',
+    })
+    type('Window', '60d')
+    expect(root.querySelector('.goal-current')!.textContent).toBe('Current: …')
+    expect(root.querySelector('.set-goal-label')!.textContent).toBe('Gym · Best e1RM')
+  })
+
   it('names the goal by itself when its value cannot be had', async () => {
     mocks.previewGoal.mockRejectedValue(new Error('offline'))
     await open(coffee)

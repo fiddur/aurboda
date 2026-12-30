@@ -58,7 +58,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The current value, its unit and the name of the goal',
         },
         400: errorResponse(
-          'Invalid body: an unknown kind of goal, a window that is not a duration or is longer than 1000 years, a trend without a pattern, or a filter without its value',
+          'Invalid body: an unknown kind of goal, a window that is not a duration or is longer than 1000 years, a trend without a pattern or with a half-life that is not in whole days or is over 3650, or a filter without its value',
         ),
       },
       security: [{ bearerAuth: [] }],
