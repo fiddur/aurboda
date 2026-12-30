@@ -9,6 +9,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -47,15 +48,31 @@ class MenuSettingsRefreshTest {
             },
         ) { install(ContentNegotiation) { json(appJson) } }
 
+    private val strength = MainTab.Place(MoreDestination.Web("/strength"))
+
     private fun stored(account: CredentialsManager.Credentials) = MenuSettingsStore.load(context, account)?.appTabs
 
     @Test
-    fun `an answer is shown and kept for the account`() = runTest {
+    fun `an answer is shown and kept for the account, and the first one says where the app opens`() = runTest {
         val refresh = launch { state.refreshMenuSettings(http) }
         requests.receive().complete("/strength")
         refresh.join()
         assertEquals(listOf("/strength"), state.appTabs)
         assertEquals(listOf("/strength"), stored(anna))
+        assertEquals(strength, state.currentTab)
+    }
+
+    @Test
+    fun `an answer that comes after a failed first read changes the bar and not the page`() = runTest {
+        val opened = state.currentTab
+        val failing = launch { state.refreshMenuSettings(http) }
+        requests.receive().completeExceptionally(IOException("offline"))
+        failing.join()
+        val refresh = launch { state.refreshMenuSettings(http) }
+        requests.receive().complete("/strength")
+        refresh.join()
+        assertEquals(listOf("/strength"), state.appTabs)
+        assertEquals(opened, state.currentTab)
     }
 
     @Test

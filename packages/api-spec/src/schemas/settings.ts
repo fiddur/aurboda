@@ -363,7 +363,7 @@ export const appTabsSchema = z
   .max(MAX_APP_TABS)
   .meta({
     description:
-      "The places on the Android app's bottom bar, in order, between Home, which is always first, and More, which is always last and lists everything else. An entry that is no such place, and a repeat, is dropped when saved.",
+      "The places on the Android app's bottom bar, in order, before More, which is always last and lists everything else. The app opens on the first. An entry that is no such place, and a repeat, is dropped when saved.",
     id: 'AppTabs',
   })
 

@@ -28,7 +28,7 @@ other place its emoji from the menu.
 
 The app opens on the first tab (`startTab`): Home until something else is put first, and the More hub when the bar has no other
 place. Right after a sign-in the choice is not known yet, so it opens on the usual first tab and moves to the user's when the settings
-arrive, unless another tab or a link was opened meanwhile.
+arrive, unless another tab or a link was opened meanwhile or the first read failed.
 
 Where this page says the Home, Add, Feed or Sync tab, the same screen is under More when the user took it off the bar.
 
