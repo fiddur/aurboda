@@ -81,12 +81,12 @@ describe('getStartedSteps', () => {
     expect(ids({ hiddenPages: ['/feed', '/challenges', '/dashboards'] })).not.toContain('social')
   })
 
-  test.each<[string, Partial<GetStartedInput>, boolean]>([
-    ['a wearable delivers', { wearableConnected: true }, false],
-    ['the phone delivers', { hasHealthConnectData: true }, false],
-    ['a wearable delivers and it is done', { hasManualLog: true, wearableConnected: true }, true],
-  ])('the first log step when %s', (_name, input, shown) => {
-    expect(ids(input).includes('first_log')).toBe(shown)
+  test.each<[string, Partial<GetStartedInput>]>([
+    ['a wearable delivers', { wearableConnected: true }],
+    ['the phone delivers', { hasHealthConnectData: true }],
+    ['a wearable delivers and something was logged', { hasManualLog: true, wearableConnected: true }],
+  ])('no first log step when %s', (_name, input) => {
+    expect(ids(input)).not.toContain('first_log')
   })
 
   test('the first log goes to Meals when only nutrition is tracked', () => {

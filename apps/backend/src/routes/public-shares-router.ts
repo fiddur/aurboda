@@ -17,6 +17,8 @@ import {
   type PublicProfileResponse,
   type PublicSharedDashboardResponse,
   type PublicSharedExerciseResponse,
+  type QuantChallengeListQuery,
+  quantChallengeListQuerySchema,
   registerChallengeMemberBodySchema,
 } from '@aurboda/api-spec'
 
@@ -45,6 +47,7 @@ import {
   sameEndpointOwner,
 } from '../services/challenge-federation.ts'
 import { notifyChallengeJoined } from '../services/challenge-notifications.ts'
+import { scoringsKnownTo } from '../services/challenge-quantpub.ts'
 import { echoMismatchMessage, memberEchoMatches } from '../services/challenge-spec.ts'
 import { sanitizeConfig } from '../services/dashboard-config.ts'
 import { publicPeriodFor } from '../services/period-lock.ts'
@@ -82,8 +85,9 @@ const reRegistrationRefusal = (
 export const createPublicSharesRouter = (webHost: string): TypedRouter => {
   const router = typedRouter()
 
-  router.get<{ username: string }, PublicProfileResponse>(
+  router.get<{ username: string }, PublicProfileResponse, unknown, QuantChallengeListQuery>(
     '/public/:username/dashboards',
+    validateQuery(quantChallengeListQuerySchema),
     async (req, res) => {
       const { username } = req.params
       if (!isValidUsername(username)) {
@@ -97,6 +101,7 @@ export const createPublicSharesRouter = (webHost: string): TypedRouter => {
           countPublicFeedPosts(username, 'article'),
           getUserSettings(username),
         ])
+        const known = scoringsKnownTo(req.query.scoring)
         const listItem = (r: { name: string; slug: string }) => ({
           name: r.name,
           share_url: buildShareUrl(webHost, username, r.slug),
@@ -104,7 +109,9 @@ export const createPublicSharesRouter = (webHost: string): TypedRouter => {
         })
         res.setHeader('Cache-Control', 'public, max-age=60')
         res.json({
-          challenges: challenges.map((c) => toPublicChallengeListItem(c, webHost, username)),
+          challenges: challenges
+            .filter((c) => known(c.spec))
+            .map((c) => toPublicChallengeListItem(c, webHost, username)),
           dashboards: dashboards.map(listItem),
           display_name: settings?.display_name || null,
           exercises: exercises.map(listItem),

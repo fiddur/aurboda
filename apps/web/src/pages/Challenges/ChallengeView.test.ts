@@ -36,6 +36,7 @@ const freja: ChallengeStanding = {
 }
 
 const shown = (props: {
+  challenge?: PublicChallenge
   failed?: boolean
   loading?: boolean
   standings?: ChallengeStanding[]
@@ -62,6 +63,25 @@ describe('ChallengeView', () => {
     const box = shown({ failed: true })
     expect(box.querySelector('[role=alert]')?.textContent).toContain('The standings could not be loaded')
     expect(box.querySelector('table')).toBeNull()
+  })
+
+  it('shows an improvement in percent with where it started, and no place on the podium without one', () => {
+    const ended: PublicChallenge = {
+      ...challenge,
+      spec: { ...challenge.spec, aggregation: 'pct_change', pattern: 'strength_score', unit: '%' },
+    }
+    const box = shown({
+      challenge: ended,
+      standings: [
+        { ...freja, baseline: 62, current: 71, total: 14.5 },
+        { ...freja, baseline: null, current: null, identity_base_url: 'https://aurboda.example/u/olle' },
+      ],
+    })
+    expect(box.querySelector('.challenge-view-meta')?.textContent).toContain('Strength Score · improvement ·')
+    const cells = (row: Element) => [...row.children].map((c) => c.textContent)
+    const [first, second] = [...box.querySelectorAll('tbody tr')].map(cells)
+    expect([first[0], first[2]]).toEqual(['🏆', '+14.5%62 → 71'])
+    expect([second[0], second[2]]).toEqual(['2', '—No result yet'])
   })
 
   it('shows the leaderboard of standings that loaded', () => {

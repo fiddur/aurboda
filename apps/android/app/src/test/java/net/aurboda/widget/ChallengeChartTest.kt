@@ -44,4 +44,20 @@ class ChallengeChartTest {
         assertEquals(true, found)
         assertNotEquals(color, bmp.getPixel(bmp.width - 3, 10))
     }
+
+    @Test
+    fun `a line below zero is drawn under the baseline`() {
+        val up = 0xFF10B981.toInt()
+        val down = 0xFFE11D48.toInt()
+        fun line(color: Int, value: Double) =
+            RaceSeries(
+                color,
+                listOf(RacePoint(start, 0.0), RacePoint(start + DAY_MILLIS * 5, value), RacePoint(start + DAY_MILLIS * 20, value)),
+            )
+        val bmp = drawRaceChart(310, 100, 1f, listOf(line(up, 10.0), line(down, -10.0)), start, end)
+        val x = 120
+        val upAt = (0 until bmp.height).first { bmp.getPixel(x, it) == up }
+        val downAt = (0 until bmp.height).first { bmp.getPixel(x, it) == down }
+        assertEquals(true, upAt < bmp.height / 2 && downAt > bmp.height / 2)
+    }
 }

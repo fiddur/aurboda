@@ -70,6 +70,27 @@ beforeEach(() => {
 })
 
 describe('GET /challenge-data/:username/:token', () => {
+  test('gives the start and current value of an improvement', async () => {
+    vi.mocked(db.getParticipationByToken).mockResolvedValue(
+      participation({
+        ...hoursSpec,
+        aggregation: 'pct_change',
+        pattern: 'strength_score',
+        source_type: 'metric',
+        unit: '%',
+      }),
+    )
+    vi.mocked(spec.resolveMemberSeries).mockResolvedValue({
+      baseline: 62,
+      buckets: [],
+      current: 71,
+      last_updated: null,
+      total: 14.52,
+    })
+    const res = await supertest(buildApp()).get('/challenge-data/bob/tok')
+    expect(res.body).toMatchObject({ aggregation: 'pct_change', baseline: 62, current: 71, total: 14.52 })
+  })
+
   test('echoes the measure, aggregation and item filter it scored with', async () => {
     vi.mocked(db.getParticipationByToken).mockResolvedValue(
       participation({

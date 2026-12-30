@@ -9,7 +9,9 @@
  */
 import type { ChallengeStanding } from '@aurboda/api-spec'
 
-import type { ChallengeRecord } from '../db/index.ts'
+import { compareScores, standingScore } from '@aurboda/api-spec'
+
+import type { ChallengeMemberRecord, ChallengeRecord } from '../db/index.ts'
 
 import { listChallengeMembers, updateChallengeMemberCache } from '../db/index.ts'
 import { isMissingDatabase } from '../db/pg-errors.ts'
@@ -30,20 +32,42 @@ const localStanding = async (
   base: StandingBase,
 ): Promise<ChallengeStanding | null> => {
   try {
-    const { buckets, last_updated, total } = await resolveMemberSeries(
+    const series = await resolveMemberSeries(
       localUser,
       challenge.spec,
       challenge.start_ts,
       challenge.end_ts,
       challenge.timezone,
     )
-    return { ...base, buckets, last_updated, stale: false, total }
+    return { ...base, ...series, stale: false }
   } catch (error) {
     if (isMissingDatabase(error)) return null
     console.error(`⚠️ Challenge ${challenge.id}: could not read local member ${localUser}:`, error)
     return { ...base, buckets: [], last_updated: null, stale: true, total: 0 }
   }
 }
+
+const cachedStanding = (
+  member: ChallengeMemberRecord,
+  challenge: ChallengeRecord,
+  base: StandingBase,
+  stale: boolean,
+): ChallengeStanding => ({
+  ...base,
+  buckets: member.cached_buckets ?? [],
+  last_updated: member.data_last_updated?.toISOString() ?? null,
+  stale,
+  total: member.cached_total ?? 0,
+  ...startAndCurrent(challenge, member.cached_baseline, member.cached_current),
+})
+
+/** Only an improvement has them, so the standings of the other challenges read as before. */
+const startAndCurrent = (
+  challenge: ChallengeRecord,
+  baseline: number | null | undefined,
+  current: number | null | undefined,
+): Pick<ChallengeStanding, 'baseline' | 'current'> =>
+  challenge.spec.aggregation === 'pct_change' ? { baseline: baseline ?? null, current: current ?? null } : {}
 
 export const getChallengeStandings = async (
   hostUser: string,
@@ -77,24 +101,10 @@ export const getChallengeStandings = async (
       // null) would be re-fetched on every unauthenticated standings call.
       const fresh = member.last_fetched_at !== null && now - member.last_fetched_at.getTime() < CACHE_TTL_MS
       if (!options.refresh && fresh) {
-        return {
-          ...base,
-          buckets: member.cached_buckets ?? [],
-          last_updated: member.data_last_updated?.toISOString() ?? null,
-          stale: member.last_error !== null,
-          total: member.cached_total ?? 0,
-        }
+        return cachedStanding(member, challenge, base, member.last_error !== null)
       }
 
-      if (!member.data_endpoint_url) {
-        return {
-          ...base,
-          buckets: member.cached_buckets ?? [],
-          last_updated: member.data_last_updated?.toISOString() ?? null,
-          stale: true,
-          total: member.cached_total ?? 0,
-        }
-      }
+      if (!member.data_endpoint_url) return cachedStanding(member, challenge, base, true)
 
       try {
         const data = await fetchMemberData(member.data_endpoint_url, challenge)
@@ -106,31 +116,36 @@ export const getChallengeStandings = async (
         const parsed = data.last_updated ? new Date(data.last_updated) : null
         const dataLastUpdated = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null
         await updateChallengeMemberCache(hostUser, member.id, {
+          baseline: data.baseline ?? null,
           buckets,
+          current: data.current ?? null,
           dataLastUpdated,
           error: null,
           total,
         })
-        return { ...base, buckets, last_updated: dataLastUpdated?.toISOString() ?? null, stale: false, total }
+        return {
+          ...base,
+          buckets,
+          last_updated: dataLastUpdated?.toISOString() ?? null,
+          stale: false,
+          total,
+          ...startAndCurrent(challenge, data.baseline, data.current),
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await updateChallengeMemberCache(hostUser, member.id, {
+          baseline: member.cached_baseline,
           buckets: member.cached_buckets,
+          current: member.cached_current,
           dataLastUpdated: member.data_last_updated,
           error: message,
           total: member.cached_total,
         })
-        return {
-          ...base,
-          buckets: member.cached_buckets ?? [],
-          last_updated: member.data_last_updated?.toISOString() ?? null,
-          stale: true,
-          total: member.cached_total ?? 0,
-        }
+        return cachedStanding(member, challenge, base, true)
       }
     }),
   )
 
-  // Highest score first (leaderboard order).
-  return standings.filter((standing) => standing !== null).sort((a, b) => b.total - a.total)
+  const score = (standing: ChallengeStanding) => standingScore(challenge.spec.aggregation, standing)
+  return standings.filter((standing) => standing !== null).sort((a, b) => compareScores(score(a), score(b)))
 }

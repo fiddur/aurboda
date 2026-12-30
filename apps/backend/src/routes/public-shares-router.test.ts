@@ -263,6 +263,39 @@ describe('GET /public/:username/:slug (dashboard)', () => {
     expect(db.listPublicSharedDashboards).toHaveBeenCalledWith('alice')
   })
 
+  test('the profile lists an improvement challenge only for a reader that names its scoring', async () => {
+    const hosted = (slug: string, aggregation: 'pct_change' | 'sum') =>
+      ({
+        end_ts: new Date('2026-07-01T00:00:00Z'),
+        name: slug,
+        slug,
+        spec: {
+          activity_type_id: null,
+          aggregation,
+          bucket_size: 'auto',
+          filter_field: null,
+          filter_value: null,
+          measure: null,
+          pattern: 'strength_score',
+          source_type: 'metric',
+          unit: '%',
+        },
+        start_ts: new Date('2026-06-01T00:00:00Z'),
+        timezone: 'UTC',
+      }) as Awaited<ReturnType<typeof db.listPublicChallenges>>[number]
+    vi.mocked(db.listPublicSharedDashboards).mockResolvedValue([])
+    vi.mocked(db.listPublicChallenges).mockResolvedValue([hosted('old', 'sum'), hosted('new', 'pct_change')])
+    vi.mocked(db.listPublicSharedExercises).mockResolvedValue([])
+    vi.mocked(db.countPublicFeedPosts).mockResolvedValue(0)
+    const slugs = async (query = '') =>
+      (await app().get(`/public/alice/dashboards${query}`)).body.challenges.map(
+        (c: { slug: string }) => c.slug,
+      )
+
+    expect(await slugs()).toEqual(['old'])
+    expect(await slugs('?scoring=sum,count,max,percentChange')).toEqual(['old', 'new'])
+  })
+
   test('a rolling dashboard has no period', async () => {
     const config: DashboardConfig = { sections: [], version: 1 }
     vi.mocked(db.getPublicSharedDashboardBySlug).mockResolvedValue(record(config))

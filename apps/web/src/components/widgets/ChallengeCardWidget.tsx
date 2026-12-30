@@ -11,7 +11,7 @@ import { useMemo } from 'preact/hooks'
 
 import { hostPageLink } from '../../pages/Challenges/joined-link'
 import { formatChallengeWindow } from '../../pages/Challenges/race-series'
-import { describeSpec } from '../../pages/Challenges/spec-label'
+import { describeSpecWithUnit } from '../../pages/Challenges/spec-label'
 import { ChallengeRace } from '../../pages/Feed/ChallengeRace'
 import {
   fetchJoinedChallenge,
@@ -82,7 +82,7 @@ function HostUnreadable({
   return (
     <>
       <p class="timeline-challenge-spec">
-        {describeSpec(participation.spec)} ({participation.spec.unit}) ·{' '}
+        {describeSpecWithUnit(participation.spec)} ·{' '}
         {formatChallengeWindow(participation.start_ts, participation.end_ts, participation.timezone)}
       </p>
       <p class="challenge-card-muted">Standings are on the host’s page.</p>

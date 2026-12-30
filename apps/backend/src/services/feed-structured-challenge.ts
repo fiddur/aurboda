@@ -35,6 +35,7 @@ import {
   type HostContext,
   quantMetricForSpec,
   toQuantBucket,
+  toWireScoring,
 } from './challenge-quantpub.ts'
 import { effectiveBucketSize, specToApi } from './challenge-spec.ts'
 import { getChallengeStandings } from './challenge-standings.ts'
@@ -91,7 +92,7 @@ const participationDocument = (
     kind: 'challenge',
     metric: key,
     name: participation.name,
-    scoring: participation.spec.aggregation,
+    scoring: toWireScoring(participation.spec.aggregation),
     startTime: participation.start_ts.toISOString(),
     timezone: participation.timezone,
     unit,

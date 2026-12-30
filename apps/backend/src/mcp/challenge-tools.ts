@@ -163,7 +163,7 @@ export const registerChallengeTools = (
     'get_challenge',
     `Get one challenge: one you host (with its standings or members), one you joined, or any by its URL without joining it. Give exactly one of id, participation_id and challenge_url.
 - id, view challenge (default): name, spec, date range, visibility, share URL and banner.
-- id, view standings: each member's series per bucket and score (the cumulative total, or the best bucket for a max challenge), with the bucket size the series were aggregated with. Remote members come from a cache of up to five minutes, flagged stale when the last fetch failed; refresh fetches every one of them again.
+- id, view standings: each member's series per bucket and score (the cumulative total, the best bucket for a max challenge, or the improvement in percent for pct_change, with the start value in baseline and the value now in current; a null baseline is no result yet, ranked last), with the bucket size the series were aggregated with. Remote members come from a cache of up to five minutes, flagged stale when the last fetch failed; refresh fetches every one of them again.
 - id, view members: the members on this and other instances: id, display name, profile URL and whether they are active or withdrew. Remove one with remove_challenge_member.
 - participation_id: your participation, the host's page URL and, when the host can be read, the challenge and its standings as the host's page shows them.
 - challenge_url: name, host, window and what it counts, as join_challenge would join it. Works for challenges on this or another Aurboda instance.`,
@@ -209,7 +209,7 @@ export const registerChallengeTools = (
 
   server.tool(
     'create_challenge',
-    'Create a challenge you host. You are automatically a member. Times are ISO 8601 instants; pick start_ts at the first day midnight and end_ts at the midnight after the last day (in the given timezone). For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value take it over one exercise: most push-ups in a month is measure total_reps with aggregation sum, the most push-ups in one set is measure max_reps with aggregation max (the best bucket wins), both with filter_field sets.exercise and filter_value Push-ups.',
+    'Create a challenge you host. You are automatically a member. Times are ISO 8601 instants; pick start_ts at the first day midnight and end_ts at the midnight after the last day (in the given timezone). For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value take it over one exercise: most push-ups in a month is measure total_reps with aggregation sum, the most push-ups in one set is measure max_reps with aggregation max (the best bucket wins), both with filter_field sets.exercise and filter_value Push-ups. To let people of any level compete, aggregation pct_change with unit % scores each member by how much they improved, in percent of their own start value (from the 90 days before start_ts, else their first day in the challenge): on the metrics strength_score, strength_score_<group> and vo2_max, or on one exercise with measure e1rm, max_weight, max_time or max_reps and filter_field sets.exercise.',
     { ...createChallengeBodySchema.shape },
     async (params) => {
       const record = await createChallenge(user, {

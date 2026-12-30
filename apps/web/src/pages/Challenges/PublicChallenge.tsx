@@ -15,6 +15,7 @@ import { usePageTitle } from '../../utils/pageTitle'
 import { ChallengeThread, challengeThreadKey } from './ChallengeThread'
 import { ChallengeView } from './ChallengeView'
 import { joinPagePath } from './join-query'
+import { sharingNote } from './spec-label'
 import './style.css'
 
 export function PublicChallenge({
@@ -52,6 +53,9 @@ export function PublicChallenge({
     },
   })
 
+  const canJoin = isLoggedIn && !isOwner && !joined
+  const note = canJoin ? sharingNote(challenge.spec) : undefined
+
   const joinFromOtherHost = () => {
     const host = window.prompt('Enter your Aurboda host (e.g. https://aurboda.net):')?.trim()
     if (!host) return
@@ -73,7 +77,8 @@ export function PublicChallenge({
         }
         actions={
           <>
-            {isLoggedIn && !isOwner && !joined && (
+            {note && <p class="challenge-sharing-note">{note}</p>}
+            {canJoin && (
               <button
                 class="btn-primary"
                 disabled={joinMutation.isPending}

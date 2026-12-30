@@ -306,7 +306,9 @@ for an exercise without weights) — with the full sets table collapsed under it
 Explorer** and **Set a goal** for the weekly bars (a measure goal, prefilled on the Goals page),
 **Add to dashboard** for the chart as shown (a combined chart of the bars and the line when the
 line is drawn, otherwise a bar chart), plus **Set a trend goal** (on the decaying best) and **Open
-trend in Chart Explorer** when the line is drawn. An exercise page can be shared at a public link, with its
+trend in Chart Explorer** when the line is drawn. The ⋮ menu of a strength exercise's record card has
+**Challenge friends**, which starts an [improvement challenge](challenges.md#improvement-in-percent) on that
+record. An exercise page can be shared at a public link, with its
 records, weekly chart with its trend line, and sessions' sets but nothing else of the sessions — see
 [Sharing → Shared exercises](./sharing.md#shared-exercises).
 

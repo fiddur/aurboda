@@ -148,6 +148,11 @@ export const socialTables: Record<string, string> = {
   challenge_members_actor_verified_column: `
     ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS actor_verified_at TIMESTAMPTZ;
   `,
+  // The start and current value of an improvement (pct_change) challenge. Additive (idempotent).
+  challenge_members_improvement_columns: `
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cached_baseline DOUBLE PRECISION;
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cached_current DOUBLE PRECISION;
+  `,
 
   // The host-set banner image of a challenge, apart from `challenges` so listing
   // challenges never loads image bytes.
