@@ -45,6 +45,8 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import net.aurboda.NativeConfirmResult
 import net.aurboda.PasskeyCreateResult
 import net.aurboda.R
@@ -261,7 +263,8 @@ fun EmbeddedWebScreen(
         val view = webView ?: return@LaunchedEffect
         val installed = authBridge ?: return@LaunchedEffect
         if (!trusted || authJson == null || installed.authJson == authJson) return@LaunchedEffect
-        updateAuthBridge(view, installed, authJson, baseOrigin)
+        // Where an effect always starts in the app; a Compose test can start one on a background thread.
+        withContext(Dispatchers.Main.immediate) { updateAuthBridge(view, installed, authJson, baseOrigin) }
     }
 
     val leaveGuard = if (trusted) LocalWebLeaveGuard.current else null
