@@ -7,6 +7,16 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-30.2
+
+- **Edit a goal right on its card.** The Goals page is one list, with Save, Cancel and Delete on the card you edit, a Reorder button on top, and trends as goals you can make there too. [Read more](docs/features/goals.md#configuring-goals)
+- **Set a goal without leaving the chart.** The menu of a chart opens a small form over it that shows your current value, so you only fill in the target, and the bars of a metric have it too. [Read more](docs/features/goals.md#from-a-chart)
+- **Choose what is on the Android app's bottom bar.** Up to five pages in your own order, under Menu in Settings, and the app opens on the first of them. [Read more](docs/features/menu.md#the-bottom-bar-of-the-android-app)
+- **Sleep as Android keeps its nights.** Thanks to @wolph, a copy that Google Fit or another app writes no longer takes a night's place, and past nights are put right after the update. [Read more](docs/features/sleep.md#overlapping-sleeps)
+- **Told when an app stops sending one kind of data.** If Samsung Health, say, sends no heart rate for a week while other data still arrives through Health Connect, you get a notification. [Read more](docs/health-connect.md)
+- **Log out signs out every tab of the browser.** Signing in to another account takes the other tabs along too, and they do not ask about text that is not saved. [Read more](docs/account-recovery.md#existing-sessions)
+- **Push notifications stop where you are signed out.** A browser that turned them on before your last password change gets them again once you open Aurboda in it. [Read more](docs/features/notifications.md#browser-push)
+
 ## 2026-12-30
 
 - **Challenge friends to improve.** A challenge can count how much each of you gets better, in percent of where you start, on the strength score, VO2 max or one exercise. [Read more](docs/features/challenges.md#improvement-in-percent)
