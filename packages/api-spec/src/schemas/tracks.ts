@@ -64,3 +64,29 @@ export const trackBackfillResponseSchema = createDataResponseSchema(trackBackfil
 })
 
 export type TrackBackfillResponse = z.infer<typeof trackBackfillResponseSchema>
+
+export const trackTasks = [
+  'backfill_tracks',
+  'match_routes',
+  'match_segment',
+  'scan_suggested_segments',
+] as const
+
+export type TrackTask = (typeof trackTasks)[number]
+
+export const runTrackTaskToolSchema = z
+  .object({
+    segment_id: z
+      .string()
+      .uuid()
+      .optional()
+      .meta({ description: 'For match_segment: the segment to time again' }),
+    task: z.enum(trackTasks).meta({
+      description:
+        'Build missing GPS tracks, match activities to routes, time activities on one segment again, or look for new segments',
+    }),
+  })
+  .meta({
+    description: 'Input for a repair task of tracks, routes or segments over MCP',
+    id: 'RunTrackTaskToolInput',
+  })

@@ -38,6 +38,7 @@ vi.mock('../db/food-items.ts', () => ({
   getFoodItemByName: vi.fn(),
   mergeFoodItems: vi.fn(),
   searchFoodItems: vi.fn(),
+  updateFoodItem: vi.fn(),
   upsertFoodItem: vi.fn(),
 }))
 
@@ -79,6 +80,7 @@ vi.mock('../db/shared-food-item-overrides.ts', () => ({
 
 const dbBarrel = await import('../db/index.ts')
 const dbFoodItems = await import('../db/food-items.ts')
+const dbOverrides = await import('../db/shared-food-item-overrides.ts')
 const dbPortions = await import('../db/food-item-portions.ts')
 
 const setUserFoodItem = (impl: typeof dbFoodItems.getFoodItemById) => {
@@ -222,6 +224,87 @@ describe('MCP set_food_item_ingredients', () => {
     expect(log.mock.calls).toEqual([['MCP tool set_food_item_ingredients failed:', dbError]])
     expect(dbBarrel.setIngredients).not.toHaveBeenCalled()
     log.mockRestore()
+  })
+
+  const run = async (tool: string, args: Record<string, unknown>) => {
+    const { server, tools } = buildFakeServer()
+    registerFoodItemTools(server, 'tester', fakeCentral())
+    return callTool(tools.get(tool)!, args)
+  }
+
+  test('clear_food_item_ingredients removes the ingredients and empties the nutrient values', async () => {
+    expect(JSON.parse(await run('clear_food_item_ingredients', { id }))).toMatchObject({
+      data: { item: { id } },
+      success: true,
+    })
+    expect(dbBarrel.clearIngredients).toHaveBeenCalledWith('tester', id)
+    expect(dbFoodItems.updateFoodItem).toHaveBeenCalledWith(
+      'tester',
+      id,
+      expect.objectContaining({ calories: null, protein: null }),
+    )
+    expect(dbBarrel.setIngredients).not.toHaveBeenCalled()
+  })
+
+  test('an empty list keeps the nutrient values', async () => {
+    expect(JSON.parse(await run('set_food_item_ingredients', { id, ingredients: [] })).success).toBe(true)
+    expect(dbBarrel.setIngredients).toHaveBeenCalledWith('tester', id, [])
+    expect(dbBarrel.clearIngredients).not.toHaveBeenCalled()
+    expect(dbFoodItems.updateFoodItem).not.toHaveBeenCalled()
+  })
+
+  test('clear_food_item_ingredients says so when the food is not there', async () => {
+    setUserFoodItem(async () => null)
+    expect(await run('clear_food_item_ingredients', { id })).toBe('Food item not found')
+    expect(dbBarrel.clearIngredients).not.toHaveBeenCalled()
+  })
+})
+
+describe('MCP set_shared_food_item_override', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setUserFoodItem(async () => null)
+  })
+
+  const run = async (args: Record<string, unknown>, shared = true) => {
+    const central = fakeCentral()
+    if (shared) vi.mocked(central.getSharedFoodItemById).mockResolvedValue(sharedItem(id))
+    const { server, tools } = buildFakeServer()
+    registerFoodItemTools(server, 'tester', central)
+    return callTool(tools.get('set_shared_food_item_override')!, { id, ...args })
+  }
+
+  test('sets the given fields', async () => {
+    vi.mocked(dbOverrides.setSharedFoodItemOverride).mockResolvedValue({ icon: null } as never)
+    expect(JSON.parse(await run({ icon: null }))).toEqual({ data: { icon: null }, success: true })
+    expect(dbOverrides.setSharedFoodItemOverride).toHaveBeenCalledWith('tester', id, { icon: null })
+    expect(dbOverrides.clearSharedFoodItemOverride).not.toHaveBeenCalled()
+  })
+
+  test('reset removes the override', async () => {
+    expect(JSON.parse(await run({ reset: true }))).toEqual({
+      data: { cleared: true, shared_food_item_id: id },
+      success: true,
+    })
+    expect(dbOverrides.clearSharedFoodItemOverride).toHaveBeenCalledWith('tester', id)
+    expect(dbOverrides.setSharedFoodItemOverride).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    [{}, 'At least one override field must be supplied; use reset: true to revert'],
+    [{ reset: false }, 'At least one override field must be supplied; use reset: true to revert'],
+    [{ icon: null, reset: true }, 'reset does not take icon.'],
+  ])('%j is refused, and changes nothing', async (args, error) => {
+    expect(await run(args)).toBe(error)
+    expect(dbOverrides.clearSharedFoodItemOverride).not.toHaveBeenCalled()
+    expect(dbOverrides.setSharedFoodItemOverride).not.toHaveBeenCalled()
+  })
+
+  test('reset is for a central item only', async () => {
+    expect(await run({ reset: true }, false)).toBe('Food item not found')
+    expect(dbOverrides.clearSharedFoodItemOverride).not.toHaveBeenCalled()
   })
 })
 

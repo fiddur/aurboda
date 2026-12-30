@@ -126,6 +126,21 @@ export const upsertNutrientRecommendationBodySchema = z
 
 export type UpsertNutrientRecommendationBody = z.infer<typeof upsertNutrientRecommendationBodySchema>
 
+export const setNutrientRecommendationToolSchema = z
+  .object({
+    ...upsertNutrientRecommendationBodySchema.shape,
+    nutrient_name: z
+      .enum(NUTRIENT_FIELD_NAMES as unknown as readonly [string, ...string[]])
+      .meta({ description: 'Nutrient field name, e.g. "protein" or "vitamin_c"' }),
+    reset: z.boolean().optional().meta({
+      description: 'true removes your own range, so the central default applies again. Takes no bounds',
+    }),
+  })
+  .meta({
+    description: 'Input for setting or resetting a nutrient recommendation over MCP',
+    id: 'SetNutrientRecommendationToolInput',
+  })
+
 /** Cap the period-summary window so a buggy or malicious caller can't request a multi-year scan. */
 export const NUTRIENT_PERIOD_SUMMARY_MAX_DAYS = 366
 

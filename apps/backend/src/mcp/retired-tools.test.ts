@@ -41,6 +41,12 @@ const describeTools = async (names: string[]): Promise<Tool[]> => {
 // The ids of the api-spec schemas are in it, and Ajv takes an `id` for the draft-04 spelling of `$id`.
 const ajv = new Ajv({ strict: false, validateFormats: false }).removeKeyword('id')
 
+// Some old names are now the value of a `task`. Written as `task: "x"` or `task x`, or in the tool that takes it, that is
+// what the name means.
+const AS_TASK = /\btask:? \\?"?[a-z_]+/g
+const isTaskOf = (tool: string, name: string): boolean =>
+  RETIRED_TOOLS[name]!.tool === tool && RETIRED_TOOLS[name]!.toArguments({}).task === name
+
 const wholeWord = new RegExp(`\\b(?:${RETIRED_NAMES.join('|')})\\b`, 'g')
 const namesIn = (text: string): string[] => [...new Set(text.match(wholeWord))]
 
@@ -75,7 +81,30 @@ const NOTES_WINDOW = { from: '2024-01-15T00:00:00Z', to: '2024-01-16T00:00:00Z' 
 
 /** Per old name: a call as it was made, with an argument the old tool ignored, and what it is now. */
 const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
+  ack_outbound_sync: [
+    { entries: [{ hc_record_id: 'hc', id: ID }], id: ID },
+    { action: 'ack', entries: [{ hc_record_id: 'hc', id: ID }] },
+  ],
+  backfill_activity_tracks: [{ segment_id: ID }, { task: 'backfill_tracks' }],
+  boost_timeline_post: [
+    { id: ID, reaction: 'like' },
+    { id: ID, on: true, reaction: 'boost' },
+  ],
+  clear_exercise_timer: [
+    { exercise: 'Plank', timer: {} },
+    { exercise: 'Plank', timer: null },
+  ],
+  clear_nutrient_recommendation: [
+    { nutrient_name: 'protein', recommended_low: 5 },
+    { nutrient_name: 'protein', reset: true },
+  ],
+  clear_shared_food_item_override: [
+    { icon: null, id: ID },
+    { id: ID, reset: true },
+  ],
   discover_challenges: [{ kind: 'x' }, { kind: 'open' }],
+  follow_actor: [{ handle: '@bob@social.test', tag: '#running' }, { handle: '@bob@social.test' }],
+  follow_tag: [{ handle: '@bob@social.test', tag: '#running' }, { tag: '#running' }],
   get_activity_detail: [
     { id: 'merged:x', include_gps: false, metrics: 'all', tz: 'UTC', view: 'track' },
     { id: 'merged:x', include_gps: false, metrics: 'all', tz: 'UTC' },
@@ -157,6 +186,18 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
   ],
   get_timeline_replies: [{ id: ID, limit: 5 }, { id: ID }],
   get_unique_tags: [{ tz: 'UTC' }, { names_only: true }],
+  hide_challenge_comment: [
+    { challenge_url: CHALLENGE, entry_id: ID, hidden: false },
+    { challenge_url: CHALLENGE, entry_id: ID, hidden: true },
+  ],
+  hide_public_tag_post: [
+    { hidden: false, id: ID },
+    { hidden: true, id: ID },
+  ],
+  like_timeline_post: [
+    { id: ID, on: false },
+    { id: ID, on: true, reaction: 'like' },
+  ],
   list_archive_import_items: [
     { id: ID, limit: 500, outcome: 'failed', source: 'strava' },
     { id: ID, items: true, limit: 500, outcome: 'failed' },
@@ -196,6 +237,13 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
   list_timeline: [
     { cursor: 'c', id: ID, limit: 50, tag: '#Running' },
     { cursor: 'c', feed: 'timeline', limit: 50, tag: '#Running' },
+  ],
+  mark_all_notifications_read: [{ id: ID }, { all: true }],
+  mark_notification_read: [{ all: true, id: ID }, { id: ID }],
+  match_routes: [{ id: ID }, { task: 'match_routes' }],
+  match_segment: [
+    { id: ID, tz: 'UTC' },
+    { segment_id: ID, task: 'match_segment' },
   ],
   preview_challenge: [{ challenge_url: CHALLENGE, id: ID }, { challenge_url: CHALLENGE }],
   query_frequent_food_items: [
@@ -256,14 +304,32 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
     { ...RANGE, bucket: '1d', limit: 500, titles: 0, tz: 'UTC' },
     { ...RANGE, limit: 500, titles: 0, tz: 'UTC', view: 'uncategorized_apps' },
   ],
+  reprocess_garmin_pushes: [
+    { since: RANGE.start, tz: 'UTC' },
+    { since: RANGE.start, task: 'reprocess_garmin_pushes' },
+  ],
+  requeue_outbound_sync: [
+    { entries: [{ id: ID }], id: ID },
+    { action: 'requeue', id: ID },
+  ],
+  scan_suggested_segments: [{ tz: 'UTC' }, { task: 'scan_suggested_segments' }],
   set_dropbox_folder: [
     { folder_path: '/Rides', x: 1 },
     { folder_path: '/Rides', provider: 'dropbox' },
+  ],
+  set_followed_tag_notify: [
+    { id: ID, notify_on_post: true, tag: '#running' },
+    { notify_on_post: true, tag: '#running' },
+  ],
+  set_following_notify: [
+    { id: ID, notify_on_post: false, tag: '#running' },
+    { id: ID, notify_on_post: false },
   ],
   set_nextcloud_files_folder: [
     { folder_path: null, x: 1 },
     { folder_path: null, provider: 'nextcloud' },
   ],
+  subscribe_withings_push: [{ since: RANGE.start }, { task: 'subscribe_withings_push' }],
   sync_calendars: [WINDOW, { full_resync: true, provider: 'calendar' }],
   sync_dropbox: [WINDOW, { provider: 'dropbox' }],
   sync_garmin: [WINDOW, { ...WINDOW, provider: 'garmin' }],
@@ -277,6 +343,24 @@ const EXAMPLES: Record<string, [old: Arguments, now: Arguments]> = {
   sync_wahoo: [WINDOW, { provider: 'wahoo' }],
   sync_weather: [WINDOW, { ...WINDOW, provider: 'weather' }],
   sync_withings: [WINDOW, { ...WINDOW, provider: 'withings' }],
+  unboost_timeline_post: [
+    { id: ID, reaction: 'like' },
+    { id: ID, on: false, reaction: 'boost' },
+  ],
+  unfollow_actor: [{ id: ID, tag: '#running' }, { id: ID }],
+  unfollow_tag: [{ id: ID, tag: '#running' }, { tag: '#running' }],
+  unhide_challenge_comment: [
+    { challenge_url: CHALLENGE, entry_id: ID, hidden: true },
+    { challenge_url: CHALLENGE, entry_id: ID, hidden: false },
+  ],
+  unhide_public_tag_post: [
+    { hidden: true, id: ID },
+    { hidden: false, id: ID },
+  ],
+  unlike_timeline_post: [
+    { id: ID, on: true },
+    { id: ID, on: false, reaction: 'like' },
+  ],
 }
 
 describe('the retired tools', () => {
@@ -332,6 +416,37 @@ describe('the retired tools', () => {
     expect(result).toMatchObject({ content: [{ text: expect.stringContaining(missing) }], isError: true })
   })
 
+  test.each([
+    ['ack_outbound_sync', 'entries', { id: ID }],
+    ['boost_timeline_post', 'id', {}],
+    ['clear_exercise_timer', 'exercise', {}],
+    ['clear_nutrient_recommendation', 'nutrient_name', { recommended_low: 5 }],
+    ['clear_shared_food_item_override', 'id', { icon: null }],
+    ['follow_actor', 'handle', { tag: '#running' }],
+    ['follow_tag', 'tag', { handle: '@bob@social.test' }],
+    ['hide_challenge_comment', 'entry_id', { challenge_url: CHALLENGE }],
+    ['hide_public_tag_post', 'id', {}],
+    ['like_timeline_post', 'id', {}],
+    ['mark_notification_read', 'id', { all: true }],
+    ['match_segment', 'segment_id', { segment_id: ID }],
+    ['requeue_outbound_sync', 'id', { entries: [{ id: ID }] }],
+    ['set_followed_tag_notify', 'notify_on_post', { tag: '#running' }],
+    ['set_followed_tag_notify', 'tag', { id: ID, notify_on_post: false }],
+    ['set_following_notify', 'id', { notify_on_post: false, tag: '#running' }],
+    ['unboost_timeline_post', 'id', {}],
+    ['unfollow_actor', 'id', { tag: '#running' }],
+    ['unfollow_tag', 'tag', { id: ID }],
+    ['unhide_challenge_comment', 'challenge_url', { entry_id: ID }],
+    ['unhide_public_tag_post', 'id', {}],
+    ['unlike_timeline_post', 'id', {}],
+  ])('%s without its %s changes nothing, whatever else it was given', async (name, missing, args) => {
+    const { result } = await rpc('tools/call', { arguments: args, name })
+    expect(result).toMatchObject({
+      content: [{ text: expect.stringMatching(new RegExp(`\\b${missing}\\b`)) }],
+      isError: true,
+    })
+  })
+
   test('query_notes takes instants only, as it did, since two dates would be a search', async () => {
     const window = { from: '2024-01-15', to: '2024-01-16' }
     const { result } = await rpc('tools/call', { arguments: window, name: 'query_notes' })
@@ -347,12 +462,17 @@ describe('the retired tools', () => {
 describe('no text sends an assistant to a retired tool', () => {
   test('in the docs, outside the section on old tool names', () => {
     expect(docs.length).toBeGreaterThan(50)
-    const named = docs.map(({ page, text }) => [page, namesIn(text.replace(SECTION, ''))] as const)
+    const named = docs.map(
+      ({ page, text }) => [page, namesIn(text.replace(SECTION, '').replaceAll(AS_TASK, ''))] as const,
+    )
     expect(named.filter(([, names]) => names.length > 0)).toEqual([])
   })
 
   test('in the description or the parameters of a tool', () => {
-    const named = [...tools.values()].map((tool) => [tool.name, namesIn(JSON.stringify(tool))] as const)
+    const named = [...tools.values()].map((tool) => {
+      const names = namesIn(JSON.stringify(tool).replaceAll(AS_TASK, ''))
+      return [tool.name, names.filter((name) => !isTaskOf(tool.name, name))] as const
+    })
     expect(named.filter(([, names]) => names.length > 0)).toEqual([])
   })
 

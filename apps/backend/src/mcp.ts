@@ -143,6 +143,7 @@ import { annotateTools } from './mcp/tool-annotations.ts'
 import { currentToolCall, mapToolCalls, trimToolCallArguments } from './mcp/tool-calls.ts'
 import { installToolCatalogue } from './mcp/tool-catalogue.ts'
 import { guardToolErrors } from './mcp/tool-errors.ts'
+import { registerTrackTaskTools } from './mcp/track-task-tools.ts'
 import { registerTrainingInstructionsTools } from './mcp/training-instructions-tools.ts'
 import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTrendTools } from './mcp/trend-tools.ts'
@@ -243,7 +244,7 @@ interface McpDeps {
   /** The article preview (`preview_article`), shared with the REST route. */
   previewArticle?: ArticlePreviewer
   reactionActions?: ReactionActions
-  /** `reprocess_garmin_pushes`: queues the stored Connect with Garmin pushes for processing again. */
+  /** `run_source_task`: queues the stored Connect with Garmin pushes for processing again. */
   reprocessGarminPushes?: (user: string, since?: Date) => Promise<number>
   /** The tag actor host (`tag_actor_host` server setting); its accounts' boosts are hashtag feeds, not people. */
   tagActorHost?: () => Promise<string>
@@ -378,6 +379,7 @@ const createMcpServer = (credential: McpCredential, deps: McpDeps): McpServer =>
   registerReportTools(server, user)
   registerRouteTools(server, user)
   registerSegmentTools(server, user)
+  registerTrackTaskTools(server, user)
   registerSharedDashboardTools(server, user)
   registerDataSourceTools(server, user)
   registerArchiveImportTools(

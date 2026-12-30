@@ -9,8 +9,7 @@ import {
   shareChallengeBodySchema,
   shareDashboardPeriodBodySchema,
   shareExerciseBodySchema,
-  followActorBodySchema,
-  followTagBodySchema,
+  followAccountToolSchema,
   type FollowerStatus,
   type FollowKind,
   iso8601DateTimeSchema,
@@ -22,13 +21,15 @@ import {
   publishArticleDraftBodySchema,
   replyToPostBodySchema,
   resolveFediverseBodySchema,
+  setFollowNotifyToolSchema,
+  setPostReactionToolSchema,
   shareActivityBodySchema,
   type TimelineEntry,
   timelineQuerySchema,
+  unfollowAccountToolSchema,
   updateArticleBodySchema,
   updateArticleDraftBodySchema,
   updateFeedPostBodySchema,
-  updateFollowingBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
@@ -113,7 +114,14 @@ import { createTextPostFor } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
-import { errorResponse, jsonResponse, type McpServer, parameterError, untakenParameters } from './helpers.ts'
+import {
+  errorResponse,
+  exactlyOneError,
+  jsonResponse,
+  type McpServer,
+  parameterError,
+  untakenParameters,
+} from './helpers.ts'
 
 /** Map the `status` filter to the follower-list DB options. */
 const followerStatusFilter = (status: 'accepted' | 'all' | 'pending'): { accepted?: boolean } => {
@@ -606,7 +614,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
     `List the accounts you follow, the accounts that follow you, or the hashtags you follow.
 - following: accepted and pending, each with its handle, display name and acceptance state.
 - followers: each with its handle, display name and acceptance state. \`status\` narrows it to \`pending\` follow requests or \`accepted\` followers. Requests are pending only when you have enabled manual follower approval.
-- tags: accepted and pending. Each is the follow of its tag actor (e.g. \`running@tags.pub\`) and has a \`notify_on_post\` bell (on by default) for new posts arriving through it, which \`set_followed_tag_notify\` changes.`,
+- tags: accepted and pending. Each is the follow of its tag actor (e.g. \`running@tags.pub\`) and has a \`notify_on_post\` bell (on by default) for new posts arriving through it, which \`set_follow_notify\` changes.`,
     { ...listFollowsToolSchema.shape },
     async ({ kind, status }) => {
       const untaken = untakenParameters(`kind "${kind}"`, { status }, kind === 'followers' ? ['status'] : [])
@@ -651,42 +659,15 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   )
 
   server.tool(
-    'like_timeline_post',
-    "Favourite (AS2 `Like`) a post in your home timeline, by the entry's local `id` from `list_posts` (feed timeline). Delivers the Like to the post author. Idempotent — liking twice changes nothing. Returns the updated entry (`liked: true`).",
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
-    async ({ id }) => {
+    'set_post_reaction',
+    `Like (favourite) or boost (reblog) a post in your home timeline, or take that back (\`on\` true or false), by the entry's local \`id\` from \`list_posts\` (feed timeline). Idempotent: setting what is already so changes nothing. Returns the updated entry (\`liked\`, \`boosted\`).
+- like: delivers an AS2 \`Like\` to the post author, and \`on: false\` an \`Undo{Like}\`.
+- boost: public. Delivers an AS2 \`Announce\` to your followers AND the post author, and \`on: false\` an \`Undo{Announce}\`.`,
+    { ...setPostReactionToolSchema.shape },
+    async ({ id, on, reaction }) => {
       if (!reactionActions) return errorResponse('Reactions are not available')
-      return reactionResult(await reactionActions.like(user, id))
-    },
-  )
-
-  server.tool(
-    'unlike_timeline_post',
-    "Remove your favourite from a home-timeline post (delivers an `Undo{Like}`), by the entry's local `id`. Idempotent — unliking something you never liked changes nothing.",
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
-    async ({ id }) => {
-      if (!reactionActions) return errorResponse('Reactions are not available')
-      return reactionResult(await reactionActions.unlike(user, id))
-    },
-  )
-
-  server.tool(
-    'boost_timeline_post',
-    'Boost (AS2 `Announce`, Mastodon "reblog") a post in your home timeline, by the entry\'s local `id` from `list_posts` (feed timeline). The boost is public and is delivered to your followers AND the post author. Idempotent. Returns the updated entry (`boosted: true`).',
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
-    async ({ id }) => {
-      if (!reactionActions) return errorResponse('Reactions are not available')
-      return reactionResult(await reactionActions.boost(user, id))
-    },
-  )
-
-  server.tool(
-    'unboost_timeline_post',
-    "Retract your boost of a home-timeline post (delivers an `Undo{Announce}`), by the entry's local `id`. Idempotent.",
-    { id: z.string().uuid().describe('Home-timeline entry id (the `id` from list_posts, feed timeline)') },
-    async ({ id }) => {
-      if (!reactionActions) return errorResponse('Reactions are not available')
-      return reactionResult(await reactionActions.unboost(user, id))
+      const act = on ? reaction : (`un${reaction}` as const)
+      return reactionResult(await reactionActions[act](user, id))
     },
   )
 
@@ -702,7 +683,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'resolve_fediverse_url',
-    "Open a post or account on another server by its URL, or an account by its handle. Only looks it up, and stores a post (outside your home timeline) so it can be acted on: nothing is followed, liked or sent. `kind` is `account` (then `follow_actor` with the account's `actor_uri` follows it) or `post` (then `like_timeline_post`, `boost_timeline_post` and `reply_to_timeline_post` take the entry's `id`).",
+    "Open a post or account on another server by its URL, or an account by its handle. Only looks it up, and stores a post (outside your home timeline) so it can be acted on: nothing is followed, liked or sent. `kind` is `account` (then `follow_account` with the account's `actor_uri` as `handle` follows it) or `post` (then `set_post_reaction` and `reply_to_timeline_post` take the entry's `id`).",
     { ...resolveFediverseBodySchema.shape },
     async ({ uri }) => {
       if (!resolveFediverse) return errorResponse('Looking up remote posts is not available')
@@ -717,76 +698,63 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   )
 
   server.tool(
-    'follow_actor',
-    'Follow a fediverse actor so their posts arrive in your feed. `handle` is `@user@host`, `user@host`, or an actor URL. Sends a Follow; the follow is `pending` until the remote server accepts it.',
-    { ...followActorBodySchema.shape },
-    async ({ handle }) => {
+    'follow_account',
+    `Follow a fediverse account (\`handle\`) or a hashtag (\`tag\`), so that its posts arrive in your home timeline. Give exactly one of them. The follow is \`pending\` until the other server accepts it.
+- handle: \`@user@host\`, \`user@host\`, or an actor URL. Sends a Follow.
+- tag: a hashtag, e.g. \`#running\`. Follows the tag actor \`<tag>@<tag actor host>\` (default \`running@tags.pub\`), which boosts every public post it sees carrying that hashtag into your home timeline. New posts arriving through it notify you until you turn that off with \`set_follow_notify\`. Filter the timeline to it with the \`tag\` of \`list_posts\`.`,
+    { ...followAccountToolSchema.shape },
+    async ({ handle, tag }) => {
+      const notOne = exactlyOneError({ handle, tag })
+      if (notOne) return errorResponse(notOne)
       if (!followActions) return errorResponse('Following is not available')
-      const result = await followActions.follow(user, handle)
+      const result =
+        handle === undefined
+          ? await followActions.followTag(user, tag!)
+          : await followActions.follow(user, handle)
       if (!result.ok) return errorResponse(result.error)
-      return jsonResponse(serializeFollowing(result.record))
+      return jsonResponse(
+        handle === undefined ? serializeFollowedTag(result.record) : serializeFollowing(result.record),
+      )
     },
   )
 
   server.tool(
-    'unfollow_actor',
-    'Unfollow an actor by the local follow id (from `list_follows`, kind following). Sends an Undo{Follow} and removes them from your following list.',
-    { id: z.string().uuid().describe('Local follow id (the `id` from list_follows, kind following)') },
-    async ({ id }) => {
+    'unfollow_account',
+    `Unfollow an account (\`id\`) or a hashtag (\`tag\`). Give exactly one of them.
+- id: the local follow id, from \`list_follows\` (kind following). Sends an Undo{Follow} and removes the account from your following list and its posts from your timeline.
+- tag: the hashtag, with or without \`#\`. Sends an Undo{Follow} to its tag actor and removes the posts it boosted from your timeline.`,
+    { ...unfollowAccountToolSchema.shape },
+    async ({ id, tag }) => {
+      const notOne = exactlyOneError({ id, tag })
+      if (notOne) return errorResponse(notOne)
       if (!followActions) return errorResponse('Following is not available')
-      const removed = await followActions.unfollow(user, id)
-      if (!removed) return errorResponse('Not following that actor')
-      return jsonResponse({ id, unfollowed: true })
+      if (id === undefined) {
+        return (await followActions.unfollowTag(user, tag!))
+          ? jsonResponse({ tag, unfollowed: true })
+          : errorResponse('Not following that tag')
+      }
+      return (await followActions.unfollow(user, id))
+        ? jsonResponse({ id, unfollowed: true })
+        : errorResponse('Not following that actor')
     },
   )
 
-  server.tool(
-    'follow_tag',
-    'Follow a hashtag, e.g. `#running`: follows the tag actor `<tag>@<tag actor host>` (default `running@tags.pub`), which boosts every public post it sees carrying that hashtag into your home timeline. Pending until the tag actor accepts; new posts arriving through it notify you until you turn that off with `set_followed_tag_notify`. Filter the timeline to it with the `tag` of `list_posts`.',
-    { ...followTagBodySchema.shape },
-    async ({ tag }) => {
-      if (!followActions) return errorResponse('Following is not available')
-      const result = await followActions.followTag(user, tag)
-      if (!result.ok) return errorResponse(result.error)
-      return jsonResponse(serializeFollowedTag(result.record))
-    },
-  )
+  const setTagNotify = async (tag: string, notifyOnPost: boolean) => {
+    const record = await setFollowedTagNotify(user, tag, notifyOnPost)
+    const followedTag = record == null ? null : serializeFollowedTag(record)
+    return followedTag == null ? errorResponse('Not following that tag') : jsonResponse(followedTag)
+  }
 
   server.tool(
-    'unfollow_tag',
-    'Unfollow a hashtag (by the tag, with or without `#`). Sends an Undo{Follow} to its tag actor and removes the posts it boosted from your timeline.',
-    { ...followTagBodySchema.shape },
-    async ({ tag }) => {
-      if (!followActions) return errorResponse('Following is not available')
-      const removed = await followActions.unfollowTag(user, tag)
-      if (!removed) return errorResponse('Not following that tag')
-      return jsonResponse({ tag, unfollowed: true })
-    },
-  )
-
-  server.tool(
-    'set_followed_tag_notify',
-    'Enable or disable notifications for new posts arriving through a followed hashtag (by the tag, with or without `#`). On by default; turn it off for a busy tag you still want in your timeline.',
-    {
-      tag: followTagBodySchema.shape.tag.describe('The followed hashtag, with or without `#`'),
-      ...updateFollowingBodySchema.shape,
-    },
-    async ({ notify_on_post, tag }) => {
-      const record = await setFollowedTagNotify(user, tag, notify_on_post)
-      const followedTag = record == null ? null : serializeFollowedTag(record)
-      if (followedTag == null) return errorResponse('Not following that tag')
-      return jsonResponse(followedTag)
-    },
-  )
-
-  server.tool(
-    'set_following_notify',
-    'Enable or disable notifications for new posts from a followed actor (by the local follow id from `list_follows`, kind following).',
-    {
-      id: z.string().uuid().describe('Local follow id (the `id` from list_follows, kind following)'),
-      ...updateFollowingBodySchema.shape,
-    },
-    async ({ id, notify_on_post }) => {
+    'set_follow_notify',
+    `Turn notifications for new posts on or off, for an account you follow (\`id\`) or a hashtag you follow (\`tag\`). Give exactly one of them.
+- id: the local follow id, from \`list_follows\` (kind following).
+- tag: the hashtag, with or without \`#\`; the posts are those arriving through it. On by default; turn it off for a busy tag you still want in your timeline.`,
+    { ...setFollowNotifyToolSchema.shape },
+    async ({ id, notify_on_post, tag }) => {
+      const notOne = exactlyOneError({ id, tag })
+      if (notOne) return errorResponse(notOne)
+      if (id === undefined) return setTagNotify(tag!, notify_on_post)
       const record = await updateFeedFollowingNotify(user, id, notify_on_post)
       if (!record) return errorResponse('Not following that actor')
       return jsonResponse(serializeFollowing(record))

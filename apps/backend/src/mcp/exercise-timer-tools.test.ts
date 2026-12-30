@@ -37,12 +37,8 @@ const setup = () => {
 }
 
 describe('exercise timer MCP tools', () => {
-  test('registers list, set and clear', () => {
-    expect([...setup().tools.keys()].sort()).toEqual([
-      'clear_exercise_timer',
-      'list_exercise_timers',
-      'set_exercise_timer',
-    ])
+  test('registers list and set', () => {
+    expect([...setup().tools.keys()].sort()).toEqual(['list_exercise_timers', 'set_exercise_timer'])
   })
 
   test('list_exercise_timers lists them for the user', async () => {
@@ -59,17 +55,19 @@ describe('exercise timer MCP tools', () => {
       timer,
     })
     expect(service.set).toHaveBeenCalledWith('alice', { exercise: 'Plank', timer: withoutId })
+    expect(service.clear).not.toHaveBeenCalled()
   })
 
-  test('clear_exercise_timer clears it for the user', async () => {
+  test('set_exercise_timer with a null timer removes it for the user', async () => {
     const { call, service } = setup()
-    expect(await call('clear_exercise_timer', { exercise: 'Plank' })).toEqual({ cleared: true })
+    expect(await call('set_exercise_timer', { exercise: 'Plank', timer: null })).toEqual({ cleared: true })
     expect(service.clear).toHaveBeenCalledWith('alice', 'Plank')
+    expect(service.set).not.toHaveBeenCalled()
   })
 
   test('the descriptions point to the default hold timer', () => {
     const { tools } = setup()
     expect(tools.get('list_exercise_timers')!.description).toContain('strength_hold_timer')
-    expect(tools.get('clear_exercise_timer')!.description).toContain('strength_hold_timer')
+    expect(tools.get('set_exercise_timer')!.description).toContain('strength_hold_timer')
   })
 })

@@ -412,6 +412,16 @@ export const markAllNotificationsReadResponseSchema = baseResponseSchema
 
 export type MarkAllNotificationsReadResponse = z.infer<typeof markAllNotificationsReadResponseSchema>
 
+export const markNotificationsReadToolSchema = z
+  .object({
+    all: z.boolean().optional().meta({ description: 'true marks every unread notification read' }),
+    id: z.string().optional().meta({ description: 'One notification, by its ID' }),
+  })
+  .meta({
+    description: 'Input for marking notifications read over MCP',
+    id: 'MarkNotificationsReadToolInput',
+  })
+
 export const notificationTypeSettingSchema = z
   .object({
     admin_only: z.boolean().meta({ description: 'Only admins receive this type' }),

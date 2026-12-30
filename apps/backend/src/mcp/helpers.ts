@@ -58,6 +58,13 @@ export const parameterError = (
   return missing.length === 0 ? null : `${chosen} needs ${missing.join(' and ')}.`
 }
 
+/** For a tool that takes one of several parameters: the error when none, or more than one, of `given` is there. */
+export const exactlyOneError = (given: Readonly<Record<string, unknown>>): string | null => {
+  const names = Object.keys(given)
+  if (names.filter((name) => given[name] !== undefined).length === 1) return null
+  return `Give exactly one of ${names.slice(0, -1).join(', ')} and ${names.at(-1)}.`
+}
+
 /** What the REST schema of a view says about parameters that the tool's own schema let through. */
 export const schemaMessage = (error: z.ZodError): string =>
   error.issues
