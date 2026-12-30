@@ -219,13 +219,14 @@ start): the one that sets the password knows at once, another learns within two 
 a deploy, an older version still running does not check the time until it stops, and a sign-in made
 on it right after a reset is refused by the new version, so sign in once more.
 
+A sign-in counts from just before its password, passkey, provider or emailed link was checked, not from when it is
+answered. So a sign-in that is under way when the sessions are ended ends with them.
+
 What it does not cover:
 
 - Until another process learns of the change, an old session can still mint a token there, and
   that token, issued after the change, survives it.
-- A sign-in whose old password was checked just before the change and whose token is minted just
-  after it survives too; the window is milliseconds. Clock skew between two instances can refuse a
-  sign-in made in the instant after a change.
+- Clock skew between two instances can refuse a sign-in made in the instant after a change; sign in once more.
 - If storing the time fails after the new password is set, the answer is an error and the other
   sessions end only in the process that served it. Change the password again.
 

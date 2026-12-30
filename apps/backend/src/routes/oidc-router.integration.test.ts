@@ -293,7 +293,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         }
         return result
       },
-      createSessionToken: confirmations.signIn,
+      createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
       discardAccount: async (username) => {
         await accounts.deleteUserAccount(username)
       },

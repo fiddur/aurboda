@@ -69,7 +69,7 @@ export interface AccountRecoveryDeps {
   setPassword: (username: string, password: string, accounts: AccountsInTokenTransaction) => Promise<void>
   /** The admin's switch; off, a recovery link only signs in. */
   passwordSignIn: () => Promise<boolean>
-  createSessionToken: (username: string, issuedAt?: Date) => Promise<string>
+  createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   /** Tells this process at once that sessions issued before `validFrom` are no longer valid. */
   sessionsEnded: (username: string, validFrom: Date) => void
   clearFailedLogins: (username: string) => void
@@ -151,6 +151,7 @@ export const createAccountRecovery = ({
   return {
     completeRecovery: async (token, newPassword) => {
       if (newPassword !== undefined && !(await passwordSignIn())) return { error: 'passwords_off', ok: false }
+      const checkedFrom = now()
       const recovered: { account?: UserAccount & { email: string }; validFrom?: Date } = {}
       await centralDb.consumeAccountEmailToken(
         hashEmailLinkToken(token),
@@ -183,9 +184,10 @@ export const createAccountRecovery = ({
       return {
         is_admin: await centralDb.isAdmin(username),
         ok: true,
-        token: await (recovered.validFrom
-          ? createSessionToken(username, sessionAfter(recovered.validFrom))
-          : createSessionToken(username)),
+        token: await createSessionToken(
+          username,
+          recovered.validFrom ? sessionAfter(recovered.validFrom) : checkedFrom,
+        ),
         username,
       }
     },

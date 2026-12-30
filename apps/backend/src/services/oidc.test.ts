@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 
+import type { TokenOptions } from '../auth.ts'
 import type { AccountSignupInput, AccountSignupResult } from './account-signup.ts'
 import type { OidcCodeRecord, OidcFlowRecord, OidcLinkRecord, OidcProviderRecord } from './central-oidc.ts'
 
@@ -197,15 +198,13 @@ const setup = ({
       _exclude: string,
     ) => {},
   )
-  const confirmations = createTestConfirmations({
-    auth: { createToken: (username) => `session-${username}` },
-    now: () => new Date(clock),
-  })
+  const createToken = vi.fn((username: string, _options?: TokenOptions) => `session-${username}`)
+  const confirmations = createTestConfirmations({ auth: { createToken }, now: () => new Date(clock) })
   const deps: OidcServiceDeps = {
     audit,
     auditAdmins,
     createAccount,
-    createSessionToken: (username) => confirmations.signIn(username),
+    createSessionToken: (username, issuedAt) => confirmations.signIn(username, { issuedAt }),
     discardAccount,
     discover: vi.fn(async () => ({ authorizationUrl, exchange })),
     dynamicEnabled: vi.fn(async () => dynamicEnabled),
@@ -251,6 +250,7 @@ const setup = ({
     authorizationUrl,
     confirmations,
     createAccount,
+    createToken,
     deps,
     discardAccount,
     exchange,
@@ -413,6 +413,21 @@ describe('OIDC flow service', () => {
       const code = fragmentCode(await startAndCallback())
       advance(61_000)
       expect(await service.exchange(code, verifier())).toEqual({ ok: false })
+    })
+
+    test('the session counts from when the provider vouched, not from the trade', async () => {
+      const { advance, createToken, service, memory, startAndCallback, verifier } = setup()
+      await memory.store.insertOidcLink({
+        email: null,
+        issuer: 'https://accounts.google.com',
+        provider_id: 'google',
+        subject: 'sub-1',
+        username: 'ada',
+      })
+      const code = fragmentCode(await startAndCallback())
+      advance(30_000)
+      expect(await service.exchange(code, verifier())).toMatchObject({ ok: true })
+      expect(createToken).toHaveBeenCalledExactlyOnceWith('ada', { issuedAt: T0 })
     })
 
     test('a signup code cannot be traded for a session', async () => {

@@ -1256,7 +1256,7 @@ const main = async () => {
       auditAdmins: (level, message, details, exclude) =>
         adminAudit(level, 'auth', message, details, { exclude }),
       createAccount: (input) => createAccount(signupDeps, input),
-      createSessionToken: (user) => confirmations.signIn(user),
+      createSessionToken: (user, issuedAt) => confirmations.signIn(user, { issuedAt }),
       discardAccount: async (user) => {
         await dropUserDb(userDb, user)
         signupBudget.giveBack()

@@ -137,7 +137,7 @@ export interface OidcServiceDeps {
   ) => Promise<void>
   usernameTaken: (username: string) => Promise<boolean>
   loginMethods: LoginMethodCounter
-  createSessionToken: (username: string) => Promise<string>
+  createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   startEmailVerification?: (username: string) => void
   redirectUri: string
   webHost: string
@@ -455,7 +455,8 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       return {
         is_admin: await store.isAdmin(record.username),
         ok: true,
-        token: await deps.createSessionToken(record.username),
+        // Counts from when the provider vouched for the person, so sessions ended since then end this one too.
+        token: await deps.createSessionToken(record.username, record.created_at),
         username: record.username,
       }
     },

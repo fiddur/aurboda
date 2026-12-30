@@ -4101,7 +4101,8 @@ export const openApiDocument = createDocument({
             },
             401: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid credentials',
+              description:
+                "Invalid credentials, or the account's sessions were ended while the password was being checked",
             },
             403: {
               content: { 'application/json': { schema: errorResponseSchema } },
