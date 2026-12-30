@@ -24,7 +24,7 @@ import {
 } from '../../state/api'
 import { ActorName } from './ActorName'
 import { originHost } from './entry-markers'
-import { feedTagFromQuery, feedTagUrl } from './feed-tab'
+import { FEED_TAB_LABELS, feedTabUrl, feedTagFromQuery, feedTagUrl } from './feed-tab'
 import { timelineImageVisible } from './timeline-structured'
 import { TimelineActions, timelineKey, TIMELINE_PAGES_KEY } from './TimelineActions'
 import { TimelineEntryHead } from './TimelineEntryHead'
@@ -276,6 +276,7 @@ export function HomeTimeline() {
 }
 
 function FilteredTimeline({ tag }: { tag: string | null }) {
+  const { path, query } = useLocation()
   const { data, isLoading, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<
     TimelineResponse,
     Error,
@@ -332,7 +333,9 @@ function FilteredTimeline({ tag }: { tag: string | null }) {
       {error && <p class="feed-error">Couldn't load your timeline. Please try again.</p>}
       {!isLoading && !error && displayed.length === 0 && (
         <p class="feed-empty">
-          No posts yet. Follow some fediverse accounts (under Manage, below) and their posts will appear here.
+          No posts yet. Follow some fediverse accounts under{' '}
+          <a href={feedTabUrl(path, query, 'manage')}>{FEED_TAB_LABELS.manage}</a> and their posts will appear
+          here.
         </p>
       )}
       {displayed.map((entry) => (

@@ -18,6 +18,10 @@ A bottom navigation bar (`ui/screens/MainScreen.kt`, tabs in `AppState.kt`'s
 | Sync | Native   | Health Connect permissions, background sync management, phone sensors           |
 | More | Hub      | Native list of everything else (`ui/screens/MoreScreen.kt`)                     |
 
+This bar stands in for the one the web shows [at the bottom of a narrow
+screen](features/menu.md#the-bar-at-the-bottom-of-a-narrow-screen), which embedded pages leave out; its Add tab stands in for
+the web's Quick capture.
+
 The Add tab's Activity form starts with **Log a strength session**, which opens the web
 [strength session page](features/strength-logging.md) (`/strength/workouts`) in the More tab's web view:
 sets are logged there, not natively. The form's data fields are sent as the type's `data_schema`

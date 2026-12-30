@@ -389,6 +389,8 @@ chip on an entry opens its form's page.
   from an earlier day ("Due since 3 Dec"; so does the list on `/check-ins`). A routine's due slot has **Done** (saved
   as preset) and **Skip**, each followed by **Undo** for 10 seconds, as on `/check-ins`; any other
   slot has **Fill in**.
+- **[Quick capture](menu.md#quick-capture)**, behind **Add** (+) at the bottom of a narrow screen, says how many check-ins
+  are due now and links to them.
 
 Done or Skip pressed under the bell, or a notification changed on another device, refreshes an open
 Check-ins page and the Home card without a reload.

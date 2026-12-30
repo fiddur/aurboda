@@ -37,6 +37,14 @@ export function shouldShowNav(path: string, isLoggedIn: boolean): boolean {
   return isLoggedIn || !isGuestPage(path)
 }
 
+/** Screens of a workout under way, whose own buttons are at the bottom. */
+const FOCUSED_FLOW = /^\/strength\/(live|log|hold|session\/[^/]+)\/*$/
+
+/** Whether a narrow screen has the bottom bar: with the app navigation, for a signed-in user outside a focused flow. */
+export function shouldShowBottomBar(path: string, isLoggedIn: boolean): boolean {
+  return isLoggedIn && shouldShowNav(path, isLoggedIn) && !FOCUSED_FLOW.test(path)
+}
+
 /** The site footer. The logged-out welcome page scrolls as one block, so it renders the footer at the end of its own content. */
 export function shouldShowSiteFooter(path: string, isLoggedIn: boolean): boolean {
   if (isStandalonePage(path)) return false

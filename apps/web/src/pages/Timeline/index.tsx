@@ -50,7 +50,7 @@ import { useTimelineData } from './useTimelineData'
 import { followViewHash, openViewFromHash, useTimelineNavigation } from './useTimelineNavigation'
 import { HORIZONTAL_MARGIN, useTimelineZoom, VERTICAL_MARGIN } from './useTimelineZoom'
 import { layoutVerticalTracks, verticalTrackSpecs } from './verticalLayout'
-import { buildViewHash, getDefaultOrientation, replaceViewHash } from './viewHash'
+import { buildViewHash, getDefaultOrientation, isTodayEntry, replaceViewHash } from './viewHash'
 import './style.css'
 
 // eslint-disable-next-line complexity -- D3 visualization component
@@ -181,14 +181,13 @@ export const Timeline = () => {
 
   const timelinePath = useRef(window.location.pathname)
 
+  const shownHash = useCallback(
+    () => buildViewHash(viewStart.value, viewEnd.value, hiddenCategoriesRef.current, orientationRef.current),
+    [],
+  )
+
   const followAddress = useCallback(() => {
-    const shown = buildViewHash(
-      viewStart.value,
-      viewEnd.value,
-      hiddenCategoriesRef.current,
-      orientationRef.current,
-    )
-    const asked = followViewHash(timelinePath.current, shown)
+    const asked = followViewHash(timelinePath.current, shownHash())
     if (!asked) return
     setHiddenCategories(new Set(asked.hide))
     setOrientation(asked.orientation ?? getDefaultOrientation())
@@ -201,16 +200,18 @@ export const Timeline = () => {
     return () => window.removeEventListener('hashchange', followAddress)
   }, [])
 
+  // The menu's plain /timeline link takes the hash off without changing `url` when the router already holds it.
+  useEffect(() => {
+    const restoreHash = () =>
+      setTimeout(() => {
+        if (!window.location.hash && !isTodayEntry()) replaceViewHash(timelinePath.current, shownHash())
+      })
+    window.addEventListener('click', restoreHash)
+    return () => window.removeEventListener('click', restoreHash)
+  }, [])
+
   // Sync view state + orientation → URL hash
-  useSignalEffect(() => {
-    const hash = buildViewHash(
-      viewStart.value,
-      viewEnd.value,
-      hiddenCategoriesRef.current,
-      orientationRef.current,
-    )
-    replaceViewHash(timelinePath.current, hash)
-  })
+  useSignalEffect(() => replaceViewHash(timelinePath.current, shownHash()))
 
   useEffect(() => {
     const hash = buildViewHash(viewStart.value, viewEnd.value, hiddenCategories, orientation)
