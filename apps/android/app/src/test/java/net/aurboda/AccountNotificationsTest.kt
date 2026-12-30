@@ -209,6 +209,15 @@ class AccountNotificationsTest {
   }
 
   @Test
+  fun `an action that worked takes its own notification away and no other`() = runBlocking {
+    show("Your run", id = 7)
+    show("Bob replied")
+    val client = server("/notifications/$NOTIFICATION_ID/actions/skip" to "{}")
+    NotificationActionReceiver().runAction(context, client, TappedAction(NOTIFICATION_ID, "skip", 7, null, "Your run"))
+    assertEquals(setOf("Bob replied"), shade())
+  }
+
+  @Test
   fun `a failed action says so, but not after a sign-out or to another account`() = runBlocking {
     val tapped = TappedAction(NOTIFICATION_ID, "skip", 7, null, "Your run")
     val receiver = NotificationActionReceiver()
