@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { mayLeave } from '../leaveGuard'
 import { checkInKeys } from '../pages/CheckIns/queries'
 import { detailUrl } from '../pages/Strength/constants'
 import { apiErrorMessage, fetchDashboard, fetchDue } from '../state/api'
@@ -89,7 +90,7 @@ const StartTimers = ({ timers }: { timers: QuickTimer[] }) => {
           notice,
         })),
       )
-      if (openId) route(detailUrl(openId))
+      if (openId && mayLeave()) route(detailUrl(openId))
     },
   })
 
