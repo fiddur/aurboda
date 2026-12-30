@@ -1279,6 +1279,12 @@ describe('OIDC flow service', () => {
       })
     })
 
+    test('says of each link whether its provider is on', async () => {
+      const { service, link } = await linked(1)
+      link.provider_enabled = false
+      expect((await service.listLinks('ada')).links).toMatchObject([{ provider_enabled: false }])
+    })
+
     test('unlinks when another login method is left', async () => {
       const { service, link, memory } = await linked(2)
       expect(await service.unlink('ada', link.id)).toEqual({ ok: true })

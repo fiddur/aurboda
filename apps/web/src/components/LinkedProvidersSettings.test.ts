@@ -89,9 +89,24 @@ describe('the Unlink button', () => {
     api.fetchOidcLinks.mockResolvedValue({ links: [link('on', true), link('off', false)], login_methods: 1 })
     await show()
     expect(unlinkable()).toEqual(['off'])
-    expect(root.textContent).toContain('This is your only way to log in')
+    expect(root.textContent).toContain('on is your only way to log in: add a passkey')
     expect(root.querySelectorAll('li')[1].textContent).toContain('turned off on this server')
     expect(root.querySelectorAll('li')[0].textContent).not.toContain('turned off')
+  })
+
+  it('says so when there is no way in left at all', async () => {
+    api.fetchOidcLinks.mockResolvedValue({ links: [link('off', false)], login_methods: 0 })
+    await show()
+    expect(unlinkable()).toEqual([])
+    expect(root.textContent).toContain('You have no way to log in at the moment: add a passkey')
+    expect(root.textContent).not.toContain('only way')
+  })
+
+  it('is on, without a word, while another way in is left', async () => {
+    api.fetchOidcLinks.mockResolvedValue({ links: [link('on', true), link('off', false)], login_methods: 2 })
+    await show()
+    expect(unlinkable()).toEqual(['on', 'off'])
+    expect(root.textContent).not.toContain('add a passkey')
   })
 })
 

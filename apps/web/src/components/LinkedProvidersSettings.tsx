@@ -18,6 +18,7 @@ import {
   isUsableLink,
   linkPlace,
   oidcErrorMessage,
+  unlinkBlockedText,
   unlinkedProviders,
 } from '../utils/oidc'
 import { AddLoginMethodNotice } from './AddLoginMethodNotice'
@@ -48,6 +49,7 @@ function LinkList({
 }) {
   if (links.length === 0) return <p class="no-data">No provider linked yet.</p>
   const isLast = (link: OidcLink) => isLastLoginMethod(link, loginMethods)
+  const blocked = unlinkBlockedText(links, loginMethods)
   return (
     <>
       <ul class="linked-providers-list">
@@ -64,7 +66,7 @@ function LinkList({
               type="button"
               class="btn-secondary"
               disabled={isLast(link) || busy}
-              title={isLast(link) ? 'This is your only way to log in' : undefined}
+              title={isLast(link) ? 'You have no other way to log in' : undefined}
               onClick={() => onUnlink(link.id, link.provider_display_name)}
             >
               Unlink
@@ -72,11 +74,7 @@ function LinkList({
           </li>
         ))}
       </ul>
-      {links.some(isLast) && (
-        <p class="unlink-blocked">
-          This is your only way to log in: add a passkey or link another provider before unlinking it.
-        </p>
-      )}
+      {blocked && <p class="unlink-blocked">{blocked}</p>}
     </>
   )
 }

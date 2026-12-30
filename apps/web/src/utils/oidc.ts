@@ -208,6 +208,18 @@ export const isUsableLink = (link: Pick<OidcLink, 'provider_enabled'>): boolean 
 export const isLastLoginMethod = (link: Pick<OidcLink, 'provider_enabled'>, loginMethods: number): boolean =>
   loginMethods - (isUsableLink(link) ? 1 : 0) <= 0
 
+/** Why a link cannot be removed, or null while each can. With no way in left at all, that is what the user has to know. */
+export const unlinkBlockedText = (
+  links: Pick<OidcLink, 'provider_display_name' | 'provider_enabled'>[],
+  loginMethods: number,
+): string | null => {
+  const last = links.find((link) => isLastLoginMethod(link, loginMethods))
+  if (!last) return null
+  return loginMethods <= 0
+    ? 'You have no way to log in at the moment: add a passkey or link another provider before you log out.'
+    : `${last.provider_display_name} is your only way to log in: add a passkey or link another provider before unlinking it.`
+}
+
 export const OIDC_PRESETS: Record<OidcPreset, { display_name: string; issuer: string; id: string }> = {
   google: { display_name: 'Google', id: 'google', issuer: 'https://accounts.google.com' },
 }
