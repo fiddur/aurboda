@@ -918,8 +918,7 @@ private fun PendingEntriesSection(
                             refreshInUseLists(
                                 context,
                                 httpClient,
-                                credentials.apiUrl,
-                                credentials.authToken,
+                                credentials,
                                 listOf(attempt.payload),
                                 getCachedActivityTypes(context),
                             )
@@ -1105,21 +1104,21 @@ private fun AddActivityTab(
         when (val result = fetchActivityTypes(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 activityTypes = result.data
-                cacheActivityTypes(context, result.data)
+                cacheActivityTypes(context, credentials, result.data)
             }
             is DataResult.Error -> { /* use cached/defaults */ }
         }
         when (val result = fetchActivityTypeCatalog(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 activityTypeCatalog = result.data
-                cacheActivityTypeCatalog(context, result.data)
+                cacheActivityTypeCatalog(context, credentials, result.data)
             }
             is DataResult.Error -> { /* use cached */ }
         }
         when (val result = fetchPeople(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 people = result.data
-                cachePeople(context, result.data)
+                cachePeople(context, credentials, result.data)
             }
             is DataResult.Error -> { /* use cached */ }
         }
@@ -1439,14 +1438,14 @@ private fun AddMetricTab(
         when (val result = fetchCustomMetrics(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 customMetrics = result.data
-                cacheCustomMetrics(context, result.data)
+                cacheCustomMetrics(context, credentials, result.data)
             }
             is DataResult.Error -> { /* use cached */ }
         }
         when (val result = fetchMetricCatalog(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 metricCatalog = result.data
-                cacheMetricCatalog(context, result.data)
+                cacheMetricCatalog(context, credentials, result.data)
             }
             is DataResult.Error -> { /* use cached */ }
         }

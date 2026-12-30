@@ -46,7 +46,11 @@ object CredentialsManager {
     @Synchronized
     fun saveCredentials(context: Context, serverUrl: String, username: String, token: String) {
         Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
-        val isSameAccount = Credentials(serverUrl, username, token).isSameAccount(getCredentials(context))
+        // First, since it throws when the store cannot be read, and nothing may have changed then.
+        val signedIn = getCredentials(context)
+        val account = accountName(serverUrl, username)
+        val before = lastAccount(context)
+        claimUnnamedMarks(context, before ?: account)
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
             putString(KEY_USERNAME, username)
@@ -54,8 +58,9 @@ object CredentialsManager {
             remove(KEY_TOKEN_RENEWED_AT)
             apply()
         }
-        if (!isSameAccount) clearAccountNotifications(context)
-        claimUnnamedEntries(context) { accountName(serverUrl, username) }
+        if (account != signedIn?.account) clearAccountNotifications(context)
+        if (account != before) clearCachedLists(context)
+        claimUnnamedEntries(context) { account }
     }
 
     /**
@@ -75,7 +80,8 @@ object CredentialsManager {
 
     /**
      * Runs [show] while the app is signed in to [account]; false, without running it, when it no longer is. Signing out
-     * waits for [show] and then clears the shade, so work that was under way for an account leaves nothing behind.
+     * waits for [show] and then clears the shade, and another sign-in the cached lists, so work that was under way for
+     * an account leaves nothing behind.
      */
     @Synchronized
     fun whileSignedInTo(context: Context, account: Credentials, show: () -> Unit): Boolean {

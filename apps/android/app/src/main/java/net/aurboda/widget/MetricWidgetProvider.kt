@@ -131,7 +131,7 @@ private suspend fun loadCustomMetrics(
     credentials: CredentialsManager.Credentials,
 ): List<CustomMetricDefinition> =
     when (val fetched = fetchCustomMetrics(httpClient, credentials.apiUrl, credentials.authToken)) {
-        is DataResult.Success -> fetched.data.also { cacheCustomMetrics(context, it) }
+        is DataResult.Success -> fetched.data.also { cacheCustomMetrics(context, credentials, it) }
         is DataResult.Error -> getCachedCustomMetrics(context)
     }
 

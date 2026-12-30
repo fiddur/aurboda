@@ -28,6 +28,7 @@ import net.aurboda.fetchRunningActivities
 import net.aurboda.forgetRefusedToken
 import net.aurboda.getCachedActivityTypes
 import net.aurboda.postActivity
+import net.aurboda.refillActivityTypes
 import net.aurboda.startTimerActivity
 import net.aurboda.stopTimerActivity
 import net.aurboda.syncHttpClient
@@ -121,6 +122,7 @@ suspend fun runActivityTimerSync(context: Context, reconcile: Boolean): Boolean 
     val credentials = CredentialsManager.getCredentials(context) ?: return false
     val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it, notify = true) })
     try {
+        refillActivityTypes(context, httpClient, credentials)
         val api = timerApiOf(context, httpClient, credentials)
         val result = syncTimers(ActivityTimerStore.records(context), api, System.currentTimeMillis()) { ActivityTimerStore.applySyncStep(context, it) }
         result.stop?.let {
