@@ -386,8 +386,8 @@ their account. No new data is stored until the plan is renewed:
   `packages/api-spec/src/read-only.ts` has the list.
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
-  `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notification_read`,
-  `mark_all_notifications_read`, `set_notification_preference`, `delete_push_subscription`,
+  `delete_my_account`, `set_my_email`, `send_email_verification`, `mark_notifications_read`,
+  `set_notification_preference`, `delete_push_subscription`,
   `send_test_push`, `disconnect_app` and `revoke_health_bridge_device` still work
   (`run_notification_action` does not).
 - OwnTracks posts answer `402` with the same body.
@@ -625,7 +625,7 @@ come from the same store:
   for confirmation and then removing the affected posts from the page. Hiding removes the post and
   remembers its Note id (central `public_tag_hidden`), so a later `Announce` or edit of it is not
   stored again. REST `DELETE /admin/public-tag-posts/:id` (the post's `id` as the listing gives
-  it), MCP `hide_public_tag_post`.
+  it), MCP `set_public_tag_post_hidden` with `hidden: true`.
 - **Block an author or a domain**: REST `POST /admin/public-tag-blocks` `{ kind, value }`, MCP
   `add_public_tag_block` (central `public_tag_blocks`). `kind: "actor"` takes the author's
   `http(s)` actor URI and matches it exactly; `kind: "domain"` takes a host and matches it and
@@ -641,7 +641,7 @@ come from the same store:
   feed, profile and federation are untouched.
 - **Undo**: `GET /admin/public-tag-hidden` (newest first, at most 200) and
   `DELETE /admin/public-tag-hidden/:id` (MCP `list_hidden_public_tag_posts`,
-  `unhide_public_tag_post`); `GET /admin/public-tag-blocks` and
+  `set_public_tag_post_hidden` with `hidden: false` and the `id` of the hide); `GET /admin/public-tag-blocks` and
   `DELETE /admin/public-tag-blocks/:id` (MCP `list_public_tag_blocks`, `remove_public_tag_block`).
   Unhiding and unblocking only stop the rule; nothing is fetched back, and a post returns when it
   is announced or edited again.

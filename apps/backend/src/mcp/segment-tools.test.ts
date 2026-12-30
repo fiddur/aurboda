@@ -72,9 +72,7 @@ describe('segment MCP tools', () => {
       'get_segment',
       'list_segments',
       'list_suggested_segments',
-      'match_segment',
       'promote_suggested_segment',
-      'scan_suggested_segments',
       'update_segment',
     ])
   })
@@ -113,36 +111,27 @@ describe('segment MCP tools', () => {
     expect(await refused.call('create_segment', body)).toBe('too short')
   })
 
-  test('update_segment, delete_segment and match_segment pass their arguments through', async () => {
+  test('update_segment and delete_segment pass their arguments through', async () => {
     const { call, ops } = setup()
     expect(JSON.parse(await call('update_segment', { id: 's1', name: 'The hill' })).data.name).toBe(
       'The hill',
     )
     expect(ops.rename).toHaveBeenCalledWith('alice', 's1', 'The hill')
     expect(JSON.parse(await call('delete_segment', { id: 's1' }))).toEqual({ success: true })
-    expect(JSON.parse(await call('match_segment', { id: 's1' })).data).toEqual({ activities: 2, efforts: 3 })
-    expect(ops.match).toHaveBeenCalledWith('alice', 's1')
   })
 
   test('the id tools report a missing segment', async () => {
     const { call } = setup({
-      match: vi.fn(async () => null),
       remove: vi.fn(async () => false),
       rename: vi.fn(async () => null),
     })
     expect(await call('delete_segment', { id: 's1' })).toBe('Segment not found')
-    expect(await call('match_segment', { id: 's1' })).toBe('Segment not found')
     expect(await call('update_segment', { id: 's1', name: 'x' })).toBe('Segment not found')
   })
 
   test('the suggested segment tools pass through, validate the trim and report a missing suggestion', async () => {
     const { call, suggestedOps } = setup()
     expect(JSON.parse(await call('list_suggested_segments', { tz: 'UTC' })).data).toEqual([])
-    expect(JSON.parse(await call('scan_suggested_segments')).data).toEqual({
-      remaining: 2,
-      scanned: 10,
-      suggested: 1,
-    })
 
     expect(await call('promote_suggested_segment', { id: 'g1', start_km: 0.2 })).toBe(
       'start_km and end_km must be given together',

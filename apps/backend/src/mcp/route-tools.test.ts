@@ -47,21 +47,15 @@ describe('route MCP tools', () => {
       'delete_route',
       'get_route',
       'list_routes',
-      'match_routes',
       'merge_routes',
       'update_route',
     ])
   })
 
-  test('list_routes and match_routes return the ops results for the user', async () => {
+  test('list_routes returns the ops result for the user', async () => {
     const { call, ops } = setup()
     expect(JSON.parse(await call('list_routes', { tz: 'UTC' })).data[0].name).toBe('Route · 2.0 km')
-    expect(JSON.parse(await call('match_routes'))).toEqual({
-      data: { created: 1, matched: 2 },
-      success: true,
-    })
     expect(ops.list).toHaveBeenCalledWith('alice', { activity_type: undefined, sort: undefined })
-    expect(ops.match).toHaveBeenCalledWith('alice')
   })
 
   test('list_routes passes the type filter and sort order', async () => {

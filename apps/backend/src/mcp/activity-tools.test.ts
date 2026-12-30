@@ -19,11 +19,6 @@ vi.mock('../services/mutations.ts', () => ({
   updateActivity: vi.fn(),
 }))
 
-vi.mock('../services/track-backfill.ts', () => ({
-  backfillUserTracks: vi.fn(),
-  defaultTrackBackfillDeps: {},
-}))
-
 type ToolHandler = (
   params: Record<string, unknown>,
 ) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>

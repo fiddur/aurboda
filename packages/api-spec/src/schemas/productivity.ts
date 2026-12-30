@@ -265,7 +265,7 @@ export const queryScreenTimeToolSchema = timeRangeQuerySchema
   .extend({
     bucket: bucketSizeSchema.optional().meta({
       description:
-        'Only for buckets, which needs it: the bucket size, {number}{unit} where unit is s (seconds), m (minutes), h (hours), d (days), w (weeks) or M (months), e.g. 15m',
+        'Only for buckets, which needs it: {number}{unit}, with unit s, m, h, d, w (weeks) or M (months), e.g. 15m',
     }),
     limit: uncategorizedAppsQuerySchema.shape.limit.unwrap().optional().meta({
       description:
@@ -277,7 +277,7 @@ export const queryScreenTimeToolSchema = timeRangeQuerySchema
     }),
     view: z.enum(screenTimeViews).optional().meta({
       description:
-        'records (default); buckets: time per category and bucket; top_apps: time per app; uncategorized_apps: apps no category matches',
+        'records (default); buckets: time per category and bucket; top_apps: time per app; uncategorized_apps: those in none',
     }),
   })
   .meta({ description: 'Input for querying screen time over MCP', id: 'QueryScreenTimeToolInput' })

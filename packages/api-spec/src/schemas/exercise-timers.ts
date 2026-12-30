@@ -41,6 +41,19 @@ export const clearExerciseTimerQuerySchema = z
 
 export type ClearExerciseTimerQuery = z.infer<typeof clearExerciseTimerQuerySchema>
 
+export const setExerciseTimerToolSchema = z
+  .object({
+    exercise: exerciseNameSchema,
+    timer: timerInputSchema.nullable().meta({
+      description:
+        'The timer the exercise gets, or null to remove its own and use the default hold timer again',
+    }),
+  })
+  .meta({
+    description: "Input for setting or removing an exercise's hold timer over MCP",
+    id: 'SetExerciseTimerToolInput',
+  })
+
 export const exerciseTimerResponseSchema = createDataResponseSchema(exerciseTimerSchema).meta({
   id: 'ExerciseTimerResponse',
 })

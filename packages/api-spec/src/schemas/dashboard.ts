@@ -709,7 +709,7 @@ export const getRecentActivitiesToolSchema = z
       .optional()
       .meta({
         description:
-          "today (default): today's so far in tz; latest: the most recent ones over lookback_days; running: the timers going now, with no other filter",
+          "today (default): today's so far in tz; latest: the newest over lookback_days; running: the timers going now, no filters",
       }),
   })
   .meta({ description: 'Input for listing recent activities over MCP', id: 'GetRecentActivitiesToolInput' })

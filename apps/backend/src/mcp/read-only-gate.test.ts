@@ -15,8 +15,7 @@ describe('isToolAllowedWhenReadOnly', () => {
     'set_my_email',
     'send_email_verification',
     'list_notifications',
-    'mark_notification_read',
-    'mark_all_notifications_read',
+    'mark_notifications_read',
     'set_notification_preference',
     'delete_push_subscription',
     'send_test_push',
@@ -94,9 +93,11 @@ describe('isToolAllowedWhenReadOnly', () => {
     'delete_person_date',
     'check_archive_import_paths',
     'create_health_bridge_pairing',
-    'match_routes',
-    'match_segment',
-    'scan_suggested_segments',
+    'run_track_task',
+    'run_source_task',
+    'set_post_reaction',
+    'follow_account',
+    'update_outbound_sync',
   ])('refuses %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(false))
 })
 

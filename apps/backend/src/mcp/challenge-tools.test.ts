@@ -503,10 +503,10 @@ describe('update_challenge', () => {
     })
 
     test.each([
-      [{ announce_updates: true }, 'Give id (a challenge you host) or participation_id.'],
+      [{ announce_updates: true }, 'Give exactly one of id and participation_id.'],
       [
         { announce_updates: true, id: challenge.id, participation_id: memberId },
-        'Give id or participation_id, not both.',
+        'Give exactly one of id and participation_id.',
       ],
       [{ participation_id: memberId }, 'participation_id needs announce_updates.'],
       [
@@ -679,18 +679,15 @@ describe('challenge thread tools', () => {
     ).toContain('Join this challenge')
   })
 
-  test('hide_challenge_comment is for the host, or an admin', async () => {
+  test('set_challenge_comment_hidden is for the host, or an admin', async () => {
     const url = 'https://aurboda.test/u/bob/abc'
-    expect(await setup().call('hide_challenge_comment', { challenge_url: url, entry_id: entryId })).toContain(
-      'Only the host',
-    )
+    const hide = { challenge_url: url, entry_id: entryId, hidden: true }
+    expect(await setup().call('set_challenge_comment_hidden', hide)).toContain('Only the host')
     expect(db.setChallengeThreadEntryHidden).not.toHaveBeenCalled()
 
     const onAdminUse = vi.fn()
     const admin = setup({ isAdmin: async () => true, onAdminUse, webHost: 'https://aurboda.test' })
-    const body = JSON.parse(
-      await admin.call('hide_challenge_comment', { challenge_url: url, entry_id: entryId }),
-    )
+    const body = JSON.parse(await admin.call('set_challenge_comment_hidden', hide))
     expect(db.setChallengeThreadEntryHidden).toHaveBeenCalledWith('bob', challenge.id, entryId, true)
     expect(body).toMatchObject({ hidden: true, id: entryId, kind: 'comment' })
     expect(onAdminUse).toHaveBeenCalledTimes(1)
@@ -700,20 +697,22 @@ describe('challenge thread tools', () => {
     const onAdminUse = vi.fn()
     const admin = setup({ isAdmin: async () => true, onAdminUse, webHost: 'https://aurboda.test' })
     await admin.call('get_challenge_thread', { challenge_url: 'https://aurboda.test/u/bob/abc' })
-    await admin.call('hide_challenge_comment', {
+    await admin.call('set_challenge_comment_hidden', {
       challenge_url: 'https://aurboda.test/u/alice/abc',
       entry_id: entryId,
+      hidden: true,
     })
     expect(db.setChallengeThreadEntryHidden).toHaveBeenCalledWith('alice', challenge.id, entryId, true)
     expect(onAdminUse).not.toHaveBeenCalled()
   })
 
-  test('unhide_challenge_comment clears the hide on an own challenge', async () => {
+  test('set_challenge_comment_hidden clears the hide on an own challenge', async () => {
     db.setChallengeThreadEntryHidden.mockResolvedValue({ ...entry, hidden_at: null })
     const body = JSON.parse(
-      await setup().call('unhide_challenge_comment', {
+      await setup().call('set_challenge_comment_hidden', {
         challenge_url: 'https://aurboda.test/u/alice/abc',
         entry_id: entryId,
+        hidden: false,
       }),
     )
     expect(db.setChallengeThreadEntryHidden).toHaveBeenCalledWith('alice', challenge.id, entryId, false)

@@ -930,7 +930,6 @@ bearer token, so a proxy sees only that path.
 
 | Tool                                | Method | Path                                                        | Summary                                               |
 | ----------------------------------- | ------ | ----------------------------------------------------------- | ----------------------------------------------------- |
-| `ack_outbound_sync`                 | POST   | `/api/sync/outbound/ack`                                    | Acknowledge outbound sync entries                     |
 | `add_activity`                      | POST   | `/api/activities`                                           | Add activity                                          |
 | `add_activity_type`                 | POST   | `/api/activity-types`                                       | Add activity type                                     |
 | `add_activity_type_catalog_fields`  | POST   | `/api/activity-types/{name}/catalog-fields`                 | Add catalogue fields to activity type                 |
@@ -960,14 +959,9 @@ bearer token, so a proxy sees only that path.
 | `add_screentime_category`           | POST   | `/api/screentime-categories`                                | Add a screentime category                             |
 | `add_sensitivity_flag`              | POST   | `/api/sensitivity-flags`                                    | Add sensitivity flag                                  |
 | `approve_follower`                  | POST   | `/api/feed/followers/{id}/approve`                          | Approve a follower                                    |
-| `backfill_activity_tracks`          | POST   | `/api/tracks/backfill`                                      | Backfill activity tracks                              |
-| `boost_timeline_post`               | POST   | `/api/feed/timeline/{id}/boost`                             | Boost a timeline post                                 |
 | `check_archive_import_paths`        | POST   | `/api/archive-imports/{id}/check`                           | Check archive import paths                            |
-| `clear_exercise_timer`              | DELETE | `/api/exercise-timers`                                      | Clear an exercise timer                               |
 | `clear_food_item_ingredients`       | DELETE | `/api/food-items/{id}/ingredients`                          | Clear food item ingredients                           |
 | `clear_item_value_identity`         | DELETE | `/api/activity-types/{name}/item-values/identity`           | Clear item value identity                             |
-| `clear_nutrient_recommendation`     | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | Clear nutrient recommendation                         |
-| `clear_shared_food_item_override`   | DELETE | `/api/food-items/{id}/override`                             | Clear shared food item override                       |
 | `complete_archive_import`           | POST   | `/api/archive-imports/{id}/complete`                        | Complete archive import                               |
 | `connect_recipe_site`               | POST   | `/api/recipe-sites/{id}/connect`                            | Start signing in to a recipe site                     |
 | `create_article`                    | POST   | `/api/feed/articles`                                        | Publish an article                                    |
@@ -1028,8 +1022,8 @@ bearer token, so a proxy sees only that path.
 | `export_article_markdown`           | GET    | `/api/feed/articles/{postId}/export`                        | Export an article as markdown                         |
 | `export_data_dump`                  | POST   | `/api/export/dump-link`                                     | Create a database export link                         |
 | `find_food_by_barcode`              | POST   | `/api/food-items/by-barcode`                                | Find food by barcode                                  |
-| `follow_actor`                      | POST   | `/api/feed/following`                                       | Follow an account                                     |
-| `follow_tag`                        | POST   | `/api/feed/followed-tags`                                   | Follow a hashtag                                      |
+| `follow_account`                    | POST   | `/api/feed/followed-tags`                                   | Follow a hashtag                                      |
+| `follow_account`                    | POST   | `/api/feed/following`                                       | Follow an account                                     |
 | `get_activity`                      | GET    | `/api/activities/{id}/full`                                 | Get activity detail                                   |
 | `get_activity`                      | GET    | `/api/activities/{id}/item-history`                         | Get activity item history                             |
 | `get_activity`                      | GET    | `/api/activities/{id}/neighbors`                            | Get activity neighbors                                |
@@ -1113,8 +1107,6 @@ bearer token, so a proxy sees only that path.
 | `get_user_settings`                 | GET    | `/api/user/settings`                                        | Get user settings                                     |
 | `get_user_usage`                    | GET    | `/api/admin/users/{username}`                               | Get a user's usage                                    |
 | `get_weather`                       | GET    | `/api/weather`                                              | Get the weather for a day or span                     |
-| `hide_challenge_comment`            | POST   | `/api/challenges/thread/entries/{entryId}/hidden`           | Hide a thread entry                                   |
-| `hide_public_tag_post`              | DELETE | `/api/admin/public-tag-posts/{id}`                          | Hide a tag page post                                  |
 | `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories                       |
 | `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                                   |
 | `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                          |
@@ -1122,7 +1114,6 @@ bearer token, so a proxy sees only that path.
 | `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                                        |
 | `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                               |
 | `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                                     |
-| `like_timeline_post`                | POST   | `/api/feed/timeline/{id}/like`                              | Like a timeline post                                  |
 | `link_nextcloud_contacts`           | POST   | `/api/nextcloud/contacts/links`                             | Link Nextcloud contacts to people                     |
 | `list_activity_field_values`        | GET    | `/api/activity-types/{name}/field-values`                   | List activity field values                            |
 | `list_activity_type_catalog`        | GET    | `/api/activity-type-catalog`                                | List built-in activity type catalogue                 |
@@ -1205,11 +1196,9 @@ bearer token, so a proxy sees only that path.
 | `list_suggested_segments`           | GET    | `/api/segments/suggested`                                   | List suggested segments                               |
 | `list_unmapped_item_values`         | GET    | `/api/activity-types/{name}/item-values/unmapped`           | List unmapped item values                             |
 | `list_users`                        | GET    | `/api/admin/users`                                          | List users                                            |
-| `mark_all_notifications_read`       | POST   | `/api/notifications/read-all`                               | Mark all notifications read                           |
-| `mark_notification_read`            | POST   | `/api/notifications/{id}/read`                              | Mark a notification read                              |
+| `mark_notifications_read`           | POST   | `/api/notifications/read-all`                               | Mark all notifications read                           |
+| `mark_notifications_read`           | POST   | `/api/notifications/{id}/read`                              | Mark a notification read                              |
 | `match_recipe_ingredients`          | POST   | `/api/food-items/recipe-ingredients`                        | Match a recipe's ingredients to foods                 |
-| `match_routes`                      | POST   | `/api/routes/match`                                         | Match routes                                          |
-| `match_segment`                     | POST   | `/api/segments/{id}/match`                                  | Match segment                                         |
 | `merge_activities`                  | POST   | `/api/activities/merge`                                     | Merge activities                                      |
 | `merge_activity_type`               | POST   | `/api/activity-types/merge`                                 | Merge activity type                                   |
 | `merge_custom_metric`               | POST   | `/api/metrics/custom/merge`                                 | Merge custom metric                                   |
@@ -1263,8 +1252,6 @@ bearer token, so a proxy sees only that path.
 | `remove_relay`                      | DELETE | `/api/admin/relays/{id}`                                    | Remove a relay                                        |
 | `rename_activity_type`              | POST   | `/api/activity-types/{name}/rename`                         | Rename activity type                                  |
 | `reply_to_timeline_post`            | POST   | `/api/feed/timeline/{id}/reply`                             | Reply to a timeline post                              |
-| `reprocess_garmin_pushes`           | POST   | `/api/sync/garmin/reprocess-pushes`                         | Process Garmin pushes again                           |
-| `requeue_outbound_sync`             | POST   | `/api/sync/outbound/requeue`                                | Re-queue an outbound sync entry                       |
 | `resend_post_updates`               | POST   | `/api/admin/federation/resend-post-updates`                 | Re-send post Updates                                  |
 | `reset_dashboard_layout`            | POST   | `/api/dashboard/reset`                                      | Reset dashboard configuration                         |
 | `reset_sync_state`                  | DELETE | `/api/sync/calendars/state`                                 | Reset calendar sync state                             |
@@ -1295,7 +1282,12 @@ bearer token, so a proxy sees only that path.
 | `revoke_health_bridge_device`       | DELETE | `/api/health-bridge/devices/{id}`                           | Revoke a Health Bridge device                         |
 | `revoke_user_sessions`              | POST   | `/api/admin/users/{username}/sessions/revoke-all`           | Sign a user out everywhere                            |
 | `run_notification_action`           | POST   | `/api/notifications/{id}/actions/{key}`                     | Run a notification action                             |
-| `scan_suggested_segments`           | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                           |
+| `run_source_task`                   | POST   | `/api/auth/withings/subscribe`                              | Retry the Withings push subscription                  |
+| `run_source_task`                   | POST   | `/api/sync/garmin/reprocess-pushes`                         | Process Garmin pushes again                           |
+| `run_track_task`                    | POST   | `/api/routes/match`                                         | Match routes                                          |
+| `run_track_task`                    | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                           |
+| `run_track_task`                    | POST   | `/api/segments/{id}/match`                                  | Match segment                                         |
+| `run_track_task`                    | POST   | `/api/tracks/backfill`                                      | Backfill activity tracks                              |
 | `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                             |
 | `search_food_items`                 | GET    | `/api/food-items`                                           | Search food items                                     |
 | `search_notes`                      | GET    | `/api/notes`                                                | List comments                                         |
@@ -1304,12 +1296,15 @@ bearer token, so a proxy sees only that path.
 | `search_recipes`                    | GET    | `/api/recipe-sites/search`                                  | Search recipe sites                                   |
 | `send_email_verification`           | POST   | `/api/account/email/verification`                           | Resend my email verification link                     |
 | `send_test_push`                    | POST   | `/api/notifications/push/test`                              | Send a test push                                      |
+| `set_challenge_comment_hidden`      | DELETE | `/api/challenges/thread/entries/{entryId}/hidden`           | Unhide a thread entry                                 |
+| `set_challenge_comment_hidden`      | POST   | `/api/challenges/thread/entries/{entryId}/hidden`           | Hide a thread entry                                   |
 | `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post             |
 | `set_dashboard_layout`              | PUT    | `/api/dashboard`                                            | Save dashboard configuration                          |
 | `set_default_food_item_portion`     | PUT    | `/api/food-items/{id}/default-portion`                      | Set default food item portion                         |
+| `set_exercise_timer`                | DELETE | `/api/exercise-timers`                                      | Clear an exercise timer                               |
 | `set_exercise_timer`                | PUT    | `/api/exercise-timers`                                      | Set an exercise timer                                 |
-| `set_followed_tag_notify`           | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                             |
-| `set_following_notify`              | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                                       |
+| `set_follow_notify`                 | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                             |
+| `set_follow_notify`                 | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                                       |
 | `set_food_item_ingredients`         | PUT    | `/api/food-items/{id}/ingredients`                          | Set food item ingredients                             |
 | `set_food_item_reference`           | PUT    | `/api/food-items/{id}/reference`                            | Set food item reference                               |
 | `set_food_item_sensitivities`       | PUT    | `/api/food-items/{id}/sensitivities`                        | Set food item sensitivities                           |
@@ -1320,8 +1315,16 @@ bearer token, so a proxy sees only that path.
 | `set_my_email`                      | PUT    | `/api/account/email`                                        | Set my email                                          |
 | `set_nextcloud_calendars`           | PUT    | `/api/nextcloud/calendars`                                  | Choose the Nextcloud calendars to sync                |
 | `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                         |
+| `set_nutrient_recommendation`       | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | Clear nutrient recommendation                         |
 | `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                           |
+| `set_post_reaction`                 | DELETE | `/api/feed/timeline/{id}/boost`                             | Unboost a timeline post                               |
+| `set_post_reaction`                 | POST   | `/api/feed/timeline/{id}/boost`                             | Boost a timeline post                                 |
+| `set_post_reaction`                 | DELETE | `/api/feed/timeline/{id}/like`                              | Unlike a timeline post                                |
+| `set_post_reaction`                 | POST   | `/api/feed/timeline/{id}/like`                              | Like a timeline post                                  |
+| `set_public_tag_post_hidden`        | DELETE | `/api/admin/public-tag-hidden/{id}`                         | Unhide a tag page post                                |
+| `set_public_tag_post_hidden`        | DELETE | `/api/admin/public-tag-posts/{id}`                          | Hide a tag page post                                  |
 | `set_scorecard`                     | PUT    | `/api/scorecard`                                            | Set fitness scorecard                                 |
+| `set_shared_food_item_override`     | DELETE | `/api/food-items/{id}/override`                             | Clear shared food item override                       |
 | `set_shared_food_item_override`     | PUT    | `/api/food-items/{id}/override`                             | Set shared food item override                         |
 | `set_tag_mapping`                   | PUT    | `/api/user/tag-mappings/{tag_key}`                          | Set a tag mapping                                     |
 | `set_training_instructions`         | PUT    | `/api/training-instructions`                                | Set training instructions                             |
@@ -1337,7 +1340,6 @@ bearer token, so a proxy sees only that path.
 | `start_nextcloud_login`             | POST   | `/api/nextcloud/login`                                      | Start signing in to Nextcloud                         |
 | `stop_activity`                     | POST   | `/api/activities/{id}/stop`                                 | Stop activity timer                                   |
 | `submit_check_in`                   | POST   | `/api/check-ins`                                            | Submit a check-in                                     |
-| `subscribe_withings_push`           | POST   | `/api/auth/withings/subscribe`                              | Retry the Withings push subscription                  |
 | `sync_source`                       | POST   | `/api/sync/calendars`                                       | Sync calendars                                        |
 | `sync_source`                       | POST   | `/api/sync/dropbox`                                         | Sync Dropbox activity files                           |
 | `sync_source`                       | POST   | `/api/sync/garmin`                                          | Sync Garmin data                                      |
@@ -1351,12 +1353,8 @@ bearer token, so a proxy sees only that path.
 | `sync_source`                       | POST   | `/api/sync/wahoo`                                           | Sync Wahoo workouts                                   |
 | `sync_source`                       | POST   | `/api/sync/weather`                                         | Sync weather                                          |
 | `sync_source`                       | POST   | `/api/sync/withings`                                        | Sync Withings measurements                            |
-| `unboost_timeline_post`             | DELETE | `/api/feed/timeline/{id}/boost`                             | Unboost a timeline post                               |
-| `unfollow_actor`                    | DELETE | `/api/feed/following/{id}`                                  | Unfollow an account                                   |
-| `unfollow_tag`                      | DELETE | `/api/feed/followed-tags/{tag}`                             | Unfollow a hashtag                                    |
-| `unhide_challenge_comment`          | DELETE | `/api/challenges/thread/entries/{entryId}/hidden`           | Unhide a thread entry                                 |
-| `unhide_public_tag_post`            | DELETE | `/api/admin/public-tag-hidden/{id}`                         | Unhide a tag page post                                |
-| `unlike_timeline_post`              | DELETE | `/api/feed/timeline/{id}/like`                              | Unlike a timeline post                                |
+| `unfollow_account`                  | DELETE | `/api/feed/followed-tags/{tag}`                             | Unfollow a hashtag                                    |
+| `unfollow_account`                  | DELETE | `/api/feed/following/{id}`                                  | Unfollow an account                                   |
 | `unlink_nextcloud_contact`          | DELETE | `/api/nextcloud/contacts/links/{person_id}`                 | Unlink a person from their Nextcloud contact          |
 | `update_activity`                   | PATCH  | `/api/activities/{id}`                                      | Update activity                                       |
 | `update_activity_type`              | PATCH  | `/api/activity-types/{name}`                                | Update activity type                                  |
@@ -1378,6 +1376,8 @@ bearer token, so a proxy sees only that path.
 | `update_note`                       | PATCH  | `/api/notes/{id}`                                           | Update a comment                                      |
 | `update_note_template`              | PATCH  | `/api/note-templates/{id}`                                  | Update an entry template                              |
 | `update_oidc_provider`              | PUT    | `/api/admin/oidc-providers/{id}`                            | Change a sign-in provider                             |
+| `update_outbound_sync`              | POST   | `/api/sync/outbound/ack`                                    | Acknowledge outbound sync entries                     |
+| `update_outbound_sync`              | POST   | `/api/sync/outbound/requeue`                                | Re-queue an outbound sync entry                       |
 | `update_person`                     | PATCH  | `/api/people/{id}`                                          | Update a person                                       |
 | `update_person_date`                | PATCH  | `/api/people/{id}/dates/{date_id}`                          | Update a person's date                                |
 | `update_recipe_site`                | PATCH  | `/api/recipe-sites/{id}`                                    | Update recipe site                                    |
@@ -1653,12 +1653,12 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | POST   | `/api/deduction-rules/evaluate`                       | `evaluate_deduction_rules`         | Evaluate deduction rules              |
 | DELETE | `/api/deduction-rules/{id}`                           | `delete_deduction_rule`            | Delete a deduction rule               |
 | PATCH  | `/api/deduction-rules/{id}`                           | `update_deduction_rule`            | Update a deduction rule               |
-| DELETE | `/api/exercise-timers`                                | `clear_exercise_timer`             | Clear an exercise timer               |
+| DELETE | `/api/exercise-timers`                                | `set_exercise_timer`               | Clear an exercise timer               |
 | PUT    | `/api/exercise-timers`                                | `set_exercise_timer`               | Set an exercise timer                 |
 | POST   | `/api/reminders`                                      | `add_reminder`                     | Add a reminder                        |
 | DELETE | `/api/reminders/{id}`                                 | `delete_reminder`                  | Delete a reminder                     |
 | PATCH  | `/api/reminders/{id}`                                 | `update_reminder`                  | Update a reminder                     |
-| POST   | `/api/routes/match`                                   | `match_routes`                     | Match routes                          |
+| POST   | `/api/routes/match`                                   | `run_track_task`                   | Match routes                          |
 | DELETE | `/api/routes/{id}`                                    | `delete_route`                     | Delete route                          |
 | PATCH  | `/api/routes/{id}`                                    | `update_route`                     | Update route                          |
 | POST   | `/api/routes/{id}/merge`                              | `merge_routes`                     | Merge routes                          |
@@ -1666,19 +1666,19 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | PUT    | `/api/scorecard`                                      | `set_scorecard`                    | Set fitness scorecard                 |
 | POST   | `/api/scorecard/restore`                              | `restore_scorecard`                | Restore fitness scorecard             |
 | POST   | `/api/segments`                                       | `create_segment`                   | Create segment                        |
-| POST   | `/api/segments/suggested/scan`                        | `scan_suggested_segments`          | Scan for suggested segments           |
+| POST   | `/api/segments/suggested/scan`                        | `run_track_task`                   | Scan for suggested segments           |
 | POST   | `/api/segments/suggested/{id}/dismiss`                | `dismiss_suggested_segment`        | Dismiss suggested segment             |
 | POST   | `/api/segments/suggested/{id}/promote`                | `promote_suggested_segment`        | Add suggested segment                 |
 | DELETE | `/api/segments/{id}`                                  | `delete_segment`                   | Delete segment                        |
 | PATCH  | `/api/segments/{id}`                                  | `update_segment`                   | Update segment                        |
-| POST   | `/api/segments/{id}/match`                            | `match_segment`                    | Match segment                         |
+| POST   | `/api/segments/{id}/match`                            | `run_track_task`                   | Match segment                         |
 | POST   | `/api/strength-plans`                                 | `create_strength_plan`             | Create strength plan                  |
 | DELETE | `/api/strength-plans/{id}`                            | `delete_strength_plan`             | Delete strength plan                  |
 | PATCH  | `/api/strength-plans/{id}`                            | `update_strength_plan`             | Update strength plan                  |
 | POST   | `/api/test-runs`                                      |                                    | Save a test run                       |
 | DELETE | `/api/test-runs/{id}`                                 | `delete_test_run`                  | Delete a test run                     |
 | POST   | `/api/test-runs/{id}/restore`                         | `restore_test_run`                 | Restore a test run                    |
-| POST   | `/api/tracks/backfill`                                | `backfill_activity_tracks`         | Backfill activity tracks              |
+| POST   | `/api/tracks/backfill`                                | `run_track_task`                   | Backfill activity tracks              |
 | PUT    | `/api/training-instructions`                          | `set_training_instructions`        | Set training instructions             |
 
 ### Change body metrics and lab reports (`write:body`)
@@ -1702,42 +1702,42 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 
 ### Change meals and food items (`write:food`)
 
-| Method | Path                                            | MCP tools                         | Summary                               |
-| ------ | ----------------------------------------------- | --------------------------------- | ------------------------------------- |
-| POST   | `/api/food-items`                               | `add_food_item`                   | Add food item                         |
-| POST   | `/api/food-items/by-barcode`                    | `find_food_by_barcode`            | Find food by barcode                  |
-| POST   | `/api/food-items/from-recipe`                   | `import_recipe`                   | Import recipe from address            |
-| POST   | `/api/food-items/recipe-ingredients`            | `match_recipe_ingredients`        | Match a recipe's ingredients to foods |
-| POST   | `/api/food-items/recipe-preview`                | `preview_recipe`                  | Preview recipe from address           |
-| DELETE | `/api/food-items/{id}`                          | `delete_food_item`                | Delete food item                      |
-| PATCH  | `/api/food-items/{id}`                          | `update_food_item`                | Update food item                      |
-| PUT    | `/api/food-items/{id}/default-portion`          | `set_default_food_item_portion`   | Set default food item portion         |
-| POST   | `/api/food-items/{id}/duplicate`                | `duplicate_food_item`             | Duplicate food item                   |
-| DELETE | `/api/food-items/{id}/ingredients`              | `clear_food_item_ingredients`     | Clear food item ingredients           |
-| PUT    | `/api/food-items/{id}/ingredients`              | `set_food_item_ingredients`       | Set food item ingredients             |
-| POST   | `/api/food-items/{id}/merge`                    | `merge_food_items`                | Merge food items                      |
-| DELETE | `/api/food-items/{id}/override`                 | `clear_shared_food_item_override` | Clear shared food item override       |
-| PUT    | `/api/food-items/{id}/override`                 | `set_shared_food_item_override`   | Set shared food item override         |
-| POST   | `/api/food-items/{id}/portions`                 | `add_food_item_portion`           | Add food item portion                 |
-| DELETE | `/api/food-items/{id}/portions/{portionId}`     | `delete_food_item_portion`        | Delete food item portion              |
-| PATCH  | `/api/food-items/{id}/portions/{portionId}`     | `update_food_item_portion`        | Update food item portion              |
-| DELETE | `/api/food-items/{id}/reference`                |                                   | Clear food item reference             |
-| PUT    | `/api/food-items/{id}/reference`                | `set_food_item_reference`         | Set food item reference               |
-| POST   | `/api/food-items/{id}/resnapshot-meals`         | `resnapshot_meals_for_food_item`  | Re-snapshot meals for food item       |
-| PUT    | `/api/food-items/{id}/sensitivities`            | `set_food_item_sensitivities`     | Set food item sensitivities           |
-| POST   | `/api/meals`                                    | `add_meal`                        | Add meal                              |
-| PUT    | `/api/meals`                                    |                                   | Add or replace meal                   |
-| POST   | `/api/meals/import/cronometer`                  | `import_cronometer`               | Import meals from Cronometer          |
-| DELETE | `/api/meals/log-completed/{date}`               |                                   | Unmark day as logged                  |
-| PUT    | `/api/meals/log-completed/{date}`               |                                   | Mark day as logged                    |
-| DELETE | `/api/meals/{id}`                               | `delete_meal`                     | Delete meal                           |
-| PATCH  | `/api/meals/{id}`                               | `update_meal`                     | Update meal                           |
-| DELETE | `/api/nutrient-recommendations/{nutrient_name}` | `clear_nutrient_recommendation`   | Clear nutrient recommendation         |
-| PUT    | `/api/nutrient-recommendations/{nutrient_name}` | `set_nutrient_recommendation`     | Set nutrient recommendation           |
-| GET    | `/api/recipe-sites/search`                      | `search_recipes`                  | Search recipe sites                   |
-| POST   | `/api/sensitivity-flags`                        | `add_sensitivity_flag`            | Add sensitivity flag                  |
-| DELETE | `/api/sensitivity-flags/{id}`                   | `delete_sensitivity_flag`         | Delete sensitivity flag               |
-| PATCH  | `/api/sensitivity-flags/{id}`                   | `update_sensitivity_flag`         | Update sensitivity flag               |
+| Method | Path                                            | MCP tools                        | Summary                               |
+| ------ | ----------------------------------------------- | -------------------------------- | ------------------------------------- |
+| POST   | `/api/food-items`                               | `add_food_item`                  | Add food item                         |
+| POST   | `/api/food-items/by-barcode`                    | `find_food_by_barcode`           | Find food by barcode                  |
+| POST   | `/api/food-items/from-recipe`                   | `import_recipe`                  | Import recipe from address            |
+| POST   | `/api/food-items/recipe-ingredients`            | `match_recipe_ingredients`       | Match a recipe's ingredients to foods |
+| POST   | `/api/food-items/recipe-preview`                | `preview_recipe`                 | Preview recipe from address           |
+| DELETE | `/api/food-items/{id}`                          | `delete_food_item`               | Delete food item                      |
+| PATCH  | `/api/food-items/{id}`                          | `update_food_item`               | Update food item                      |
+| PUT    | `/api/food-items/{id}/default-portion`          | `set_default_food_item_portion`  | Set default food item portion         |
+| POST   | `/api/food-items/{id}/duplicate`                | `duplicate_food_item`            | Duplicate food item                   |
+| DELETE | `/api/food-items/{id}/ingredients`              | `clear_food_item_ingredients`    | Clear food item ingredients           |
+| PUT    | `/api/food-items/{id}/ingredients`              | `set_food_item_ingredients`      | Set food item ingredients             |
+| POST   | `/api/food-items/{id}/merge`                    | `merge_food_items`               | Merge food items                      |
+| DELETE | `/api/food-items/{id}/override`                 | `set_shared_food_item_override`  | Clear shared food item override       |
+| PUT    | `/api/food-items/{id}/override`                 | `set_shared_food_item_override`  | Set shared food item override         |
+| POST   | `/api/food-items/{id}/portions`                 | `add_food_item_portion`          | Add food item portion                 |
+| DELETE | `/api/food-items/{id}/portions/{portionId}`     | `delete_food_item_portion`       | Delete food item portion              |
+| PATCH  | `/api/food-items/{id}/portions/{portionId}`     | `update_food_item_portion`       | Update food item portion              |
+| DELETE | `/api/food-items/{id}/reference`                |                                  | Clear food item reference             |
+| PUT    | `/api/food-items/{id}/reference`                | `set_food_item_reference`        | Set food item reference               |
+| POST   | `/api/food-items/{id}/resnapshot-meals`         | `resnapshot_meals_for_food_item` | Re-snapshot meals for food item       |
+| PUT    | `/api/food-items/{id}/sensitivities`            | `set_food_item_sensitivities`    | Set food item sensitivities           |
+| POST   | `/api/meals`                                    | `add_meal`                       | Add meal                              |
+| PUT    | `/api/meals`                                    |                                  | Add or replace meal                   |
+| POST   | `/api/meals/import/cronometer`                  | `import_cronometer`              | Import meals from Cronometer          |
+| DELETE | `/api/meals/log-completed/{date}`               |                                  | Unmark day as logged                  |
+| PUT    | `/api/meals/log-completed/{date}`               |                                  | Mark day as logged                    |
+| DELETE | `/api/meals/{id}`                               | `delete_meal`                    | Delete meal                           |
+| PATCH  | `/api/meals/{id}`                               | `update_meal`                    | Update meal                           |
+| DELETE | `/api/nutrient-recommendations/{nutrient_name}` | `set_nutrient_recommendation`    | Clear nutrient recommendation         |
+| PUT    | `/api/nutrient-recommendations/{nutrient_name}` | `set_nutrient_recommendation`    | Set nutrient recommendation           |
+| GET    | `/api/recipe-sites/search`                      | `search_recipes`                 | Search recipe sites                   |
+| POST   | `/api/sensitivity-flags`                        | `add_sensitivity_flag`           | Add sensitivity flag                  |
+| DELETE | `/api/sensitivity-flags/{id}`                   | `delete_sensitivity_flag`        | Delete sensitivity flag               |
+| PATCH  | `/api/sensitivity-flags/{id}`                   | `update_sensitivity_flag`        | Update sensitivity flag               |
 
 ### Change the journal and people (`write:journal`)
 
@@ -1791,60 +1791,60 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 
 ### Post, follow and share as you (`write:social`)
 
-| Method | Path                                                 | MCP tools                   | Summary                                   |
-| ------ | ---------------------------------------------------- | --------------------------- | ----------------------------------------- |
-| POST   | `/api/autoshare-rules`                               | `add_autoshare_rule`        | Add an auto-share rule                    |
-| POST   | `/api/autoshare-rules/skips`                         | `skip_autoshare`            | Skip auto-sharing an activity             |
-| DELETE | `/api/autoshare-rules/{id}`                          | `delete_autoshare_rule`     | Delete an auto-share rule                 |
-| PATCH  | `/api/autoshare-rules/{id}`                          | `update_autoshare_rule`     | Update an auto-share rule                 |
-| POST   | `/api/challenges`                                    | `create_challenge`          | Create a challenge                        |
-| POST   | `/api/challenges/join`                               | `join_challenge`            | Join a challenge by URL                   |
-| DELETE | `/api/challenges/participations/{id}`                | `leave_challenge`           | Leave a challenge                         |
-| PATCH  | `/api/challenges/participations/{id}`                | `update_challenge`          | Change a joined challenge                 |
-| POST   | `/api/challenges/thread/comments`                    | `add_challenge_comment`     | Comment in a challenge thread             |
-| PUT    | `/api/challenges/thread/entries/{entryId}/following` | `set_challenge_post_follow` | Follow the replies under a challenge post |
-| DELETE | `/api/challenges/thread/entries/{entryId}/hidden`    | `unhide_challenge_comment`  | Unhide a thread entry                     |
-| POST   | `/api/challenges/thread/entries/{entryId}/hidden`    | `hide_challenge_comment`    | Hide a thread entry                       |
-| DELETE | `/api/challenges/{id}`                               | `delete_challenge`          | Delete a hosted challenge                 |
-| PUT    | `/api/challenges/{id}`                               | `update_challenge`          | Update a hosted challenge                 |
-| DELETE | `/api/challenges/{id}/banner`                        | `remove_challenge_banner`   | Remove a challenge banner                 |
-| POST   | `/api/challenges/{id}/banner`                        |                             | Set a challenge banner                    |
-| DELETE | `/api/challenges/{id}/members/{memberId}`            | `remove_challenge_member`   | Remove a challenge member                 |
-| POST   | `/api/feed/activities/{id}/share`                    | `share_activity`            | Share an activity                         |
-| POST   | `/api/feed/article-drafts`                           | `create_article_draft`      | Create an article draft                   |
-| DELETE | `/api/feed/article-drafts/{id}`                      | `delete_article_draft`      | Delete an article draft                   |
-| PATCH  | `/api/feed/article-drafts/{id}`                      | `update_article_draft`      | Update an article draft                   |
-| POST   | `/api/feed/article-drafts/{id}/publish`              | `publish_article_draft`     | Publish an article draft                  |
-| POST   | `/api/feed/articles`                                 | `create_article`            | Publish an article                        |
-| PATCH  | `/api/feed/articles/{postId}`                        | `update_article`            | Update an article                         |
-| POST   | `/api/feed/challenges`                               | `share_challenge`           | Share a challenge                         |
-| POST   | `/api/feed/dashboards`                               | `share_dashboard_period`    | Share a dashboard period                  |
-| POST   | `/api/feed/exercises`                                | `share_exercise`            | Share an exercise                         |
-| POST   | `/api/feed/followed-tags`                            | `follow_tag`                | Follow a hashtag                          |
-| DELETE | `/api/feed/followed-tags/{tag}`                      | `unfollow_tag`              | Unfollow a hashtag                        |
-| PATCH  | `/api/feed/followed-tags/{tag}`                      | `set_followed_tag_notify`   | Update a followed hashtag                 |
-| DELETE | `/api/feed/followers/{id}`                           | `reject_follower`           | Reject or remove a follower               |
-| POST   | `/api/feed/followers/{id}/approve`                   | `approve_follower`          | Approve a follower                        |
-| POST   | `/api/feed/following`                                | `follow_actor`              | Follow an account                         |
-| DELETE | `/api/feed/following/{id}`                           | `unfollow_actor`            | Unfollow an account                       |
-| PATCH  | `/api/feed/following/{id}`                           | `set_following_notify`      | Update a follow                           |
-| POST   | `/api/feed/images`                                   | `add_feed_image`            | Add a picture                             |
-| DELETE | `/api/feed/images/{id}`                              | `delete_feed_image`         | Delete a picture                          |
-| POST   | `/api/feed/resolve`                                  | `resolve_fediverse_url`     | Open a remote post or account             |
-| POST   | `/api/feed/texts`                                    | `create_text_post`          | Publish a text post                       |
-| DELETE | `/api/feed/timeline/{id}/boost`                      | `unboost_timeline_post`     | Unboost a timeline post                   |
-| POST   | `/api/feed/timeline/{id}/boost`                      | `boost_timeline_post`       | Boost a timeline post                     |
-| DELETE | `/api/feed/timeline/{id}/like`                       | `unlike_timeline_post`      | Unlike a timeline post                    |
-| POST   | `/api/feed/timeline/{id}/like`                       | `like_timeline_post`        | Like a timeline post                      |
-| POST   | `/api/feed/timeline/{id}/reply`                      | `reply_to_timeline_post`    | Reply to a timeline post                  |
-| DELETE | `/api/feed/{postId}`                                 | `delete_feed_post`          | Delete a post                             |
-| PATCH  | `/api/feed/{postId}`                                 | `update_feed_post`          | Update a post                             |
-| POST   | `/api/shared-dashboards`                             | `create_shared_dashboard`   | Create a shared dashboard                 |
-| DELETE | `/api/shared-dashboards/{id}`                        | `delete_shared_dashboard`   | Delete a shared dashboard                 |
-| PUT    | `/api/shared-dashboards/{id}`                        | `update_shared_dashboard`   | Update a shared dashboard                 |
-| POST   | `/api/shared-exercises`                              | `create_shared_exercise`    | Share an exercise                         |
-| DELETE | `/api/shared-exercises/{id}`                         | `delete_shared_exercise`    | Delete a shared exercise                  |
-| PUT    | `/api/shared-exercises/{id}`                         | `update_shared_exercise`    | Update a shared exercise                  |
+| Method | Path                                                 | MCP tools                      | Summary                                   |
+| ------ | ---------------------------------------------------- | ------------------------------ | ----------------------------------------- |
+| POST   | `/api/autoshare-rules`                               | `add_autoshare_rule`           | Add an auto-share rule                    |
+| POST   | `/api/autoshare-rules/skips`                         | `skip_autoshare`               | Skip auto-sharing an activity             |
+| DELETE | `/api/autoshare-rules/{id}`                          | `delete_autoshare_rule`        | Delete an auto-share rule                 |
+| PATCH  | `/api/autoshare-rules/{id}`                          | `update_autoshare_rule`        | Update an auto-share rule                 |
+| POST   | `/api/challenges`                                    | `create_challenge`             | Create a challenge                        |
+| POST   | `/api/challenges/join`                               | `join_challenge`               | Join a challenge by URL                   |
+| DELETE | `/api/challenges/participations/{id}`                | `leave_challenge`              | Leave a challenge                         |
+| PATCH  | `/api/challenges/participations/{id}`                | `update_challenge`             | Change a joined challenge                 |
+| POST   | `/api/challenges/thread/comments`                    | `add_challenge_comment`        | Comment in a challenge thread             |
+| PUT    | `/api/challenges/thread/entries/{entryId}/following` | `set_challenge_post_follow`    | Follow the replies under a challenge post |
+| DELETE | `/api/challenges/thread/entries/{entryId}/hidden`    | `set_challenge_comment_hidden` | Unhide a thread entry                     |
+| POST   | `/api/challenges/thread/entries/{entryId}/hidden`    | `set_challenge_comment_hidden` | Hide a thread entry                       |
+| DELETE | `/api/challenges/{id}`                               | `delete_challenge`             | Delete a hosted challenge                 |
+| PUT    | `/api/challenges/{id}`                               | `update_challenge`             | Update a hosted challenge                 |
+| DELETE | `/api/challenges/{id}/banner`                        | `remove_challenge_banner`      | Remove a challenge banner                 |
+| POST   | `/api/challenges/{id}/banner`                        |                                | Set a challenge banner                    |
+| DELETE | `/api/challenges/{id}/members/{memberId}`            | `remove_challenge_member`      | Remove a challenge member                 |
+| POST   | `/api/feed/activities/{id}/share`                    | `share_activity`               | Share an activity                         |
+| POST   | `/api/feed/article-drafts`                           | `create_article_draft`         | Create an article draft                   |
+| DELETE | `/api/feed/article-drafts/{id}`                      | `delete_article_draft`         | Delete an article draft                   |
+| PATCH  | `/api/feed/article-drafts/{id}`                      | `update_article_draft`         | Update an article draft                   |
+| POST   | `/api/feed/article-drafts/{id}/publish`              | `publish_article_draft`        | Publish an article draft                  |
+| POST   | `/api/feed/articles`                                 | `create_article`               | Publish an article                        |
+| PATCH  | `/api/feed/articles/{postId}`                        | `update_article`               | Update an article                         |
+| POST   | `/api/feed/challenges`                               | `share_challenge`              | Share a challenge                         |
+| POST   | `/api/feed/dashboards`                               | `share_dashboard_period`       | Share a dashboard period                  |
+| POST   | `/api/feed/exercises`                                | `share_exercise`               | Share an exercise                         |
+| POST   | `/api/feed/followed-tags`                            | `follow_account`               | Follow a hashtag                          |
+| DELETE | `/api/feed/followed-tags/{tag}`                      | `unfollow_account`             | Unfollow a hashtag                        |
+| PATCH  | `/api/feed/followed-tags/{tag}`                      | `set_follow_notify`            | Update a followed hashtag                 |
+| DELETE | `/api/feed/followers/{id}`                           | `reject_follower`              | Reject or remove a follower               |
+| POST   | `/api/feed/followers/{id}/approve`                   | `approve_follower`             | Approve a follower                        |
+| POST   | `/api/feed/following`                                | `follow_account`               | Follow an account                         |
+| DELETE | `/api/feed/following/{id}`                           | `unfollow_account`             | Unfollow an account                       |
+| PATCH  | `/api/feed/following/{id}`                           | `set_follow_notify`            | Update a follow                           |
+| POST   | `/api/feed/images`                                   | `add_feed_image`               | Add a picture                             |
+| DELETE | `/api/feed/images/{id}`                              | `delete_feed_image`            | Delete a picture                          |
+| POST   | `/api/feed/resolve`                                  | `resolve_fediverse_url`        | Open a remote post or account             |
+| POST   | `/api/feed/texts`                                    | `create_text_post`             | Publish a text post                       |
+| DELETE | `/api/feed/timeline/{id}/boost`                      | `set_post_reaction`            | Unboost a timeline post                   |
+| POST   | `/api/feed/timeline/{id}/boost`                      | `set_post_reaction`            | Boost a timeline post                     |
+| DELETE | `/api/feed/timeline/{id}/like`                       | `set_post_reaction`            | Unlike a timeline post                    |
+| POST   | `/api/feed/timeline/{id}/like`                       | `set_post_reaction`            | Like a timeline post                      |
+| POST   | `/api/feed/timeline/{id}/reply`                      | `reply_to_timeline_post`       | Reply to a timeline post                  |
+| DELETE | `/api/feed/{postId}`                                 | `delete_feed_post`             | Delete a post                             |
+| PATCH  | `/api/feed/{postId}`                                 | `update_feed_post`             | Update a post                             |
+| POST   | `/api/shared-dashboards`                             | `create_shared_dashboard`      | Create a shared dashboard                 |
+| DELETE | `/api/shared-dashboards/{id}`                        | `delete_shared_dashboard`      | Delete a shared dashboard                 |
+| PUT    | `/api/shared-dashboards/{id}`                        | `update_shared_dashboard`      | Update a shared dashboard                 |
+| POST   | `/api/shared-exercises`                              | `create_shared_exercise`       | Share an exercise                         |
+| DELETE | `/api/shared-exercises/{id}`                         | `delete_shared_exercise`       | Delete a shared exercise                  |
+| PUT    | `/api/shared-exercises/{id}`                         | `update_shared_exercise`       | Update a shared exercise                  |
 
 ### Connect, sync and import data sources (`write:sources`)
 
@@ -1881,7 +1881,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | POST   | `/api/auth/withings/complete`               |                                 | Finish connecting Withings                            |
 | GET    | `/api/auth/withings/connect`                |                                 | Start connecting Withings                             |
 | POST   | `/api/auth/withings/disconnect`             |                                 | Disconnect Withings                                   |
-| POST   | `/api/auth/withings/subscribe`              | `subscribe_withings_push`       | Retry the Withings push subscription                  |
+| POST   | `/api/auth/withings/subscribe`              | `run_source_task`               | Retry the Withings push subscription                  |
 | GET    | `/api/dropbox/folder`                       | `get_source_connection`         | Get the Dropbox import folder                         |
 | PUT    | `/api/dropbox/folder`                       | `set_import_folder`             | Set the Dropbox import folder                         |
 | DELETE | `/api/health-bridge/devices/{id}`           | `revoke_health_bridge_device`   | Revoke a Health Bridge device                         |
@@ -1910,7 +1910,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | POST   | `/api/sync/dropbox`                         | `sync_source`                   | Sync Dropbox activity files                           |
 | DELETE | `/api/sync/dropbox/state`                   | `reset_sync_state`              | Reset Dropbox sync state                              |
 | POST   | `/api/sync/garmin`                          | `sync_source`                   | Sync Garmin data                                      |
-| POST   | `/api/sync/garmin/reprocess-pushes`         | `reprocess_garmin_pushes`       | Process Garmin pushes again                           |
+| POST   | `/api/sync/garmin/reprocess-pushes`         | `run_source_task`               | Process Garmin pushes again                           |
 | DELETE | `/api/sync/garmin/state`                    | `reset_sync_state`              | Reset Garmin sync state                               |
 | POST   | `/api/sync/gravl`                           | `sync_source`                   | Sync Gravl workouts                                   |
 | DELETE | `/api/sync/gravl/state`                     | `reset_sync_state`              | Reset Gravl sync state                                |
@@ -1923,9 +1923,9 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | DELETE | `/api/sync/nextcloud/state`                 | `reset_sync_state`              | Reset Nextcloud sync state                            |
 | POST   | `/api/sync/oura`                            | `sync_source`                   | Sync Oura data                                        |
 | DELETE | `/api/sync/oura/state`                      | `reset_sync_state`              | Reset Oura sync state                                 |
-| POST   | `/api/sync/outbound/ack`                    | `ack_outbound_sync`             | Acknowledge outbound sync entries                     |
+| POST   | `/api/sync/outbound/ack`                    | `update_outbound_sync`          | Acknowledge outbound sync entries                     |
 | POST   | `/api/sync/outbound/fail`                   |                                 | Report outbound sync failures                         |
-| POST   | `/api/sync/outbound/requeue`                | `requeue_outbound_sync`         | Re-queue an outbound sync entry                       |
+| POST   | `/api/sync/outbound/requeue`                | `update_outbound_sync`          | Re-queue an outbound sync entry                       |
 | POST   | `/api/sync/rescuetime`                      | `sync_source`                   | Sync RescueTime data                                  |
 | DELETE | `/api/sync/rescuetime/state`                | `reset_sync_state`              | Reset RescueTime sync state                           |
 | POST   | `/api/sync/strava`                          | `sync_source`                   | Sync Strava activities                                |
@@ -1947,9 +1947,9 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | POST   | `/api/icons`                       |                               | Upload icon                   |
 | DELETE | `/api/icons/{id}`                  |                               | Delete icon                   |
 | POST   | `/api/notifications/push/test`     | `send_test_push`              | Send a test push              |
-| POST   | `/api/notifications/read-all`      | `mark_all_notifications_read` | Mark all notifications read   |
+| POST   | `/api/notifications/read-all`      | `mark_notifications_read`     | Mark all notifications read   |
 | PUT    | `/api/notifications/types/{type}`  | `set_notification_preference` | Set a notification preference |
-| POST   | `/api/notifications/{id}/read`     | `mark_notification_read`      | Mark a notification read      |
+| POST   | `/api/notifications/{id}/read`     | `mark_notifications_read`     | Mark a notification read      |
 | DELETE | `/api/profile/avatar`              |                               | Remove profile picture        |
 | POST   | `/api/profile/avatar`              |                               | Upload profile picture        |
 | PATCH  | `/api/user/settings`               | `update_user_settings`        | Update user settings          |
@@ -1991,8 +1991,8 @@ Everything above, and these:
 | POST   | `/api/admin/public-tag-blocks`              | `add_public_tag_block`              | Block an author or domain from the tag pages |
 | DELETE | `/api/admin/public-tag-blocks/{id}`         | `remove_public_tag_block`           | Remove a tag page block                      |
 | GET    | `/api/admin/public-tag-hidden`              | `list_hidden_public_tag_posts`      | List hidden tag page posts                   |
-| DELETE | `/api/admin/public-tag-hidden/{id}`         | `unhide_public_tag_post`            | Unhide a tag page post                       |
-| DELETE | `/api/admin/public-tag-posts/{id}`          | `hide_public_tag_post`              | Hide a tag page post                         |
+| DELETE | `/api/admin/public-tag-hidden/{id}`         | `set_public_tag_post_hidden`        | Unhide a tag page post                       |
+| DELETE | `/api/admin/public-tag-posts/{id}`          | `set_public_tag_post_hidden`        | Hide a tag page post                         |
 | GET    | `/api/admin/relays`                         | `list_relays`                       | List relays                                  |
 | POST   | `/api/admin/relays`                         | `add_relay`                         | Add a relay                                  |
 | DELETE | `/api/admin/relays/{id}`                    | `remove_relay`                      | Remove a relay                               |

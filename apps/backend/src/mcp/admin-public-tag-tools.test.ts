@@ -56,23 +56,22 @@ const setup = (isAdmin: boolean) => {
 const body = (result: { content: { text: string }[] }) => JSON.parse(result.content[0].text) as unknown
 
 describe('admin public tag tools', () => {
-  test('registers the six moderation tools', () => {
+  test('registers the five moderation tools', () => {
     expect([...setup(true).tools.keys()].sort()).toEqual([
       'add_public_tag_block',
-      'hide_public_tag_post',
       'list_hidden_public_tag_posts',
       'list_public_tag_blocks',
       'remove_public_tag_block',
-      'unhide_public_tag_post',
+      'set_public_tag_post_hidden',
     ])
   })
 
   test('refuses every tool to a non-admin without touching the moderation', async () => {
     const { call, moderation } = setup(false)
     for (const [name, params] of [
-      ['hide_public_tag_post', { id: ID }],
+      ['set_public_tag_post_hidden', { hidden: true, id: ID }],
       ['list_hidden_public_tag_posts', {}],
-      ['unhide_public_tag_post', { id: ID }],
+      ['set_public_tag_post_hidden', { hidden: false, id: ID }],
       ['list_public_tag_blocks', {}],
       ['add_public_tag_block', { kind: 'domain', value: 'spam.example' }],
       ['remove_public_tag_block', { id: ID }],
@@ -82,12 +81,14 @@ describe('admin public tag tools', () => {
     for (const fn of Object.values(moderation)) expect(fn).not.toHaveBeenCalled()
   })
 
-  test('hide_public_tag_post hides as the calling admin', async () => {
+  test('set_public_tag_post_hidden hides a post as the calling admin', async () => {
     const { call, moderation } = setup(true)
-    expect(body(await call('hide_public_tag_post', { id: ID }))).toEqual({ hidden, success: true })
+    const hide = (id: string) => call('set_public_tag_post_hidden', { hidden: true, id })
+    expect(body(await hide(ID))).toEqual({ hidden, success: true })
     expect(moderation.hide).toHaveBeenCalledWith(ID, 'fiddur')
-    const missing = await call('hide_public_tag_post', { id: '22222222-2222-4222-8222-222222222222' })
+    const missing = await hide('22222222-2222-4222-8222-222222222222')
     expect(missing.content[0].text).toBe('Post not found on the tag pages')
+    expect(moderation.unhide).not.toHaveBeenCalled()
   })
 
   test('add_public_tag_block returns the block and the removed count, or the refusal', async () => {
@@ -102,14 +103,17 @@ describe('admin public tag tools', () => {
     expect(dupe.content[0].text).toBe('Already blocked')
   })
 
-  test('lists, unhides and unblocks', async () => {
-    const { call } = setup(true)
+  test('lists, stops hiding and unblocks', async () => {
+    const { call, moderation } = setup(true)
+    const stopHiding = (id: string) => call('set_public_tag_post_hidden', { hidden: false, id })
     expect(body(await call('list_hidden_public_tag_posts'))).toEqual({ hidden: [hidden], success: true })
     expect(body(await call('list_public_tag_blocks'))).toEqual({ blocks: [block], success: true })
-    expect(body(await call('unhide_public_tag_post', { id: ID }))).toEqual({ success: true })
+    expect(body(await stopHiding(ID))).toEqual({ success: true })
+    expect(moderation.unhide).toHaveBeenCalledWith(ID)
+    expect(moderation.hide).not.toHaveBeenCalled()
     expect(body(await call('remove_public_tag_block', { id: ID }))).toEqual({ success: true })
     const other = '33333333-3333-4333-8333-333333333333'
-    expect((await call('unhide_public_tag_post', { id: other })).content[0].text).toBe('Not hidden')
+    expect((await stopHiding(other)).content[0].text).toBe('Not hidden')
     expect((await call('remove_public_tag_block', { id: other })).content[0].text).toBe('Block not found')
   })
 })

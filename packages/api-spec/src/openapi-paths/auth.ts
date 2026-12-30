@@ -457,7 +457,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/auth/withings/subscribe': {
     post: {
       description:
-        'Ask Withings again to notify this server of new measurements (weight and body composition, temperature, blood pressure and heart rate, and profile changes). Withings checks the notify URL first, so this fails while it cannot reach the server. The answer carries the new push status; a refusal is reported in it, not as an error. The same as the subscribe_withings_push MCP tool.',
+        'Ask Withings again to notify this server of new measurements (weight and body composition, temperature, blood pressure and heart rate, and profile changes). Withings checks the notify URL first, so this fails while it cannot reach the server. The answer carries the new push status; a refusal is reported in it, not as an error. The same as the run_source_task MCP tool with task subscribe_withings_push.',
       responses: {
         200: {
           content: { 'application/json': { schema: withingsPushSubscribeResponseSchema } },
