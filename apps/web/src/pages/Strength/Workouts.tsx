@@ -19,7 +19,7 @@ import './style.css'
 export function StrengthWorkouts() {
   const queryClient = useQueryClient()
   const { route } = useLocation()
-  const { local, sessions, setLocal, unfinished } = useUnfinishedSession()
+  const { local, sessions, setLocal, storage, unfinished } = useUnfinishedSession()
   const [busy, setBusy] = useState<UnfinishedAction | undefined>()
   const [closeError, setCloseError] = useState<string | undefined>()
   const [confirmTarget, setConfirmTarget] = useState<string | undefined>()
@@ -40,7 +40,7 @@ export function StrengthWorkouts() {
       } else {
         await discardLiveSession(unfinished, liveApi)
       }
-      if (!local?.id || local.id === unfinished.id) clearLiveDraft()
+      if (!local?.id || local.id === unfinished.id) clearLiveDraft(storage)
       setLocal(undefined)
       await invalidateStrengthQueries(queryClient)
       return { id }

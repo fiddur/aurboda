@@ -1,6 +1,7 @@
 import { type AddActivityBody, UNKNOWN_STRENGTH_PLAN_ERROR, type UpdateActivityBody } from '@aurboda/api-spec'
 import axios from 'axios'
 
+import { isNotFound } from '../../utils/is-not-found'
 import { STRENGTH_TYPE } from './constants'
 import { loggedSetCount, type SessionDraft, withExerciseKeys } from './sessionModel'
 
@@ -194,7 +195,11 @@ export const finishLiveSession = async (
   )
 }
 
+/** A session the server does not have any more, or never had for this account, is as gone as was asked for. */
 export const discardLiveSession = async (draft: SessionDraft, api: LiveApi): Promise<void> => {
   const id = await existingId(draft, api)
-  if (id) await api.remove(id)
+  if (!id) return
+  await api.remove(id).catch((error: unknown) => {
+    if (!isNotFound(error)) throw error
+  })
 }

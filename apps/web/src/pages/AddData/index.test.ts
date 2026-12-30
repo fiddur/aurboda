@@ -15,12 +15,14 @@ const mocks = vi.hoisted(() => ({
   startTimer: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
+vi.mock('../../state/auth', () => ({ auth: { value: { token: 'token', user: 'maja' } } }))
 vi.mock('../../components/RunningActivities', () => ({ RunningActivities: () => null }))
 vi.mock('../../components/RunningActivities/queries', () => ({ invalidateRunningViews: vi.fn() }))
 vi.mock('../../components/TimerPlayer/runner', () => ({ timerRunner: { start: mocks.startTimer } }))
 vi.mock('../../components/TimerPlayer/TimerPlayer', () => ({ ActiveTimerPlayer: () => null }))
 vi.mock('../../components/WithPicker', () => ({ WithPicker: () => null }))
 
+import { accountStorageFor } from '../../state/account-storage'
 import { readWhenModes, rememberWhenMode } from '../../state/whenMemory'
 import { AddData } from './index'
 
@@ -32,6 +34,7 @@ const type = (name: string, display_name: string, fields = {}) => ({
   ...fields,
 })
 const stored = new Map<string, string>()
+const mine = () => accountStorageFor(localStorage, 'maja')
 const root = document.createElement('div')
 const settle = async () => {
   for (let round = 0; round < 5; round++) {
@@ -85,7 +88,7 @@ afterEach(() => {
 
 describe('the When choice on the Add page', () => {
   it('is the one last used for the type that is picked, else Starting now', async () => {
-    rememberWhenMode('coffee', 'moment')
+    rememberWhenMode('coffee', 'moment', mine())
     await open()
     expect(chosen()).toBe('now')
     await pick('Coffee')
@@ -95,7 +98,7 @@ describe('the When choice on the Add page', () => {
   })
 
   it('stays as chosen by hand when a type is picked, until the activity is saved', async () => {
-    rememberWhenMode('coffee', 'moment')
+    rememberWhenMode('coffee', 'moment', mine())
     await open()
     await click(radio('earlier'))
     await pick('Coffee')
@@ -103,7 +106,7 @@ describe('the When choice on the Add page', () => {
 
     await submit()
     expect(root.textContent).toContain('Activity added.')
-    expect([...readWhenModes()]).toEqual([['coffee', 'earlier']])
+    expect([...readWhenModes(mine())]).toEqual([['coffee', 'earlier']])
     expect(chosen()).toBe('earlier')
 
     await pick('Run')
@@ -111,14 +114,14 @@ describe('the When choice on the Add page', () => {
   })
 
   it('stays Earlier when the page was opened with a time', async () => {
-    rememberWhenMode('coffee', 'moment')
+    rememberWhenMode('coffee', 'moment', mine())
     await open('/add?time=2026-12-01T10:00:00Z')
     await pick('Coffee')
     expect(chosen()).toBe('earlier')
   })
 
   it('brings the time of now when a type is picked or the page is shown again, and keeps one that was set', async () => {
-    rememberWhenMode('coffee', 'moment')
+    rememberWhenMode('coffee', 'moment', mine())
     vi.useFakeTimers({ now: new Date(2026, 11, 1, 8, 0), toFake: ['Date'] })
     const time = () => root.querySelector<HTMLInputElement>('input[type="datetime-local"]')!
     await open()
@@ -144,10 +147,10 @@ describe('the When choice on the Add page', () => {
     await open()
     await pick('Coffee')
     await click(radio('moment'))
-    expect(readWhenModes().size).toBe(0)
+    expect(readWhenModes(mine()).size).toBe(0)
     await submit()
     expect(root.textContent).toContain('No such type')
-    expect(readWhenModes().size).toBe(0)
+    expect(readWhenModes(mine()).size).toBe(0)
     await pick('Run')
     expect(chosen()).toBe('moment')
   })
@@ -157,7 +160,7 @@ describe('the When choice on the Add page', () => {
     await click(radio('moment'))
     await pick('Meditation')
     await submit()
-    expect(readWhenModes().get('meditation')).toBe('moment')
+    expect(readWhenModes(mine()).get('meditation')).toBe('moment')
 
     const timerChip = () => root.querySelector<HTMLElement>('[role="group"] button:last-child')!
     await click(radio('now'))
@@ -165,7 +168,7 @@ describe('the When choice on the Add page', () => {
     expect(timerChip().getAttribute('aria-pressed')).toBe('true')
     await submit()
     expect(mocks.startTimer).toHaveBeenCalledOnce()
-    expect(readWhenModes().get('meditation')).toBe('now')
+    expect(readWhenModes(mine()).get('meditation')).toBe('now')
 
     await pick('Meditation')
     expect(chosen()).toBe('now')
@@ -179,6 +182,6 @@ describe('the When choice on the Add page', () => {
     await click(root.querySelector<HTMLElement>('[role="group"] button:last-child')!)
     await submit()
     expect(root.textContent).toContain('A timer is already playing')
-    expect(readWhenModes().size).toBe(0)
+    expect(readWhenModes(mine()).size).toBe(0)
   })
 })

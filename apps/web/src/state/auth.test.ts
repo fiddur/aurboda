@@ -4,8 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type * as Embed from '../embed'
 import type * as AuthState from './auth'
 
-import { readNativeAuth } from '../embed'
-import { readWhenModes, rememberWhenMode } from './whenMemory'
+import { isEmbedded, readNativeAuth } from '../embed'
 
 vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<{ AxiosError: typeof AxiosError; default: typeof axios }>()
@@ -24,7 +23,7 @@ vi.mock('../utils/passkeyCreate', () => ({ createPasskey: async () => '{}' }))
 vi.mock('../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../embed', async (importOriginal) => ({
   ...(await importOriginal<typeof Embed>()),
-  isEmbedded: () => false,
+  isEmbedded: vi.fn(() => false),
   readNativeAuth: vi.fn(() => null),
 }))
 
@@ -196,15 +195,31 @@ describe('a new session', () => {
   })
 })
 
-describe('logout', () => {
-  it('leaves nothing of the When choices to the next account on the browser', () => {
-    state.auth.value = { user: 'alice' }
-    rememberWhenMode('coffee', 'moment')
+it("keeps the app's session out of the storage of the browser", async () => {
+  vi.resetModules()
+  vi.stubGlobal('window', new EventTarget())
+  vi.mocked(isEmbedded).mockReturnValueOnce(true)
+  vi.mocked(readNativeAuth).mockReturnValueOnce({ token: 'a1', user: 'alice' })
+  localStorage.setItem('auth', '{"token":"b1","user":"bob"}')
+  const page: typeof AuthState = await import('./auth')
+  expect(page.auth.value).toEqual({ token: 'a1', user: 'alice' })
+  page.auth.value = { token: 'a2', user: 'alice' }
+  expect(page.storedAuth()).toEqual({ token: 'b1', user: 'bob' })
+})
 
-    state.logout()
+describe('dropPageSession', () => {
+  it('leaves the page without a session, and the one the browser has stored as it is', async () => {
+    vi.resetModules()
+    const page: typeof AuthState = await import('./auth')
+    page.auth.value = { token: 'a1', user: 'alice' }
+    expect(page.storedAuth()).toEqual({ token: 'a1', user: 'alice' })
+    localStorage.setItem('auth', '{"token":"b1","user":"bob"}')
 
-    expect(state.auth.value).toEqual({})
-    expect(readWhenModes().size).toBe(0)
+    page.dropPageSession()
+
+    expect(page.auth.value).toEqual({})
+    page.auth.value = {}
+    expect(page.storedAuth()).toEqual({ token: 'b1', user: 'bob' })
   })
 })
 

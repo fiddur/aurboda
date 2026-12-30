@@ -32,7 +32,7 @@ format) is converted with the cached activity types when it is sent.
 
 As on the web form, a **When** choice under the activity type decides the rest of the form and the
 one button's label. Picking a type chooses the When last used for that type on this device
-(`AddWhenStore`; the web form keeps its own), or Starting now the first time; a choice made by hand
+(`AddWhenStore`; the web form keeps its own, per account), or Starting now the first time; a choice made by hand
 stays when a type is picked, until a save. A choice counts as used once its entry is queued. Times
 nobody has set are those of the moment a type or a When is chosen or the app is shown again, and
 logging out forgets the choices. **Starting now** shows no time fields and its button says **Start
@@ -412,6 +412,10 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   origin (`EmbeddedWebScreen`); a page from another instance (a remote challenge)
   gets no `window.AurbodaNative` at all. A page shown logged out (`EmbeddedWebScreen` with no
   username or token, the signup page) gets no auth bridge either.
+- **Storage is shared too.** Every account that has used the app with a server shares the WebView's
+  `localStorage` for it, so what the web app keeps there for an account is kept apart from the others':
+  unsaved drafts and last choices through `apps/web/src/state/account-storage.ts`, loaded dashboards with
+  the account in their key.
 - **Tokens come back through one channel.** A page that gets a new session token hands it to the
   app with `window.AurbodaAuthHandback.postMessage('{"token":"…"}')` (`handBackAuthToNative`):
   after a password change or **Sign out everywhere** on the Settings page, after signing up, and after

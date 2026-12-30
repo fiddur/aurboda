@@ -15,9 +15,9 @@ const menu = vi.hoisted(() => ({
 vi.mock('../state/auth', () => ({
   auth: { value: { token: 'token', user: 'maja' } },
   ensureStatusLoaded: vi.fn(),
-  logout: vi.fn(),
   signupMode: { value: 'closed' },
 }))
+vi.mock('../state/leave-session', () => ({ signOutFromMenu: vi.fn() }))
 vi.mock('./NotificationBell', () => ({ NotificationBellLink: () => h('i', { class: 'bell' }) }))
 vi.mock('./useMenuSettings', () => ({ useMenuSettings: () => menu }))
 

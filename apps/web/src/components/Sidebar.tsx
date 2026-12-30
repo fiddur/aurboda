@@ -1,7 +1,8 @@
 import { useLocation } from 'preact-iso'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
+import { auth, ensureStatusLoaded, signupMode } from '../state/auth'
+import { signOutFromMenu } from '../state/leave-session'
 import { headerAuthHrefs } from '../utils/oidc'
 import { customizeMenuLabel } from './menu-settings'
 import {
@@ -354,10 +355,6 @@ function LoggedOutNav(props: { url: string; collapsed: boolean }) {
 
 function SidebarFooter(props: { url: string; collapsed: boolean }) {
   const { url, collapsed } = props
-  const handleLogout = (e: Event) => {
-    e.preventDefault()
-    logout()
-  }
   return (
     <div class="sidebar-footer">
       <SidebarLink
@@ -382,7 +379,7 @@ function SidebarFooter(props: { url: string; collapsed: boolean }) {
         icon="🚪"
         active={false}
         collapsed={collapsed}
-        onClick={handleLogout}
+        onClick={signOutFromMenu}
       />
     </div>
   )
