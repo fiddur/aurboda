@@ -33,6 +33,19 @@ export const errorResponse = (message: string) => ({
 })
 
 /**
+ * For a tool whose `provider`, `view` or `kind` decides which of its parameters apply: says which of the given ones
+ * the chosen value does not take, or null when it takes them all. `chosen` is what was chosen, as `provider "strava"`.
+ */
+export const untakenParameters = (
+  chosen: string,
+  given: Readonly<Record<string, unknown>>,
+  taken: readonly string[],
+): string | null => {
+  const untaken = Object.keys(given).filter((name) => given[name] !== undefined && !taken.includes(name))
+  return untaken.length === 0 ? null : `${chosen} does not take ${untaken.join(' or ')}.`
+}
+
+/**
  * Helper to parse optional ISO date string (for fields using plain z.string()).
  * Note: Fields using startDateTimeQuerySchema/endDateTimeQuerySchema are already
  * validated by zod, so they can be converted directly with new Date().

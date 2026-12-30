@@ -728,6 +728,9 @@ export const adminUserOverviewSchema = z
       .nullable()
       .meta({ description: 'Latest last use of the mcp or api channel' }),
     last_ui_at: iso8601DateTimeSchema.nullable().meta({ description: 'Last use of the web app' }),
+    retired_tools_30d: z
+      .array(z.string())
+      .meta({ description: 'Old MCP tool names called in the last 30 days, sorted' }),
     use: z
       .object({
         android: adminUserChannelUseSchema,
@@ -765,13 +768,17 @@ export type AdminUserUsageQuery = z.infer<typeof adminUserUsageQuerySchema>
 
 export const adminUserUsageDaySchema = z
   .object({
-    channel: z
-      .string()
-      .meta({ description: 'web, android, mcp or api for read/write; the data source for ingest' }),
+    channel: z.string().meta({
+      description:
+        'web, android, mcp or api for read/write; the data source for ingest; the old MCP tool name for retired',
+    }),
     count: z.number().int().meta({ description: 'Events that day' }),
     day: dateOnlySchema.meta({ description: 'UTC day' }),
     items: z.number().int().meta({ description: 'Items that day (records or points stored, for ingest)' }),
-    kind: z.enum(['read', 'write', 'ingest']).meta({ description: 'Kind of usage' }),
+    kind: z.enum(['read', 'write', 'ingest', 'retired']).meta({
+      description:
+        'Kind of usage; retired is a call by an old MCP tool name, also counted as a read or write unless the scopes of its token refused it',
+    }),
   })
   .meta({ description: 'Usage of one kind and channel on one day', id: 'AdminUserUsageDay' })
 

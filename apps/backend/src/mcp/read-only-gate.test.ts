@@ -55,7 +55,7 @@ describe('isToolAllowedWhenReadOnly', () => {
     'add_metric',
     'update_activity',
     'delete_note',
-    'sync_oura',
+    'sync_source',
     'set_tag_mapping',
     'run_notification_action',
     'skip_autoshare',
