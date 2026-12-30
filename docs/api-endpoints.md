@@ -1029,12 +1029,12 @@ bearer token, so a proxy sees only that path.
 | `find_food_by_barcode`              | POST   | `/api/food-items/by-barcode`                                | Find food by barcode                                  |
 | `follow_actor`                      | POST   | `/api/feed/following`                                       | Follow an account                                     |
 | `follow_tag`                        | POST   | `/api/feed/followed-tags`                                   | Follow a hashtag                                      |
-| `get_activity_detail`               | GET    | `/api/activities/{id}/full`                                 | Get activity detail                                   |
+| `get_activity`                      | GET    | `/api/activities/{id}/full`                                 | Get activity detail                                   |
+| `get_activity`                      | GET    | `/api/activities/{id}/item-history`                         | Get activity item history                             |
+| `get_activity`                      | GET    | `/api/activities/{id}/neighbors`                            | Get activity neighbors                                |
+| `get_activity`                      | GET    | `/api/activities/{id}/track`                                | Get activity track                                    |
 | `get_activity_impact`               | GET    | `/api/correlations/activity-impact/{activity}`              | Get activity impact                                   |
-| `get_activity_item_history`         | GET    | `/api/activities/{id}/item-history`                         | Get activity item history                             |
-| `get_activity_neighbors`            | GET    | `/api/activities/{id}/neighbors`                            | Get activity neighbors                                |
 | `get_activity_records`              | GET    | `/api/activity-types/{name}/records`                        | Get activity records                                  |
-| `get_activity_track`                | GET    | `/api/activities/{id}/track`                                | Get activity track                                    |
 | `get_activity_type_summary`         | GET    | `/api/activity-types/{name}/summary`                        | Get activity type summary                             |
 | `get_baseline`                      | GET    | `/api/correlations/baseline`                                | Get physiological baseline                            |
 | `get_challenge`                     | GET    | `/api/challenges/own-tests`                                 | My own tests in an assessment challenge               |
@@ -1054,28 +1054,27 @@ bearer token, so a proxy sees only that path.
 | `get_data_presence`                 | GET    | `/api/dashboard/data-presence`                              | Get data presence                                     |
 | `get_data_sources_overview`         | GET    | `/api/data-sources/overview`                                | Get the data sources overview                         |
 | `get_detected_locations`            | GET    | `/api/locations/detected`                                   | Get detected locations                                |
+| `get_detected_locations`            | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                         |
 | `get_event_probability`             | POST   | `/api/correlations/event-probability`                       | Get event probability                                 |
 | `get_exercise_catalog_entry`        | GET    | `/api/exercise-catalog/{key}`                               | Get exercise catalogue entry                          |
 | `get_feed_post`                     | GET    | `/api/feed/{postId}`                                        | Get a post                                            |
 | `get_food_item`                     | GET    | `/api/food-items/{id}`                                      | Get food item                                         |
 | `get_generic_correlation`           | POST   | `/api/correlations/generic`                                 | Get generic correlation                               |
-| `get_goal_history`                  | GET    | `/api/goals/{id}/history`                                   | Get goal history                                      |
-| `get_goal_progress`                 | GET    | `/api/goals/progress`                                       | Get goal progress                                     |
-| `get_goal_streaks`                  | GET    | `/api/goals/streaks`                                        | Get goal streaks                                      |
+| `get_goals`                         | GET    | `/api/goals/progress`                                       | Get goal progress                                     |
+| `get_goals`                         | GET    | `/api/goals/streaks`                                        | Get goal streaks                                      |
+| `get_goals`                         | GET    | `/api/goals/{id}/history`                                   | Get goal history                                      |
 | `get_hrv_activities_correlation`    | GET    | `/api/correlations/hrv-activities`                          | Correlate HRV with activities                         |
-| `get_impact_metrics`                | GET    | `/api/correlations/impact-metrics`                          | List impact metrics                                   |
 | `get_item_value_identity`           | GET    | `/api/activity-types/{name}/item-values/identity`           | Get item value identity                               |
 | `get_journal_context`               | GET    | `/api/journal-context`                                      | Get the journal context line for a day                |
-| `get_latest_metric`                 | GET    | `/api/metrics/latest/{metric}`                              | Get latest metric value                               |
 | `get_latest_sleep`                  | GET    | `/api/latest-sleep`                                         | Get last night's sleep                                |
-| `get_location_summary`              | GET    | `/api/locations/summary`                                    | Get location summary                                  |
 | `get_meal`                          | GET    | `/api/meals/{id}`                                           | Get meal                                              |
-| `get_media_play`                    | GET    | `/api/media/play`                                           | Get a media play                                      |
+| `get_media_summary`                 | GET    | `/api/media/plays/top`                                      | Top artists, albums or tracks                         |
 | `get_media_summary`                 | GET    | `/api/media/summary`                                        | Media summary                                         |
 | `get_metric_correlation`            | POST   | `/api/correlations/continuous`                              | Get continuous correlation                            |
-| `get_muscle_group_history`          | GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | Get muscle group history                              |
+| `get_muscle_groups`                 | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                                    |
+| `get_muscle_groups`                 | GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | Get muscle group history                              |
 | `get_muscle_recovery`               | GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | Get muscle recovery                                   |
-| `get_muscle_recovery_history`       | GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | Get muscle recovery history                           |
+| `get_muscle_recovery`               | GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | Get muscle recovery history                           |
 | `get_my_email`                      | GET    | `/api/account/email`                                        | Get my email                                          |
 | `get_my_plan`                       | GET    | `/api/account/plan`                                         | Get my plan                                           |
 | `get_named_locations`               | GET    | `/api/locations/named`                                      | Get named locations                                   |
@@ -1087,11 +1086,14 @@ bearer token, so a proxy sees only that path.
 | `get_outbound_sync`                 | GET    | `/api/sync/outbound`                                        | Get pending outbound sync entries                     |
 | `get_outbound_sync`                 | GET    | `/api/sync/outbound/history`                                | Get outbound sync history                             |
 | `get_person`                        | GET    | `/api/people/{id}`                                          | Get a person                                          |
+| `get_places_summary`                | GET    | `/api/locations/overnight-stays`                            | Get overnight stays                                   |
 | `get_places_summary`                | GET    | `/api/locations/places-summary`                             | Places summary                                        |
+| `get_places_summary`                | GET    | `/api/locations/summary`                                    | Get location summary                                  |
 | `get_post_replies`                  | GET    | `/api/feed/timeline/{id}/replies`                           | Read a timeline post's replies                        |
 | `get_post_replies`                  | GET    | `/api/feed/{postId}/replies`                                | List a post's replies                                 |
 | `get_raw_locations`                 | GET    | `/api/locations/raw`                                        | Get raw location points                               |
 | `get_recent_activities`             | GET    | `/api/activities/recent`                                    | Get the latest activities                             |
+| `get_recent_activities`             | GET    | `/api/activities/running`                                   | List running activities                               |
 | `get_report`                        | GET    | `/api/reports/{id}`                                         | Get report                                            |
 | `get_route`                         | GET    | `/api/routes/{id}`                                          | Get route                                             |
 | `get_scorecard`                     | GET    | `/api/scorecard`                                            | Get fitness scorecard                                 |
@@ -1100,15 +1102,13 @@ bearer token, so a proxy sees only that path.
 | `get_sleep_debt`                    | GET    | `/api/sleep-debt`                                           | Get sleep debt                                        |
 | `get_source_connection`             | GET    | `/api/dropbox/folder`                                       | Get the Dropbox import folder                         |
 | `get_source_connection`             | GET    | `/api/nextcloud`                                            | Get the Nextcloud connection                          |
-| `get_stored_detected_locations`     | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                         |
 | `get_strength_score`                | GET    | `/api/activity-types/{name}/strength-score`                 | Get strength score                                    |
-| `get_strength_score_history`        | GET    | `/api/activity-types/{name}/strength-score/history`         | Get strength score history                            |
+| `get_strength_score`                | GET    | `/api/activity-types/{name}/strength-score/history`         | Get strength score history                            |
 | `get_sync_status`                   | GET    | `/api/sync/status`                                          | Get sync status                                       |
 | `get_tag_mappings`                  | GET    | `/api/user/settings`                                        | Get user settings                                     |
 | `get_training_instructions`         | GET    | `/api/training-instructions`                                | Get training instructions                             |
 | `get_training_load`                 | GET    | `/api/training-load`                                        | Get training load                                     |
 | `get_trend`                         | GET    | `/api/trends`                                               | Get trend                                             |
-| `get_unique_tags`                   | GET    | `/api/activity-types`                                       | List activity types                                   |
 | `get_user_settings`                 | GET    | `/api/user/settings`                                        | Get user settings                                     |
 | `get_user_usage`                    | GET    | `/api/admin/users/{username}`                               | Get a user's usage                                    |
 | `get_weather`                       | GET    | `/api/weather`                                              | Get the weather for a day or span                     |
@@ -1140,8 +1140,8 @@ bearer token, so a proxy sees only that path.
 | `list_check_in_forms`               | GET    | `/api/check-in-forms/{id}`                                  | Get a check-in form                                   |
 | `list_check_in_templates`           | GET    | `/api/check-in-templates`                                   | List check-in templates                               |
 | `list_connected_apps`               | GET    | `/api/oauth/connections`                                    | List connected apps                                   |
+| `list_correlation_selectors`        | GET    | `/api/correlations/impact-metrics`                          | List impact metrics                                   |
 | `list_correlation_selectors`        | GET    | `/api/correlations/selectors`                               | List correlation selectors                            |
-| `list_custom_metrics`               | GET    | `/api/metrics/custom`                                       | List custom metrics                                   |
 | `list_deduction_rules`              | GET    | `/api/deduction-rules`                                      | List deduction rules                                  |
 | `list_deleted_note_attachments`     | GET    | `/api/notes/{id}/attachments`                               | List entry attachments                                |
 | `list_due`                          | GET    | `/api/due`                                                  | List due check-ins                                    |
@@ -1164,7 +1164,8 @@ bearer token, so a proxy sees only that path.
 | `list_media_artist_kinds`           | GET    | `/api/media/artist-kinds`                                   | List artist kinds                                     |
 | `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue                        |
 | `list_metrics`                      | GET    | `/api/metrics`                                              | List metrics                                          |
-| `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                                    |
+| `list_metrics`                      | GET    | `/api/metrics/custom`                                       | List custom metrics                                   |
+| `list_metrics`                      | GET    | `/api/metrics/latest/{metric}`                              | Get latest metric value                               |
 | `list_nextcloud`                    | GET    | `/api/nextcloud/calendars`                                  | List the Nextcloud calendars                          |
 | `list_nextcloud`                    | GET    | `/api/nextcloud/contacts`                                   | List the Nextcloud contacts                           |
 | `list_nextcloud`                    | GET    | `/api/nextcloud/files/folders`                              | List the folders in a Nextcloud folder                |
@@ -1190,7 +1191,6 @@ bearer token, so a proxy sees only that path.
 | `list_relays`                       | GET    | `/api/admin/relays`                                         | List relays                                           |
 | `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                                        |
 | `list_routes`                       | GET    | `/api/routes`                                               | List routes                                           |
-| `list_running_activities`           | GET    | `/api/activities/running`                                   | List running activities                               |
 | `list_scorecard_templates`          | GET    | `/api/scorecard-templates`                                  | List fitness scorecard templates                      |
 | `list_screentime_categories`        | GET    | `/api/screentime-categories`                                | List screentime categories                            |
 | `list_segments`                     | GET    | `/api/segments`                                             | List segments                                         |
@@ -1235,25 +1235,23 @@ bearer token, so a proxy sees only that path.
 | `query_audit_log`                   | GET    | `/api/user/audit-log`                                       | Query audit log                                       |
 | `query_chart_data`                  | GET    | `/api/chart-data`                                           | Get chart data                                        |
 | `query_check_ins`                   | GET    | `/api/check-ins`                                            | List check-ins                                        |
-| `query_frequent_food_items`         | GET    | `/api/meals/frequent-food-items`                            | List frequent food items                              |
-| `query_frequent_meals`              | GET    | `/api/meals/frequent`                                       | List frequent meals                                   |
+| `query_frequent_foods`              | GET    | `/api/meals/frequent`                                       | List frequent meals                                   |
+| `query_frequent_foods`              | GET    | `/api/meals/frequent-food-items`                            | List frequent food items                              |
 | `query_locations`                   | GET    | `/api/locations`                                            | Get place visits                                      |
 | `query_meals`                       | GET    | `/api/meals`                                                | Query meals                                           |
 | `query_meals_period_summary`        | GET    | `/api/meals/period-summary`                                 | Get meal period summary                               |
+| `query_media_plays`                 | GET    | `/api/media/play`                                           | Get a media play                                      |
 | `query_media_plays`                 | GET    | `/api/media/plays`                                          | Query media plays                                     |
+| `query_metrics`                     | GET    | `/api/metrics/bucketed`                                     | Query bucketed metrics                                |
 | `query_metrics`                     | GET    | `/api/metrics/{metric}`                                     | Query time series metrics                             |
-| `query_metrics_bucketed`            | GET    | `/api/metrics/bucketed`                                     | Query bucketed metrics                                |
-| `query_overnight_stays`             | GET    | `/api/locations/overnight-stays`                            | Get overnight stays                                   |
 | `query_period_summary`              | GET    | `/api/period-summary`                                       | Get period summary                                    |
-| `query_productivity`                | GET    | `/api/productivity`                                         | Get productivity data                                 |
-| `query_productivity_bucketed`       | GET    | `/api/productivity/bucketed`                                | Get bucketed screen time                              |
 | `query_raw_records`                 | GET    | `/api/raw-records`                                          | Query raw sync records                                |
 | `query_reports`                     | GET    | `/api/reports`                                              | Query reports                                         |
-| `query_tags`                        | GET    | `/api/activities`                                           | Get activities                                        |
+| `query_screen_time`                 | GET    | `/api/productivity`                                         | Get productivity data                                 |
+| `query_screen_time`                 | GET    | `/api/productivity/bucketed`                                | Get bucketed screen time                              |
+| `query_screen_time`                 | GET    | `/api/productivity/top-apps`                                | Top apps by screen time                               |
+| `query_screen_time`                 | GET    | `/api/productivity/uncategorized-apps`                      | Uncategorized apps                                    |
 | `query_test_runs`                   | GET    | `/api/test-runs`                                            | List test runs                                        |
-| `query_top_apps`                    | GET    | `/api/productivity/top-apps`                                | Top apps by screen time                               |
-| `query_top_media`                   | GET    | `/api/media/plays/top`                                      | Top artists, albums or tracks                         |
-| `query_uncategorized_apps`          | GET    | `/api/productivity/uncategorized-apps`                      | Uncategorized apps                                    |
 | `recalculate_calories`              | POST   | `/api/metrics/recalculate-calories`                         | Recalculate calories                                  |
 | `recategorize_screentime`           | POST   | `/api/screentime-categories/recategorize`                   | Recategorize screen time                              |
 | `reject_follower`                   | DELETE | `/api/feed/followers/{id}`                                  | Reject or remove a follower                           |
@@ -1411,213 +1409,213 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 
 ### Read all your data (`read`)
 
-| Method | Path                                                        | MCP tools                                | Summary                                    |
-| ------ | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------ |
-| GET    | `/api/account/plan`                                         | `get_my_plan`                            | Get my plan                                |
-| GET    | `/api/activities`                                           | `query_activities`, `query_tags`         | Get activities                             |
-| GET    | `/api/activities/recent`                                    | `get_recent_activities`                  | Get the latest activities                  |
-| GET    | `/api/activities/running`                                   | `list_running_activities`                | List running activities                    |
-| GET    | `/api/activities/{id}`                                      |                                          | Get activity                               |
-| GET    | `/api/activities/{id}/full`                                 | `get_activity_detail`                    | Get activity detail                        |
-| GET    | `/api/activities/{id}/item-history`                         | `get_activity_item_history`              | Get activity item history                  |
-| GET    | `/api/activities/{id}/nearby`                               |                                          | Get nearby activities                      |
-| GET    | `/api/activities/{id}/neighbors`                            | `get_activity_neighbors`                 | Get activity neighbors                     |
-| GET    | `/api/activities/{id}/track`                                | `get_activity_track`                     | Get activity track                         |
-| GET    | `/api/activity-type-catalog`                                | `list_activity_type_catalog`             | List built-in activity type catalogue      |
-| GET    | `/api/activity-types`                                       | `get_unique_tags`, `list_activity_types` | List activity types                        |
-| GET    | `/api/activity-types/{name}/field-values`                   | `list_activity_field_values`             | List activity field values                 |
-| GET    | `/api/activity-types/{name}/item-values/aliases`            | `list_item_value_aliases`                | List item value aliases                    |
-| GET    | `/api/activity-types/{name}/item-values/identity`           | `get_item_value_identity`                | Get item value identity                    |
-| GET    | `/api/activity-types/{name}/item-values/unmapped`           | `list_unmapped_item_values`              | List unmapped item values                  |
-| GET    | `/api/activity-types/{name}/muscle-groups`                  | `list_muscle_groups`                     | List muscle groups                         |
-| GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | `get_muscle_recovery`                    | Get muscle recovery                        |
-| GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | `get_muscle_recovery_history`            | Get muscle recovery history                |
-| GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | `get_muscle_group_history`               | Get muscle group history                   |
-| GET    | `/api/activity-types/{name}/records`                        | `get_activity_records`                   | Get activity records                       |
-| GET    | `/api/activity-types/{name}/sessions`                       | `query_activity_sessions`                | Query activity sessions                    |
-| GET    | `/api/activity-types/{name}/strength-score`                 | `get_strength_score`                     | Get strength score                         |
-| GET    | `/api/activity-types/{name}/strength-score/history`         | `get_strength_score_history`             | Get strength score history                 |
-| GET    | `/api/activity-types/{name}/summary`                        | `get_activity_type_summary`              | Get activity type summary                  |
-| GET    | `/api/archive-imports`                                      | `list_archive_imports`                   | List archive imports                       |
-| GET    | `/api/archive-imports/sources`                              | `list_archive_import_sources`            | List archive import sources                |
-| GET    | `/api/archive-imports/{id}`                                 | `list_archive_imports`                   | Get archive import                         |
-| GET    | `/api/archive-imports/{id}/items`                           | `list_archive_imports`                   | List archive import items                  |
-| GET    | `/api/auth/session`                                         |                                          | Who is signed in                           |
-| GET    | `/api/autoshare-rules`                                      | `list_autoshare_rules`                   | List auto-share rules                      |
-| POST   | `/api/autoshare-rules/preview`                              | `preview_autoshare_rule`                 | Preview an auto-share rule                 |
-| GET    | `/api/challenges`                                           | `list_challenges`                        | List my challenges                         |
-| GET    | `/api/challenges/discover`                                  | `list_challenges`                        | Discover challenges from people I follow   |
-| GET    | `/api/challenges/own-tests`                                 | `get_challenge`                          | My own tests in an assessment challenge    |
-| GET    | `/api/challenges/participations/mine`                       | `list_challenges`                        | List my challenge participations           |
-| GET    | `/api/challenges/participations/{id}`                       | `get_challenge`                          | Get a joined challenge                     |
-| GET    | `/api/challenges/preview`                                   | `get_challenge`                          | Preview a challenge by URL                 |
-| GET    | `/api/challenges/thread`                                    | `get_challenge_thread`                   | Read a challenge's comment thread          |
-| GET    | `/api/challenges/{id}`                                      | `get_challenge`                          | Get a hosted challenge                     |
-| GET    | `/api/challenges/{id}/members`                              | `get_challenge`                          | List challenge members                     |
-| GET    | `/api/challenges/{id}/standings`                            | `get_challenge`                          | Get challenge standings                    |
-| GET    | `/api/chart-data`                                           | `query_chart_data`                       | Get chart data                             |
-| GET    | `/api/chart-data/first-day`                                 | `get_chart_first_day`                    | Get the first day of a chart source        |
-| GET    | `/api/check-in-forms`                                       | `list_check_in_forms`                    | List check-in forms                        |
-| GET    | `/api/check-in-forms/{id}`                                  | `list_check_in_forms`                    | Get a check-in form                        |
-| GET    | `/api/check-in-forms/{id}/adherence`                        | `get_check_in_adherence`                 | Get check-in adherence                     |
-| GET    | `/api/check-in-templates`                                   | `list_check_in_templates`                | List check-in templates                    |
-| GET    | `/api/check-ins`                                            | `query_check_ins`                        | List check-ins                             |
-| POST   | `/api/check-ins/schedule-preview`                           | `preview_check_in_schedule`              | Preview a check-in schedule                |
-| GET    | `/api/correlations/activity-impact/{activity}`              | `get_activity_impact`                    | Get activity impact                        |
-| GET    | `/api/correlations/baseline`                                | `get_baseline`                           | Get physiological baseline                 |
-| POST   | `/api/correlations/continuous`                              | `get_metric_correlation`                 | Get continuous correlation                 |
-| POST   | `/api/correlations/event-probability`                       | `get_event_probability`                  | Get event probability                      |
-| POST   | `/api/correlations/generic`                                 | `get_generic_correlation`                | Get generic correlation                    |
-| GET    | `/api/correlations/hrv-activities`                          | `get_hrv_activities_correlation`         | Correlate HRV with activities              |
-| GET    | `/api/correlations/impact-metrics`                          | `get_impact_metrics`                     | List impact metrics                        |
-| GET    | `/api/correlations/selectors`                               | `list_correlation_selectors`             | List correlation selectors                 |
-| GET    | `/api/daily-summary`                                        | `get_daily_summary`                      | Get daily summary                          |
-| GET    | `/api/dashboard`                                            | `get_dashboard_layout`                   | Get dashboard configuration                |
-| GET    | `/api/dashboard/data`                                       | `get_dashboard_data`                     | Get dashboard data                         |
-| GET    | `/api/dashboard/data-presence`                              | `get_data_presence`                      | Get data presence                          |
-| GET    | `/api/data-sources/overview`                                | `get_data_sources_overview`              | Get the data sources overview              |
-| GET    | `/api/deduction-rules`                                      | `list_deduction_rules`                   | List deduction rules                       |
-| POST   | `/api/deduction-rules/preview`                              | `preview_deduction_rule`                 | Preview a deduction rule                   |
-| GET    | `/api/due`                                                  | `list_due`                               | List due check-ins                         |
-| GET    | `/api/events/stream`                                        |                                          | Stream live update events                  |
-| GET    | `/api/exercise-catalog`                                     | `search_exercise_catalog`                | Search exercise catalogue                  |
-| GET    | `/api/exercise-catalog/{key}`                               | `get_exercise_catalog_entry`             | Get exercise catalogue entry               |
-| GET    | `/api/exercise-timers`                                      | `list_exercise_timers`                   | List exercise timers                       |
-| GET    | `/api/feed`                                                 | `list_posts`                             | List my posts                              |
-| POST   | `/api/feed/activities/{id}/preview`                         | `preview_activity_share`                 | Preview sharing an activity                |
-| GET    | `/api/feed/article-drafts`                                  | `list_article_drafts`                    | List my article drafts                     |
-| GET    | `/api/feed/article-drafts/{id}`                             | `list_article_drafts`                    | Get an article draft                       |
-| POST   | `/api/feed/articles/preview`                                | `preview_article`                        | Preview an article                         |
-| GET    | `/api/feed/articles/{postId}/export`                        | `export_article_markdown`                | Export an article as markdown              |
-| POST   | `/api/feed/dashboards/preview`                              | `preview_dashboard_period_share`         | Preview sharing a dashboard period         |
-| POST   | `/api/feed/exercises/preview`                               | `preview_exercise_share`                 | Preview sharing an exercise                |
-| GET    | `/api/feed/followed-tags`                                   | `list_follows`                           | List my followed hashtags                  |
-| GET    | `/api/feed/followers`                                       | `list_follows`                           | List my followers                          |
-| GET    | `/api/feed/following`                                       | `list_follows`                           | List who I follow                          |
-| GET    | `/api/feed/images`                                          | `list_feed_images`                       | List my pictures                           |
-| GET    | `/api/feed/timeline`                                        | `list_posts`                             | List the home timeline                     |
-| GET    | `/api/feed/timeline/{id}/replies`                           | `get_post_replies`                       | Read a timeline post's replies             |
-| GET    | `/api/feed/{postId}`                                        | `get_feed_post`                          | Get a post                                 |
-| GET    | `/api/feed/{postId}/reactions`                              | `list_feed_post_reactions`               | List a post's reactions                    |
-| GET    | `/api/feed/{postId}/replies`                                | `get_post_replies`                       | List a post's replies                      |
-| GET    | `/api/food-items`                                           | `search_food_items`                      | Search food items                          |
-| GET    | `/api/food-items/recent-recipes`                            | `list_recent_recipes`                    | List recent recipes                        |
-| GET    | `/api/food-items/{id}`                                      | `get_food_item`                          | Get food item                              |
-| GET    | `/api/food-items/{id}/merge-preview`                        | `preview_food_item_merge`                | Preview food item merge                    |
-| GET    | `/api/food-items/{id}/override`                             |                                          | Get shared food item override              |
-| GET    | `/api/food-items/{id}/portions`                             | `list_food_item_portions`                | List food item portions                    |
-| GET    | `/api/goals/progress`                                       | `get_goal_progress`                      | Get goal progress                          |
-| GET    | `/api/goals/progress/widget`                                |                                          | Get goal progress for widgets              |
-| GET    | `/api/goals/streaks`                                        | `get_goal_streaks`                       | Get goal streaks                           |
-| GET    | `/api/goals/{id}/history`                                   | `get_goal_history`                       | Get goal history                           |
-| GET    | `/api/health-bridge/devices`                                | `list_health_bridge_devices`             | List Health Bridge devices                 |
-| GET    | `/api/journal-context`                                      | `get_journal_context`                    | Get the journal context line for a day     |
-| GET    | `/api/latest-sleep`                                         | `get_latest_sleep`                       | Get last night's sleep                     |
-| GET    | `/api/locations`                                            | `query_locations`                        | Get place visits                           |
-| GET    | `/api/locations/detected`                                   | `get_detected_locations`                 | Get detected locations                     |
-| GET    | `/api/locations/detected/stored`                            | `get_stored_detected_locations`          | Get stored detected locations              |
-| GET    | `/api/locations/named`                                      | `get_named_locations`                    | Get named locations                        |
-| GET    | `/api/locations/overnight-stays`                            | `query_overnight_stays`                  | Get overnight stays                        |
-| GET    | `/api/locations/places-summary`                             | `get_places_summary`                     | Places summary                             |
-| GET    | `/api/locations/raw`                                        | `get_raw_locations`                      | Get raw location points                    |
-| GET    | `/api/locations/summary`                                    | `get_location_summary`                   | Get location summary                       |
-| GET    | `/api/meals`                                                | `query_meals`                            | Query meals                                |
-| GET    | `/api/meals/frequent`                                       | `query_frequent_meals`                   | List frequent meals                        |
-| GET    | `/api/meals/frequent-food-items`                            | `query_frequent_food_items`              | List frequent food items                   |
-| GET    | `/api/meals/period-summary`                                 | `query_meals_period_summary`             | Get meal period summary                    |
-| GET    | `/api/meals/{id}`                                           | `get_meal`                               | Get meal                                   |
-| GET    | `/api/media/artist-kinds`                                   | `list_media_artist_kinds`                | List artist kinds                          |
-| GET    | `/api/media/play`                                           | `get_media_play`                         | Get a media play                           |
-| GET    | `/api/media/plays`                                          | `query_media_plays`                      | Query media plays                          |
-| GET    | `/api/media/plays/top`                                      | `query_top_media`                        | Top artists, albums or tracks              |
-| GET    | `/api/media/summary`                                        | `get_media_summary`                      | Media summary                              |
-| GET    | `/api/metric-catalog`                                       | `list_metric_catalog`                    | List built-in metric catalogue             |
-| GET    | `/api/metrics`                                              | `list_metrics`                           | List metrics                               |
-| GET    | `/api/metrics/bucketed`                                     | `query_metrics_bucketed`                 | Query bucketed metrics                     |
-| GET    | `/api/metrics/custom`                                       | `list_custom_metrics`                    | List custom metrics                        |
-| GET    | `/api/metrics/latest/{metric}`                              | `get_latest_metric`                      | Get latest metric value                    |
-| GET    | `/api/metrics/{metric}`                                     | `query_metrics`                          | Query time series metrics                  |
-| GET    | `/api/metrics/{metric}/measurements`                        | `list_measurements`                      | List a metric's measurements               |
-| GET    | `/api/nextcloud/files/folder`                               | `get_nextcloud_files_folder`             | Get the Nextcloud folder of activity files |
-| GET    | `/api/note-templates`                                       | `list_note_templates`                    | List entry templates                       |
-| GET    | `/api/notes`                                                | `search_notes`                           | List comments                              |
-| GET    | `/api/notes/deleted`                                        | `search_notes`                           | List deleted comments                      |
-| GET    | `/api/notes/link-suggestions`                               | `list_note_link_suggestions`             | List link suggestions over journal entries |
-| GET    | `/api/notes/search`                                         | `search_notes`                           | Search comments                            |
-| GET    | `/api/notes/tags`                                           | `list_note_tags`                         | List journal tags                          |
-| GET    | `/api/notes/{id}`                                           | `get_note`                               | Get a comment                              |
-| GET    | `/api/notes/{id}/attachments`                               | `list_deleted_note_attachments`          | List entry attachments                     |
-| GET    | `/api/notes/{id}/attachments/{attachment_id}`               | `get_note_attachment`                    | Get an entry attachment                    |
-| GET    | `/api/notes/{id}/link-suggestions`                          | `list_note_link_suggestions`             | Get link suggestions for a journal entry   |
-| GET    | `/api/notes/{id}/neighbors`                                 | `get_note_neighbors`                     | Get the neighbouring Journal entries       |
-| GET    | `/api/notes/{id}/revisions`                                 | `list_note_revisions`                    | List comment revisions                     |
-| GET    | `/api/notifications`                                        | `list_notifications`                     | List notifications                         |
-| GET    | `/api/notifications/push/config`                            |                                          | Get the browser push configuration         |
-| GET    | `/api/notifications/types`                                  | `list_notification_types`                | List notification types                    |
-| GET    | `/api/nutrient-recommendations`                             | `get_nutrient_recommendations`           | List nutrient recommendations              |
-| GET    | `/api/people`                                               | `list_people`                            | List people                                |
-| GET    | `/api/people/dates`                                         | `list_important_dates`                   | List important dates                       |
-| GET    | `/api/people/{id}`                                          | `get_person`                             | Get a person                               |
-| GET    | `/api/people/{id}/activities`                               | `list_person_activities`                 | List a person's activities                 |
-| GET    | `/api/people/{id}/dates`                                    |                                          | List a person's dates                      |
-| GET    | `/api/people/{id}/posts`                                    | `list_posts`                             | List a person's posts                      |
-| GET    | `/api/period-summary`                                       | `query_period_summary`                   | Get period summary                         |
-| GET    | `/api/productivity`                                         | `query_productivity`                     | Get productivity data                      |
-| GET    | `/api/productivity/apps`                                    |                                          | List apps                                  |
-| GET    | `/api/productivity/bucketed`                                | `query_productivity_bucketed`            | Get bucketed screen time                   |
-| GET    | `/api/productivity/top-apps`                                | `query_top_apps`                         | Top apps by screen time                    |
-| GET    | `/api/productivity/uncategorized-apps`                      | `query_uncategorized_apps`               | Uncategorized apps                         |
-| GET    | `/api/productivity/{id}`                                    |                                          | Get a productivity record                  |
-| GET    | `/api/raw-records`                                          | `query_raw_records`                      | Query raw sync records                     |
-| GET    | `/api/recipe-sites`                                         | `list_recipe_sites`                      | List recipe sites                          |
-| GET    | `/api/recipe-sites/suggestions`                             | `list_recipe_site_suggestions`           | List recipe site suggestions               |
-| GET    | `/api/reminders`                                            | `list_reminders`                         | List reminders                             |
-| GET    | `/api/reports`                                              | `query_reports`                          | Query reports                              |
-| GET    | `/api/reports/{id}`                                         | `get_report`                             | Get report                                 |
-| GET    | `/api/routes`                                               | `list_routes`                            | List routes                                |
-| GET    | `/api/routes/{id}`                                          | `get_route`                              | Get route                                  |
-| GET    | `/api/scorecard`                                            | `get_scorecard`                          | Get fitness scorecard                      |
-| GET    | `/api/scorecard-templates`                                  | `list_scorecard_templates`               | List fitness scorecard templates           |
-| GET    | `/api/screentime-categories`                                | `list_screentime_categories`             | List screentime categories                 |
-| GET    | `/api/screentime-categories/defaults`                       |                                          | List default screentime categories         |
-| GET    | `/api/screentime-categories/recategorization`               |                                          | Recategorization status                    |
-| GET    | `/api/screentime-categories/{id}`                           |                                          | Get a screentime category                  |
-| GET    | `/api/segments`                                             | `list_segments`                          | List segments                              |
-| GET    | `/api/segments/suggested`                                   | `list_suggested_segments`                | List suggested segments                    |
-| GET    | `/api/segments/{id}`                                        | `get_segment`                            | Get segment                                |
-| GET    | `/api/sensitivity-flags`                                    | `list_sensitivity_flags`                 | List sensitivity flags                     |
-| GET    | `/api/shared-dashboards`                                    | `list_shared_dashboards`                 | List shared dashboards                     |
-| GET    | `/api/shared-dashboards/{id}`                               | `list_shared_dashboards`                 | Get a shared dashboard                     |
-| GET    | `/api/shared-dashboards/{id}/data`                          | `get_dashboard_data`                     | Get shared dashboard data                  |
-| GET    | `/api/shared-exercises`                                     | `list_shared_exercises`                  | List shared exercises                      |
-| GET    | `/api/shared-exercises/{id}`                                | `list_shared_exercises`                  | Get a shared exercise                      |
-| GET    | `/api/sleep-debt`                                           | `get_sleep_debt`                         | Get sleep debt                             |
-| GET    | `/api/strength-plans`                                       | `list_strength_plans`                    | List strength plans                        |
-| GET    | `/api/strength-plans/{id}`                                  | `list_strength_plans`                    | Get strength plan                          |
-| GET    | `/api/sync/activitywatch/status`                            |                                          | Get ActivityWatch sync status              |
-| GET    | `/api/sync/calendars/status`                                |                                          | Get calendar sync status                   |
-| GET    | `/api/sync/dropbox/status`                                  |                                          | Get Dropbox sync status                    |
-| GET    | `/api/sync/garmin/status`                                   |                                          | Get Garmin sync status                     |
-| GET    | `/api/sync/gravl/status`                                    |                                          | Get Gravl sync status                      |
-| GET    | `/api/sync/home-assistant/status`                           |                                          | Get Home Assistant sync status             |
-| GET    | `/api/sync/lastfm/status`                                   |                                          | Get Last.fm sync status                    |
-| GET    | `/api/sync/nextcloud/status`                                |                                          | Get Nextcloud sync status                  |
-| GET    | `/api/sync/oura/status`                                     |                                          | Get Oura sync status                       |
-| GET    | `/api/sync/outbound`                                        | `get_outbound_sync`                      | Get pending outbound sync entries          |
-| GET    | `/api/sync/outbound/history`                                | `get_outbound_sync`                      | Get outbound sync history                  |
-| GET    | `/api/sync/rescuetime/status`                               |                                          | Get RescueTime sync status                 |
-| GET    | `/api/sync/status`                                          | `get_sync_status`                        | Get sync status                            |
-| GET    | `/api/sync/strava/status`                                   |                                          | Get Strava sync status                     |
-| GET    | `/api/sync/wahoo/status`                                    |                                          | Get Wahoo sync status                      |
-| GET    | `/api/sync/weather/status`                                  |                                          | Get weather sync status                    |
-| GET    | `/api/sync/withings/status`                                 |                                          | Get Withings sync status                   |
-| GET    | `/api/test-runs`                                            | `query_test_runs`                        | List test runs                             |
-| GET    | `/api/training-instructions`                                | `get_training_instructions`              | Get training instructions                  |
-| GET    | `/api/training-load`                                        | `get_training_load`                      | Get training load                          |
-| GET    | `/api/trends`                                               | `get_trend`                              | Get trend                                  |
-| GET    | `/api/user/settings`                                        | `get_tag_mappings`, `get_user_settings`  | Get user settings                          |
-| GET    | `/api/user/settings/menu`                                   |                                          | Get the menu settings                      |
-| GET    | `/api/weather`                                              | `get_weather`                            | Get the weather for a day or span          |
+| Method | Path                                                        | MCP tools                               | Summary                                    |
+| ------ | ----------------------------------------------------------- | --------------------------------------- | ------------------------------------------ |
+| GET    | `/api/account/plan`                                         | `get_my_plan`                           | Get my plan                                |
+| GET    | `/api/activities`                                           | `query_activities`                      | Get activities                             |
+| GET    | `/api/activities/recent`                                    | `get_recent_activities`                 | Get the latest activities                  |
+| GET    | `/api/activities/running`                                   | `get_recent_activities`                 | List running activities                    |
+| GET    | `/api/activities/{id}`                                      |                                         | Get activity                               |
+| GET    | `/api/activities/{id}/full`                                 | `get_activity`                          | Get activity detail                        |
+| GET    | `/api/activities/{id}/item-history`                         | `get_activity`                          | Get activity item history                  |
+| GET    | `/api/activities/{id}/nearby`                               |                                         | Get nearby activities                      |
+| GET    | `/api/activities/{id}/neighbors`                            | `get_activity`                          | Get activity neighbors                     |
+| GET    | `/api/activities/{id}/track`                                | `get_activity`                          | Get activity track                         |
+| GET    | `/api/activity-type-catalog`                                | `list_activity_type_catalog`            | List built-in activity type catalogue      |
+| GET    | `/api/activity-types`                                       | `list_activity_types`                   | List activity types                        |
+| GET    | `/api/activity-types/{name}/field-values`                   | `list_activity_field_values`            | List activity field values                 |
+| GET    | `/api/activity-types/{name}/item-values/aliases`            | `list_item_value_aliases`               | List item value aliases                    |
+| GET    | `/api/activity-types/{name}/item-values/identity`           | `get_item_value_identity`               | Get item value identity                    |
+| GET    | `/api/activity-types/{name}/item-values/unmapped`           | `list_unmapped_item_values`             | List unmapped item values                  |
+| GET    | `/api/activity-types/{name}/muscle-groups`                  | `get_muscle_groups`                     | List muscle groups                         |
+| GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | `get_muscle_recovery`                   | Get muscle recovery                        |
+| GET    | `/api/activity-types/{name}/muscle-groups/recovery/history` | `get_muscle_recovery`                   | Get muscle recovery history                |
+| GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | `get_muscle_groups`                     | Get muscle group history                   |
+| GET    | `/api/activity-types/{name}/records`                        | `get_activity_records`                  | Get activity records                       |
+| GET    | `/api/activity-types/{name}/sessions`                       | `query_activity_sessions`               | Query activity sessions                    |
+| GET    | `/api/activity-types/{name}/strength-score`                 | `get_strength_score`                    | Get strength score                         |
+| GET    | `/api/activity-types/{name}/strength-score/history`         | `get_strength_score`                    | Get strength score history                 |
+| GET    | `/api/activity-types/{name}/summary`                        | `get_activity_type_summary`             | Get activity type summary                  |
+| GET    | `/api/archive-imports`                                      | `list_archive_imports`                  | List archive imports                       |
+| GET    | `/api/archive-imports/sources`                              | `list_archive_import_sources`           | List archive import sources                |
+| GET    | `/api/archive-imports/{id}`                                 | `list_archive_imports`                  | Get archive import                         |
+| GET    | `/api/archive-imports/{id}/items`                           | `list_archive_imports`                  | List archive import items                  |
+| GET    | `/api/auth/session`                                         |                                         | Who is signed in                           |
+| GET    | `/api/autoshare-rules`                                      | `list_autoshare_rules`                  | List auto-share rules                      |
+| POST   | `/api/autoshare-rules/preview`                              | `preview_autoshare_rule`                | Preview an auto-share rule                 |
+| GET    | `/api/challenges`                                           | `list_challenges`                       | List my challenges                         |
+| GET    | `/api/challenges/discover`                                  | `list_challenges`                       | Discover challenges from people I follow   |
+| GET    | `/api/challenges/own-tests`                                 | `get_challenge`                         | My own tests in an assessment challenge    |
+| GET    | `/api/challenges/participations/mine`                       | `list_challenges`                       | List my challenge participations           |
+| GET    | `/api/challenges/participations/{id}`                       | `get_challenge`                         | Get a joined challenge                     |
+| GET    | `/api/challenges/preview`                                   | `get_challenge`                         | Preview a challenge by URL                 |
+| GET    | `/api/challenges/thread`                                    | `get_challenge_thread`                  | Read a challenge's comment thread          |
+| GET    | `/api/challenges/{id}`                                      | `get_challenge`                         | Get a hosted challenge                     |
+| GET    | `/api/challenges/{id}/members`                              | `get_challenge`                         | List challenge members                     |
+| GET    | `/api/challenges/{id}/standings`                            | `get_challenge`                         | Get challenge standings                    |
+| GET    | `/api/chart-data`                                           | `query_chart_data`                      | Get chart data                             |
+| GET    | `/api/chart-data/first-day`                                 | `get_chart_first_day`                   | Get the first day of a chart source        |
+| GET    | `/api/check-in-forms`                                       | `list_check_in_forms`                   | List check-in forms                        |
+| GET    | `/api/check-in-forms/{id}`                                  | `list_check_in_forms`                   | Get a check-in form                        |
+| GET    | `/api/check-in-forms/{id}/adherence`                        | `get_check_in_adherence`                | Get check-in adherence                     |
+| GET    | `/api/check-in-templates`                                   | `list_check_in_templates`               | List check-in templates                    |
+| GET    | `/api/check-ins`                                            | `query_check_ins`                       | List check-ins                             |
+| POST   | `/api/check-ins/schedule-preview`                           | `preview_check_in_schedule`             | Preview a check-in schedule                |
+| GET    | `/api/correlations/activity-impact/{activity}`              | `get_activity_impact`                   | Get activity impact                        |
+| GET    | `/api/correlations/baseline`                                | `get_baseline`                          | Get physiological baseline                 |
+| POST   | `/api/correlations/continuous`                              | `get_metric_correlation`                | Get continuous correlation                 |
+| POST   | `/api/correlations/event-probability`                       | `get_event_probability`                 | Get event probability                      |
+| POST   | `/api/correlations/generic`                                 | `get_generic_correlation`               | Get generic correlation                    |
+| GET    | `/api/correlations/hrv-activities`                          | `get_hrv_activities_correlation`        | Correlate HRV with activities              |
+| GET    | `/api/correlations/impact-metrics`                          | `list_correlation_selectors`            | List impact metrics                        |
+| GET    | `/api/correlations/selectors`                               | `list_correlation_selectors`            | List correlation selectors                 |
+| GET    | `/api/daily-summary`                                        | `get_daily_summary`                     | Get daily summary                          |
+| GET    | `/api/dashboard`                                            | `get_dashboard_layout`                  | Get dashboard configuration                |
+| GET    | `/api/dashboard/data`                                       | `get_dashboard_data`                    | Get dashboard data                         |
+| GET    | `/api/dashboard/data-presence`                              | `get_data_presence`                     | Get data presence                          |
+| GET    | `/api/data-sources/overview`                                | `get_data_sources_overview`             | Get the data sources overview              |
+| GET    | `/api/deduction-rules`                                      | `list_deduction_rules`                  | List deduction rules                       |
+| POST   | `/api/deduction-rules/preview`                              | `preview_deduction_rule`                | Preview a deduction rule                   |
+| GET    | `/api/due`                                                  | `list_due`                              | List due check-ins                         |
+| GET    | `/api/events/stream`                                        |                                         | Stream live update events                  |
+| GET    | `/api/exercise-catalog`                                     | `search_exercise_catalog`               | Search exercise catalogue                  |
+| GET    | `/api/exercise-catalog/{key}`                               | `get_exercise_catalog_entry`            | Get exercise catalogue entry               |
+| GET    | `/api/exercise-timers`                                      | `list_exercise_timers`                  | List exercise timers                       |
+| GET    | `/api/feed`                                                 | `list_posts`                            | List my posts                              |
+| POST   | `/api/feed/activities/{id}/preview`                         | `preview_activity_share`                | Preview sharing an activity                |
+| GET    | `/api/feed/article-drafts`                                  | `list_article_drafts`                   | List my article drafts                     |
+| GET    | `/api/feed/article-drafts/{id}`                             | `list_article_drafts`                   | Get an article draft                       |
+| POST   | `/api/feed/articles/preview`                                | `preview_article`                       | Preview an article                         |
+| GET    | `/api/feed/articles/{postId}/export`                        | `export_article_markdown`               | Export an article as markdown              |
+| POST   | `/api/feed/dashboards/preview`                              | `preview_dashboard_period_share`        | Preview sharing a dashboard period         |
+| POST   | `/api/feed/exercises/preview`                               | `preview_exercise_share`                | Preview sharing an exercise                |
+| GET    | `/api/feed/followed-tags`                                   | `list_follows`                          | List my followed hashtags                  |
+| GET    | `/api/feed/followers`                                       | `list_follows`                          | List my followers                          |
+| GET    | `/api/feed/following`                                       | `list_follows`                          | List who I follow                          |
+| GET    | `/api/feed/images`                                          | `list_feed_images`                      | List my pictures                           |
+| GET    | `/api/feed/timeline`                                        | `list_posts`                            | List the home timeline                     |
+| GET    | `/api/feed/timeline/{id}/replies`                           | `get_post_replies`                      | Read a timeline post's replies             |
+| GET    | `/api/feed/{postId}`                                        | `get_feed_post`                         | Get a post                                 |
+| GET    | `/api/feed/{postId}/reactions`                              | `list_feed_post_reactions`              | List a post's reactions                    |
+| GET    | `/api/feed/{postId}/replies`                                | `get_post_replies`                      | List a post's replies                      |
+| GET    | `/api/food-items`                                           | `search_food_items`                     | Search food items                          |
+| GET    | `/api/food-items/recent-recipes`                            | `list_recent_recipes`                   | List recent recipes                        |
+| GET    | `/api/food-items/{id}`                                      | `get_food_item`                         | Get food item                              |
+| GET    | `/api/food-items/{id}/merge-preview`                        | `preview_food_item_merge`               | Preview food item merge                    |
+| GET    | `/api/food-items/{id}/override`                             |                                         | Get shared food item override              |
+| GET    | `/api/food-items/{id}/portions`                             | `list_food_item_portions`               | List food item portions                    |
+| GET    | `/api/goals/progress`                                       | `get_goals`                             | Get goal progress                          |
+| GET    | `/api/goals/progress/widget`                                |                                         | Get goal progress for widgets              |
+| GET    | `/api/goals/streaks`                                        | `get_goals`                             | Get goal streaks                           |
+| GET    | `/api/goals/{id}/history`                                   | `get_goals`                             | Get goal history                           |
+| GET    | `/api/health-bridge/devices`                                | `list_health_bridge_devices`            | List Health Bridge devices                 |
+| GET    | `/api/journal-context`                                      | `get_journal_context`                   | Get the journal context line for a day     |
+| GET    | `/api/latest-sleep`                                         | `get_latest_sleep`                      | Get last night's sleep                     |
+| GET    | `/api/locations`                                            | `query_locations`                       | Get place visits                           |
+| GET    | `/api/locations/detected`                                   | `get_detected_locations`                | Get detected locations                     |
+| GET    | `/api/locations/detected/stored`                            | `get_detected_locations`                | Get stored detected locations              |
+| GET    | `/api/locations/named`                                      | `get_named_locations`                   | Get named locations                        |
+| GET    | `/api/locations/overnight-stays`                            | `get_places_summary`                    | Get overnight stays                        |
+| GET    | `/api/locations/places-summary`                             | `get_places_summary`                    | Places summary                             |
+| GET    | `/api/locations/raw`                                        | `get_raw_locations`                     | Get raw location points                    |
+| GET    | `/api/locations/summary`                                    | `get_places_summary`                    | Get location summary                       |
+| GET    | `/api/meals`                                                | `query_meals`                           | Query meals                                |
+| GET    | `/api/meals/frequent`                                       | `query_frequent_foods`                  | List frequent meals                        |
+| GET    | `/api/meals/frequent-food-items`                            | `query_frequent_foods`                  | List frequent food items                   |
+| GET    | `/api/meals/period-summary`                                 | `query_meals_period_summary`            | Get meal period summary                    |
+| GET    | `/api/meals/{id}`                                           | `get_meal`                              | Get meal                                   |
+| GET    | `/api/media/artist-kinds`                                   | `list_media_artist_kinds`               | List artist kinds                          |
+| GET    | `/api/media/play`                                           | `query_media_plays`                     | Get a media play                           |
+| GET    | `/api/media/plays`                                          | `query_media_plays`                     | Query media plays                          |
+| GET    | `/api/media/plays/top`                                      | `get_media_summary`                     | Top artists, albums or tracks              |
+| GET    | `/api/media/summary`                                        | `get_media_summary`                     | Media summary                              |
+| GET    | `/api/metric-catalog`                                       | `list_metric_catalog`                   | List built-in metric catalogue             |
+| GET    | `/api/metrics`                                              | `list_metrics`                          | List metrics                               |
+| GET    | `/api/metrics/bucketed`                                     | `query_metrics`                         | Query bucketed metrics                     |
+| GET    | `/api/metrics/custom`                                       | `list_metrics`                          | List custom metrics                        |
+| GET    | `/api/metrics/latest/{metric}`                              | `list_metrics`                          | Get latest metric value                    |
+| GET    | `/api/metrics/{metric}`                                     | `query_metrics`                         | Query time series metrics                  |
+| GET    | `/api/metrics/{metric}/measurements`                        | `list_measurements`                     | List a metric's measurements               |
+| GET    | `/api/nextcloud/files/folder`                               | `get_nextcloud_files_folder`            | Get the Nextcloud folder of activity files |
+| GET    | `/api/note-templates`                                       | `list_note_templates`                   | List entry templates                       |
+| GET    | `/api/notes`                                                | `search_notes`                          | List comments                              |
+| GET    | `/api/notes/deleted`                                        | `search_notes`                          | List deleted comments                      |
+| GET    | `/api/notes/link-suggestions`                               | `list_note_link_suggestions`            | List link suggestions over journal entries |
+| GET    | `/api/notes/search`                                         | `search_notes`                          | Search comments                            |
+| GET    | `/api/notes/tags`                                           | `list_note_tags`                        | List journal tags                          |
+| GET    | `/api/notes/{id}`                                           | `get_note`                              | Get a comment                              |
+| GET    | `/api/notes/{id}/attachments`                               | `list_deleted_note_attachments`         | List entry attachments                     |
+| GET    | `/api/notes/{id}/attachments/{attachment_id}`               | `get_note_attachment`                   | Get an entry attachment                    |
+| GET    | `/api/notes/{id}/link-suggestions`                          | `list_note_link_suggestions`            | Get link suggestions for a journal entry   |
+| GET    | `/api/notes/{id}/neighbors`                                 | `get_note_neighbors`                    | Get the neighbouring Journal entries       |
+| GET    | `/api/notes/{id}/revisions`                                 | `list_note_revisions`                   | List comment revisions                     |
+| GET    | `/api/notifications`                                        | `list_notifications`                    | List notifications                         |
+| GET    | `/api/notifications/push/config`                            |                                         | Get the browser push configuration         |
+| GET    | `/api/notifications/types`                                  | `list_notification_types`               | List notification types                    |
+| GET    | `/api/nutrient-recommendations`                             | `get_nutrient_recommendations`          | List nutrient recommendations              |
+| GET    | `/api/people`                                               | `list_people`                           | List people                                |
+| GET    | `/api/people/dates`                                         | `list_important_dates`                  | List important dates                       |
+| GET    | `/api/people/{id}`                                          | `get_person`                            | Get a person                               |
+| GET    | `/api/people/{id}/activities`                               | `list_person_activities`                | List a person's activities                 |
+| GET    | `/api/people/{id}/dates`                                    |                                         | List a person's dates                      |
+| GET    | `/api/people/{id}/posts`                                    | `list_posts`                            | List a person's posts                      |
+| GET    | `/api/period-summary`                                       | `query_period_summary`                  | Get period summary                         |
+| GET    | `/api/productivity`                                         | `query_screen_time`                     | Get productivity data                      |
+| GET    | `/api/productivity/apps`                                    |                                         | List apps                                  |
+| GET    | `/api/productivity/bucketed`                                | `query_screen_time`                     | Get bucketed screen time                   |
+| GET    | `/api/productivity/top-apps`                                | `query_screen_time`                     | Top apps by screen time                    |
+| GET    | `/api/productivity/uncategorized-apps`                      | `query_screen_time`                     | Uncategorized apps                         |
+| GET    | `/api/productivity/{id}`                                    |                                         | Get a productivity record                  |
+| GET    | `/api/raw-records`                                          | `query_raw_records`                     | Query raw sync records                     |
+| GET    | `/api/recipe-sites`                                         | `list_recipe_sites`                     | List recipe sites                          |
+| GET    | `/api/recipe-sites/suggestions`                             | `list_recipe_site_suggestions`          | List recipe site suggestions               |
+| GET    | `/api/reminders`                                            | `list_reminders`                        | List reminders                             |
+| GET    | `/api/reports`                                              | `query_reports`                         | Query reports                              |
+| GET    | `/api/reports/{id}`                                         | `get_report`                            | Get report                                 |
+| GET    | `/api/routes`                                               | `list_routes`                           | List routes                                |
+| GET    | `/api/routes/{id}`                                          | `get_route`                             | Get route                                  |
+| GET    | `/api/scorecard`                                            | `get_scorecard`                         | Get fitness scorecard                      |
+| GET    | `/api/scorecard-templates`                                  | `list_scorecard_templates`              | List fitness scorecard templates           |
+| GET    | `/api/screentime-categories`                                | `list_screentime_categories`            | List screentime categories                 |
+| GET    | `/api/screentime-categories/defaults`                       |                                         | List default screentime categories         |
+| GET    | `/api/screentime-categories/recategorization`               |                                         | Recategorization status                    |
+| GET    | `/api/screentime-categories/{id}`                           |                                         | Get a screentime category                  |
+| GET    | `/api/segments`                                             | `list_segments`                         | List segments                              |
+| GET    | `/api/segments/suggested`                                   | `list_suggested_segments`               | List suggested segments                    |
+| GET    | `/api/segments/{id}`                                        | `get_segment`                           | Get segment                                |
+| GET    | `/api/sensitivity-flags`                                    | `list_sensitivity_flags`                | List sensitivity flags                     |
+| GET    | `/api/shared-dashboards`                                    | `list_shared_dashboards`                | List shared dashboards                     |
+| GET    | `/api/shared-dashboards/{id}`                               | `list_shared_dashboards`                | Get a shared dashboard                     |
+| GET    | `/api/shared-dashboards/{id}/data`                          | `get_dashboard_data`                    | Get shared dashboard data                  |
+| GET    | `/api/shared-exercises`                                     | `list_shared_exercises`                 | List shared exercises                      |
+| GET    | `/api/shared-exercises/{id}`                                | `list_shared_exercises`                 | Get a shared exercise                      |
+| GET    | `/api/sleep-debt`                                           | `get_sleep_debt`                        | Get sleep debt                             |
+| GET    | `/api/strength-plans`                                       | `list_strength_plans`                   | List strength plans                        |
+| GET    | `/api/strength-plans/{id}`                                  | `list_strength_plans`                   | Get strength plan                          |
+| GET    | `/api/sync/activitywatch/status`                            |                                         | Get ActivityWatch sync status              |
+| GET    | `/api/sync/calendars/status`                                |                                         | Get calendar sync status                   |
+| GET    | `/api/sync/dropbox/status`                                  |                                         | Get Dropbox sync status                    |
+| GET    | `/api/sync/garmin/status`                                   |                                         | Get Garmin sync status                     |
+| GET    | `/api/sync/gravl/status`                                    |                                         | Get Gravl sync status                      |
+| GET    | `/api/sync/home-assistant/status`                           |                                         | Get Home Assistant sync status             |
+| GET    | `/api/sync/lastfm/status`                                   |                                         | Get Last.fm sync status                    |
+| GET    | `/api/sync/nextcloud/status`                                |                                         | Get Nextcloud sync status                  |
+| GET    | `/api/sync/oura/status`                                     |                                         | Get Oura sync status                       |
+| GET    | `/api/sync/outbound`                                        | `get_outbound_sync`                     | Get pending outbound sync entries          |
+| GET    | `/api/sync/outbound/history`                                | `get_outbound_sync`                     | Get outbound sync history                  |
+| GET    | `/api/sync/rescuetime/status`                               |                                         | Get RescueTime sync status                 |
+| GET    | `/api/sync/status`                                          | `get_sync_status`                       | Get sync status                            |
+| GET    | `/api/sync/strava/status`                                   |                                         | Get Strava sync status                     |
+| GET    | `/api/sync/wahoo/status`                                    |                                         | Get Wahoo sync status                      |
+| GET    | `/api/sync/weather/status`                                  |                                         | Get weather sync status                    |
+| GET    | `/api/sync/withings/status`                                 |                                         | Get Withings sync status                   |
+| GET    | `/api/test-runs`                                            | `query_test_runs`                       | List test runs                             |
+| GET    | `/api/training-instructions`                                | `get_training_instructions`             | Get training instructions                  |
+| GET    | `/api/training-load`                                        | `get_training_load`                     | Get training load                          |
+| GET    | `/api/trends`                                               | `get_trend`                             | Get trend                                  |
+| GET    | `/api/user/settings`                                        | `get_tag_mappings`, `get_user_settings` | Get user settings                          |
+| GET    | `/api/user/settings/menu`                                   |                                         | Get the menu settings                      |
+| GET    | `/api/weather`                                              | `get_weather`                           | Get the weather for a day or span          |
 
 ### Change activities and check-ins (`write:activities`)
 

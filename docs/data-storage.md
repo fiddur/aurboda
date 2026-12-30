@@ -805,7 +805,7 @@ plainly.
 This covers the baseline cards (`get_baseline`), the period summary behind the
 dashboard metric and sparkline cards (`query_period_summary`), the daily
 summary's heart rate and `metrics_today`, metric trends (`get_trend`), the chart
-buckets (`query_chart_data`, `query_metrics_bucketed`), the daily values of
+buckets (`query_chart_data`, `query_metrics` with `bucket`), the daily values of
 a correlation `metric` selector and the metric outcome of
 `get_generic_correlation`. There the samples of each lag window and of the
 baseline days are binned, the mean and standard deviation are taken across the

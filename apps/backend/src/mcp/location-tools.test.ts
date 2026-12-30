@@ -17,6 +17,7 @@ vi.mock('../services/locations.ts', () => ({
 vi.mock('../db/index.ts', () => ({ getDetectedLocations: vi.fn() }))
 
 const service = await import('../services/locations.ts')
+const { getDetectedLocations: getStoredLocations } = await import('../db/index.ts')
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
 
@@ -107,5 +108,46 @@ describe('get_raw_locations', () => {
       success: true,
       tz: 'Europe/Stockholm',
     })
+  })
+})
+
+describe('get_detected_locations', () => {
+  const RANGE = { end: '2026-10-02T00:00:00Z', start: '2026-10-01T00:00:00Z' }
+  const call = async (params: Record<string, unknown>) =>
+    (await buildTools().get('get_detected_locations')!({ tz: 'Europe/Stockholm', ...params })).content[0].text
+
+  beforeEach(() => vi.clearAllMocks())
+
+  test('detects them in a time range by default', async () => {
+    vi.mocked(service.getDetectedLocations).mockResolvedValue([])
+    expect(JSON.parse(await call({ ...RANGE, min_duration: 30 }))).toEqual({
+      data: [],
+      success: true,
+      tz: 'Europe/Stockholm',
+    })
+    expect(service.getDetectedLocations).toHaveBeenCalledWith('tester', {
+      end: new Date(RANGE.end),
+      minDurationMinutes: 30,
+      start: new Date(RANGE.start),
+    })
+  })
+
+  test('stored answers those in the database, in UTC', async () => {
+    vi.mocked(getStoredLocations).mockResolvedValue([
+      { first_visit: new Date('2026-10-01T06:00:00Z'), id: 'stored' },
+    ] as never)
+    expect(JSON.parse(await call({ view: 'stored' }))).toEqual({
+      data: [{ first_visit: '2026-10-01T06:00:00.000Z', id: 'stored' }],
+      success: true,
+    })
+  })
+
+  test.each([
+    [{}, 'view "detect" needs start and end.'],
+    [{ ...RANGE, view: 'stored' }, 'view "stored" does not take end or start.'],
+  ])('refuses %j before it reads anything', async (params, error) => {
+    expect(await call(params)).toBe(error)
+    expect(service.getDetectedLocations).not.toHaveBeenCalled()
+    expect(getStoredLocations).not.toHaveBeenCalled()
   })
 })
