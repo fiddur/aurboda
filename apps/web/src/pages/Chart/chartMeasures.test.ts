@@ -218,6 +218,13 @@ describe('parseChartMode', () => {
       half_life_days: 240,
     })
   })
+
+  test('the default for a half-life that a trend cannot have', () => {
+    expect(parseChartMode({ half_life_days: '7.5' }, '').half_life_days).toBe(15)
+    expect(parseChartMode({ chart_type: 'trend', half_life_days: '7.5' }, 'e1rm').half_life_days).toBe(
+      MEASURE_HALF_LIFE_DEFAULT,
+    )
+  })
 })
 
 describe('itemBreakdownOptions', () => {

@@ -10,7 +10,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { categoricalItemFields, fieldLabel, itemPath } from '../../components/sessions/sessionView'
-import { EMA_HALF_LIFE_DEFAULT, MEASURE_HALF_LIFE_DEFAULT } from '../../utils/half-life'
+import { EMA_HALF_LIFE_DEFAULT, MEASURE_HALF_LIFE_DEFAULT, parseHalfLife } from '../../utils/half-life'
 
 export { MEASURE_HALF_LIFE_DEFAULT }
 import { defaultAggregation } from '../../utils/measures'
@@ -255,5 +255,5 @@ export const parseChartMode = (
       ? 'bar'
       : 'trend'
   const fallback = chart_type === 'trend' && measure ? MEASURE_HALF_LIFE_DEFAULT : EMA_HALF_LIFE_DEFAULT
-  return { chart_type, half_life_days: Number(query.half_life_days) || fallback }
+  return { chart_type, half_life_days: parseHalfLife(query.half_life_days, fallback) }
 }
