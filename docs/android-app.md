@@ -247,6 +247,19 @@ shared" and loses its "Don't share" button. A server that predates `ids` ignores
 notifications that were not asked for; the app then leaves the shade alone. Notifications posted
 before this version carry no extras and are left as they are.
 
+**Signing out.** When the app is signed out, by **Log Out**, by a change of server or because the server
+refused its token ([Refused tokens](#refused-tokens-and-read-only-accounts)), everything it has shown for the
+account leaves the shade, and the same when another account signs in (`clearAccountNotifications`, called where
+`CredentialsManager` clears or replaces the account). A new token of the same account changes nothing. What is
+ongoing stays: the notification of a running timer, which its widget still shows too, and those of the sensors,
+the phone sensors and the timer sounds. So does "Signed out of Aurboda". A poll or an action button that was under
+way shows nothing afterwards: it posts through `CredentialsManager.whileSignedInTo`, under the same lock as the
+sign-out and only while the app is signed in to the account it asked for (server and user name). What it did not
+get to show is not marked as seen, so it comes after the next sign-in, unless another account was signed in
+meanwhile: the mark is one per phone. What was already shown does not come back; it is still on the Notifications
+page. A poll that ends with nobody signed in clears once more, since Android lists a notification only a moment
+after it was posted.
+
 **Showing one.** Each notification shows its title and body on a channel per notification
 group (`notifications_<group>`, named after the group, e.g. "Feed"; a type the server lists
 without a group, or one unknown to it, goes to "Other"), so the user can mute a group in
@@ -686,7 +699,8 @@ or a token a page handed back. Requests under way with the old token are answere
   once when it is open, otherwise on the next open. When background work (sync,
   the notification poll, a widget, the phone sensors) is the one refused, a
   "Signed out of Aurboda" notification says so, in its own **Sign-in** channel,
-  and goes away at the next sign-in. The embedded pages never tell
+  and goes away at the next sign-in. The account's other notifications leave the shade
+  ([Signing out](#notifications)). The embedded pages never tell
   the app about a `401` (they get the token through the auth bridge), so the app
   checks the stored token itself whenever the main screen resumes: the menu settings
   read (`GET /api/user/settings/menu`) is that check. Background sync that hits a `401` stops without a retry.
@@ -1187,7 +1201,8 @@ that the app renewed its session after the login, presses **Sign out everywhere*
 **Strength** in the place of Home on it (`tabs-chosen`; the bar must follow without the page being left), opens that tab
 (`chosen-tab`) and puts the usual tabs back over the API, and
 then stores a token the server refuses and brings the app
-back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
+back to the front, which lands on the login screen with the signed-out message (`signed-out`) and takes a
+notification out of the shade, but not an ongoing one such as a running timer's, with
 a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
 Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with

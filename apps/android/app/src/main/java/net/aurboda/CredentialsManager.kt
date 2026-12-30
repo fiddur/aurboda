@@ -36,11 +36,15 @@ object CredentialsManager {
         val tokenRenewedAt: Long? = null,
     ) {
         val apiUrl: String get() = "${serverUrl.trimEnd('/')}/api"
+
+        /** Whatever the token: a renewed or replaced one is for the same account. */
+        fun isSameAccount(other: Credentials?): Boolean = serverUrl == other?.serverUrl && username == other.username
     }
 
     @Synchronized
     fun saveCredentials(context: Context, serverUrl: String, username: String, token: String) {
         Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
+        val isSameAccount = Credentials(serverUrl, username, token).isSameAccount(getCredentials(context))
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
             putString(KEY_USERNAME, username)
@@ -48,6 +52,7 @@ object CredentialsManager {
             remove(KEY_TOKEN_RENEWED_AT)
             apply()
         }
+        if (!isSameAccount) clearAccountNotifications(context)
     }
 
     /**
@@ -62,6 +67,17 @@ object CredentialsManager {
             putLong(KEY_TOKEN_RENEWED_AT, renewedAt)
             apply()
         }
+        return true
+    }
+
+    /**
+     * Runs [show] while the app is signed in to [account]; false, without running it, when it no longer is. Signing out
+     * waits for [show] and then clears the shade, so work that was under way for an account leaves nothing behind.
+     */
+    @Synchronized
+    fun whileSignedInTo(context: Context, account: Credentials, show: () -> Unit): Boolean {
+        if (!account.isSameAccount(getCredentials(context))) return false
+        show()
         return true
     }
 
@@ -92,6 +108,7 @@ object CredentialsManager {
     fun clearCredentials(context: Context) {
         Log.d(TAG, "Clearing credentials")
         getEncryptedPrefs(context).edit().clear().apply()
+        clearAccountNotifications(context)
     }
 
     fun hasCredentials(context: Context): Boolean {
