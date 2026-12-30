@@ -5,7 +5,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.Properties
 import java.util.TimeZone
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
   alias(libs.plugins.android.application)
@@ -140,7 +139,6 @@ android {
       // different victim on every run.
       all {
         it.forkEvery = 1
-        it.testLogging.exceptionFormat = TestExceptionFormat.FULL
       }
     }
   }
