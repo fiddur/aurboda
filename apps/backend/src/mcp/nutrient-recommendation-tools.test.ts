@@ -55,10 +55,12 @@ describe('set_nutrient_recommendation', () => {
     expect(setUserNutrientRecommendation).not.toHaveBeenCalled()
   })
 
-  test('reset does not take a bound, and then changes nothing', async () => {
-    expect(await set({ recommended_low: null, reset: true })).toEqual({
-      error: 'reset does not take recommended_low.',
-    })
+  test.each([
+    [{}, 'Give recommended_low, recommended_high or both; use reset: true to revert'],
+    [{ reset: false }, 'Give recommended_low, recommended_high or both; use reset: true to revert'],
+    [{ recommended_low: null, reset: true }, 'reset does not take recommended_low.'],
+  ])('%j is refused, and changes nothing', async (params, error) => {
+    expect(await set(params)).toEqual({ error })
     expect(clearUserNutrientRecommendation).not.toHaveBeenCalled()
     expect(setUserNutrientRecommendation).not.toHaveBeenCalled()
   })

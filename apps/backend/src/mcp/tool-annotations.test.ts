@@ -68,8 +68,8 @@ describe('toolAnnotations', () => {
     expect(toolAnnotations('sync_source')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
   })
 
-  test('disconnecting is destructive', () => {
-    expect(toolAnnotations('disconnect_nextcloud')).toEqual({
+  test.each(['disconnect_nextcloud', 'unfollow_account'])('%s is destructive', (name) => {
+    expect(toolAnnotations(name)).toEqual({
       destructiveHint: true,
       idempotentHint: true,
       openWorldHint: true,

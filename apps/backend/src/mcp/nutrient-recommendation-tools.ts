@@ -34,6 +34,9 @@ export const registerNutrientRecommendationTools = (server: McpServer, user: str
         return jsonResponse({ cleared, data: effective, success: true })
       }
       const { recommended_high, recommended_low } = bounds
+      if (recommended_high === undefined && recommended_low === undefined) {
+        return errorResponse('Give recommended_low, recommended_high or both; use reset: true to revert')
+      }
       try {
         const effective = await setUserNutrientRecommendation(user, nutrient_name, {
           ...(recommended_low !== undefined ? { recommended_low } : {}),

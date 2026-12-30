@@ -184,7 +184,7 @@ export const runSourceTaskToolSchema = z
   .object({
     since: reprocessGarminPushesBodySchema.shape.since.meta({
       description:
-        'For reprocess_garmin_pushes: process what was pushed since this time (default 7 days ago; at most 90 days back, an earlier time is taken as 90 days ago)',
+        'For reprocess_garmin_pushes: process what was pushed since this time (default 7 days ago, at most 90 days back). An earlier time is taken as 90 days ago',
     }),
     task: z.enum(sourceTasks).meta({
       description:

@@ -40,6 +40,7 @@ export const DESTRUCTIVE_TOOL_PREFIXES = [
   'remove_',
   'reset_',
   'revoke_',
+  'unfollow_',
 ] as const
 
 export const DESTRUCTIVE_TOOLS = new Set(['resnapshot_meals_for_food_item'])

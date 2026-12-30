@@ -721,7 +721,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
   server.tool(
     'unfollow_account',
     `Unfollow an account (\`id\`) or a hashtag (\`tag\`). Give exactly one of them.
-- id: the local follow id, from \`list_follows\` (kind following). Sends an Undo{Follow} and removes the account from your following list.
+- id: the local follow id, from \`list_follows\` (kind following). Sends an Undo{Follow} and removes the account from your following list and its posts from your timeline.
 - tag: the hashtag, with or without \`#\`. Sends an Undo{Follow} to its tag actor and removes the posts it boosted from your timeline.`,
     { ...unfollowAccountToolSchema.shape },
     async ({ id, tag }) => {
