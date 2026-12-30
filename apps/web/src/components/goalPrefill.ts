@@ -13,7 +13,7 @@ import {
   validMetrics,
 } from '@aurboda/api-spec'
 
-import { EMA_HALF_LIFE_DEFAULT, MEASURE_HALF_LIFE_DEFAULT } from '../utils/half-life'
+import { EMA_HALF_LIFE_DEFAULT, MEASURE_HALF_LIFE_DEFAULT, parseHalfLife } from '../utils/half-life'
 import { defaultAggregation } from '../utils/measures'
 import { isGoalWindow } from './goalEditing'
 
@@ -76,11 +76,6 @@ export const goalsHref = (prefill: GoalPrefill): string => {
 
 const parseMeasure = (raw: string | undefined): ActivityMeasure | undefined =>
   (activityMeasures as readonly string[]).includes(raw ?? '') ? (raw as ActivityMeasure) : undefined
-
-const parseHalfLife = (raw: string | undefined, fallback: number): number => {
-  const n = Number(raw)
-  return Number.isFinite(n) && n > 0 ? n : fallback
-}
 
 const trendGoalFromQuery = (query: Record<string, string>, id: string): TrendGoal | undefined => {
   const { aggregation, display_period, pattern, source_type } = query
