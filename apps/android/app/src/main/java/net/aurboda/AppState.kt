@@ -155,6 +155,8 @@ class AppState(
     var isAdmin by mutableStateOf(menu?.isAdmin)
         private set
 
+    private val menuAnswers = NewestAnswer()
+
     val bottomBar: List<BottomNavItem>
         get() = bottomBarItems(appTabs, hiddenPages, isAdmin == true)
 
@@ -287,9 +289,11 @@ class AppState(
 
     suspend fun refreshMenuSettings(httpClient: HttpClient) {
         val creds = credentials ?: return
+        val asked = menuAnswers.ask()
         val settings = fetchMenuSettings(httpClient, creds.apiUrl, creds.authToken) ?: return
         val now = credentials
         if (now == null || now.serverUrl != creds.serverUrl || now.username != creds.username) return
+        if (!menuAnswers.take(asked)) return
         setMenuSettingsFrom(settings)
         MenuSettingsStore.save(context, creds, settings.copy(isAdmin = isAdmin))
     }

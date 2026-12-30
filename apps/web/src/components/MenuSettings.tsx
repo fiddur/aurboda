@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 
-import { isEmbedded } from '../embed'
+import { canChooseAppTabs, isEmbedded } from '../embed'
 import { requestErrorMessage } from '../state/api'
 import { auth } from '../state/auth'
 import { useScrollToHash } from '../utils/useScrollToHash'
@@ -56,10 +56,17 @@ export function MenuSettings() {
   const toggle = (path: string) => (e: Event) =>
     submit({ hidden_pages: toggleHiddenPage(hidden, path, (e.target as HTMLInputElement).checked) })
 
-  const appTabsSettings = (
-    <AppTabsSettings tabs={appTabs} hidden={hidden} isAdmin={isAdmin} loaded={loaded} onSave={submit} />
-  )
   const inApp = isEmbedded()
+  const appTabsSettings = (
+    <AppTabsSettings
+      tabs={appTabs}
+      hidden={hidden}
+      isAdmin={isAdmin}
+      loaded={loaded}
+      outdatedApp={inApp && !canChooseAppTabs()}
+      onSave={submit}
+    />
+  )
 
   return (
     <SettingsSection

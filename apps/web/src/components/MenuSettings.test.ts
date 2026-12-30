@@ -307,6 +307,18 @@ describe("the Android app's bottom bar in MenuSettings", () => {
     expect(block).not.toBeNull()
   })
 
+  it.each([
+    ['says so in an app too old to follow the choice', true, false, true],
+    ['says nothing of that in one that follows it', true, true, false],
+    ['says nothing of that in a browser', false, false, false],
+  ])('%s', async (_what, embedded, follows, said) => {
+    mocks.embedded = embedded
+    if (follows) window.AurbodaMenu = { changed: () => {} }
+    await open(none)
+    expect(root.querySelector('.app-tabs')?.textContent?.includes('Update it to use yours.')).toBe(said)
+    expect(tabs().some((select) => select.disabled)).toBe(false)
+  })
+
   it('tells the app once, after the last save', async () => {
     const saved = vi.fn()
     window.AurbodaMenu = { changed: () => saved(mocks.updateUserSettings.mock.settledResults.length) }

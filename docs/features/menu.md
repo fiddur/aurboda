@@ -93,6 +93,7 @@ Until you choose, they are **Add**, **Feed** and **Sync**. Everything that is no
 - **A [hidden page](#choosing-which-pages-show) does not show on the bar.** It keeps its place, marked "(hidden)" in the row, so
   showing the page again brings it back. A hidden page that is not chosen is not offered.
 - **Use the usual tabs** goes back to Add, Feed and Sync.
+- **An older version of the app** always shows Add, Feed and Sync. The settings page says so there, and still saves the choice.
 
 The choice belongs to your account, so every phone you sign in on has the same bar. It is separate from the
 [pinned pages](#pinning-pages), which are at the top of the menus, and the web's own

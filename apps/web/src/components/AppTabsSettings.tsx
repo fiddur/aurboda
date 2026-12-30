@@ -17,10 +17,12 @@ interface Props {
   hidden: readonly string[]
   isAdmin: boolean
   loaded: boolean
+  /** The page is in a version of the app whose tabs are always the same. */
+  outdatedApp: boolean
   onSave: (patch: MenuSettingsPatch) => void
 }
 
-export function AppTabsSettings({ hidden, isAdmin, loaded, onSave, tabs }: Props) {
+export function AppTabsSettings({ hidden, isAdmin, loaded, onSave, outdatedApp, tabs }: Props) {
   const chosen = keepAppTabs(tabs)
   const places = chosen.length < MAX_APP_TABS ? [...chosen, ''] : chosen
   const groups = appTabOptions(hidden, isAdmin, chosen)
@@ -32,6 +34,11 @@ export function AppTabsSettings({ hidden, isAdmin, loaded, onSave, tabs }: Props
         Home is always first and More is always last. Choose up to {MAX_APP_TABS} places to go between them.
         Everything else is under More.
       </p>
+      {outdatedApp && (
+        <p class="app-tabs-text">
+          This version of the app always has the usual tabs. Update it to use yours.
+        </p>
+      )}
       {places.map((entry, index) => (
         <label class="app-tab" key={index}>
           <span class="app-tab-name">Tab {index + FIRST_CHOSEN_TAB}</span>

@@ -153,6 +153,10 @@ export function initialAuth(embedded: boolean, native: EmbedAuth | null, saved: 
   }
 }
 
+/** Whether the app around this page has a bottom bar the user can choose. An older one has no such object. */
+export const canChooseAppTabs = (target: Pick<Window, 'AurbodaMenu'> = window): boolean =>
+  typeof target.AurbodaMenu?.changed === 'function'
+
 /** Lets the Android app read the menu settings again, so its bottom bar follows a change at once; nothing in a browser. */
 export const tellAppMenuChanged = (): void => {
   try {

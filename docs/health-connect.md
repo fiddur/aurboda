@@ -138,7 +138,7 @@ The app requests read access to ~40 Health Connect data types, background access
 access. Grant all permissions for full data collection.
 
 Without history access, Health Connect lets an app read only the 30 days before it was first given
-access. While it is not granted, and the phone's Health Connect offers it, the Sync tab shows
+access. While it is not granted, and the phone's Health Connect offers it, the Sync screen shows
 **Older history not readable** with an **Allow History Access** button. Granting it starts the
 import over, so the older records are read too. A sync already running when it is granted gives way
 to it: an import starts over at once, and an incremental sync keeps no token, so the next sync
@@ -185,7 +185,7 @@ the background job both run the import: the background job imports when it finds
 or new types to import (with the background read permission, and not during a rate-limit pause),
 and both resume the same saved import. One import runs at a time: the background job skips Health
 Connect while the app imports. If a new type's import fails, it is tried again on the next sync; the
-Sync tab's Health Connect stage shows the latest step of the run, so when the incremental sync that
+Sync screen's Health Connect stage shows the latest step of the run, so when the incremental sync that
 follows in the same run succeeds, the stage ends Done and the failed read is only in the log.
 
 ### Incremental Sync (Background)
@@ -349,11 +349,11 @@ HeartRateRecord data (which can contain thousands of samples) is sent in chunks 
 
 ### Scheduling
 
-| Mode                  | Interval         | Conditions                                               |
-| --------------------- | ---------------- | -------------------------------------------------------- |
-| Background            | Every 15 minutes | Requires network connection                              |
-| Foreground (app open) | Every 60 seconds | Background sync enabled, while the Sync tab is on screen |
-| Manual                | On demand        | **Sync Now** button                                      |
+| Mode                  | Interval         | Conditions                                             |
+| --------------------- | ---------------- | ------------------------------------------------------ |
+| Background            | Every 15 minutes | Requires network connection                            |
+| Foreground (app open) | Every 60 seconds | Background sync enabled, while the Sync screen is open |
+| Manual                | On demand        | **Sync Now** button                                    |
 
 ### Rate limits and the request budget
 
@@ -381,7 +381,7 @@ while connected, whatever the number of sensors, and a last one when they stop.
 When Health Connect refuses a read for the limit, the app pauses its Health Connect reads instead
 of failing the run: no further read in that run, the token (or the import's place) stays where the
 last uploaded page left it, and the rest of the run (queued uploads, write-back, ActivityWatch) goes
-on. The Sync tab shows "Health Connect's request limit is reached. Next try at HH:mm." The pause
+on. The Sync screen shows "Health Connect's request limit is reached. Next try at HH:mm." The pause
 lasts 2 minutes, then 4, 8, 16 and at most 30 for each further refusal, and ends with the first
 read that succeeds.
 Automatic runs (the 15-minute job, the 60-second loop and opening the app) skip their Health
