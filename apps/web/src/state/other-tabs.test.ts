@@ -93,9 +93,9 @@ beforeEach(() => {
     key: () => null,
     length: 0,
     setItem: (key: string, value: string) => {
+      writers.push(acting)
       if (stored.get(key) === value) return
       stored.set(key, value)
-      writers.push(acting)
       tellOthers(key)
     },
   })
@@ -141,6 +141,19 @@ const confirm = ({ auth, storedAuth }: Page) => {
 }
 
 describe('the other tabs of a browser', () => {
+  it.each<[string, string | undefined]>([
+    ['a session', JSON.stringify(alice)],
+    ['nobody', '{}'],
+    ['an ended session', '{"session_ended":true}'],
+    ['nothing yet', undefined],
+  ])('store nothing by being opened when the browser holds %s', async (_case, held) => {
+    if (held === undefined) stored.delete('auth')
+    else stored.set('auth', held)
+    for (const pathname of ['/settings', '/login', '/recover']) await openTab(pathname)
+    expect(writers).toEqual([])
+    expect(stored.get('auth')).toBe(held)
+  })
+
   it.each<[string, (page: Page) => Promise<unknown> | null]>([
     ['the daily renewal', renew],
     ['a confirmation', confirm],

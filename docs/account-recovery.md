@@ -229,7 +229,9 @@ an account that is not signed in any more, it loads again, for whoever is signed
 **The browser's other tabs** follow by themselves, also in the background. They sign out with the tab you log out in, and
 load again when someone signs in to another account in one of them. Only the tab you log out in asks about unsaved
 changes: in the others, text without a draft is lost and an import that is still sending files stops (choose
-the file again to go on). A new session of the same account changes nothing in them: the daily renewal, "Confirm it's you",
+the file again to go on). A page opened from an emailed link, or by a sign-in provider, does not load again: it goes on
+as whoever is signed in now, or signed out. A tab where nobody is signed in stays as it is when someone signs in elsewhere,
+except the login page, which goes on as that account. A new session of the same account changes nothing in them: the daily renewal, "Confirm it's you",
 a new password or **Sign out everywhere**. Pages inside the Android app follow the app's session instead.
 
 How: each session token carries the time it was issued, authenticated by its encryption, and

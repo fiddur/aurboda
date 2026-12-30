@@ -117,8 +117,14 @@ const isOwnSite = (path: string): boolean => {
 export const internalPath = (path: string | null | undefined): string | null =>
   path?.startsWith('/') && isOwnSite(path) ? path : null
 
+/** Either of the two pages themselves, which have nothing to show to someone signed in. */
+const AUTH_PAGE = /^\/(login|signup)\/?([?#]|$)/
+
 /** Where the login and sign-up pages go once signed in: their `?next=` when internal, else the start page. */
-export const nextFromQuery = (next: string | undefined): string => internalPath(next) ?? '/'
+export const nextFromQuery = (next: string | undefined): string => {
+  const path = internalPath(next)
+  return path && !AUTH_PAGE.test(path) ? path : '/'
+}
 
 /** The login or sign-up page, carrying `next` on to it unless that is the start page. */
 export const authPageHref = (page: '/login' | '/signup', next: string): string =>

@@ -35,6 +35,7 @@ describe('the login page', () => {
   it.each([
     ['/login?next=%2Fjournal%3Fx%3D1', '/journal?x=1'],
     ['/login?signed_out=1&next=%2Fsettings', '/settings'],
+    ['/login?next=%2Flogin', '/'],
     ['/login', '/'],
   ])('goes on from %s to %s when someone is signed in', async (url, next) => {
     mocks.auth.value = { token: 'session' }
