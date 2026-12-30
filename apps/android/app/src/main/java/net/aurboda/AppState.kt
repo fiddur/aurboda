@@ -309,13 +309,13 @@ class AppState(
         val creds = credentials ?: return
         val asked = menuAnswers.ask()
         val settings = fetchMenuSettings(httpClient, creds.apiUrl, creds.authToken)
+        val now = credentials
+        if (now == null || now.serverUrl != creds.serverUrl || now.username != creds.username) return
         if (settings == null) {
             // The next answer may be far off, and the page it would leave may hold something unsaved by then.
             isStartTabGuessed = false
             return
         }
-        val now = credentials
-        if (now == null || now.serverUrl != creds.serverUrl || now.username != creds.username) return
         if (!menuAnswers.take(asked)) return
         setMenuSettingsFrom(settings)
         MenuSettingsStore.save(context, creds, settings.copy(isAdmin = isAdmin))

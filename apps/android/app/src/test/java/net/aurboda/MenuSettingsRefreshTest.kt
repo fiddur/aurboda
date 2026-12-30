@@ -101,6 +101,19 @@ class MenuSettingsRefreshTest {
     }
 
     @Test
+    fun `a failed read of an account that is no longer signed in does not count as the first of the next one`() = runTest {
+        val failing = launch { state.refreshMenuSettings(http) }
+        val request = requests.receive()
+        signedIn = bo
+        request.completeExceptionally(IOException("offline"))
+        failing.join()
+        val refresh = launch { state.refreshMenuSettings(http) }
+        requests.receive().complete("/strength")
+        refresh.join()
+        assertEquals(strength, state.currentTab)
+    }
+
+    @Test
     fun `an answer still counts when the token was renewed meanwhile`() = runTest {
         val refresh = launch { state.refreshMenuSettings(http) }
         val request = requests.receive()
