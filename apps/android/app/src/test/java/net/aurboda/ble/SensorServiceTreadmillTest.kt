@@ -25,8 +25,13 @@ import java.time.Duration
 class SensorServiceTreadmillTest {
   private val context: Application = ApplicationProvider.getApplicationContext()
 
-  private fun sessionEndedLongAgo(account: AccountName?): TreadmillSession {
-    val end = System.currentTimeMillis() - 2 * AUTO_LOG_PAUSE_LIMIT_MS
+  private fun sessionEndedLongAgo(account: AccountName?) = sessionEnded(account, millisAgo = 2 * AUTO_LOG_PAUSE_LIMIT_MS)
+
+  private fun sessionEnded(
+    account: AccountName?,
+    millisAgo: Long,
+  ): TreadmillSession {
+    val end = System.currentTimeMillis() - millisAgo
     return TreadmillSession(
       start_millis = end - 600_000,
       last_active_millis = end,
@@ -51,5 +56,21 @@ class SensorServiceTreadmillTest {
     service.destroy()
 
     assertEquals(listOf(alice.account, carol.account), getPendingEntries(context).map { it.account })
+    assertEquals(listOf(alice.account, carol.account), TreadmillAutoLogPrefs.outcomes(context).map { it.account })
+  }
+
+  @Test
+  fun `a restored session of another account ends at once, so that this one's belt does not carry it on`() {
+    installFakeAndroidKeyStore()
+    WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().build())
+    CredentialsManager.saveCredentials(context, carol.serverUrl, carol.username, carol.authToken)
+    val sessions = listOf(alice.account, carol.account, null).associate { (it?.username ?: "") to sessionEnded(it, millisAgo = 10_000) }
+    TreadmillAutoLogPrefs.saveOpenSessions(context, sessions)
+
+    val service = Robolectric.buildService(SensorService::class.java).create()
+
+    assertEquals(sessions - "alice", TreadmillAutoLogPrefs.openSessions(context))
+    assertEquals(listOf(alice.account), getPendingEntries(context).map { it.account })
+    service.destroy()
   }
 }

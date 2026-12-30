@@ -47,7 +47,7 @@ fun DestinationPage(
                 modifier = modifier,
             )
 
-        MoreDestination.Live -> LiveScreen(modifier = modifier)
+        MoreDestination.Live -> LiveScreen(account = credentials.account, modifier = modifier)
 
         MoreDestination.Account ->
             AccountScreen(

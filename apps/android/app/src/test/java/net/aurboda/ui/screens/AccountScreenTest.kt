@@ -21,6 +21,8 @@ import net.aurboda.PendingPayload
 import net.aurboda.R
 import net.aurboda.WaitingEntries
 import net.aurboda.accountName
+import net.aurboda.ble.TreadmillAutoLogPrefs
+import net.aurboda.ble.TreadmillSessionOutcome
 import net.aurboda.addPendingEntry
 import net.aurboda.api.models.SparklineCardConfig
 import net.aurboda.getPendingEntries
@@ -162,15 +164,20 @@ class AccountScreenTest {
     }
 
     @Test
-    fun `what was queued at the server's old address can be moved`() {
+    fun `what was queued at the server's old address can be moved, with the notes about treadmill sessions`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val (old, now, other) = listOf("http://192.168.1.5:8080" to "ada", "https://aurboda.net" to "ada", "http://192.168.1.5:8080" to "alice")
+            .map { (server, username) -> accountName(server, username) }
         queueFor("http://192.168.1.5:8080", "ada")
+        TreadmillAutoLogPrefs.saveOutcomes(context, listOf(old, other).map { TreadmillSessionOutcome(1, 2, 1, 0, 5.0, logged = false, account = it) })
         showAccountAndType("https://aurboda.net")
 
         composeTestRule.onNodeWithText("Move to this account").performScrollTo().performClick()
 
         composeTestRule.onNodeWithText("Move to this account").assertDoesNotExist()
         composeTestRule.runOnIdle {
-            assertEquals(1, getPendingEntries(ApplicationProvider.getApplicationContext(), accountName("https://aurboda.net", "ada")).size)
+            assertEquals(1, getPendingEntries(context, now).size)
+            assertEquals(listOf(now, other), TreadmillAutoLogPrefs.outcomes(context).map { it.account })
         }
     }
 
