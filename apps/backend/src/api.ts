@@ -101,6 +101,7 @@ import {
   softDeleteActivitiesCoveredBy,
   softDeleteSupersededLocations,
   spendUploadUrl,
+  splitSleepAsAndroidSleepsOnce,
   updateChallengeParticipationSnapshot,
   updateDetectedLocation,
   upsertActivityTrack,
@@ -509,6 +510,19 @@ const rederiveHealthConnectHistory = async (user: string): Promise<void> => {
     )
   } catch (error) {
     console.error(`⚠️ Health Connect cycle and breathing history failed for ${user}:`, error)
+  }
+}
+
+const splitSleepAsAndroidSleeps = async (user: string): Promise<void> => {
+  try {
+    const { failed, overwritten, sessions, skipped } = await splitSleepAsAndroidSleepsOnce(user)
+    if (skipped || sessions === 0) return
+    console.info(
+      `😴 Sleep as Android history for ${user}: ${sessions} session(s) under their own source, ` +
+        `${overwritten} of them restored from a copy, ${failed} record(s) skipped`,
+    )
+  } catch (error) {
+    console.error(`⚠️ Sleep as Android history failed for ${user}:`, error)
   }
 }
 
@@ -1034,7 +1048,10 @@ const main = async () => {
         console.error(`⚠️ Supersession re-materialization failed for ${user}:`, error)
       }
     }
-    for (const user of users) await rederiveHealthConnectHistory(user)
+    for (const user of users) {
+      await rederiveHealthConnectHistory(user)
+      await splitSleepAsAndroidSleeps(user)
+    }
     for (const user of users) {
       try {
         const { converted, deleted, kept } = await retireSingleLiftTypes(user)

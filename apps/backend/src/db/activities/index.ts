@@ -4,12 +4,13 @@ export {
   CROSS_MERGEABLE_CATEGORIES,
   findMergedGroupForActivity,
   isSupersedable,
+  leadingMembers,
   mergeOverlappingActivities,
-  pickOverrideWinner,
 } from './merge.ts'
 
 export {
   backfillSuperseded,
+  daysCovered,
   materializeSuperseded,
   materializeSupersededOnDays,
   rematerializeDayRowsOnce,
@@ -29,6 +30,7 @@ export {
   insertActivity,
   insertMergedActivity,
   insertOverride,
+  linkSleepCopiesToEdits,
   markActivityDetailSynced,
   mergeActivityData,
   migrateExerciseTypes,

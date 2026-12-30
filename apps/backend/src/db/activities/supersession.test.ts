@@ -87,4 +87,13 @@ describe('daysCovered', () => {
   test('a row without an end gives its start', () => {
     expect(daysCovered([{ start_time: new Date(0) }])).toEqual([new Date(0)])
   })
+
+  test('a sleep covers the day before it too', () => {
+    const start_time = new Date('2026-12-11T00:10:00Z')
+    expect(daysCovered([{ activity_type: 'sleep', start_time }])).toEqual([
+      new Date('2026-12-10T00:10:00Z'),
+      start_time,
+    ])
+    expect(daysCovered([{ activity_type: 'nap', start_time }])).toEqual([start_time])
+  })
 })

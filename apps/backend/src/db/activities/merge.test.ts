@@ -5,6 +5,7 @@ import type { Activity } from '../types.ts'
 import {
   blendData,
   blendGroupData,
+  leadingMembers,
   mergeGroupByPriority,
   mergeOverlappingActivities,
   pickOverrideWinner,
@@ -659,6 +660,220 @@ describe('mergeOverlappingActivities — doses of a routine logged at one instan
       expect(merged).toHaveLength(1)
       expect(merged[0].id).toBe('span')
       expect(merged[0].source_ids?.toSorted()).toEqual(['magnesium', 'short', 'span', 'vitamin-d'])
+    })
+  })
+})
+
+describe('mergeOverlappingActivities: a Sleep as Android sleep outranks the sleeps passed on from elsewhere', () => {
+  /** A Withings night comes from its export, which holds a total per phase and no timeline. */
+  const phases = (source: Activity['source']): Record<string, unknown> =>
+    source === 'withings'
+      ? { deep_sleep_seconds: 5400, light_sleep_seconds: 14_400, rem_sleep_seconds: 0 }
+      : { stages: [{ stage: 4 }] }
+  const sleep = (id: string, source: Activity['source'], start: string, end: string): Activity => ({
+    activity_type: 'sleep',
+    data: { ...phases(source), writer: id },
+    end_time: new Date(end),
+    id,
+    source,
+    start_time: new Date(start),
+    title: id,
+  })
+  const recording = sleep('recording', 'sleep_as_android', '2026-05-01T22:00:00Z', '2026-05-02T06:00:00Z')
+
+  test.each(['health_connect', 'withings', 'google_fit', 'google_health', 'apple_health'] as const)(
+    'keeps its own times, title and stages over a %s sleep that starts earlier and ends later',
+    (source) => {
+      const copy = sleep('copy', source, '2026-05-01T21:45:00Z', '2026-05-02T07:00:00Z')
+      for (const rows of [
+        [copy, recording],
+        [recording, copy],
+      ]) {
+        expect(mergeOverlappingActivities(rows)).toEqual([
+          { ...recording, source_ids: ['recording', 'copy'] },
+        ])
+      }
+    },
+  )
+
+  test('wins from a copy with the same start', () => {
+    const copy = sleep('copy', 'health_connect', '2026-05-01T22:00:00Z', '2026-05-02T07:00:00Z')
+    expect(mergeOverlappingActivities([copy, recording])[0]).toMatchObject({
+      end_time: recording.end_time,
+      id: 'recording',
+    })
+  })
+
+  test('two recordings stay two sleeps under one copy over both, which goes to the longer overlap', () => {
+    const first = sleep('first', 'sleep_as_android', '2026-05-03T22:00:00Z', '2026-05-03T23:00:00Z')
+    const second = sleep('second', 'sleep_as_android', '2026-05-04T00:00:00Z', '2026-05-04T05:00:00Z')
+    const copy = sleep('copy', 'withings', '2026-05-03T21:59:00Z', '2026-05-04T04:59:00Z')
+    expect(mergeOverlappingActivities([copy, first, second])).toEqual([
+      first,
+      { ...second, source_ids: ['second', 'copy'] },
+    ])
+  })
+
+  test('leaves a sleep that only touches the recording, or lies elsewhere, on its own', () => {
+    const before = sleep('before', 'health_connect', '2026-05-01T20:00:00Z', '2026-05-01T22:00:00Z')
+    const after = sleep('after', 'withings', '2026-05-02T06:00:00Z', '2026-05-02T07:30:00Z')
+    const nap = sleep('nap', 'health_connect', '2026-05-02T14:00:00Z', '2026-05-02T15:00:00Z')
+    expect(mergeOverlappingActivities([before, recording, after, nap])).toEqual([
+      before,
+      recording,
+      after,
+      nap,
+    ])
+  })
+
+  test('merges with a Garmin sleep as any two sleeps do, by start', () => {
+    const garminSleep = sleep('garmin', 'garmin', '2026-05-01T21:45:00Z', '2026-05-02T07:00:00Z')
+    expect(mergeOverlappingActivities([recording, garminSleep])[0]).toMatchObject({
+      id: 'garmin',
+      source_ids: ['garmin', 'recording'],
+    })
+  })
+
+  describe('a recording without sleep phases', () => {
+    const estimate: Activity = { ...recording, data: { stages: [{ stage: 1 }] }, id: 'estimate' }
+    const measured = sleep('measured', 'health_connect', '2026-05-01T22:30:00Z', '2026-05-02T05:45:00Z')
+
+    test.each([
+      ['the recording first', [estimate, measured]],
+      ['the recording last', [measured, estimate]],
+    ])('gives way to a passed-on sleep that has them: %s', (_name, rows) => {
+      expect(mergeOverlappingActivities(rows)).toEqual([
+        { ...measured, source_ids: ['measured', 'estimate'] },
+      ])
+    })
+
+    test('gives way to a Withings night, which holds totals per phase', () => {
+      const withings = sleep('withings', 'withings', '2026-05-01T22:30:00Z', '2026-05-02T05:45:00Z')
+      expect(mergeOverlappingActivities([estimate, withings])).toEqual([
+        { ...withings, source_ids: ['withings', 'estimate'] },
+      ])
+    })
+
+    test.each([
+      ['health_connect', { stages: [{ stage: 2 }] }],
+      ['withings', { deep_sleep_seconds: 0, light_sleep_seconds: 0, total_sleep_duration: 0 }],
+    ] as const)('still wins from a %s sleep without phases', (source, data) => {
+      const plain: Activity = { ...measured, data, id: 'plain', source }
+      expect(mergeOverlappingActivities([plain, estimate])).toEqual([
+        { ...estimate, source_ids: ['estimate', 'plain'] },
+      ])
+    })
+
+    test('and an earlier sleep without phases both give way to the one that has them', () => {
+      const plain = sleep('plain', 'withings', '2026-05-01T21:00:00Z', '2026-05-02T07:30:00Z')
+      delete plain.data
+      const [night, ...rest] = mergeOverlappingActivities([plain, estimate, measured])
+      expect(rest).toEqual([])
+      expect(night).toMatchObject({ end_time: measured.end_time, id: 'measured', title: 'measured' })
+      expect(night?.source_ids?.toSorted()).toEqual(['estimate', 'measured', 'plain'])
+    })
+
+    test('leads over a fragment of the night that has them, wherever it lies', () => {
+      const first = sleep('first', 'health_connect', '2026-05-01T22:00:00Z', '2026-05-01T22:05:00Z')
+      const half = sleep('half', 'withings', '2026-05-02T02:00:00Z', '2026-05-02T06:00:00Z')
+      expect(mergeOverlappingActivities([first, estimate, half])).toEqual([
+        { ...estimate, source_ids: ['estimate', 'first', 'half'] },
+      ])
+    })
+
+    test('stays when a passed-on sleep covers another recording but only the edge of this one', () => {
+      const covered = { ...estimate, end_time: new Date('2026-05-02T05:30:00Z'), id: 'covered' }
+      const edge = {
+        ...estimate,
+        end_time: new Date('2026-05-02T08:00:00Z'),
+        id: 'edge',
+        start_time: new Date('2026-05-02T05:40:00Z'),
+      }
+      const rows = mergeOverlappingActivities([covered, edge, measured])
+      expect(rows.flatMap((a) => a.source_ids ?? a.id).toSorted()).toEqual(['covered', 'edge', 'measured'])
+      expect(rows.find((a) => a.source_ids?.includes('covered'))?.id).toBe('measured')
+    })
+
+    test('merges with a Garmin sleep by start, whichever has phases', () => {
+      const garminSleep = sleep('garmin', 'garmin', '2026-05-01T23:00:00Z', '2026-05-02T05:00:00Z')
+      expect(mergeOverlappingActivities([estimate, garminSleep])[0]).toMatchObject({ id: 'estimate' })
+    })
+  })
+
+  describe('a recording the user edited', () => {
+    const copy = sleep('copy', 'health_connect', '2026-05-01T22:00:00Z', '2026-05-02T07:00:00Z')
+    const edit = (over: Partial<Activity> = {}): Activity => ({
+      ...sleep('edit', 'aurboda', '2026-05-01T22:40:00Z', '2026-05-02T05:30:00Z'),
+      override_target_ids: ['recording'],
+      ...over,
+    })
+
+    test.each([
+      ['with phases', recording, edit()],
+      ['without phases', { ...recording, data: {} }, edit({ data: undefined })],
+    ])('leads over the copy, as the user left it: %s', (_name, target, edited) => {
+      for (const categories of [undefined, new Map([['sleep', 'sleep']])]) {
+        const [night, ...rest] = mergeOverlappingActivities([copy, target, edited], categories)
+        expect(rest).toEqual([])
+        expect(night).toMatchObject({
+          end_time: edited.end_time,
+          id: 'edit',
+          start_time: edited.start_time,
+          title: 'edit',
+        })
+        expect(night?.data).toEqual(edited.data)
+        expect(night?.source_ids?.toSorted()).toEqual(['copy', 'edit', 'recording'])
+      }
+    })
+
+    test('takes along the copy it covers when its new times no longer overlap it', () => {
+      const moved = edit({
+        end_time: new Date('2026-05-02T10:00:00Z'),
+        override_target_ids: ['recording', 'copy'],
+        start_time: new Date('2026-05-02T08:00:00Z'),
+      })
+      for (const categories of [undefined, new Map([['sleep', 'sleep']])]) {
+        const [night, ...rest] = mergeOverlappingActivities([copy, recording, moved], categories)
+        expect(rest).toEqual([])
+        expect(night).toMatchObject({ end_time: moved.end_time, id: 'edit', start_time: moved.start_time })
+      }
+    })
+
+    test('stays apart from a copy that ends where it begins', () => {
+      const before = sleep('before', 'health_connect', '2026-05-01T20:00:00Z', '2026-05-01T22:40:00Z')
+      const rows = mergeOverlappingActivities([before, recording, edit()], new Map())
+      expect(rows.map((a) => a.id)).toEqual(['before', 'edit'])
+    })
+  })
+
+  describe('leadingMembers', () => {
+    const copy = sleep('copy', 'health_connect', '2026-05-01T22:00:00Z', '2026-05-02T07:00:00Z')
+    const estimate: Activity = { ...recording, data: { stages: [{ stage: 1 }] } }
+    const garminSleep = sleep('garmin', 'garmin', '2026-05-01T21:45:00Z', '2026-05-02T05:00:00Z')
+    const edit: Activity = { ...copy, id: 'edit', override_target_ids: ['recording'], source: 'aurboda' }
+
+    test.each([
+      ['the session with phases', [copy, recording], ['recording']],
+      ['the copy with phases over a session without', [copy, estimate], ['copy']],
+      ["the user's edit", [copy, recording, edit], ['edit']],
+      [
+        'a Garmin night and the session, without the copy',
+        [garminSleep, copy, recording],
+        ['garmin', 'recording'],
+      ],
+      ['every sleep where there is no session', [garminSleep, copy], ['garmin', 'copy']],
+    ])('are %s', (_name, members, ids) => {
+      expect(leadingMembers(members).map((a) => a.id)).toEqual(ids)
+    })
+  })
+
+  test('changes nothing for sleeps without a recording', () => {
+    const early = sleep('early', 'health_connect', '2026-05-01T21:45:00Z', '2026-05-02T05:00:00Z')
+    const late = sleep('late', 'withings', '2026-05-01T22:15:00Z', '2026-05-02T06:30:00Z')
+    expect(mergeOverlappingActivities([late, early])[0]).toMatchObject({
+      end_time: late.end_time,
+      id: 'early',
+      source_ids: ['early', 'late'],
     })
   })
 })

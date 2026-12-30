@@ -96,6 +96,32 @@ describe('getActivityNeighbors', () => {
     ])
   })
 
+  test('a Sleep as Android neighbor shows its own end and title, not those of its longer copy', async () => {
+    const session = row('session', '2026-09-18T21:00:00Z', 480, {
+      activity_type: 'sleep',
+      data: { stages: [{ stage: 5 }] },
+      source: 'sleep_as_android',
+      title: 'Sleep as Android',
+    })
+    const copy = row('copy', '2026-09-18T21:00:00Z', 510, {
+      activity_type: 'sleep',
+      source: 'health_connect',
+      title: 'Sleep',
+    })
+    vi.mocked(db.getActivityById).mockResolvedValue(current)
+    vi.mocked(db.findAdjacentActivity).mockResolvedValue(session)
+    vi.mocked(db.getOverlappingActivities).mockImplementation((_u, a) =>
+      Promise.resolve(a === session ? [copy, session] : [a]),
+    )
+
+    expect((await getActivityNeighbors('u', 'cur-garmin'))?.previous).toEqual({
+      end_time: session.end_time?.toISOString(),
+      id: 'merged:copy',
+      start_time: session.start_time.toISOString(),
+      title: 'Sleep as Android',
+    })
+  })
+
   test('same_field without a value on this activity → no neighbors, no lookups', async () => {
     vi.mocked(db.getActivityById).mockResolvedValue(prev)
 
