@@ -68,6 +68,7 @@ import net.aurboda.AddWhen
 import net.aurboda.AddWhenStore
 import net.aurboda.CatalogActivityType
 import net.aurboda.CatalogMetric
+import net.aurboda.CredentialsManager
 import net.aurboda.CustomMetricDefinition
 import net.aurboda.DataFieldDefinition
 import net.aurboda.DataResult
@@ -113,7 +114,6 @@ import net.aurboda.metricUnitOptions
 import net.aurboda.metricUnitToSend
 import net.aurboda.noticeAfterQueueChange
 import net.aurboda.observePendingEntries
-import net.aurboda.pendingEntryCount
 import net.aurboda.pendingEntrySenders
 import net.aurboda.postActivity
 import net.aurboda.postEntityComment
@@ -170,8 +170,7 @@ private val builtinMetrics = listOf(
 
 @Composable
 fun AddDataScreen(
-    apiUrl: String,
-    authToken: String,
+    credentials: CredentialsManager.Credentials,
     modifier: Modifier = Modifier,
     onOpenWebPage: (String) -> Unit = {},
 ) {
@@ -190,8 +189,8 @@ fun AddDataScreen(
         }
 
         when (selectedTab) {
-            0 -> AddActivityTab(apiUrl = apiUrl, authToken = authToken, onOpenWebPage = onOpenWebPage)
-            1 -> AddMetricTab(apiUrl = apiUrl, authToken = authToken)
+            0 -> AddActivityTab(credentials = credentials, onOpenWebPage = onOpenWebPage)
+            1 -> AddMetricTab(credentials = credentials)
         }
     }
 }
@@ -800,21 +799,21 @@ private fun SchemaDataFields(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PendingEntriesSection(
-    apiUrl: String,
-    authToken: String,
+    credentials: CredentialsManager.Credentials,
     onInUseListsChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var entries by remember { mutableStateOf(getPendingEntries(context)) }
+    val account = credentials.account
+    var entries by remember(account) { mutableStateOf(getPendingEntries(context, account)) }
     var editingEntry by remember { mutableStateOf<PendingEntry?>(null) }
     var editingTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
     var notice by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(context) {
-        entries = getPendingEntries(context)
+    DisposableEffect(context, account) {
+        entries = getPendingEntries(context, account)
         val stop = observePendingEntries(context) {
-            val queued = getPendingEntries(context)
+            val queued = getPendingEntries(context, account)
             notice = noticeAfterQueueChange(notice, entries, queued)
             entries = queued
         }
@@ -909,9 +908,9 @@ private fun PendingEntriesSection(
                             context,
                             entry.id,
                             getCachedActivityTypes(context),
-                            pendingEntrySenders(httpClient, apiUrl, authToken),
+                            pendingEntrySenders(httpClient, credentials),
                         )
-                        entries = getPendingEntries(context)
+                        entries = getPendingEntries(context, account)
                         if (attempt == null) {
                             notice = skippedRetryNotice(entries.find { it.id == entry.id })
                         } else if (
@@ -919,8 +918,8 @@ private fun PendingEntriesSection(
                             refreshInUseLists(
                                 context,
                                 httpClient,
-                                apiUrl,
-                                authToken,
+                                credentials.apiUrl,
+                                credentials.authToken,
                                 listOf(attempt.payload),
                                 getCachedActivityTypes(context),
                             )
@@ -932,7 +931,7 @@ private fun PendingEntriesSection(
                 OutlinedButton(onClick = {
                     notice = null
                     removePendingEntry(context, entry.id)
-                    entries = getPendingEntries(context)
+                    entries = getPendingEntries(context, account)
                 }) { Text("Delete") }
             }
         }
@@ -971,7 +970,7 @@ private fun PendingEntriesSection(
                             )
                         }
                     }
-                    entries = getPendingEntries(context)
+                    entries = getPendingEntries(context, account)
                     if (!edited) notice = skippedEditNotice(entries.find { it.id == currentEditing.id })
                     editingEntry = null
                 }) { Text("Save") }
@@ -1047,10 +1046,11 @@ private fun AddWhenChoice(
 
 @Composable
 private fun AddActivityTab(
-    apiUrl: String,
-    authToken: String,
+    credentials: CredentialsManager.Credentials,
     onOpenWebPage: (String) -> Unit = {},
 ) {
+    val apiUrl = credentials.apiUrl
+    val authToken = credentials.authToken
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -1273,7 +1273,7 @@ private fun AddActivityTab(
             TextButton(onClick = { showComment = true }) { Text("Add a comment") }
         }
 
-        val pendingCount = pendingEntryCount(context)
+        val pendingCount = getPendingEntries(context, credentials.account).size
         if (pendingCount > 0) {
             Text(
                 text = "$pendingCount pending entries waiting to sync",
@@ -1329,6 +1329,7 @@ private fun AddActivityTab(
                 val pendingEntry = PendingEntry(
                     data = PendingPayload.Activity(payload),
                     created_at = epochMillisToIso(nowEpochMillis()),
+                    account = credentials.account,
                 )
                 addPendingEntry(context, pendingEntry, claim = true)
                 AddWhenStore.remember(context, selectedType, whenMode)
@@ -1398,8 +1399,7 @@ private fun AddActivityTab(
         }
 
         PendingEntriesSection(
-            apiUrl = apiUrl,
-            authToken = authToken,
+            credentials = credentials,
             onInUseListsChanged = {
                 activityTypes = getCachedActivityTypes(context)
                 activityTypeCatalog = getCachedActivityTypeCatalog(context)
@@ -1410,9 +1410,10 @@ private fun AddActivityTab(
 
 @Composable
 private fun AddMetricTab(
-    apiUrl: String,
-    authToken: String,
+    credentials: CredentialsManager.Credentials,
 ) {
+    val apiUrl = credentials.apiUrl
+    val authToken = credentials.authToken
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -1522,7 +1523,7 @@ private fun AddMetricTab(
             )
         }
 
-        val pendingCount = pendingEntryCount(context)
+        val pendingCount = getPendingEntries(context, credentials.account).size
         if (pendingCount > 0) {
             Text(
                 text = "$pendingCount pending entries waiting to sync",
@@ -1566,6 +1567,7 @@ private fun AddMetricTab(
                         )
                     ),
                     created_at = epochMillisToIso(nowEpochMillis()),
+                    account = credentials.account,
                 )
                 addPendingEntry(context, pendingEntry, claim = true)
                 val adoptsCatalogMetric = catalogEntry?.inUse == false
@@ -1597,8 +1599,7 @@ private fun AddMetricTab(
         }
 
         PendingEntriesSection(
-            apiUrl = apiUrl,
-            authToken = authToken,
+            credentials = credentials,
             onInUseListsChanged = {
                 customMetrics = getCachedCustomMetrics(context)
                 metricCatalog = getCachedMetricCatalog(context)

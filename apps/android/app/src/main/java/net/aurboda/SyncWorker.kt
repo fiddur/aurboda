@@ -67,7 +67,7 @@ class SyncWorker(
     reporter.begin()
     return try {
       // Step 0: Process pending local data entries (Add Data offline queue)
-      processPendingData(credentials.apiUrl, credentials.authToken, reporter)?.let {
+      processPendingData(credentials, reporter)?.let {
         return stopRun(attemptAt, reporter, it)
       }
       refreshCachedPeople(applicationContext, httpClient, credentials.apiUrl, credentials.authToken)
@@ -222,15 +222,15 @@ class SyncWorker(
   }
 
   /**
-   * Process pending local data entries (activities and metrics queued offline).
+   * Process the account's pending local data entries (activities and metrics queued offline).
    * Successfully sent entries are removed; failures are left for the next sync cycle, except that
    * an entry the server refused is not sent again until the user edits it. An entry another sender
    * holds is left to that sender.
    *
    * @return non-null when the server's answer ends the whole run, with the rest of the queue kept.
    */
-  private suspend fun processPendingData(serverUrl: String, authToken: String, reporter: SyncProgressReporter): SyncStop? {
-    val queue = pendingQueueOf(getPendingEntries(applicationContext))
+  private suspend fun processPendingData(credentials: CredentialsManager.Credentials, reporter: SyncProgressReporter): SyncStop? {
+    val queue = pendingQueueOf(getPendingEntries(applicationContext, credentials.account))
     val entries = queue.toSend
     if (entries.isEmpty()) {
       reporter.updateStage(SyncStage.PendingData) {
@@ -247,7 +247,7 @@ class SyncWorker(
       )
     }
     val activityTypes = getCachedActivityTypes(applicationContext)
-    val senders = pendingEntrySenders(httpClient, serverUrl, authToken)
+    val senders = pendingEntrySenders(httpClient, credentials)
     val sentPayloads = mutableListOf<PendingPayload>()
     var sent = 0
     var failed = 0
@@ -274,7 +274,7 @@ class SyncWorker(
       val stop = syncStopOf(attempt.error.statusCode, attempt.error.message)
       if (countsAsEntryFailure(stop)) failed++
       if (stop != null) {
-        refreshInUseLists(applicationContext, httpClient, serverUrl, authToken, sentPayloads, activityTypes)
+        refreshInUseLists(applicationContext, httpClient, credentials.apiUrl, credentials.authToken, sentPayloads, activityTypes)
         reporter.updateStage(SyncStage.PendingData) {
           it.copy(
             status = SyncStageStatus.Failed,
@@ -285,7 +285,7 @@ class SyncWorker(
         return stop
       }
     }
-    refreshInUseLists(applicationContext, httpClient, serverUrl, authToken, sentPayloads, activityTypes)
+    refreshInUseLists(applicationContext, httpClient, credentials.apiUrl, credentials.authToken, sentPayloads, activityTypes)
     reporter.updateStage(SyncStage.PendingData) {
       it.copy(
         status = if (failed == 0) SyncStageStatus.Done else SyncStageStatus.Failed,

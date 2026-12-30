@@ -26,7 +26,12 @@ fun queueTreadmillActivity(
   context: Context,
   payload: PendingActivityPayload,
 ): PendingEntry {
-  val entry = PendingEntry(data = PendingPayload.Activity(payload), created_at = Instant.now().toString())
+  val entry =
+    PendingEntry(
+      data = PendingPayload.Activity(payload),
+      created_at = Instant.now().toString(),
+      account = CredentialsManager.lastAccount(context),
+    )
   addPendingEntry(context, entry, claim = true)
   return entry
 }
@@ -38,7 +43,9 @@ suspend fun sendQueuedTreadmillActivity(
   credentials: (Context) -> CredentialsManager.Credentials? = CredentialsManager::getCredentials,
 ) {
   try {
-    withContext(Dispatchers.IO) { sendClaimedActivity(context, httpClient, entry, credentials(context) ?: return@withContext) }
+    withContext(Dispatchers.IO) {
+      credentials(context)?.takeIf { it.account == entry.account }?.let { sendClaimedActivity(context, httpClient, entry, it) }
+    }
   } finally {
     releasePendingEntry(entry.id)
   }
