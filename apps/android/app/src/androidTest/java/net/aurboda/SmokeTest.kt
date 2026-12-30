@@ -30,7 +30,9 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 private const val SHADE_TEST_ID = 4711
-private const val TIMER_TAG = "activity_timer"
+
+/** Not the timer widget's own tag: coming back to the app takes away what has that tag and no running timer. */
+private const val ONGOING_TAG = "emulator-test-ongoing"
 
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
@@ -218,15 +220,15 @@ class SmokeTest {
    */
   private fun signedOutByTheServer() {
     showInShade(tag = null, isOngoing = false)
-    showInShade(tag = TIMER_TAG, isOngoing = true)
-    waitForShade(null, TIMER_TAG)
+    showInShade(tag = ONGOING_TAG, isOngoing = true)
+    waitForShade(null, ONGOING_TAG)
     val stored = storedCredentials()
     CredentialsManager.saveCredentials(instrumentation.targetContext, stored.serverUrl, stored.username, "aaaa-bbbb-cccc")
     compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
     compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { steps.shows(SESSION_REFUSED_MESSAGE) }
-    waitForShade(TIMER_TAG)
-    notificationManager.cancel(TIMER_TAG, SHADE_TEST_ID)
+    waitForShade(ONGOING_TAG)
+    notificationManager.cancel(ONGOING_TAG, SHADE_TEST_ID)
     steps.settle()
     steps.screenshot("signed-out")
   }
