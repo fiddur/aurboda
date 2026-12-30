@@ -8,6 +8,7 @@ import type { Notifier, RaiseNotificationInput } from './notifications.ts'
 import { getHealthConnectStreams } from '../db/index.ts'
 import { dayKey, daysBetween, dayStartInTz, shiftDayKey } from './day-keys.ts'
 import { getSettingsResponse } from './settings.ts'
+import { GARMIN_HC_ORIGIN, GRAVL_HC_ORIGIN, SLEEP_AS_ANDROID_HC_ORIGIN } from './source-identity.ts'
 import { sourceInfo } from './sync-alerts.ts'
 
 const BASELINE_DAYS = 60
@@ -57,12 +58,13 @@ const PHONE_APP = 'com.android.healthconnect.phone'
 
 const appNames = new Map([
   ['com.sec.android.app.shealth', 'Samsung Health'],
-  ['com.garmin.android.apps.connectmobile', 'Garmin Connect'],
+  [GARMIN_HC_ORIGIN, 'Garmin Connect'],
   [PHONE_APP, 'Your phone'],
+  [GRAVL_HC_ORIGIN, 'Gravl'],
   ['com.withings.wiscale2', 'Withings'],
   ['com.fitbit.FitbitMobile', 'Fitbit'],
   ['com.google.android.apps.fitness', 'Google Fit'],
-  ['com.urbandroid.sleep', 'Sleep as Android'],
+  [SLEEP_AS_ANDROID_HC_ORIGIN, 'Sleep as Android'],
   ['nl.appyhapps.healthsync', 'Health Sync'],
   ['com.ouraring.oura', 'Oura'],
   ['com.strava', 'Strava'],
@@ -96,8 +98,12 @@ const laterDay = (a: string, b: string | null): string => (b !== null && b > a ?
 
 const maxQuietDays = (days: number): number => 2 * days + 30
 
-/** Android gives the phone's own steps an app id that changes every week or two; the part before it stays. */
-const stableApp = (app: string): string => (app.startsWith(`${PHONE_APP}.`) ? PHONE_APP : app)
+/**
+ * What the phone counts itself has an app id whose last part has been seen to change every week or two. Before
+ * Health Connect's update of June 2026 it was `android`.
+ */
+const stableApp = (app: string): string =>
+  app === 'android' || app.startsWith(`${PHONE_APP}.`) ? PHONE_APP : app
 
 const isWatched = ({ app, record_type }: HealthConnectStream): boolean =>
   app !== '' && app !== 'net.aurboda' && !app.startsWith('net.aurboda.') && watchedTypes.has(record_type)

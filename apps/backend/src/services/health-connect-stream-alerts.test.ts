@@ -166,6 +166,15 @@ describe('stoppedStreams', () => {
       expect(stopped(streams)).toEqual([])
     })
 
+    it('goes on from the name Android used before', () => {
+      const streams = [
+        stream('StepsRecord', 10, { app: 'android' }),
+        stream('StepsRecord', 0, { app: `${PHONE}.def`, count: 10 }),
+      ]
+      expect(stopped(streams)).toEqual([])
+      expect(stopped([stream('StepsRecord', 7, { app: 'android' })])).toMatchObject([{ app: PHONE }])
+    })
+
     it('joins the days and takes the later arrival', () => {
       const streams = [
         stream('StepsRecord', 8, { app: `${PHONE}.def`, count: 4, received: 7 }),

@@ -118,7 +118,7 @@ export interface HealthConnectStream {
   record_type: string
   /** The UTC days with a record in the range, ascending `YYYY-MM-DD`. */
   days: string[]
-  /** The UTC day its newest record first arrived; null for rows from before `first_received_at` was kept. */
+  /** The newest UTC day on which one of its records first arrived; null for rows from before `first_received_at` was kept. */
   last_received_day: string | null
 }
 

@@ -275,7 +275,7 @@ counts whole UTC days. 0 turns it off.
   two days of them, are past N days and have a limit of at most 2 × N. A type that stopped later than those named
   can bring a second notification; one that did not, and passes a longer limit afterwards, does not. When the
   last of them to stop comes back, the others can be told once more.
-- **When it counts as quiet:** from its newest record, or from when that arrived if that is later.
+- **When it counts as quiet:** from its newest record, or from the last day a record of it first arrived if that is later.
 - **What raises nothing:**
   - Fewer than 3 days with new Health Connect data since it stopped. The phone is then off or not syncing.
     Readings the Aurboda app takes from a Bluetooth sensor count as new data too, so this alert still comes when
@@ -286,9 +286,10 @@ counts whole UTC days. 0 turns it off.
     tests, basal body temperature and sexual activity are never watched.
 
 The other watched types are steps, distance, active and total calories, floors climbed, heart rate, HRV, resting
-heart rate, blood oxygen, respiratory rate and sleep. Steps the phone counts itself come from
-`com.android.healthconnect.phone.<id>`, whose id Android changes every week or two, so they are followed as one
-app.
+heart rate, blood oxygen, respiratory rate and sleep. What the phone counts itself is followed as one app. It comes
+from `com.android.healthconnect.phone.<id>`, whose id has been seen to change every week or two, and came from
+`android` before Health Connect's update of June 2026
+([Android's docs](https://developer.android.com/health-and-fitness/health-connect/features/steps#attribution-change)).
 
 ### Source identity
 
