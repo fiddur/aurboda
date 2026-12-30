@@ -7,12 +7,19 @@
 import {
   assessmentTotals,
   type ChallengeBreakdownItem,
+  SCORECARD_AREA_POINTS_CAP,
   type ScorecardDefinition,
   type ScorecardRow,
 } from '@aurboda/api-spec'
 
 import type { Improvement } from './challenge-improvement.ts'
 
+import {
+  type Level,
+  MILESTONE_POINTS,
+  MILESTONE_SMOOTHED_POINTS,
+  type MilestoneRows,
+} from './challenge-milestones.ts'
 import { pointsFor, resolveLevel, type ScorecardSubject, weaker } from './scorecard/score.ts'
 import { pickOf, type Result, type ScorecardInputs, sourceResults, windowStart } from './scorecard/values.ts'
 
@@ -38,11 +45,16 @@ export interface AssessmentInput {
   subjectChanges: readonly Date[]
 }
 
+interface SmoothedResult extends Result {
+  /** A mean of several readings, and not one reading itself. */
+  mean: boolean
+}
+
 /**
  * Every reading as the mean of the readings in the seven days up to it, when those are at least three, so that
  * one good night of resting heart rate or one odd weighing does not decide a challenge.
  */
-export const smoothed = (results: readonly Result[]): Result[] => {
+export const smoothed = (results: readonly Result[]): SmoothedResult[] => {
   let first = 0
   let sum = 0
   return results.map(({ at, value }, i) => {
@@ -52,13 +64,14 @@ export const smoothed = (results: readonly Result[]): Result[] => {
       first += 1
     }
     const readings = i - first + 1
-    return { at, value: readings >= SMOOTHED_READINGS ? sum / readings : value }
+    const mean = readings >= SMOOTHED_READINGS
+    return { at, mean, value: mean ? sum / readings : value }
   })
 }
 
 /** One side of a test from its start value on. */
 interface Track {
-  changes: Result[]
+  changes: SmoothedResult[]
   /** The day the start value is from; empty when it is from before the challenge */
   day: string
   start: Result
@@ -72,7 +85,7 @@ const trackOf = (source: ScorecardRow['source'], row: ScorecardRow, period: Peri
   const next = (held: number, value: number): number =>
     pick === 'latest' ? value : pick === 'higher' ? Math.max(held, value) : Math.min(held, value)
   const results = sourceResults(source, inputs)
-  const levels = pick === 'latest' ? smoothed(results) : results
+  const levels = pick === 'latest' ? smoothed(results) : results.map((result) => ({ ...result, mean: false }))
   const since = windowStart(start, row.window_months)
   const before = levels.filter(({ at }) => at > since && at < start)
   const inside = levels.filter(({ at }) => at >= start && at < end)
@@ -87,9 +100,9 @@ const trackOf = (source: ScorecardRow['source'], row: ScorecardRow, period: Peri
   const startValue = from.map(({ value }) => value).reduce(next)
   let held = startValue
   return {
-    changes: later.map(({ at, value }) => {
+    changes: later.map(({ at, mean, value }) => {
       held = next(held, value)
-      return { at, value: held }
+      return { at, mean, value: held }
     }),
     day,
     start: { at: day === '' ? start : last.at, value: startValue },
@@ -105,7 +118,13 @@ interface RowTrack {
   baseline: number | null
   changes: PointsChange[]
   id: string
+  /** The points from the start value on, each time they changed, with the result they are from. */
+  levels: Level[]
+  /** The latest result counts as the mean of a week's readings. */
+  smoothed: boolean
 }
+
+type RowInput = Omit<AssessmentInput, 'bucketOf'>
 
 const byTime = <T extends { at: Date }>(items: readonly T[]): T[] =>
   items.toSorted((a, b) => a.at.getTime() - b.at.getTime())
@@ -119,9 +138,9 @@ const startedSides = (row: ScorecardRow, period: Period): Track[] => {
   return tracks.filter(({ day }) => day === first)
 }
 
-const rowTrack = (row: ScorecardRow, input: AssessmentInput): RowTrack => {
+const rowTrack = (row: ScorecardRow, input: RowInput): RowTrack => {
   const { dayOf, end, subjectAt, subjectChanges } = input
-  const noResult = { baseline: null, changes: [], id: row.id }
+  const noResult = { baseline: null, changes: [], id: row.id, levels: [], smoothed: false }
   const sides = startedSides(row, input)
   if (sides.length === 0) return noResult
 
@@ -145,21 +164,36 @@ const rowTrack = (row: ScorecardRow, input: AssessmentInput): RowTrack => {
     changes.map(({ at, value }) => ({ at, result: { side, value } })),
   )
   let points = baseline
+  const levels: Level[] = [{ at: startedAt, value: baseline }]
   const changes = byTime([...measured, ...weighed.slice(onFirstDay.length)]).map(({ at, result }) => {
     if (result) held[result.side] = result.value
+    const before = points
     points = pointsAt(at) ?? points
+    if (points !== before) {
+      const level = result ? { at } : { at: levels[levels.length - 1].at, rescored: true }
+      levels.push({ ...level, value: points })
+    }
     return { at, points }
   })
-  return { baseline, changes, id: row.id }
+  return {
+    baseline,
+    changes,
+    id: row.id,
+    levels,
+    smoothed: sides.some((side) => side.changes.at(-1)?.mean === true),
+  }
 }
+
+const rowTracks = (input: RowInput): RowTrack[] =>
+  input.definition.areas.flatMap((area) =>
+    area.rows.filter((row) => row.reference).map((row) => rowTrack(row, input)),
+  )
 
 const round2 = (value: number): number => Math.round(value * 100) / 100 || 0
 
 export const assessmentSeries = (input: AssessmentInput): Assessment => {
   const { bucketOf, definition } = input
-  const rows = definition.areas.flatMap((area) =>
-    area.rows.filter((row) => row.reference).map((row) => rowTrack(row, input)),
-  )
+  const rows = rowTracks(input)
   const points = new Map(rows.map(({ baseline, id }) => [id, baseline]))
   const breakdown = (): ChallengeBreakdownItem[] =>
     rows.map(({ baseline, id }) => ({ baseline, current: points.get(id) ?? null, id }))
@@ -179,4 +213,31 @@ export const assessmentSeries = (input: AssessmentInput): Assessment => {
   })
   const { baseline, current } = assessmentTotals(definition, breakdown())
   return { baseline, breakdown: breakdown(), buckets, current, total }
+}
+
+/** The tests with a start value, for what the member got better at, in the points that count. */
+export const assessmentMilestoneRows = (input: RowInput): MilestoneRows => {
+  const rows = rowTracks(input)
+  const breakdown = rows.map(({ baseline, id, levels }) => ({
+    baseline,
+    current: levels.at(-1)?.value ?? null,
+    id,
+  }))
+  return {
+    rows: rows.flatMap(({ id, levels, smoothed: isMean }) =>
+      levels.length === 0
+        ? []
+        : [
+            {
+              id,
+              levels: levels.map((level) => ({
+                ...level,
+                value: Math.min(level.value, SCORECARD_AREA_POINTS_CAP),
+              })),
+              step: isMean ? MILESTONE_SMOOTHED_POINTS : MILESTONE_POINTS,
+            },
+          ],
+    ),
+    total: assessmentTotals(input.definition, breakdown).total,
+  }
 }

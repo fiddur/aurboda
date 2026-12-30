@@ -13,6 +13,7 @@ import {
   challengeStandingsResponseSchema,
   createChallengeBodySchema,
   joinChallengeBodySchema,
+  updateChallengeParticipationBodySchema,
 } from '../schemas/challenges.ts'
 import { deleteResponseSchema, errorResponse } from './responses.ts'
 
@@ -91,6 +92,25 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Leave a challenge',
+      tags: ['Challenges'],
+    },
+    patch: {
+      description:
+        "Change the caller's own part in a joined challenge: whether their improvements are posted in its comment thread (announce_updates). The host sets the same on PUT /challenges/{id}.",
+      requestBody: { content: { 'application/json': { schema: updateChallengeParticipationBodySchema } } },
+      requestParams: {
+        path: z.object({ id: z.string().uuid().meta({ description: 'Participation ID' }) }),
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: challengeParticipationResponseSchema } },
+          description: 'The participation as it is now',
+        },
+        400: errorResponse('Invalid body'),
+        404: errorResponse('Participation not found'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Change a joined challenge',
       tags: ['Challenges'],
     },
   },

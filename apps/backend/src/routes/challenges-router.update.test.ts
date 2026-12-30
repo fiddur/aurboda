@@ -10,6 +10,7 @@ vi.mock('../db/index.ts', async (importOriginal) => ({
   getChallengeById: vi.fn(),
   listChallengeMembers: vi.fn(),
   listChallengeParticipations: vi.fn(),
+  listEnabledChallengeUpdates: vi.fn(async () => []),
   updateChallenge: vi.fn(),
   updateChallengeParticipationSnapshot: vi.fn(),
 }))

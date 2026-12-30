@@ -46,6 +46,7 @@ import {
   buildProfileUrl,
   buildShareUrl,
 } from './share-urls.ts'
+import { isPublicToVisibility } from './visibility.ts'
 
 export interface QuantMetric {
   key: string
@@ -272,7 +273,7 @@ export const buildChallengeListItem = (
 ): QuantChallengeDocument => {
   const { key, unit } = quantMetricForSpec(challenge.spec)
   return {
-    aurboda: { spec: specToApi(challenge.spec) },
+    aurboda: { spec: specToApi(challenge.spec), visibility: isPublicToVisibility(challenge.is_public) },
     bucket: challengeBucket(challenge.spec, challenge.start_ts, challenge.end_ts),
     endTime: challenge.end_ts.toISOString(),
     host: {

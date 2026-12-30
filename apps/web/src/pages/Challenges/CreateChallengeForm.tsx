@@ -5,6 +5,7 @@ import {
   type ChallengeAggregation,
   type ChallengeBucketSizeChoice,
   type CreateChallengeBody,
+  isChangeAggregation,
   type ShareVisibility,
 } from '@aurboda/api-spec'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -27,6 +28,7 @@ import { joinNames } from '../Fitness/fitnessModel'
 import { useScorecard, useScorecardTemplates } from '../Fitness/queries'
 import { SETS_PATH, STRENGTH_TYPE } from '../Strength/constants'
 import { assessmentOptions, cardProblem, cardSize } from './assessment-card'
+import { UPDATES_HINT, UPDATES_LABEL } from './ChallengeUpdates'
 import {
   browserTz,
   dateToEndIso,
@@ -256,15 +258,17 @@ function ExerciseFields({ form, onChange }: { form: SpecForm; onChange: (form: S
 }
 
 /** What is measured, and how it becomes a score. */
-function SourceFields({
-  form,
-  measurableTypeDef,
-  onChange,
-}: {
-  form: SpecForm
-  measurableTypeDef: ActivityTypeDefinition | undefined
-  onChange: (change: SpecChange) => void
-}) {
+function SourceFields({ form, onChange }: { form: SpecForm; onChange: (change: SpecChange) => void }) {
+  const { data: activityTypes = [] } = useQuery({
+    queryFn: fetchActivityTypeDefinitions,
+    queryKey: ['activityTypeDefinitions'],
+    staleTime: 5 * 60 * 1000,
+  })
+  const measurableTypeDef =
+    form.source_type === 'activity_type' && form.pattern
+      ? measurableTypes(activityTypes).find((d) => d.name === form.pattern)
+      : undefined
+
   return (
     <>
       <label>
@@ -368,6 +372,35 @@ function StartingPoints({
   )
 }
 
+const Checkbox = ({
+  checked,
+  hint,
+  label,
+  onChange,
+}: {
+  checked: boolean
+  hint: string
+  label: string
+  onChange: (checked: boolean) => void
+}) => (
+  <label class="challenge-checkbox">
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onChange((e.target as HTMLInputElement).checked)}
+    />
+    <span>
+      {label}
+      <small>{hint} You can change this later.</small>
+    </span>
+  </label>
+)
+
+function StartNote({ bucketSize, form }: { bucketSize: ChallengeBucketSizeChoice; form: SpecForm }) {
+  const note = isScorable(form) ? sharingNote(buildSpec(form, bucketSize)) : undefined
+  return note ? <p class="challenge-start-note">You take part yourself. {note}</p> : null
+}
+
 export function CreateChallengeForm({
   onCancel,
   onCreated,
@@ -386,16 +419,7 @@ export function CreateChallengeForm({
   const [bucketSize, setBucketSize] = useState<ChallengeBucketSizeChoice>('auto')
   const [visibility, setVisibility] = useState<ShareVisibility>('unlisted')
   const [announceWinner, setAnnounceWinner] = useState(true)
-
-  const { data: activityTypes = [] } = useQuery({
-    queryFn: fetchActivityTypeDefinitions,
-    queryKey: ['activityTypeDefinitions'],
-    staleTime: 5 * 60 * 1000,
-  })
-  const measurableTypeDef =
-    form.source_type === 'activity_type' && form.pattern
-      ? measurableTypes(activityTypes).find((d) => d.name === form.pattern)
-      : undefined
+  const [updatesChoice, setUpdatesChoice] = useState<boolean>()
 
   const change = (c: SpecChange) => setForm((f) => changeSpec(f, c))
 
@@ -409,6 +433,7 @@ export function CreateChallengeForm({
     onError: () => alert('Failed to create the challenge. Please try again.'),
     onSuccess: (challenge) => {
       setName('')
+      setUpdatesChoice(undefined)
       if (startingPoint === 'custom') {
         setForm((f) => ({ ...changeSpec(f, { kind: 'pattern', pattern: '' }), unit: '' }))
       } else {
@@ -436,13 +461,18 @@ export function CreateChallengeForm({
     applyRange(threeMonthRange())
   }
 
+  /** Undefined where there is no improvement to post. */
+  const postUpdates = isChangeAggregation(form.aggregation)
+    ? (updatesChoice ?? visibility === 'unlisted')
+    : undefined
+
   const canSubmit = name.trim() && isScorable(form) && !createMutation.isPending
-  const note = isScorable(form) ? sharingNote(buildSpec(form, bucketSize)) : undefined
 
   const handleSubmit = (e: Event) => {
     e.preventDefault()
     if (!canSubmit) return
     createMutation.mutate({
+      announce_updates: postUpdates,
       announce_winner: announceWinner,
       end_ts: dateToEndIso(endDate),
       name: name.trim(),
@@ -465,9 +495,7 @@ export function CreateChallengeForm({
       {startingPoint === 'assessment' && <AssessmentFields form={form} onChange={fillIn} />}
       {startingPoint === 'strength' && <StrengthFields form={form} onChange={fillIn} />}
       {startingPoint === 'exercise' && <ExerciseFields form={form} onChange={fillIn} />}
-      {startingPoint === 'custom' && (
-        <SourceFields form={form} measurableTypeDef={measurableTypeDef} onChange={change} />
-      )}
+      {startingPoint === 'custom' && <SourceFields form={form} onChange={change} />}
 
       <div class="challenge-create-row">
         <label>
@@ -515,19 +543,22 @@ export function CreateChallengeForm({
         value={visibility}
         onChange={setVisibility}
       />
-      {note && <p class="challenge-start-note">You take part yourself. {note}</p>}
+      <StartNote bucketSize={bucketSize} form={form} />
 
-      <label class="challenge-checkbox">
-        <input
-          type="checkbox"
-          checked={announceWinner}
-          onChange={(e) => setAnnounceWinner((e.target as HTMLInputElement).checked)}
+      <Checkbox
+        checked={announceWinner}
+        hint="Posts the final standings, tagging the winner."
+        label="Announce the winner to my feed when it ends"
+        onChange={setAnnounceWinner}
+      />
+      {postUpdates !== undefined && (
+        <Checkbox
+          checked={postUpdates}
+          hint={UPDATES_HINT}
+          label={UPDATES_LABEL}
+          onChange={setUpdatesChoice}
         />
-        <span>
-          Announce the winner to my feed when it ends
-          <small>Posts the final standings, tagging the winner. You can change this later.</small>
-        </span>
-      </label>
+      )}
 
       <div class="create-panel-actions">
         <button type="submit" class="btn-primary" disabled={!canSubmit}>

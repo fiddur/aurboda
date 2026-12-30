@@ -8,6 +8,7 @@ import type {
 import { createHash } from 'node:crypto'
 
 import type { ImprovementWindow } from './challenge-improvement-data.ts'
+import type { MilestoneRows } from './challenge-milestones.ts'
 
 import {
   expandActivityTypes,
@@ -16,7 +17,13 @@ import {
   getTimeBucketStarts,
   getUserSettings,
 } from '../db/index.ts'
-import { type Assessment, assessmentSeries, smoothed } from './challenge-assessment.ts'
+import {
+  type Assessment,
+  type AssessmentInput,
+  assessmentMilestoneRows,
+  assessmentSeries,
+  smoothed,
+} from './challenge-assessment.ts'
 import { dayEndInTz, dayKey } from './day-keys.ts'
 import { loadExerciseCatalog } from './exercise-catalog.ts'
 import { readStampInputs } from './fitness-score-metrics/refresh.ts'
@@ -46,13 +53,36 @@ const endOfToday = (now: Date, tz: string): Date => dayEndInTz(dayKey(now, tz), 
 const resultTimes = ({ metrics, records }: ScorecardInputs): Date[] =>
   [...metrics.values(), ...records.values()].flatMap((list) => list.map(({ time }) => time))
 
+type LoadedInputs = Awaited<ReturnType<typeof loadScorecardInputs>>
+
+const assessmentInput = (
+  definition: ScorecardDefinition,
+  { inputs, subjectAt, subjectChanges, weights }: LoadedInputs,
+  { end, start, tz }: AssessmentWindow,
+): Omit<AssessmentInput, 'bucketOf'> => {
+  const bodyweightAt = bodyweightLookup(smoothed(weights).map(({ at, value }) => [at, value]))
+  return {
+    dayOf: (time) => dayKey(time, tz),
+    definition,
+    end,
+    inputs,
+    start,
+    subjectAt: (time) => {
+      const bodyweight = bodyweightAt(time)
+      return { ...subjectAt(time), ...(bodyweight !== undefined && { bodyweight_kg: bodyweight }) }
+    },
+    subjectChanges,
+  }
+}
+
 const scoreAssessment = async (
   user: string,
   definition: ScorecardDefinition,
-  loaded: Awaited<ReturnType<typeof loadScorecardInputs>>,
-  { bucketSize, end, start, tz }: AssessmentWindow,
+  loaded: LoadedInputs,
+  window: AssessmentWindow,
   now: Date,
 ): Promise<Assessment> => {
+  const { bucketSize, end, start, tz } = window
   const times = [
     ...new Set([...resultTimes(loaded.inputs), ...loaded.subjectChanges].map((time) => time.getTime())),
   ].filter((time) => time >= start.getTime() && time < end.getTime())
@@ -63,20 +93,10 @@ const scoreAssessment = async (
     bucketSize,
     tz,
   )
-  const bodyweightAt = bodyweightLookup(smoothed(loaded.weights).map(({ at, value }) => [at, value]))
   const buckets = new Map(times.map((time, i) => [time, starts[i].toISOString()]))
   return assessmentSeries({
+    ...assessmentInput(definition, loaded, window),
     bucketOf: (time) => buckets.get(time.getTime()) ?? time.toISOString(),
-    dayOf: (time) => dayKey(time, tz),
-    definition,
-    end,
-    inputs: loaded.inputs,
-    start,
-    subjectAt: (time) => {
-      const bodyweight = bodyweightAt(time)
-      return { ...loaded.subjectAt(time), ...(bodyweight !== undefined && { bodyweight_kg: bodyweight }) }
-    },
-    subjectChanges: loaded.subjectChanges,
   })
 }
 
@@ -95,27 +115,40 @@ const lastResultChange = async (
   return latest.length === 0 ? null : new Date(Math.max(...latest))
 }
 
+const loadAssessment = async (
+  user: string,
+  definition: ScorecardDefinition,
+  window: AssessmentWindow,
+  now: Date,
+): Promise<{ from: Date; loaded: LoadedInputs; until: Date }> => {
+  const from = windowStart(window.start, longestWindow(definition))
+  const until = earlier(new Date(window.end.getTime() - 1), endOfToday(now, window.tz))
+  const deps = defaultScorecardLoadDeps()
+  return { from, loaded: await loadScorecardInputs(user, definition.areas, until, now, deps, from), until }
+}
+
 export const resolveAssessment = async (
   user: string,
   definition: ScorecardDefinition,
   window: AssessmentWindow,
   now: Date,
 ): Promise<Assessment & { last_updated: string | null }> => {
-  const from = windowStart(window.start, longestWindow(definition))
-  const until = earlier(new Date(window.end.getTime() - 1), endOfToday(now, window.tz))
-  const loaded = await loadScorecardInputs(
-    user,
-    definition.areas,
-    until,
-    now,
-    defaultScorecardLoadDeps(),
-    from,
-  )
+  const { from, loaded, until } = await loadAssessment(user, definition, window, now)
   const [assessment, changed] = await Promise.all([
     scoreAssessment(user, definition, loaded, window, now),
     lastResultChange(user, definition, loaded.inputs, from, until),
   ])
   return { ...assessment, last_updated: (assessment.baseline !== null && changed?.toISOString()) || null }
+}
+
+export const resolveAssessmentMilestoneRows = async (
+  user: string,
+  definition: ScorecardDefinition,
+  window: AssessmentWindow,
+  now: Date,
+): Promise<MilestoneRows> => {
+  const { loaded } = await loadAssessment(user, definition, window, now)
+  return assessmentMilestoneRows(assessmentInput(definition, loaded, window))
 }
 
 /** A string that stays the same while nothing the member's assessment follows from has changed. */

@@ -177,6 +177,7 @@ export const defaultUploadHandlers = (webHost: string): UploadHandlers => ({
 })
 
 export interface RunUploadDeps {
+  announcedChallengeUrls: (user: string) => Promise<ReadonlySet<string>>
   apiBaseUrl: string
   webHost: string
   handlers: UploadHandlers
@@ -232,7 +233,12 @@ export const runUpload = async (
           : failed(400, UNPROCESSABLE_IMAGE)
       }
       return stored({
-        challenge: serializeChallenge(result.record, deps.webHost, user),
+        challenge: serializeChallenge(
+          result.record,
+          deps.webHost,
+          user,
+          await deps.announcedChallengeUrls(user),
+        ),
         target: 'challenge_banner',
       })
     }

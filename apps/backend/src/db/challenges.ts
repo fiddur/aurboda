@@ -320,6 +320,38 @@ export const listPublicChallenges = async (user: string): Promise<ChallengeRecor
   return result.rows.map(mapChallenge)
 }
 
+const CHANGE_AGGREGATIONS = ['pct_change', 'change'] satisfies ChallengeAggregation[]
+
+/** Hosted challenges scored by improvement that the host takes part in, begun and not ended before `endedAfter`. */
+export const listRunningChangeChallenges = async (
+  user: string,
+  window: { endedAfter: Date; startedBefore: Date },
+): Promise<ChallengeRecord[]> => {
+  const result = await query<ChallengeRow>(
+    user,
+    `SELECT ${CHALLENGE_SELECT_COLUMNS} FROM challenges
+     WHERE aggregation = ANY($1) AND start_ts <= $2 AND end_ts > $3
+       AND EXISTS (SELECT 1 FROM challenge_members m
+                    WHERE m.challenge_id = challenges.id AND m.local_user = $4 AND m.status = 'active')`,
+    [CHANGE_AGGREGATIONS, window.startedBefore, window.endedAfter, user],
+  )
+  return result.rows.map(mapChallenge)
+}
+
+/** Active participations in challenges scored by improvement, begun and not ended before `endedAfter`. */
+export const listRunningChangeParticipations = async (
+  user: string,
+  window: { endedAfter: Date; startedBefore: Date },
+): Promise<ChallengeParticipationRecord[]> => {
+  const result = await query<ParticipationRow>(
+    user,
+    `SELECT ${PARTICIPATION_COLUMNS} FROM challenge_participations
+     WHERE status = 'active' AND aggregation = ANY($1) AND start_ts <= $2 AND end_ts > $3`,
+    [CHANGE_AGGREGATIONS, window.startedBefore, window.endedAfter],
+  )
+  return result.rows.map(mapParticipation)
+}
+
 export const getChallengeById = async (user: string, id: string): Promise<ChallengeRecord | null> => {
   const result = await query<ChallengeRow>(
     user,
@@ -823,6 +855,8 @@ export const deleteChallengeParticipation = async (
     `WITH deleted AS (
        DELETE FROM challenge_participations WHERE id = $1
        RETURNING id, challenge_url, data_token
+     ), updates AS (
+       DELETE FROM challenge_updates WHERE challenge_url IN (SELECT challenge_url FROM deleted)
      ), tomb AS (
        INSERT INTO challenge_left (challenge_url, last_data_token)
        SELECT challenge_url, data_token FROM deleted

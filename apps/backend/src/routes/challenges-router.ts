@@ -37,9 +37,12 @@ import {
   joinChallengeBodySchema,
   type UpdateChallengeBody,
   updateChallengeBodySchema,
+  type UpdateChallengeParticipationBody,
+  updateChallengeParticipationBodySchema,
   type JoinedChallengeResponse,
 } from '@aurboda/api-spec'
 
+import type { ChallengeRecord } from '../db/index.ts'
 import type { AdminSay } from '../services/bearer-user.ts'
 import type { DiscoverChallenges } from '../services/challenge-discovery.ts'
 import type { FeedDeliver } from './feed-router.ts'
@@ -47,7 +50,6 @@ import type { FeedDeliver } from './feed-router.ts'
 import { singleUpload } from '../api/upload.ts'
 import {
   createChallenge,
-  deleteChallenge,
   deleteChallengeBanner,
   getChallengeById,
   listChallenges,
@@ -75,6 +77,13 @@ import {
   setChallengeThreadEntryHidden,
 } from '../services/challenge-thread.ts'
 import { LOCKED_MESSAGES, updateHostedChallenge } from '../services/challenge-update.ts'
+import {
+  announcedChallengeUrls,
+  deleteHostedChallenge,
+  hostedChallengeUrl,
+  switchChallengeUpdates,
+  setParticipationUpdates,
+} from '../services/challenge-updates-switch.ts'
 import { getHostedChallengeMembers, getHostedChallengeStandings } from '../services/hosted-challenge.ts'
 import {
   createJoinedChallengeDeps,
@@ -108,10 +117,16 @@ export const createChallengesRouter = (
   const { adminSay = { acts: async () => false, sees: async () => false } } = threadOpts
   const joined = threadOpts.joined ?? createJoinedChallengeDeps()
 
+  const presented = async (user: string, record: ChallengeRecord) =>
+    serializeChallenge(record, webHost, user, await announcedChallengeUrls(user))
+
   router.get<Record<string, never>, ChallengesResponse>('/', authMiddleware, async (req, res) => {
     const user = req.user!
-    const records = await listChallenges(user)
-    res.json({ challenges: records.map((r) => serializeChallenge(r, webHost, user)), success: true })
+    const [records, announced] = await Promise.all([listChallenges(user), announcedChallengeUrls(user)])
+    res.json({
+      challenges: records.map((r) => serializeChallenge(r, webHost, user, announced)),
+      success: true,
+    })
   })
 
   router.post<Record<string, never>, ChallengeResponse, CreateChallengeBody>(
@@ -138,7 +153,12 @@ export const createChallengesRouter = (
         kind: 'local',
         local_user: user,
       })
-      res.json({ challenge: serializeChallenge(record, webHost, user), success: true })
+      await switchChallengeUpdates(
+        user,
+        { challenge_url: hostedChallengeUrl(webHost, user, record.slug), spec: record.spec },
+        req.body.announce_updates,
+      )
+      res.json({ challenge: await presented(user, record), success: true })
     },
   )
 
@@ -277,7 +297,7 @@ export const createChallengesRouter = (
     const user = req.user!
     const record = await getChallengeById(user, req.params.id)
     if (!record) return res.status(404).json({ error: 'Challenge not found', success: false })
-    res.json({ challenge: serializeChallenge(record, webHost, user), success: true })
+    res.json({ challenge: await presented(user, record), success: true })
   })
 
   router.put<{ id: string }, ChallengeResponse, UpdateChallengeBody>(
@@ -309,13 +329,19 @@ export const createChallengesRouter = (
       if (result.status !== 'updated') {
         return res.status(409).json({ error: LOCKED_MESSAGES[result.status], success: false })
       }
-      res.json({ challenge: serializeChallenge(result.record, webHost, user), success: true })
+      const { slug, spec } = result.record
+      await switchChallengeUpdates(
+        user,
+        { challenge_url: hostedChallengeUrl(webHost, user, slug), spec },
+        b.announce_updates,
+      )
+      res.json({ challenge: await presented(user, result.record), success: true })
     },
   )
 
   router.delete<{ id: string }, ChallengeResponse>('/:id', authMiddleware, async (req, res) => {
     const user = req.user!
-    const deleted = await deleteChallenge(user, req.params.id)
+    const deleted = await deleteHostedChallenge(user, req.params.id, webHost)
     if (!deleted) return res.status(404).json({ error: 'Challenge not found', success: false })
     res.json({ success: true })
   })
@@ -340,7 +366,7 @@ export const createChallengesRouter = (
           ? res.status(404).json({ error: 'Challenge not found', success: false })
           : res.status(400).json({ error: 'Could not process image', success: false })
       }
-      res.json({ challenge: serializeChallenge(result.record, webHost, user), success: true })
+      res.json({ challenge: await presented(user, result.record), success: true })
     },
   )
 
@@ -352,7 +378,7 @@ export const createChallengesRouter = (
     await deleteChallengeBanner(user, req.params.id)
     const record = await getChallengeById(user, req.params.id)
     if (!record) return res.status(404).json({ error: 'Challenge not found', success: false })
-    res.json({ challenge: serializeChallenge(record, webHost, user), success: true })
+    res.json({ challenge: await presented(user, record), success: true })
   })
 
   router.get<{ id: string }, ChallengeStandingsResponse, unknown, ChallengeStandingsQuery>(
@@ -396,8 +422,11 @@ export const createChallengesRouter = (
     authMiddleware,
     async (req, res) => {
       const user = req.user!
-      const records = await listParticipationsFresh(user, { webHost })
-      res.json({ participations: records.map(serializeParticipation), success: true })
+      const [records, announced] = await Promise.all([
+        listParticipationsFresh(user, { webHost }),
+        announcedChallengeUrls(user),
+      ])
+      res.json({ participations: records.map((p) => serializeParticipation(p, announced)), success: true })
     },
   )
 
@@ -414,8 +443,12 @@ export const createChallengesRouter = (
           user,
           webHost,
         })
+        await switchChallengeUpdates(user, participation, req.body.announce_updates)
         await thread.remote?.afterJoin(user, participation)
-        res.json({ participation: serializeParticipation(participation), success: true })
+        res.json({
+          participation: serializeParticipation(participation, await announcedChallengeUrls(user)),
+          success: true,
+        })
       } catch (error) {
         if (error instanceof JoinChallengeError) {
           return res.status(joinErrorStatus(error)).json({ error: error.message, success: false })
@@ -432,6 +465,17 @@ export const createChallengesRouter = (
       const result = await getJoinedChallenge(joined, req.user!, req.params.id, { webHost })
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
       res.json(result.response)
+    },
+  )
+
+  router.patch<{ id: string }, ChallengeParticipationResponse, UpdateChallengeParticipationBody>(
+    '/participations/:id',
+    authMiddleware,
+    validateBody(updateChallengeParticipationBodySchema),
+    async (req, res) => {
+      const participation = await setParticipationUpdates(req.user!, req.params.id, req.body.announce_updates)
+      if (!participation) return res.status(404).json({ error: 'Participation not found', success: false })
+      res.json({ participation, success: true })
     },
   )
 

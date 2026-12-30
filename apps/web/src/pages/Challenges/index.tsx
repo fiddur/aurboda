@@ -44,6 +44,7 @@ import {
   discoveredHostLabel,
   groupChallengeItems,
 } from './challenge-status'
+import { hasUpdates, UpdatesSwitch } from './ChallengeUpdates'
 import { CreateChallengeForm } from './CreateChallengeForm'
 import { joinPagePath } from './join-query'
 import { joinedChallengeHref } from './joined-link'
@@ -195,6 +196,14 @@ function HostedRow({ challenge, now }: { challenge: Challenge; now: Date }) {
             />
             Announce winner
           </label>
+        )}
+        {hasUpdates(challenge) && (
+          <UpdatesSwitch
+            checked={challenge.announce_updates}
+            id={challenge.id}
+            kind="hosted"
+            label="Post when I improve"
+          />
         )}
       </div>
       {sharing && (

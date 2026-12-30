@@ -14,6 +14,7 @@ import { getParticipationById } from '../db/index.ts'
 import { type ChallengeHost, discoverInstance } from './challenge-federation.ts'
 import { serializeParticipation } from './challenge-spec.ts'
 import { parseChallengePageUrl } from './challenge-thread.ts'
+import { announcedChallengeUrls } from './challenge-updates-switch.ts'
 import { loadLocalPublicChallenge } from './public-challenge.ts'
 import { safeFetchGet } from './safe-fetch.ts'
 
@@ -24,6 +25,8 @@ export interface HostChallengeView {
 
 export interface JoinedChallengeDeps {
   getParticipation: (user: string, id: string) => Promise<ChallengeParticipationRecord | null>
+  /** The addresses of the challenges the user posts their improvements in. */
+  listAnnounced: (user: string) => Promise<ReadonlySet<string>>
   /** A challenge hosted here, read in-process the way its public page is. */
   loadLocal: (username: string, slug: string, webHost: string) => Promise<HostChallengeView | null>
   discover: (base: string) => Promise<ChallengeHost>
@@ -34,6 +37,7 @@ export const createJoinedChallengeDeps = (): JoinedChallengeDeps => ({
   discover: discoverInstance,
   fetchJson: async (url) => (await safeFetchGet(url)).data,
   getParticipation: getParticipationById,
+  listAnnounced: announcedChallengeUrls,
   loadLocal: loadLocalPublicChallenge,
 })
 
@@ -84,10 +88,12 @@ export const getJoinedChallenge = async (
   const participation = await deps.getParticipation(user, participationId).catch(() => null)
   if (participation == null) return { error: 'Participation not found', ok: false, status: 404 }
   const local = parseChallengePageUrl(webHost, participation.challenge_url)
-  const view =
+  const [view, announced] = await Promise.all([
     local == null
-      ? await readRemoteHost(deps, participation.challenge_url)
-      : await deps.loadLocal(local.username, local.slug, webHost).catch(() => null)
+      ? readRemoteHost(deps, participation.challenge_url)
+      : deps.loadLocal(local.username, local.slug, webHost).catch(() => null),
+    deps.listAnnounced(user),
+  ])
   return {
     ok: true,
     response: {
@@ -95,7 +101,7 @@ export const getJoinedChallenge = async (
         ? {}
         : { challenge: view.challenge, ...(view.standings == null ? {} : { standings: view.standings }) }),
       host_page_url: participation.challenge_url,
-      participation: serializeParticipation(participation),
+      participation: serializeParticipation(participation, announced),
       success: true,
     },
   }

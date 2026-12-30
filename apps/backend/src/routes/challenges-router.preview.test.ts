@@ -11,6 +11,7 @@ vi.mock('../db/index.ts', async (importOriginal) => ({
   getChallengeBySlug: vi.fn(),
   getParticipationByUrl: vi.fn(async () => null),
   listChallengeParticipations: vi.fn(async () => []),
+  listEnabledChallengeUpdates: vi.fn(async () => []),
 }))
 
 const db = await import('../db/index.ts')
@@ -41,6 +42,7 @@ describe('GET /challenges/preview', () => {
   test('answers with what joining the link would join', async () => {
     vi.mocked(db.getChallengeBySlug).mockResolvedValue({
       end_ts: new Date('2026-11-01T00:00:00Z'),
+      is_public: true,
       name: 'October steps',
       spec: {
         activity_type_id: null,
@@ -76,6 +78,7 @@ describe('GET /challenges/preview', () => {
         },
         start_ts: '2026-10-01T00:00:00.000Z',
         timezone: 'UTC',
+        visibility: 'public',
       },
       success: true,
     })

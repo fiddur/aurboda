@@ -9,6 +9,7 @@ import type { ComponentChildren } from 'preact'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
+import { useState } from 'preact/hooks'
 
 import { apiErrorMessage, joinChallengeByUrl, previewChallenge } from '../../state/api'
 import { auth } from '../../state/auth'
@@ -21,6 +22,7 @@ import {
   useSetScorecard,
 } from '../Fitness/queries'
 import { cardSize, scoredAreas } from './assessment-card'
+import { hasUpdates, UPDATES_HINT, UPDATES_LABEL } from './ChallengeUpdates'
 import { confirmedJoinTarget, hostProfileUrl, joinPagePath, parseJoinQuery } from './join-query'
 import { formatChallengeWindow } from './race-series'
 import { describeSpecWithUnit, sharingNote } from './spec-label'
@@ -28,6 +30,12 @@ import './style.css'
 
 const errorText = (error: unknown, fallback: string): string =>
   apiErrorMessage(error, error instanceof Error ? error.message : fallback)
+
+interface JoinChoice {
+  /** Left out where the challenge has no updates to post */
+  announceUpdates?: boolean
+  card?: ScorecardDefinition
+}
 
 export function ChallengeJoin() {
   const { query } = useLocation()
@@ -44,8 +52,11 @@ export function ChallengeJoin() {
   const target = confirmedJoinTarget(previewQuery.data?.share_url ?? challengeUrl, window.location.origin)
   const saveScorecard = useSetScorecard()
   const joinMutation = useMutation({
-    mutationFn: async (card?: ScorecardDefinition) => {
-      await joinChallengeByUrl(challengeUrl)
+    mutationFn: async ({ announceUpdates, card }: JoinChoice) => {
+      await joinChallengeByUrl(
+        challengeUrl,
+        announceUpdates === undefined ? {} : { announce_updates: announceUpdates },
+      )
       if (card) await saveScorecard.mutateAsync(card)
     },
     onSuccess: () => {
@@ -170,12 +181,20 @@ function ChallengeJoinConfirm({
   challenge: ChallengePreview
   joinError: ComponentChildren
   joining: boolean
-  onJoin: (card?: ScorecardDefinition) => void
+  onJoin: (choice: JoinChoice) => void
   safeChallengeUrl: string | null
 }) {
   const hostUrl = hostProfileUrl(challenge.share_url)
   const note = sharingNote(challenge.spec)
   const card = challenge.spec.scorecard
+  const [updatesChoice, setUpdatesChoice] = useState<boolean>()
+  const canPostUpdates = hasUpdates(challenge)
+  const postUpdates = updatesChoice ?? challenge.visibility === 'unlisted'
+  const join = (chosenCard?: ScorecardDefinition) =>
+    onJoin({
+      ...(canPostUpdates ? { announceUpdates: postUpdates } : {}),
+      ...(chosenCard ? { card: chosenCard } : {}),
+    })
   return (
     <div class="page challenges-page challenge-join-confirm">
       <h1>{challenge.name}</h1>
@@ -186,11 +205,25 @@ function ChallengeJoinConfirm({
       </p>
       {card && <CardTests card={card} />}
       {note && <p class="challenge-sharing-note">{note}</p>}
+      {canPostUpdates && (
+        <label class="challenge-row-toggle challenge-join-updates">
+          <input
+            type="checkbox"
+            checked={postUpdates}
+            disabled={joining}
+            onChange={(e) => setUpdatesChoice((e.target as HTMLInputElement).checked)}
+          />
+          <span>
+            {UPDATES_LABEL}
+            <small>{UPDATES_HINT}</small>
+          </span>
+        </label>
+      )}
       <div class="challenge-view-actions">
-        <button class="btn-primary" disabled={joining} onClick={() => onJoin()}>
+        <button class="btn-primary" disabled={joining} onClick={() => join()}>
           {joining ? 'Joining…' : 'Join'}
         </button>
-        {card && <UseScorecardButton card={card} disabled={joining} onJoin={onJoin} />}
+        {card && <UseScorecardButton card={card} disabled={joining} onJoin={join} />}
         {safeChallengeUrl && (
           <a class="btn-secondary" href={safeChallengeUrl}>
             View challenge

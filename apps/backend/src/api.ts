@@ -290,6 +290,8 @@ import {
   type ThreadFederation,
 } from './services/challenge-thread-remote.ts'
 import { syncThreadEntryForPost } from './services/challenge-thread.ts'
+import { announcedChallengeUrls } from './services/challenge-updates-switch.ts'
+import { createChallengeUpdatesDeps, postChallengeUpdates } from './services/challenge-updates.ts'
 import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
@@ -1754,10 +1756,12 @@ const main = async () => {
       const ffmiMetricsDeps = defaultFfmiMetricsDeps()
       const fitnessScoreMetricDeps = defaultFitnessScoreMetricDeps()
       const workoutEffortsDeps = defaultWorkoutEffortsDeps()
+      const challengeUpdatesDeps = createChallengeUpdatesDeps(challengeThreadDeps)
       strengthScoreQueue = await createStrengthScoreQueue(boss, {
         isReadOnly,
         listUsers: () => listUserNames(userDb),
-        // The fitness score goes last: its scorecard rows may read the metrics the others store.
+        // The fitness score goes after the metrics its scorecard rows may read, and the posts about what
+        // got better after everything a challenge is scored on.
         refresh: refreshComputedMetrics([
           {
             label: 'Fat-free mass index metrics',
@@ -1774,6 +1778,10 @@ const main = async () => {
           {
             label: 'Fitness score metric',
             refresh: (user) => refreshFitnessScoreMetric(user, fitnessScoreMetricDeps),
+          },
+          {
+            label: 'Challenge updates',
+            refresh: (user) => postChallengeUpdates(challengeUpdatesDeps, user),
           },
         ]),
       })
@@ -2156,7 +2164,13 @@ const main = async () => {
       findLive: findLiveUploadUrl,
       isDeletedUser,
       run: (user, url, buffer) =>
-        runUpload(user, url, buffer, { apiBaseUrl, handlers: uploadHandlers, onProfileChanged, webHost }),
+        runUpload(user, url, buffer, {
+          announcedChallengeUrls,
+          apiBaseUrl,
+          handlers: uploadHandlers,
+          onProfileChanged,
+          webHost,
+        }),
       spend: spendUploadUrl,
       userExists: (username) => userExists(userDb, username),
     }),
