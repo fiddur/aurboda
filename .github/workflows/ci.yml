@@ -155,6 +155,20 @@ jobs:
           # The default 'enhanced' cache is a proprietary component whose terms
           # of use an upgrade accepts; 'basic' is the MIT one on actions/cache.
           cache-provider: basic
+          cache-disabled: true
+
+      # Setup Gradle's own cache has the same key in the jobs that build and those that test, and whichever
+      # saved it first decided what is in it: not the test libraries.
+      - name: Restore what the Android tests download
+        id: android-tests
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: android-tests-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/**') }}
+          restore-keys: android-tests-
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -190,6 +204,22 @@ jobs:
 
       - name: Build debug APK
         run: ./gradlew assembleGithubDebug assemblePlayDebug assembleFdroidDebug
+
+      # Only develop writes it, since pull requests read what the default branch has. The emulator's tests
+      # are built for what they download.
+      - name: Complete what the Android tests download
+        if: github.ref == 'refs/heads/develop' && steps.android-tests.outputs.cache-hit != 'true'
+        run: ./gradlew assembleGithubDebugAndroidTest && ./gradlew --stop
+
+      - name: Save what the Android tests download
+        if: github.ref == 'refs/heads/develop' && steps.android-tests.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: ${{ steps.android-tests.outputs.cache-primary-key }}
 
   ci-gate:
     name: CI Gate

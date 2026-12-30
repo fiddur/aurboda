@@ -32,9 +32,17 @@ const inspect = (source: string) => {
 }
 
 const directory = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url))
+interface Job {
+  steps?: { name?: string; run?: string; uses?: string; with?: { key?: string; path?: string } }[]
+}
+const jobsOf = (source: string) => Object.entries<Job>(parseDocument(source).toJS().jobs)
+
 const workflows = globSync('*.{yml,yaml}', { cwd: directory })
   .sort()
-  .map((path) => ({ name: basename(path), ...inspect(readFileSync(`${directory}${path}`, 'utf8')) }))
+  .map((path) => {
+    const source = readFileSync(`${directory}${path}`, 'utf8')
+    return { jobs: jobsOf(source), name: basename(path), ...inspect(source) }
+  })
 
 describe('the check itself', () => {
   const sha = 'a'.repeat(40)
@@ -69,5 +77,25 @@ describe('.github/workflows', () => {
     test('pins every action to a commit, with its version as a comment', () => expect(unpinned).toEqual([]))
     test('sets permissions at the top level', () => expect(hasPermissions).toBe(true))
     test('passes secrets to scripts through env', () => expect(scriptsWithSecrets).toEqual([]))
+  })
+
+  test('every job that runs the Android tests restores the one cache for them', () => {
+    const jobs = workflows
+      .flatMap((workflow) =>
+        workflow.jobs.map(([job, { steps = [] }]) => ({ name: `${workflow.name} ${job}`, steps })),
+      )
+      .filter(({ steps }) => steps.some(({ run }) => /gradlew .*Test\b/.test(run ?? '')))
+    const cache = (steps: Job['steps'], action: string) =>
+      steps?.find(({ uses }) => uses?.startsWith(`actions/cache/${action}@`))?.with
+
+    expect(jobs.map(({ name }) => name)).toEqual([
+      'android-emulator.yml emulator',
+      'android.yml test',
+      'ci.yml android',
+    ])
+    const [first, ...others] = jobs.map(({ steps }) => cache(steps, 'restore'))
+    expect(first?.key).toMatch(/^android-tests-/)
+    for (const other of others) expect(other).toEqual(first)
+    expect(jobs.map(({ steps }) => cache(steps, 'save')?.path)).toEqual([undefined, undefined, first?.path])
   })
 })
