@@ -2,7 +2,6 @@ import {
   addNoteBodySchema,
   DELETED_NOTE_RETENTION_DAYS,
   dismissNoteLinkSuggestionBodySchema,
-  isKnownTimezone,
   journalContextQuerySchema,
   mergeNoteTagsBodySchema,
   noteLinkSuggestionsPageQuerySchema,
@@ -100,7 +99,6 @@ export const registerNoteTools = (server: McpServer, user: string) => {
     "Get one comment or journal entry by its ID: a thread root comes with its replies (oldest first) and, for a journal entry, its pictures and recordings and, when the user configured one, its context line (`context`, as get_journal_context): the user's own figures for the entry's day, such as metrics, trends, time since, the moon, training load and the weather. A reply comes on its own.",
     { id: noteIdSchema('get'), tz: tzSchema },
     async ({ id, tz }) => {
-      if (!isKnownTimezone(tz)) return errorResponse(`Not an IANA timezone: ${tz}`)
       const result = await getNoteForUser(user, id)
       if (!result.success) return errorResponse(result.error ?? 'Note not found')
       const data = result.data && (await withJournalContext(user, result.data, tz))

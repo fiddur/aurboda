@@ -1,11 +1,12 @@
 import type { UpdateSettingsInput } from '@aurboda/api-spec'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useMemo, useState } from 'preact/hooks'
 
 import { fetchUserSettings, requestErrorMessage, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { browserTimezone } from '../utils/browserTimezone'
+import { useScrollToHash } from '../utils/useScrollToHash'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
 import { supportedTimezones, timeZoneSettingsView } from './time-zone-settings'
@@ -20,7 +21,6 @@ export function TimeZoneSettings() {
     queryKey: ['userSettings'],
   })
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
-  const scrolled = useRef(false)
   const supported = useMemo(supportedTimezones, [])
   const view = timeZoneSettingsView(
     settings?.tz ?? null,
@@ -30,11 +30,7 @@ export function TimeZoneSettings() {
   )
   const { browserOffer } = view
 
-  useEffect(() => {
-    if (scrolled.current || settings === undefined || window.location.hash !== `#${SECTION_ID}`) return
-    scrolled.current = true
-    document.getElementById(SECTION_ID)?.scrollIntoView({ block: 'start' })
-  }, [settings])
+  useScrollToHash(SECTION_ID, settings !== undefined)
 
   const save = async (update: UpdateSettingsInput) => {
     setStatus({ status: 'saving' })

@@ -59,8 +59,8 @@ describe('defaultTimezone', () => {
     expect(getTimezone).not.toHaveBeenCalled()
   })
 
-  test("still validates as the tool's own schema does", async () => {
-    await expect(setup().call('optional', { tz: 'Mars/Olympus' })).rejects.toThrow(
+  test.each(['required', 'optional'])('%s: a zone that does not exist is refused, and why', async (name) => {
+    await expect(setup().call(name, { id: 'a', tz: 'Mars/Olympus' })).rejects.toThrow(
       'tz must be a valid IANA timezone',
     )
   })

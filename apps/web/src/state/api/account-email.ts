@@ -15,6 +15,7 @@ import axios from 'axios'
 
 import { API_URL } from '../../config'
 import { auth } from '../auth'
+import { replaceSession } from './sessions'
 
 export const fetchMyEmail = async (): Promise<AccountEmailResponse> => {
   const { token } = auth.value
@@ -64,30 +65,29 @@ export const completeAccountRecovery = async (
 }
 
 /** Typing the password confirmed the new session for this, so it no longer answers a prompt (`confirmed_for`). */
-const keepSignedIn = (token: string) => {
-  auth.value = { ...auth.value, confirmed_for: undefined, token, token_renewed_at: undefined }
-}
+const keepSignedIn = (user: string | undefined, token: string) =>
+  replaceSession(user, { confirmed_for: undefined, token, token_renewed_at: undefined })
 
 /**
  * Changes the password and ends every other session; the answer's token replaces the one held, which
  * no longer works.
  */
 export const changeMyPassword = async (body: ChangePasswordBody): Promise<ChangePasswordResponse> => {
-  const { token } = auth.value
+  const { token, user } = auth.value
   const response = await axios.post<ChangePasswordResponse>(`${API_URL}/account/password`, body, {
     headers: { Authorization: `Bearer ${token}` },
   })
-  keepSignedIn(response.data.token)
+  keepSignedIn(user, response.data.token)
   return response.data
 }
 
 /** Removes the password and ends every other session, like a change; the answer's token replaces the one held. */
 export const removeMyPassword = async (body: RemovePasswordBody): Promise<ChangePasswordResponse> => {
-  const { token } = auth.value
+  const { token, user } = auth.value
   const response = await axios.delete<ChangePasswordResponse>(`${API_URL}/account/password`, {
     data: body,
     headers: { Authorization: `Bearer ${token}` },
   })
-  keepSignedIn(response.data.token)
+  keepSignedIn(user, response.data.token)
   return response.data
 }

@@ -461,6 +461,8 @@ describe('activity-type-definitions db', () => {
       })
       // 5b. Put the moved activities' tracks back in the suggestion scan
       .mockResolvedValueOnce({ command: 'UPDATE', fields: [], oid: 0, rowCount: 0, rows: [] })
+      // 5c. The target is not below the source
+      .mockResolvedValueOnce({ command: 'SELECT', fields: [], oid: 0, rowCount: 0, rows: [] })
       // 6. Reparent children of source to target
       .mockResolvedValueOnce({ command: 'UPDATE', fields: [], oid: 0, rowCount: 0, rows: [] })
       // 7. Update deduction rules output_activity_type

@@ -53,7 +53,7 @@ import {
 } from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
 import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
-import { askingToken } from '../services/bearer-user.ts'
+import { askingToken, isSignedIn, sessionUser } from '../services/bearer-user.ts'
 import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
@@ -349,14 +349,6 @@ export const registerAuthRoutes = ({
     },
   )
 
-  const sessionUser = (token: string): string | null => {
-    try {
-      return auth.getUsernameFromToken(token)
-    } catch {
-      return null
-    }
-  }
-
   httpd.post<Record<string, never>, SessionTokenResponse>(
     '/auth/session/renew',
     authMiddleware,
@@ -365,7 +357,7 @@ export const registerAuthRoutes = ({
       // Read again in the step that mints: the sessions may have been ended since the middleware
       // read it, and the new token would be issued after that.
       const asking = askingToken(req)
-      const username = sessionUser(asking)
+      const username = sessionUser(auth, asking)
       if (!username) return next(unauthorized)
       const token = auth.createToken(username, { renewable: true })
       await confirmations.carryOver(asking, token)
@@ -381,7 +373,7 @@ export const registerAuthRoutes = ({
       const asking = askingToken(req)
       const result = await sessionRevocation.signOutEverywhere(
         req.user!,
-        () => sessionUser(asking) !== null,
+        () => isSignedIn(auth, asking),
         asking,
       )
       if (!result.ok) {

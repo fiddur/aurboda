@@ -528,6 +528,7 @@ fun AurbodaApp(
                 onToggleSection = { id -> appState.toggleMenuSection(id) },
                 unreadNotifications = appState.unreadNotifications,
                 hiddenPages = appState.hiddenPages,
+                pinnedPages = appState.pinnedPages,
                 isAdmin = appState.isAdmin,
                 webPageLinks = appState.morePageLinks,
                 onServerUrlChange = { newUrl -> appState.changeServerUrl(newUrl) },

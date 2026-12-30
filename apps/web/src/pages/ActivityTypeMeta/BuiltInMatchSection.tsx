@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { activityTypeHref } from '../../components/activity-type-tab'
 import {
   catalogRelation,
   type CatalogRelation,
   variantDataSummary,
 } from '../../components/activityTypeCatalog'
+import { mayLeave } from '../../leaveGuard'
 import {
   addCatalogFieldsToActivityType,
   type ActivityTypeDefinition,
@@ -63,7 +65,7 @@ function CatalogMergeBlock({
   relation: CatalogRelation & { kind: 'alias' | 'variant' }
 }) {
   const queryClient = useQueryClient()
-  const { route } = useLocation()
+  const { query, route } = useLocation()
   const [confirming, setConfirming] = useState(false)
   const { entry } = relation
   const variant = relation.kind === 'variant' ? relation.variant : undefined
@@ -78,7 +80,7 @@ function CatalogMergeBlock({
       queryClient.invalidateQueries({ queryKey: ['activityTypeDefinitions'] })
       queryClient.invalidateQueries({ queryKey: ['activityTypeCatalog'] })
       queryClient.invalidateQueries({ queryKey: ['activity-sessions'] })
-      route(`/activity-type/${encodeURIComponent(entry.name)}`)
+      route(activityTypeHref(entry.name, { embed: query.embed, tab: 'settings' }))
       alert(
         `Merged ${result.activities_reassigned ?? 0} activities into "${entry.display_name}"` +
           (result.activities_data_set ? ` (${summary} set on ${result.activities_data_set})` : ''),
@@ -112,7 +114,7 @@ function CatalogMergeBlock({
             type="button"
             class="btn-danger"
             disabled={mutation.isPending}
-            onClick={() => mutation.mutate()}
+            onClick={() => mayLeave() && mutation.mutate()}
           >
             {mutation.isPending ? 'Merging...' : `Merge into ${entry.display_name}`}
           </button>

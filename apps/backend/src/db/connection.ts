@@ -1173,30 +1173,26 @@ export const migrateSchema = async (user: string, opts?: { force?: boolean }): P
     // Widen icon from VARCHAR(50) to TEXT to support URLs
     await query(db, `ALTER TABLE activity_type_definitions ALTER COLUMN icon TYPE TEXT`)
     await query(db, `ALTER TABLE activity_type_definitions ADD COLUMN IF NOT EXISTS data_schema JSONB`)
+    // The built-in hierarchy is seeded with the column only, so that a parent the user cleared stays cleared.
     await query(
       db,
-      `ALTER TABLE activity_type_definitions ADD COLUMN IF NOT EXISTS parent_type VARCHAR(100) REFERENCES activity_type_definitions(name) ON UPDATE CASCADE`,
+      `DO $$ BEGIN
+         IF NOT EXISTS (
+           SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'activity_type_definitions' AND column_name = 'parent_type'
+         ) THEN
+           ALTER TABLE activity_type_definitions
+             ADD COLUMN parent_type VARCHAR(100) REFERENCES activity_type_definitions(name) ON UPDATE CASCADE;
+           UPDATE activity_type_definitions
+              SET parent_type = 'exercise'
+            WHERE is_builtin = true AND display_category = 'exercise' AND name != 'exercise';
+           UPDATE activity_type_definitions
+              SET parent_type = 'sleep'
+            WHERE is_builtin = true AND name IN ('nap', 'rest');
+         END IF;
+       END $$`,
     )
     await query(db, `CREATE INDEX IF NOT EXISTS idx_atd_parent ON activity_type_definitions (parent_type)`)
-    // Seed hierarchy: exercise subtypes → 'exercise', nap/rest → 'sleep'.
-    // Only applies when parent_type is NULL so user overrides are preserved.
-    await query(
-      db,
-      `UPDATE activity_type_definitions
-         SET parent_type = 'exercise'
-       WHERE is_builtin = true
-         AND display_category = 'exercise'
-         AND name != 'exercise'
-         AND parent_type IS NULL`,
-    )
-    await query(
-      db,
-      `UPDATE activity_type_definitions
-         SET parent_type = 'sleep'
-       WHERE is_builtin = true
-         AND name IN ('nap', 'rest')
-         AND parent_type IS NULL`,
-    )
     // Seed music_scrobble activity type (for Last.fm scrobbles as activities).
     await query(
       db,

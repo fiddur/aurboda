@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { indent, kotlinString, listOf } from './kotlin-source.ts'
 import {
   APP_ONLY_LINKS,
+  CUSTOMIZE_MENU_LINK,
   HELP_LINK,
   MENU_ALWAYS_SHOWN,
   NAV_SECTIONS,
@@ -68,6 +69,8 @@ val navSections: List<NavSection> = ${listOf(NAV_SECTIONS.map(navSection))}
 val helpLink: NavLink = ${navLink(HELP_LINK)}
 
 val settingsLink: NavLink = ${navLink(SETTINGS_LINK)}
+
+val customizeMenuLink: NavLink = ${navLink(CUSTOMIZE_MENU_LINK)}
 
 val notificationsLink: NavLink = ${navLink(NOTIFICATIONS_LINK)}
 

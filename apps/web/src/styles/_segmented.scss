@@ -1,0 +1,58 @@
+// A few choices side by side in one frame, the current one filled: the Timeline's range buttons and
+// the Timeline | List links.
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--gray-300);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.segmented-item {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--gray-300);
+  padding: 0.25rem 0.625rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none;
+  color: var(--gray-700);
+  cursor: pointer;
+}
+
+.segmented-item:first-child {
+  border-left: none;
+}
+
+.segmented-item:hover {
+  background: var(--gray-200);
+}
+
+.segmented-item.active {
+  background: var(--gray-700);
+  color: var(--white);
+}
+
+.segmented-item:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .segmented,
+  .segmented-item {
+    border-color: var(--gray-600);
+    color: var(--gray-300);
+  }
+
+  .segmented-item:hover {
+    background: var(--gray-700);
+  }
+
+  .segmented-item.active {
+    background: var(--gray-300);
+    color: var(--gray-900);
+  }
+}
