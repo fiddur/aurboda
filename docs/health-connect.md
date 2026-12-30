@@ -288,6 +288,8 @@ app wrote last. The session is therefore told by its writing app and its start, 
 - Deleting the last Health Connect record of a session takes the `sleep_as_android` row and its notes with it,
   since nothing else fills that row. The copy stays, and shows again, unless you edited the session: then your
   edit stays over the copy.
+- Deleting the session or its copy in Aurboda deletes both, and restoring one brings both back. When the other
+  arrives after the deletion, it stays deleted too.
 - Your edit of the session or of its copy targets both, also when the other arrives later. An edit that changes
   the type or moves the times would otherwise leave the other one showing.
 - Where sleeps overlap, a session with sleep phases, or one you edited, outranks the ones passed on from
