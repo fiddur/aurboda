@@ -128,7 +128,7 @@ No server-side configuration is needed. Each user sets up their own push agent w
 
 1. Install [ActivityWatch](https://activitywatch.net/) and start it.
 2. In Aurboda, open **Data Sources → ActivityWatch (Desktop)** (new accounts also find it in the
-   dashboard's **Get started** guide), pick your operating system and press **Show my command**.
+   dashboard's **Get started** guide, unless they left Screen time out of the menu), pick your operating system and press **Show my command**.
    That creates your API key, which can only send app usage, and shows a one-line command; **Copy**
    copies it with the key.
 3. Paste it into a terminal (Linux, macOS) or PowerShell (Windows) on the computer to track.

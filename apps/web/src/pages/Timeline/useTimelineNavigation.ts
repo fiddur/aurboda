@@ -22,6 +22,7 @@ import {
   getDefaultViewStart,
   isTodayEntry,
   parseViewHash,
+  replaceViewHash,
   type ViewHash,
 } from './viewHash'
 
@@ -68,6 +69,19 @@ export const followViewHash = (path: string, shown: string): ViewHash | null => 
   const asked = openViewFromHash()
   navigationSeq.value += 1
   return asked
+}
+
+/**
+ * Keeps the open Timeline's view on its address: the menu's plain /timeline link takes the hash off without the
+ * router seeing another `url`. The timeout lets the router's own click handler go first. Returns the cleanup.
+ */
+export const keepViewHash = (path: string, shown: () => string): (() => void) => {
+  const restore = () =>
+    setTimeout(() => {
+      if (!window.location.hash && !isTodayEntry()) replaceViewHash(path, shown())
+    })
+  window.addEventListener('click', restore)
+  return () => window.removeEventListener('click', restore)
 }
 
 const currentView = (): ViewRange => ({
