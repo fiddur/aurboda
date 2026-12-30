@@ -30,15 +30,23 @@ import net.aurboda.waitingEntriesText
 import net.aurboda.waitingForOthers
 import net.aurboda.widget.ActivityTimerStore
 import net.aurboda.widget.ActivityTimerWidgetProvider
+import net.aurboda.widget.accountsWithWidgetSettings
 import net.aurboda.widget.refreshDataWidgets
 import net.aurboda.widget.takeOverWidgetsOf
 
-/** What waits on this phone for other accounts than [account]: how many entries and timers, never what is in them. */
+/**
+ * What waits on this phone for other accounts than [account]: how many entries and timers, never what is in them. Also the
+ * same user name at another address whose widgets are not set up here, as after a change of the server's address.
+ */
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun WaitingEntriesSection(account: AccountName) {
   val context = LocalContext.current
-  fun load() = waitingForOthers(getPendingEntries(context), ActivityTimerStore.waitingFor(context), account)
+  fun load(): List<WaitingEntries> {
+    val waiting = waitingForOthers(getPendingEntries(context), ActivityTimerStore.waitingFor(context), account)
+    val onlySettings = accountsWithWidgetSettings(context).filter { it.username == account.username } - waiting.map { it.account }.toSet()
+    return waiting + onlySettings.map { WaitingEntries(it, count = 0) }
+  }
   var waiting by remember(account) { mutableStateOf(load()) }
 
   DisposableEffect(context, account) {
@@ -77,7 +85,7 @@ private fun WaitingEntriesRow(entries: WaitingEntries, canMove: Boolean, onMove:
     Text(waitingEntriesText(entries), style = MaterialTheme.typography.bodyMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (canMove) OutlinedButton(onClick = onMove) { Text("Move to this account") }
-      OutlinedButton(onClick = { isDeleting = true }) { Text("Delete") }
+      if (entries.count > 0) OutlinedButton(onClick = { isDeleting = true }) { Text("Delete") }
     }
   }
 

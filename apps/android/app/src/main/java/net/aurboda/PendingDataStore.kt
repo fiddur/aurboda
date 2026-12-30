@@ -138,7 +138,10 @@ fun removePendingEntry(context: Context, id: String) {
     Log.d(TAG, "Removed pending entry $id, remaining: ${entries.size}")
 }
 
-/** What waits on this phone for an account that is not signed in: entries of the Add tab and timers. */
+/**
+ * What waits on this phone for an account that is not signed in: entries of the Add tab and timers. With a [count] of 0
+ * there are only settings of home-screen widgets.
+ */
 data class WaitingEntries(val account: AccountName, val count: Int)
 
 /** [timers] names an account for each timer that waits. */
@@ -152,10 +155,10 @@ fun waitingForOthers(entries: List<PendingEntry>, timers: List<AccountName>, acc
 fun waitingEntriesText(waiting: WaitingEntries): String {
     val username = waiting.account.username
     val owner = "$username on ${waiting.account.server_url.removePrefix("https://")}"
-    return if (waiting.count == 1) {
-        "1 entry waits for $owner. It can be sent once $username signs in there on this phone."
-    } else {
-        "${waiting.count} entries wait for $owner. They can be sent once $username signs in there on this phone."
+    return when (waiting.count) {
+        0 -> "The widget settings of $owner are still on this phone."
+        1 -> "1 entry waits for $owner. It can be sent once $username signs in there on this phone."
+        else -> "${waiting.count} entries wait for $owner. They can be sent once $username signs in there on this phone."
     }
 }
 

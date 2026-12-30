@@ -66,16 +66,16 @@ class ChallengeWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_UPDATE_WIDGETS) ChallengeWidgetWorker.enqueue(context)
+        if (intent.action == ACTION_UPDATE_WIDGETS) ChallengeWidgetWorker.enqueue(context, intent.refreshPolicy())
     }
 
     companion object {
         const val ACTION_UPDATE_WIDGETS = "net.aurboda.ACTION_UPDATE_CHALLENGE_WIDGETS"
 
         /** Refresh every challenge widget — called after a sync lands new data. */
-        fun triggerUpdate(context: Context) {
+        fun triggerUpdate(context: Context, atOnce: Boolean = false) {
             val intent = Intent(context, ChallengeWidgetProvider::class.java).apply { action = ACTION_UPDATE_WIDGETS }
-            context.sendBroadcast(intent)
+            context.sendBroadcast(intent.atOnce(atOnce))
         }
     }
 }
@@ -118,11 +118,9 @@ class ChallengeWidgetWorker(
     companion object {
         private const val WORK_NAME = "challenge_widget_refresh"
 
-        fun enqueue(context: Context) {
+        fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
             val request = OneTimeWorkRequestBuilder<ChallengeWidgetWorker>().build()
-            // APPEND_OR_REPLACE: a refresh requested while one is running (e.g. a widget
-            // was just configured) runs after it instead of being dropped or cutting it short.
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
         }
     }
 }

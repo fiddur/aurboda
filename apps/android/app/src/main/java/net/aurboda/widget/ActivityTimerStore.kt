@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import android.util.Log
 import kotlinx.serialization.encodeToString
 import net.aurboda.AccountName
+import net.aurboda.accountOf
 import net.aurboda.appJson
+import net.aurboda.nameOf
 
 private const val TAG = "ActivityTimerStore"
 private const val PREFS_NAME = "activity_timers"
@@ -46,10 +48,13 @@ object ActivityTimerStore {
                 .filter { it.endsWith("/$TIMERS_KEY") }
                 .flatMap { key ->
                     val name = key.substringBeforeLast('/')
-                    val account = AccountName(name.substringBeforeLast('/'), name.substringAfterLast('/'))
-                    readRecords(prefs, "$name/").filter { it.waitsToBeSent }.map { account }
+                    readRecords(prefs, "$name/").filter { it.waitsToBeSent }.map { accountOf(name) }
                 }
         }
+
+    /** See [SharedPreferences.accountsWithSettingsFor]. */
+    fun accountsWithSettingsFor(context: Context, widgetIds: List<Int>): Set<AccountName> =
+        synchronized(lock) { prefs(context).accountsWithSettingsFor(CONFIG_PREFIX, widgetIds) }
 
     /** See [SharedPreferences.takeOver]. The timers of both are kept. */
     fun takeOver(context: Context, from: AccountName) {

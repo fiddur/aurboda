@@ -91,9 +91,10 @@ sign-out it waits on the phone, also while another account is signed in. Once it
 it is back in the list, and the next background sync or **Retry** sends it. **Account & server** says how many
 entries wait for which other account, never what is in them, with **Delete**. When the user name is the signed-in
 one and only the server's address differs, **Move to this account** is there too, for a server that got another
-address. The [timer widgets](#activity-timer-widgets)' timers that are still to be sent are counted, moved and deleted
-with them. A treadmill session is the account's that was signed in when the belt started. If the app was signed out
-then, it is the account's that is signed in when the session ends, or last was (`CredentialsManager.lastAccount`:
+address, also when nothing waits but a widget on the home screen was set up at that address and is not now
+(`accountsWithWidgetSettings`). The [timer widgets](#activity-timer-widgets)' timers that are still to be sent are
+counted, moved and deleted with them. A treadmill session is the account's that was signed in when the belt started. If the app
+was signed out then, it is the account's that is signed in when the session ends, or last was (`CredentialsManager.lastAccount`:
 signing out removes the token and keeps the server and the user name). A session that was not logged
 automatically is the account's that logs it on the **Live** screen. What a version that did not name the account left queued goes to the account signed in at the update
 or, with none, to the first one to sign in after it.
@@ -1001,12 +1002,15 @@ refreshes Last night.
 change of server or because the server refused its token), and when an account signs in, `CredentialsManager` has Goals,
 Challenge, Metric and Last night load again at once (`refreshDataWidgets`). Signed out they show no values: "Sign in to
 Aurboda to see …", with the name of the metric or challenge above it, and Goals "No goals to show. Tap to open Aurboda."
-What a refresh has loaded is drawn, and the challenge a widget moves on to stored, only through
-`CredentialsManager.whileSignedInTo`, so one that was under way for an account leaves nothing on the widgets afterwards.
+Such a refresh does not wait for one under way (`REPLACE`), but for Goals, whose list the launcher loads: there one
+under way, which gives up after a minute without an answer, ends first. What a refresh has loaded is drawn, and the
+challenge a widget moves on to stored, only through `CredentialsManager.whileSignedInTo`, so one that was under way
+for an account leaves nothing on the widgets afterwards.
 Which metric or challenge a widget shows is each account's own choice: when another account signs in, the first one's is
 put away under its name in the same preferences (`metric_widget`, `challenge_widget`), as the timers are ("Whose a timer
 is" under [Activity timer widgets](#activity-timer-widgets)), and a widget the new one has not set up says "Tap to pick a
-metric" or "Tap to choose a challenge".
+metric" or "Tap to choose a challenge". After a change of the server's address the same person is another account too:
+**Account & server** then offers **Move to this account** (see "Whose an entry is" under [Navigation](#navigation)).
 
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they

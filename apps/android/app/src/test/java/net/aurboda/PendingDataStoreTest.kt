@@ -73,6 +73,10 @@ class PendingDataStoreTest {
             "1 entry waits for alice on http://192.168.1.5:8080. It can be sent once alice signs in there on this phone.",
             waitingEntriesText(WaitingEntries(aliceAtHome, 1)),
         )
+        assertEquals(
+            "The widget settings of alice on http://192.168.1.5:8080 are still on this phone.",
+            waitingEntriesText(WaitingEntries(aliceAtHome, 0)),
+        )
     }
 
     @Test

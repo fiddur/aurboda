@@ -3,11 +3,17 @@ package net.aurboda.widget
 import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.Context
 import android.view.View
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
+import androidx.work.CoroutineWorker
+import androidx.work.WorkManager
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.ktor.client.HttpClient
@@ -17,7 +23,9 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import net.aurboda.AccountName
 import net.aurboda.CredentialsManager
 import net.aurboda.R
 import net.aurboda.alice
@@ -139,6 +147,14 @@ class DataWidgetAccountTest {
 
     private fun chosenChallenge(widgetId: Int): String? = loadChallengeWidgetConfig(context, widgetId)?.let { "${it.name} ${it.url}" }
 
+    private val serverThatNeverAnswers =
+        object : WorkerFactory() {
+            override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
+                object : CoroutineWorker(appContext, workerParameters) {
+                    override suspend fun doWork(): Result = awaitCancellation()
+                }
+        }
+
     /** The widgets told to load again by what [change] does. */
     private fun refreshedBy(change: () -> Unit): Set<Class<*>> {
         shadowOf(context).clearBroadcastIntents()
@@ -179,6 +195,39 @@ class DataWidgetAccountTest {
         assertEquals(everyDataWidget, refreshedBy { signIn(alice) })
         assertEquals(emptySet<Class<*>>(), refreshedBy { signIn(alice.copy(authToken = "newer-token")) })
         assertTrue(refreshedBy { signIn(carol) }.containsAll(everyDataWidget))
+    }
+
+    @Test
+    fun `a change of account cuts a load under way short, a sync waits for it`() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder().setExecutor(SynchronousExecutor()).setTaskExecutor(SynchronousExecutor()).setWorkerFactory(serverThatNeverAnswers).build(),
+        )
+        val loads =
+            mapOf(
+                "metric_widget_refresh" to MetricWidgetProvider(),
+                "challenge_widget_refresh" to ChallengeWidgetProvider(),
+                "last_sleep_widget_refresh" to LastSleepWidgetProvider(),
+            )
+        fun deliver(ask: () -> Unit) {
+            shadowOf(context).clearBroadcastIntents()
+            ask()
+            for (provider in loads.values) {
+                shadowOf(context).broadcastIntents.filter { it.component!!.className == provider.javaClass.name }.forEach { provider.onReceive(context, it) }
+            }
+        }
+        fun waiting() = loads.keys.map { name -> WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get().count { !it.state.isFinished } }
+
+        repeat(2) {
+            deliver {
+                MetricWidgetProvider.triggerUpdate(context)
+                ChallengeWidgetProvider.triggerUpdate(context)
+                LastSleepWidgetProvider.triggerUpdate(context)
+            }
+        }
+        assertEquals(listOf(2, 2, 2), waiting())
+        deliver { signOut() }
+        assertEquals(listOf(1, 1, 1), waiting())
     }
 
     @Test
@@ -294,5 +343,32 @@ class DataWidgetAccountTest {
         assertEquals(listOf("steps", "weight"), listOf(7, 8).map(::chosenMetric))
         assertEquals(listOf("July steps $JULY", "May steps $MAY"), listOf(7, 8).map(::chosenChallenge))
         assertEquals(setOf("account", "config_7", "config_8"), metricWidgetPrefs(context).all.keys)
+    }
+
+    @Test
+    fun `another account's settings can be brought to the widgets on the home screen that have none now`() {
+        val atHome = alice.copy(serverUrl = "http://192.168.1.5:8080")
+        val (metric, challenge) = placeMetric() to placeChallenge()
+        val timer = place<ActivityTimerWidgetProvider>(R.layout.widget_activity_timer)
+        val choices =
+            listOf<() -> Unit>(
+                { chooseMetric(metric, "steps") },
+                { chooseChallenge(challenge, JULY, "July steps") },
+                { ActivityTimerStore.saveConfig(context, TimerWidgetConfig(widget_id = timer, activity_types = listOf("reading"))) },
+            )
+        for (choose in choices) {
+            signIn(atHome)
+            assertEquals(emptySet<AccountName>(), accountsWithWidgetSettings(context))
+            choose()
+            signIn(alice)
+            assertEquals(setOf(atHome.account), accountsWithWidgetSettings(context))
+            choose()
+            assertEquals(emptySet<AccountName>(), accountsWithWidgetSettings(context))
+        }
+
+        signIn(atHome)
+        chooseMetric(metric + 100, "steps")
+        signIn(alice)
+        assertEquals(emptySet<AccountName>(), accountsWithWidgetSettings(context))
     }
 }
