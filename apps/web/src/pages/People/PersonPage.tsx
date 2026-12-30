@@ -31,6 +31,7 @@ import {
 } from '../../state/api'
 import { auth } from '../../state/auth'
 import { toDisplayName } from '../../utils/displayName'
+import { usePageTitle } from '../../utils/pageTitle'
 import { NotesSection } from '../EntityDetail/NotesSection'
 import { TimelineCard } from '../Feed/HomeTimeline'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
@@ -567,17 +568,23 @@ const useMergedRedirect = (id: string, gone: boolean): boolean => {
   return gone && (deletedQuery.isLoading || target !== null)
 }
 
+const usePerson = (id: string, enabled: boolean) => {
+  const query = useQuery({
+    enabled,
+    queryFn: () => fetchPerson(id),
+    queryKey: personKey(id),
+    retry: false,
+  })
+  usePageTitle(query.data?.name)
+  return query
+}
+
 export function PersonPage({ id }: { id: string }) {
   const isLoggedIn = Boolean(auth.value.token)
   const queryClient = useQueryClient()
   const { route } = useLocation()
   const [editing, setEditing] = useState(false)
-  const personQuery = useQuery({
-    enabled: isLoggedIn,
-    queryFn: () => fetchPerson(id),
-    queryKey: personKey(id),
-    retry: false,
-  })
+  const personQuery = usePerson(id, isLoggedIn)
   const redirecting = useMergedRedirect(id, isLoggedIn && !personQuery.isLoading && !personQuery.data)
   const peopleQuery = useQuery({
     enabled: isLoggedIn && editing,

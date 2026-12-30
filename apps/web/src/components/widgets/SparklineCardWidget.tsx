@@ -23,6 +23,7 @@ import {
 import { SPARKLINE_DEFAULT_COLOR } from '../../theme'
 import { SparklineChart } from '../SparklineChart'
 import { HEAVY_QUERY_OPTIONS } from './heavyQuery'
+import { dashboardMetricHref } from './metricHref'
 import { widgetMetricBetter } from './trend'
 import { TrendIndicator } from './TrendIndicator'
 import { useMetricBetter } from './useMetricBetter'
@@ -60,10 +61,12 @@ interface SparklineCardViewProps {
   loading?: boolean
   /** Defaults to the built-in metric's direction, which is all a public board knows. */
   better?: MetricBetter
+  /** Makes the whole card a link; the metric's page is the owner's alone. */
+  href?: string
 }
 
 // eslint-disable-next-line complexity -- TODO: refactor
-export function SparklineCardView({ config, data, loading = false, better }: SparklineCardViewProps) {
+export function SparklineCardView({ config, data, loading = false, better, href }: SparklineCardViewProps) {
   const { metric, title: configTitle, color = SPARKLINE_DEFAULT_COLOR } = config
   const title = configTitle ?? metricTitles[metric] ?? metric
 
@@ -81,8 +84,10 @@ export function SparklineCardView({ config, data, loading = false, better }: Spa
     [series],
   )
 
+  const Card = href ? 'a' : 'div'
+
   return (
-    <div class="metric-card">
+    <Card class="metric-card" {...(href ? { href } : {})}>
       <div class="metric-header">
         <span class="metric-title">{title}</span>
         {trend !== null && <TrendIndicator value={trend} better={better ?? widgetMetricBetter(metric)} />}
@@ -104,15 +109,16 @@ export function SparklineCardView({ config, data, loading = false, better }: Spa
           <SparklineChart data={sparklineData} color={color} />
         )}
       </div>
-    </div>
+    </Card>
   )
 }
 
 interface SparklineCardWidgetProps {
   config: SparklineCardConfig
+  linked?: boolean
 }
 
-export function SparklineCardWidget({ config }: SparklineCardWidgetProps) {
+export function SparklineCardWidget({ config, linked = false }: SparklineCardWidgetProps) {
   const { metric, lookback_days = 30 } = config
   const better = useMetricBetter(metric)
 
@@ -154,5 +160,13 @@ export function SparklineCardWidget({ config }: SparklineCardWidgetProps) {
 
   const loading = timeSeriesQuery.isLoading || periodSummaryQuery.isLoading
 
-  return <SparklineCardView config={config} data={data} loading={loading} better={better} />
+  return (
+    <SparklineCardView
+      config={config}
+      data={data}
+      loading={loading}
+      better={better}
+      href={linked ? dashboardMetricHref(metric) : undefined}
+    />
+  )
 }

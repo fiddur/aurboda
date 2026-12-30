@@ -98,8 +98,9 @@ the account's other sessions (below), records "Password changed in Settings; oth
 out" in the audit log and mails "Your Aurboda password was changed" to a verified address.
 
 Over the API it is `POST /account/password` `{ current_password, new_password }`, which answers
-`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
-sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
+`{ success, token }`: `401` for a wrong current password, or when the session was ended while the
+request ran (the error says whether the password was changed by then), `409` for an account without a
+password sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
 then only says so), `429` after too many failed sign-ins. It needs a signed-in session: an API token
 is refused with `403`, and there is no MCP tool. A read-only account can change its password.
 
@@ -115,7 +116,7 @@ removed; other sessions signed out" in the audit log and mails "Your Aurboda pas
 to a verified address.
 
 Over the API it is `DELETE /account/password` `{ current_password }`, which answers
-`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
+`{ success, token }`: `401` for a wrong current password or a session ended meanwhile, as above, `409` for an account without a password
 sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
 change it needs a signed-in session and has no MCP tool.
 
@@ -138,6 +139,34 @@ For 30 minutes after a sign-in the server also remembers that the session came f
 `GET /auth/confirmation` tells until when (see
 [data-storage.md](data-storage.md#session_confirmations-central-database---confirmed-sessions)).
 
+## Logged in, but unable to confirm
+
+Some steps matter for the safety of an account, and the "Confirm it's you" prompt asks for a password, a passkey or a
+sign-in provider once more. The server does not ask for that yet. For someone who is still logged in and has lost the
+passkey or forgotten the password, the prompt offers two more ways under **Can't do any of these?**:
+
+- **Email me a link** sends the recovery link described [above](#resetting-a-password-or-recovering-a-passkey-only-account)
+  to the account's verified address. Using it is a sign-in, so the browser it opens in counts as confirmed for 30 minutes.
+  The prompt shows this only for an account that a recovery link can reach.
+- **Start the wait** lets this one browser or app go on without confirming, three days later and then for three days. Stay
+  logged in there meanwhile.
+
+The account is told of every wait: with a [notification](features/notifications.md) in the app and as push, and by email at a
+verified address. The notification cannot be switched off, and for the three days it stays unread and on top of the list.
+It is stored before the wait, so there is no wait without it. The audit log records "Asked to go on without confirming". A verified email address is the surest way to
+hear of it, also when you are logged in nowhere else.
+
+**Signing in to the account ends every wait**, with a password, a passkey, a provider or a recovery link, and so does
+changing the password, or removing it unless the admin has password sign-in off. **Sign out everywhere** on another device
+ends it with the session that waits; the device that asks keeps a wait of its own. Renewing the session keeps the wait too.
+
+Both ways work for a read-only account (an expired plan), which can still be exported and deleted.
+
+Over the API it is `POST /auth/confirmation/wait`, for the session that asks. It answers like `GET /auth/confirmation`, whose
+`wait_until` says when the wait ends. Asking again while one runs, or with a session that is confirmed, changes nothing and
+tells nobody. An account can start three an hour, then it answers `429`. It needs a signed-in session: an API token is
+refused with `403`, and there is no MCP tool.
+
 ## Sign out everywhere
 
 **Settings → Sessions → Sign out everywhere** ends every other session of the account without
@@ -159,12 +188,16 @@ and has no MCP tool. An admin can do the same for a user
 
 Setting a new password, by a reset link or in Settings, removing it, or **Sign out everywhere** ends every **other session token** of the
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
-page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
+page that set it stays signed in: the answer carries a new session token. When another tab of the browser
+has signed out or in to another account since, the page follows the browser instead: it goes to the login
+page, or loads again as that account. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
 **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
 
-A browser whose session was ended goes to the login page with "You were signed out", and the
-Android app to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
+A browser whose session was ended goes to the login page with "You were signed out", which says to try the
+new password first if you were just setting one. A page that visitors can see, such as someone else's shared
+dashboard, stays open instead, signed out. The page of an emailed link stays as it is until you go on from it. The
+Android app goes to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
 Changing the password from the Android app's own Settings page keeps the app signed in: the page
 hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).
 Recovery itself stays in the browser: the app's login screen opens `/recover-request` there.

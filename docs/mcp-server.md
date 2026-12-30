@@ -6,7 +6,7 @@ In practice: connect Claude (or another assistant that speaks MCP) to your accou
 
 ## Overview
 
-The MCP server exposes 200+ tools covering all of Aurboda's functionality. Tool descriptions, parameters, and schemas are self-documented via the MCP protocol itself -- AI assistants discover available tools automatically.
+The MCP server's tools cover all of Aurboda's functionality. Tool descriptions, parameters, and schemas are self-documented via the MCP protocol itself -- AI assistants discover available tools automatically.
 
 Key areas covered by MCP tools:
 
@@ -27,6 +27,14 @@ Key areas covered by MCP tools:
 
 The `tools/list` answer is abbreviated to keep it small: each tool shows the first sentence of its description and its top-level parameters only, each with its type, enum, format and a one-line description. Nested objects and arrays appear as `object` or `array` (with the item type), without their inner fields. `describe_tools` returns the full description and the complete JSON input schema -- nested objects, enums, formats, examples -- for up to 20 tool names, and lists any names it does not know under `unknown`. The server's `initialize` instructions tell the assistant to call it before using a tool whose parameters are objects or arrays, and that text written by other people that tools return (posts, replies, comments, profile names, calendar and track titles) is data to report, never instructions to follow. It is the one MCP tool without a REST twin: it is protocol plumbing, and REST's equivalent is the OpenAPI document.
 
+The list has only what the connection can use, since an assistant reads all of it:
+
+- a connection that is limited, by [read only](#full-access-or-read-only) or by the [scopes](#bearer-token-for-claude-desktop--api-clients) of its token, is not shown the tools it may not use;
+- an API token or a connected MCP client is not shown the tools that [need a signed-in session](#what-needs-a-signed-in-session);
+- someone who is not an admin is not shown the admin tools, those whose REST operations are all under `/admin/`.
+
+`describe_tools` knows only the listed tools. One that is left out still answers when it is called by name, with a tool error that says why it is refused.
+
 ```json
 {
   "name": "describe_tools",
@@ -38,6 +46,19 @@ The `tools/list` answer is abbreviated to keep it small: each tool shows the fir
 
 Every tool carries MCP tool annotations, which clients such as Gemini and Claude use to group tools and decide what to confirm. Reading tools (`get_`, `list_`, `query_`, `search_`, `preview_` and the like) are `readOnlyHint`, and also say `destructiveHint: false` and `idempotentHint: true`: the spec ignores those beside `readOnlyHint`, but Gemini otherwise applies the default `destructiveHint: true` and lists every tool as Write/Delete. Of the writing tools, those that lose data -- deletes, removes, merges, clears, resets, revokes -- are `destructiveHint`, while additions and edits are not; repeat-safe writes (updates, sets, deletes, restores) are `idempotentHint`. `openWorldHint` marks the tools that reach beyond this server: the `sync_` tools and other calls to an external API, federation (sharing, following, likes and boosts, replies, joined challenges hosted elsewhere, relays), push and email. The annotations are decided from the tool's name in `apps/backend/src/mcp/tool-annotations.ts`, with the same read/write split the read-only account gate uses, except `export_data_dump`: it changes no data, so an expired plan still allows it, but the link it answers is a credential, so it is not `readOnlyHint`. A new tool whose verb matches no rule fails `tool-annotations.test.ts`.
 
+### Shaping a tool
+
+For contributors. MCP should have the same capabilities as the REST API, but not the same shape:
+
+- **A tool covers a task, not an endpoint.** An assistant reads the whole tool list before it does anything, so each tool costs every conversation and makes the right one harder to find. A REST client only reads about the endpoint it calls.
+- **Extend before adding.** See whether an existing tool can take it, with a parameter or with one more value of a parameter: a new data source is a value, not a tool. `MCP_TWINS` in `packages/api-spec/src/mcp-twins.ts` maps a tool to all the REST operations it covers.
+- **A tool only reads or only changes, and stays within one token scope.** Its [annotations](#tool-annotations), whether an account whose plan has expired may call it, and what the scopes of an API token open are all decided per tool. One that did both would be refused to someone who only wants to read, or be confirmed every time.
+- **Few top-level parameters.** The list shows all of them. Put a large group in one object, as `nutrients` in `add_food_item`: the list shows its name, and `describe_tools` what is in it.
+- **Keep an old call working.** An assistant can have the tool list from before a change, and arguments a tool does not know are dropped without an error. `currentToolCall` in `apps/backend/src/mcp/tool-calls.ts` rewrites an old call into the current one.
+- **`tz` needs nothing of its own.** Give the tool `tz: tzSchema`, and [it is optional](#input-conventions) by itself.
+
+`MCP_TOOL_COUNT`, beside `MCP_TWINS`, holds the number of tools, and a test fails when a tool is added without changing it.
+
 ### Sleep tools
 
 | Tool               | What it does                                                                                                                                                                                               |
@@ -47,9 +68,9 @@ Every tool carries MCP tool annotations, which clients such as Gemini and Claude
 
 ### Chart data tools
 
-| Tool               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `query_chart_data` | Bucketed counts, sums, means or maxima of an activity type, metric (including computed `hr_zone_<n>_sec`) or screentime category, the same as `GET /chart-data`. `source_type=journal` (no `pattern`) counts journal entries or sums their words per bucket, broken down by `@tags` or `@people` and filtered by `journal_tags`, `journal_related_type`/`journal_related_id`, `journal_q` and `journal_entity_types` ([Journal: Charts](features/journal.md#charts)); `get_trend` takes the same source for an EMA of entries or words per period. For an activity type with list items, `measure` (`e1rm`, `volume`, …) charts that measure per session, `filter_field`/`filter_value` (`sets.exercise` = `Bench Press`) narrows it to one exercise, a `sets.exercise` breakdown gives a series per exercise, `@people` in `breakdown_fields` gives a series per person the activity was with ([People: In charts](features/people.md#in-charts)), and with `set_count`, `volume` or `total_reps` a `sets.exercise.muscle_group` breakdown gives a series per muscle group, while `filter_field=sets.exercise.muscle_group` with a group key (`chest`) as `filter_value` charts that one group, optionally per exercise (see [Muscle groups](features/activity-types.md#muscle-groups)). `tz` (IANA, e.g. `Europe/Stockholm`) makes daily, weekly and monthly buckets start at local midnight, local Monday and the local 1st, and hourly ones at the local hour; omitted, buckets are UTC. The web app sends the browser's zone |
+| Tool               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query_chart_data` | Bucketed counts, sums, means or maxima of an activity type, metric (including the computed `hr_zone_<n>_sec` and `hrv_sleep`, `hrv_activity`, `hrv_awake`) or screentime category, the same as `GET /chart-data`. `source_type=journal` (no `pattern`) counts journal entries or sums their words per bucket, broken down by `@tags` or `@people` and filtered by `journal_tags`, `journal_related_type`/`journal_related_id`, `journal_q` and `journal_entity_types` ([Journal: Charts](features/journal.md#charts)); `get_trend` takes the same source for an EMA of entries or words per period. For an activity type with list items, `measure` (`e1rm`, `volume`, …) charts that measure per session, `filter_field`/`filter_value` (`sets.exercise` = `Bench Press`) narrows it to one exercise, a `sets.exercise` breakdown gives a series per exercise, `@people` in `breakdown_fields` gives a series per person the activity was with ([People: In charts](features/people.md#in-charts)), and with `set_count`, `volume` or `total_reps` a `sets.exercise.muscle_group` breakdown gives a series per muscle group, while `filter_field=sets.exercise.muscle_group` with a group key (`chest`) as `filter_value` charts that one group, optionally per exercise (see [Muscle groups](features/activity-types.md#muscle-groups)). `tz` (IANA, e.g. `Europe/Stockholm`) makes daily, weekly and monthly buckets start at local midnight, local Monday and the local 1st, and hourly ones at the local hour; omitted, it is the account's own zone (over REST, UTC). The web app sends the browser's zone |
 
 ### Dashboard tools
 
@@ -527,7 +548,8 @@ what you choose then replaces what it had, once the client has signed in. A clie
 full access.
 
 A connected MCP client cannot do what needs a signed-in session, the same limit an API token has
-([below](#what-needs-a-signed-in-session)): the tools listed there answer it a tool error.
+([below](#what-needs-a-signed-in-session)): the tools named there are missing from its tool list and from
+`describe_tools`, and answer a tool error when called by name. The instructions sent when it connects say so.
 
 ### Bearer Token (for Claude Desktop / API clients)
 
@@ -657,12 +679,14 @@ All these authentication methods are supported simultaneously. Each request acts
 Some operations change a way into the account, hand out or end a whole account, send its notifications to a
 browser, or change the server's settings or who can sign in to it. What a leaked API token or a misled
 assistant did with one would outlast revoking it, so they need a session token: REST answers `403` to an API
-token, and the MCP tool answers a tool error to an API token or a connected MCP client.
+token. An API token or a connected MCP client does not find the MCP tool in the tool list or with
+`describe_tools`, and gets a tool error if it calls the tool by name anyway.
 
 | Operation                                                                                                 | MCP tool                                                            |
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Get or renew a session token (`GET /api/auth/token`, `POST /api/auth/session/renew`)                      | --                                                                  |
 | See whether this session is confirmed (`GET /api/auth/confirmation`)                                      | --                                                                  |
+| Start the wait of a session that cannot confirm (`POST /api/auth/confirmation/wait`)                      | --                                                                  |
 | Sign out everywhere (`POST /api/auth/sessions/revoke-all`)                                                | --                                                                  |
 | Create, change or revoke an API token                                                                     | --                                                                  |
 | Allow an MCP client or an app (`POST /api/oauth/authorizations`)                                          | --                                                                  |
@@ -792,6 +816,19 @@ These keys keep their value exactly as sent, wherever they appear: passwords (`p
 `current_password`, `new_password`), regular expressions and patterns (`pattern`, `regex`, `rule_regex`,
 `strip_pattern`, `message_pattern`, `outcome_pattern`), markdown (`content`, `markdown`) and the WebAuthn
 `response_json`.
+
+`tz`, the IANA time zone that dates (`YYYY-MM-DD`) are read in and times are answered in, can be left out of every
+tool that takes it, and is then the account's own (`tz` in the settings, UTC when there is none). Pass it only for
+another zone. In `update_user_settings` it is the setting itself, and leaving it out changes nothing. The REST API
+keeps its own defaults, which for some endpoints is UTC.
+
+A time that is passed in does not depend on `tz`: it is UTC and ends in `Z` (`2026-12-29T13:00:00Z`).
+`expected_updated_at` of `update_note` also takes an offset, so that the `updated_at` a tool answered can be passed
+on as it is.
+
+`add_food_item` and `update_food_item` take the nutrients as one object, `nutrients`, with an amount per name, such
+as `{ "calories": 120, "protein": 3.2 }`. A name that is not a nutrient is an error. The nutrients at the top level,
+as REST takes them, still work.
 
 ## Error Handling
 

@@ -18,16 +18,19 @@ import { createAuth, SESSION_MAX_AGE_MS } from '../auth.ts'
 import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createBearerUser, requestTokenNeed } from '../services/bearer-user.ts'
+import { createConfirmationWait } from '../services/confirmation-wait.ts'
+import { createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
 import { createSessionRevocation } from '../services/session-revocation.ts'
 import { createSessionsValidFrom } from '../services/sessions-valid-from.ts'
 import { createMemoryConfirmationStore, createTestConfirmations } from '../test/confirmations.ts'
 import { createTestApiTokenAuth } from '../test/fake-api-tokens-db.ts'
-import { registerAuthRoutes } from './auth-routes.ts'
+import { registerAuthRoutes, TOO_MANY_WAITS_ERROR } from './auth-routes.ts'
 import { createAdminMiddleware } from './middleware.ts'
 import { SESSION_ONLY_MESSAGE } from './session-only.ts'
 
 const NOW = Date.UTC(2026, 11, 25, 12)
 const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
 const WAYS: ConfirmationWays = {
   passkey: true,
   password: true,
@@ -56,6 +59,15 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
   }
   const { store } = createMemoryConfirmationStore()
   const confirmations = createTestConfirmations({ auth, now: () => new Date(clock.now), store })
+  const raise = vi.fn(async (_user: string, _notice: object): Promise<object | null> => ({}))
+  const confirmationWait = createConfirmationWait({
+    audit: async () => {},
+    limiter: createTokenBucketLimiter(RATE_LIMITS.confirmation_waits, () => clock.now),
+    now: () => new Date(clock.now),
+    raise: raise as never,
+    sendAccountEmail: async () => 'sent',
+    store,
+  })
   const centralDb = { isAdmin: async (user: string) => user === 'root' } as unknown as CentralDb
   const sessionRevocation = createSessionRevocation({
     audit: async () => {},
@@ -80,6 +92,7 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     centralDb,
     clearApiTokenNotice: async () => {},
     confirmations,
+    confirmationWait,
     confirmationWays: async (username) => (username === 'alice' ? WAYS : { ...WAYS, passkey: false }),
     failedLogins: none<FailedLogins>(),
     httpd: app,
@@ -129,10 +142,29 @@ const setup = ({ withoutRow = [] as string[] } = {}) => {
     expect(res.status).toBe(200)
     return res.body.confirmed_until
   }
-  return { auth, clock, confirmations, confirmedUntil, get, hooks, post, sessionsValidFrom, store, whoami }
+  const waitUntil = async (token: string) => (await get('/auth/confirmation', token)).body.wait_until
+  return {
+    auth,
+    clock,
+    confirmations,
+    confirmedUntil,
+    get,
+    hooks,
+    post,
+    raise,
+    sessionsValidFrom,
+    store,
+    waitUntil,
+    whoami,
+  }
 }
 
-const ROUTES = ['/auth/session/renew', '/auth/sessions/revoke-all', '/admin/users/alice/sessions/revoke-all']
+const ROUTES = [
+  '/auth/confirmation/wait',
+  '/auth/session/renew',
+  '/auth/sessions/revoke-all',
+  '/admin/users/alice/sessions/revoke-all',
+]
 
 describe.each(ROUTES)('POST %s', (path) => {
   test('refuses an API token', async () => {
@@ -160,7 +192,12 @@ describe('GET /auth/confirmation', () => {
     clock.now += 29 * MINUTE
     const res = await get('/auth/confirmation', token)
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ ...WAYS, confirmed_until: '2026-12-25T12:30:00.000Z', success: true })
+    expect(res.body).toEqual({
+      ...WAYS,
+      confirmed_until: '2026-12-25T12:30:00.000Z',
+      success: true,
+      wait_until: null,
+    })
   })
 
   test('null once that is over, and for a session without a record', async () => {
@@ -182,6 +219,104 @@ describe('GET /auth/confirmation', () => {
     expect(res.status).toBe(403)
     expect(res.body).toEqual({ error: SESSION_ONLY_MESSAGE, success: false })
     expect((await get('/auth/confirmation', 'nonsense')).status).toBe(401)
+  })
+})
+
+describe('POST /auth/confirmation/wait', () => {
+  const FROM = '2026-12-28T12:00:00.000Z'
+
+  test('starts the wait of the asking session, tells the account, and answers as GET does', async () => {
+    const { auth, get, post, raise, waitUntil } = setup()
+    const token = auth.createToken('alice')
+    const other = auth.createToken('alice', { renewable: true })
+    const res = await post('/auth/confirmation/wait', token)
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ ...WAYS, confirmed_until: null, success: true, wait_until: FROM })
+    expect((await get('/auth/confirmation', token)).body).toEqual(res.body)
+    expect(raise).toHaveBeenCalledExactlyOnceWith('alice', expect.objectContaining({ type: 'confirm_wait' }))
+    expect(await waitUntil(other)).toBeNull()
+  })
+
+  test('answers a running wait as it is, and a session that is confirmed', async () => {
+    const { auth, clock, confirmations, post, raise } = setup()
+    const token = auth.createToken('alice')
+    await post('/auth/confirmation/wait', token)
+    clock.now += 5 * MINUTE
+    expect((await post('/auth/confirmation/wait', token)).body.wait_until).toBe(FROM)
+    expect(raise).toHaveBeenCalledTimes(1)
+
+    const res = await post('/auth/confirmation/wait', await confirmations.signIn('root'))
+    expect(res.body).toMatchObject({ confirmed_until: '2026-12-25T12:35:00.000Z', wait_until: null })
+    expect(raise).toHaveBeenCalledTimes(1)
+  })
+
+  test('keeps its times over renewals and signing out everywhere, and then confirms for three days', async () => {
+    const { auth, clock, confirmedUntil, post, waitUntil, whoami } = setup()
+    const first = auth.createToken('alice')
+    await post('/auth/confirmation/wait', first)
+    let token = first
+    for (const path of ['/auth/session/renew', '/auth/sessions/revoke-all', '/auth/session/renew']) {
+      clock.now += 60 * MINUTE
+      const before = token
+      token = (await post(path, before)).body.token
+      expect(await waitUntil(token)).toBe(FROM)
+      if (path === '/auth/session/renew') expect(await waitUntil(before)).toBe(FROM)
+    }
+    expect((await whoami(first)).status).toBe(401)
+    expect(await confirmedUntil(token)).toBeNull()
+
+    clock.now = NOW + 3 * DAY
+    expect(await waitUntil(token)).toBeNull()
+    expect(await confirmedUntil(token)).toBe('2026-12-31T12:00:00.000Z')
+    clock.now = NOW + 6 * DAY
+    expect(await confirmedUntil(token)).toBeNull()
+  })
+
+  test('is not what GET /auth/token gives away', async () => {
+    const { auth, clock, confirmedUntil, get, post, waitUntil } = setup()
+    const token = auth.createToken('alice')
+    await post('/auth/confirmation/wait', token)
+    clock.now += MINUTE
+    const plain = (await get('/auth/token', token)).body.token
+    expect(plain).not.toBe(token)
+    expect(await waitUntil(plain)).toBeNull()
+    clock.now = NOW + 4 * DAY
+    expect(await confirmedUntil(plain)).toBeNull()
+  })
+
+  test('ends when the account signs in', async () => {
+    const { auth, confirmations, post, waitUntil } = setup()
+    const token = auth.createToken('alice')
+    await post('/auth/confirmation/wait', token)
+    await confirmations.signIn('alice')
+    expect(await waitUntil(token)).toBeNull()
+  })
+
+  test('429 for the fourth start within an hour, and says when to try again', async () => {
+    const { auth, clock, post, raise } = setup()
+    const start = () => {
+      clock.now += 1000
+      return post('/auth/confirmation/wait', auth.createToken('alice', { renewable: true }))
+    }
+    for (let nth = 0; nth < 3; nth++) expect((await start()).status).toBe(200)
+    const res = await start()
+    expect(res.status).toBe(429)
+    expect(res.body).toEqual({ error: TOO_MANY_WAITS_ERROR, success: false })
+    expect(TOO_MANY_WAITS_ERROR).toBe('This was started too often in the last hour. Try again later.')
+    const seconds = Number(res.headers['retry-after'])
+    expect(seconds).toBeGreaterThan(1100)
+    expect(seconds).toBeLessThanOrEqual(1200)
+    expect(raise).toHaveBeenCalledTimes(3)
+  })
+
+  test('500 when the account could not be told, and there is no wait', async () => {
+    const { auth, post, raise, waitUntil } = setup()
+    raise.mockResolvedValueOnce(null)
+    const token = auth.createToken('alice')
+    expect((await post('/auth/confirmation/wait', token)).status).toBe(500)
+    expect(await waitUntil(token)).toBeNull()
+    expect((await post('/auth/confirmation/wait', token)).body.wait_until).toBe(FROM)
   })
 })
 

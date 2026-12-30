@@ -31,6 +31,9 @@ export const confirmationResponseSchema = baseResponseSchema
     recovery_email: z.boolean().meta({
       description: 'Whether a recovery link can be sent to the email address of this account now',
     }),
+    wait_until: z.iso.datetime().nullable().meta({
+      description: 'When the wait of this session ends and it counts as confirmed; null when none runs',
+    }),
   })
   .meta({
     description: 'Until when this session counts as confirmed, and the ways the account has to confirm',

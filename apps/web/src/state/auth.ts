@@ -15,6 +15,7 @@ import { createPasskey } from '../utils/passkeyCreate'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
 import { clearPeriodData } from './periodDataCache'
+import { clearWhenModes } from './whenMemory'
 
 /**
  * An axios error carries the request, password included, so only a fixed
@@ -57,8 +58,6 @@ export const storedAuth = (): AuthState => {
   }
 }
 
-const withNativeAuth = (fallback: AuthState): AuthState => readNativeAuth() ?? fallback
-
 const embedded = isEmbedded()
 export const auth = signal<AuthState>(initialAuth(embedded, readNativeAuth(), localStorage.getItem('auth')))
 auth.subscribe((value) => {
@@ -66,13 +65,15 @@ auth.subscribe((value) => {
 })
 
 /**
- * Re-reads the native bridge whenever the app says its payload changed (`is_admin` learnt after the
- * page loaded), applied as at startup; no bridge or a malformed payload changes nothing.
+ * Re-reads the native bridge whenever the app says its payload changed (a renewed token, `is_admin` learnt
+ * after the page loaded). No bridge or a malformed payload changes nothing, nor does the app's account in a
+ * page that is signed in to another, by a recovery link for example.
  */
 export const listenForNativeAuth = (target: Pick<EventTarget, 'addEventListener'>) =>
   target.addEventListener(NATIVE_AUTH_EVENT, () => {
-    const next = withNativeAuth(auth.value)
-    if (next !== auth.value) auth.value = next
+    const next = readNativeAuth()
+    const { user } = auth.value
+    if (next && (!user || next.user === user)) auth.value = next
   })
 
 if (embedded) listenForNativeAuth(window)
@@ -227,6 +228,7 @@ export const logout = () => {
   }
   clearCachedDashboards(() => localStorage)
   clearPeriodData(() => sessionStorage)
+  clearWhenModes()
   auth.value = {}
 }
 

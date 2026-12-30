@@ -4,7 +4,8 @@ import { isValidMetric } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
 
 import { fetchCustomMetrics } from '../../state/api'
-import { isPseudoMetric, widgetMetricBetter } from './trend'
+import { isPseudoMetric } from './metricHref'
+import { widgetMetricBetter } from './trend'
 
 /** The signed-in user's custom metric definitions, fetched only when `enabled`. */
 export const useCustomMetricDefinitions = (enabled: boolean): CustomMetricDefinition[] =>

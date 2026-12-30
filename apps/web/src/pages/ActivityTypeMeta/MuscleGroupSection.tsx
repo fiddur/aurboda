@@ -1,7 +1,7 @@
 import type { ExerciseMuscleGroup } from '@aurboda/api-spec'
 
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useMemo, useState } from 'preact/hooks'
 
 import { muscleGroupHref, muscleGroupsSectionId } from '../../components/sessions/sessionView'
 import { fetchMuscleGroups } from '../../state/api'
@@ -9,6 +9,7 @@ import { lastTrainedLabel } from '../MuscleGroup/muscleGroupView'
 import { MuscleGroupSetsChart, MuscleGroupSetsControls, useMuscleGroupSets } from './muscleGroupSets'
 import { muscleGroupSummary, type MuscleGroupSummaryRow } from './muscleGroupSummary'
 import { unmappedSectionId } from './UnmappedItemValuesSection'
+import { useScrollToHash } from './useScrollToHash'
 import '../../components/sessions/sessions.css'
 
 const sets = (value: number): string => String(Math.round(value * 10) / 10)
@@ -111,13 +112,7 @@ export function MuscleGroupSection({
   const lastTrained = useLastTrained(name, path)
 
   const sectionId = muscleGroupsSectionId(path)
-  const scrolled = useRef(false)
-  const loaded = query.data !== undefined
-  useEffect(() => {
-    if (scrolled.current || !loaded || window.location.hash !== `#${sectionId}`) return
-    scrolled.current = true
-    document.getElementById(sectionId)?.scrollIntoView({ block: 'start' })
-  }, [loaded, sectionId])
+  useScrollToHash(sectionId, query.data !== undefined)
 
   return (
     <section id={sectionId} class="activity-type-meta-section">

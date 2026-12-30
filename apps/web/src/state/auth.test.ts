@@ -5,6 +5,7 @@ import type * as Embed from '../embed'
 import type * as AuthState from './auth'
 
 import { readNativeAuth } from '../embed'
+import { readWhenModes, rememberWhenMode } from './whenMemory'
 
 vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<{ AxiosError: typeof AxiosError; default: typeof axios }>()
@@ -195,6 +196,18 @@ describe('a new session', () => {
   })
 })
 
+describe('logout', () => {
+  it('leaves nothing of the When choices to the next account on the browser', () => {
+    state.auth.value = { user: 'alice' }
+    rememberWhenMode('coffee', 'moment')
+
+    state.logout()
+
+    expect(state.auth.value).toEqual({})
+    expect(readWhenModes().size).toBe(0)
+  })
+})
+
 describe('native auth refresh', () => {
   const nativeTarget = () => {
     const target = new EventTarget()
@@ -211,6 +224,21 @@ describe('native auth refresh', () => {
 
     expect(state.auth.value).toEqual({ is_admin: true, token: 'fake-token', user: 'alice' })
     expect(JSON.parse(localStorage.getItem('auth') ?? '{}').is_admin).toBe(true)
+  })
+
+  it("keeps the page's own account when the app holds another one, and takes the app's when there is none", () => {
+    const bob = { token: 'bobs', user: 'bob' }
+    const alice = { token: 'renewed', user: 'alice' }
+    state.auth.value = bob
+    const target = nativeTarget()
+    vi.mocked(readNativeAuth).mockReturnValueOnce(alice).mockReturnValueOnce(alice)
+
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+    expect(state.auth.value).toBe(bob)
+
+    state.auth.value = {}
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+    expect(state.auth.value).toEqual(alice)
   })
 
   it('changes nothing without a bridge or with a malformed payload', () => {

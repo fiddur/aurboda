@@ -13,9 +13,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { ImpactFigure } from '../../components/charts/ImpactFigure'
+import { BottomSheet } from '../../components/BottomSheet'
 import { IMPACT_METRICS, type ImpactMetric } from '../../components/charts/impactMetrics'
+import { NARROW_SHELL_QUERY, useMediaQuery } from '../../components/useMediaQuery'
 import {
+  type ActivityImpactData,
   type ActivityImpactType,
   type ActivityTypeDefinition,
   type BaselineData,
@@ -24,16 +26,15 @@ import {
   fetchBaseline,
   fetchHrvActivitiesCorrelation,
   fetchImpactMetrics,
+  type HrvActivitiesData,
 } from '../../state/api'
 import { browserTz } from '../../state/api/client'
 import { toDisplayName } from '../../utils/displayName'
-import { BreakdownTable } from './BreakdownTable'
 import { ContextTable } from './ContextTable'
 import { comparisonsNote } from './effects'
 import { applyExploreState, exploreState, ExploreTab } from './Explore'
-import { ImpactBreakdown } from './ImpactBreakdown'
-import { ImpactSlicer } from './ImpactSlicer'
-import { comparisonAsGroup, mealsWithLabel } from './mealSource'
+import { ImpactDetail } from './ImpactDetail'
+import { mealsWithLabel } from './mealSource'
 import {
   describeMetrics,
   describeProductivityR,
@@ -42,14 +43,9 @@ import {
   toggleExtra,
   toggleMetric,
 } from './metrics'
-import {
-  describeImpactMeta,
-  describeOccurrences,
-  describeSubtypeCount,
-  subtypesTitle,
-  withImpactPeriod,
-} from './occurrences'
-import { breakdownMetricOptions, withoutDimension } from './slicing'
+import { describeOccurrences, describeSubtypeCount, subtypesTitle } from './occurrences'
+import { needsScrollIntoView } from './scrollIntoView'
+import { withoutDimension } from './slicing'
 import {
   type AnalyzeState,
   type AnalyzeTab,
@@ -186,6 +182,34 @@ const setHourLimits = (limits: number[]) => {
   })
 }
 
+/** What the selected row is called: a meal flag is selected by its id, and its name comes with an answer. */
+const selectedItemName = (
+  item: SelectedItem,
+  definitions: ActivityTypeDefinition[] | undefined,
+  impact: ActivityImpactData | undefined,
+  meals: HrvActivitiesData['correlations']['meals'] | undefined,
+): string => {
+  if (item.type === 'activity_type') return activityTypeDisplayName(definitions, item.name)
+  if (item.type !== 'meal_sensitivity') return item.name
+  return impact?.activity ?? meals?.find((m) => m.flag_id === item.name)?.flag_name ?? 'this sensitivity'
+}
+
+function SameTimeToggle() {
+  return (
+    <label
+      class="metric-toggle"
+      title="Compare each session of the selected row with the same hours on up to 7 days before and after without it"
+    >
+      <input
+        type="checkbox"
+        checked={sameTimeControl.value}
+        onChange={() => (sameTimeControl.value = !sameTimeControl.value)}
+      />
+      Compare with days without it
+    </label>
+  )
+}
+
 const IMPACT_ACTIVITY_KEY_INDEX = 1
 const IMPACT_TYPE_KEY_INDEX = 2
 
@@ -320,11 +344,63 @@ export function Correlations() {
     periodDays.value = parseInt((e.target as HTMLSelectElement).value, 10)
   }
 
-  const handleSelectActivity = (name: string, type: ActivityImpactType) =>
-    selectActivity(isActivitySelected(selectedActivity.value, name, type) ? null : { name, type })
-  const filtered = impactFilters.value.length > 0
-  const isMealSource = activityImpact?.activity_type === 'meal_sensitivity'
-  const comparisonGroup = activityImpact ? comparisonAsGroup(activityImpact) : null
+  const selected = selectedActivity.value
+  const inSheet = useMediaQuery(NARROW_SHELL_QUERY)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const impactSection = useRef<HTMLElement>(null)
+  const justClicked = useRef(false)
+
+  const handleSelectActivity = (name: string, type: ActivityImpactType) => {
+    const deselects = isActivitySelected(selectedActivity.value, name, type)
+    justClicked.current = !deselects
+    selectActivity(deselects ? null : { name, type })
+  }
+
+  useEffect(() => {
+    if (!justClicked.current) return
+    justClicked.current = false
+    const section = impactSection.current
+    if (section && needsScrollIntoView(section.getBoundingClientRect(), { height: window.innerHeight })) {
+      section.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' })
+    }
+  }, [selected])
+
+  const selectedName =
+    selected && selectedItemName(selected, definitions, activityImpact, correlations?.correlations.meals)
+  const impactClass = `impact-section${activityImpactQuery.isPlaceholderData ? ' loading' : ''}`
+  const impactDetail = selected && selectedName && (
+    <ImpactDetail
+      item={selected}
+      name={selectedName}
+      data={activityImpact}
+      failed={activityImpactQuery.isError}
+      onRetry={() => void activityImpactQuery.refetch()}
+      baseline={baseline}
+      metrics={metrics}
+      extras={extras}
+      slicer={{
+        breakdown: breakdownDimension.value,
+        fieldGroups: fieldGroups.value,
+        filters: impactFilters.value,
+        hours: hourLimits.value,
+        impactDays: impactDays.value,
+        lengths: durationLimits.value,
+        onBreakdownChange: setBreakdown,
+        onFieldGroupsChange: (groups) => (fieldGroups.value = groups),
+        onFiltersChange: (filters) => (impactFilters.value = filters),
+        onHoursChange: setHourLimits,
+        onImpactDaysChange: (days) => (impactDays.value = days),
+        onLengthsChange: setDurationLimits,
+        tableDays: periodDays.value,
+      }}
+      breakdownMetric={breakdownMetric.value}
+      onBreakdownMetricChange={(metric) => (breakdownMetric.value = metric)}
+      longWindow={isLongWindow(windowMinutes.value)}
+      inSheet={inSheet}
+    >
+      {inSheet && <SameTimeToggle />}
+    </ImpactDetail>
+  )
 
   return (
     <div class="page page--full correlations-page">
@@ -391,17 +467,7 @@ export function Correlations() {
                 </option>
               ))}
             </select>
-            <label
-              class="metric-toggle"
-              title="Compare each session of the selected row with the same hours on up to 7 days before and after without it"
-            >
-              <input
-                type="checkbox"
-                checked={sameTimeControl.value}
-                onChange={() => (sameTimeControl.value = !sameTimeControl.value)}
-              />
-              Compare with days without it
-            </label>
+            <SameTimeToggle />
           </div>
         )}
       </div>
@@ -435,8 +501,6 @@ export function Correlations() {
             <p class="window-note">
               A window of {formatImpactWindow(windowMinutes.value)} also picks up your daily rhythm: a few
               hours after an evening session is mostly sleep. So Change is not the activity's effect alone.
-              {selectedActivity.value &&
-                ' Use Filter sessions → Sleep in the window to leave those sessions out. Or tick Compare with days without it.'}
             </p>
           )}
 
@@ -479,80 +543,17 @@ export function Correlations() {
             </section>
           )}
 
-          {activityImpact && (
-            <section class={`impact-section${activityImpactQuery.isPlaceholderData ? ' loading' : ''}`}>
-              <h2>
-                Impact of{' '}
-                {activityImpact.activity_type === 'activity_type' ? (
-                  <a href={`/activity-type/${encodeURIComponent(activityImpact.activity)}`}>
-                    {activityTypeDisplayName(definitions, activityImpact.activity)}
-                  </a>
-                ) : isMealSource ? (
-                  `meals with ${activityImpact.activity}`
-                ) : (
-                  activityImpact.activity
-                )}{' '}
-                on {describeMetrics(metrics, 'short', extraLabels)}
-                <span class="impact-meta">
-                  {withImpactPeriod(
-                    describeImpactMeta(
-                      activityImpact.occurrences,
-                      isMealSource ? undefined : activityImpact.avg_duration_min,
-                    ),
-                    impactDays.value,
-                  )}
-                  {filtered &&
-                    activityImpact.total_occurrences !== undefined &&
-                    ` · filtered from ${activityImpact.total_occurrences}`}
-                </span>
-              </h2>
-              <ImpactSlicer
-                dimensions={activityImpact.dimensions}
-                breakdown={breakdownDimension.value}
-                fieldGroups={fieldGroups.value}
-                filters={impactFilters.value}
-                occurrences={activityImpact.occurrences}
-                totalOccurrences={activityImpact.total_occurrences ?? activityImpact.occurrences}
-                lengths={durationLimits.value}
-                hours={hourLimits.value}
-                onBreakdownChange={setBreakdown}
-                onFieldGroupsChange={(groups) => (fieldGroups.value = groups)}
-                onFiltersChange={(filters) => (impactFilters.value = filters)}
-                onLengthsChange={setDurationLimits}
-                onHoursChange={setHourLimits}
-                impactDays={impactDays.value}
-                tableDays={periodDays.value}
-                onImpactDaysChange={(days) => (impactDays.value = days)}
-              />
-              <ImpactFigure data={activityImpact} baseline={baseline} metrics={metrics} extras={extras} />
-              {comparisonGroup && (
-                <div class="impact-breakdown">
-                  <div class="breakdown-heading">
-                    <h3>Compared with meals without {activityImpact.activity}</h3>
-                  </div>
-                  <BreakdownTable
-                    overall={activityImpact}
-                    groups={[comparisonGroup]}
-                    metrics={breakdownMetricOptions(metrics, extras)}
-                    overallLabel={mealsWithLabel(activityImpact.activity)}
-                    durations={false}
-                    differences={false}
-                  />
-                  <p class="breakdown-note">
-                    Only days marked as a complete meal log count for the comparison: on another day, a meal
-                    without {activityImpact.activity} does not show it was left out. Hover a change for its n
-                    and p.
-                  </p>
-                </div>
-              )}
-              <ImpactBreakdown
-                data={activityImpact}
-                metrics={metrics}
-                extras={extras}
-                fieldGroups={fieldGroups.value}
-                breakdownMetric={breakdownMetric.value}
-                onBreakdownMetricChange={(metric) => (breakdownMetric.value = metric)}
-              />
+          {selected && selectedName && inSheet && (
+            <BottomSheet
+              label={selected.type === 'meal_sensitivity' ? mealsWithLabel(selectedName) : selectedName}
+              onClose={() => selectActivity(null)}
+            >
+              <div class={impactClass}>{impactDetail}</div>
+            </BottomSheet>
+          )}
+          {selected && !inSheet && (
+            <section ref={impactSection} class={impactClass}>
+              {impactDetail}
             </section>
           )}
 

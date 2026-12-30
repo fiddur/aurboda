@@ -59,7 +59,7 @@ class NotificationWorker(
                     if (decision.toNotify.isNotEmpty()) {
                         val types = fetchNotificationTypes(httpClient, credentials.apiUrl, credentials.authToken)
                             ?.types ?: emptyList()
-                        decision.toNotify.takeLast(MAX_PER_RUN).forEach { notification ->
+                        notificationsOfOnePoll(decision.toNotify, MAX_PER_RUN).forEach { notification ->
                             val channel = notificationChannelFor(notification.type, types)
                             ensureCentralChannel(ctx, channel)
                             postServerNotification(ctx, notification, channel.id, androidNotificationId(notification.id))

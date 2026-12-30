@@ -21,6 +21,7 @@ import {
   type PeriodMetricStats,
 } from '../../state/api'
 import { HEAVY_QUERY_OPTIONS } from './heavyQuery'
+import { dashboardMetricHref, underlyingMetric } from './metricHref'
 import { widgetMetricBetter } from './trend'
 import { TrendIndicator } from './TrendIndicator'
 import { useMetricBetter } from './useMetricBetter'
@@ -31,15 +32,6 @@ type BaselineMetric = (typeof baselineMetrics)[number]
 
 const isBaselineMetric = (metric: string): metric is BaselineMetric =>
   baselineMetrics.includes(metric as BaselineMetric)
-
-const metricToApiMetric: Record<string, string> = {
-  body_fat: 'body_fat',
-  readiness_score: 'readiness_score',
-  sleep_score: 'sleep_score',
-  steps: 'steps',
-  weight: 'weight',
-  zone2_weekly: 'hr_zone_2_sec',
-}
 
 const baselineToData = (baseline: BaselineData | null, metric: BaselineMetric): MetricCardData => {
   const empty = { count: null, max: null }
@@ -103,16 +95,20 @@ interface MetricCardViewProps {
   loading?: boolean
   /** Defaults to the built-in metric's direction, which is all a public board knows. */
   better?: MetricBetter
+  /** Makes the whole card a link; the metric's page is the owner's alone. */
+  href?: string
 }
 
-export function MetricCardView({ config, data, loading = false, better }: MetricCardViewProps) {
+export function MetricCardView({ config, data, loading = false, better, href }: MetricCardViewProps) {
   const { metric, title, unit, subtitle: configSubtitle, trend_inverse } = config
   const trend = data?.trend_percent ?? null
   const { display, dynamicSubtitle } = computeDisplay(metric, data)
   const subtitle = configSubtitle ?? previousSubtitle(metric, data, unit) ?? dynamicSubtitle
 
+  const Card = href ? 'a' : 'div'
+
   return (
-    <div class="metric-card">
+    <Card class="metric-card" {...(href ? { href } : {})}>
       <div class="metric-header">
         <span class="metric-title">{title}</span>
         {trend !== null && (
@@ -132,15 +128,16 @@ export function MetricCardView({ config, data, loading = false, better }: Metric
         )}
       </div>
       {subtitle && <div class="metric-subtitle">{subtitle}</div>}
-    </div>
+    </Card>
   )
 }
 
 interface MetricCardWidgetProps {
   config: MetricCardConfig
+  linked?: boolean
 }
 
-export function MetricCardWidget({ config }: MetricCardWidgetProps) {
+export function MetricCardWidget({ config, linked = false }: MetricCardWidgetProps) {
   const { metric, trend_inverse } = config
   const isBaseline = isBaselineMetric(metric)
   const better = useMetricBetter(metric, trend_inverse)
@@ -155,7 +152,7 @@ export function MetricCardWidget({ config }: MetricCardWidgetProps) {
 
   const end = endOfDay(new Date())
   const start = startOfDay(subDays(new Date(), metricCardLookbackDays(metric) - 1))
-  const apiMetric = metricToApiMetric[metric] ?? metric
+  const apiMetric = underlyingMetric(metric)
 
   const periodSummaryQuery = useQuery({
     enabled: !isBaseline,
@@ -175,5 +172,13 @@ export function MetricCardWidget({ config }: MetricCardWidgetProps) {
 
   const loading = isBaseline ? baselineQuery.isLoading : periodSummaryQuery.isLoading
 
-  return <MetricCardView config={config} data={data} loading={loading} better={better} />
+  return (
+    <MetricCardView
+      config={config}
+      data={data}
+      loading={loading}
+      better={better}
+      href={linked ? dashboardMetricHref(metric) : undefined}
+    />
+  )
 }

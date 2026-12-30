@@ -11,8 +11,10 @@ import {
   displayPeriodMultipliers,
   getMetricAggregation,
   getMetricUnit,
+  isHrZoneMetric,
   isTimeWeightedMetric,
   type JournalChartFilters,
+  metricDerivedFrom,
   type MetricType,
   type TrendDisplayPeriod,
   type TrendHistoryPoint,
@@ -25,6 +27,7 @@ import { inWindowsSql, query, queryActivityGroups, sourceFilterFor, windowParams
 import { sampleRowsSql } from '../db/time-weighted.ts'
 import { resolveChartLookbackDays } from './chart-first-day.ts'
 import { dayEndInTz, dayKey, dayKeysEndingAt, dayStartInTz } from './day-keys.ts'
+import { calculateDerivedMetricTrend } from './derived-metric-trend.ts'
 import {
   countFlaggedSamples,
   type FlaggedWindow,
@@ -134,7 +137,7 @@ const flaggedTrendSql = (params: unknown[], flagged: FlaggedWindow[], tz: string
  * with 'skip', it is left out of both, so the EMA is the weighted mean over sampled days only.
  * Samples in `flagged` windows are left out, and a day left without any is skipped in either mode.
  */
-const calculateMetricTrend = async (
+export const calculateMetricTrend = async (
   user: string,
   metric: MetricType,
   halfLifeDays: number,
@@ -730,9 +733,13 @@ const getMetricTrend = async (
   const end = anchorDay === undefined ? new Date() : dayEndInTz(anchorDay, tz)
   const readDays = lookbackDays + warmupLength(halfLifeDays, multiplier) + 2
   const start = new Date(end.getTime() - readDays * DAY_MS)
-  const flagged = await loadFlaggedWindows(user, start, end, input.exclude_flagged)
+  const derivedFrom = metricDerivedFrom(pattern)
+  // Zone seconds are always read from every sample, so none may be reported as left out.
+  const excludeFlagged = input.exclude_flagged && !isHrZoneMetric(pattern as MetricType)
+  const flagged = await loadFlaggedWindows(user, start, end, excludeFlagged)
+  const calculateTrend = derivedFrom ? calculateDerivedMetricTrend : calculateMetricTrend
   const [{ currentValue, history }, excludedPoints] = await Promise.all([
-    calculateMetricTrend(
+    calculateTrend(
       user,
       pattern as MetricType,
       halfLifeDays,
@@ -744,7 +751,7 @@ const getMetricTrend = async (
       anchorDay,
       flagged,
     ),
-    countFlaggedSamples(user, [pattern], flagged, start, end),
+    countFlaggedSamples(user, [derivedFrom ?? pattern], flagged, start, end),
   ])
 
   return {

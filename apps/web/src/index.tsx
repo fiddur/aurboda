@@ -21,11 +21,13 @@ import { lazyPage } from './lazyPage.js'
 import { NotFound } from './pages/_404.jsx'
 import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
 import { renewSessionToken } from './state/api/sessions.js'
-import { auth, logout, storedAuth } from './state/auth.js'
+import { auth, storedAuth } from './state/auth.js'
 import { createConfirmRetry, markSessionUser } from './state/confirm.js'
+import { leaveEndedSession } from './state/leave-session.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
+import { useInAppHistory } from './utils/inAppHistory.js'
 import './style.scss'
 
 const ActivityTypeItem = lazyPage(() => import('./pages/ActivityTypeItem/index.jsx'), 'ActivityTypeItem')
@@ -194,6 +196,7 @@ function AppShell() {
   const showGuestBar = !embedded && shouldShowGuestBar(path, isLoggedIn)
   // Shown in the native app's WebView too: Android users would otherwise only see the 402s.
   const showPlanBanner = shouldShowPlanBanner(path, isLoggedIn)
+  useInAppHistory()
   useBrowserTimezoneDefault()
   useNotificationReadParam()
   usePushReconcile()
@@ -355,11 +358,12 @@ export function App() {
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
 
 const checkSession = createSessionCheck({
-  adopt: () => {
-    auth.value = storedAuth()
+  adopt: (state) => {
+    auth.value = state
   },
-  currentToken: () => auth.value.token,
+  current: () => auth.value,
   embedded: isEmbedded,
+  leave: leaveEndedSession,
   probe: async (token) =>
     (
       await axios.get(`${API_URL}/user/settings`, {
@@ -367,12 +371,7 @@ const checkSession = createSessionCheck({
         validateStatus: () => true,
       })
     ).status,
-  signOut: () => {
-    logout()
-    const next = encodeURIComponent(window.location.pathname + window.location.search)
-    window.location.assign(`/login?signed_out=1&next=${next}`)
-  },
-  storedToken: () => storedAuth().token,
+  stored: storedAuth,
 })
 
 axios.interceptors.request.use(

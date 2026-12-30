@@ -27,15 +27,20 @@ is marked on the field and nothing is sent. A queued entry whose values are stri
 format) is converted with the cached activity types when it is sent.
 
 As on the web form, a **When** choice under the activity type decides the rest of the form and the
-one button's label. **Starting now** (the default) shows no time fields and its button says **Start
+one button's label. Picking a type chooses the When last used for that type on this device
+(`AddWhenStore`; the web form keeps its own), or Starting now the first time; a choice made by hand
+stays when a type is picked, until a save. A choice counts as used once its entry is queued. Times
+nobody has set are those of the moment a type or a When is chosen or the app is shown again, and
+logging out forgets the choices. **Starting now** shows no time fields and its button says **Start
 timer**: it queues an activity that starts at the moment of the tap, has no end and carries
 `in_progress: true` in its data, the same activity `POST /activities/start` would make (see
-[activity timers](features/activity-timers.md)), so a timer starts offline too and is stopped on Home
-or from a timer widget. **Earlier** asks for **Started** (an hour ago) and **Ended** (now) and shows
-the length under them, or "The end is before the start", which then also stops a submit. **A moment**
-asks for one **Time** and sends no end, for something with no length like a coffee or a pill. Both
-say **Add activity**. Pressed with no type, the button says "Choose what you are doing first." After a
-save the When choice stays and the times go back to their defaults.
+[activity timers](features/activity-timers.md)), so a timer starts offline too and is stopped on
+Home or from a timer widget. **Earlier** asks for **Started** (an hour ago) and **Ended** (now) and
+shows the length under them, or "The end is before the start", which then also stops a submit. **A
+moment** asks for one **Time** and sends no end, for something with no length like a coffee or a
+pill. Both say **Add activity**. Pressed with no type, the button says "Choose what you are doing
+first." After a save the When choice stays until a type is picked, and the times go back to their
+defaults.
 
 As on the web form, the Activity form has **With** and **Comment**, the Comment field folded behind
 **Add a comment** until it is wanted (and folded again after a save). **With** opens a checklist of
@@ -181,7 +186,8 @@ WorkManager job, every 15 minutes, that reads `GET /notifications?push_only=true
 after a stored high-water mark. The pure, unit-tested `decideCentralNotifications`
 (`CentralNotifications.kt`) picks the notifications created after the mark; the first run only
 records it, so turning delivery on doesn't dump the backlog (the old post poller's mark seeds
-it after an upgrade, so nothing that arrived since its last run is lost). After a background
+it after an upgrade, so nothing that arrived since its last run is lost). One poll shows the newest
+8 of them, and with those every `confirm_wait` (`notificationsOfOnePoll`). After a background
 sync succeeds, `SyncWorker` asks for one extra poll a minute later (`NotificationWorker.checkSoon`):
 an auto-share announces itself shortly after the activity lands and shares after the rule's
 wait, 10 minutes by default, which is shorter than the poll interval. The periodic poll and
@@ -263,7 +269,8 @@ embedded page to the More hub, a tab opened from the More hub, a web page opened
 from the Add tab, and the back gesture walking the WebView history all ask; a deep
 link (widget, notification) and logout do not. Only a page on the signed-in
 server's origin is asked. The live strength session uses it, so a tab tap does not
-lose an unsaved session.
+lose an unsaved session, and so does the **Settings & fields** tab of an activity type
+with unsaved changes.
 
 ### Keeping the screen on
 
@@ -370,10 +377,11 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   the web app keeps auth in memory only: the bridge or nothing, never read from or written to
   `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
   and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
-  in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
+  in a page that is already open (a renewed token, or `is_admin` learnt after the Home or Feed tab loaded), the app
   updates the bridge and dispatches a window event, `aurboda-native-auth`, only while the page shown is on
   the server's own origin (the refresh carries the token); the web
-  app reads the bridge again and applies it as at startup, without a reload. This
+  app reads the bridge again and applies it as at startup, without a reload. A page signed in to
+  another account than the app (by a recovery link) keeps its own. This
   works because both the web app (localStorage) and the Android app
   (EncryptedSharedPreferences) authenticate with the same stateless bearer token. The app renews it
   ([below](#the-apps-session)) and passes the new one on the same way; an embedded page never does.
@@ -414,7 +422,7 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
   `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
   Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
-  buttons.
+  buttons. A Settings page signed in to another account than the app's asks for no link either.
 - **Passkeys are created through a third object.** The WebView has no WebAuthn, so a page asks the
   app to create a passkey with `window.AurbodaPasskey.postMessage(…)` (`createPasskeyNatively` in
   `embed.ts`, used by `createPasskey` in `utils/passkeyCreate.ts`): **Sign up with passkey** on the
@@ -853,8 +861,9 @@ These `AppWidgetProvider`s live in `widget/`:
   [Sparkline Card](features/dashboard.md#sparkline-card). When the widget is
   placed the launcher opens `MetricWidgetConfigActivity`, a searchable list of
   the built-in metrics then the user's custom ones (`GET /metrics/custom`, the
-  cached list when offline). The built-in list with its labels and the list of
-  summed metrics are generated from `@aurboda/api-spec` by `pnpm generate`
+  cached list when offline). The built-in list with its labels, the list of
+  summed metrics and the metric behind each 7-day, 30-day or weekly view are
+  generated from `@aurboda/api-spec` by `pnpm generate`
   (`net.aurboda.api.metrics`, in `generated/kotlin/…/metrics/DashboardMetrics.kt`),
   as the menu is. The pick is stored per widget id as the card's own
   `SparklineCardConfig` (`MetricWidgetPrefs.kt`). `MetricWidgetWorker` reads,
@@ -872,8 +881,9 @@ These `AppWidgetProvider`s live in `widget/`:
   (`bucket=1d` in the device zone, after the trusted-source dedup), so the value
   shown is today's total, not the last synced interval. The pure logic is in
   `MetricWidgetModel.kt`. A widget
-  without a stored metric shows "Tap to pick a metric". Tapping it opens
-  `/metric/<metric>` in the More tab.
+  without a stored metric shows "Tap to pick a metric". Tapping it opens the
+  metric's page, `/metric/<metric>`, in the More tab, as a tap on the web card does:
+  a view such as `hrv_7day` opens the metric behind it, `/metric/hrv_rmssd`.
 - **Last night** (`LastSleepWidgetProvider`, min 3×2, resizable down to 2×1): the
   most recent sleep from `GET /latest-sleep` — score, time asleep (else in bed),
   bedtime – wake-up, the stage strip (`SleepStagesStrip.kt`, the web stage

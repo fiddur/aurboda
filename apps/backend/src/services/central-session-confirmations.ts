@@ -1,8 +1,11 @@
+import { CONFIRMATION_MINUTES } from '@aurboda/api-spec'
+
 import type { Queryable } from '../db/pool.ts'
 
 /**
  * The session tokens that count as confirmed, from `confirmed_from` until `confirmed_until`. Only the SHA-256 of a
- * token is stored. A token without a row is not confirmed.
+ * token is stored. A token without a row is not confirmed. A row that begins days after it was stored is a wait: it is
+ * told from the row of a sign-in by its length alone.
  */
 export const CREATE_SESSION_CONFIRMATIONS_TABLE = `
   CREATE TABLE IF NOT EXISTS session_confirmations (
@@ -29,21 +32,46 @@ export interface SessionConfirmationsApi {
   /** Gives the token hashed `to` the row of the one hashed `from`, unless that ended by `now`. An existing row of `to` stays. */
   copySessionConfirmation: (from: string, to: string, now: Date) => Promise<void>
   getSessionConfirmation: (tokenHash: string) => Promise<SessionConfirmationRow | null>
+  /** Stores a wait. False, changing nothing, when the token has a row that did not end by `now`. */
+  startConfirmationWait: (row: SessionConfirmationRow, now: Date) => Promise<boolean>
+  /** Deletes the waits of an account, running or over, and leaves the rows of its sign-ins. */
+  endConfirmationWaits: (username: string) => Promise<void>
 }
+
+/** So that no wait is copied to a new token while the account's waits are ended, and then left behind. */
+const lockWaits = (tx: Queryable, username: string) =>
+  tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`session_confirmations:${username}`])
 
 export const createSessionConfirmationsApi = (
   getClient: () => Promise<Queryable>,
+  withTransaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>,
 ): SessionConfirmationsApi => ({
-  copySessionConfirmation: async (from, to, now) => {
-    const client = await getClient()
-    await client.query(
-      `INSERT INTO session_confirmations (token_hash, username, confirmed_from, confirmed_until)
-       SELECT $2, username, confirmed_from, confirmed_until FROM session_confirmations
-       WHERE token_hash = $1 AND confirmed_until > $3
-       ON CONFLICT (token_hash) DO NOTHING`,
-      [from, to, now],
-    )
-  },
+  copySessionConfirmation: (from, to, now) =>
+    withTransaction(async (tx) => {
+      const { rows } = await tx.query<Pick<SessionConfirmationRow, 'username'>>(
+        'SELECT username FROM session_confirmations WHERE token_hash = $1',
+        [from],
+      )
+      if (!rows[0]) return
+      await lockWaits(tx, rows[0].username)
+      await tx.query(
+        `INSERT INTO session_confirmations (token_hash, username, confirmed_from, confirmed_until)
+         SELECT $2, username, confirmed_from, confirmed_until FROM session_confirmations
+         WHERE token_hash = $1 AND confirmed_until > $3
+         ON CONFLICT (token_hash) DO NOTHING`,
+        [from, to, now],
+      )
+    }),
+
+  endConfirmationWaits: (username) =>
+    withTransaction(async (tx) => {
+      await lockWaits(tx, username)
+      await tx.query(
+        `DELETE FROM session_confirmations
+         WHERE username = $1 AND confirmed_until - confirmed_from > make_interval(mins => $2)`,
+        [username, CONFIRMATION_MINUTES],
+      )
+    }),
 
   getSessionConfirmation: async (tokenHash) => {
     const client = await getClient()
@@ -70,5 +98,21 @@ export const createSessionConfirmationsApi = (
        )`,
       [now],
     )
+  },
+
+  startConfirmationWait: async ({ confirmed_from, confirmed_until, token_hash, username }, now) => {
+    const client = await getClient()
+    const { rows } = await client.query(
+      `INSERT INTO session_confirmations (token_hash, username, confirmed_from, confirmed_until)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (token_hash) DO UPDATE SET
+         username = EXCLUDED.username,
+         confirmed_from = EXCLUDED.confirmed_from,
+         confirmed_until = EXCLUDED.confirmed_until
+       WHERE session_confirmations.confirmed_until <= $5
+       RETURNING token_hash`,
+      [token_hash, username, confirmed_from, confirmed_until, now],
+    )
+    return rows.length > 0
   },
 })

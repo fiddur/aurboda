@@ -21,9 +21,25 @@ interface TimeWindow {
   end: Date
 }
 
-const isInWindow = (time: Date, windows: TimeWindow[]): boolean => {
-  const t = time.getTime()
-  return windows.some((w) => t >= w.start.getTime() && t <= w.end.getTime())
+/** Whether a time is in any of `windows`, by binary search: years of samples meet thousands of windows. */
+const windowTest = (windows: TimeWindow[]): ((time: Date) => boolean) => {
+  const merged: { end: number; start: number }[] = []
+  for (const window of windows.toSorted((a, b) => a.start.getTime() - b.start.getTime())) {
+    const [start, end] = [window.start.getTime(), window.end.getTime()]
+    const last = merged.at(-1)
+    if (last && start <= last.end) last.end = Math.max(last.end, end)
+    else merged.push({ end, start })
+  }
+  return (time) => {
+    const t = time.getTime()
+    let [low, high] = [0, merged.length]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (merged[middle].start <= t) low = middle + 1
+      else high = middle
+    }
+    return low > 0 && t <= merged[low - 1].end
+  }
 }
 
 const activitiesToWindows = (activities: Activity[]): TimeWindow[] =>
@@ -45,10 +61,12 @@ export const classifyHrvByContext = (
     sleep: [],
   }
 
+  const isSleep = windowTest(sleepWindows)
+  const isActivity = windowTest(activityWindows)
   for (const [time, value] of hrvData) {
-    if (isInWindow(time, sleepWindows)) {
+    if (isSleep(time)) {
       result.sleep.push([time, value])
-    } else if (isInWindow(time, activityWindows)) {
+    } else if (isActivity(time)) {
       result.activity.push([time, value])
     } else {
       result.awake.push([time, value])

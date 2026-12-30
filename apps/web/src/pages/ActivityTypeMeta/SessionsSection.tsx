@@ -7,8 +7,10 @@ import type {
 
 import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
+import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { activityTypeHref } from '../../components/activity-type-tab'
 import { HrAxisLabel, HrBoxPlot } from '../../components/sessions/HrBoxPlot'
 import { HrZoneStrip } from '../../components/sessions/HrZoneStrip'
 import { SessionGroupPicker } from '../../components/sessions/SessionGroupPicker'
@@ -235,6 +237,7 @@ const SessionsControls = ({
  * catalog to pick the next session from) or by place, or as one list.
  */
 export function SessionsSection({ name, fields }: { name: string; fields: DataFieldDefinition[] }) {
+  const { query: address } = useLocation()
   const [view, setView] = useState<string | undefined>(undefined)
   const [lookback, setLookback] = useState(90)
   const groupByName = view ?? fields[0]?.name ?? LIST_VIEW
@@ -270,7 +273,8 @@ export function SessionsSection({ name, fields }: { name: string; fields: DataFi
       {query.data && <SessionsBody data={query.data} fields={fields} groupField={groupField} />}
       {fields.length === 0 && (
         <p class="sessions-hint">
-          Mark a data field as categorical in the data schema below (e.g. a session name or a run kind) to
+          Mark a data field as categorical (e.g. a session name or a run kind) in the type's{' '}
+          <a href={activityTypeHref(name, { embed: address.embed, tab: 'settings' })}>Settings & fields</a> to
           group sessions by it, or view them by place.
         </p>
       )}

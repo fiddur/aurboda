@@ -3,10 +3,12 @@ import { describe, expect, test, vi } from 'vitest'
 import type { TokenOptions } from '../auth.ts'
 import type { MailMessage } from './email-templates.ts'
 
-import { createTestConfirmations } from '../test/confirmations.ts'
+import { createMemoryConfirmationStore, createTestConfirmations } from '../test/confirmations.ts'
 import { createPasswordChange, createPasswordRemoval, type PasswordAttempt } from './password-change.ts'
+import { hashSessionToken } from './session-confirmations.ts'
 
 const NOW = new Date('2026-12-15T12:00:00Z')
+const DAY_MS = 86_400_000
 
 const setup = ({
   passwordLogin = true,
@@ -17,13 +19,33 @@ const setup = ({
 } = {}) => {
   const steps: string[] = []
   const clock = { now: NOW }
+  const { store } = createMemoryConfirmationStore()
   const confirmations = createTestConfirmations({
     auth: { createToken: (username, options) => `session-for-${username}@${options?.issuedAt?.getTime()}` },
     now: () => clock.now,
+    store,
   })
+  const startWait = (token: string) =>
+    store.startConfirmationWait(
+      {
+        confirmed_from: new Date(NOW.getTime() + 3 * DAY_MS),
+        confirmed_until: new Date(NOW.getTime() + 6 * DAY_MS),
+        token_hash: hashSessionToken(token),
+        username: 'alice',
+      },
+      NOW,
+    )
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
+  const ended = new Set<string>()
+  const auth = {
+    getUsernameFromToken: (token: string) => {
+      if (ended.has(token)) throw new Error('Session ended')
+      return 'alice'
+    },
+  }
   const deps = {
     audit: vi.fn(async (_username: string, _message: string) => {}),
+    auth,
     checkPassword: vi.fn(async (_username: string, given: string) => given === password),
     createSessionToken: vi.fn((username: string, issuedAt: Date) =>
       confirmations.signIn(username, { issuedAt }),
@@ -71,9 +93,11 @@ const setup = ({
     clock,
     confirmations,
     deps,
+    ended,
     remove: createPasswordRemoval(removalDeps),
     removalDeps,
     sent,
+    startWait,
     steps,
   }
 }
@@ -89,10 +113,62 @@ test.each(['change', 'remove'] as const)('the session a password %s starts is co
   )
 })
 
+test.each(['change', 'remove'] as const)('a password %s ends the waits of the account', async (action) => {
+  const { [action]: run, beginAttempt, confirmations, startWait } = setup()
+  await startWait('asking')
+  await startWait('phone')
+  const result = await run('alice', body, beginAttempt, 'asking')
+  if (!result.ok) throw new Error(result.error)
+  for (const token of ['asking', 'phone', result.token]) {
+    expect(await confirmations.waitUntil('alice', token)).toBeNull()
+  }
+})
+
+describe.each(['change', 'remove'] as const)(
+  'a password %s whose asking session is ended meanwhile',
+  (action) => {
+    test('changes nothing when that came before the password was saved', async () => {
+      const { [action]: run, beginAttempt, ended, removalDeps, sent } = setup()
+      ended.add('asking')
+      expect(await run('alice', body, beginAttempt, 'asking')).toEqual({
+        error: 'signed_out',
+        ok: false,
+        saved: false,
+      })
+      expect(removalDeps.setPassword).not.toHaveBeenCalled()
+      expect(removalDeps.setPasswordLogin).not.toHaveBeenCalled()
+      expect(removalDeps.sessionsEnded).not.toHaveBeenCalled()
+      expect(removalDeps.audit).not.toHaveBeenCalled()
+      expect(sent).toEqual([])
+    })
+
+    test('gets no new session when that came while it was saved, and still ends the others and notifies', async () => {
+      const { [action]: run, beginAttempt, deps, ended, removalDeps, sent } = setup()
+      const signedOut = () => void ended.add('asking')
+      if (action === 'change') deps.setPassword.mockImplementation(async () => signedOut())
+      else {
+        removalDeps.setPasswordLogin.mockImplementation(async () => {
+          signedOut()
+          return true
+        })
+      }
+      expect(await run('alice', body, beginAttempt, 'asking')).toEqual({
+        error: 'signed_out',
+        ok: false,
+        saved: true,
+      })
+      expect(deps.setSessionsValidFrom).toHaveBeenCalledWith('alice', NOW)
+      expect(deps.audit).toHaveBeenCalledOnce()
+      expect(deps.createSessionToken).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+    })
+  },
+)
+
 describe('createPasswordChange', () => {
   test('sets the password, ends other sessions and answers a token issued at that time', async () => {
     const { attempt, beginAttempt, change, deps, sent, steps } = setup()
-    expect(await change('alice', body, beginAttempt)).toEqual({
+    expect(await change('alice', body, beginAttempt, 'asking')).toEqual({
       ok: true,
       token: `session-for-alice@${NOW.getTime() + 1}`,
     })
@@ -114,7 +190,7 @@ describe('createPasswordChange', () => {
 
   test('an account without a row is refused before the password is set', async () => {
     const { beginAttempt, change, deps } = setup({ accountRow: false })
-    expect(await change('alice', body, beginAttempt)).toEqual({ error: 'no_account', ok: false })
+    expect(await change('alice', body, beginAttempt, 'asking')).toEqual({ error: 'no_account', ok: false })
     expect(deps.hasAccountRow).toHaveBeenCalledWith('alice')
     expect(deps.setPassword).not.toHaveBeenCalled()
     expect(deps.sessionsEnded).not.toHaveBeenCalled()
@@ -123,12 +199,12 @@ describe('createPasswordChange', () => {
   test('a row gone by the time the valid-from is stored fails loudly instead of ending sessions in memory only', async () => {
     const { beginAttempt, change, deps } = setup()
     deps.setSessionsValidFrom.mockResolvedValueOnce(false)
-    await expect(change('alice', body, beginAttempt)).rejects.toThrow('No account row for alice')
+    await expect(change('alice', body, beginAttempt, 'asking')).rejects.toThrow('No account row for alice')
   })
 
   test('a wrong current password changes nothing and keeps the failed login booked', async () => {
     const { attempt, beginAttempt, change, deps, sent } = setup()
-    expect(await change('alice', { ...body, current_password: 'guess' }, beginAttempt)).toEqual({
+    expect(await change('alice', { ...body, current_password: 'guess' }, beginAttempt, 'asking')).toEqual({
       error: 'wrong_password',
       ok: false,
     })
@@ -142,7 +218,7 @@ describe('createPasswordChange', () => {
 
   test('an account without a password sign-in is refused before any password is checked', async () => {
     const { beginAttempt, change, deps } = setup({ passwordLogin: false })
-    expect(await change('alice', body, beginAttempt)).toEqual({ error: 'no_password', ok: false })
+    expect(await change('alice', body, beginAttempt, 'asking')).toEqual({ error: 'no_password', ok: false })
     expect(beginAttempt).not.toHaveBeenCalled()
     expect(deps.checkPassword).not.toHaveBeenCalled()
     expect(deps.setPassword).not.toHaveBeenCalled()
@@ -150,7 +226,7 @@ describe('createPasswordChange', () => {
 
   test('too many failed logins are refused without checking the password', async () => {
     const { change, deps } = setup()
-    const result = await change('alice', body, () => ({ allowed: false, retry_after_seconds: 30 }))
+    const result = await change('alice', body, () => ({ allowed: false, retry_after_seconds: 30 }), 'asking')
     expect(result).toEqual({ error: 'rate_limited', ok: false, retry_after_seconds: 30 })
     expect(deps.checkPassword).not.toHaveBeenCalled()
   })
@@ -158,7 +234,7 @@ describe('createPasswordChange', () => {
   test('a check that could not reach the database takes the attempt back and throws', async () => {
     const { attempt, beginAttempt, change, deps } = setup()
     deps.checkPassword.mockRejectedValueOnce(new Error('db down'))
-    await expect(change('alice', body, beginAttempt)).rejects.toThrow('db down')
+    await expect(change('alice', body, beginAttempt, 'asking')).rejects.toThrow('db down')
     expect(attempt.inconclusive).toHaveBeenCalled()
     expect(deps.setPassword).not.toHaveBeenCalled()
   })
@@ -166,7 +242,7 @@ describe('createPasswordChange', () => {
   test('a password that fails to save ends no sessions', async () => {
     const { beginAttempt, change, deps } = setup()
     deps.setPassword.mockRejectedValueOnce(new Error('role locked'))
-    await expect(change('alice', body, beginAttempt)).rejects.toThrow('role locked')
+    await expect(change('alice', body, beginAttempt, 'asking')).rejects.toThrow('role locked')
     expect(deps.setSessionsValidFrom).not.toHaveBeenCalled()
     expect(deps.sessionsEnded).not.toHaveBeenCalled()
   })
@@ -174,7 +250,7 @@ describe('createPasswordChange', () => {
   test('a failed notice mail does not fail the change', async () => {
     const { beginAttempt, change, deps } = setup()
     deps.mailer.sendAccountEmail.mockRejectedValueOnce(new Error('smtp down'))
-    expect((await change('alice', body, beginAttempt)).ok).toBe(true)
+    expect((await change('alice', body, beginAttempt, 'asking')).ok).toBe(true)
     await vi.waitFor(() => expect(deps.log.error).toHaveBeenCalled())
   })
 })
@@ -182,7 +258,7 @@ describe('createPasswordChange', () => {
 describe('createPasswordChange with password sign-in off', () => {
   test('is refused before the password is checked', async () => {
     const { beginAttempt, change, deps } = setup({ passwordsOn: false })
-    expect(await change('alice', body, beginAttempt)).toEqual({ error: 'passwords_off', ok: false })
+    expect(await change('alice', body, beginAttempt, 'asking')).toEqual({ error: 'passwords_off', ok: false })
     expect(beginAttempt).not.toHaveBeenCalled()
     expect(deps.checkPassword).not.toHaveBeenCalled()
     expect(deps.setPassword).not.toHaveBeenCalled()
@@ -224,6 +300,18 @@ describe('createPasswordRemoval', () => {
       const result = await remove('alice', removal, beginAttempt, asking)
       if (!result.ok) throw new Error(result.error)
       expect(await confirmations.confirmedUntil('alice', result.token)).toEqual(end)
+    })
+
+    test('carries the wait of the asking session over with the same times', async () => {
+      const { beginAttempt, clock, confirmations, remove, startWait } = setup({ passwordsOn: false })
+      await startWait('asking')
+      clock.now = new Date(NOW.getTime() + DAY_MS)
+      const result = await remove('alice', removal, beginAttempt, 'asking')
+      if (!result.ok) throw new Error(result.error)
+      expect(await confirmations.waitUntil('alice', result.token)).toEqual(
+        new Date(NOW.getTime() + 3 * DAY_MS),
+      )
+      expect(await confirmations.confirmedUntil('alice', result.token)).toBeNull()
     })
   })
 

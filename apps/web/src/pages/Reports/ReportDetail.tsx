@@ -10,6 +10,7 @@ import { ReferenceRangeBar } from '../../components/ReferenceRangeBar'
 import { SparklineChart } from '../../components/SparklineChart'
 import { deleteReport, fetchReport, fetchReports, type Report } from '../../state/api'
 import { CHART_PRIMARY } from '../../theme'
+import { usePageTitle } from '../../utils/pageTitle'
 import { NotesSection } from '../EntityDetail/NotesSection'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
 import './ReportDetail.css'
@@ -231,6 +232,9 @@ export function ReportDetail() {
     },
   })
 
+  const title = report && formatType(report.report_type)
+  usePageTitle(title)
+
   if (isLoading) {
     return (
       <div class="page page--full report-detail-page">
@@ -255,7 +259,7 @@ export function ReportDetail() {
       </div>
 
       <div class="report-detail-header">
-        <h1>{formatType(report.report_type)}</h1>
+        <h1>{title}</h1>
         <div class="report-detail-meta">
           <span class="report-detail-date">{format(report.date, 'yyyy-MM-dd HH:mm')}</span>
           {report.location && <span class="report-detail-location">{report.location}</span>}

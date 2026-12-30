@@ -73,6 +73,7 @@ app does; there is no admin setting for them.
 | `POST /account/email/verify`, `/account/recovery/request`, `/account/recovery/complete` (the emailed links)                                                                                                                                        | client IP    | shared with `POST /login` above      |
 | Email verification links (`POST /account/email/verification`, a changed address, `send_email_verification`)                                                                                                                                        | account      | 3 an hour, then `429`                |
 | Password reset and recovery links                                                                                                                                                                                                                  | account      | 3 an hour, the rest dropped silently |
+| Waits of a session that cannot confirm (`POST /auth/confirmation/wait`, [account-recovery.md](account-recovery.md#logged-in-but-unable-to-confirm)); asking about one that runs does not count                                                     | account      | 3 an hour, then `429`                |
 | Admin test mails (`POST /admin/email/test`)                                                                                                                                                                                                        | admin        | 10 an hour                           |
 | Health Bridge pairing redeems (`POST /health-bridge/v1/pairing/redeem`, [health-bridge.md](health-bridge.md)); refused as `{ "error": "pairing_rate_limited" }`, the app's own shape                                                               | client IP    | 5 at once, then 5 a minute           |
 
@@ -107,8 +108,10 @@ new accounts still apply.
 ## Email (SMTP)
 
 The server sends a little account mail: the link that verifies a user's email address, password
-reset and passkey recovery links, and the notice after a recovery (see
-[account-recovery.md](account-recovery.md)). It is **off by default**: until the admin sets an SMTP
+reset and passkey recovery links, notices about the safety of the account (after a recovery, a changed
+or removed password or address, and when a session [waits](account-recovery.md#logged-in-but-unable-to-confirm)
+instead of confirming), and reminders before a trial ends (see
+[account-recovery.md](account-recovery.md) and [plans and billing](#plans-and-billing)). It is **off by default**: until the admin sets an SMTP
 host and a From address under Admin Settings → **Email (SMTP)**, nothing is sent, addresses stay
 unverified, and no recovery link is offered anywhere (the public `/status` answers
 `email_enabled: false`).
@@ -370,11 +373,13 @@ their account. No new data is stored until the plan is renewed:
   (the `AccountReadOnlyResponse` schema in the OpenAPI document).
   Allowed anyway: `/export/*`, `DELETE /account`, `PUT /account/email` and its verification, changing the password,
   passkey management (`/webauthn/*`), linked sign-in providers (`/account/oidc/*`), API tokens (`/auth/tokens`), renewing
-  the session and signing out everywhere, connecting an MCP client and disconnecting an app or a Health Bridge device, marking
-  notifications read, the notification switches (`PUT /notifications/types/:type`), browser push
+  the session, signing out everywhere and the wait of a session that cannot confirm (`/auth/confirmation/wait`),
+  connecting an MCP client and disconnecting an app or a Health Bridge device, marking notifications read,
+  the notification switches (`PUT /notifications/types/:type`), browser push
   (`POST /notifications/push/subscriptions`, `DELETE /notifications/push/subscriptions/:id`,
   `POST /notifications/push/test`: push is how the account hears that its plan needs renewing) and what
-  is a `POST` but stores nothing of the account's: correlations, previews and looking up a barcode.
+  is a `POST` but stores nothing of the account's: correlations, previews and looking up a barcode, a recipe or its
+  ingredients.
   `packages/api-spec/src/read-only.ts` has the list.
 - MCP tools that change data (the same verbs the usage counters treat as writes) return a tool error
   with the same message and the payment link, without running; `export_data_dump`,
@@ -386,6 +391,8 @@ their account. No new data is stored until the plan is renewed:
 - Oura, Strava, Withings and Wahoo webhooks are acknowledged but not processed, and the background and on-demand
   pulls (Oura, Garmin, Gravl, Dropbox, Withings, Wahoo, RescueTime, Last.fm, calendars) skip the user. Strava jobs queued
   before the account turned read-only are checked again when they run and complete without fetching.
+- For other accounts, reading locations (`GET /locations`, `query_locations`) also stores the visits to places that make
+  activities (`location_visit`). For a read-only account it stores nothing.
 - Inbound ActivityPub posts and replies (`Create`/`Update` of a Note, boosts of other people's
   posts) are acknowledged but not stored. Follows, unfollows, accepts, deletes, profile updates,
   likes or boosts of the user's own posts and quote requests (`QuoteRequest`) for them are still

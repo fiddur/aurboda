@@ -1,3 +1,5 @@
+import { CONFIRMATION_MINUTES } from '@aurboda/api-spec'
+
 import type { Auth } from '../auth.ts'
 import type {
   SessionConfirmationRow,
@@ -18,10 +20,22 @@ export const createMemoryConfirmationStore = () => {
       const row = rows.get(from)
       if (row && row.confirmed_until > now && !rows.has(to)) rows.set(to, { ...row, token_hash: to })
     },
+    endConfirmationWaits: async (username) => {
+      for (const [hash, row] of rows) {
+        const lasts = row.confirmed_until.getTime() - row.confirmed_from.getTime()
+        if (row.username === username && lasts > CONFIRMATION_MINUTES * 60_000) rows.delete(hash)
+      }
+    },
     getSessionConfirmation: async (tokenHash) => rows.get(tokenHash) ?? null,
     saveSessionConfirmation: async (row, now) => {
       if (!rows.has(row.token_hash)) rows.set(row.token_hash, row)
       for (const [hash, { confirmed_until }] of rows) if (confirmed_until <= now) rows.delete(hash)
+    },
+    startConfirmationWait: async (row, now) => {
+      const before = rows.get(row.token_hash)
+      if (before && before.confirmed_until > now) return false
+      rows.set(row.token_hash, row)
+      return true
     },
   }
   return { rows, store }

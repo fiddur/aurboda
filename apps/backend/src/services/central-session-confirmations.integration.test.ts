@@ -23,6 +23,9 @@ const databaseUri = (database: string) => {
 }
 
 const centralDatabase = `central_confirmations_${randomBytes(4).toString('hex')}`
+/** As many renewals at once as the test of ending waits runs, one ending and one query beside them. */
+const RENEWALS = 12
+const POOL_MAX = RENEWALS + 2
 let admin: Client
 let centralPool: UserDb
 let centralDb: CentralDb
@@ -31,7 +34,7 @@ beforeAll(async () => {
   admin = new Client({ connectionString: adminUri().toString() })
   await admin.connect()
   await admin.query(format('CREATE DATABASE %I', centralDatabase))
-  centralPool = createRolePool({ connectionString: databaseUri(centralDatabase), max: 3 })
+  centralPool = createRolePool({ connectionString: databaseUri(centralDatabase), max: POOL_MAX })
   centralDb = createCentralDb({
     getClient: async () => centralPool,
     withTransaction: (fn) => withTransaction(centralPool, fn),
@@ -57,6 +60,14 @@ const at = (minutes: number) => new Date(T0 + minutes * 60_000)
 const row = (token_hash: string, from = 0, username = 'alice') => ({
   confirmed_from: at(from),
   confirmed_until: at(from + 30),
+  token_hash,
+  username,
+})
+
+const DAYS = 24 * 60
+const wait = (token_hash: string, from = 0, username = 'alice') => ({
+  confirmed_from: at(from + 3 * DAYS),
+  confirmed_until: at(from + 6 * DAYS),
   token_hash,
   username,
 })
@@ -122,5 +133,86 @@ describe('session_confirmations', () => {
     await centralDb.saveSessionConfirmation(row('b', 0, 'bob'), at(0))
     expect(await centralDb.deleteAllCentralUserData('alice')).toMatchObject({ session_confirmations: 1 })
     expect(await hashes()).toEqual(['b'])
+  })
+})
+
+describe('startConfirmationWait', () => {
+  test('stores the wait', async () => {
+    expect(await centralDb.startConfirmationWait(wait('a'), at(0))).toBe(true)
+    expect(await centralDb.getSessionConfirmation('a')).toEqual(wait('a'))
+  })
+
+  test.each([
+    ['a running wait', () => centralDb.startConfirmationWait(wait('a'), at(0)), wait('a'), 5],
+    [
+      'a wait that is over and still counts',
+      () => centralDb.startConfirmationWait(wait('a'), at(0)),
+      wait('a'),
+      4 * DAYS,
+    ],
+    ['a confirmed row', () => centralDb.saveSessionConfirmation(row('a'), at(0)), row('a'), 29],
+  ])('leaves %s as it is', async (_name, before, kept, minutes) => {
+    await before()
+    expect(await centralDb.startConfirmationWait(wait('a', minutes), at(minutes))).toBe(false)
+    expect(await centralDb.getSessionConfirmation('a')).toEqual(kept)
+  })
+
+  test('starts on a token whose confirmation or wait has ended', async () => {
+    await centralDb.saveSessionConfirmation(row('a', 0, 'bob'), at(0))
+    expect(await centralDb.startConfirmationWait(wait('a', 30), at(30))).toBe(true)
+    expect(await centralDb.getSessionConfirmation('a')).toEqual(wait('a', 30))
+    const later = 30 + 6 * DAYS
+    expect(await centralDb.startConfirmationWait(wait('a', later), at(later))).toBe(true)
+    expect(await centralDb.getSessionConfirmation('a')).toEqual(wait('a', later))
+  })
+
+  test('of many at once for one token, one is stored', async () => {
+    const starts = await Promise.all(
+      Array.from({ length: RENEWALS }, (_, nth) => centralDb.startConfirmationWait(wait('a', nth), at(nth))),
+    )
+    expect(starts.filter(Boolean)).toHaveLength(1)
+    expect(await centralDb.getSessionConfirmation('a')).toEqual(wait('a', starts.indexOf(true)))
+  })
+
+  test('a renewed session has the wait with the same times, and the old one keeps it', async () => {
+    await centralDb.startConfirmationWait(wait('a'), at(0))
+    await centralDb.copySessionConfirmation('a', 'b', at(DAYS))
+    await centralDb.copySessionConfirmation('b', 'c', at(5 * DAYS))
+    for (const hash of ['a', 'b', 'c']) {
+      expect(await centralDb.getSessionConfirmation(hash)).toEqual(wait(hash))
+    }
+  })
+})
+
+describe('endConfirmationWaits', () => {
+  test("ends every wait of the account, also one that is over, and leaves sign-ins and others' waits", async () => {
+    await centralDb.startConfirmationWait(wait('over', -4 * DAYS), at(-4 * DAYS))
+    await centralDb.startConfirmationWait(wait('running'), at(0))
+    await centralDb.startConfirmationWait(wait('bobs', 0, 'bob'), at(0))
+    await centralDb.saveSessionConfirmation(row('signed-in'), at(0))
+    await centralDb.saveSessionConfirmation(row('signed-in-too', 5), at(5))
+
+    await centralDb.endConfirmationWaits('alice')
+    expect(await hashes()).toEqual(['bobs', 'signed-in', 'signed-in-too'])
+  })
+
+  test('leaves no wait behind that a renewal was just copying', async () => {
+    for (let round = 0; round < 40; round++) {
+      const first = Array.from({ length: RENEWALS }, (_, session) => `${round}-${session}`)
+      await Promise.all(first.map((hash) => centralDb.startConfirmationWait(wait(hash), at(0))))
+      let ended = false
+      const renewals = first.map(async (hash) => {
+        let current = hash
+        for (let nth = 0; !ended; nth++) {
+          const next = `${hash}-${nth}`
+          await centralDb.copySessionConfirmation(current, next, at(0))
+          current = next
+        }
+      })
+      await centralDb.endConfirmationWaits('alice')
+      ended = true
+      await Promise.all(renewals)
+      expect(await hashes()).toEqual([])
+    }
   })
 })

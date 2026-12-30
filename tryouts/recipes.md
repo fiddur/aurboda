@@ -473,7 +473,7 @@ Oracles:
   not `post_id`) all leave it out, and it raises no notification. Use a
   `https://mastodon.example/users/alice` Announce as the control: it counts and raises
   `Alice boosted your post`.
-- Web: on `/feed`, tab **People & sharing**, each Followed-tags `.following-row` has a
+- Web: on `/feed`, tab **Following & sharing**, each Followed-tags `.following-row` has a
   `.following-notify` button (🔔 `aria-pressed="true"` / 🔕 `"false"`).
 
 The probe imports nothing newer than the release of 2026-11-16, so it also seeds the old image of
@@ -698,6 +698,14 @@ bookkeeping never appear there; assert with a text search of `document.body.inne
 `.entity-fields .field-row` selectors belong to the media play page and the edit form, not to this
 view. A no-GPS activity logs one `404 …/api/activities/<id>/track` — expected, not a finding.
 
+### The activity type page's tabs (#2710)
+
+- `/activity-type/<name>` holds the trend, the timers' **Start** and the sessions; the settings, the
+  timers' editor, **Data Schema**, Rename and Merge are at `/activity-type/<name>?tab=settings`. Only
+  the open tab is in the DOM, so a selector for the other one waits forever.
+- With an unsaved settings or schema change, a click on a link raises `window.confirm`: register a
+  `page.on('dialog', ...)` handler first, or the page hangs.
+
 ### Chart geometry (#1058)
 
 `CombinedMetricChart` is used by `/feed`, `/u/:username` and `/detail/activity/:id`.
@@ -909,6 +917,9 @@ shared_inbox_uri, handle, display_name, avatar_url, accepted, created_at, notify
 
 ### `/challenges` page DOM
 
+- The create form is under the header in `.create-panel-body`, always in the DOM and `hidden` until
+  `.create-panel-header button` (`aria-expanded`) opens it. `/goals` has the same panel, whose form is
+  only in the DOM while it is open.
 - Hosted row `li.challenge-row` (walking up from `.btn-danger` overshoots into the group);
   discovery rows live under `.challenge-group-discover` > `li.challenge-row` with badge "Open to
   join", meta `<host label> · <pattern> · <aggregation>`, actions `a.btn-secondary` View and
@@ -1499,7 +1510,7 @@ dashboard view does not expose visibility, only the challenge one does.
 
 `<VisibilitySelector>` renders `fieldset.visibility-selector` with `.visibility-option` rows (radio
 
-- `strong` + `.visibility-hint`) in three places: the `/challenges` "New challenge" form (full, 2
+- `strong` + `.visibility-hint`) in three places: the `/challenges` "New challenge" form (opened with **+ New challenge** at the top; full, 2
   options, radio-group `challenge-visibility`), `/dashboards` per-row (compact, no hints, 3 options
   Only me / Anyone with the link / On my profile, `dashboard-visibility-<id>`), and the
   activity-detail Share dialog (full 3-option feed variant, `feed-visibility`).

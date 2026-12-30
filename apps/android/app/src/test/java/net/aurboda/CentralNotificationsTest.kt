@@ -68,6 +68,17 @@ class CentralNotificationsTest {
     }
 
     @Test
+    fun `one poll shows the newest, and an older confirm_wait before them`() {
+        val new = List(5) { notification("$it", "2026-11-13T11:0$it:00Z") }
+        fun withWaitAt(index: Int) = new.toMutableList().apply { this[index] = this[index].copy(type = "confirm_wait") }
+
+        assertEquals(listOf("2", "3", "4"), notificationsOfOnePoll(new, 3).map { it.id })
+        assertEquals(listOf("0", "2", "3", "4"), notificationsOfOnePoll(withWaitAt(0), 3).map { it.id })
+        assertEquals(listOf("2", "3", "4"), notificationsOfOnePoll(withWaitAt(2), 3).map { it.id })
+        assertEquals(new, notificationsOfOnePoll(new, 8))
+    }
+
+    @Test
     fun `initial high-water prefers the central mark, then the legacy one`() {
         val central = Instant.parse("2026-11-13T10:00:00Z")
         val legacy = Instant.parse("2026-11-12T10:00:00Z")

@@ -46,6 +46,12 @@ describe('getChartFirstDay', () => {
     expect(vi.mocked(deps.getFirstMetricDay).mock.calls[1]).toEqual(['u', 'heart_rate', null, 'UTC'])
   })
 
+  test('HRV by context reads hrv_rmssd', async () => {
+    const deps = fakeDeps()
+    await getChartFirstDay('u', { pattern: 'hrv_sleep', source_type: 'metric', tz: 'UTC' }, {}, deps)
+    expect(vi.mocked(deps.getFirstMetricDay).mock.calls[0]?.[1]).toBe('hrv_rmssd')
+  })
+
   test("a calorie metric reads the sources of the user's energy choice", async () => {
     const deps = fakeDeps()
     vi.mocked(deps.sourceFilterFor).mockResolvedValue(['garmin'])

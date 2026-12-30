@@ -1,5 +1,7 @@
 import { getMetricBetter, type CustomMetricDefinition, type MetricBetter } from '@aurboda/api-spec'
 
+import { underlyingMetric } from './metricHref'
+
 export type TrendTone = 'better' | 'worse' | 'neutral'
 
 export const trendTone = (value: number, better: MetricBetter): TrendTone => {
@@ -25,20 +27,9 @@ export const trendLabel = (
   return tone === 'neutral' ? direction : `${direction}, ${tone}`
 }
 
-/** Dashboard pseudo-metrics answered from a stored metric. */
-const pseudoMetrics: Record<string, string> = {
-  hrv_7day: 'hrv_rmssd',
-  hrv_30day: 'hrv_rmssd',
-  rhr_7day: 'resting_heart_rate',
-  rhr_30day: 'resting_heart_rate',
-  zone2_weekly: 'hr_zone_2_sec',
-}
-
-export const isPseudoMetric = (metric: string): boolean => metric in pseudoMetrics
-
 /** A widget's `trend_inverse: true` overrides the metric's own direction with "lower is better". */
 export const widgetMetricBetter = (
   metric: string,
   customMetrics: CustomMetricDefinition[] = [],
   trendInverse?: boolean,
-): MetricBetter => (trendInverse ? 'lower' : getMetricBetter(pseudoMetrics[metric] ?? metric, customMetrics))
+): MetricBetter => (trendInverse ? 'lower' : getMetricBetter(underlyingMetric(metric), customMetrics))

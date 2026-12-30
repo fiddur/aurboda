@@ -490,9 +490,15 @@ function DashboardSectionComponent({
                   customMetrics={customMetrics}
                   ownerNote={boardId !== 'home' ? 'Only you see this card' : undefined}
                   owner
+                  isEditing={isEditing}
                 />
               ) : (
-                <WidgetRenderer widget={widget} boardId={boardId} sectionId={section.id} />
+                <WidgetRenderer
+                  widget={widget}
+                  boardId={boardId}
+                  sectionId={section.id}
+                  isEditing={isEditing}
+                />
               )}
             </div>
           ))}

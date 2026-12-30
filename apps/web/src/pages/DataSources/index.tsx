@@ -1,11 +1,10 @@
 import type { DataKindOverview, DataSourceOverviewItem, DataSourcesOverview } from '@aurboda/api-spec'
 
-import { archiveImportSources } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
 
+import { DataSourcesTabs } from '../../components/DataSourcesTabs'
 import { fetchDataSourcesOverview } from '../../state/api'
 import { auth } from '../../state/auth'
-import { ImportLinkCards } from './Import/ImportLinkCards'
 import { overlapMessage, sourceLinkProps, sourcesByGroup } from './overview'
 import { SyncIntervalField } from './shared'
 import './style.css'
@@ -96,7 +95,7 @@ export function DataSources() {
   if (!isLoggedIn) {
     return (
       <div class="page page--full data-sources-page">
-        <h1>Data Sources</h1>
+        <h1>Data sources</h1>
         <p>Please log in to see your data sources and setup guides.</p>
         <a href="/login" class="external-link" style={{ display: 'inline-block', marginTop: '1rem' }}>
           Log in
@@ -108,7 +107,8 @@ export function DataSources() {
   return (
     <div class="page page--full data-sources-page">
       <div class="page-header">
-        <h1>Data Sources</h1>
+        <h1>Data sources</h1>
+        <DataSourcesTabs />
         <p class="page-subtitle">
           What you collect, and where it comes from. Connect whatever you already use; one source per kind of
           data is usually enough.
@@ -134,24 +134,6 @@ export function DataSources() {
         </>
       )}
 
-      <section class="source-group">
-        <h2>Import</h2>
-        <p class="field-description">
-          Bring in history from a data export. What is already in Aurboda is skipped.
-        </p>
-        <div class="sources-grid">
-          {archiveImportSources.map((source) => (
-            <a key={source.id} href={`/data-sources/import/${source.id}`} class="source-card">
-              <div class="source-card-header">
-                <h3>{source.name}</h3>
-              </div>
-              <p class="source-status-text">Import your {source.archive_name}</p>
-            </a>
-          ))}
-          <ImportLinkCards />
-        </div>
-      </section>
-
       <SyncIntervalField provider="default" />
 
       <section class="getting-started-tips">
@@ -170,8 +152,8 @@ export function DataSources() {
             assistants to analyze your health trends.
           </li>
           <li>
-            <strong>Goals:</strong> Set up weekly goals in the Aurboda (Web/API) data source page to track
-            your progress toward health targets.
+            <strong>Goals:</strong> Set up weekly goals on the <a href="/goals">Goals</a> page to track your
+            progress toward health targets.
           </li>
         </ul>
       </section>

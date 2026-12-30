@@ -16,6 +16,7 @@ import {
   updateStrengthPlan,
 } from '../../state/api'
 import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
+import { usePageTitle } from '../../utils/pageTitle'
 import { sessionUrl } from './constants'
 import { blocksFromPlan, planBody, planFormError } from './planModel'
 import { invalidateStrengthQueries } from './queries'
@@ -98,6 +99,9 @@ const PlanForm = ({
   const [error, setError] = useState<string | undefined>()
   const [confirmDelete, setConfirmDelete] = useState(false)
 
+  const title = formTitle(plan, fromSession)
+  usePageTitle(title)
+
   const save = async () => {
     const formError = planFormError(name, blocks)
     if (formError) {
@@ -136,7 +140,7 @@ const PlanForm = ({
   return (
     <div class="page page--narrow strength-page">
       <header class="strength-sticky-header">
-        <h1>{formTitle(plan, fromSession)}</h1>
+        <h1>{title}</h1>
         <button type="button" class="btn-primary" onClick={() => void save()} disabled={busy}>
           {busy && !confirmDelete ? 'Saving…' : 'Save'}
         </button>

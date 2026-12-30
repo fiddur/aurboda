@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto'
 import type { Mailer } from './email.ts'
 
 import { sessionAfter, type TokenOptions } from '../auth.ts'
+import { isSignedIn, type SessionAuth } from './bearer-user.ts'
 import { recoveryNoticeEmail } from './email-templates.ts'
 import { endSessions, type SessionEnderDeps } from './session-revocation.ts'
 
@@ -13,10 +14,18 @@ export type PasswordAttempt =
   | { allowed: false; retry_after_seconds: number }
   | { allowed: true; succeeded: () => void; inconclusive: () => void }
 
+/** The asking session was ended while the request ran; `saved` is whether the password had been changed by then. */
+export interface SignedOutMeanwhile {
+  ok: false
+  error: 'signed_out'
+  saved: boolean
+}
+
 export type PasswordChangeResult =
   | { ok: true; token: string }
   | { ok: false; error: 'no_password' }
   | { ok: false; error: 'no_account' }
+  | SignedOutMeanwhile
   | { ok: false; error: 'passwords_off' }
   | { ok: false; error: 'wrong_password' }
   | { ok: false; error: 'rate_limited'; retry_after_seconds: number }
@@ -25,6 +34,7 @@ export type PasswordChanger = (
   username: string,
   body: ChangePasswordBody,
   beginAttempt: () => PasswordAttempt,
+  askingToken: string,
 ) => Promise<PasswordChangeResult>
 
 export interface PasswordChangeDeps extends SessionEnderDeps {
@@ -37,6 +47,7 @@ export interface PasswordChangeDeps extends SessionEnderDeps {
   /** Resolves to whether the password is the account's; rejects when it could not be checked. */
   checkPassword: (username: string, password: string) => Promise<boolean>
   setPassword: (username: string, password: string) => Promise<void>
+  auth: SessionAuth
   createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   audit: (username: string, message: string) => Promise<void>
   mailer: Pick<Mailer, 'sendAccountEmail'>
@@ -81,13 +92,14 @@ export const createPasswordChange =
     hasAccountRow,
     checkPassword,
     setPassword,
+    auth,
     createSessionToken,
     audit,
     mailer,
     log = console,
     ...enderDeps
   }: PasswordChangeDeps): PasswordChanger =>
-  async (username, { current_password, new_password }, beginAttempt) => {
+  async (username, { current_password, new_password }, beginAttempt, askingToken) => {
     if (!(await passwordSignIn())) return { error: 'passwords_off', ok: false }
     if (!(await getPasswordLogin(username))) return { error: 'no_password', ok: false }
 
@@ -95,7 +107,10 @@ export const createPasswordChange =
     if (checked) return checked
 
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
+    if (!isSignedIn(auth, askingToken)) return { error: 'signed_out', ok: false, saved: false }
     await setPassword(username, new_password)
+    // No await between this and `endSessions`, as in `signOutEverywhere`.
+    const goesOn = isSignedIn(auth, askingToken)
     const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Password changed in Settings; other sessions signed out')
     void mailer
@@ -105,6 +120,7 @@ export const createPasswordChange =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password change notice mail failed'))
+    if (!goesOn) return { error: 'signed_out', ok: false, saved: true }
     return { ok: true, token: await createSessionToken(username, sessionAfter(validFrom)) }
   }
 
@@ -112,6 +128,7 @@ export type PasswordRemovalResult =
   | { ok: true; token: string }
   | { ok: false; error: 'no_password' }
   | { ok: false; error: 'no_account' }
+  | SignedOutMeanwhile
   | { ok: false; error: 'only_way_in' }
   | { ok: false; error: 'wrong_password' }
   | { ok: false; error: 'rate_limited'; retry_after_seconds: number }
@@ -147,6 +164,7 @@ export const createPasswordRemoval =
     setPassword,
     setPasswordLogin,
     passwordSignIn,
+    auth,
     createSessionToken,
     createToken,
     carryOver,
@@ -165,8 +183,11 @@ export const createPasswordRemoval =
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     if (!(await hasOtherWayIn(username))) return { error: 'only_way_in', ok: false }
     const passwordConfirms = await passwordSignIn()
+    if (!isSignedIn(auth, askingToken)) return { error: 'signed_out', ok: false, saved: false }
     await setPassword(username, newPassword())
     await setPasswordLogin(username, false)
+    // No await between this and `endSessions`, as in `signOutEverywhere`.
+    const goesOn = isSignedIn(auth, askingToken)
     const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Password removed; other sessions signed out')
     void mailer
@@ -176,6 +197,7 @@ export const createPasswordRemoval =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password removal notice mail failed'))
+    if (!goesOn) return { error: 'signed_out', ok: false, saved: true }
     const issuedAt = sessionAfter(validFrom)
     if (passwordConfirms) return { ok: true, token: await createSessionToken(username, issuedAt) }
     const token = createToken(username, { issuedAt })

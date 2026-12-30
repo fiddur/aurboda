@@ -40,13 +40,15 @@ export const notificationTypes = [
   'plan_trial_ending',
   'email_unconfirmed',
   'api_token_expiring',
+  'confirm_wait',
   'release',
 ] as const
 
 export type NotificationType = (typeof notificationTypes)[number]
 
 export const notificationTypeSchema = z.enum(notificationTypes).meta({
-  description: 'A kind of notification. Each has its own in-app and push switches.',
+  description:
+    'A kind of notification. Each has its own in-app and push switches, but a type that is always on has none.',
   example: 'admin_signup',
   id: 'NotificationType',
 })
@@ -73,6 +75,8 @@ export interface NotificationTypeInfo {
   description: string
   /** Only admins receive it, and only admins see its settings row. */
   admin_only: boolean
+  /** Cannot be switched off, and so is not among the settings. */
+  always_on?: boolean
   /** Whether a user who never set the type's switches gets it in-app / as push; absent means on. */
   default_in_app?: boolean
   default_push?: boolean
@@ -278,6 +282,13 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     group: 'app',
     label: 'API tokens',
   },
+  confirm_wait: {
+    admin_only: false,
+    always_on: true,
+    description: "A device asked to make important changes without confirming it's you",
+    group: 'app',
+    label: 'Account safety',
+  },
   release: {
     admin_only: false,
     default_push: false,
@@ -359,13 +370,10 @@ export const notificationsQuerySchema = z
         description:
           'Only these notifications (comma-separated IDs, at most 100), read or not unless `unread_only` is set: a device re-reads the ones it is showing to update or withdraw them. An ID missing from the answer was deleted.',
       }),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .default(20)
-      .meta({ description: 'Max notifications to return (1–100, default 20)' }),
+    limit: z.coerce.number().int().min(1).max(100).default(20).meta({
+      description:
+        'Notifications per page (1–100, default 20). The first page can hold more: every `confirm_wait` of the last three days',
+    }),
     push_only: queryBooleanSchema.optional().meta({
       description:
         'List the notifications meant for push delivery (whatever their in-app switch) instead of the in-app ones',

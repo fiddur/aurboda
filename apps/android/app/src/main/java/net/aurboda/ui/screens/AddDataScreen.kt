@@ -52,6 +52,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -62,6 +65,7 @@ import net.aurboda.ActivityDataInput
 import net.aurboda.ActivityTypeDefinition
 import net.aurboda.ACTIVITY_PEOPLE_MAX
 import net.aurboda.AddWhen
+import net.aurboda.AddWhenStore
 import net.aurboda.CatalogActivityType
 import net.aurboda.CatalogMetric
 import net.aurboda.CustomMetricDefinition
@@ -123,6 +127,7 @@ import net.aurboda.sendAndSettlePendingEntry
 import net.aurboda.sendPendingActivity
 import net.aurboda.skippedEditNotice
 import net.aurboda.skippedRetryNotice
+import net.aurboda.whenModeFor
 import net.aurboda.withInProgress
 import java.time.Instant
 import java.time.LocalDate
@@ -1055,9 +1060,28 @@ private fun AddActivityTab(
     var selectedType by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var whenMode by remember { mutableStateOf(AddWhen.Now) }
+    var whenPickedByHand by remember { mutableStateOf(false) }
     var startTimeMillis by remember { mutableLongStateOf(nowEpochMillis() - ADD_EARLIER_DEFAULT_MILLIS) }
     var endTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
     var momentMillis by remember { mutableLongStateOf(nowEpochMillis()) }
+    var timesSet by remember { mutableStateOf(false) }
+    // Times nobody has set follow the clock, however long the form has been open.
+    val refreshTimes: () -> Unit = {
+        if (!timesSet) {
+            val now = nowEpochMillis()
+            startTimeMillis = now - ADD_EARLIER_DEFAULT_MILLIS
+            endTimeMillis = now
+            momentMillis = now
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshTimes()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var notes by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
     var showComment by remember { mutableStateOf(false) }
@@ -1136,11 +1160,20 @@ private fun AddActivityTab(
             selectedType = selectedType,
             onTypeSelected = { newType ->
                 selectedType = newType
+                whenMode = whenModeFor(newType, AddWhenStore.load(context), whenPickedByHand, whenMode)
+                refreshTimes()
                 structuredData = emptyMap()
             },
         )
 
-        AddWhenChoice(selected = whenMode, onSelected = { whenMode = it })
+        AddWhenChoice(
+            selected = whenMode,
+            onSelected = {
+                whenMode = it
+                whenPickedByHand = true
+                refreshTimes()
+            },
+        )
 
         when (whenMode) {
             AddWhen.Now -> AddHelperText("A timer starts when you press the button. Stop it on Home or from a timer widget.")
@@ -1148,12 +1181,18 @@ private fun AddActivityTab(
                 DateTimePickerField(
                     label = "Started",
                     epochMillis = startTimeMillis,
-                    onChanged = { startTimeMillis = it },
+                    onChanged = {
+                        startTimeMillis = it
+                        timesSet = true
+                    },
                 )
                 DateTimePickerField(
                     label = "Ended",
                     epochMillis = endTimeMillis,
-                    onChanged = { endTimeMillis = it },
+                    onChanged = {
+                        endTimeMillis = it
+                        timesSet = true
+                    },
                 )
                 val length = addLengthLabel(startTimeMillis, endTimeMillis)
                 if (length != null) {
@@ -1170,7 +1209,10 @@ private fun AddActivityTab(
                 DateTimePickerField(
                     label = "Time",
                     epochMillis = momentMillis,
-                    onChanged = { momentMillis = it },
+                    onChanged = {
+                        momentMillis = it
+                        timesSet = true
+                    },
                 )
                 AddHelperText("Something with no length, like a coffee or a pill.")
             }
@@ -1289,6 +1331,7 @@ private fun AddActivityTab(
                     created_at = epochMillisToIso(nowEpochMillis()),
                 )
                 addPendingEntry(context, pendingEntry, claim = true)
+                AddWhenStore.remember(context, selectedType, whenMode)
                 val adoptsCatalogType = activityTypes.none { it.name == selectedType } &&
                     activityTypeCatalog.any { it.name == selectedType }
 
@@ -1335,11 +1378,10 @@ private fun AddActivityTab(
                             if (adoptsCatalogType) loadActivityTypes()
                             isError = false
                             selectedType = ""
+                            whenPickedByHand = false
                             title = ""
-                            val resetAt = nowEpochMillis()
-                            startTimeMillis = resetAt - ADD_EARLIER_DEFAULT_MILLIS
-                            endTimeMillis = resetAt
-                            momentMillis = resetAt
+                            timesSet = false
+                            refreshTimes()
                             notes = ""
                             comment = ""
                             showComment = false

@@ -58,11 +58,13 @@ Values are sourced from either the HRV/HR baseline endpoint (for 7-day and 30-da
 
 On a [period dashboard](#period-dashboards) the card shows the period's value and, unless the card has its own subtitle, `Previous: <value>` for the previous period (`previous_value` in the widget data); the trend arrow is the change against it.
 
+On your own board the whole card is a link to the [metric's page](metric-types.md#a-metrics-page); a 7-day, 30-day or weekly card opens the metric it is worked out from. It is not a link while you edit the board, for a visitor of a shared dashboard, or in a feed post, since the metric's page is private to you.
+
 **Configuration:** Metric name, title, optional unit, optional subtitle, optional inverse trend.
 
 ### Sparkline Card
 
-Like a metric card, but with a small area chart underneath showing the metric's recent history. The sparkline renders a smooth curve with a filled area and a dot on the latest data point. Useful for seeing at a glance whether a metric is trending up or down.
+Like a metric card, but with a small area chart underneath showing the metric's recent history. The sparkline renders a smooth curve with a filled area and a dot on the latest data point. Useful for seeing at a glance whether a metric is trending up or down. It opens the metric's page as a [metric card](#metric-card) does.
 
 **Configuration:** Metric name, optional title (auto-derived from metric name), lookback period (7-365 days, default 30), chart color (default blue).
 
@@ -277,7 +279,10 @@ the heart rate samples in its window (so far, for a running timer; an activity l
 end gets none). The time is just the clock time for today,
 "Yesterday 18:30" for yesterday and "16 Nov 18:30" before that. Each row links to the activity's
 detail page. With nothing to list it says so ("Nothing logged today", "No activities in the last
-30 days"), and the home card's empty "today" state links to **Add** ("Log an activity").
+30 days"). On your own rolling dashboard a card for today has a **+ Log** link to **Add** in its header,
+with or without activities; visitors, period dashboards and edit mode have none. When Home shows no
+such card (none added, its section stored as collapsed, or a period dashboard), **+ Log** is in the
+page's header next to the pencil. Folding a section by its title is not stored and does not move it.
 
 **Configuration:** `window`, `today` (every activity that overlaps today in your timezone, default:
 one that started before midnight and ended after it, or is still running, is listed too) or `latest` (the most
@@ -613,7 +618,8 @@ Besides the home dashboard you can have any number of others, each with its own
 config. **Dashboards** (`/dashboards`, in the sidebar's Sharing section, and the
 **All dashboards** link next to the home dashboard's title) lists the home dashboard
 first and then every other one, with its visibility, a View link and, unless it is
-private, Copy link. Each one opens and is edited at `/u/<you>/<slug>`.
+private, Copy link. Each one opens and is edited at `/u/<you>/<slug>`, where the header also shows
+who can see it and changes that (see [Sharing](./sharing.md#using-it-in-the-web-app)).
 
 A new dashboard starts from a preset (the name is prefilled from it until you type
 your own) and is **private**:
@@ -630,6 +636,12 @@ your own) and is **private**:
   home and away, distinct places, the most visited). The preset has no per-sport
   card, since sport types are your own: add an activity card per type (running,
   cycling, a gym visit type) from the editor.
+
+One made without sections opens ready to edit: the page is opened with `?edit=1`, which it takes out
+of the address at once, so a reload or a copied address does not start editing. The others open to
+look at. While your dashboard has no sections and is being edited, a strip above it offers the same
+three starting points: **Blank** puts the strip away for that visit, the other two fill the
+dashboard (a description already written stays) and editing goes on.
 
 The presets are defined once in `@aurboda/api-spec` (`dashboardPresetConfigs`; `home`
 is resolved from your settings on the server), and `POST /shared-dashboards` and the

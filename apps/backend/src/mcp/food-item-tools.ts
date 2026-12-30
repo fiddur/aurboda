@@ -6,8 +6,8 @@
  */
 
 import {
-  addFoodItemBodySchema,
   addFoodItemPortionBodySchema,
+  addFoodItemToolSchema,
   findFoodByBarcodeBodySchema,
   foodItemsQuerySchema,
   importRecipeBodySchema,
@@ -17,8 +17,8 @@ import {
   setFoodItemIngredientsBodySchema,
   setFoodItemReferenceBodySchema,
   setSharedFoodItemOverrideBodySchema,
-  updateFoodItemBodySchema,
   updateFoodItemPortionBodySchema,
+  updateFoodItemToolSchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
@@ -100,9 +100,9 @@ export const registerFoodItemTools = (
   server.tool(
     'add_food_item',
     'Create or update a per-user canonical food item with default nutritional data. Items in the central shared library cannot be edited from MCP — re-import from their upstream source instead.',
-    { ...addFoodItemBodySchema.shape },
-    async (params) => {
-      const item = await upsertFoodItem(user, { ...params })
+    { ...addFoodItemToolSchema.shape },
+    async ({ nutrients, ...params }) => {
+      const item = await upsertFoodItem(user, { ...params, ...nutrients })
       return jsonResponse({ data: item, success: true })
     },
   )
@@ -110,14 +110,14 @@ export const registerFoodItemTools = (
   server.tool(
     'update_food_item',
     'Update a per-user food item by ID. Returns "Cannot edit shared library item" if the ID resolves to a central (shared) row.',
-    { id: z.string().uuid().describe('Food item ID'), ...updateFoodItemBodySchema.shape },
-    async ({ id, ...params }) => {
+    { id: z.string().uuid().describe('Food item ID'), ...updateFoodItemToolSchema.shape },
+    async ({ id, nutrients, ...params }) => {
       const userItem = await getUserFoodItemById(user, id)
       if (!userItem) {
         const fromCentral = await centralDb.getSharedFoodItemById(id)
         return errorResponse(fromCentral ? 'Cannot edit shared library item' : 'Food item not found')
       }
-      const item = await updateFoodItem(user, id, params)
+      const item = await updateFoodItem(user, id, { ...params, ...nutrients })
       if (!item) return errorResponse('Food item not found')
       // Mirror the REST PATCH: return the full detail so callers see the
       // current ingredients / derived nutrients / reference enrichment, not

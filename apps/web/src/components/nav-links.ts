@@ -9,6 +9,8 @@ import {
   type NavSection,
 } from '@aurboda/api-spec'
 
+import { isPublicPage } from '../shell'
+
 export {
   APP_ONLY_LINKS,
   HELP_LINK,
@@ -200,11 +202,41 @@ const OTHER_PAGE_TITLES = [
   { href: '/strength/session', label: 'Strength session' },
   { href: '/strength/plan', label: 'Strength plan' },
   { href: '/metric', label: 'Metric types' },
+  { href: '/detail', label: 'Activity' },
   { href: '/detail/metric', label: 'Metric types' },
+  { href: '/detail/productivity', label: 'Screen time' },
+  { href: '/detail/media', label: 'Media' },
   { href: '/activity-type', label: 'Activity types' },
+  { href: '/meal-type', label: 'Meals' },
+  { href: '/food-items', label: 'Food items' },
+  { href: '/reports/add', label: 'Add lab report' },
+  { href: '/reports/import', label: 'Import lab results' },
+  { href: '/sleep', label: 'Sleep' },
+  { href: '/authorize_interaction', label: 'Open a link' },
+  { href: '/tags', label: 'Tag' },
+  { href: '/data-sources/import/cronometer', label: 'Import from Cronometer' },
+  { href: '/fitness/edit', label: 'Edit scorecard' },
+  { href: '/fitness/test', label: 'Fitness test' },
+  { href: '/media/kinds', label: 'Sort artists by kind' },
+  { href: '/journal/tags', label: 'Journal tags' },
+  { href: '/admin/users', label: 'Users' },
   HELP_LINK,
+  { href: '/changelog', label: "What's new" },
+  { href: '/blog', label: 'Blog' },
+  { href: '/privacy', label: 'Privacy policy' },
+  { href: '/terms', label: 'Terms of service' },
   { href: '/login', label: 'Login' },
   { href: '/signup', label: 'Sign up' },
+  { href: '/recover-request', label: 'Recover your account' },
+  { href: '/recover', label: 'Recover your account' },
+  { href: '/verify-email', label: 'Confirm email' },
+]
+
+const SHARED_PAGE_TITLES: [RegExp, string][] = [
+  [/^\/u\/[^/]+$/, 'Profile'],
+  [/^\/u\/[^/]+\/articles$/, 'Articles'],
+  [/^\/u\/[^/]+\/posts\/[^/]+$/, 'Post'],
+  [/^\/u\/[^/]+\/[^/]+$/, 'Shared page'],
 ]
 
 const PAGE_TITLES: { href: string; title: string }[] = [
@@ -226,5 +258,64 @@ export const pageTitleForPath = (url: string): string => {
   const section = PAGE_TITLES.filter((p) => p.href !== '/' && path.startsWith(`${p.href}/`)).sort(
     (a, b) => b.href.length - a.href.length,
   )[0]
-  return section?.title ?? 'Aurboda'
+  return section?.title ?? SHARED_PAGE_TITLES.find(([pattern]) => pattern.test(path))?.[1] ?? 'Aurboda'
+}
+
+const MENU_PATHS = [...NAV_TOP_LINKS, ...NAV_SECTIONS.flatMap((s) => s.links)].map((l) => l.href)
+
+/** Pages in no menu that are still no sub-page: alternative addresses and tabs of a menu page. */
+const OTHER_TOP_LEVEL_PATHS = [
+  '/settings',
+  '/notifications',
+  '/shared-dashboards',
+  '/data-sources/import',
+  '/strength/progress',
+  '/strength/exercises',
+  '/strength/workouts',
+  '/strength/muscles',
+]
+
+/** Sub-pages whose parent is not simply the menu page their address starts with; the first match wins. */
+const PARENT_RULES: [RegExp, string][] = [
+  [/^\/detail\/metric\/.+$/, '/metric-types'],
+  [/^\/detail\/.+$/, '/timeline'],
+  [/^\/metric\/.+$/, '/metric-types'],
+  [/^(\/activity-type\/[^/]+)\/.+$/, '$1'],
+  [/^\/activity-type\/.+$/, '/activity-types'],
+  [/^\/meal-type\/.+$/, '/meals'],
+  [/^(\/meals\/[^/]+)\/add$/, '$1'],
+  [/^(\/check-ins\/[^/]+)\/edit$/, '$1'],
+  [/^(\/data-sources\/import)\/.+$/, '$1'],
+  [/^(\/fitness)\/test\/.+$/, '$1/edit'],
+  [/^\/strength\/hold$/, '/fitness'],
+  [/^(\/admin\/users)\/.+$/, '$1'],
+  [/^\/recipe-sites$/, '/meals'],
+  [/^\/food-items$/, '/meals'],
+  [/^(\/food-items)\/.+$/, '$1'],
+  [/^\/audit-log$/, '/settings'],
+  [/^(\/settings)\/.+$/, '$1'],
+  [/^\/sleep$/, '/'],
+]
+
+const isOwnDashboard = (path: string, username: string | undefined): boolean => {
+  const [, owner, slug] = /^\/u\/([^/]+)\/([^/]+)$/.exec(path) ?? []
+  if (!username || !slug || slug === 'articles') return false
+  try {
+    return decodeURIComponent(owner) === username
+  } catch {
+    return false
+  }
+}
+
+/** The page the narrow top bar's back control leads to without in-app history; null for a top-level page. */
+export const parentPathFor = (url: string, username?: string): string | null => {
+  const path = menuPath(url)
+  if (isOwnDashboard(path, username)) return '/dashboards'
+  if (MENU_PATHS.includes(path) || OTHER_TOP_LEVEL_PATHS.includes(path) || isPublicPage(path)) return null
+  const rule = PARENT_RULES.find(([pattern]) => pattern.test(path))
+  if (rule) return path.replace(rule[0], rule[1])
+  return (
+    MENU_PATHS.filter((p) => p !== '/' && path.startsWith(`${p}/`)).sort((a, b) => b.length - a.length)[0] ??
+    null
+  )
 }

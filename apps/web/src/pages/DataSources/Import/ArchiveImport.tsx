@@ -1,7 +1,7 @@
 import type { ArchiveImportOutcome, ArchiveImportRun, ArchiveImportSourceInfo } from '@aurboda/api-spec'
 
 import { archiveImportSources, isSplitXmlPath } from '@aurboda/api-spec'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 import { useRef, useState } from 'preact/hooks'
 
@@ -10,11 +10,11 @@ import {
   completeArchiveImport,
   fetchArchiveImport,
   fetchArchiveImportItems,
-  fetchArchiveImports,
   sendArchiveImportFile,
   startArchiveImport,
 } from '../../../state/api'
 import { auth } from '../../../state/auth'
+import { usePageTitle } from '../../../utils/pageTitle'
 import { LoginRequired } from '../shared'
 import { type ArchiveListing, type ArchiveSource, openArchive } from './archiveSource'
 import { looseFileChoice, looseFilesArchive } from './looseFiles'
@@ -27,8 +27,10 @@ import {
   scanXmlSources,
   type SourceCount,
 } from './runArchiveImport'
-import { retryNote, runSummary } from './runSummary'
+import { runsInThisTab, trackRun } from './runsInThisTab'
+import { isRunning, retryNote, runLine, runningNotice, runSummary } from './runSummary'
 import { stepParts } from './stepLinks'
+import { useImportRuns } from './useImportRuns'
 import '../style.css'
 import './import.css'
 
@@ -66,6 +68,7 @@ const LISTED_OUTCOMES: ArchiveImportOutcome[] = ['updated', 'failed', 'skipped']
 
 function RunItems({ run }: { run: ArchiveImportRun }) {
   const itemsQuery = useQuery({
+    placeholderData: keepPreviousData,
     queryFn: async () =>
       (
         await Promise.all(
@@ -89,7 +92,7 @@ function RunItems({ run }: { run: ArchiveImportRun }) {
   )
 }
 
-function RunDetails({ run, open }: { run: ArchiveImportRun; open?: boolean }) {
+function RunDetails({ run, text, open }: { run: ArchiveImportRun; text: string; open?: boolean }) {
   const [shown, setShown] = useState(!!open)
   return (
     <details
@@ -98,7 +101,7 @@ function RunDetails({ run, open }: { run: ArchiveImportRun; open?: boolean }) {
       onToggle={(e) => setShown((e.currentTarget as HTMLDetailsElement).open)}
     >
       <summary>
-        {new Date(run.created_at).toLocaleString()}: {runSummary(run)}
+        {new Date(run.created_at).toLocaleString()}: {text}
       </summary>
       {run.warnings.length > 0 && (
         <ul class="archive-import-warnings">
@@ -135,7 +138,7 @@ function FinishedRun({ run, local }: { run: ArchiveImportRun; local: LocalOutcom
       </p>
       <LocalOutcomes local={local} />
       {retry && <p class="field-description">{retry}</p>}
-      <RunDetails run={run} open />
+      <RunDetails run={run} text={runSummary(run)} open />
     </div>
   )
 }
@@ -351,12 +354,13 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
   const controller = useRef<AbortController | null>(null)
   const chosenArchive = useRef<{ archive: ArchiveSource; listing: ArchiveListing } | null>(null)
 
-  const runsQuery = useQuery({
-    queryFn: () => fetchArchiveImports({ limit: 10, source: info.id }),
-    queryKey: ['archiveImports', info.id],
-  })
+  const { loadedAt, runs } = useImportRuns({ limit: 10, source: info.id })
 
   const busy = status === 'reading' || status === 'scanning' || status === 'running'
+  const runningElsewhere =
+    status === 'running'
+      ? undefined
+      : runs.find((run) => run.id !== progress?.run?.id && isRunning(run, loadedAt, runsInThisTab.value))
 
   const runImport = async (
     archive: ArchiveSource,
@@ -366,15 +370,20 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
   ) => {
     setStatus('running')
     setProgress(
-      await runArchiveImport({
+      await trackRun(
         api,
-        archive,
-        excludedSources,
-        info,
-        listing,
-        onProgress: setProgress,
-        signal,
-      }),
+        (tracked) =>
+          runArchiveImport({
+            api: tracked,
+            archive,
+            excludedSources,
+            info,
+            listing,
+            onProgress: setProgress,
+            signal,
+          }),
+        () => void queryClient.invalidateQueries({ queryKey: ['archiveImports'] }),
+      ),
     )
     setStatus('done')
     setPassword('')
@@ -454,13 +463,16 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
     if (files.length > 0 && !busy) void importFiles(info.loose_files ? files : files.slice(0, 1))
   }
 
+  const title = `Import from ${info.name}`
+  usePageTitle(title)
+
   return (
     <div class="page page--full data-sources-page">
       <div class="page-header">
-        <h1>Import from {info.name}</h1>
+        <h1>{title}</h1>
       </div>
       <p class="manage-link">
-        <a href="/data-sources/import">← Import</a>
+        <a href="/data-sources/import">← Import history</a>
       </p>
 
       <div class="data-source-detail">
@@ -492,6 +504,9 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
         <section class="settings-section">
           <h2>Import it</h2>
           {info.zip_password && <ZipPassword value={password} busy={busy} onChange={setPassword} />}
+          {runningElsewhere && (
+            <p class="field-description warning">{runningNotice(runningElsewhere, runsInThisTab.value)}</p>
+          )}
           <DropZone info={info} busy={busy} onChosen={chosen} />
           {status === 'reading' && <ReadingArchive read={read} />}
           {status === 'scanning' && <ScanningSources read={read} />}
@@ -520,11 +535,11 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
           <ImportOutcome status={status} error={error} progress={progress} />
         </section>
 
-        {(runsQuery.data?.length ?? 0) > 0 && (
+        {runs.length > 0 && (
           <section class="settings-section">
             <h2>Earlier imports</h2>
-            {runsQuery.data!.map((run) => (
-              <RunDetails key={run.id} run={run} />
+            {runs.map((run) => (
+              <RunDetails key={run.id} run={run} text={runLine(run, loadedAt, runsInThisTab.value)} />
             ))}
           </section>
         )}

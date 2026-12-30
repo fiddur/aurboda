@@ -10,6 +10,7 @@ import { muscleGroupsHref, strengthScoreHref } from '../../components/sessions/s
 import { fetchActivityTypeDefinitions, fetchMuscleGroupHistory } from '../../state/api'
 import { toDisplayName } from '../../utils/displayName'
 import { formatSetCount } from '../../utils/measures'
+import { usePageTitle } from '../../utils/pageTitle'
 import { useStrengthScore } from '../StrengthScore/queries'
 import { scoreGroupOf } from '../StrengthScore/strengthScoreView'
 import { MuscleGroupChart } from './MuscleGroupChart'
@@ -192,6 +193,8 @@ export function MuscleGroup() {
   })
   const typeName = definitions?.find((d) => d.name === name)?.display_name ?? toDisplayName(name)
   const known = isMuscleGroup(group)
+  const title = known ? exerciseMuscleInfo[group].name : undefined
+  usePageTitle(title)
 
   return (
     <div class="page page--full activity-type-item-page">
@@ -201,7 +204,7 @@ export function MuscleGroup() {
       {known ? (
         <>
           <header class="activity-type-item-header">
-            <h1>{exerciseMuscleInfo[group].name}</h1>
+            <h1>{title}</h1>
             <p class="activity-type-item-subtitle">Muscle group · {typeName}</p>
           </header>
           <label class="activity-type-item-period">

@@ -478,8 +478,10 @@ over.
   the app opens `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
   **Find provider** does the same with the provider found for the email, passing the email on as
   `login_hint`. An app without the object gets "To link a sign-in provider, open Aurboda in a
-  browser and go to Settings." instead of the buttons. The app refuses an authorization URL that is
-  not http(s) like a failed start.
+  browser and go to Settings." instead of the buttons. A page signed in to another account than the
+  app, after a recovery link for example, shows no buttons either, since the app would link the
+  provider to its own account: it says which account to sign in to instead. The app refuses an
+  authorization URL that is not http(s) like a failed start.
 - **Confirming it's you.** A page that asks to "Confirm it's you" asks the app through the
   `AurbodaConfirm` object. The app starts the sign-in with `{"client": "app", "confirm": true}`, keeps the
   new session if it is for the same account, and lets the page go on. In an app without the object the
