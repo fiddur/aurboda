@@ -30,6 +30,7 @@ vi.mock('../state/auth', () => ({ auth: { value: { token: 'token', user: 'maja' 
 vi.mock('./TimerPlayer/runner', () => player)
 vi.mock('./useMenuSettings', () => ({ useMenuSettings: () => menu }))
 
+import { setLeaveGuard } from '../leaveGuard'
 import { QuickCapture } from './QuickCapture'
 
 const running = (id: string, activity_type: string, minutesAgo: number) => ({
@@ -211,6 +212,18 @@ describe('a timer chip', () => {
     await tapChip('Log COFFEE')
     expect(window.location.pathname).toBe('/detail/activity/c1')
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('stays on a page with something unsaved, unless that may go', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    setLeaveGuard({ allow: () => false, message: 'Leave without saving?', unsaved: () => true })
+    cards({ activity_types: ['coffee'], open_after_stop: true, single_tap: true })
+    await open()
+    await tapChip('Log COFFEE')
+    setLeaveGuard(undefined)
+    expect(confirm).toHaveBeenCalledWith('Leave without saving?')
+    expect(window.location.pathname).toBe('/people')
+    expect(link('Add details')?.getAttribute('href')).toBe('/detail/activity/c1')
   })
 
   it('says why it did not start', async () => {

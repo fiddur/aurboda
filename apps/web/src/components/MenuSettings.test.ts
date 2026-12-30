@@ -37,6 +37,11 @@ const open = async (settings: { hidden_pages: string[]; pinned_pages: string[] }
 const star = (name: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)
 const showSwitch = (label: string) =>
   root.querySelector<HTMLInputElement>(`input[aria-label="Show ${label} in the menu"]`)
+const chip = (label: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent === label)
+const chosen = () =>
+  [...root.querySelectorAll('[role="group"] button[aria-pressed="true"]')].map((b) => b.textContent)
+const tailor = () => root.querySelector<HTMLButtonElement>('.focus-picker-save')
 const count = () => root.querySelector('.menu-pinned-count')?.textContent
 
 beforeEach(() => {
@@ -96,5 +101,101 @@ describe('MenuSettings', () => {
     expect(star('Pin Add to the top of the menu')).toBeNull()
     expect(star('Pin Audit log to the top of the menu')).toBeNull()
     expect(star('Pin Places to the top of the menu')?.disabled).toBe(true)
+  })
+
+  it('tailors the menu to the chosen areas in one request, and the switches follow at once', async () => {
+    await open({ hidden_pages: ['/fitness', '/deduction-rules'], pinned_pages: [] })
+    await act(() => chip('Strength and fitness')?.click())
+    expect(chosen()).not.toContain('Everything')
+    for (const label of chosen().filter((l) => !['Nutrition', 'Strength and fitness'].includes(l ?? ''))) {
+      await act(() => chip(label ?? '')?.click())
+    }
+    expect(chosen()).toEqual(['Strength and fitness', 'Nutrition'])
+    let answer = () => {}
+    const store = mocks.updateUserSettings.getMockImplementation()
+    mocks.updateUserSettings.mockImplementation(async (patch: unknown) => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return store?.(patch)
+    })
+    await act(() => tailor()?.click())
+    expect(showSwitch('Fitness')?.checked).toBe(true)
+    expect(showSwitch('Journal')?.checked).toBe(false)
+    expect(tailor()?.getAttribute('aria-busy')).toBe('true')
+    expect(tailor()?.disabled).toBe(true)
+    await settle()
+    await act(() => answer())
+    await settle()
+    expect(mocks.updateUserSettings.mock.calls).toEqual([
+      [
+        {
+          hidden_pages: [
+            '/deduction-rules',
+            '/reports',
+            '/tests',
+            '/routes',
+            '/segments',
+            '/places',
+            '/journal',
+            '/check-ins',
+            '/people',
+            '/reminders',
+            '/screentime-categories',
+            '/media',
+            '/feed',
+            '/dashboards',
+            '/challenges',
+          ],
+          pinned_pages: ['/strength', '/meals'],
+        },
+      ],
+    ])
+    expect(chosen()).toEqual(['Strength and fitness', 'Nutrition'])
+    expect(tailor()?.textContent).toBe('Tailor my menu')
+    expect(tailor()?.disabled).toBe(true)
+  })
+
+  it('starts from what the switches say, and follows them', async () => {
+    await open({ hidden_pages: [], pinned_pages: [] })
+    expect(chosen()).toEqual(['Everything'])
+    expect(tailor()?.disabled).toBe(true)
+    await act(() => showSwitch('Meals')?.click())
+    await settle()
+    expect(chosen()).not.toContain('Everything')
+    expect(chosen()).not.toContain('Nutrition')
+    expect(chosen()).toContain('Journal and habits')
+  })
+
+  it('shows every page again for Everything, and leaves the pins alone', async () => {
+    await open({ hidden_pages: ['/meals', '/deduction-rules'], pinned_pages: ['/data'] })
+    await act(() => chip('Everything')?.click())
+    expect(chosen()).toEqual(['Everything'])
+    await act(() => tailor()?.click())
+    await settle()
+    expect(mocks.updateUserSettings.mock.calls).toEqual([[{ hidden_pages: [] }]])
+  })
+
+  it('says when tailoring failed, keeps the choice and can try again', async () => {
+    await open({ hidden_pages: [], pinned_pages: ['/data'] })
+    await act(() => chip('Nutrition')?.click())
+    mocks.updateUserSettings.mockRejectedValueOnce(new Error('offline'))
+    await act(() => tailor()?.click())
+    await settle()
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Could not save. Try again.')
+    expect(showSwitch('Feed')?.checked).toBe(true)
+    expect(chosen()).toEqual(['Nutrition'])
+    await act(() => tailor()?.click())
+    await settle()
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    expect(showSwitch('Feed')?.checked).toBe(false)
+  })
+
+  it('waits for the stored list before it takes a choice', async () => {
+    mocks.fetchUserSettings.mockReset().mockReturnValue(new Promise(() => {}))
+    mocks.updateUserSettings.mockReset()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await act(() => render(h(QueryClientProvider, { client }, h(MenuSettings, {})), root))
+    expect(chosen()).toEqual([])
+    expect(chip('Nutrition')?.disabled).toBe(true)
+    expect(tailor()?.disabled).toBe(true)
   })
 })

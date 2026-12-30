@@ -1,33 +1,46 @@
-import type { OnboardingStepId, UpdateSettingsInput } from '@aurboda/api-spec'
+import type { OnboardingStepId } from '@aurboda/api-spec'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
+import { useQuery } from '@tanstack/react-query'
+import { subDays } from 'date-fns'
 import { useState } from 'preact/hooks'
 
+import { recentTypesParams } from '../pages/AddData/recentTypes'
 import {
-  fetchActivityWatchStatus,
+  fetchActivityTypeDefinitions,
+  fetchArchiveImports,
+  fetchDataSourcesOverview,
   fetchFollowing,
-  fetchProductivity,
-  fetchRawRecordCount,
+  fetchMeals,
+  fetchNextcloudFilesFolder,
+  fetchRecentActivities,
   fetchUserSettings,
   listMyChallengeParticipations,
-  updateUserSettings,
 } from '../state/api'
 import { ActivityWatchInstall } from './ActivityWatchInstall'
+import { FocusPicker, type FocusTailoring, useFocusTailoring } from './FocusPicker'
 import {
   countDone,
   type GetStartedInput,
   type GetStartedStep,
   getStartedSteps,
   isGetStartedVisible,
+  showsSocialStep,
+  WEARABLE_SOURCES,
 } from './get-started-steps'
+import { useSaveMenuSettings } from './useMenuSettings'
 import './GetStartedGuide.css'
 
 const SIGNAL_STALE_MS = 10 * 60 * 1000
+const MANUAL_LOG_DAYS = 30
 
 type DataSignals = Pick<
   GetStartedInput,
-  'challengeCount' | 'followingCount' | 'hasDesktopScreenTime' | 'hasHealthConnectData'
+  | 'challengeCount'
+  | 'followingCount'
+  | 'hasDesktopScreenTime'
+  | 'hasHealthConnectData'
+  | 'hasManualLog'
+  | 'wearableConnected'
 >
 
 interface Signal<T> {
@@ -35,39 +48,74 @@ interface Signal<T> {
   value: T
 }
 
-const useHealthConnectSignal = (active: boolean): Signal<boolean> => {
-  const query = useQuery({
-    enabled: active,
-    queryFn: () =>
-      fetchRawRecordCount({
-        source: 'health_connect',
-        start: startOfDay(subDays(new Date(), 30)).toISOString(),
-      }),
-    queryKey: ['getStarted', 'healthConnectRecords'],
-    staleTime: SIGNAL_STALE_MS,
-  })
-  return { settled: !query.isPending, value: (query.data ?? 0) > 0 }
-}
+type SourceSignals = Pick<DataSignals, 'hasDesktopScreenTime' | 'hasHealthConnectData' | 'wearableConnected'>
 
-const useDesktopScreenTimeSignal = (active: boolean): Signal<boolean> => {
-  const start7days = startOfDay(subDays(new Date(), 7))
-  const statusQuery = useQuery({
+/** What the overview does not say of a source, a chosen Nextcloud folder or an import, is asked only while no wearable is there. */
+const useSourceSignals = (active: boolean): Signal<SourceSignals> => {
+  const overview = useQuery({
     enabled: active,
-    queryFn: fetchActivityWatchStatus,
-    queryKey: ['awStatus'],
+    queryFn: fetchDataSourcesOverview,
+    queryKey: ['dataSourcesOverview'],
     staleTime: SIGNAL_STALE_MS,
   })
-  // The status lists every pushing device; only the productivity records tell desktop from phone.
-  const hasDevices = (statusQuery.data?.length ?? 0) > 0
-  const productivityQuery = useQuery({
-    enabled: active && hasDevices,
-    queryFn: () => fetchProductivity(start7days, endOfDay(new Date())),
-    queryKey: ['productivity7days', formatISO(start7days, { representation: 'date' })],
+  const activeSources = (overview.data?.sources ?? []).filter((s) => s.status === 'active').map((s) => s.id)
+  const connected = WEARABLE_SOURCES.some((id) => activeSources.includes(id))
+  const asksMore = active && !overview.isPending && !connected
+  const asksNextcloud = asksMore && activeSources.includes('nextcloud')
+  const folder = useQuery({
+    enabled: asksNextcloud,
+    queryFn: fetchNextcloudFilesFolder,
+    queryKey: ['nextcloudFilesFolder'],
+    staleTime: SIGNAL_STALE_MS,
+  })
+  const imports = useQuery({
+    enabled: asksMore,
+    queryFn: () => fetchArchiveImports(),
+    queryKey: ['getStarted', 'archiveImports'],
     staleTime: SIGNAL_STALE_MS,
   })
   return {
-    settled: !statusQuery.isPending && (!hasDevices || !productivityQuery.isPending),
-    value: (productivityQuery.data?.records ?? []).some((r) => r.source === 'activitywatch' && !r.is_mobile),
+    settled:
+      !overview.isPending && (!asksNextcloud || !folder.isPending) && (!asksMore || !imports.isPending),
+    value: {
+      hasDesktopScreenTime: activeSources.includes('activitywatch_desktop'),
+      hasHealthConnectData: activeSources.includes('android_app'),
+      wearableConnected:
+        connected || !!folder.data?.folder_path || !!imports.data?.some((run) => run.status === 'completed'),
+    },
+  }
+}
+
+/** Read again on every visit, and under the keys that logging invalidates: the step is ticked on the way back from it. */
+const useManualLogSignal = (active: boolean): Signal<boolean> => {
+  const typeDefs = useQuery({
+    enabled: active,
+    queryFn: fetchActivityTypeDefinitions,
+    queryKey: ['activityTypeDefinitions'],
+    staleTime: SIGNAL_STALE_MS,
+  })
+  const activities = useQuery({
+    enabled: active && !typeDefs.isPending,
+    queryFn: () =>
+      fetchRecentActivities({
+        ...recentTypesParams(typeDefs.data ?? []),
+        limit: 1,
+        lookback_days: MANUAL_LOG_DAYS,
+      }),
+    queryKey: ['recent-activities', 'get-started'],
+    refetchOnMount: 'always',
+  })
+  const hasActivity = (activities.data?.activities.length ?? 0) > 0
+  const asksMeals = active && !activities.isPending && !hasActivity
+  const meals = useQuery({
+    enabled: asksMeals,
+    queryFn: () => fetchMeals({ start: subDays(new Date(), MANUAL_LOG_DAYS).toISOString() }),
+    queryKey: ['meals', 'get-started'],
+    refetchOnMount: 'always',
+  })
+  return {
+    settled: !activities.isPending && (!asksMeals || !meals.isPending),
+    value: hasActivity || !!meals.data?.meals.some((meal) => meal.source === 'manual'),
   }
 }
 
@@ -91,18 +139,17 @@ const useSocialSignal = (active: boolean): Signal<{ followingCount: number; chal
   }
 }
 
-/** One call per signal, made only while `active`; `ready` once every call that will run has settled. */
-const useDataSignals = (active: boolean): { ready: boolean; signals: DataSignals } => {
-  const healthConnect = useHealthConnectSignal(active)
-  const screenTime = useDesktopScreenTimeSignal(active)
-  const social = useSocialSignal(active)
+/** Calls are made only while `active` and for the steps that show; settled once every one that will run is. */
+const useDataSignals = (
+  active: boolean,
+  hidden: readonly string[],
+): Signal<Omit<DataSignals, 'hasManualLog'>> => {
+  const asksSocial = active && showsSocialStep(hidden)
+  const sources = useSourceSignals(active)
+  const social = useSocialSignal(asksSocial)
   return {
-    ready: active && healthConnect.settled && screenTime.settled && social.settled,
-    signals: {
-      ...social.value,
-      hasDesktopScreenTime: screenTime.value,
-      hasHealthConnectData: healthConnect.value,
-    },
+    settled: active && sources.settled && (!asksSocial || social.settled),
+    value: { ...social.value, ...sources.value },
   }
 }
 
@@ -121,13 +168,14 @@ function StepDescription({ step }: { step: GetStartedStep }) {
 
 function StepRow({
   step,
-  busy,
+  focus,
   onMarkDone,
 }: {
   step: GetStartedStep
-  busy: boolean
+  focus: FocusTailoring
   onMarkDone: (id: OnboardingStepId) => void
 }) {
+  const { id } = step
   return (
     <li class={`get-started-step${step.done ? ' done' : ''}`}>
       <span class="get-started-status" role="img" aria-label={step.done ? 'Done' : 'Not done yet'}>
@@ -139,9 +187,12 @@ function StepRow({
       </span>
       <div class="get-started-body">
         <span class="get-started-title">{step.title}</span>
-        <span class="get-started-description">
-          <StepDescription step={step} />
-        </span>
+        {step.description && (
+          <span class="get-started-description">
+            <StepDescription step={step} />
+          </span>
+        )}
+        {step.id === 'focus' && !step.done && <FocusPicker focus={focus} loaded />}
         {step.id === 'computer_time' && !step.done && (
           <div class="get-started-inline">
             <ActivityWatchInstall manualHref="/data-sources/activitywatch-desktop" />
@@ -154,8 +205,8 @@ function StepRow({
             {step.action.label}
           </a>
         )}
-        {step.manual && !step.done && (
-          <button type="button" class="get-started-mark" onClick={() => onMarkDone(step.id)} disabled={busy}>
+        {step.manual && id !== 'first_log' && !step.done && (
+          <button type="button" class="get-started-mark" onClick={() => onMarkDone(id)}>
             Mark as done
           </button>
         )}
@@ -166,43 +217,47 @@ function StepRow({
 
 /** The "Get started" checklist at the top of the dashboard; its signals load only until it is hidden. */
 export function GetStartedGuide() {
-  const queryClient = useQueryClient()
   const [hiddenNow, setHiddenNow] = useState(false)
+  const save = useSaveMenuSettings()
 
   const { data: settings } = useQuery({
     queryFn: fetchUserSettings,
     queryKey: ['userSettings'],
     staleTime: 5 * 60 * 1000,
   })
-  const active = !!settings && !settings.onboarding_dismissed_at && !hiddenNow
-  const { ready, signals } = useDataSignals(active)
-
-  const updateMutation = useMutation({
-    mutationFn: (update: UpdateSettingsInput) => updateUserSettings(update),
-    onSuccess: (data) => queryClient.setQueryData(['userSettings'], data),
+  const hidden = settings?.hidden_pages ?? []
+  const pinned = settings?.pinned_pages ?? []
+  const manualDone = settings?.onboarding_manual_done ?? []
+  const withDone = (id: OnboardingStepId) => ({
+    onboarding_manual_done: [...manualDone.filter((done) => done !== id), id],
   })
 
-  if (!ready || !settings) return null
+  const active = !!settings && !settings.onboarding_dismissed_at && !hiddenNow
+  const signals = useDataSignals(active, hidden)
+  const focus = useFocusTailoring(
+    { hidden, loaded: !!settings, pinned },
+    { asking: true, extra: withDone('focus') },
+  )
 
-  const manualDone = settings.onboarding_manual_done
-  const input: GetStartedInput = {
-    ...signals,
+  const known = {
+    ...signals.value,
     dismissed: false,
-    garminConnected: settings.garmin_connected,
+    focusUnsaved: focus.status.status === 'saving' || focus.status.status === 'error',
+    hiddenPages: hidden,
     manualDone,
-    ouraConnected: settings.oura_connected,
-    stravaConnected: settings.strava_connected,
+    pinnedPages: pinned,
   }
-  const steps = getStartedSteps(input)
-  if (!isGetStartedVisible(input, steps)) return null
+  // The first log never decides whether the guide shows, so it is looked for only once the guide does.
+  const visible = signals.settled && isGetStartedVisible({ ...known, hasManualLog: false })
+  const manualLog = useManualLogSignal(visible)
+  if (!visible || !manualLog.settled) return null
+
+  const steps = getStartedSteps({ ...known, hasManualLog: manualLog.value })
 
   const dismiss = () => {
     setHiddenNow(true)
-    updateMutation.mutate({ onboarding_dismissed_at: new Date().toISOString() })
+    save({ onboarding_dismissed_at: new Date().toISOString() })
   }
-
-  const markDone = (id: OnboardingStepId) =>
-    updateMutation.mutate({ onboarding_manual_done: [...manualDone.filter((done) => done !== id), id] })
 
   return (
     <section class="get-started" aria-labelledby="get-started-title">
@@ -215,7 +270,7 @@ export function GetStartedGuide() {
 
       <ol class="get-started-steps">
         {steps.map((step) => (
-          <StepRow key={step.id} step={step} busy={updateMutation.isPending} onMarkDone={markDone} />
+          <StepRow key={step.id} step={step} focus={focus} onMarkDone={(id) => save(withDone(id))} />
         ))}
       </ol>
 

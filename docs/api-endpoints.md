@@ -745,7 +745,6 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/public/{username}/posts/{postId}`                     | `public` | Get a public post                                     |
 | GET    | `/api/public/{username}/{slug}`                             | `public` | Get a public share                                    |
 | GET    | `/api/public/{username}/{slug}/standings`                   | `public` | Get public challenge standings                        |
-| GET    | `/api/raw-records`                                          | `user`   | Query raw sync records                                |
 | GET    | `/api/recipe-sites`                                         | `user`   | List recipe sites                                     |
 | POST   | `/api/recipe-sites`                                         | `user`   | Add recipe site                                       |
 | POST   | `/api/recipe-sites/oauth/complete`                          | `user`   | Finish signing in to a recipe site                    |

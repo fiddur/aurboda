@@ -395,7 +395,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The created activity type',
         },
         400: errorResponse(
-          'Invalid body, a name already in use, the name of a catalogue variant (unless separate_type), or a type not in the catalogue without display_name and display_category',
+          'Invalid body, a name already in use, the name of a catalogue variant (unless separate_type), a type not in the catalogue without display_name and display_category, or a parent_type that does not exist or is the type itself',
         ),
       },
       security: [{ bearerAuth: [] }],
@@ -450,7 +450,9 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: activityTypeDefinitionResponseSchema } },
           description: 'The updated activity type',
         },
-        400: errorResponse('Invalid body'),
+        400: errorResponse(
+          'Invalid body, or a parent_type that does not exist, is the type itself or would create a cycle',
+        ),
         404: errorResponse('Activity type not found'),
       },
       security: [{ bearerAuth: [] }],

@@ -277,7 +277,14 @@ export const foodSensitivityMapSchema = z.record(z.string(), z.array(z.string())
 
 const mafHrSchema = z.number().int().min(80).max(220)
 
-export const onboardingStepIds = ['android_app', 'wearable', 'computer_time', 'social', 'ask_ai'] as const
+export const onboardingStepIds = [
+  'focus',
+  'android_app',
+  'wearable',
+  'computer_time',
+  'social',
+  'ask_ai',
+] as const
 
 export const onboardingStepIdSchema = z.enum(onboardingStepIds).meta({
   description: 'A step of the dashboard "Get started" guide',
@@ -566,7 +573,7 @@ export const updateSettingsInputSchema = z
     }),
     onboarding_manual_done: z.array(onboardingStepIdSchema).nullable().optional().meta({
       description:
-        'Get-started steps the user marked as done by hand, for steps Aurboda cannot detect by itself (set to null to clear)',
+        'Get-started steps the user marked as done by hand, for steps Aurboda cannot detect by itself, and `focus` once the menu was tailored in the guide (set to null to clear)',
     }),
     pinned_pages: pinnedPagesSchema
       .nullable()
@@ -896,7 +903,8 @@ export const userSettingsResponseSchema = baseResponseSchema
       description: 'When the dashboard "Get started" guide was hidden (ISO 8601), or null while it shows',
     }),
     onboarding_manual_done: z.array(onboardingStepIdSchema).default([]).meta({
-      description: 'Get-started steps the user marked as done by hand',
+      description:
+        'Get-started steps the user marked as done by hand, and `focus` once the menu was tailored in the guide',
     }),
     oura_configured: z
       .boolean()
