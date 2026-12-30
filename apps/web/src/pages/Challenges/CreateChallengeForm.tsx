@@ -5,6 +5,7 @@ import {
   type ChallengeAggregation,
   type ChallengeBucketSizeChoice,
   type CreateChallengeBody,
+  isChangeAggregation,
   type ShareVisibility,
 } from '@aurboda/api-spec'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -27,6 +28,7 @@ import { joinNames } from '../Fitness/fitnessModel'
 import { useScorecard, useScorecardTemplates } from '../Fitness/queries'
 import { SETS_PATH, STRENGTH_TYPE } from '../Strength/constants'
 import { assessmentOptions, cardProblem, cardSize } from './assessment-card'
+import { UPDATES_HINT, UPDATES_LABEL } from './ChallengeUpdates'
 import {
   browserTz,
   dateToEndIso,
@@ -385,6 +387,7 @@ export function CreateChallengeForm({
   const [bucketSize, setBucketSize] = useState<ChallengeBucketSizeChoice>('auto')
   const [visibility, setVisibility] = useState<ShareVisibility>('unlisted')
   const [announceWinner, setAnnounceWinner] = useState(true)
+  const [updatesChoice, setUpdatesChoice] = useState<boolean>()
 
   const { data: activityTypes = [] } = useQuery({
     queryFn: fetchActivityTypeDefinitions,
@@ -408,6 +411,7 @@ export function CreateChallengeForm({
     onError: () => alert('Failed to create the challenge. Please try again.'),
     onSuccess: (challenge) => {
       setName('')
+      setUpdatesChoice(undefined)
       if (startingPoint === 'custom') {
         setForm((f) => ({ ...changeSpec(f, { kind: 'pattern', pattern: '' }), unit: '' }))
       } else {
@@ -435,12 +439,16 @@ export function CreateChallengeForm({
     applyRange(threeMonthRange())
   }
 
+  const canPostUpdates = isChangeAggregation(form.aggregation)
+  const postUpdates = updatesChoice ?? visibility === 'unlisted'
+
   const canSubmit = name.trim() && isScorable(form) && !createMutation.isPending
 
   const handleSubmit = (e: Event) => {
     e.preventDefault()
     if (!canSubmit) return
     createMutation.mutate({
+      ...(canPostUpdates ? { announce_updates: postUpdates } : {}),
       announce_winner: announceWinner,
       end_ts: dateToEndIso(endDate),
       name: name.trim(),
@@ -525,6 +533,20 @@ export function CreateChallengeForm({
           <small>Posts the final standings, tagging the winner. You can change this later.</small>
         </span>
       </label>
+
+      {canPostUpdates && (
+        <label class="challenge-checkbox">
+          <input
+            type="checkbox"
+            checked={postUpdates}
+            onChange={(e) => setUpdatesChoice((e.target as HTMLInputElement).checked)}
+          />
+          <span>
+            {UPDATES_LABEL}
+            <small>{UPDATES_HINT} You can change this later.</small>
+          </span>
+        </label>
+      )}
 
       <div class="create-panel-actions">
         <button type="submit" class="btn-primary" disabled={!canSubmit}>

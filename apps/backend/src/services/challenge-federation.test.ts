@@ -643,7 +643,8 @@ describe('previewChallenge', () => {
   }
 
   test('reads a QuantPub host without joining', async () => {
-    routeGets({ '/.well-known/quantpub': quantWellKnown, '/public/freja/challenges/nov': quantDocument() })
+    const document = { ...quantDocument(), aurboda: { spec: stepsApiSpec, visibility: 'unlisted' } }
+    routeGets({ '/.well-known/quantpub': quantWellKnown, '/public/freja/challenges/nov': document })
     expect(
       await previewChallenge({ challengeUrl: 'https://qs.example/u/freja/nov?embed=1', webHost }),
     ).toEqual({
@@ -655,6 +656,7 @@ describe('previewChallenge', () => {
       spec: stepsApiSpec,
       start_ts: '2026-10-31T23:00:00.000Z',
       timezone: 'Europe/Stockholm',
+      visibility: 'unlisted',
     })
     expect(safeFetch.safeFetchPost).not.toHaveBeenCalled()
     expect(db.createChallengeParticipation).not.toHaveBeenCalled()
@@ -693,6 +695,7 @@ describe('previewChallenge', () => {
       host_identity: 'https://qs.example/u/freja',
       name: 'November steps',
       spec,
+      visibility: 'public',
     })
     expect(preview).not.toHaveProperty('join_token')
   })
@@ -701,6 +704,7 @@ describe('previewChallenge', () => {
     vi.mocked(db.getChallengeBySlug).mockResolvedValue({
       end_ts: new Date('2026-11-30T23:00:00Z'),
       id: 'c1',
+      is_public: false,
       name: 'November steps',
       spec: stepsSpec,
       start_ts: new Date('2026-10-31T23:00:00Z'),
@@ -715,6 +719,7 @@ describe('previewChallenge', () => {
       spec: stepsApiSpec,
       start_ts: '2026-10-31T23:00:00.000Z',
       timezone: 'Europe/Stockholm',
+      visibility: 'unlisted',
     })
     expect(db.getChallengeBySlug).toHaveBeenCalledWith('freja', 'nov')
     expect(safeFetch.safeFetchGet).not.toHaveBeenCalled()

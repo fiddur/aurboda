@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 535        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 536        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -479,6 +479,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/challenges/participations/mine`                       | `user`   | List my challenge participations                      |
 | DELETE | `/api/challenges/participations/{id}`                       | `user`   | Leave a challenge                                     |
 | GET    | `/api/challenges/participations/{id}`                       | `user`   | Get a joined challenge                                |
+| PATCH  | `/api/challenges/participations/{id}`                       | `user`   | Change a joined challenge                             |
 | GET    | `/api/challenges/preview`                                   | `user`   | Preview a challenge by URL                            |
 | GET    | `/api/challenges/thread`                                    | `user`   | Read a challenge's comment thread                     |
 | POST   | `/api/challenges/thread/comments`                           | `user`   | Comment in a challenge thread                         |
@@ -1364,6 +1365,7 @@ bearer token, so a proxy sees only that path.
 | `update_article`                    | PATCH  | `/api/feed/articles/{postId}`                               | Update an article                                     |
 | `update_article_draft`              | PATCH  | `/api/feed/article-drafts/{id}`                             | Update an article draft                               |
 | `update_autoshare_rule`             | PATCH  | `/api/autoshare-rules/{id}`                                 | Update an auto-share rule                             |
+| `update_challenge`                  | PATCH  | `/api/challenges/participations/{id}`                       | Change a joined challenge                             |
 | `update_challenge`                  | PUT    | `/api/challenges/{id}`                                      | Update a hosted challenge                             |
 | `update_check_in`                   | PATCH  | `/api/check-ins/{id}`                                       | Update a check-in                                     |
 | `update_check_in_form`              | PATCH  | `/api/check-in-forms/{id}`                                  | Update a check-in form                                |
@@ -1800,6 +1802,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | POST   | `/api/challenges`                                    | `create_challenge`          | Create a challenge                        |
 | POST   | `/api/challenges/join`                               | `join_challenge`            | Join a challenge by URL                   |
 | DELETE | `/api/challenges/participations/{id}`                | `leave_challenge`           | Leave a challenge                         |
+| PATCH  | `/api/challenges/participations/{id}`                | `update_challenge`          | Change a joined challenge                 |
 | POST   | `/api/challenges/thread/comments`                    | `add_challenge_comment`     | Comment in a challenge thread             |
 | PUT    | `/api/challenges/thread/entries/{entryId}/following` | `set_challenge_post_follow` | Follow the replies under a challenge post |
 | DELETE | `/api/challenges/thread/entries/{entryId}/hidden`    | `unhide_challenge_comment`  | Unhide a thread entry                     |

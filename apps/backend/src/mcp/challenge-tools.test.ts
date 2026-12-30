@@ -26,6 +26,8 @@ const db = vi.hoisted(() => ({
   getUserSettings: vi.fn(async () => null),
   upsertChallengeThreadEntry: vi.fn(async () => null),
   deleteChallengeBanner: vi.fn(async () => true),
+  listEnabledChallengeUpdates: vi.fn<(user: string) => Promise<{ challenge_url: string }[]>>(async () => []),
+  setChallengeUpdatesEnabled: vi.fn(async () => {}),
   deleteChallengeParticipation: vi.fn(async () => true),
   getChallengeById: vi.fn<(user: string, id: string) => Promise<ChallengeRecord | null>>(),
   getChallengeBySlug: vi.fn<(user: string, slug: string) => Promise<ChallengeRecord | null>>(),
@@ -420,6 +422,86 @@ describe('update_challenge', () => {
     )
     expect(body.spec.pattern).toBe('distance')
     expect(body.timezone).toBe('Europe/Stockholm')
+    expect(db.setChallengeUpdatesEnabled).not.toHaveBeenCalled()
+  })
+
+  describe('announce_updates', () => {
+    const improvement = {
+      ...challenge,
+      spec: { ...challenge.spec, aggregation: 'pct_change' as const, pattern: 'vo2_max' },
+    }
+    const participation = {
+      ...improvement,
+      challenge_url: 'https://host.example/u/bob/abc',
+      host_identity: 'https://host.example/u/bob',
+      id: memberId,
+    } as unknown as ChallengeParticipationRecord
+
+    beforeEach(() => {
+      db.setChallengeUpdatesEnabled.mockClear()
+      db.getParticipationById.mockReset().mockResolvedValue(participation)
+      db.listEnabledChallengeUpdates.mockReset().mockResolvedValue([])
+    })
+
+    test('switches the posts of the host by id', async () => {
+      const challenge_url = 'https://aurboda.test/u/alice/abc'
+      db.updateChallenge.mockResolvedValue(improvement)
+      db.listEnabledChallengeUpdates.mockResolvedValue([{ challenge_url }])
+      const { call } = setup()
+      const body = JSON.parse(await call('update_challenge', { announce_updates: true, id: challenge.id }))
+      expect(body.announce_updates).toBe(true)
+      expect(db.setChallengeUpdatesEnabled).toHaveBeenCalledWith(
+        'alice',
+        challenge_url,
+        true,
+        expect.any(Date),
+      )
+    })
+
+    test('switches the posts of a member by participation_id, and reads no hosted challenge', async () => {
+      db.listEnabledChallengeUpdates.mockResolvedValue([{ challenge_url: participation.challenge_url }])
+      db.getChallengeById.mockClear()
+      const { call } = setup()
+      const body = JSON.parse(
+        await call('update_challenge', { announce_updates: true, participation_id: memberId }),
+      )
+      expect(body).toMatchObject({ announce_updates: true, challenge_url: participation.challenge_url })
+      expect(db.setChallengeUpdatesEnabled).toHaveBeenCalledWith(
+        'alice',
+        participation.challenge_url,
+        true,
+        expect.any(Date),
+      )
+      expect(db.getChallengeById).not.toHaveBeenCalled()
+      db.getParticipationById.mockResolvedValue(null)
+      expect(await call('update_challenge', { announce_updates: true, participation_id: memberId })).toBe(
+        'Participation not found',
+      )
+    })
+
+    test('has no effect in a challenge scored by a total', async () => {
+      const { call } = setup()
+      const body = JSON.parse(await call('update_challenge', { announce_updates: true, id: challenge.id }))
+      expect(body.announce_updates).toBe(false)
+      expect(db.setChallengeUpdatesEnabled).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      [{ announce_updates: true }, 'Give id (a challenge you host) or participation_id.'],
+      [
+        { announce_updates: true, id: challenge.id, participation_id: memberId },
+        'Give id or participation_id, not both.',
+      ],
+      [{ participation_id: memberId }, 'participation_id needs announce_updates.'],
+      [
+        { announce_updates: true, name: 'New', participation_id: memberId },
+        'participation_id does not take name.',
+      ],
+    ])('refuses %j and changes nothing', async (params, message) => {
+      expect(await setup().call('update_challenge', params)).toBe(message)
+      expect(db.setChallengeUpdatesEnabled).not.toHaveBeenCalled()
+      expect(db.updateChallenge).not.toHaveBeenCalled()
+    })
   })
 })
 

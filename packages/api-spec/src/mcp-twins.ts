@@ -424,7 +424,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   update_article: ['PATCH /feed/articles/{postId}'],
   update_article_draft: ['PATCH /feed/article-drafts/{id}'],
   update_autoshare_rule: ['PATCH /autoshare-rules/{id}'],
-  update_challenge: ['PUT /challenges/{id}'],
+  update_challenge: ['PATCH /challenges/participations/{id}', 'PUT /challenges/{id}'],
   update_check_in: ['PATCH /check-ins/{id}'],
   update_check_in_form: ['PATCH /check-in-forms/{id}'],
   update_custom_metric: ['PATCH /metrics/custom/{name}'],

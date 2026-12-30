@@ -12,6 +12,7 @@ import { auth } from '../../state/auth'
 import { usePageTitle } from '../../utils/pageTitle'
 import '../PublicDashboard/style.css'
 import { ChallengeThread } from './ChallengeThread'
+import { hasUpdates, UpdatesSwitch } from './ChallengeUpdates'
 import { ChallengeView } from './ChallengeView'
 import { hostPageLink } from './joined-link'
 import { ownProfileUrl } from './own-tests'
@@ -139,6 +140,11 @@ export function JoinedChallenge() {
         challengeUrl={participation.challenge_url}
         queryKey={['challengeThread', 'joined', id]}
         fetchPage={(cursor) => fetchChallengeThreadAsViewer(participation.challenge_url, cursor)}
+        updates={
+          hasUpdates(participation) && (
+            <UpdatesSwitch checked={participation.announce_updates} id={participation.id} kind="joined" />
+          )
+        }
       />
     </div>
   )

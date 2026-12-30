@@ -22,6 +22,7 @@ import { isDeepStrictEqual } from 'node:util'
  * the results of its tests (`challenge-assessment-data.ts`).
  */
 import type { ChallengeParticipationRecord, ChallengeSpecFields } from '../db/index.ts'
+import type { MilestoneRows } from './challenge-milestones.ts'
 
 import { expandActivityTypes, query } from '../db/index.ts'
 import { normalizeItemValue } from './activity-measures.ts'
@@ -29,11 +30,14 @@ import {
   assessmentStamp,
   type AssessmentWindow,
   resolveAssessment,
+  resolveAssessmentMilestoneRows,
   resolveOwnTests,
 } from './challenge-assessment-data.ts'
 import {
+  improvementStamp,
   type ImprovementWindow,
   loadImprovementReadings,
+  resolveImprovementMilestoneRows,
   scoreImprovement,
 } from './challenge-improvement-data.ts'
 import { baselineSince } from './challenge-improvement.ts'
@@ -80,7 +84,18 @@ export const specToApi = (spec: ChallengeSpecFields): ChallengeSpec => ({
   ...(spec.scorecard !== null ? { scorecard: spec.scorecard } : {}),
 })
 
-export const serializeParticipation = (p: ChallengeParticipationRecord): ChallengeParticipation => ({
+/** `announced` holds the addresses of the challenges the user posts their improvements in. */
+export const announcesUpdates = (
+  spec: Pick<ChallengeSpecFields, 'aggregation'>,
+  challengeUrl: string,
+  announced: ReadonlySet<string>,
+): boolean => isChangeAggregation(spec.aggregation) && announced.has(challengeUrl)
+
+export const serializeParticipation = (
+  p: ChallengeParticipationRecord,
+  announced: ReadonlySet<string>,
+): ChallengeParticipation => ({
+  announce_updates: announcesUpdates(p.spec, p.challenge_url, announced),
   challenge_url: p.challenge_url,
   created_at: p.created_at.toISOString(),
   end_ts: p.end_ts.toISOString(),
@@ -312,6 +327,32 @@ export const memberStamp = async (
   challenge.spec.scorecard
     ? assessmentStamp(user, challenge.spec.scorecard, assessmentWindow(challenge), now)
     : null
+
+/** What a member can have got better at in a challenge scored by improvement, with their score. */
+export const memberMilestoneRows = (
+  user: string,
+  challenge: ScoredChallenge,
+  now: Date,
+): Promise<MilestoneRows> => {
+  const { spec } = challenge
+  const window = assessmentWindow(challenge)
+  return spec.scorecard
+    ? resolveAssessmentMilestoneRows(user, spec.scorecard, window, now)
+    : resolveImprovementMilestoneRows(user, spec, window, now)
+}
+
+/** What `memberMilestoneRows` is valid for, from a few aggregates. */
+export const memberMilestoneStamp = (
+  user: string,
+  challenge: ScoredChallenge,
+  now: Date,
+): Promise<string> => {
+  const { spec } = challenge
+  const window = assessmentWindow(challenge)
+  return spec.scorecard
+    ? assessmentStamp(user, spec.scorecard, window, now)
+    : improvementStamp(user, spec, window, now)
+}
 
 /** The member's own results on the challenge's tests; null for a challenge without a scorecard. */
 export const memberOwnTests = async (

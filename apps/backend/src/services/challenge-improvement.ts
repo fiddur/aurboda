@@ -10,6 +10,8 @@ import {
   IMPROVEMENT_BASELINE_DAYS,
 } from '@aurboda/api-spec'
 
+import type { Level } from './challenge-milestones.ts'
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export interface Reading {
@@ -51,15 +53,24 @@ const isBefore =
   ({ time }: { time: Date }): boolean =>
     time < start && time >= baselineSince(start)
 
-export const improvementSeries = ({
+type TrackInput = Omit<ImprovementInput, 'bucketOf'>
+
+interface ImprovementTrack {
+  baseline: number
+  /** The level after each reading that counts */
+  held: Reading[]
+  /** When the start value is from; the start itself when it is older */
+  since: Date
+}
+
+const improvementTrack = ({
   better,
-  bucketOf,
   dayOf,
   end,
   level,
   readings,
   start,
-}: ImprovementInput): Improvement => {
+}: TrackInput): ImprovementTrack | null => {
   const next = (held: number, value: number): number =>
     level === 'latest' ? value : better === 'higher' ? Math.max(held, value) : Math.min(held, value)
   const levelOf = (values: Reading[]): number => values.map((r) => r.value).reduce(next)
@@ -69,29 +80,40 @@ export const improvementSeries = ({
   const usable = (r: Reading): boolean => r.value > 0
   const before = sorted.filter(isBefore(start)).filter(usable)
   const first = inside.find(usable)
-  if (before.length === 0 && first === undefined) {
-    return { baseline: null, buckets: [], current: null, total: 0 }
-  }
+  if (before.length === 0 && first === undefined) return null
 
   const firstDay = first && dayOf(first.time)
-  const baseline =
-    before.length > 0
-      ? levelOf(before)
-      : levelOf(inside.filter((r) => usable(r) && dayOf(r.time) === firstDay))
+  const onFirstDay = inside.filter((r) => usable(r) && dayOf(r.time) === firstDay)
+  const baseline = levelOf(before.length > 0 ? before : onFirstDay)
   const counted =
     before.length > 0
       ? inside
       : inside.filter((r) => first && r.time > first.time && dayOf(r.time) !== firstDay)
 
+  let current = baseline
+  return {
+    baseline,
+    held: counted.map(({ time, value }) => {
+      current = next(current, value)
+      return { time, value: current }
+    }),
+    since: before.length > 0 ? start : (onFirstDay.at(-1)?.time ?? start),
+  }
+}
+
+export const improvementSeries = (input: ImprovementInput): Improvement => {
+  const { better, bucketOf } = input
+  const track = improvementTrack(input)
+  if (!track) return { baseline: null, buckets: [], current: null, total: 0 }
+  const { baseline, held } = track
+
   const changeAt = (value: number): number =>
     round2(((better === 'higher' ? value - baseline : baseline - value) / baseline) * 100)
 
   const changes = new Map<string, number>()
-  let current = baseline
   let total = 0
-  for (const { time, value } of counted) {
-    current = next(current, value)
-    const score = changeAt(current)
+  for (const { time, value } of held) {
+    const score = changeAt(value)
     const bucket = bucketOf(time)
     changes.set(bucket, round2((changes.get(bucket) ?? 0) + score - total))
     total = score
@@ -99,9 +121,21 @@ export const improvementSeries = ({
   return {
     baseline: round2(baseline),
     buckets: [...changes].map(([bucket_start, value]) => ({ bucket_start, value })),
-    current: round2(current),
+    current: round2(held.at(-1)?.value ?? baseline),
     total,
   }
+}
+
+/** Each time the value changed, with the reading that changed it. */
+const levelsOf = (readings: readonly Reading[]): Level[] =>
+  readings
+    .map(({ time, value }) => ({ at: time, value: round2(value) }))
+    .filter(({ value }, i, all) => i === 0 || value !== all[i - 1].value)
+
+/** The start value and every level after it; empty without a start value. */
+export const improvementLevels = (input: TrackInput): Level[] => {
+  const track = improvementTrack(input)
+  return track ? levelsOf([{ time: track.since, value: track.baseline }, ...track.held]) : []
 }
 
 const timesOf = (parts: Reading[][]): Date[] =>
@@ -113,19 +147,45 @@ const timesOf = (parts: Reading[][]): Date[] =>
 const baselineTime = (times: Date[], start: Date): Date | undefined =>
   times.findLast((time) => isBefore(start)({ time })) ?? times.find((time) => time >= start)
 
+interface Part {
+  id: string
+  readings: Reading[]
+}
+
+/** The readings of each part up to the end, and the moment they are measured from. */
+const compositeParts = (
+  parts: readonly Part[],
+  { end, start }: { end: Date; start: Date },
+): { from: Date | undefined; inside: Part[] } => {
+  const inside = parts.map(({ id, readings }) => ({
+    id,
+    readings: byTime(readings.filter((r) => r.time < end)),
+  }))
+  return { from: baselineTime(timesOf(inside.map(({ readings }) => readings)), start), inside }
+}
+
+/** The start value and every level after it, for each part of `compositeReadings` that has a start value. */
+export const compositeLevels = (
+  parts: readonly Part[],
+  window: { end: Date; start: Date },
+): { id: string; levels: Level[] }[] => {
+  const { from, inside } = compositeParts(parts, window)
+  if (from === undefined) return []
+  return inside.flatMap(({ id, readings }) => {
+    const counted = readings.filter(({ time }) => time >= from)
+    return counted[0]?.time.getTime() === from.getTime() ? [{ id, levels: levelsOf(counted) }] : []
+  })
+}
+
 /**
  * What each part of `compositeReadings` had at the start and has now. One that the composite leaves out,
  * as it got its first reading later, has no start value.
  */
 export const compositeBreakdown = (
-  parts: { id: string; readings: Reading[] }[],
-  { end, start }: { end: Date; start: Date },
+  parts: readonly Part[],
+  window: { end: Date; start: Date },
 ): ChallengeBreakdownItem[] => {
-  const inside = parts.map(({ id, readings }) => ({
-    id,
-    readings: byTime(readings.filter((r) => r.time < end)),
-  }))
-  const from = baselineTime(timesOf(inside.map(({ readings }) => readings)), start)
+  const { from, inside } = compositeParts(parts, window)
   if (from === undefined) return parts.map(({ id }) => ({ baseline: null, current: null, id }))
   return inside.map(({ id, readings }) => {
     const now = readings.findLast((r) => r.time >= from)

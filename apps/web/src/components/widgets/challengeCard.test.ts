@@ -33,6 +33,7 @@ const hostedChallenge = (
   end: string,
   over: Partial<Challenge> = {},
 ): Challenge => ({
+  announce_updates: false,
   announce_winner: true,
   announcement_pending: false,
   created_at: '2026-10-01T00:00:00.000Z',
@@ -56,6 +57,7 @@ const participation = (
   end: string,
   over: Partial<ChallengeParticipation> = {},
 ): ChallengeParticipation => ({
+  announce_updates: false,
   challenge_url: url,
   created_at: '2026-10-01T00:00:00.000Z',
   end_ts: end,

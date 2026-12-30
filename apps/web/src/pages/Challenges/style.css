@@ -327,6 +327,33 @@
   cursor: pointer;
 }
 
+.challenge-join-updates {
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+}
+
+.challenge-join-updates input {
+  margin-top: 0.2rem;
+}
+
+.challenge-join-updates small {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.challenge-thread-updates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.challenge-thread-updates:empty {
+  display: none;
+}
+
 .challenge-create-row {
   display: flex;
   flex-wrap: wrap;

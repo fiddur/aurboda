@@ -12,7 +12,7 @@ import {
   getChallengeToolSchema,
   joinChallengeBodySchema,
   listChallengesToolSchema,
-  updateChallengeBodySchema,
+  updateChallengeToolSchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
@@ -22,7 +22,6 @@ import type { DiscoverChallenges } from '../services/challenge-discovery.ts'
 
 import {
   createChallenge,
-  deleteChallenge,
   deleteChallengeBanner,
   getChallengeById,
   listChallenges,
@@ -34,7 +33,12 @@ import { joinChallenge, leaveChallenge, previewChallenge } from '../services/cha
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
 import { announcementPending } from '../services/challenge-results.ts'
 import { challengeCardError, getOwnChallengeTests } from '../services/challenge-scorecard.ts'
-import { serializeParticipation, specToApi, toSpecFields } from '../services/challenge-spec.ts'
+import {
+  announcesUpdates,
+  serializeParticipation,
+  specToApi,
+  toSpecFields,
+} from '../services/challenge-spec.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'
 import {
   addChallengeComment,
@@ -43,6 +47,13 @@ import {
   setChallengeThreadEntryHidden,
 } from '../services/challenge-thread.ts'
 import { LOCKED_MESSAGES, updateHostedChallenge } from '../services/challenge-update.ts'
+import {
+  announcedChallengeUrls,
+  deleteHostedChallenge,
+  hostedChallengeUrl,
+  setParticipationUpdates,
+  switchChallengeUpdates,
+} from '../services/challenge-updates-switch.ts'
 import { getHostedChallengeMembers, getHostedChallengeStandings } from '../services/hosted-challenge.ts'
 import {
   createJoinedChallengeDeps,
@@ -51,10 +62,18 @@ import {
 } from '../services/joined-challenge.ts'
 import { buildProfileUrl, buildShareUrl } from '../services/share-urls.ts'
 import { isPublicToVisibility, visibilityToIsPublic } from '../services/visibility.ts'
-import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, parameterError, untakenParameters } from './helpers.ts'
 import { toolErrorMessage } from './tool-errors.ts'
 
-const serialize = (record: ChallengeRecord, webHost: string | undefined, user: string) => ({
+const serialize = (
+  record: ChallengeRecord,
+  webHost: string | undefined,
+  user: string,
+  announced: ReadonlySet<string>,
+) => ({
+  announce_updates:
+    webHost !== undefined &&
+    announcesUpdates(record.spec, hostedChallengeUrl(webHost, user, record.slug), announced),
   announce_winner: record.announce_winner,
   announcement_pending: announcementPending(record, new Date()),
   banner_url: webHost ? bannerUrlFor(record, webHost, user) : undefined,
@@ -109,13 +128,26 @@ export const registerChallengeTools = (
     return result.ok ? jsonResponse(result.entry) : errorResponse(result.error)
   }
 
+  const present = async (record: ChallengeRecord) =>
+    serialize(record, deps.webHost, user, await announcedChallengeUrls(user))
+  const switchHostUpdates = async ({ slug, spec }: ChallengeRecord, announceUpdates: boolean | undefined) => {
+    if (!deps.webHost) return
+    const challenge_url = hostedChallengeUrl(deps.webHost, user, slug)
+    await switchChallengeUpdates(user, { challenge_url, spec }, announceUpdates)
+  }
+
   const challengesOf: Record<ChallengeListKind, () => Promise<CallToolResult>> = {
-    hosted: async () =>
-      jsonResponse((await listChallenges(user)).map((record) => serialize(record, deps.webHost, user))),
+    hosted: async () => {
+      const [records, announced] = await Promise.all([listChallenges(user), announcedChallengeUrls(user)])
+      return jsonResponse(records.map((record) => serialize(record, deps.webHost, user, announced)))
+    },
     joined: async () => {
       if (!deps.webHost) return errorResponse(NO_FEDERATION)
-      const records = await listParticipationsFresh(user, { webHost: deps.webHost })
-      return jsonResponse(records.map(serializeParticipation))
+      const [records, announced] = await Promise.all([
+        listParticipationsFresh(user, { webHost: deps.webHost }),
+        announcedChallengeUrls(user),
+      ])
+      return jsonResponse(records.map((record) => serializeParticipation(record, announced)))
     },
     open: async () =>
       deps.discoverChallenges
@@ -137,7 +169,7 @@ export const registerChallengeTools = (
     if (view === 'standings') return getHostedChallengeStandings(user, id, { refresh })
     if (view === 'members') return getHostedChallengeMembers(user, id)
     const record = await getChallengeById(user, id)
-    return record && serialize(record, deps.webHost, user)
+    return record && present(record)
   }
 
   const joinedChallenge = async (participationId: string) => {
@@ -242,15 +274,30 @@ export const registerChallengeTools = (
           local_user: user,
         })
       }
-      return jsonResponse(serialize(record, deps.webHost, user))
+      await switchHostUpdates(record, params.announce_updates)
+      return jsonResponse(await present(record))
     },
   )
 
   server.tool(
     'update_challenge',
-    'Update a hosted challenge (name, spec, date range, visibility, announce_winner). Only provided fields change. The spec, dates and timezone are frozen once someone from another instance has joined: a different value is refused then, an unchanged one passes.',
-    { id: z.string().uuid().describe('Challenge ID'), ...updateChallengeBodySchema.shape },
-    async ({ id, ...body }) => {
+    'Update a hosted challenge, by id (name, spec, date range, visibility, announce_winner, announce_updates), or your own part in one you joined, by participation_id (announce_updates only). Give exactly one of the two. Only provided fields change. The spec, dates and timezone are frozen once someone from another instance has joined: a different value is refused then, an unchanged one passes. announce_updates posts in the comment thread when you improve, in a challenge scored by improvement.',
+    { ...updateChallengeToolSchema.shape },
+    async ({ id, participation_id, ...body }) => {
+      if (participation_id !== undefined) {
+        const problem =
+          id === undefined
+            ? parameterError('participation_id', body, { needs: ['announce_updates'] })
+            : 'Give id or participation_id, not both.'
+        if (problem) return errorResponse(problem)
+        const participation = await setParticipationUpdates(
+          user,
+          participation_id,
+          body.announce_updates === true,
+        )
+        return participation ? jsonResponse(participation) : errorResponse('Participation not found')
+      }
+      if (id === undefined) return errorResponse('Give id (a challenge you host) or participation_id.')
       const cardError = body.spec ? challengeCardError(body.spec) : null
       if (cardError) return errorResponse(cardError)
       const result = await updateHostedChallenge(
@@ -269,7 +316,8 @@ export const registerChallengeTools = (
       )
       if (result.status === 'not_found') return errorResponse('Challenge not found')
       if (result.status !== 'updated') return errorResponse(LOCKED_MESSAGES[result.status])
-      return jsonResponse(serialize(result.record, deps.webHost, user))
+      await switchHostUpdates(result.record, body.announce_updates)
+      return jsonResponse(await present(result.record))
     },
   )
 
@@ -280,7 +328,7 @@ export const registerChallengeTools = (
     async ({ id }) => {
       const existing = await getChallengeById(user, id)
       if (!existing) return errorResponse('Challenge not found')
-      await deleteChallenge(user, id)
+      await deleteHostedChallenge(user, id, deps.webHost)
       return jsonResponse({ deleted: true, id })
     },
   )
@@ -294,15 +342,15 @@ export const registerChallengeTools = (
       await deleteChallengeBanner(user, id)
       const record = await getChallengeById(user, id)
       if (!record) return errorResponse('Challenge not found')
-      return jsonResponse(serialize(record, deps.webHost, user))
+      return jsonResponse(await present(record))
     },
   )
 
   server.tool(
     'join_challenge',
-    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance.',
+    'Join a challenge by its URL (e.g. https://aurboda.net/u/alice/abc123). Works for challenges on this or another Aurboda instance. With announce_updates, in a challenge scored by improvement, your improvements are posted in its comment thread; ask the user first, as the others are notified.',
     { ...joinChallengeBodySchema.shape },
-    async ({ challenge_url }) => {
+    async ({ announce_updates, challenge_url }) => {
       if (!deps.webHost || !deps.apiBaseUrl) {
         return errorResponse(NO_FEDERATION)
       }
@@ -313,6 +361,7 @@ export const registerChallengeTools = (
           user,
           webHost: deps.webHost,
         })
+        await switchChallengeUpdates(user, participation, announce_updates)
         await thread?.remote?.afterJoin(user, participation)
         return jsonResponse({ joined: true, name: participation.name })
       } catch (error) {

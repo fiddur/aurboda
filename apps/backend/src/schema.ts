@@ -259,6 +259,7 @@ export const tableCreationOrder = [
   'challenge_finish_notice_columns',
   'challenge_thread_copies',
   'challenge_post_follows',
+  'challenge_updates',
   'challenge_left',
   'challenge_left_token_column',
   'challenge_thread_entries',

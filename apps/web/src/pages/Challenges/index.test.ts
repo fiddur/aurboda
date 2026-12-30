@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   listChallenges: vi.fn(),
   listMyChallengeParticipations: vi.fn(),
   previewChallenge: vi.fn(),
+  updateChallenge: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
 vi.mock('../../state/auth', () => mocks)
@@ -38,6 +39,7 @@ import { Challenges } from './index'
 
 const challengeOf = (body: CreateChallengeBody): Challenge =>
   ({
+    announce_updates: body.announce_updates ?? false,
     announce_winner: true,
     announcement_pending: true,
     end_ts: body.end_ts,
@@ -243,6 +245,71 @@ describe('Challenges', () => {
       pattern: 'strength_training',
       unit: '%',
     })
+  })
+
+  it('offers to post improvements: by default when unlisted, not when public, and never for a total', async () => {
+    const box = () =>
+      [...panel().querySelectorAll('label')]
+        .find((l) => l.textContent!.startsWith("Post in the challenge's thread when I improve"))
+        ?.querySelector('input')
+    const listed = (label: string) =>
+      click(
+        [...panel().querySelectorAll('label')]
+          .find((l) => l.querySelector('strong')?.textContent === label)!
+          .querySelector('input')!,
+      )
+
+    await click(button('+ New challenge'))
+    expect(box()).toBeUndefined()
+    await click(button('Strength score'))
+    expect(box()!.checked).toBe(true)
+    await listed('Public')
+    expect(box()!.checked).toBe(false)
+    await click(button('Create challenge'))
+    expect(created()).toMatchObject({ announce_updates: false, visibility: 'public' })
+
+    await click(button('+ New challenge'))
+    await click(button('Strength score'))
+    expect(box()!.checked).toBe(false)
+    await click(box()!)
+    await listed('Unlisted')
+    await listed('Public')
+    expect(box()!.checked).toBe(true)
+  })
+
+  it('switches the posts about improvements on a hosted row, only where they can be posted', async () => {
+    const day = 86_400_000
+    const at = (days: number) => new Date(Date.now() + days * day).toISOString()
+    const strength = {
+      aggregation: 'pct_change',
+      pattern: 'strength_score',
+      source_type: 'metric',
+      unit: '%',
+    }
+    const hosted = (id: string, more: object) => ({
+      ...challengeOf({ end_ts: at(5), name: id, spec: strength, start_ts: at(-5) } as CreateChallengeBody),
+      id,
+      ...more,
+    })
+    mocks.listChallenges.mockResolvedValue([
+      hosted('running', {}),
+      hosted('total', { spec: { ...strength, aggregation: 'sum' } }),
+      hosted('over', { end_ts: at(-1) }),
+    ])
+    mocks.updateChallenge.mockResolvedValue({})
+    await visit('/challenges')
+    const toggles = [...root.querySelectorAll('.challenge-row')].flatMap((row) =>
+      [...row.querySelectorAll('label')]
+        .filter((l) => l.textContent === 'Post when I improve')
+        .map((label) => ({
+          input: label.querySelector('input')!,
+          name: row.querySelector('a')!.textContent,
+        })),
+    )
+    expect(toggles.map(({ name }) => name)).toEqual(['running'])
+    expect(toggles[0].input.checked).toBe(false)
+    await click(toggles[0].input)
+    expect(mocks.updateChallenge).toHaveBeenCalledExactlyOnceWith('running', { announce_updates: true })
   })
 
   it('keeps a name of your own when the starting point changes', async () => {

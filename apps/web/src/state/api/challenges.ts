@@ -18,11 +18,13 @@ import type {
   ChallengeThreadResponse,
   CreateChallengeBody,
   DiscoverChallengesResponse,
+  JoinChallengeBody,
   JoinedChallengeResponse,
   PublicChallengeResponse,
   PublicSharedDashboardResponse,
   PublicSharedExerciseResponse,
   UpdateChallengeBody,
+  UpdateChallengeParticipationBody,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -81,10 +83,13 @@ export const listMyChallengeParticipations = async (): Promise<ChallengeParticip
   return res.data.participations
 }
 
-export const joinChallengeByUrl = async (challengeUrl: string): Promise<ChallengeParticipation> => {
+export const joinChallengeByUrl = async (
+  challengeUrl: string,
+  options: Omit<JoinChallengeBody, 'challenge_url'> = {},
+): Promise<ChallengeParticipation> => {
   const res = await axios.post<ChallengeParticipationResponse>(
     `${API_URL}/challenges/join`,
-    { challenge_url: challengeUrl },
+    { challenge_url: challengeUrl, ...options },
     { headers: authHeaders() },
   )
   if (!res.data.participation) throw new Error(res.data.error ?? 'Failed to join challenge')
@@ -99,6 +104,15 @@ export const previewChallenge = async (challengeUrl: string): Promise<ChallengeP
   })
   if (!res.data.challenge) throw new Error(res.data.error ?? 'Failed to read the challenge')
   return res.data.challenge
+}
+
+export const updateChallengeParticipation = async (
+  participationId: string,
+  body: UpdateChallengeParticipationBody,
+): Promise<void> => {
+  await axios.patch(`${API_URL}/challenges/participations/${participationId}`, body, {
+    headers: authHeaders(),
+  })
 }
 
 export const leaveChallenge = async (participationId: string): Promise<void> => {

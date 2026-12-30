@@ -719,6 +719,48 @@ challenge's name and window with a note that the standings are on the host's pag
 actions are "Open on <host>" (the host's page, in a new tab) and Leave; under them is the
 same **Comments** section, read and written as the signed-in member.
 
+## Updates in the thread
+
+In a challenge scored by improvement (`pct_change` or `change`) a member can have what they get better at
+posted in the comment thread, as a comment of their own: "Improved Dead hang 68 → 92 points (+24) and
+Push-ups 70 → 78 points (+8). +3.4 points in total since the start." It is one `participants` comment,
+whatever the visibility of the challenge, so it goes to the host and the members, who are notified as for
+any comment, and to no followers. It is edited and deleted as any comment, and is not changed or taken back
+by later data.
+
+**On or off** is each member's own choice, the host's included: `announce_updates` on creating, updating or
+joining a challenge and on `PATCH /challenges/participations/:id`. Left out it is off, and it has no effect
+in a challenge scored by a total. In the web app it is a checkbox, "Post in the challenge's thread when I
+improve", in the form and on the join page, checked for an unlisted challenge and unchecked for a public
+one. The challenge's page has the same switch over the comment box, and the row of a hosted challenge on
+`/challenges` has it as "Post when I improve". Leaving or deleting the challenge forgets the choice.
+
+**What counts:** a test, a muscle group of the overall strength score, or the one measure of any other
+challenge, that beats the best value announced or already there when the posts were switched on, by at least
+
+| What improved                                                                           | Least gain        |
+| --------------------------------------------------------------------------------------- | ----------------- |
+| A test, a muscle group, or a metric such as VO2 max                                     | 1 point (or unit) |
+| A test whose latest result is the mean of a week's readings, such as resting heart rate | 3 points          |
+| The record of an exercise                                                               | any gain          |
+
+The result must be from after the switch was turned on, from after the last post, and from the last 48
+hours. Older results that are imported or synced late raise the best value and are not posted; so does the
+first result of a test. A value that goes down and up again is not posted twice.
+
+**When:** once an improvement has stood unchanged for 20 minutes, so two tests of one session are one post
+and a typing mistake that is corrected is none. At most one post per challenge and day, in the member's
+time zone; what comes after it is posted the next day if it is still within the 48 hours. After the end of the
+challenge the last results are posted within the hour. A post names at most five rows, the largest gain
+first, "and 2 more". When the host's server does not answer, it is tried again every hour, for a day.
+
+**How:** `services/challenge-updates.ts` runs last in the refresh of the computed metrics, seconds after
+an activity is saved and every five minutes, in the member's own server, for hosted and joined challenges alike.
+The table `challenge_updates` in the member's database, by the challenge's address, has the choice
+(`enabled_at`), the best values, and what waits since when, so a restart loses nothing. A post is claimed
+there before it is sent, so two processes post it once. The waits, limits and least gains are constants in
+`services/challenge-milestones.ts`.
+
 ## Completion & winner announcement
 
 When a challenge's window closes, the **host's instance** announces the result: a
@@ -843,7 +885,7 @@ the backend directly need no extra config.
   the same `/u/:username/:slug` page as shared dashboards — the server returns a
   `type` and the page renders the right view.
 - **Join buttons:** logged-in users on the host instance get a one-click **Join** (for an
-  assessment challenge a link to the join page), and a member sees **✓ Joined** instead;
+  improvement or assessment challenge a link to the join page), and a member sees **✓ Joined** instead;
   anyone can **Join from another instance** (enter your Aurboda host → you're sent
   to your own instance's `/challenges/join`, which does the federated join once you
   click **Join** there too: one click on the host's page, one on your own instance).
@@ -851,7 +893,8 @@ the backend directly need no extra config.
   what it counts and its window, and for an improvement challenge that your start value is
   shared. For an assessment challenge it lists the areas and tests and says that your points on each are
   shared; someone without a scorecard can also press **Join and use this as my scorecard**, which joins and
-  then saves the copy as their own (if that fails the join stands, and the page says so). It is read with
+  then saves the copy as their own (if that fails the join stands, and the page says so). Both have the
+  checkbox for [updates in the thread](#updates-in-the-thread). It is read with
   `GET /challenges/preview` — and joins only
   on its **Join** button, never on load, since any site can link to it. It then stays on
   your instance (the challenge's page when hosted here, else `/challenges`): the app's
@@ -909,17 +952,20 @@ URL the widget stores; it does not auto-advance, since editing a card is easy.
 `GET /challenges/participations/mine`, `GET /challenges/discover`,
 `GET /challenges/preview?challenge_url=<url>`, `GET /challenges/own-tests?challenge_url=<url>`, `POST /challenges/join`,
 `GET /challenges/participations/:id` (one joined challenge, with the host's challenge
-and standings when they can be read), `DELETE /challenges/participations/:id`. The same
+and standings when they can be read), `PATCH /challenges/participations/:id` (`announce_updates`),
+`DELETE /challenges/participations/:id`. The same
 CRUD + join is available over MCP (`create/list/get/update/delete_challenge`,
-`remove_challenge_member`, `join_challenge`, `leave_challenge`). `list_challenges` lists the
+`remove_challenge_member`, `join_challenge`, `leave_challenge`); `update_challenge` takes the `id` of a
+hosted challenge, or a `participation_id` with `announce_updates`. `list_challenges` lists the
 `hosted`, `joined` or `open` ones by `kind`, and `get_challenge` reads one: hosted by `id`, with
 `view` for its `standings` or `members`, joined by `participation_id`, or any by `challenge_url`,
 which is the preview, or your own tests with `view: "own_tests"`. The comment thread has its own routes and tools (see _Comment thread_). A preview reads the challenge the way a join would — in-process for
 this instance, else from the host's QuantPub document or Aurboda public resolver — and
-answers its name, host (`host_identity`, `host_handle`), window, timezone and spec without
+answers its name, host (`host_identity`, `host_handle`), window, timezone, spec and, when the host says it, visibility without
 joining; it fails with the join's statuses (400 not a challenge link, 404 no such challenge
 here, 502 host unreadable or not scorable here). A hosted challenge carries
-`announce_winner` (create/update/read; see _Completion & winner announcement_). An update
+`announce_winner` (create/update/read; see _Completion & winner announcement_), and both it and a
+participation carry `announce_updates` (see _Updates in the thread_). An update
 that changes the spec, dates or timezone of a challenge with a remote member is refused
 (`409` over REST; see _Spec, dates and timezone frozen once a remote member joins_ under
 _Model_).

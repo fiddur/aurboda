@@ -263,8 +263,19 @@ export const announceWinnerSchema = z.boolean().meta({
     'Publish the final standings (winner tagged) to the host feed when the challenge ends. Defaults to true.',
 })
 
+const announceUpdatesSchema = z.boolean().meta({
+  description:
+    "Post in the challenge's comment thread, for its participants, when you improve on a test, a muscle group or the one measure: at most one post a day. Only for a challenge scored by improvement (aggregation pct_change or change); it stays off for the others. Off unless given",
+})
+
+const announcesUpdatesSchema = z.boolean().default(false).meta({
+  description:
+    "Whether your improvements are posted in the challenge's comment thread; always false for a challenge that is not scored by improvement",
+})
+
 export const challengeSchema = z
   .object({
+    announce_updates: announcesUpdatesSchema,
     announce_winner: announceWinnerSchema.default(true),
     announcement_pending: z.boolean().default(false).meta({
       description:
@@ -298,6 +309,7 @@ export type Challenge = z.infer<typeof challengeSchema>
 
 export const createChallengeBodySchema = z
   .object({
+    announce_updates: announceUpdatesSchema.optional(),
     announce_winner: announceWinnerSchema.default(true),
     end_ts: z.iso.datetime().meta({ description: 'End instant, exclusive (ISO 8601)' }),
     name: challengeNameSchema,
@@ -314,6 +326,7 @@ export type CreateChallengeBody = z.infer<typeof createChallengeBodySchema>
 
 export const updateChallengeBodySchema = z
   .object({
+    announce_updates: announceUpdatesSchema.optional(),
     announce_winner: announceWinnerSchema.optional(),
     end_ts: z.iso.datetime().optional(),
     name: challengeNameSchema.optional(),
@@ -536,6 +549,7 @@ export type ChallengeDataResponse = z.infer<typeof challengeDataResponseSchema>
 
 export const challengeParticipationSchema = z
   .object({
+    announce_updates: announcesUpdatesSchema,
     challenge_url: z.string().meta({ description: 'Absolute URL of the joined challenge' }),
     created_at: z.string(),
     end_ts: z.string(),
@@ -594,11 +608,32 @@ export type ChallengeMembersResponse = z.infer<typeof challengeMembersResponseSc
 /** Body for joining a challenge by its URL (on the joining user's own instance). */
 export const joinChallengeBodySchema = z
   .object({
+    announce_updates: announceUpdatesSchema.optional(),
     challenge_url: httpUrlSchema.meta({ description: 'Absolute URL of the challenge to join' }),
   })
   .meta({ id: 'JoinChallengeBody' })
 
 export type JoinChallengeBody = z.infer<typeof joinChallengeBodySchema>
+
+export const updateChallengeParticipationBodySchema = z
+  .object({ announce_updates: announceUpdatesSchema })
+  .meta({
+    description: 'What a member can change about their own part in a joined challenge',
+    id: 'UpdateChallengeParticipationBody',
+  })
+
+export type UpdateChallengeParticipationBody = z.infer<typeof updateChallengeParticipationBodySchema>
+
+export const updateChallengeToolSchema = z
+  .object({
+    id: z.string().uuid().optional().meta({ description: 'A challenge you host, by its ID' }),
+    participation_id: z.string().uuid().optional().meta({
+      description:
+        'A challenge you joined, by its participation ID from list_challenges (kind joined); takes only announce_updates',
+    }),
+    ...updateChallengeBodySchema.shape,
+  })
+  .meta({ description: 'Input for changing a challenge over MCP', id: 'UpdateChallengeToolInput' })
 
 export const challengePreviewQuerySchema = z
   .object({
@@ -690,6 +725,10 @@ export const challengePreviewSchema = z
     spec: challengeSpecSchema,
     start_ts: z.string().meta({ description: 'Start instant, inclusive (ISO 8601)' }),
     timezone: z.string().meta({ description: 'IANA timezone the date range was chosen in' }),
+    visibility: shareVisibilitySchema.optional().meta({
+      description:
+        "Whether the challenge is listed on the host's profile (public) or reachable only by its link (unlisted); absent when its host does not say",
+    }),
   })
   .meta({
     description: 'What joining a challenge by its URL would join, read from its host without joining',

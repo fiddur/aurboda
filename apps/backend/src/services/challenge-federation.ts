@@ -51,6 +51,7 @@ import { entryToMemberData, quantMetricForSpec } from './challenge-quantpub.ts'
 import { specToApi, toSpecFields, unsupportedMeasureMessage } from './challenge-spec.ts'
 import { isTransientFetchError, safeFetchDelete, safeFetchGet, safeFetchPost } from './safe-fetch.ts'
 import { buildActorUrl, buildProfileUrl } from './share-urls.ts'
+import { isPublicToVisibility } from './visibility.ts'
 
 /** Upper bound on members a challenge accepts through unauthenticated HTTP joins. */
 export const MAX_CHALLENGE_MEMBERS = 200
@@ -622,6 +623,7 @@ const fetchRemotePreview = async (
       spec: specToApi(specFromChallengeDocument(doc)),
       start_ts: doc.startTime,
       timezone: doc.timezone,
+      visibility: doc.aurboda?.visibility,
     }
   }
   const challenge = await fetchChallengeSpec(host.apiBase, parsed.username, parsed.slug)
@@ -632,6 +634,7 @@ const fetchRemotePreview = async (
     spec: specToApi(toSpecFields(challenge.spec)),
     start_ts: challenge.start_ts,
     timezone: challenge.timezone,
+    visibility: challenge.visibility,
   }
 }
 
@@ -672,6 +675,7 @@ export const previewChallenge = async ({
       spec: specToApi(challenge.spec),
       start_ts: challenge.start_ts.toISOString(),
       timezone: challenge.timezone,
+      visibility: isPublicToVisibility(challenge.is_public),
     }
   }
 

@@ -512,8 +512,8 @@ challenge document and listing (§3), HTTP join and leave (§4.2), entries (§5)
 standings (§6) — alongside the old protocol, prefers it when joining a host that
 advertises `challenges: true`, and reads either shape from members, so instances
 on either side of the move keep competing. Its documents carry a vendor `aurboda`
-block (the exact spec on a challenge, the measure echo on an entry) that other
-implementations ignore. The block on an entry and on a standings member can also hold a `breakdown`,
+block (the exact spec and the visibility, `public` or `unlisted`, on a challenge,
+the measure echo on an entry) that other implementations ignore. The block on an entry and on a standings member can also hold a `breakdown`,
 `[{ "id", "baseline", "current" }]`: the points per test of a fitness scorecard
 (metric `aurboda:scorecard`), or per muscle group. Of the ActivityPub half, the `Event` object (§2) is served
 at the §2 id convention, with the document's `id` pointing at it; `Join` / `Leave`

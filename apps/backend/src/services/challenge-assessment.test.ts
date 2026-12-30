@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest'
 import type { ScorecardSubject } from './scorecard/score.ts'
 import type { RecordCandidate, ScorecardInputs } from './scorecard/values.ts'
 
-import { assessmentSeries } from './challenge-assessment.ts'
+import { assessmentMilestoneRows, assessmentSeries } from './challenge-assessment.ts'
 import { recordKey } from './scorecard/values.ts'
 
 const start = new Date('2026-03-01T00:00:00Z')
@@ -371,5 +371,109 @@ describe('assessmentSeries', () => {
     })
     const result = run(card, inputs)
     expect(bucketSum(result)).toBe(result.total)
+  })
+})
+
+describe('assessmentMilestoneRows', () => {
+  const rowsOf = (
+    definition: ScorecardDefinition,
+    inputs: ScorecardInputs,
+    extra: Partial<Parameters<typeof assessmentSeries>[0]> = {},
+  ) =>
+    assessmentMilestoneRows({
+      dayOf: (time) => time.toISOString().slice(0, 10),
+      definition,
+      end,
+      inputs,
+      start,
+      subjectAt: () => ({ sex: 'male' }),
+      subjectChanges: [],
+      ...extra,
+    })
+
+  test('has the points of each test with a start value, each time they changed', () => {
+    const inputs = inputsOf(
+      {
+        a: [
+          ['2026-02-01', 60],
+          ['2026-03-10', 70],
+          ['2026-03-11', 70],
+          ['2026-04-10', 65],
+        ],
+      },
+      {
+        b: [
+          ['2026-02-01', 50],
+          ['2026-03-10', 40],
+          ['2026-03-12', 80],
+        ],
+      },
+    )
+    expect(rowsOf(cardOf([row('a'), record('b'), row('never')]), inputs)).toEqual({
+      rows: [
+        {
+          id: 'a',
+          levels: [
+            { at: start, value: 60 },
+            { at: at('2026-03-10'), value: 70 },
+            { at: at('2026-04-10'), value: 65 },
+          ],
+          step: 1,
+        },
+        {
+          id: 'b',
+          levels: [
+            { at: start, value: 50 },
+            { at: at('2026-03-12'), value: 80 },
+          ],
+          step: 1,
+        },
+      ],
+      total: 11.67,
+    })
+  })
+
+  test('points over the cap are no gain', () => {
+    const inputs = inputsOf({
+      a: [
+        ['2026-02-01', 130],
+        ['2026-03-10', 140],
+      ],
+    })
+    const { rows, total } = rowsOf(cardOf([row('a')]), inputs)
+    expect(rows[0].levels.map(({ value }) => value)).toEqual([125, 125])
+    expect(total).toBe(0)
+  })
+
+  test('asks for more where the result is the mean of a week', () => {
+    const week = (day: number, count: number): Values =>
+      Array.from({ length: count }, (_, i) => [`2026-04-0${day + i}`, 80 + i])
+    const inputs = inputsOf({
+      few: [['2026-02-01', 60], ...week(1, 2)],
+      many: [['2026-02-01', 60], ...week(1, 3)],
+    })
+    expect(rowsOf(cardOf([row('few'), row('many')]), inputs).rows.map(({ step }) => step)).toEqual([1, 3])
+  })
+
+  test('points that follow the bodyweight stay as old as the result behind them', () => {
+    const lighter = at('2026-04-10')
+    const { rows } = rowsOf(
+      cardOf([record('press', { reference: { per: 'bodyweight', value: 1 } })]),
+      inputsOf(
+        {},
+        {
+          press: [
+            ['2026-02-01', 60],
+            ['2026-03-10', 80],
+          ],
+        },
+      ),
+      { subjectAt: (time) => ({ bodyweight_kg: time < lighter ? 100 : 80 }), subjectChanges: [lighter] },
+    )
+    expect(rows[0].levels).toEqual([
+      { at: start, value: 60 },
+      { at: at('2026-03-10'), value: 80 },
+      { at: at('2026-03-10'), value: 100 },
+    ])
   })
 })

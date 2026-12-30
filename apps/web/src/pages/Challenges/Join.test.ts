@@ -72,6 +72,7 @@ const card: ScorecardDefinition = {
 }
 const assessment = {
   ...preview,
+  end_ts: '2099-12-31T00:00:00.000Z',
   spec: {
     aggregation: 'change',
     bucket_size: 'auto',
@@ -84,6 +85,7 @@ const assessment = {
 
 describe('ChallengeJoin', () => {
   beforeEach(() => {
+    document.body.append(root)
     vi.clearAllMocks()
     mocks.auth.value.token = 'fake-token'
     mocks.previewChallenge.mockResolvedValue(preview)
@@ -92,7 +94,10 @@ describe('ChallengeJoin', () => {
     mocks.fetchScorecard.mockResolvedValue({ restorable: false, scorecard: null })
   })
 
-  afterEach(() => render(null, root))
+  afterEach(() => {
+    render(null, root)
+    root.remove()
+  })
 
   test.each([
     ['a link', { challenge: url }],
@@ -105,7 +110,7 @@ describe('ChallengeJoin', () => {
     expect(mocks.joinChallengeByUrl).not.toHaveBeenCalled()
 
     await click('Join')
-    expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url)
+    expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url, {})
   })
 
   test('an improvement says what joining shares, other challenges do not', async () => {
@@ -140,11 +145,40 @@ describe('ChallengeJoin', () => {
     expect(buttons()).toEqual(['Join', 'Join and use this as my scorecard'])
 
     await click('Join and use this as my scorecard')
-    expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url)
+    expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url, { announce_updates: false })
     expect(mocks.setScorecard.mock.calls[0][0]).toEqual(card)
     expect(root.querySelector('[role=alert]')?.textContent).toBe(
       'You have joined, but the scorecard could not be saved: Server is away Go to the challenge',
     )
+  })
+
+  test.each([
+    ['unlisted', true],
+    ['public', false],
+    [undefined, false],
+  ])('posting improvements in a challenge that is %s starts as %s', async (visibility, checked) => {
+    mocks.query = { challenge: url }
+    mocks.previewChallenge.mockResolvedValue({ ...assessment, visibility })
+    show()
+    await settle()
+    const box = root.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    expect(box.closest('label')!.textContent).toContain("Post in the challenge's thread when I improve")
+    expect(box.checked).toBe(checked)
+    act(() => box.click())
+    await click('Join')
+    expect(mocks.joinChallengeByUrl).toHaveBeenCalledExactlyOnceWith(url, { announce_updates: !checked })
+  })
+
+  test('there are no improvements to post in a challenge scored by a total', async () => {
+    mocks.query = { challenge: url }
+    mocks.previewChallenge.mockResolvedValue({
+      ...preview,
+      end_ts: assessment.end_ts,
+      visibility: 'unlisted',
+    })
+    show()
+    await settle()
+    expect(root.querySelector('input')).toBeNull()
   })
 
   test('the scorecard is not offered to someone who has one', async () => {

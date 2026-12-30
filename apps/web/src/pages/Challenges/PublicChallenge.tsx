@@ -6,6 +6,7 @@
  */
 import type { ChallengeStanding, PublicChallenge as PublicChallengeData } from '@aurboda/api-spec'
 
+import { isChangeAggregation } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
@@ -13,6 +14,7 @@ import { fetchChallengeThread, fetchPublicChallengeStandings, joinChallengeByUrl
 import { auth } from '../../state/auth'
 import { usePageTitle } from '../../utils/pageTitle'
 import { ChallengeThread, challengeThreadKey } from './ChallengeThread'
+import { ViewerUpdatesSwitch } from './ChallengeUpdates'
 import { ChallengeView } from './ChallengeView'
 import { joinPagePath } from './join-query'
 import { ownProfileUrl } from './own-tests'
@@ -28,7 +30,7 @@ const isActiveMember = (
   profileUrl: string | undefined,
 ): boolean => (standings ?? []).some((s) => s.status === 'active' && s.identity_base_url === profileUrl)
 
-/** Joins in one click, or for an assessment on the page that shows its tests first. */
+/** Joins in one click, or for an improvement on the page that has its tests and what to post in its thread. */
 function JoinAction({
   challenge,
   onJoined,
@@ -59,7 +61,7 @@ function JoinAction({
   return (
     <>
       {note && <p class="challenge-sharing-note">{note}</p>}
-      {challenge.spec.scorecard ? (
+      {isChangeAggregation(challenge.spec.aggregation) ? (
         <a class="btn-primary" href={joinPagePath(challenge.share_url)}>
           Join
         </a>
@@ -90,7 +92,7 @@ export function PublicChallenge({
     // Past the endpoint's 60 s HTTP cache for a member back from the join page or from logging a test.
     queryFn: () =>
       fetchPublicChallengeStandings(username, slug, {
-        bustCache: isLoggedIn && challenge.spec.scorecard !== undefined,
+        bustCache: isLoggedIn && isChangeAggregation(challenge.spec.aggregation),
       }),
     queryKey: ['challengeStandings', username, slug],
     staleTime: 60 * 1000,
@@ -152,6 +154,7 @@ export function PublicChallenge({
         challengeUrl={challenge.share_url}
         queryKey={[...challengeThreadKey(username, slug), isLoggedIn ? 'viewer' : 'public']}
         fetchPage={(cursor) => fetchChallengeThread(username, slug, challenge.share_url, cursor)}
+        updates={<ViewerUpdatesSwitch challenge={challenge} isMember={isMember} isOwner={isOwner} />}
       />
     </div>
   )
