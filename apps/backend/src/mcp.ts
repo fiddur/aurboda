@@ -544,7 +544,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     for (const name of mcpToolCallNames(req.body)) {
       if (retiredTool(name)) recordUsage(user, 'retired', name)
     }
-    const body = trimToolCallArguments(mapToolCalls(req.body, currentToolCall))
+    const body = mapToolCalls(trimToolCallArguments(req.body), currentToolCall)
     const tools = mcpToolCallNames(body).filter((tool) => missingToolNeed(scopes, tool) === null)
     recordUse?.(tools.flatMap((tool) => (isSessionOnlyTool(tool) ? [] : (toolNeeds(tool) ?? []))))
     for (const tool of tools) {
