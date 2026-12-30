@@ -214,7 +214,8 @@ data class TimerReconcile(
  * Clears each local running record the server no longer lists as running (stopped or discarded elsewhere), and
  * gives each idle timer widget the newest running activity of one of its types that no record or last result
  * tracks yet. Only the records in [startedBefore], those already started on the server when [running] was
- * fetched, can be cleared: a start that landed after the fetch is missing from it.
+ * fetched, can be cleared: a start that landed after the fetch is missing from it. A run whose widget is not among
+ * [configs], since it was removed while another account was signed in, goes to such a widget as it is.
  */
 fun reconcileTimers(
     records: List<TimerRecord>,
@@ -228,7 +229,8 @@ fun reconcileTimers(
         records.partition {
             it.isRunning && !it.refused && it.id in startedBefore && it.server_id != null && it.server_id !in runningIds
         }
-    val tracked = (records + lasts).flatMap { listOfNotNull(it.id, it.server_id) }.toMutableSet()
+    val stranded = kept.filter { run -> run.isRunning && !run.refused && configs.none { it.widget_id == run.widget_id } }
+    val tracked = (records - stranded.toSet() + lasts).flatMap { listOfNotNull(it.id, it.server_id) }.toMutableSet()
     val adopted = mutableListOf<TimerRecord>()
     for (config in configs) {
         if (config.single_tap) continue
@@ -242,7 +244,7 @@ fun reconcileTimers(
                 }.maxByOrNull { it.third } ?: continue
         val (id, activity, start) = candidate
         adopted +=
-            TimerRecord(
+            stranded.find { it.sendId == id }?.copy(widget_id = config.widget_id) ?: TimerRecord(
                 id = id,
                 widget_id = config.widget_id,
                 activity_type = activity.activityType,
@@ -252,7 +254,8 @@ fun reconcileTimers(
             )
         tracked += id
     }
-    return TimerReconcile(kept + adopted, cleared.map { it.copy(discarded = true) }, adopted)
+    val moved = adopted.map { it.id }.toSet()
+    return TimerReconcile(kept.filterNot { it.id in moved } + adopted, cleared.map { it.copy(discarded = true) }, adopted)
 }
 
 /** The earliest start sound of a run held in its count-in at [now], when the sync must run again; or null. */

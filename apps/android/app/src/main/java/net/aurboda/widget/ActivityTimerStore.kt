@@ -92,11 +92,20 @@ object ActivityTimerStore {
     }
 
     /**
-     * Forgets the timers of [account] that [waitingFor] counts. Its widgets stay as it has set them up, and what it
-     * discarded is still deleted on the server when it is back.
+     * Discards the timers of [account] that [waitingFor] counts. One the server may have, with only its end or the
+     * answer missing, is deleted there when the account is back: forgotten here, it would run on there for ever. The
+     * widgets stay as the account has set them up.
      */
     fun removeTimersOf(context: Context, account: AccountName) =
-        edit(context, account) { records, _, _ -> records.filterNot { it.waitsToBeSent } to Unit }
+        edit(context, account) { records, _, _ ->
+            records.mapNotNull {
+                when {
+                    !it.waitsToBeSent -> it
+                    it.create_attempted -> it.copy(discarded = true)
+                    else -> null
+                }
+            } to Unit
+        }
 
     private fun nameOf(account: AccountName): String = "${account.server_url}/${account.username}"
 

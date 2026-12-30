@@ -94,6 +94,8 @@ object CredentialsManager {
         return true
     }
 
+    /** Waits for a sign-in under way: without that, the name could be one account's and the token the next one's. */
+    @Synchronized
     fun getCredentials(context: Context): Credentials? {
         val prefs = getEncryptedPrefs(context)
         val serverUrl = prefs.getString(KEY_SERVER_URL, null)

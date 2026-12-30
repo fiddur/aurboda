@@ -1136,7 +1136,7 @@ place on the chronometer ("Next gong at 4:00", "Ends at 12:00"), a counting chro
 (its types and switches), `timers` (the records the server does not have in their final state yet),
 `last_<widgetId>` (the widget's latest finished record, for the Saved, Logged and Undo display) and `totals`.
 Every read-modify-write holds one lock and commits. Removing a widget drops its config and last result and
-discards its running timer; its finished runs still waiting to be sent are still sent. The timers do not use the
+discards the running timer of the account that is signed in; its finished runs still waiting to be sent are still sent. The timers do not use the
 Add tab's pending queue.
 
 **Whose a timer is.** All of that is one account's, the one signed in or that last was (`account` in the same file). A
@@ -1146,9 +1146,11 @@ another account signs in, `ActivityTimerStore.showAccount` puts it all away unde
 timers and totals: a widget it has not set up says "Tap to choose an activity". The sounds stop, and a broadcast draws
 the widgets and the notifications again (`changeTimerAccount`, called by `CredentialsManager.saveCredentials`). A timer
 that was running goes on without them, on the server too when that has it; when its account is back, so are the widget and
-the notification, not the sounds, and what was not sent is sent. A sync under way for the first account stores what it learns
+the notification, not the sounds, and what was not sent is sent. If the widget was removed meanwhile, the timer runs on
+at the server, and the next widget set up for its type takes it over. A sync under way for the first account stores what it learns
 with that account. **Account & server** counts what is still to be sent (see "Whose an entry is" under
-[Navigation](#navigation)); **Move to this account** there brings the widget settings too, except for a widget already set
+[Navigation](#navigation)); **Delete** there also deletes on the server what already is there, once its account signs in
+again, and **Move to this account** there brings the widget settings too, except for a widget already set
 up again. What an older version stored is the account's that is signed in at the update, or last was.
 
 ## Update channels

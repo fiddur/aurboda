@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Looper
 import android.view.View
@@ -60,6 +61,9 @@ class TimerAccountTest {
         installFakeAndroidKeyStore()
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().build())
+        // The app's own receivers are not in the unit tests' manifest.
+        val updates = IntentFilter(ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS)
+        context.registerReceiver(ActivityTimerWidgetProvider(), updates, Context.RECEIVER_NOT_EXPORTED)
         signIn(alice)
     }
 
@@ -306,19 +310,23 @@ class TimerAccountTest {
 
     @Test
     fun `deleting what waits leaves what is running on the server and what is still to be deleted there`() {
-        listOf("unsent", "running", "discarded").forEachIndexed { widget, id -> startTimer(widget, "reading", id) }
-        for (id in listOf("running", "discarded")) {
-            val onServer = ActivityTimerStore.find(context, id)!!.copy(server_id = "s-$id")
-            ActivityTimerStore.applySyncStep(context, alice.account, TimerSyncStep.Saved(onServer))
+        listOf("unsent", "running", "discarded", "stopped", "unanswered").forEachIndexed { widget, id -> startTimer(widget, "reading", id) }
+        for (id in listOf("running", "discarded", "stopped", "unanswered")) {
+            val sent = ActivityTimerStore.find(context, id)!!.copy(create_attempted = true, server_id = "s-$id".takeIf { id != "unanswered" })
+            ActivityTimerStore.applySyncStep(context, alice.account, TimerSyncStep.Saved(sent))
         }
         ActivityTimerStore.tap(context) { records, _ -> discardRunning(records, widgetId = 2) }
+        ActivityTimerStore.tap(context) { records, _ -> stopRecordAt(records, "stopped", t0 + 60_000) }
         signIn(carol)
-        assertEquals(listOf(alice.account), ActivityTimerStore.waitingFor(context))
+        assertEquals(List(3) { alice.account }, ActivityTimerStore.waitingFor(context))
 
         ActivityTimerStore.removeTimersOf(context, alice.account)
 
         assertEquals(emptyList<Any>(), ActivityTimerStore.waitingFor(context))
-        assertEquals(listOf("running", "discarded"), ActivityTimerStore.recordsOf(context, alice.account).map { it.id })
+        assertEquals(
+            listOf("running" to false, "discarded" to true, "stopped" to true, "unanswered" to true),
+            ActivityTimerStore.recordsOf(context, alice.account).map { it.id to it.discarded },
+        )
     }
 
     @Test
@@ -335,13 +343,20 @@ class TimerAccountTest {
     }
 
     @Test
-    fun `removing a widget leaves another account's timer`() {
+    fun `removing a widget leaves another account's timer, which the next widget takes over`() = runTest {
         configure(7, "reading")
         startTimer(7, "reading", "r1")
         signIn(carol)
         ActivityTimerStore.clearWidget(context, 7)
         signIn(alice)
         assertTrue(ActivityTimerStore.records(context).single().isRunning)
+
+        val placedSince = placeWidget()
+        configure(placedSince, "reading")
+        runActivityTimerSync(context, reconcile = true, server(running = STARTED))
+        assertEquals(listOf("r1" to placedSince), ActivityTimerStore.records(context).map { it.id to it.widget_id })
+        renderActivityTimers(context)
+        assertTrue(isRunningShown(placedSince))
     }
 
     @Test

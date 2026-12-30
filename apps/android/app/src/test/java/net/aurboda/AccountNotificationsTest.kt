@@ -364,6 +364,20 @@ class AccountNotificationsTest {
   }
 
   @Test
+  fun `the credentials are not read in the middle of a sign-in`() {
+    val alice = CredentialsManager.getCredentials(context)!!
+    val read = CountDownLatch(1)
+    CredentialsManager.whileSignedInTo(context, alice) {
+      thread {
+        CredentialsManager.getCredentials(context)
+        read.countDown()
+      }
+      assertFalse(read.await(300, TimeUnit.MILLISECONDS))
+    }
+    assertTrue(read.await(10, TimeUnit.SECONDS))
+  }
+
+  @Test
   fun `a poll that finds nobody signed in empties the shade`() = runBlocking {
     signOut()
     show("Bob replied")
