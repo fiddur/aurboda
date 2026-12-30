@@ -40,6 +40,14 @@ describe('DayViewSwitch', () => {
     expect(links().map((a) => a.getAttribute('aria-current'))).toEqual([null, 'page'])
   })
 
+  it('leaves the address alone when the view shown is pressed', async () => {
+    await open('/data?date=2026-12-01&types=yoga', 'list')
+    await act(() => links()[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    expect(window.location.search).toBe('?date=2026-12-01&types=yoga')
+    await act(() => links()[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    expect(window.location.pathname).toBe('/timeline')
+  })
+
   it('stays embedded', async () => {
     await open('/data?date=2026-12-01&embed=1', 'list')
     expect(hrefs()).toEqual([

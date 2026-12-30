@@ -265,8 +265,9 @@ The current view state is encoded in the URL hash:
 
 This includes the visible time window, hidden tracks, and orientation override. You can bookmark or share a specific timeline view and it will restore exactly.
 
-A link with a range in its hash always opens on that range. Opening the Timeline from the menu keeps the range you last
-looked at, until the page is reloaded. Today's default view leaves no range in the hash.
+A link with a range in its hash always opens on that range, also when the Timeline is already
+open. Opening the Timeline from the menu keeps the range you last looked at, until the page is
+reloaded. Today's default view leaves no range in the hash.
 
 ## Click-Through
 
