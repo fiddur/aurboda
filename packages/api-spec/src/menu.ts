@@ -226,6 +226,9 @@ export const HELP_LINK: NavLink = { href: '/help', label: 'Help & support', icon
 
 export const SETTINGS_LINK: NavLink = { href: '/settings', label: 'Settings', icon: '⚙' }
 
+/** The menus show it after the last section, with how many pages are hidden; it is no page of its own. */
+export const CUSTOMIZE_MENU_LINK: NavLink = { href: '/settings#menu', label: 'Customize menu', icon: '🎛️' }
+
 export const NOTIFICATIONS_LINK: NavLink = { href: '/notifications', label: 'Notifications', icon: '🔔' }
 
 /** Pages that only the Android app's More tab lists; on the web they are reached from other pages. */

@@ -1,6 +1,7 @@
 @use 'styles/tokens';
 @use 'styles/layout';
 @use 'styles/mixins';
+@use 'styles/segmented';
 @use 'styles/tabs';
 
 :root {
@@ -265,6 +266,11 @@ header.app-header {
 .drawer-sub-link {
   padding-left: 3.25rem !important;
   font-size: 0.9rem !important;
+}
+
+.nav-drawer a.drawer-customize {
+  font-size: 0.85rem;
+  color: color-mix(in srgb, var(--color-chrome-text) 80%, var(--color-chrome));
 }
 
 .drawer-spacer {

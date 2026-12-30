@@ -234,6 +234,33 @@ describe('the pinned pages in the phone menu', () => {
   })
 })
 
+describe('the sections in the phone menu', () => {
+  const customize = () => root.querySelector('.nav-drawer a[href="/settings#menu"]')
+
+  it('are followed by the customize link', async () => {
+    await open('/meals')
+    expect(customize()?.textContent).toBe('🎛️Customize menu')
+    expect(customize()?.previousElementSibling?.id).toBe('drawer-section-setup')
+  })
+
+  it('are a direct link where one page is left', async () => {
+    menu.hidden = ['/feed', '/challenges']
+    await open('/dashboards')
+    const link = root.querySelector('.nav-drawer > a[href="/dashboards"]')
+    expect(link?.textContent).toBe('🖼️Dashboards')
+    expect(link?.className).toBe('active')
+    expect(root.querySelector('#drawer-section-sharing')).toBeNull()
+    expect(customize()?.textContent).toBe('🎛️Customize menu (2 hidden)')
+  })
+
+  it('leave that page out when it shows pinned', async () => {
+    menu.hidden = ['/feed', '/challenges']
+    menu.pinned = ['/dashboards']
+    await open('/')
+    expect(root.querySelectorAll('.nav-drawer a[href="/dashboards"]')).toHaveLength(1)
+  })
+})
+
 describe('the title', () => {
   it("is the page's object once known, and the section until then", async () => {
     await open('/meals/m1')
