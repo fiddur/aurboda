@@ -48,6 +48,7 @@ const spec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -186,16 +187,23 @@ describe('Challenges integration', () => {
     const reportedUpdate = new Date('2026-06-02T09:30:00.000Z')
     await updateChallengeMemberCache(user, m1.id, {
       baseline: 62,
+      breakdown: [{ baseline: 60, current: 72, id: 'chest' }],
       buckets: [{ bucket_start: '2026-06-01T00:00:00.000Z', value: 1000 }],
       current: 71.5,
       dataLastUpdated: reportedUpdate,
       error: null,
+      stamp: 'stamp-1',
       total: 1000,
     })
     members = await listChallengeMembers(user, c.id)
     const cached = members.find((m) => m.id === m1.id)
     expect(cached?.cached_total).toBe(1000)
-    expect(cached).toMatchObject({ cached_baseline: 62, cached_current: 71.5 })
+    expect(cached).toMatchObject({
+      cache_stamp: 'stamp-1',
+      cached_baseline: 62,
+      cached_breakdown: [{ baseline: 60, current: 72, id: 'chest' }],
+      cached_current: 71.5,
+    })
     expect(cached?.cached_buckets).toEqual([{ bucket_start: '2026-06-01T00:00:00.000Z', value: 1000 }])
     expect(cached?.last_fetched_at).not.toBeNull()
     // data_last_updated is the member-reported data time, independent of the fetch time.
@@ -508,6 +516,7 @@ describe('Challenges integration', () => {
       filter_value: 'Push-ups',
       measure: 'max_reps',
       pattern: 'Strength',
+      scorecard: null,
       source_type: 'activity_type',
       unit: 'reps',
     }
@@ -586,6 +595,7 @@ describe('Challenges integration', () => {
       filter_value: 'Push-ups',
       measure: 'max_reps',
       pattern: 'strength',
+      scorecard: null,
       source_type: 'activity_type',
       unit: 'reps',
     }
@@ -608,6 +618,56 @@ describe('Challenges integration', () => {
     })
     expect(p.spec).toEqual(pushUps)
     expect((await getParticipationByToken(user, p.data_token))?.spec).toEqual(pushUps)
+  })
+
+  test('a scorecard round-trips on a challenge and a participation, and is cleared by another spec', async () => {
+    const user = getTestUser()
+    const cardOf = (name: string): ChallengeSpecFields => ({
+      ...spec,
+      aggregation: 'change',
+      pattern: 'scorecard',
+      scorecard: {
+        areas: [
+          {
+            id: 'heart',
+            name: 'Heart',
+            rows: [
+              {
+                better: 'higher',
+                id: 'vo2',
+                name: 'VO2 max',
+                reference: { female: 30, male: 50 },
+                source: { metric: 'vo2_max', pick: 'latest', type: 'metric' },
+                window_months: 12,
+              },
+            ],
+          },
+        ],
+        name,
+      },
+      source_type: 'scorecard',
+      unit: 'points',
+    })
+    const c = await createChallenge(user, { ...sampleInput('Tests'), spec: cardOf('First') })
+    expect((await getChallengeById(user, c.id))?.spec).toEqual(cardOf('First'))
+    expect((await updateChallenge(user, c.id, { spec: cardOf('Second') }))?.spec).toEqual(cardOf('Second'))
+    expect((await getChallengeById(user, c.id))?.spec).toEqual(cardOf('Second'))
+    expect((await updateChallenge(user, c.id, { spec }))?.spec).toEqual(spec)
+
+    const p = await createChallengeParticipation(user, {
+      challenge_url: 'https://peer.example/u/alice/tests',
+      end_ts: new Date('2026-06-08T00:00:00Z'),
+      host_identity: 'https://peer.example/u/alice',
+      name: 'Tests',
+      spec: cardOf('First'),
+      start_ts: new Date('2026-06-01T00:00:00Z'),
+      timezone: 'UTC',
+    })
+    expect((await getParticipationById(user, p.id))?.spec).toEqual(cardOf('First'))
+    const renamed = await updateChallengeParticipationSnapshot(user, p.id, { spec: cardOf('Second') })
+    expect(renamed?.spec).toEqual(cardOf('Second'))
+    expect((await updateChallengeParticipationSnapshot(user, p.id, { spec }))?.spec).toEqual(spec)
+    expect((await getParticipationById(user, p.id))?.spec).toEqual(spec)
   })
 
   test('a spec stored without the measure columns reads back with nulls', async () => {

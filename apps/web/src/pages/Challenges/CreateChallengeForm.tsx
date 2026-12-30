@@ -8,7 +8,7 @@ import {
   type ShareVisibility,
 } from '@aurboda/api-spec'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 
 import type { ChallengePrefill, RecordMeasure } from '../../components/challengePrefill'
 
@@ -23,7 +23,10 @@ import {
   fetchActivityTypeDefinitions,
 } from '../../state/api'
 import { measurableTypes, measureFilter, measureOptions } from '../../utils/measures'
+import { joinNames } from '../Fitness/fitnessModel'
+import { useScorecard, useScorecardTemplates } from '../Fitness/queries'
 import { SETS_PATH, STRENGTH_TYPE } from '../Strength/constants'
+import { assessmentOptions, cardProblem, cardSize } from './assessment-card'
 import {
   browserTz,
   dateToEndIso,
@@ -35,6 +38,7 @@ import {
 } from './date-range'
 import {
   aggregationOptions,
+  assessmentForm,
   buildSpec,
   changeSpec,
   emptySpecForm,
@@ -47,6 +51,7 @@ import {
   strengthScoreOptions,
   withKnownScore,
 } from './spec-form'
+import { sharingNote } from './spec-label'
 import './style.css'
 
 const selectValue = (e: Event): string => (e.target as HTMLSelectElement).value
@@ -136,6 +141,51 @@ function MeasureFields({
         />
       )}
     </div>
+  )
+}
+
+/** The scorecard to compete on, copied into the challenge. */
+function AssessmentFields({ form, onChange }: { form: SpecForm; onChange: (form: SpecForm) => void }) {
+  const own = useScorecard()
+  const templates = useScorecardTemplates()
+  const [chosen, setChosen] = useState<string>()
+  const options = useMemo(
+    () => (own.isPending ? [] : assessmentOptions(own.data?.scorecard, templates.data ?? [])),
+    [own.isPending, own.data, templates.data],
+  )
+  const option = options.find((o) => o.value === chosen) ?? options[0]
+
+  useEffect(() => {
+    if (option) onChange(assessmentForm(option.card))
+  }, [option])
+
+  if (!option) {
+    const failed = templates.isError || (templates.isSuccess && !own.isPending)
+    return (
+      <p class="challenge-start-note" role={failed ? 'alert' : undefined}>
+        {failed ? 'The scorecards could not be loaded. Try again in a while.' : 'Loading the scorecards…'}
+      </p>
+    )
+  }
+
+  return (
+    <>
+      <label>
+        Scorecard
+        <select value={option.value} onChange={(e) => setChosen(selectValue(e))}>
+          {options.map(({ label, value }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p class="challenge-start-note">
+        {form.scorecard && (cardProblem(form.scorecard) ?? `${cardSize(form.scorecard)}.`)}
+        {option.leftOut.length > 0 &&
+          ` Left out, since other servers do not have them: ${joinNames(option.leftOut)}.`}
+      </p>
+    </>
   )
 }
 
@@ -279,6 +329,7 @@ function SourceFields({
 type StartingPoint = ChallengePrefill['new'] | 'custom'
 
 const STARTING_POINTS: { label: string; value: StartingPoint }[] = [
+  { label: 'Fitness assessment', value: 'assessment' },
   { label: 'Strength score', value: 'strength' },
   { label: 'An exercise', value: 'exercise' },
   { label: 'Custom', value: 'custom' },
@@ -308,7 +359,9 @@ function StartingPoints({
       </div>
       {value !== 'custom' && (
         <p class="challenge-start-note">
-          Scored by how much each member improves, in percent of where they start.
+          {value === 'assessment'
+            ? 'Scored by the points each member gains on the tests, from where they start.'
+            : 'Scored by how much each member improves, in percent of where they start.'}
         </p>
       )}
     </>
@@ -384,6 +437,7 @@ export function CreateChallengeForm({
   }
 
   const canSubmit = name.trim() && isScorable(form) && !createMutation.isPending
+  const note = isScorable(form) ? sharingNote(buildSpec(form, bucketSize)) : undefined
 
   const handleSubmit = (e: Event) => {
     e.preventDefault()
@@ -408,6 +462,7 @@ export function CreateChallengeForm({
         <input type="text" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
       </label>
 
+      {startingPoint === 'assessment' && <AssessmentFields form={form} onChange={fillIn} />}
       {startingPoint === 'strength' && <StrengthFields form={form} onChange={fillIn} />}
       {startingPoint === 'exercise' && <ExerciseFields form={form} onChange={fillIn} />}
       {startingPoint === 'custom' && (
@@ -460,6 +515,7 @@ export function CreateChallengeForm({
         value={visibility}
         onChange={setVisibility}
       />
+      {note && <p class="challenge-start-note">You take part yourself. {note}</p>}
 
       <label class="challenge-checkbox">
         <input

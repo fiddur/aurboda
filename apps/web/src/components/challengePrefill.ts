@@ -7,8 +7,9 @@ import {
 
 export type RecordMeasure = (typeof recordMeasures)[number]
 
-/** A starting point of the New challenge form: how much the strength score, or one exercise's record, improves. */
+/** A starting point of the New challenge form: how much a fitness assessment, the strength score or one exercise's record improves. */
 export type ChallengePrefill =
+  | { new: 'assessment' }
   | { new: 'strength'; group?: StrengthScoreGroup }
   | { new: 'exercise'; exercise?: string; measure?: RecordMeasure }
 
@@ -22,7 +23,7 @@ export const challengesHref = (prefill: ChallengePrefill): string => {
   const params = new URLSearchParams({ new: prefill.new })
   if (prefill.new === 'strength') {
     if (prefill.group) params.set('group', prefill.group)
-  } else {
+  } else if (prefill.new === 'exercise') {
     if (prefill.exercise) params.set('exercise', prefill.exercise)
     if (prefill.measure) params.set('measure', prefill.measure)
   }
@@ -36,6 +37,7 @@ export const challengePrefillFromQuery = (
   if (query.new === 'strength') {
     return { new: 'strength', ...(isScoreGroup(query.group) ? { group: query.group } : {}) }
   }
+  if (query.new === 'assessment') return { new: 'assessment' }
   if (query.new !== 'exercise') return undefined
   const exercise = query.exercise?.trim()
   return {
@@ -46,6 +48,10 @@ export const challengePrefillFromQuery = (
 }
 
 const CHALLENGE_FRIENDS = 'Challenge friends'
+
+export const assessmentChallengeLinks: { href: string; label: string }[] = [
+  { href: challengesHref({ new: 'assessment' }), label: CHALLENGE_FRIENDS },
+]
 
 export const strengthChallengeLinks = (group?: StrengthScoreGroup): { href: string; label: string }[] => [
   { href: challengesHref({ new: 'strength', ...(group ? { group } : {}) }), label: CHALLENGE_FRIENDS },

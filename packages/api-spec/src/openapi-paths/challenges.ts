@@ -5,7 +5,9 @@ import { z } from 'zod'
 import {
   challengeBannerUploadBodySchema,
   challengeMembersResponseSchema,
+  challengeOwnTestsResponseSchema,
   challengeParticipationResponseSchema,
+  challengePreviewQuerySchema,
   challengeResponseSchema,
   challengeStandingsQuerySchema,
   challengeStandingsResponseSchema,
@@ -22,7 +24,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/challenges': {
     post: {
       description:
-        'Create a challenge the authenticated user hosts; the host is a member from the start. Times are ISO 8601 instants: start_ts at the first day midnight and end_ts at the midnight after the last day, in the given timezone. For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value narrow it to one exercise.',
+        'Create a challenge the authenticated user hosts; the host is a member from the start. Times are ISO 8601 instants: start_ts at the first day midnight and end_ts at the midnight after the last day, in the given timezone. For an activity type with list items (strength sets), spec.measure scores a measure of each session instead of its duration, and filter_field/filter_value narrow it to one exercise. An assessment challenge (spec.source_type scorecard) carries the scorecard every member is scored on; its reminders are dropped, and a test that reads a custom metric or an exercise given by name is refused.',
       requestBody: { content: { 'application/json': { schema: createChallengeBodySchema } } },
       responses: {
         200: {
@@ -52,6 +54,24 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Join a challenge by URL',
+      tags: ['Challenges'],
+    },
+  },
+  '/challenges/own-tests': {
+    get: {
+      description:
+        "The caller's own results on the tests of an assessment challenge they host or have joined, on this or another instance: value and points now, the points at the start and now as the challenge counts them, and what is missing. Only the caller is ever shown them.",
+      requestParams: { query: challengePreviewQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: challengeOwnTestsResponseSchema } },
+          description: 'The areas with their tests',
+        },
+        400: errorResponse('Not a challenge URL, or a challenge without a scorecard'),
+        404: errorResponse('Not a challenge the caller hosts or has joined'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'My own tests in an assessment challenge',
       tags: ['Challenges'],
     },
   },

@@ -106,6 +106,7 @@ const challenge: ChallengeRecord = {
     filter_value: null,
     measure: null,
     pattern: 'steps',
+    scorecard: null,
     source_type: 'metric',
     unit: 'steps',
   },
@@ -130,7 +131,9 @@ const memberId = '00000000-0000-4000-8000-0000000000a1'
 const withdrawnMember: ChallengeMemberRecord = {
   actor: null,
   actor_verified_at: null,
+  cache_stamp: null,
   cached_baseline: null,
+  cached_breakdown: null,
   cached_buckets: null,
   cached_current: null,
   cached_total: null,
@@ -243,6 +246,8 @@ describe('get_challenge', () => {
       { participation_id: memberId, refresh: true, view: 'members' },
       'participation_id does not take refresh or view.',
     ],
+    [{ participation_id: memberId, view: 'own_tests' }, 'participation_id does not take view.'],
+    [{ id: challenge.id, view: 'own_tests' }, 'view "own_tests" is taken only with challenge_url.'],
     [{ id: challenge.id, refresh: true }, 'view "challenge" does not take refresh.'],
     [{ id: challenge.id, refresh: true, view: 'members' }, 'view "members" does not take refresh.'],
   ])('refuses %j before it reads anything', async (params, message) => {
@@ -265,6 +270,20 @@ describe('get_challenge', () => {
     const message = 'Federation is not configured on this server'
     expect(await call('get_challenge', { participation_id: memberId })).toBe(message)
     expect(await call('get_challenge', { challenge_url })).toBe(message)
+    expect(await call('get_challenge', { challenge_url, view: 'own_tests' })).toBe(message)
+  })
+
+  test('has own tests only in an assessment challenge the user hosts or has joined', async () => {
+    db.getChallengeBySlug.mockResolvedValueOnce(challenge)
+    const own = { challenge_url: 'https://aurboda.test/u/alice/abc', view: 'own_tests' }
+    expect(await setup().call('get_challenge', own)).toBe(
+      'That challenge has no tests: it is not an assessment',
+    )
+    db.getParticipationByUrl.mockResolvedValueOnce(null)
+    db.listChallengeParticipations.mockResolvedValueOnce([])
+    expect(await setup().call('get_challenge', { challenge_url, view: 'own_tests' })).toBe(
+      'You neither host nor have joined that challenge',
+    )
   })
 })
 

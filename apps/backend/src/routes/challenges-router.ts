@@ -6,6 +6,7 @@
 import {
   type BaseResponse,
   type ChallengeMembersResponse,
+  type ChallengeOwnTestsResponse,
   type ChallengeParticipationResponse,
   type ChallengeParticipationsResponse,
   type ChallengePreviewQuery,
@@ -55,6 +56,7 @@ import {
 } from '../db/index.ts'
 import { isAllowedImageType } from '../services/avatar.ts'
 import { CHALLENGE_BANNER_MAX_BYTES, setChallengeBanner } from '../services/challenge-banner.ts'
+import { challengeCardError } from '../services/challenge-card-check.ts'
 import {
   JoinChallengeError,
   joinChallenge,
@@ -62,6 +64,7 @@ import {
   previewChallenge,
 } from '../services/challenge-federation.ts'
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
+import { getOwnChallengeTests } from '../services/challenge-scorecard.ts'
 import { serializeChallenge } from '../services/challenge-serialize.ts'
 import { serializeParticipation, toSpecFields } from '../services/challenge-spec.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'
@@ -117,6 +120,8 @@ export const createChallengesRouter = (
     validateBody(createChallengeBodySchema),
     async (req, res) => {
       const user = req.user!
+      const cardError = challengeCardError(req.body.spec)
+      if (cardError) return res.status(400).json({ error: cardError, success: false })
       const record = await createChallenge(user, {
         announce_winner: req.body.announce_winner,
         end_ts: new Date(req.body.end_ts),
@@ -137,7 +142,7 @@ export const createChallengesRouter = (
     },
   )
 
-  // These two before `/:id`, or "discover" and "preview" would be looked up as challenge ids.
+  // These before `/:id`, or "discover" would be looked up as challenge ids.
   router.get<Record<string, never>, DiscoverChallengesResponse>(
     '/discover',
     authMiddleware,
@@ -161,6 +166,23 @@ export const createChallengesRouter = (
         }
         throw error
       }
+    },
+  )
+
+  router.get<Record<string, never>, ChallengeOwnTestsResponse, unknown, ChallengePreviewQuery>(
+    '/own-tests',
+    authMiddleware,
+    validateQuery(challengePreviewQuerySchema),
+    async (req, res) => {
+      const result = await getOwnChallengeTests({
+        challengeUrl: req.query.challenge_url,
+        now: new Date(),
+        user: req.user!,
+        webHost,
+      })
+      if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
+      res.setHeader('Cache-Control', 'no-store')
+      res.json({ areas: result.areas, success: true })
     },
   )
 
@@ -265,6 +287,8 @@ export const createChallengesRouter = (
     async (req, res) => {
       const user = req.user!
       const b = req.body
+      const cardError = b.spec ? challengeCardError(b.spec) : null
+      if (cardError) return res.status(400).json({ error: cardError, success: false })
       const result = await updateHostedChallenge(
         user,
         req.params.id,

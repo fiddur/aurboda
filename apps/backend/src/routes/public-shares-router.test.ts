@@ -277,6 +277,7 @@ describe('GET /public/:username/:slug (dashboard)', () => {
           filter_value: null,
           measure: null,
           pattern: 'strength_score',
+          scorecard: null,
           source_type: 'metric',
           unit: '%',
         },
@@ -324,6 +325,7 @@ describe('POST /public/:username/:slug/members (register-back)', () => {
     filter_value: null,
     measure: null,
     pattern: 'strength_training',
+    scorecard: null,
     source_type: 'activity_type',
     unit: 'hours',
   }

@@ -151,6 +151,11 @@ describe('memberLabel', () => {
     const bare = payload({ challenge: improvement })
     expect(memberLabel(bare, improved)).toEqual({ total: '+14.5%' })
     expect(memberLabel(bare, { total: 0 })).toEqual({ total: '—' })
+    const points = payload({ challenge: { ...rest, scoring: 'change', unit: 'points' } })
+    expect(memberLabel(points, { baseline: 60, current: 64.2, total: 4.2 })).toEqual({
+      total: '+4.2 points',
+    })
+    expect(memberLabel(points, { baseline: null, total: 0 })).toEqual({ total: '—' })
   })
 })
 

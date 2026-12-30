@@ -28,6 +28,7 @@ const hoursSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'strength_training',
+  scorecard: null,
   source_type: 'activity_type',
   unit: 'hours',
 }
@@ -112,6 +113,7 @@ describe('GET /challenge-data/:username/:token', () => {
       filter_value: 'Push-ups',
       last_updated: '2026-06-02T17:00:00.000Z',
       measure: 'max_reps',
+      source_type: 'activity_type',
       success: true,
       total: 30,
       unit: 'reps',

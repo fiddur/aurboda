@@ -64,6 +64,7 @@ describe('A challenge thread between a host and a member on another server', () 
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },

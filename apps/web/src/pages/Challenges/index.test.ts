@@ -8,6 +8,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
   auth: { value: { token: 'token', user: 'maja' } },
   createChallenge: vi.fn(),
   discoverChallenges: vi.fn(),
@@ -15,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   fetchActivityRecords: vi.fn(),
   fetchActivityTypeDefinitions: vi.fn(),
   fetchCustomMetrics: vi.fn(),
+  fetchScorecard: vi.fn(),
+  fetchScorecardTemplates: vi.fn(),
   joinChallengeByUrl: vi.fn(),
   listChallenges: vi.fn(),
   listMyChallengeParticipations: vi.fn(),
@@ -47,6 +50,16 @@ const challengeOf = (body: CreateChallengeBody): Challenge =>
     timezone: 'UTC',
     visibility: 'unlisted',
   }) as unknown as Challenge
+
+const test = (id: string, name: string, more = {}) => ({
+  better: 'higher',
+  id,
+  name,
+  reference: { value: 50 },
+  source: { metric: 'vo2_max', pick: 'latest', type: 'metric' },
+  window_months: 12,
+  ...more,
+})
 
 const root = document.createElement('div')
 const settle = async () => {
@@ -99,6 +112,10 @@ beforeEach(async () => {
   }))
   mocks.fetchActivityTypeDefinitions.mockResolvedValue([])
   mocks.fetchCustomMetrics.mockResolvedValue([])
+  mocks.fetchScorecard.mockResolvedValue({ restorable: false, scorecard: null })
+  mocks.fetchScorecardTemplates.mockResolvedValue([
+    { areas: [{ id: 'a', name: 'A', rows: [test('vo2', 'VO2 max')] }], id: 'galpin', name: 'Galpin' },
+  ])
   mocks.createChallenge.mockImplementation(async (body: CreateChallengeBody) => {
     const challenge = challengeOf(body)
     mocks.listChallenges.mockResolvedValue([challenge])
@@ -168,6 +185,48 @@ describe('Challenges', () => {
     expect(Date.parse(created().end_ts) - Date.parse(created().start_ts)).toBeGreaterThan(88 * 86_400_000)
   })
 
+  it('starts from a fitness assessment: my scorecard, without the tests other servers do not have', async () => {
+    mocks.fetchScorecard.mockResolvedValue({
+      restorable: false,
+      scorecard: {
+        areas: [
+          {
+            id: 'mine',
+            name: 'Mine',
+            rows: [test('hang', 'Dead hang'), test('own', 'Garden run', { local_only: true })],
+          },
+        ],
+        name: 'Family tests',
+      },
+    })
+    await visit('/challenges?new=assessment')
+    expect(nameField().value).toBe('Family tests')
+    expect(panel().textContent).toContain(
+      '1 test in 1 area. Left out, since other servers do not have them: Garden run.',
+    )
+
+    await click(button('Create challenge'))
+    expect(created()).toMatchObject({
+      name: 'Family tests',
+      spec: {
+        aggregation: 'change',
+        scorecard: { areas: [{ id: 'mine', rows: [{ id: 'hang' }] }], name: 'Family tests' },
+        source_type: 'scorecard',
+        unit: 'points',
+      },
+    })
+  })
+
+  it('starts a fitness assessment from a template, and leaves nothing of it in Custom', async () => {
+    await click(button('+ New challenge'))
+    await click(button('Fitness assessment'))
+    expect(nameField().value).toBe('Galpin')
+    expect(button('Create challenge').disabled).toBe(false)
+
+    await click(button('Custom'))
+    expect(button('Create challenge').disabled).toBe(true)
+  })
+
   it('starts from an exercise, and gives a hold its time', async () => {
     await click(button('+ New challenge'))
     await click(button('An exercise'))
@@ -202,6 +261,16 @@ describe('Challenges', () => {
     expect(panel().querySelector('input[placeholder="e.g. steps"]')).toBeNull()
     await choose('Aggregation', 'sum')
     expect(panel().querySelector('input[placeholder="e.g. steps"]')).not.toBeNull()
+  })
+
+  it('says what you share yourself, where it is more than the values of the dates', async () => {
+    await click(button('+ New challenge'))
+    expect(panel().textContent).not.toContain('You take part yourself.')
+    await click(button('Strength score'))
+    expect(panel().textContent).toContain('You take part yourself. Shares your start value')
+    await click(button('Custom'))
+    await choose('Aggregation', 'sum')
+    expect(panel().textContent).not.toContain('You take part yourself.')
   })
 
   it('opens filled in from a link, and drops it from the address', async () => {
@@ -239,9 +308,12 @@ describe('joining from the list', () => {
     expect(location.pathname + location.search).toBe(joinPage)
   })
 
-  it('leaves it to the join itself to say that a link cannot be read', async () => {
+  it('does not join by a link it cannot read, as it cannot say what joining shares', async () => {
+    const alerted = vi.spyOn(window, 'alert').mockImplementation(() => {})
     await paste(() => Promise.reject(new Error('unreachable')))
-    expect(mocks.joinChallengeByUrl).toHaveBeenCalledWith(url)
+    expect(mocks.joinChallengeByUrl).not.toHaveBeenCalled()
+    expect(alerted).toHaveBeenCalledWith('unreachable')
+    alerted.mockRestore()
   })
 
   it('links a discovered improvement challenge to the join page', async () => {

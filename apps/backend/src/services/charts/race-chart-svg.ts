@@ -10,10 +10,11 @@ import type {
   FeedStructuredChallenge,
   QuantChallengeDocument,
   QuantChallengeSample,
+  QuantChallengeScoring,
   QuantStandings,
 } from '@aurboda/api-spec'
 
-import { formatPercentChange } from '@aurboda/api-spec'
+import { formatPercentChange, formatSigned } from '@aurboda/api-spec'
 
 import { maxOf, minOf } from '../numeric-extremes.ts'
 import { CHART_HEIGHT, CHART_WIDTH, escapeXml, scale } from './chart-svg.ts'
@@ -31,8 +32,8 @@ export interface RaceChartSvgData {
   endTime: Date
   timezone: string
   lines: RaceLine[]
-  /** The lines are improvements in percent, so the axis is written as `+14.2%`. */
-  percent?: boolean
+  /** What the lines are a change in, so the axis is written as `+14.2%` or `+4.2`. */
+  change?: 'percent' | 'points'
 }
 
 export interface RaceChartSvgOptions {
@@ -116,6 +117,16 @@ export const raceLinesFromStandings = (
     .filter((line) => line.points.length >= MIN_DRAWABLE_POINTS)
 }
 
+const CHANGE_UNITS: Partial<Record<QuantChallengeScoring, RaceChartSvgData['change']>> = {
+  change: 'points',
+  percentChange: 'percent',
+}
+
+const formatAxisValue = (value: number, change: RaceChartSvgData['change']): string => {
+  if (change === 'percent') return formatPercentChange(value)
+  return change === 'points' ? formatSigned(value) : Math.round(value).toLocaleString('en-US')
+}
+
 /** The race chart's inputs for a resolved challenge post, or null when it carries no standings. */
 export const raceChartDataFor = (structured: FeedStructuredChallenge): RaceChartSvgData | null => {
   const { challenge, standings } = structured
@@ -124,7 +135,7 @@ export const raceChartDataFor = (structured: FeedStructuredChallenge): RaceChart
     asOf: new Date(standings.asOf),
     endTime: new Date(challenge.endTime),
     lines: raceLinesFromStandings(challenge, standings),
-    percent: challenge.scoring === 'percentChange',
+    change: CHANGE_UNITS[challenge.scoring],
     startTime: new Date(challenge.startTime),
     timezone: challenge.timezone,
     title: challenge.name,
@@ -217,14 +228,7 @@ export const buildRaceChartSvg = (data: RaceChartSvgData, opts: RaceChartSvgOpti
   }
   const asOf = formatChartDateTime(data.asOf, data.timezone)
   const axisLabel = (v: number, at: number): string =>
-    text(
-      plotLeft - 10,
-      at + 6,
-      18,
-      MUTED_COLOR,
-      data.percent ? formatPercentChange(v) : Math.round(v).toLocaleString('en-US'),
-      ' text-anchor="end"',
-    )
+    text(plotLeft - 10, at + 6, 18, MUTED_COLOR, formatAxisValue(v, data.change), ' text-anchor="end"')
   /** A label for the end of the axis, unless it would sit on the one at 0. */
   const endLabel = (v: number, at: number): string =>
     v !== 0 && Math.abs(at - yZero) >= AXIS_LABEL_GAP ? axisLabel(v, at) : ''

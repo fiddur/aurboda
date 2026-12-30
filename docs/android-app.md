@@ -852,8 +852,10 @@ These `AppWidgetProvider`s live in `widget/`:
   (`rankLabel`; ranks are competition ranks, so equal totals share one). A
   challenge scored by [improvement](features/challenges.md#improvement-in-percent)
   shows each member's change ("+14.2%", `formatPercentChange`, the twin of the
-  one in `packages/api-spec`), "—" ranked last for a member without a start
-  value, "improvement" instead of the unit, and a chart that goes below 0 when a
+  one in `packages/api-spec`), an
+  [assessment challenge](features/challenges.md#assessment-challenges) the points
+  gained ("+4.2", `formatSigned`, unit "points"), "—" ranked last for a member without a start
+  value, "improvement" instead of a percent unit, and a chart that goes below 0 when a
   line does (`raceRange`). On a
   2×2 cell the chart gives way to the banner + two rows
   (`planChallengeWidgetLayout(showResult = true)` → `showChart = false`). The

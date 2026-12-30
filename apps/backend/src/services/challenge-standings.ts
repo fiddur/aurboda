@@ -3,7 +3,9 @@
  *
  * Local members are computed in-process; remote members are pulled from their
  * capability data endpoint with a short TTL cache (persisted on the member row).
- * A failed remote fetch falls back to last-known data flagged `stale`. A local
+ * A failed remote fetch falls back to last-known data flagged `stale`. An assessment
+ * reads many results, so a local member's is stored on the member row too, with a stamp
+ * of what it was computed from, and reused while the stamp is the same. A local
  * member whose account is gone is left out, and one that cannot be read is `stale`
  * with no score, so that no single member fails the standings for everybody.
  */
@@ -15,8 +17,9 @@ import type { ChallengeMemberRecord, ChallengeRecord } from '../db/index.ts'
 
 import { listChallengeMembers, updateChallengeMemberCache } from '../db/index.ts'
 import { isMissingDatabase } from '../db/pg-errors.ts'
+import { knownBreakdown, startAndCurrent } from './challenge-breakdown.ts'
 import { fetchMemberData } from './challenge-federation.ts'
-import { resolveMemberSeries, scoreBuckets } from './challenge-spec.ts'
+import { memberStamp, resolveMemberSeries, scoreBuckets } from './challenge-spec.ts'
 
 const CACHE_TTL_MS = 5 * 60 * 1000
 
@@ -27,18 +30,36 @@ type StandingBase = Pick<ChallengeStanding, 'display_name' | 'identity_base_url'
  * on 0 shows no update rather than a fake one. Null when the member's account is deleted.
  */
 const localStanding = async (
+  hostUser: string,
   localUser: string,
+  member: ChallengeMemberRecord,
   challenge: ChallengeRecord,
   base: StandingBase,
+  now: Date,
 ): Promise<ChallengeStanding | null> => {
   try {
+    const stamp = await memberStamp(localUser, challenge, now)
+    if (stamp !== null && stamp === member.cache_stamp) return cachedStanding(member, challenge, base, false)
     const series = await resolveMemberSeries(
       localUser,
       challenge.spec,
       challenge.start_ts,
       challenge.end_ts,
       challenge.timezone,
+      now,
     )
+    if (stamp !== null) {
+      await updateChallengeMemberCache(hostUser, member.id, {
+        baseline: series.baseline ?? null,
+        breakdown: series.breakdown ?? null,
+        buckets: series.buckets,
+        current: series.current ?? null,
+        dataLastUpdated: series.last_updated === null ? null : new Date(series.last_updated),
+        error: null,
+        stamp,
+        total: series.total,
+      })
+    }
     return { ...base, ...series, stale: false }
   } catch (error) {
     if (isMissingDatabase(error)) return null
@@ -58,16 +79,12 @@ const cachedStanding = (
   last_updated: member.data_last_updated?.toISOString() ?? null,
   stale,
   total: member.cached_total ?? 0,
-  ...startAndCurrent(challenge, member.cached_baseline, member.cached_current),
+  ...startAndCurrent(challenge.spec.aggregation, {
+    baseline: member.cached_baseline,
+    current: member.cached_current,
+  }),
+  ...(member.cached_breakdown ? { breakdown: member.cached_breakdown } : {}),
 })
-
-/** Only an improvement has them, so the standings of the other challenges read as before. */
-const startAndCurrent = (
-  challenge: ChallengeRecord,
-  baseline: number | null | undefined,
-  current: number | null | undefined,
-): Pick<ChallengeStanding, 'baseline' | 'current'> =>
-  challenge.spec.aggregation === 'pct_change' ? { baseline: baseline ?? null, current: current ?? null } : {}
 
 export const getChallengeStandings = async (
   hostUser: string,
@@ -75,7 +92,7 @@ export const getChallengeStandings = async (
   options: { refresh?: boolean } = {},
 ): Promise<ChallengeStanding[]> => {
   const members = await listChallengeMembers(hostUser, challenge.id)
-  const now = Date.now()
+  const now = new Date()
 
   const standings = await Promise.all(
     // eslint-disable-next-line complexity -- one branch per member kind/cache state
@@ -92,14 +109,15 @@ export const getChallengeStandings = async (
       }
 
       if (member.kind === 'local' && member.local_user) {
-        return localStanding(member.local_user, challenge, base)
+        return localStanding(hostUser, member.local_user, member, challenge, base, now)
       }
 
       // Remote member: use the TTL cache unless refresh requested. We short-circuit
       // on freshness alone (not on cached_buckets) so a *failed* fetch is also cached
       // for the TTL — otherwise a member whose endpoint hangs (cached_buckets stays
       // null) would be re-fetched on every unauthenticated standings call.
-      const fresh = member.last_fetched_at !== null && now - member.last_fetched_at.getTime() < CACHE_TTL_MS
+      const fresh =
+        member.last_fetched_at !== null && now.getTime() - member.last_fetched_at.getTime() < CACHE_TTL_MS
       if (!options.refresh && fresh) {
         return cachedStanding(member, challenge, base, member.last_error !== null)
       }
@@ -109,6 +127,7 @@ export const getChallengeStandings = async (
       try {
         const data = await fetchMemberData(member.data_endpoint_url, challenge)
         const buckets = data.buckets ?? []
+        const breakdown = knownBreakdown(challenge.spec, data.breakdown)
         const total = data.total ?? scoreBuckets(buckets, challenge.spec.aggregation)
         // The member reports when *their* data last changed; keep it as-is (null
         // if they have none) rather than stamping our fetch time. Guard against a
@@ -117,10 +136,12 @@ export const getChallengeStandings = async (
         const dataLastUpdated = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null
         await updateChallengeMemberCache(hostUser, member.id, {
           baseline: data.baseline ?? null,
+          breakdown: breakdown ?? null,
           buckets,
           current: data.current ?? null,
           dataLastUpdated,
           error: null,
+          stamp: null,
           total,
         })
         return {
@@ -129,16 +150,19 @@ export const getChallengeStandings = async (
           last_updated: dataLastUpdated?.toISOString() ?? null,
           stale: false,
           total,
-          ...startAndCurrent(challenge, data.baseline, data.current),
+          ...startAndCurrent(challenge.spec.aggregation, data),
+          ...(breakdown ? { breakdown } : {}),
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await updateChallengeMemberCache(hostUser, member.id, {
           baseline: member.cached_baseline,
+          breakdown: member.cached_breakdown,
           buckets: member.cached_buckets,
           current: member.cached_current,
           dataLastUpdated: member.data_last_updated,
           error: message,
+          stamp: null,
           total: member.cached_total,
         })
         return cachedStanding(member, challenge, base, true)

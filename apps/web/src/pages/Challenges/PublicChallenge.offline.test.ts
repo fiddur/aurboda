@@ -28,7 +28,10 @@ afterEach(() => {
 test('offline, the standings are said not to be loaded, instead of an empty leaderboard', async () => {
   fetchStandings.mockResolvedValue([] satisfies ChallengeStanding[])
   onlineManager.setOnline(false)
-  const challenge = { share_url: 'https://home.example/u/freja/steps' } as PublicChallengeData
+  const challenge = {
+    share_url: 'https://home.example/u/freja/steps',
+    spec: { aggregation: 'sum', pattern: 'steps', source_type: 'metric', unit: 'steps' },
+  } as PublicChallengeData
   const page = h(PublicChallenge, { challenge, slug: 'steps', username: 'freja' })
   act(() => render(h(QueryClientProvider, { client: new QueryClient() }, page), root))
   await settle()
