@@ -558,6 +558,7 @@ fun AurbodaApp(
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun HealthConnectScreen(
+  account: AccountName,
   apiUrl: String,
   username: String,
   authToken: String,
@@ -1232,7 +1233,7 @@ fun HealthConnectScreen(
     }
 
     item {
-      PhoneSensorsCard()
+      PhoneSensorsCard(account)
     }
 
     items(categoryStatuses.size) { index ->
@@ -1353,6 +1354,7 @@ fun HealthConnectScreen(
 fun HealthConnectScreenPreview() {
   AurbodaAppTheme {
     HealthConnectScreen(
+      account = accountName("https://example.com", "preview"),
       apiUrl = "https://example.com/api",
       username = "preview",
       authToken = "preview-token",

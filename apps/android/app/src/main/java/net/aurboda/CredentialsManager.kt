@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import net.aurboda.phonesensors.movePhoneSensorReadings
 import net.aurboda.widget.changeWidgetAccount
 import net.aurboda.widget.refreshDataWidgets
 import net.aurboda.widget.showWidgetsOf
@@ -54,6 +55,7 @@ object CredentialsManager {
         val account = accountName(serverUrl, username)
         val before = lastAccount(context)
         claimUnnamedMarks(context, before ?: account)
+        movePhoneSensorReadings(context, from = null, to = before ?: account)
         before?.let { showWidgetsOf(context, it) }
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
@@ -116,8 +118,9 @@ object CredentialsManager {
 
     /**
      * The account signed in now, or that last was: what the app keeps while signed out is still that one's.
-     * Null as well when the store cannot be read, since the app's start asks for it.
+     * Null as well when the store cannot be read, since the app's start asks for it. Waits for a sign-in under way.
      */
+    @Synchronized
     fun lastAccount(context: Context): AccountName? =
         accountOrNull {
             val prefs = getEncryptedPrefs(context)

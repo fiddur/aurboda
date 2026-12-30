@@ -139,28 +139,44 @@ fun removePendingEntry(context: Context, id: String) {
 }
 
 /**
- * What waits on this phone for an account that is not signed in: entries of the Add tab and timers. With a [count] of 0
- * there are only settings of home-screen widgets.
+ * What waits on this phone for an account that is not signed in; [count] is of the Add tab's entries and the timers. With
+ * nothing that waits there are only settings of home-screen widgets.
  */
-data class WaitingEntries(val account: AccountName, val count: Int)
+data class WaitingEntries(val account: AccountName, val count: Int, val sensorReadings: Int = 0) {
+    val total: Int get() = count + sensorReadings
+}
 
 /** [timers] names an account for each timer that waits. */
-fun waitingForOthers(entries: List<PendingEntry>, timers: List<AccountName>, account: AccountName): List<WaitingEntries> =
-    (entries.mapNotNull { it.account } + timers)
-        .filter { it != account }
-        .groupingBy { it }
-        .eachCount()
-        .map { (other, count) -> WaitingEntries(other, count) }
+fun waitingForOthers(
+    entries: List<PendingEntry>,
+    timers: List<AccountName>,
+    sensorReadings: Map<AccountName, Int>,
+    account: AccountName,
+): List<WaitingEntries> {
+    val counts = (entries.mapNotNull { it.account } + timers).groupingBy { it }.eachCount()
+    return (counts.keys + sensorReadings.keys - account).map { WaitingEntries(it, counts[it] ?: 0, sensorReadings[it] ?: 0) }
+}
 
 fun waitingEntriesText(waiting: WaitingEntries): String {
     val username = waiting.account.username
     val owner = "$username on ${waiting.account.server_url.removePrefix("https://")}"
-    return when (waiting.count) {
+    val what = listOfNotNull(
+        countText(waiting.count, "entry", "entries"),
+        countText(waiting.sensorReadings, "sensor reading", "sensor readings"),
+    ).joinToString(" and ")
+    return when (waiting.total) {
         0 -> "The widget settings of $owner are still on this phone."
-        1 -> "1 entry waits for $owner. It can be sent once $username signs in there on this phone."
-        else -> "${waiting.count} entries wait for $owner. They can be sent once $username signs in there on this phone."
+        1 -> "$what waits for $owner. It can be sent once $username signs in there on this phone."
+        else -> "$what wait for $owner. They can be sent once $username signs in there on this phone."
     }
 }
+
+private fun countText(count: Int, one: String, many: String): String? =
+    when (count) {
+        0 -> null
+        1 -> "1 $one"
+        else -> "$count $many"
+    }
 
 /** For an account whose server got another address. One being sent stays with the account it is sent for. */
 fun movePendingEntries(context: Context, from: AccountName, to: AccountName) {

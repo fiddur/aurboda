@@ -22,7 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withTimeoutOrNull
+import net.aurboda.AccountName
 import net.aurboda.CredentialsManager
 import net.aurboda.MainActivity
 import net.aurboda.R
@@ -37,7 +37,6 @@ private const val ALARM_REQUEST_CODE = 2002
 private const val WAKE_LOCK_TAG = "aurboda:phone-sensors"
 private const val TICK_WAKE_LOCK_MS = 60_000L
 private const val RECEIVER_WAKE_LOCK_MS = 10_000L
-private const val UPLOAD_TIMEOUT_MS = 30_000L
 
 private fun sensorManagerOf(context: Context): SensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
@@ -193,8 +192,11 @@ class PhoneSensorService : Service() {
     try {
       wakeLock?.acquire(TICK_WAKE_LOCK_MS)
       val settings = loadPhoneSensorSettings(this)
-      sampleAndQueue(settings, enabledKinds(settings, availablePhoneSensorKinds(this)))
-      upload()
+      // Asked for before the sampling, which takes seconds in which another account may sign in.
+      val account = CredentialsManager.lastAccount(this)
+      account?.let { movePhoneSensorReadings(this, from = null, to = it) }
+      sampleAndQueue(settings, enabledKinds(settings, availablePhoneSensorKinds(this)), account)
+      CredentialsManager.getCredentials(this)?.let { sendPhoneSensorReadings(this, httpClient, it) }
     } catch (e: Exception) {
       Log.e(TAG, "Phone sensor tick failed", e)
     } finally {
@@ -207,6 +209,7 @@ class PhoneSensorService : Service() {
   private suspend fun sampleAndQueue(
     settings: PhoneSensorSettings,
     kinds: List<PhoneSensorKind>,
+    account: AccountName?,
   ) {
     val sampled = samplePhoneSensors(sensorManagerOf(this), kinds).toMutableMap()
     if (PhoneSensorKind.Sound in kinds && hasMicrophoneType()) {
@@ -214,22 +217,7 @@ class PhoneSensorService : Service() {
     }
     val readings = readingsOf(sampled, Instant.now())
     if (readings.isEmpty()) return
-    updatePhoneSensorQueue(this) { appendCapped(it, readings) }
-    saveLatestPhoneSensorReadings(this, loadLatestPhoneSensorReadings(this) + readings.associateBy { it.metric })
-  }
-
-  private suspend fun upload() {
-    val credentials = CredentialsManager.getCredentials(this) ?: return
-    val queue = loadPhoneSensorQueue(this)
-    if (queue.isEmpty()) return
-    val remaining =
-      withTimeoutOrNull(UPLOAD_TIMEOUT_MS) {
-        uploadPhoneSensorQueue(queue, post = { chunk ->
-          postPhoneSensorReadings(httpClient, credentials.apiUrl, credentials.authToken, chunk)
-        })
-      } ?: return
-    val sent = queue.size - remaining.size
-    if (sent > 0) updatePhoneSensorQueue(this) { it.drop(sent) }
+    addPhoneSensorReadings(this, account, readings)
   }
 
   private fun createNotificationChannel() {

@@ -20,6 +20,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.security.GeneralSecurityException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
@@ -140,6 +145,23 @@ class AccountQueueTest {
 
     signIn(carol)
     assertEquals(carol.account, CredentialsManager.lastAccount(context))
+  }
+
+  @Test
+  fun `asking for the last account waits for a sign-in under way`() {
+    signIn(alice)
+    val asked = CountDownLatch(1)
+    val answer = CompletableFuture<AccountName?>()
+    CredentialsManager.whileSignedInTo(context, alice) {
+      thread {
+        asked.countDown()
+        answer.complete(CredentialsManager.lastAccount(context))
+      }
+      asked.await()
+      assertThrows(TimeoutException::class.java) { answer.get(300, TimeUnit.MILLISECONDS) }
+      signIn(carol)
+    }
+    assertEquals(carol.account, answer.get(10, TimeUnit.SECONDS))
   }
 
   @Test
