@@ -58,7 +58,7 @@ object CredentialsManager {
         val before = lastAccount(context)
         claimUnnamedMarks(context, before ?: account)
         movePhoneSensorReadings(context, from = null, to = before ?: account)
-        TreadmillAutoLogPrefs.claimOutcomes(context, before ?: account)
+        TreadmillAutoLogPrefs.moveOutcomes(context, from = null, to = before ?: account)
         before?.let { showWidgetsOf(context, it) }
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)

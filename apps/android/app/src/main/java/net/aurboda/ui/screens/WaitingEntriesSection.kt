@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import net.aurboda.AccountName
 import net.aurboda.WaitingEntries
+import net.aurboda.ble.TreadmillAutoLogPrefs
 import net.aurboda.getPendingEntries
 import net.aurboda.movePendingEntries
 import net.aurboda.observePendingEntries
@@ -66,6 +67,7 @@ fun WaitingEntriesSection(account: AccountName) {
         onMove = {
           movePendingEntries(context, from = entries.account, to = account)
           movePhoneSensorReadings(context, from = entries.account, to = account)
+          TreadmillAutoLogPrefs.moveOutcomes(context, from = entries.account, to = account)
           takeOverWidgetsOf(context, from = entries.account)
           ActivityTimerWidgetProvider.triggerUpdate(context)
           refreshDataWidgets(context, atOnce = true)

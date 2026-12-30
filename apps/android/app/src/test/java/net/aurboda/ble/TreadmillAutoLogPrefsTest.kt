@@ -115,7 +115,7 @@ class TreadmillAutoLogPrefsTest {
     stored.edit().putString("outcomes", "[$older]").commit()
     TreadmillAutoLogPrefs.saveOutcomes(context, TreadmillAutoLogPrefs.outcomes(context) + outcome.copy(account = carol.account))
 
-    TreadmillAutoLogPrefs.claimOutcomes(context, alice.account)
+    TreadmillAutoLogPrefs.moveOutcomes(context, from = null, to = alice.account)
 
     assertEquals(listOf(alice.account, carol.account), TreadmillAutoLogPrefs.outcomes(context).map { it.account })
   }

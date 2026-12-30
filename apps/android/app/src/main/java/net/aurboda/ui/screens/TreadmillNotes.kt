@@ -55,7 +55,7 @@ internal fun TreadmillNotes(account: AccountName) {
     }
 
   DisposableEffect(context, account) {
-    TreadmillAutoLogPrefs.claimOutcomes(context, account)
+    TreadmillAutoLogPrefs.moveOutcomes(context, from = null, to = account)
     outcomes = TreadmillAutoLogPrefs.pruneOutcomes(context, System.currentTimeMillis())
     val stop = TreadmillAutoLogPrefs.observeOutcomes(context) { outcomes = TreadmillAutoLogPrefs.outcomes(context) }
     onDispose { stop() }

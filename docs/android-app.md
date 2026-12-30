@@ -97,8 +97,9 @@ counted, moved and deleted with them, and so are the readings of the [phone sens
 apart ("1 entry and 40 sensor readings wait for …"). A treadmill session is the account's that was signed in when the
 belt started. If the app was signed out then, it is the account's that is signed in when the session ends, or last was
 (`CredentialsManager.lastAccount`: signing out removes the token and keeps the server and the user name). Its note on
-the **Live** screen is the same account's. What a version that did not name the account left queued goes to the account signed in at the update
-or, with none, to the first one to sign in after it.
+the **Live** screen is the same account's, and **Move to this account** brings it along. What a version that did not
+name the account left queued goes to the account signed in at the update or, with none, to the first one to sign in
+after it.
 
 Like the web Add data form, the Add tab offers the built-in catalogues. The activity type picker lists
 the [activity type catalogue](features/activity-type-catalog.md)'s types not in use yet under

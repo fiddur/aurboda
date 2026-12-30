@@ -130,6 +130,18 @@ class SensorServiceAccountTest {
     next.destroy()
   }
 
+  @Test
+  fun `a service that knew no account when it was created sends for the one signed in by then`() {
+    val server = LocalServer()
+    val (service, strap) = serviceWithStrap()
+    strap.measure(61)
+
+    signIn(alice.copy(serverUrl = server.url))
+    service.destroy()
+
+    awaitThat { server.seen.any { it.token == "alice-token" && it.numbers("beatsPerMinute") == listOf(61.0) } }
+  }
+
   private fun sensorIntents(next: () -> Intent?): List<Pair<String?, String?>> =
     generateSequence { next() }
       .filter { it.component?.className == SensorService::class.java.name }

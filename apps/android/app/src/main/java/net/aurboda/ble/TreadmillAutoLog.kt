@@ -54,7 +54,7 @@ data class FinishedTreadmillSession(
 
 /**
  * What was done with a session that qualified for an activity. [logged] means queued, not yet sent. [account] is the
- * only one it is shown to and logged for: null in one an older version stored, until [TreadmillAutoLogPrefs.claimOutcomes].
+ * only one it is shown to and logged for: null in one an older version stored, until [TreadmillAutoLogPrefs.moveOutcomes].
  */
 @Serializable
 data class TreadmillSessionOutcome(
@@ -395,13 +395,14 @@ object TreadmillAutoLogPrefs {
     return shown
   }
 
-  /** Gives [account] the outcomes that name none. */
-  fun claimOutcomes(
+  /** Gives [to] the outcomes of [from] or, with null, those that name no account. */
+  fun moveOutcomes(
     context: Context,
-    account: AccountName,
+    from: AccountName?,
+    to: AccountName,
   ) {
     val stored = outcomes(context)
-    if (stored.any { it.account == null }) saveOutcomes(context, stored.map { it.copy(account = it.account ?: account) })
+    if (stored.any { it.account == from }) saveOutcomes(context, stored.map { if (it.account == from) it.copy(account = to) else it })
   }
 
   /** Returns the call that stops it, which holds the listener: SharedPreferences keeps listeners only weakly. */
