@@ -70,6 +70,31 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+describe('the Unlink button', () => {
+  const link = (id: string, provider_enabled: boolean) => ({
+    created_at: '2026-11-16T10:00:00Z',
+    email: null,
+    id,
+    last_login_at: null,
+    provider_display_name: id,
+    provider_enabled,
+    provider_id: id,
+  })
+  const unlinkable = () =>
+    [...root.querySelectorAll('li')]
+      .filter((li) => !li.querySelector('button')!.disabled)
+      .map((li) => li.querySelector('.linked-provider-name')!.textContent)
+
+  it('is off for the last way in, and a provider that is turned off is none', async () => {
+    api.fetchOidcLinks.mockResolvedValue({ links: [link('on', true), link('off', false)], login_methods: 1 })
+    await show()
+    expect(unlinkable()).toEqual(['off'])
+    expect(root.textContent).toContain('This is your only way to log in')
+    expect(root.querySelectorAll('li')[1].textContent).toContain('turned off on this server')
+    expect(root.querySelectorAll('li')[0].textContent).not.toContain('turned off')
+  })
+})
+
 describe('the Link button', () => {
   it('starts the link on the page itself in a browser', async () => {
     await show()

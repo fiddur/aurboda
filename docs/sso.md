@@ -327,10 +327,13 @@ An account created through a provider has a password nobody knows. Setting one t
 ## The last login method
 
 The ways into an account are its password (unless the account was created through a provider and
-no password was set since), each passkey and each provider link. Unlinking a provider and deleting
-a passkey are refused while it is the last one, and so is removing the password. Two of these at once run
+no password was set since), each passkey and each link to a provider that is turned on. Unlinking a
+provider and deleting a passkey are refused while it is the last one, and so is removing the password.
+A link to a provider that is turned off can be removed as long as one way in is left; Settings shows
+it as "turned off on this server". Two of these at once run
 [one after the other](account-recovery.md#one-change-at-a-time), so the second counts what the first left.
-`GET /account/oidc/links` returns the count as `login_methods`.
+`GET /account/oidc/links` returns the count as `login_methods`, and with each link whether its provider
+is on (`provider_enabled`).
 
 ## How it works
 

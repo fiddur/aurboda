@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import type { OidcLink } from '@aurboda/api-spec'
+
 import { describe, expect, test } from 'vitest'
 
 import {
@@ -59,6 +61,7 @@ describe('unlinkedProviders and isLastLoginMethod', () => {
         id: '1',
         last_login_at: null,
         provider_display_name: 'Google',
+        provider_enabled: true,
         provider_id: 'google',
       },
     ]
@@ -66,8 +69,16 @@ describe('unlinkedProviders and isLastLoginMethod', () => {
   })
 
   test('the last method cannot go', () => {
-    expect(isLastLoginMethod(1)).toBe(true)
-    expect(isLastLoginMethod(2)).toBe(false)
+    const on = { provider_enabled: true }
+    expect(isLastLoginMethod(on, 1)).toBe(true)
+    expect(isLastLoginMethod(on, 2)).toBe(false)
+    const off = { provider_enabled: false }
+    expect(isLastLoginMethod(off, 1)).toBe(false)
+    expect(isLastLoginMethod(off, 0)).toBe(true)
+  })
+
+  test('a link from a server that does not say whether its provider is on counts', () => {
+    expect(isLastLoginMethod({} as Pick<OidcLink, 'provider_enabled'>, 1)).toBe(true)
   })
 })
 

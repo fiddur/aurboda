@@ -200,8 +200,13 @@ export const linkPageForRetry = (
 export const unlinkedProviders = (providers: OidcPublicProvider[], links: OidcLink[]): OidcPublicProvider[] =>
   providers.filter((provider) => !links.some((link) => link.provider_id === provider.id))
 
-/** Whether removing one more login method would leave the account with none. */
-export const isLastLoginMethod = (loginMethods: number): boolean => loginMethods <= 1
+/** One to a provider that is turned off signs nobody in. A server from before `provider_enabled` leaves it out. */
+export const isUsableLink = (link: Pick<OidcLink, 'provider_enabled'>): boolean =>
+  link.provider_enabled !== false
+
+/** Whether unlinking `link` would leave the account with no way to log in. */
+export const isLastLoginMethod = (link: Pick<OidcLink, 'provider_enabled'>, loginMethods: number): boolean =>
+  loginMethods - (isUsableLink(link) ? 1 : 0) <= 0
 
 export const OIDC_PRESETS: Record<OidcPreset, { display_name: string; issuer: string; id: string }> = {
   google: { display_name: 'Google', id: 'google', issuer: 'https://accounts.google.com' },

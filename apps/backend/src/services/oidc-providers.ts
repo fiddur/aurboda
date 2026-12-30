@@ -93,7 +93,9 @@ export const createOidcProviderAdmin = (deps: OidcProviderAdminDeps): OidcProvid
   const strandedUsers = async (providerId: string): Promise<number> => {
     const links = await store.listOidcLinksForProvider(providerId)
     const perUser = new Map<string, number>()
-    for (const link of links) perUser.set(link.username, (perUser.get(link.username) ?? 0) + 1)
+    for (const link of links) {
+      perUser.set(link.username, (perUser.get(link.username) ?? 0) + (link.provider_enabled ? 1 : 0))
+    }
     let stranded = 0
     for (const [username, here] of perUser) {
       if ((await deps.loginMethods(username)) - here <= 0) stranded += 1

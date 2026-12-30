@@ -94,6 +94,7 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
           id: `00000000-0000-4000-8000-00000000000${nextId++}`,
           last_login_at: null,
           provider_display_name: providers.find((p) => p.id === input.provider_id)?.display_name ?? '',
+          provider_enabled: providers.find((p) => p.id === input.provider_id)?.enabled ?? true,
         }
         links.push(link)
         return link
@@ -1270,6 +1271,7 @@ describe('OIDC flow service', () => {
             id: link.id,
             last_login_at: null,
             provider_display_name: 'Google',
+            provider_enabled: true,
             provider_id: 'google',
           },
         ],
@@ -1287,6 +1289,19 @@ describe('OIDC flow service', () => {
       const { service, link, memory } = await linked(1)
       expect(await service.unlink('ada', link.id)).toMatchObject({ ok: false, status: 409 })
       expect(memory.links).toHaveLength(1)
+    })
+
+    test('unlinks a provider that is turned off while another login method is left', async () => {
+      const off = await linked(1)
+      off.link.provider_enabled = false
+      expect(await off.service.unlink('ada', off.link.id)).toEqual({ ok: true })
+
+      const nothingElse = await linked(0)
+      nothingElse.link.provider_enabled = false
+      expect(await nothingElse.service.unlink('ada', nothingElse.link.id)).toMatchObject({
+        ok: false,
+        status: 409,
+      })
     })
 
     test("cannot unlink someone else's link", async () => {
