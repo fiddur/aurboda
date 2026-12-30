@@ -66,7 +66,7 @@ export const registerPeopleTools = (server: McpServer, user: string, deps: Peopl
 
   server.tool(
     'list_person_activities',
-    'The activities a person was with, newest first, a page at a time (limit default 50, at most 200): pass next_cursor as before for the next page. A merged activity appears once, under the id get_activity_detail takes. types (comma separated, subtypes included), start and end narrow the list; total counts what matches over all pages.',
+    'The activities a person was with, newest first, a page at a time (limit default 50, at most 200): pass next_cursor as before for the next page. A merged activity appears once, under the id get_activity takes. types (comma separated, subtypes included), start and end narrow the list; total counts what matches over all pages.',
     { id: z.string().uuid().describe('The person ID'), ...personActivitiesQuerySchema.shape },
     async ({ id, ...query }) => {
       const parsed = personActivitiesQuerySchema.safeParse(query)

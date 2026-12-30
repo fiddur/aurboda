@@ -66,56 +66,85 @@ For contributors. MCP should have the same capabilities as the REST API, but not
 
 Some tools were merged into others. Their names are no longer listed, but a call by an old name still answers, as a call to the tool that took over with the arguments translated, and `describe_tools` with an old name describes that tool. What a connection may do, what is counted as use and what an expired plan allows go by the new tool.
 
-| Old name                     | Call instead                                                |
-| ---------------------------- | ----------------------------------------------------------- |
-| `discover_challenges`        | `list_challenges` with `kind: "open"`                       |
-| `get_archive_import`         | `list_archive_imports` with `id`                            |
-| `get_article_draft`          | `list_article_drafts` with `id`                             |
-| `get_challenge_members`      | `get_challenge` with `id` and `view: "members"`             |
-| `get_challenge_standings`    | `get_challenge` with `id` and `view: "standings"`           |
-| `get_check_in_form`          | `list_check_in_forms` with `id`                             |
-| `get_dropbox_folder`         | `get_source_connection` with `provider: "dropbox"`          |
-| `get_feed_post_replies`      | `get_post_replies`                                          |
-| `get_import_job`             | `list_import_jobs` with `id`                                |
-| `get_joined_challenge`       | `get_challenge` with `participation_id`                     |
-| `get_nextcloud_connection`   | `get_source_connection` with `provider: "nextcloud"`        |
-| `get_note_link_suggestions`  | `list_note_link_suggestions` with `id`                      |
-| `get_notes`                  | `search_notes` with `entity_type` and `entity_id`           |
-| `get_outbound_sync_history`  | `get_outbound_sync` with `view: "history"`                  |
-| `get_shared_dashboard`       | `list_shared_dashboards` with `id`                          |
-| `get_shared_exercise`        | `list_shared_exercises` with `id`                           |
-| `get_strength_plan`          | `list_strength_plans` with `id`                             |
-| `get_timeline_replies`       | `get_post_replies`                                          |
-| `list_archive_import_items`  | `list_archive_imports` with `id` and `items: true`          |
-| `list_deleted_notes`         | `search_notes` with `deleted: true`                         |
-| `list_feed`                  | `list_posts` with `feed: "mine"`                            |
-| `list_followed_tags`         | `list_follows` with `kind: "tags"`                          |
-| `list_followers`             | `list_follows` with `kind: "followers"`                     |
-| `list_following`             | `list_follows` with `kind: "following"`                     |
-| `list_joined_challenges`     | `list_challenges` with `kind: "joined"`                     |
-| `list_nextcloud_calendars`   | `list_nextcloud` with `kind: "calendars"`                   |
-| `list_nextcloud_contacts`    | `list_nextcloud` with `kind: "contacts"`                    |
-| `list_nextcloud_folders`     | `list_nextcloud` with `kind: "folders"`                     |
-| `list_person_posts`          | `list_posts` with `feed: "person"`, its `id` as `person_id` |
-| `list_public_tag_posts`      | `list_posts` with `feed: "public_tag"`                      |
-| `list_timeline`              | `list_posts` with `feed: "timeline"`                        |
-| `preview_challenge`          | `get_challenge` with `challenge_url`                        |
-| `query_notes`                | `search_notes` with `from` and `to` as instants             |
-| `set_dropbox_folder`         | `set_import_folder` with `provider: "dropbox"`              |
-| `set_nextcloud_files_folder` | `set_import_folder` with `provider: "nextcloud"`            |
-| `sync_calendars`             | `sync_source` with `provider: "calendar"`                   |
-| `sync_dropbox`               | `sync_source` with `provider: "dropbox"`                    |
-| `sync_garmin`                | `sync_source` with `provider: "garmin"`                     |
-| `sync_gravl`                 | `sync_source` with `provider: "gravl"`                      |
-| `sync_home_assistant`        | `sync_source` with `provider: "home_assistant"`             |
-| `sync_lastfm`                | `sync_source` with `provider: "lastfm"`                     |
-| `sync_nextcloud`             | `sync_source` with `provider: "nextcloud"`                  |
-| `sync_oura`                  | `sync_source` with `provider: "oura"`                       |
-| `sync_rescuetime`            | `sync_source` with `provider: "rescuetime"`                 |
-| `sync_strava`                | `sync_source` with `provider: "strava"`                     |
-| `sync_wahoo`                 | `sync_source` with `provider: "wahoo"`                      |
-| `sync_weather`               | `sync_source` with `provider: "weather"`                    |
-| `sync_withings`              | `sync_source` with `provider: "withings"`                   |
+| Old name                        | Call instead                                                            |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `discover_challenges`           | `list_challenges` with `kind: "open"`                                   |
+| `get_activity_detail`           | `get_activity`                                                          |
+| `get_activity_item_history`     | `get_activity` with `view: "item_history"`                              |
+| `get_activity_neighbors`        | `get_activity` with `view: "neighbors"`                                 |
+| `get_activity_track`            | `get_activity` with `view: "track"`                                     |
+| `get_archive_import`            | `list_archive_imports` with `id`                                        |
+| `get_article_draft`             | `list_article_drafts` with `id`                                         |
+| `get_challenge_members`         | `get_challenge` with `id` and `view: "members"`                         |
+| `get_challenge_standings`       | `get_challenge` with `id` and `view: "standings"`                       |
+| `get_check_in_form`             | `list_check_in_forms` with `id`                                         |
+| `get_dropbox_folder`            | `get_source_connection` with `provider: "dropbox"`                      |
+| `get_feed_post_replies`         | `get_post_replies`                                                      |
+| `get_goal_history`              | `get_goals` with `id` and `view: "history"`                             |
+| `get_goal_progress`             | `get_goals`                                                             |
+| `get_goal_streaks`              | `get_goals` with `view: "streaks"`                                      |
+| `get_impact_metrics`            | `list_correlation_selectors` with `kind: "impact_metrics"`              |
+| `get_import_job`                | `list_import_jobs` with `id`                                            |
+| `get_joined_challenge`          | `get_challenge` with `participation_id`                                 |
+| `get_latest_metric`             | `list_metrics` with `metric`                                            |
+| `get_location_summary`          | `get_places_summary` with `location_name`                               |
+| `get_media_play`                | `query_media_plays` with `id`                                           |
+| `get_muscle_group_history`      | `get_muscle_groups` with `muscle_group`                                 |
+| `get_muscle_recovery_history`   | `get_muscle_recovery` with `view: "history"`                            |
+| `get_nextcloud_connection`      | `get_source_connection` with `provider: "nextcloud"`                    |
+| `get_note_link_suggestions`     | `list_note_link_suggestions` with `id`                                  |
+| `get_notes`                     | `search_notes` with `entity_type` and `entity_id`                       |
+| `get_outbound_sync_history`     | `get_outbound_sync` with `view: "history"`                              |
+| `get_shared_dashboard`          | `list_shared_dashboards` with `id`                                      |
+| `get_shared_exercise`           | `list_shared_exercises` with `id`                                       |
+| `get_stored_detected_locations` | `get_detected_locations` with `view: "stored"`                          |
+| `get_strength_plan`             | `list_strength_plans` with `id`                                         |
+| `get_strength_score_history`    | `get_strength_score` with `view: "history"`                             |
+| `get_timeline_replies`          | `get_post_replies`                                                      |
+| `get_unique_tags`               | `list_activity_types` with `names_only: true`                           |
+| `list_archive_import_items`     | `list_archive_imports` with `id` and `items: true`                      |
+| `list_custom_metrics`           | `list_metrics` with `custom_only: true`                                 |
+| `list_deleted_notes`            | `search_notes` with `deleted: true`                                     |
+| `list_feed`                     | `list_posts` with `feed: "mine"`                                        |
+| `list_followed_tags`            | `list_follows` with `kind: "tags"`                                      |
+| `list_followers`                | `list_follows` with `kind: "followers"`                                 |
+| `list_following`                | `list_follows` with `kind: "following"`                                 |
+| `list_joined_challenges`        | `list_challenges` with `kind: "joined"`                                 |
+| `list_muscle_groups`            | `get_muscle_groups`                                                     |
+| `list_nextcloud_calendars`      | `list_nextcloud` with `kind: "calendars"`                               |
+| `list_nextcloud_contacts`       | `list_nextcloud` with `kind: "contacts"`                                |
+| `list_nextcloud_folders`        | `list_nextcloud` with `kind: "folders"`                                 |
+| `list_person_posts`             | `list_posts` with `feed: "person"`, its `id` as `person_id`             |
+| `list_public_tag_posts`         | `list_posts` with `feed: "public_tag"`                                  |
+| `list_running_activities`       | `get_recent_activities` with `window: "running"`                        |
+| `list_timeline`                 | `list_posts` with `feed: "timeline"`                                    |
+| `preview_challenge`             | `get_challenge` with `challenge_url`                                    |
+| `query_frequent_food_items`     | `query_frequent_foods` with `kind: "food_items"`                        |
+| `query_frequent_meals`          | `query_frequent_foods` with `kind: "meals"`                             |
+| `query_metrics_bucketed`        | `query_metrics` with `bucket`                                           |
+| `query_notes`                   | `search_notes` with `from` and `to` as instants                         |
+| `query_overnight_stays`         | `get_places_summary` with `location_name` and `view: "overnight_stays"` |
+| `query_productivity`            | `query_screen_time`                                                     |
+| `query_productivity_bucketed`   | `query_screen_time` with `view: "buckets"`                              |
+| `query_tags`                    | `query_activities` with `tags_only: true`                               |
+| `query_top_apps`                | `query_screen_time` with `view: "top_apps"`                             |
+| `query_top_media`               | `get_media_summary` with `view: "top"`                                  |
+| `query_uncategorized_apps`      | `query_screen_time` with `view: "uncategorized_apps"`                   |
+| `set_dropbox_folder`            | `set_import_folder` with `provider: "dropbox"`                          |
+| `set_nextcloud_files_folder`    | `set_import_folder` with `provider: "nextcloud"`                        |
+| `sync_calendars`                | `sync_source` with `provider: "calendar"`                               |
+| `sync_dropbox`                  | `sync_source` with `provider: "dropbox"`                                |
+| `sync_garmin`                   | `sync_source` with `provider: "garmin"`                                 |
+| `sync_gravl`                    | `sync_source` with `provider: "gravl"`                                  |
+| `sync_home_assistant`           | `sync_source` with `provider: "home_assistant"`                         |
+| `sync_lastfm`                   | `sync_source` with `provider: "lastfm"`                                 |
+| `sync_nextcloud`                | `sync_source` with `provider: "nextcloud"`                              |
+| `sync_oura`                     | `sync_source` with `provider: "oura"`                                   |
+| `sync_rescuetime`               | `sync_source` with `provider: "rescuetime"`                             |
+| `sync_strava`                   | `sync_source` with `provider: "strava"`                                 |
+| `sync_wahoo`                    | `sync_source` with `provider: "wahoo"`                                  |
+| `sync_weather`                  | `sync_source` with `provider: "weather"`                                |
+| `sync_withings`                 | `sync_source` with `provider: "withings"`                               |
 
 For contributors: the names are in `RETIRED_TOOLS` in `apps/backend/src/mcp/retired-tools.ts`, each with the tool that took over and how the old arguments become the new ones. An entry keeps only the arguments the old tool had, since that one ignored any other and the new one may refuse it, and an argument the old tool could not do without stays required. Each call by an old name is [counted](admin.md#usage-counters), so an admin sees in `retired_tools_30d` of `list_users` (`GET /admin/users`) which are still in use, and which can go. A test fails when a page here outside this section, or a tool description, names an old tool.
 
@@ -149,52 +178,46 @@ See [Dashboard](features/dashboard.md#period-dashboards).
 
 See [Media](media.md#querying), [Screentime categories](features/screentime-categories.md#top-apps) ([uncategorized apps](features/screentime-categories.md#uncategorized-apps-api)) and [Places](features/places.md#places-summary).
 
-| Tool                       | What it does                                                                                                                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `query_top_media`          | Plays over `start`..`end` grouped by artist, album or track (`by`): total plays, the distinct count and the `limit` most played; `source` (`lastfm` or `mpris`) counts one source only                                                                                               |
-| `get_media_summary`        | Plays starting in `start`..`end`: totals (and the window before), plays per kind, days with plays, distinct artists/albums/tracks, plays per `bucket` and the `limit` most played artists, albums and tracks; `kinds` and `artist` narrow it                                         |
-| `list_media_artist_kinds`  | The kinds (music, spoken, video) set per artist                                                                                                                                                                                                                                      |
-| `set_media_artist_kind`    | Set an artist's `kind` (music, spoken, video); `null` removes it                                                                                                                                                                                                                     |
-| `query_top_apps`           | Screen time over `start`..`end` per app: total hours, distinct apps and the `limit` most used, leaving out categories excluded from screen time                                                                                                                                      |
-| `query_uncategorized_apps` | Screen time over `start`..`end` that no screen-time category matches, per app: the uncategorized total, the number of such apps and the `limit` with most time, each with its `titles` most used window titles                                                                       |
-| `get_places_summary`       | Where each night of `start`..`end` was spent (the place at 03:00 in `tz`, a phone at rest included): nights per named place, elsewhere and without data, at home (`home_location`, default `Home`) and away; distinct named places, visits to them and the five with the most nights |
+| Tool                      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_media_summary`       | Plays starting in `start`..`end`: totals (and the window before), plays per kind, days with plays, distinct artists/albums/tracks, plays per `bucket` and the `limit` most played artists, albums and tracks; `kinds` and `artist` narrow it. With `view: "top"`, only the plays grouped by artist, album or track (`by`): total plays, the distinct count and the `limit` most played; `source` (`lastfm` or `mpris`) counts one source only                                                                                                                     |
+| `list_media_artist_kinds` | The kinds (music, spoken, video) set per artist                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `set_media_artist_kind`   | Set an artist's `kind` (music, spoken, video); `null` removes it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `query_screen_time`       | Screen time over `start`..`end`, as its records. With `view: "buckets"`, the time per category per `bucket`. With `view: "top_apps"`, per app: total hours, distinct apps and the `limit` most used, leaving out categories excluded from screen time. With `view: "uncategorized_apps"`, the time that no screen-time category matches, per app: the uncategorized total, the number of such apps and the `limit` with most time, each with its `titles` most used window titles                                                                                 |
+| `get_places_summary`      | Where each night of `start`..`end` was spent (the place at 03:00 in `tz`, a phone at rest included): nights per named place, elsewhere and without data, at home (`home_location`, default `Home`) and away; distinct named places, visits to them and the five with the most nights. With `location_name`, one place: its visits and time there, broken down by `group_by` (day, week, month or year). With `location_name` and `view: "overnight_stays"`, each night spent there: present at `departure_after` and still there at `arrival_before` the next day |
 
 ### Activity session tools
 
 See [Activity types -- sessions overview](features/activity-types.md#sessions-overview).
 
-| Tool                          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `query_activity_sessions`     | Sessions of one type, each with length, avg/max HR, HR-zone seconds and a box-plot summary of its HR samples; with `group_by` (a categorical data field, or `place`) also one group per value, to compare repeats or pick a session by length and effort                                                                                                                                                                                                                          |
-| `get_activity_records`        | The best value of each record measure (e1RM, max weight, longest hold, most reps) of a type, optionally one item value (`sets.exercise` = `Bench Press`), with the date, session and set that first reached it; `start` and `end` limit it to a range                                                                                                                                                                                                                             |
-| `get_activity_type_summary`   | Roll-up of one type (descendants included) over `start`..`end`: session count, total duration, total distance, best pace and average speed where sessions carry distance, and for sleep the average and best night and average minutes per stage; `filter_field` + `filter_value` narrow it (also an item path)                                                                                                                                                                   |
-| `get_recent_activities`       | The latest activities, newest first, as short rows (type, title, start, duration, distance, sets, average HR, calories, the detail id): today's so far (`window: today`, in `tz`) or the most recent over `lookback_days` (`latest`); by default the types a day overview draws as icons, else exactly `types` with subtypes, minus `exclude_types`; `manual_only` keeps hand-logged ones. The read behind the dashboard's latest activities card (REST `GET /activities/recent`) |
-| `get_activity_neighbors`      | The previous and next activity of the same type, optionally only those sharing a data field value (`same_field`, e.g. `session_name`)                                                                                                                                                                                                                                                                                                                                             |
-| `list_activity_field_values`  | The values a data field (e.g. `session_name`) has taken across a type and its subtypes, most recently used first, with counts -- for reusing a value instead of spelling a new variant                                                                                                                                                                                                                                                                                            |
-| `get_activity_item_history`   | One activity's list items grouped by an item value (`field=sets.exercise`): per value the items, their measures (volume, e1RM, max weight, set count, longest hold), the records set and the previous session with it, plus totals and, for a catalogue-backed field, `muscle_groups`                                                                                                                                                                                             |
-| `merge_item_values`           | Merge one value of a categorical item path (`field=sets.exercise`) into another across a type and its subtypes; the source becomes an alias, so later writes carrying it are stored as the target                                                                                                                                                                                                                                                                                 |
-| `list_item_value_aliases`     | The aliases kept for an item path (`field=sets.exercise`)                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `delete_item_value_alias`     | Delete an alias; the data the merge rewrote stays rewritten                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `get_item_value_identity`     | Which exercise catalogue entry a logged name of a catalogue-backed item path (`field=sets.exercise`) stands for, and why (`user`, `catalog`, `dismissed`, `unmapped`), with the other names resolving to it                                                                                                                                                                                                                                                                       |
-| `set_item_value_identity`     | Map a logged name to a catalogue key, or dismiss it with key `null`; no activity is rewritten                                                                                                                                                                                                                                                                                                                                                                                     |
-| `clear_item_value_identity`   | Remove the mapping or dismissal of a name, back to automatic resolution                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `list_unmapped_item_values`   | The logged names matching no catalogue entry, most used first, each with up to three suggested entries; paged by `limit` (default 50, max 200) and `offset`, with the `total`                                                                                                                                                                                                                                                                                                     |
-| `list_muscle_groups`          | Every muscle group of the exercise catalogue with `last_trained`, the start of the latest session of the type in which a catalogue-backed item path (`field=sets.exercise`) gave it weighted sets                                                                                                                                                                                                                                                                                 |
-| `get_muscle_group_history`    | One muscle group over `start`..`end` (default the last 90 days): weighted totals, every exercise logged that trains it with its weight and measures, and the sessions that trained it, newest first                                                                                                                                                                                                                                                                               |
-| `get_strength_score`          | The [strength score](features/strength-score.md) at `at` (default now): per reference lift the best estimated one-rep max of working sets with a weight (reps above 12 count as 12) in the last 90 days against a reference by sex and bodyweight (100 points: a solid recreational lifter), per muscle group the mean of its best three lifts, overall the mean of the groups; `missing` lists `sex` and/or `bodyweight` when a score cannot be given                            |
-| `get_strength_score_history`  | The strength score at `end` and every `step_days` (default 7) before it down to `start` (default 365 days before `end`), oldest first, each point over its own 90 days; at most 500 points                                                                                                                                                                                                                                                                                        |
-| `get_muscle_recovery`         | [Muscle recovery](features/muscle-recovery.md) at `at` (default now, or later for the recovery to come): per muscle group 100 × (1 − fatigue), the fatigue of the working sets of the last 10 days by recruitment weight and effort, halving every 24 or 36 hours; 80 and above is ready, `ready_at` says when a group gets there, `sources` the sessions that still tire it                                                                                                      |
-| `get_muscle_recovery_history` | Muscle recovery of every group at `end` (default now, may lie ahead) and every `step_hours` (default 6) before it down to `start` (default 14 days before `end`), oldest first; at most 1000 points                                                                                                                                                                                                                                                                               |
+| Tool                         | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query_activity_sessions`    | Sessions of one type, each with length, avg/max HR, HR-zone seconds and a box-plot summary of its HR samples; with `group_by` (a categorical data field, or `place`) also one group per value, to compare repeats or pick a session by length and effort                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `get_activity_records`       | The best value of each record measure (e1RM, max weight, longest hold, most reps) of a type, optionally one item value (`sets.exercise` = `Bench Press`), with the date, session and set that first reached it; `start` and `end` limit it to a range                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `get_activity_type_summary`  | Roll-up of one type (descendants included) over `start`..`end`: session count, total duration, total distance, best pace and average speed where sessions carry distance, and for sleep the average and best night and average minutes per stage; `filter_field` + `filter_value` narrow it (also an item path)                                                                                                                                                                                                                                                                                                                                                   |
+| `get_recent_activities`      | The latest activities, newest first, as short rows (type, title, start, duration, distance, sets, average HR, calories, the detail id): today's so far (`window: today`, in `tz`) or the most recent over `lookback_days` (`latest`); by default the types a day overview draws as icons, else exactly `types` with subtypes, minus `exclude_types`; `manual_only` keeps hand-logged ones. The read behind the dashboard's latest activities card (REST `GET /activities/recent`). `window: running` lists the [running activities](#activity-timer-tools) instead                                                                                                |
+| `get_activity`               | One activity (`id`) in full. With `view: "neighbors"`, the previous and next activity of the same type, optionally only those sharing a data field value (`same_field`, e.g. `session_name`). With `view: "item_history"`, its list items grouped by an item value (`field=sets.exercise`): per value the items, their measures (volume, e1RM, max weight, set count, longest hold), the records set and the previous session with it, plus totals and, for a catalogue-backed field, `muscle_groups`. With `view: "track"`, its [GPS track](#activity-track-tools)                                                                                               |
+| `list_activity_field_values` | The values a data field (e.g. `session_name`) has taken across a type and its subtypes, most recently used first, with counts -- for reusing a value instead of spelling a new variant                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `merge_item_values`          | Merge one value of a categorical item path (`field=sets.exercise`) into another across a type and its subtypes; the source becomes an alias, so later writes carrying it are stored as the target                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `list_item_value_aliases`    | The aliases kept for an item path (`field=sets.exercise`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `delete_item_value_alias`    | Delete an alias; the data the merge rewrote stays rewritten                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `get_item_value_identity`    | Which exercise catalogue entry a logged name of a catalogue-backed item path (`field=sets.exercise`) stands for, and why (`user`, `catalog`, `dismissed`, `unmapped`), with the other names resolving to it                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `set_item_value_identity`    | Map a logged name to a catalogue key, or dismiss it with key `null`; no activity is rewritten                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `clear_item_value_identity`  | Remove the mapping or dismissal of a name, back to automatic resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `list_unmapped_item_values`  | The logged names matching no catalogue entry, most used first, each with up to three suggested entries; paged by `limit` (default 50, max 200) and `offset`, with the `total`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `get_muscle_groups`          | Every muscle group of the exercise catalogue with `last_trained`, the start of the latest session of the type in which a catalogue-backed item path (`field=sets.exercise`) gave it weighted sets. With `muscle_group`, that group over `start`..`end` (default the last 90 days): weighted totals, every exercise logged that trains it with its weight and measures, and the sessions that trained it, newest first                                                                                                                                                                                                                                             |
+| `get_strength_score`         | The [strength score](features/strength-score.md) at `at` (default now): per reference lift the best estimated one-rep max of working sets with a weight (reps above 12 count as 12) in the last 90 days against a reference by sex and bodyweight (100 points: a solid recreational lifter), per muscle group the mean of its best three lifts, overall the mean of the groups; `missing` lists `sex` and/or `bodyweight` when a score cannot be given. With `view: "history"`, the score at `end` and every `step_days` (default 7) before it down to `start` (default 365 days before `end`), oldest first, each point over its own 90 days; at most 500 points |
+| `get_muscle_recovery`        | [Muscle recovery](features/muscle-recovery.md) at `at` (default now, or later for the recovery to come): per muscle group 100 × (1 − fatigue), the fatigue of the working sets of the last 10 days by recruitment weight and effort, halving every 24 or 36 hours; 80 and above is ready, `ready_at` says when a group gets there, `sources` the sessions that still tire it. With `view: "history"`, the recovery of every group at `end` (default now, may lie ahead) and every `step_hours` (default 6) before it down to `start` (default 14 days before `end`), oldest first; at most 1000 points                                                            |
 
 ### Activity timer tools
 
 See [Activity timers](features/activity-timers.md).
 
-| Tool                      | What it does                                                                                                                                                                                                           |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start_activity`          | Start a timer for an activity now (or at `start_time`): stored running, with no end and `data.in_progress: true`, until `stop_activity`; `delete_activity` discards it. An `id` (a UUID you choose) makes a retry safe |
-| `stop_activity`           | Stop a running activity: its end is `end_time`, by default now and never before its start, `data` is merged in and `in_progress` set false; one already stopped is answered unchanged                                  |
-| `list_running_activities` | The running activities, live strength sessions included, newest first, at most 50                                                                                                                                      |
+| Tool                    | What it does                                                                                                                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start_activity`        | Start a timer for an activity now (or at `start_time`): stored running, with no end and `data.in_progress: true`, until `stop_activity`; `delete_activity` discards it. An `id` (a UUID you choose) makes a retry safe |
+| `stop_activity`         | Stop a running activity: its end is `end_time`, by default now and never before its start, `data` is merged in and `in_progress` set false; one already stopped is answered unchanged                                  |
+| `get_recent_activities` | With `window: "running"`: the running activities, live strength sessions included, newest first, at most 50                                                                                                            |
 
 `add_activity` takes the same optional `id`: an activity already stored under it is answered unchanged, and one that was deleted is refused.
 
@@ -230,10 +253,10 @@ See [Fitness scorecard](features/fitness-scorecard.md).
 
 See [Routes and segments](features/routes-and-segments.md).
 
-| Tool                       | What it does                                                                                                                                                           |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_activity_track`       | An activity's full-resolution GPS track: `lat`, `lon`, `alt` and `t` (seconds since the activity start) per point, with `length_m` and `point_count`                   |
-| `backfill_activity_tracks` | Build missing tracks from stored raw records (Garmin details at full resolution, Strava polylines shape-only), time the user's segments on them, and return the counts |
+| Tool                       | What it does                                                                                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_activity`             | With `view: "track"`: an activity's full-resolution GPS track: `lat`, `lon`, `alt` and `t` (seconds since the activity start) per point, with `length_m` and `point_count` |
+| `backfill_activity_tracks` | Build missing tracks from stored raw records (Garmin details at full resolution, Strava polylines shape-only), time the user's segments on them, and return the counts     |
 
 ### Route tools
 
@@ -257,7 +280,7 @@ see [run features and categories](features/routes-and-segments.md#phase-3-run-fe
 
 A segment is a directional stretch timed on every pass, cut from an activity's track or a
 route. See [Routes and segments](features/routes-and-segments.md#phase-4-segments).
-`get_activity_detail` carries the activity's `segment_efforts`.
+`get_activity` carries the activity's `segment_efforts`.
 
 | Tool                        | What it does                                                                                                                                                     |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -296,14 +319,14 @@ See [Activity type catalogue](features/activity-type-catalog.md). A catalogue ty
 
 ### Metric and measurement tools
 
-See [Metric types](features/metric-types.md). `query_metrics` answers a time range; these find and change single measurements.
+See [Metric types](features/metric-types.md). `query_metrics` answers a time range, as single measurements or, with `bucket`, as one row per period; these find and change single measurements.
 
-| Tool                | What it does                                                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `list_metrics`      | Every metric, built-in, custom and stored without a definition, with its display name, unit, group, `origin` and latest measurement              |
-| `list_measurements` | One metric's measurements newest first, a page at a time: `until`, `source`, `limit`, and `cursor` for the next page                             |
-| `update_metric`     | Change one measurement (`metric`, `time`, `source`): `new_value`, `new_time` or both. The edited value becomes the user's own (source `aurboda`) |
-| `delete_metric`     | Delete one measurement                                                                                                                           |
+| Tool                | What it does                                                                                                                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_metrics`      | Every metric, built-in, custom and stored without a definition, with its display name, unit, group, `origin` and latest measurement. `metric` gives the latest value of one, `custom_only: true` the definitions of your custom metrics |
+| `list_measurements` | One metric's measurements newest first, a page at a time: `until`, `source`, `limit`, and `cursor` for the next page                                                                                                                    |
+| `update_metric`     | Change one measurement (`metric`, `time`, `source`): `new_value`, `new_time` or both. The edited value becomes the user's own (source `aurboda`)                                                                                        |
+| `delete_metric`     | Delete one measurement                                                                                                                                                                                                                  |
 
 ### Metric catalogue tools
 
@@ -431,7 +454,7 @@ See [People](features/people.md). Each tool has a REST twin under `/people`.
 | `list_person_activities` | Every activity with the person, newest first, paged by `before` cursor, with `total`                                   |
 
 `add_activity` and `update_activity` take `people` (person IDs), and `query_activities` and
-`get_activity_detail` carry `people: [{ id, name }]`. `query_activities` takes `person_id` to keep
+`get_activity` carry `people: [{ id, name }]`. `query_activities` takes `person_id` to keep
 the activities with that person; `get_person` carries `activity_count` and `activity_types`.
 
 ### Auto-share tools

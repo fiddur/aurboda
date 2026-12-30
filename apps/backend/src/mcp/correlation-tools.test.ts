@@ -7,8 +7,15 @@ import { impactData } from '../test/impact-fixture.ts'
 import { registerCorrelationTools } from './correlation-tools.ts'
 
 vi.mock('../services/correlations/activity-impact.ts', () => ({ getActivityImpact: vi.fn() }))
+vi.mock('../services/correlations/discovery.ts', () => ({ getCorrelationSelectors: vi.fn() }))
+vi.mock('../services/correlations/impact-metrics.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getImpactMetrics: vi.fn(),
+}))
 
 const { getActivityImpact } = await import('../services/correlations/activity-impact.ts')
+const { getCorrelationSelectors } = await import('../services/correlations/discovery.ts')
+const { getImpactMetrics } = await import('../services/correlations/impact-metrics.ts')
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
 
@@ -189,8 +196,31 @@ describe('extra metrics', () => {
     expect(hrv.content[0].text).toMatch(/steps is a running total/)
     expect(getActivityImpact).not.toHaveBeenCalled()
   })
+})
 
-  test('get_impact_metrics is registered', () => {
-    expect(toolNamed('get_impact_metrics')).toBeTypeOf('function')
+describe('list_correlation_selectors', () => {
+  const list = async (params: Record<string, unknown>) =>
+    (await toolNamed('list_correlation_selectors')({ tz: 'UTC', ...params })).content[0].text
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getCorrelationSelectors).mockResolvedValue({ metrics: [] } as never)
+    vi.mocked(getImpactMetrics).mockResolvedValue([])
+  })
+
+  test('lists the selectors by default, or the metrics of an impact analysis over 30 days', async () => {
+    expect(JSON.parse(await list({}))).toEqual({ data: { metrics: [] }, success: true, tz: 'UTC' })
+    expect(getCorrelationSelectors).toHaveBeenCalledWith('tester')
+    expect(getImpactMetrics).not.toHaveBeenCalled()
+
+    await list({ kind: 'impact_metrics' })
+    expect(getImpactMetrics).toHaveBeenLastCalledWith('tester', 30)
+    await list({ kind: 'impact_metrics', period_days: 90 })
+    expect(getImpactMetrics).toHaveBeenLastCalledWith('tester', 90)
+  })
+
+  test('refuses a period for the selectors', async () => {
+    expect(await list({ period_days: 90 })).toBe('kind "selectors" does not take period_days.')
+    expect(getCorrelationSelectors).not.toHaveBeenCalled()
   })
 })

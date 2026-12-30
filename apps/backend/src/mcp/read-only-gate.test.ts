@@ -7,6 +7,7 @@ describe('isToolAllowedWhenReadOnly', () => {
   test.each([
     'get_latest_sleep',
     'query_activities',
+    'get_activity',
     'export_data_dump',
     'delete_my_account',
     'get_my_plan',

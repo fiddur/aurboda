@@ -7,7 +7,7 @@ export const queryTagActivities = (user: string, start: Date, end: Date) =>
   getActivitiesExcludingCategories(user, ['sleep_rest', 'exercise'], start, end)
 
 /**
- * Kept for MCP query_tags tool backward compat. Queries activities, not legacy tags table.
+ * Behind the MCP tool query_activities with tags_only. Queries activities, not legacy tags table.
  * @param sync Optional sync provider to auto-refresh stale data before querying
  */
 export async function queryTags(

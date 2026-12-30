@@ -117,7 +117,7 @@ describe('registered tools', () => {
   const names = registeredToolNames()
 
   test('the registration scan finds the tools', () => {
-    expect(names.size).toBeGreaterThan(400)
+    expect(names.size).toBeGreaterThan(300)
   })
 
   test('every registered tool is classified', () => {

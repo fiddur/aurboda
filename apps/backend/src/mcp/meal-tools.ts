@@ -1,9 +1,13 @@
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+
 import {
   addMealBodySchema,
+  type FrequentFoodKind,
   frequentFoodItemsQuerySchema,
   frequentMealsQuerySchema,
   importCronometerBodySchema,
   mealsQuerySchema,
+  queryFrequentFoodsToolSchema,
   tzSchema,
   updateMealBodySchema,
 } from '@aurboda/api-spec'
@@ -19,7 +23,16 @@ import {
   queryMeals,
   updateMealById,
 } from '../services/meals.ts'
-import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
+import {
+  errorResponse,
+  jsonResponse,
+  type McpServer,
+  parameterError,
+  schemaMessage,
+  tzJsonResponse,
+} from './helpers.ts'
+
+type FrequentFoodsParams = Omit<z.output<typeof queryFrequentFoodsToolSchema>, 'kind'>
 
 export const registerMealTools = (server: McpServer, user: string) => {
   server.tool(
@@ -87,26 +100,34 @@ export const registerMealTools = (server: McpServer, user: string) => {
     },
   )
 
-  server.tool(
-    'query_frequent_meals',
-    'List the meal names a user logs most often within a meal_type (e.g. recurring breakfasts), with the food items from the most recent occurrence so they can be re-logged with one tap.',
-    { ...frequentMealsQuerySchema.shape, tz: tzSchema },
-    async ({ tz, ...params }) => {
-      const result = await queryFrequentMeals(user, params)
-      return tzJsonResponse(result, tz)
+  const frequentFoodsOf: Record<
+    FrequentFoodKind,
+    (given: FrequentFoodsParams, tz: string) => Promise<CallToolResult>
+  > = {
+    food_items: async (given, tz) =>
+      tzJsonResponse(await queryFrequentFoodItems(user, frequentFoodItemsQuerySchema.parse(given)), tz),
+    meals: async (given, tz) => {
+      const query = frequentMealsQuerySchema.safeParse(given)
+      if (!query.success) return errorResponse(schemaMessage(query.error))
+      return tzJsonResponse(await queryFrequentMeals(user, query.data), tz)
     },
-  )
+  }
 
   server.tool(
-    'query_frequent_food_items',
-    [
-      'List the individual food items a user logs most often, regardless of meal type. Useful as a "your usual" shortcut so you can suggest add_meal entries without running fuzzy search every time.',
-      'Each result has the canonical `food_item_id` (pass to add_meal as-is), the snapshotted `name` and `icon`, total `count` in the window, plus `last_quantity` and `last_unit` from the most recent occurrence — sensible defaults for re-logging.',
-    ].join(' '),
-    { ...frequentFoodItemsQuerySchema.shape, tz: tzSchema },
-    async ({ tz, ...params }) => {
-      const result = await queryFrequentFoodItems(user, params)
-      return tzJsonResponse(result, tz)
+    'query_frequent_foods',
+    `List the meals or the single food items a user logs most often, to log them again.
+- meals: the meal names logged most often within a meal_type (e.g. recurring breakfasts), with the food items from the most recent occurrence so they can be re-logged with one tap.
+- food_items: the individual food items logged most often, in every meal type or in one. Useful as a "your usual" shortcut so you can suggest add_meal entries without running fuzzy search every time. Each result has the canonical \`food_item_id\` (pass to add_meal as-is), the snapshotted \`name\` and \`icon\`, total \`count\` in the window, plus \`last_quantity\` and \`last_unit\` from the most recent occurrence, sensible defaults for re-logging.`,
+    { ...queryFrequentFoodsToolSchema.shape, tz: tzSchema },
+    async ({ kind, tz, ...given }) => {
+      const problem = parameterError(
+        `kind "${kind}"`,
+        given,
+        kind === 'meals'
+          ? { needs: ['meal_type'], takes: ['limit', 'since_days'] }
+          : { takes: ['limit', 'meal_type', 'since_days'] },
+      )
+      return problem ? errorResponse(problem) : frequentFoodsOf[kind](given, tz)
     },
   )
 

@@ -233,7 +233,7 @@ The set replaces the people of every row shown as that one activity (a synced ro
 the members of a merge), whichever of their IDs the update names; a `merged:` ID is accepted.
 
 Activity reads (`GET /activities`, `GET /activities/{id}`, `GET /activities/{id}/full`,
-`query_activities`, `get_activity_detail`) carry `people: [{ id, name }]` of the live people,
+`query_activities`, `get_activity`) carry `people: [{ id, name }]` of the live people,
 resolved when read (a renamed person shows their new name), and leave it out when there is none. A
 merged view is with everyone its sources were with. Merging activities gives the merged one the
 union of the links; a soft-deleted activity keeps its links and gets them back when restored.
