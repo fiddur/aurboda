@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
@@ -15,8 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.UiController
@@ -98,6 +98,17 @@ class EmulatorSteps(
   }
 
   /**
+   * Presses a button of the login form through its action; false when it is disabled. A tap can miss
+   * it: after typing, the keyboard may still be closing and opening again, which moves the form.
+   */
+  fun press(label: String): Boolean {
+    val button = compose.onNode(hasText(label) and hasClickAction())
+    if (SemanticsProperties.Disabled in button.fetchSemanticsNode().config) return false
+    button.performSemanticsAction(SemanticsActions.OnClick)
+    return true
+  }
+
+  /**
    * The Sync tab asks for Health Connect access, which opens the system's screen over the app, and
    * a slow emulator can stack a launcher "isn't responding" dialog on top. Press back until the app
    * is in front on two checks in a row, since the system screen can open after the first one.
@@ -147,18 +158,19 @@ class EmulatorSteps(
     beforeAttempt: () -> Boolean = { true },
   ) {
     repeat(LOGIN_ATTEMPTS) { attempt ->
+      if (isPasswordStep()) press("Change")
       compose.onNodeWithText("Server URL").performTextReplacement(serverUrl)
       if (!beforeAttempt()) return@repeat
       enterText(IDENTIFIER_LABEL, username)
       if (screenshots && attempt == 0) screenshot("login")
       if (!holdsServerUrl(serverUrl)) return@repeat
-      compose.onNode(hasText("Continue") and hasClickAction()).performScrollTo().performClick()
+      if (!press("Continue")) return@repeat
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isPasswordStep() || isEmptyLoginForm() }
       if (!isPasswordStep()) return@repeat
       enterText("Password", password)
       if (screenshots && attempt == 0) screenshot("login-password")
       if (!isPasswordStep() || !holdsServerUrl(serverUrl)) return@repeat
-      compose.onNode(hasText("Login") and hasClickAction()).performScrollTo().performClick()
+      if (!press("Login")) return@repeat
       compose.waitUntil(LOGIN_TIMEOUT_MS) { done() || isEmptyLoginForm() }
       if (done()) return
     }
