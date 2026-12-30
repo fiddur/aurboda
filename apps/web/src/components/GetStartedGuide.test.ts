@@ -34,8 +34,9 @@ const NEW_ACCOUNT = {
 let root: HTMLElement
 let client: QueryClient
 
+/** An answer can start the next request, so it is over once a few rounds in a row have none under way. */
 const settle = async () => {
-  for (let round = 0; round < 6; round++) {
+  for (let idle = 0; idle < 3; idle = client.isFetching() + client.isMutating() > 0 ? 0 : idle + 1) {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))))
   }
 }
