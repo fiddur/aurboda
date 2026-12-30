@@ -12,7 +12,9 @@ export const WAYS_IN_HOLD_MS = 60_000
 export const WAYS_IN_BUSY_ERROR =
   'Another change to how you sign in is still being saved, so nothing was changed. Try again in a moment.'
 
-export const SIGNED_OUT_ERROR = 'You were signed out meanwhile, so nothing was changed. Sign in again.'
+/** The session may also have been replaced: by a password change in the same browser, which goes on with a new one. */
+export const SIGNED_OUT_ERROR =
+  'Your session was ended or replaced meanwhile, so nothing was changed. Try again; you may have to sign in first.'
 
 /**
  * Lets the changes to how one account signs in run one after the other, so that each sees the result of the one

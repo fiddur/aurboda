@@ -131,7 +131,7 @@ sees the result of the change before it.
 A change waits up to 10 seconds for its turn, then it answers `503` and changes nothing: try again. One whose
 session was ended while it waited answers `401` and changes nothing either. A reset by email goes before the
 changes that wait in Settings; when it has to give up, its link stays unused. Signing in, adding a passkey or a
-provider, and **Sign out everywhere** never wait.
+provider, **Sign out everywhere** and what an admin does (signing a user out, turning a provider off) never wait.
 
 The order is kept in the backend process, so it is not shared between the two versions that run during a
 deploy. A change that hangs keeps the others out for a minute at most; after that they can go ahead.

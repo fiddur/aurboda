@@ -67,7 +67,7 @@ describe('createWaysIn', () => {
     await flush()
     const waiting = [
       waysIn.changeSignedIn('alice', 'a', step('second')),
-      waysIn.changeSignedIn('alice', 'a', step('third')),
+      waysIn.changeSignedIn('alice', 'another session', step('third')),
       waysIn.change('alice', step('reset')),
     ]
     await flush()
