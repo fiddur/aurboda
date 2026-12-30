@@ -415,19 +415,45 @@ describe('OIDC flow service', () => {
       expect(await service.exchange(code, verifier())).toEqual({ ok: false })
     })
 
-    test('the session counts from when the provider vouched, not from the trade', async () => {
-      const { advance, createToken, service, memory, startAndCallback, verifier } = setup()
-      await memory.store.insertOidcLink({
-        email: null,
-        issuer: 'https://accounts.google.com',
-        provider_id: 'google',
-        subject: 'sub-1',
-        username: 'ada',
+    describe('with a provider that takes 5 s to confirm its answer', () => {
+      const slow = async () => {
+        const s = setup()
+        await s.memory.store.insertOidcLink({
+          email: null,
+          issuer: 'https://accounts.google.com',
+          provider_id: 'google',
+          subject: 'sub-1',
+          username: 'ada',
+        })
+        s.exchange.mockImplementationOnce(async () => {
+          s.advance(5000)
+          return identity()
+        })
+        const code = fragmentCode(await s.startAndCallback())
+        return { ...s, code, trade: () => s.service.exchange(code, s.verifier()) }
+      }
+
+      test('the session counts from when the answer arrived', async () => {
+        const { advance, createToken, trade } = await slow()
+        advance(30_000)
+        expect(await trade()).toMatchObject({ ok: true })
+        expect(createToken).toHaveBeenCalledExactlyOnceWith('ada', { issuedAt: T0 })
       })
-      const code = fragmentCode(await startAndCallback())
-      advance(30_000)
-      expect(await service.exchange(code, verifier())).toMatchObject({ ok: true })
-      expect(createToken).toHaveBeenCalledExactlyOnceWith('ada', { issuedAt: T0 })
+
+      test('the code is good for its whole 60 seconds', async () => {
+        const { advance, trade } = await slow()
+        advance(60_000)
+        expect(await trade()).toMatchObject({ ok: true })
+      })
+
+      test('a code of an older version counts from when it was made', async () => {
+        const { code, createToken, memory, trade } = await slow()
+        memory.codes.get(hashOidcSecret(code))!.answered_at = null
+        expect(await trade()).toMatchObject({ ok: true })
+        expect(createToken).toHaveBeenCalledExactlyOnceWith('ada', {
+          issuedAt: new Date(T0.getTime() + 5000),
+        })
+      })
     })
 
     test('a signup code cannot be traded for a session', async () => {

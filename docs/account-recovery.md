@@ -219,8 +219,9 @@ start): the one that sets the password knows at once, another learns within two 
 a deploy, an older version still running does not check the time until it stops, and a sign-in made
 on it right after a reset is refused by the new version, so sign in once more.
 
-A sign-in counts from just before its password, passkey, provider or emailed link was checked, not from when it is
-answered. So a sign-in that is under way when the sessions are ended ends with them.
+A sign-in counts from just before its password, passkey or emailed link was checked, not from when it is answered; one
+with a provider counts from when the provider sent the person back. So a sign-in that is under way when the sessions
+are ended ends with them.
 
 What it does not cover:
 

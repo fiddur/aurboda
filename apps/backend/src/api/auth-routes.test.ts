@@ -374,6 +374,20 @@ describe('POST /login', () => {
       clock.now += 1
       expect((await signIn()).status).toBe(200)
     })
+
+    test('nor does it clear the failed ones before it', async () => {
+      const { endSessions, signIn } = setup()
+      vi.mocked(db.isInvalidPasswordError).mockReturnValue(true)
+      vi.mocked(db.loginToUserDb).mockRejectedValue(new Error('bad password'))
+      const fail = async (times: number) => {
+        for (let i = 0; i < times; i++) expect((await signIn()).status).toBe(401)
+      }
+      await fail(RATE_LIMITS.failed_logins_by_username.free_failures)
+      vi.mocked(db.loginToUserDb).mockImplementationOnce(async () => endSessions())
+      await fail(1)
+      await fail(1)
+      expect((await signIn()).status).toBe(429)
+    })
   })
 
   test('trims the username but sends the password exactly as typed', async () => {
