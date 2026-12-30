@@ -57,9 +57,9 @@ The bar is not there while you are in a workout (`/strength/live`, `/strength/lo
 the open menu lie over it. The on-screen keyboard covers it. The pages are chosen by `bottomBarLinks` in
 `apps/web/src/components/nav-links.ts`, and where the bar shows by `shouldShowBottomBar` in `apps/web/src/shell.ts`.
 
-A page keeps clear of the bar by itself: the CSS property `--bottom-bar-height` (the safe area of the phone included) is
-set only while there is a bar, and the page content ends that far up. Something fixed to the bottom of the screen
-adds it to its own `bottom`.
+A page keeps clear of the bar by itself: the CSS property `--bottom-bar-height` (with the phone's safe area, where the
+browser reports one) is set only while there is a bar, and the page content ends that far up. Something fixed to the
+bottom of the screen adds it to its own `bottom`.
 
 The [Android app](../android-app.md#navigation) has its own bottom bar and an Add tab, so its embedded pages never show this one.
 
@@ -108,6 +108,34 @@ star to [pin it](#pinning-pages). Turn
 off the pages you never use and the menus get shorter: someone who only cares about sleep and meals
 can hide the rest, and someone who uses everything keeps it all. Every switch saves at once, and
 **Show all pages** turns them all back on.
+
+### Choosing by what you track
+
+At the top of the section, **What are you tracking?** sets the switches in one go. Pick one or more areas and press
+**Tailor my menu**:
+
+| Area                   | Pages                                               |
+| ---------------------- | --------------------------------------------------- |
+| Sleep and health       | Timeline, Chart, Analyze, Goals, Reports, Tests     |
+| Strength and fitness   | Strength, Fitness, Training load                    |
+| Running and endurance  | Training load, Routes, Segments, Places             |
+| Nutrition              | Meals                                               |
+| Journal and habits     | Journal, Check-ins, People, Reminders               |
+| Screen time and media  | Screen time, Media                                  |
+| Sharing and challenges | Feed, Dashboards, Challenges                        |
+| Everything             | Every page; it cannot be combined with another area |
+
+- **The pages of the areas you pick show**, also one you had hidden by hand. The pages of the other areas are hidden.
+- **The basics stay**: Add, Timeline, Data, Chart, Analyze, Goals, Data sources, Activity types and Metric types are never
+  hidden this way, though their own switches still hide them.
+- **Pages in no area** (Rules, and the app's Audit log) stay as you have them, except that Everything shows them.
+- **Without any pin**, the main page of each area is [pinned](#pinning-pages), at most four: Timeline, Strength, Routes,
+  Meals, Journal, Screen time, Feed. Pins you have are left alone, and Everything pins nothing.
+
+The areas follow the switches: one counts as picked when none of its pages, the basics aside, is hidden. New accounts
+get the same question as the first step of the [Get started guide](dashboard.md#get-started-guide). The areas are
+`FOCUS_AREAS` in `apps/web/src/components/menu-focus.ts`; what is saved is only `hidden_pages` and `pinned_pages`, so an
+API client tailors the menu by setting those two.
 
 ### What hiding does
 

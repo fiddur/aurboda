@@ -94,7 +94,7 @@ describe('get_media_summary', () => {
     [{ by: 'track' }, 'view "summary" does not take by.'],
     [{ view: 'top' }, 'view "top" needs by.'],
     [{ by: 'track', kinds: 'music', view: 'top' }, 'view "top" does not take kinds.'],
-    [{ by: 'track', limit: 51, view: 'top' }, 'Too big: expected number to be <=50'],
+    [{ by: 'track', limit: 51, view: 'top' }, 'Too big: expected number to be <=50 at limit'],
   ])('refuses %j before it reads anything', async (params, error) => {
     expect(await call('get_media_summary', { ...RANGE, ...params })).toEqual({ error })
     expect(getMediaSummary).not.toHaveBeenCalled()

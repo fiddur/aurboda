@@ -47,10 +47,15 @@ import { TimelineLegend } from './TimelineLegend'
 import { buildTooltipHtml } from './tooltipBuilder'
 import { useTimelineContextMenu } from './useTimelineContextMenu'
 import { useTimelineData } from './useTimelineData'
-import { followViewHash, openViewFromHash, useTimelineNavigation } from './useTimelineNavigation'
+import {
+  followViewHash,
+  keepViewHash,
+  openViewFromHash,
+  useTimelineNavigation,
+} from './useTimelineNavigation'
 import { HORIZONTAL_MARGIN, useTimelineZoom, VERTICAL_MARGIN } from './useTimelineZoom'
 import { layoutVerticalTracks, verticalTrackSpecs } from './verticalLayout'
-import { buildViewHash, getDefaultOrientation, isTodayEntry, replaceViewHash } from './viewHash'
+import { buildViewHash, getDefaultOrientation, replaceViewHash } from './viewHash'
 import './style.css'
 
 // eslint-disable-next-line complexity -- D3 visualization component
@@ -200,15 +205,7 @@ export const Timeline = () => {
     return () => window.removeEventListener('hashchange', followAddress)
   }, [])
 
-  // The menu's plain /timeline link takes the hash off without changing `url` when the router already holds it.
-  useEffect(() => {
-    const restoreHash = () =>
-      setTimeout(() => {
-        if (!window.location.hash && !isTodayEntry()) replaceViewHash(timelinePath.current, shownHash())
-      })
-    window.addEventListener('click', restoreHash)
-    return () => window.removeEventListener('click', restoreHash)
-  }, [])
+  useEffect(() => keepViewHash(timelinePath.current, shownHash), [])
 
   // Sync view state + orientation → URL hash
   useSignalEffect(() => replaceViewHash(timelinePath.current, shownHash()))

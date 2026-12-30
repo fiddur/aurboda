@@ -82,7 +82,7 @@ describe('query_screen_time', () => {
     [{ view: 'buckets' }, 'view "buckets" needs bucket.'],
     [{ titles: 3, view: 'top_apps' }, 'view "top_apps" does not take titles.'],
     [{ bucket: '1d', view: 'uncategorized_apps' }, 'view "uncategorized_apps" does not take bucket.'],
-    [{ limit: 51, view: 'top_apps' }, 'Too big: expected number to be <=50'],
+    [{ limit: 51, view: 'top_apps' }, 'Too big: expected number to be <=50 at limit'],
   ])('refuses %j before it reads anything', async (params, error) => {
     expect(await screenTime(params)).toEqual({ error })
     for (const read of [...Object.values(queries), getProductivityBucketed]) {

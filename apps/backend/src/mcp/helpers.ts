@@ -67,7 +67,9 @@ export const exactlyOneError = (given: Readonly<Record<string, unknown>>): strin
 
 /** What the REST schema of a view says about parameters that the tool's own schema let through. */
 export const schemaMessage = (error: z.ZodError): string =>
-  error.issues.map(({ message }) => message).join('; ')
+  error.issues
+    .map(({ message, path }) => (path.length === 0 ? message : `${message} at ${path.join('.')}`))
+    .join('; ')
 
 /**
  * Helper to parse optional ISO date string (for fields using plain z.string()).

@@ -512,6 +512,12 @@
   width: auto;
 }
 
+.menu-focus {
+  margin-bottom: 1.25rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
 .menu-pinned-count {
   margin: 0 0 0.75rem;
   color: var(--color-text-muted);
