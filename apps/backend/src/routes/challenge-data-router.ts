@@ -27,7 +27,7 @@ export const createChallengeDataRouter = (): TypedRouter => {
         if (!participation || participation.status === 'withdrawn') {
           return res.status(404).json({ error: 'Not found', success: false })
         }
-        const { buckets, last_updated, total } = await resolveMemberSeries(
+        const { baseline, buckets, current, last_updated, total } = await resolveMemberSeries(
           username,
           participation.spec,
           participation.start_ts,
@@ -44,6 +44,7 @@ export const createChallengeDataRouter = (): TypedRouter => {
           success: true,
           total,
           unit: participation.spec.unit,
+          ...(aggregation === 'pct_change' ? { baseline, current } : {}),
           ...(measure !== null ? { measure } : {}),
           ...(filter_field !== null ? { filter_field } : {}),
           ...(filter_value !== null ? { filter_value } : {}),

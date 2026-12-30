@@ -845,7 +845,12 @@ These `AppWidgetProvider`s live in `widget/`:
   signed-in user won (or tied for the win), 🥈 / 🥉 "You came 2nd/3rd" naming
   the winner when they made the podium, otherwise "<winner> won" with where the
   user finished (`challengeResultBanner`) — and medals in the rank column
-  (`rankLabel`; ranks are competition ranks, so equal totals share one). On a
+  (`rankLabel`; ranks are competition ranks, so equal totals share one). A
+  challenge scored by [improvement](features/challenges.md#improvement-in-percent)
+  shows each member's change ("+14.2%", `formatPercentChange`, the twin of the
+  one in `packages/api-spec`), "—" ranked last for a member without a start
+  value, "improvement" instead of the unit, and a chart that goes below 0 when a
+  line does (`raceRange`). On a
   2×2 cell the chart gives way to the banner + two rows
   (`planChallengeWidgetLayout(showResult = true)` → `showChart = false`). The
   widget flips to final standings as soon as `end_ts` passes, while the host's

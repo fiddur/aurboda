@@ -43,6 +43,16 @@ export const thisWeekRange = (from: Date = new Date()): DateRange => {
   return { end: toDateInput(sunday), start: toDateInput(monday) }
 }
 
+/** `from` through the same day three months on, or the last day of a month too short to have it. */
+export const threeMonthRange = (from: Date = new Date()): DateRange => {
+  const lastOfMonth = new Date(from.getFullYear(), from.getMonth() + 4, 0)
+  const day = Math.min(from.getDate(), lastOfMonth.getDate())
+  return {
+    end: toDateInput(new Date(lastOfMonth.getFullYear(), lastOfMonth.getMonth(), day)),
+    start: toDateInput(from),
+  }
+}
+
 /** The full calendar month containing `from`. */
 export const thisMonthRange = (from: Date = new Date()): DateRange => ({
   end: toDateInput(new Date(from.getFullYear(), from.getMonth() + 1, 0)),

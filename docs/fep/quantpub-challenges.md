@@ -98,8 +98,8 @@ id convention (§3), never on the type.
 | `attendees`           | Collection                       | RECOMMENDED. Current members with `totalItems` ([FEP-8a8e])                |
 | `joinMode`            | `free` \| `restricted` \| `none` | RECOMMENDED. `restricted`: the host approves; `none`: closed ([FEP-8a8e])  |
 | `quant:metric`        | string                           | REQUIRED. A [FEP-302f] §2.1 key (`steps`, `duration`, …) or `prefix:name`  |
-| `quant:unit`          | UCUM code                        | REQUIRED for an extension key, MUST be omitted or canonical for a bare key |
-| `quant:scoring`       | `sum` \| `count` \| `max`        | REQUIRED. How a member's samples become a score (§5)                       |
+| `quant:unit`          | UCUM code                        | REQUIRED for an extension key, MUST be omitted or canonical for a bare key; `%` with `percentChange` |
+| `quant:scoring`       | `sum` \| `count` \| `max` \| `percentChange` | REQUIRED. How a member's samples become a score (§5)          |
 | `quant:bucket`        | `1d` (default) \| `1h` \| `7d`   | OPTIONAL. The sample width standings are drawn at ([FEP-302f] §6 syntax)   |
 | `quant:structuredUrl` | URL                              | OPTIONAL. The §3 document, where the id convention does not apply          |
 | `content`             | HTML                             | RECOMMENDED. A readable summary for plain clients                          |
@@ -179,6 +179,12 @@ document whose `items` are the same documents without `joinToken` and
 `members`, which is how a peer discovers open challenges from people its users
 follow. An `unlisted` challenge is reachable
 by slug only and is not listed.
+
+A reader SHOULD name the scorings it knows in the list request, as
+`?scoring=sum,count,max,percentChange`. A host MUST leave `percentChange`
+challenges out of the list for a reader that does not name it: `sum`, `count`
+and `max` are the scorings every reader knows. A reader SHOULD skip an item it
+cannot read rather than refuse the list.
 
 `threadUrl` is OPTIONAL and present only where the host keeps a comment thread
 (§3.1). A member MUST only follow a `threadUrl` (and only trust an `id`) on the
@@ -371,6 +377,16 @@ condition is 404 too, [FEP-302f] §8.4):
 - `total` is the score so far under `scoring`: the samples' `sum`s added
   (`sum`), the samples counted (`count`), or the best sample (`max`). Without
   `total` the host computes it from the samples.
+- With `percentChange` the score is the member's improvement in percent of their
+  own start: `(level − baseline) / baseline × 100`. The entry then carries
+  `baseline` and `current`, the start value and the value now in the metric's own
+  unit (the challenge's and the series' `unit` is `%`). A sample's `sum` is the
+  change of the score in that bucket, in percentage points, so samples add up to
+  `total` as for `sum`; a sample MAY be negative. `baseline` MUST be greater than
+  0, and is absent or `null` while the member has none: such a member has no
+  score, whatever `total` says. RECOMMENDED: `baseline` is the member's latest
+  reading, or best result for a metric where only the best counts, in the 90 days
+  before `startTime`, else their level at the end of the first day that has one.
 - `series` is one [FEP-302f] §6.1 series. `offset` is seconds since the
   challenge `startTime`; a sample covers one `bucket` of the challenge's
   `timezone` starting at that offset, so a day sample's offset is that of the
@@ -382,7 +398,8 @@ condition is 404 too, [FEP-302f] §8.4):
 - `lastUpdated` is when the member's underlying data last changed, or `null`
   when there is none yet; it MUST NOT be the request time.
 - The entry MUST contain nothing outside the window and nothing but the one
-  metric. It is the only thing a challenge ever reads from a member.
+  metric, except the `baseline` of a `percentChange` challenge, which can be older.
+  It is the only thing a challenge ever reads from a member.
 
 The host SHOULD fetch entries at most every few minutes and MUST bound each
 fetch (timeout, size, no redirects, public addresses only). A fetch that fails
@@ -416,11 +433,13 @@ GET {apiBase}/public/{username}/challenges/{slug}/standings
 ```
 
 Members are ordered by `total` with competition ranking (equal totals share a
-rank). `stale` is `true` when the latest fetch failed and `total` is last-known.
-`samples` are the member's entry samples re-bucketed to `bucket`, so every
-member's chart lines up. A member who left is not listed. The standings of a
-`public` challenge MAY be cached briefly; those of an `unlisted` one MUST be
-`no-store`, since the slug is the only gate.
+rank). With `percentChange` a member also carries `baseline` and `current` from its
+entry, and one without a `baseline` has no score: it ranks after every member that
+has one, also one below 0, and SHOULD be shown without a number. `stale` is `true`
+when the latest fetch failed and `total` is last-known. `samples` are the member's
+entry samples re-bucketed to `bucket`, so every member's chart lines up. A member
+who left is not listed. The standings of a `public` challenge MAY be cached briefly;
+those of an `unlisted` one MUST be `no-store`, since the slug is the only gate.
 
 ### 7. Results
 
@@ -437,7 +456,9 @@ without is named in the text.
 ### 8. Privacy and trust (normative)
 
 1. **Joining is the member's choice**, and exposes exactly one metric over
-   exactly one window, through one URL only the host is told. Nothing in this
+   exactly one window, through one URL only the host is told; a `percentChange`
+   challenge also exposes the member's start value, which can be from before the
+   window, and a joiner SHOULD be told so before joining. Nothing in this
    proposal grants a host, or anyone, access to a member's posts, series or
    other metrics ([FEP-302f] §8).
 2. **Leaving is immediate.** Once a member leaves, its entry MUST 404 and the
@@ -472,6 +493,7 @@ proposal's ancestor, Aurboda-to-Aurboda only. The mapping:
 | `/.well-known/aurboda`, `product: "aurboda"`      | `/.well-known/quantpub`, `challenges: true`               |
 | `GET /public/{user}/{slug}` → `type: "challenge"` | `GET …/challenges/{slug}` → `kind: "challenge"`           |
 | `spec.pattern`, `spec.aggregation`, `spec.unit`   | `metric` (a §2.1 key), `scoring`, canonical unit          |
+| `aggregation: "pct_change"`, `baseline`, `current` | `scoring: "percentChange"`, `baseline`, `current`        |
 | `join_token`, `POST …/{slug}/members`             | `joinToken`, `POST …/challenges/{slug}/members`           |
 | `identity_base_url`, `display_name`               | `url`, `name`, OPTIONAL `actor`                           |
 | `data_endpoint_url` → `{ total, buckets }`        | `entryUrl` → `kind: "challengeEntry"` with §6.1 samples   |

@@ -14,7 +14,7 @@ import { apiErrorMessage, joinChallengeByUrl, previewChallenge } from '../../sta
 import { auth } from '../../state/auth'
 import { confirmedJoinTarget, hostProfileUrl, joinPagePath, parseJoinQuery } from './join-query'
 import { formatChallengeWindow } from './race-series'
-import { describeSpec } from './spec-label'
+import { describeSpecWithUnit, sharingNote } from './spec-label'
 import './style.css'
 
 const errorText = (error: unknown, fallback: string): string =>
@@ -111,14 +111,16 @@ function ChallengeJoinConfirm({
   safeChallengeUrl: string | null
 }) {
   const hostUrl = hostProfileUrl(challenge.share_url)
+  const note = sharingNote(challenge.spec)
   return (
     <div class="page challenges-page challenge-join-confirm">
       <h1>{challenge.name}</h1>
       <p>Hosted by {hostUrl ? <a href={hostUrl}>{challenge.host_handle}</a> : challenge.host_handle}</p>
       <p class="challenge-view-meta">
-        {describeSpec(challenge.spec)} ({challenge.spec.unit}) ·{' '}
+        {describeSpecWithUnit(challenge.spec)} ·{' '}
         {formatChallengeWindow(challenge.start_ts, challenge.end_ts, challenge.timezone)}
       </p>
+      {note && <p class="challenge-sharing-note">{note}</p>}
       <div class="challenge-view-actions">
         <button class="btn-primary" disabled={joining} onClick={onJoin}>
           {joining ? 'Joining…' : 'Join'}

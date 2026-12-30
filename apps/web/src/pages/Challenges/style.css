@@ -337,6 +337,38 @@
   flex: 1;
 }
 
+.challenge-row-actions a.btn-primary {
+  text-decoration: none;
+}
+
+.challenge-start-note,
+.challenge-sharing-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.public-challenge .challenge-view-actions:has(.challenge-sharing-note) {
+  flex-wrap: wrap;
+}
+
+.public-challenge .challenge-sharing-note {
+  flex-basis: 100%;
+}
+
+.challenge-join-confirm .challenge-sharing-note {
+  max-width: 40rem;
+  margin-bottom: 0.75rem;
+}
+
+.challenge-total-detail {
+  display: block;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
 .challenge-quick-spans {
   display: flex;
   gap: 0.5rem;

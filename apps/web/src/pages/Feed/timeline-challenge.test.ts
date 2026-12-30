@@ -3,12 +3,7 @@ import type { FeedStructuredChallenge, QuantStandingsMember } from '@aurboda/api
 import { describe, expect, test } from 'vitest'
 
 import { memberColor } from '../Challenges/member-colors'
-import {
-  challengeLink,
-  formatStandingTotal,
-  quantBucketSeconds,
-  standingsRaceSeries,
-} from './timeline-challenge'
+import { challengeLink, memberLabel, quantBucketSeconds, standingsRaceSeries } from './timeline-challenge'
 
 const START = '2026-11-01T00:00:00.000Z'
 
@@ -125,17 +120,37 @@ describe('standingsRaceSeries', () => {
   })
 })
 
-describe('formatStandingTotal', () => {
+describe('memberLabel', () => {
   test('uses the Aurboda spec when it rode along', () => {
-    expect(formatStandingTotal(payload(), 12345.6)).toBe((12346).toLocaleString())
+    expect(memberLabel(payload(), { total: 12345.6 })).toEqual({ total: (12346).toLocaleString() })
   })
 
   test('falls back to the wire unit without one', () => {
     const base = payload()
     const bare = payload({ challenge: { ...base.challenge, aurboda: undefined, unit: 'm' } })
-    expect(formatStandingTotal(bare, 1500.2)).toBe(`${(1500).toLocaleString()} m`)
+    expect(memberLabel(bare, { total: 1500.2 })).toEqual({ total: `${(1500).toLocaleString()} m` })
     const unitless = payload({ challenge: { ...base.challenge, aurboda: undefined, unit: undefined } })
-    expect(formatStandingTotal(unitless, 7)).toBe('7')
+    expect(memberLabel(unitless, { total: 7 })).toEqual({ total: '7' })
+  })
+
+  test('an improvement, with the spec and without', () => {
+    const { aurboda: _, ...rest } = payload().challenge
+    const spec = {
+      aggregation: 'pct_change' as const,
+      bucket_size: 'auto' as const,
+      pattern: 'strength_score',
+      source_type: 'metric' as const,
+      unit: '%',
+    }
+    const improvement = { ...rest, scoring: 'percentChange' as const, unit: '%' }
+    const improved = { baseline: 62, current: 71, total: 14.52 }
+    expect(memberLabel(payload({ challenge: { ...improvement, aurboda: { spec } } }), improved)).toEqual({
+      detail: '62 → 71',
+      total: '+14.5%',
+    })
+    const bare = payload({ challenge: improvement })
+    expect(memberLabel(bare, improved)).toEqual({ total: '+14.5%' })
+    expect(memberLabel(bare, { total: 0 })).toEqual({ total: '—' })
   })
 })
 
