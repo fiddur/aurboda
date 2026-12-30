@@ -51,6 +51,7 @@ const trend = (over: Partial<TrendGoalProgress> = {}): TrendGoalProgress => ({
   id,
   min: 4,
   pattern: 'running',
+  pattern_name: 'Running',
   source_type: 'activity_type',
   ...over,
 })
@@ -276,6 +277,7 @@ describe('goalPreviewBodySchema', () => {
     ['such a window of a measure', { ...measureGoal, window: '99999999d' }],
     ['a trend without a pattern', { ...trendGoal, pattern: '' }],
     ['a half-life of part of a day', { ...trendGoal, half_life_days: 7.5 }],
+    ['a half-life of more than ten years', { ...trendGoal, half_life_days: 3651 }],
     ['a filter without its value', { ...measureGoal, filter_field: 'sets.exercise' }],
     [
       'a muscle group with a measure that is not summed',
@@ -305,5 +307,11 @@ describe('trendGoalTitle', () => {
     const goal = { measure: 'e1rm', pattern: 'strength_training', source_type: 'activity_type' } as const
     assert.equal(trendGoalTitle(goal), 'Strength Training · Best e1RM')
     assert.equal(trendGoalTitle({ ...goal, filter_value: 'Bench Press' }), 'Bench Press · Best e1RM')
+  })
+
+  it('uses the name the source has been given', () => {
+    const goal = { pattern: 'strength_training', pattern_name: 'Gym', source_type: 'activity_type' } as const
+    assert.equal(trendGoalTitle(goal), 'Gym')
+    assert.equal(trendGoalTitle({ ...goal, measure: 'e1rm' }), 'Gym · Best e1RM')
   })
 })

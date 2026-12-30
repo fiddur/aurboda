@@ -96,7 +96,7 @@ beforeEach(() => {
   mocks.fetchActivityFieldValues.mockResolvedValue({ values: [{ value: 'Bench Press' }] })
   mocks.fetchActivityTypeDefinitions.mockResolvedValue([strength, running])
   mocks.fetchCustomMetrics.mockResolvedValue([])
-  mocks.previewGoal.mockResolvedValue({ current: 3.2, unit: 'per month' })
+  mocks.previewGoal.mockResolvedValue({ current: 3.2, title: 'Running', unit: 'per month' })
 })
 afterEach(() => {
   render(null, root)
@@ -158,6 +158,20 @@ describe('NewGoalForm', () => {
     act(() => control('Activity type')!.click())
     type('Activity type', 'jogging')
     expect(root.querySelector('.metric-picker-dropdown')!.textContent).toBe('No matching types')
+
+    const failed = vi.fn((e: ErrorEvent) => e.preventDefault())
+    window.addEventListener('error', failed)
+    for (const key of ['ArrowDown', 'Enter']) {
+      act(
+        () =>
+          void control('Activity type')!.dispatchEvent(
+            new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }),
+          ),
+      )
+    }
+    window.removeEventListener('error', failed)
+    expect(failed).not.toHaveBeenCalled()
+    expect(onCreate).not.toHaveBeenCalled()
   })
 
   it('follows a measure of an exercise, whose trend has no period or aggregation', async () => {
@@ -234,7 +248,7 @@ describe('the current value', () => {
   })
 
   it('never shows the value of the definition before', async () => {
-    mocks.previewGoal.mockResolvedValue({ current: 41_000, unit: 'count' })
+    mocks.previewGoal.mockResolvedValue({ current: 41_000, title: 'Steps', unit: 'count' })
     await open()
     expect(current()).toBe('Current: 41,000')
     type('Window', '')

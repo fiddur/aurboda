@@ -179,11 +179,9 @@ export function ActivityTypePicker({
       setHighlightedIndex((i) => Math.max(i - 1, 0))
     } else if (e.key === 'Enter' && isOpen && (totalItems > 0 || inputValue.trim())) {
       e.preventDefault()
-      if (highlightedIndex < filtered.length) {
-        select(filtered[highlightedIndex].name)
-      } else if (isNewType) {
-        select(snakeInput)
-      }
+      const chosen = filtered[highlightedIndex]
+      if (chosen) select(chosen.name)
+      else if (isNewType) select(snakeInput)
     } else if (e.key === 'Escape') {
       if (isOpen) {
         e.stopPropagation()

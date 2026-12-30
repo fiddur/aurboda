@@ -67,7 +67,7 @@ vi.mock('../services/goal-streaks.ts', () => ({
 vi.mock('../services/goals.ts', () => ({
   getGoalPreview: async (user: string, definition: unknown) => {
     store.previewed.push({ definition, user })
-    return { current: 3.2, unit: 'per month' }
+    return { current: 3.2, title: 'Running', unit: 'per month' }
   },
   getGoalsProgress: async () => [],
 }))
@@ -406,7 +406,7 @@ describe('POST /goals/preview', () => {
   test('answers the current value of a goal that is not saved', async () => {
     const res = await preview({ goal_type: 'trend', pattern: 'running', source_type: 'activity_type' })
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ current: 3.2, success: true, unit: 'per month' })
+    expect(res.body).toEqual({ current: 3.2, success: true, title: 'Running', unit: 'per month' })
     expect(store.previewed).toEqual([
       {
         definition: {
@@ -424,6 +424,10 @@ describe('POST /goals/preview', () => {
   test.each([
     ['a window that is not a duration', { goal_type: 'metric', metric: 'steps', window: 'a week' }],
     ['a window that no date can hold', { goal_type: 'metric', metric: 'steps', window: '99999999d' }],
+    [
+      'a trend slower than ten years',
+      { goal_type: 'trend', half_life_days: 3651, pattern: 'running', source_type: 'activity_type' },
+    ],
     ['a trend without a pattern', { goal_type: 'trend', pattern: '', source_type: 'activity_type' }],
     [
       'a filter without its value',

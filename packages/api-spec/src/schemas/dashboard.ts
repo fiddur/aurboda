@@ -7,7 +7,7 @@ import { activityImpactTypeSchema } from './correlations.ts'
 import { JOURNAL_BREAKDOWN_NOTE, journalChartFilterShape } from './journal-chart.ts'
 import { mediaPlaySourceSchema } from './media.ts'
 import { ianaTimezoneSchema } from './timezone.ts'
-import { trendMeasureShape, trendMissingDaysSchema } from './trends.ts'
+import { halfLifeDaysSchema, trendMeasureShape, trendMissingDaysSchema } from './trends.ts'
 
 export const builtinDashboardMetrics = [
   'hrv_7day',
@@ -141,7 +141,7 @@ export const trendChartConfigSchema = z
       .enum(['daily', 'weekly', 'monthly'])
       .optional()
       .meta({ description: 'Display period for rate' }),
-    half_life_days: z.number().int().positive().optional().meta({ description: 'EMA half-life in days' }),
+    half_life_days: halfLifeDaysSchema.int().optional().meta({ description: 'EMA half-life in days' }),
     lookback_days: chartLookbackDaysSchema
       .optional()
       .meta({ description: `Days of data to analyze; ${chartLookbackAllTimeNote}` }),

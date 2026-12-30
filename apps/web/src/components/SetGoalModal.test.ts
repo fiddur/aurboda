@@ -65,7 +65,7 @@ beforeEach(() => {
   document.body.append(root)
   mocks.fetchUserSettings.mockResolvedValue({ goals: [other] })
   mocks.updateUserSettings.mockImplementation(async (body: object) => body)
-  mocks.previewGoal.mockResolvedValue({ current: 6120, unit: 'count' })
+  mocks.previewGoal.mockResolvedValue({ current: 6120, title: 'Steps', unit: 'count' })
 })
 afterEach(() => {
   act(() => render(null, root))
@@ -86,9 +86,10 @@ describe('SetGoalModal', () => {
   })
 
   it('has no window for a trend', async () => {
-    mocks.previewGoal.mockResolvedValue({ current: 12.5, unit: 'per month' })
+    mocks.previewGoal.mockResolvedValue({ current: 12.5, title: 'My coffee', unit: 'per month' })
     await open(coffee)
     expect(root.textContent).toContain('Count per month, 15-day half-life')
+    expect(root.querySelector('.set-goal-label')!.textContent).toBe('My coffee')
     expect(field('Min')).not.toBeNull()
     expect(field('Window')).toBeNull()
   })
@@ -108,6 +109,12 @@ describe('SetGoalModal', () => {
     expect(onClose).not.toHaveBeenCalled()
     await press('Done')
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('names the goal by itself when its value cannot be had', async () => {
+    mocks.previewGoal.mockRejectedValue(new Error('offline'))
+    await open(coffee)
+    expect(root.querySelector('.set-goal-label')!.textContent).toBe('Coffee')
   })
 
   it('keeps what was typed when the save fails', async () => {

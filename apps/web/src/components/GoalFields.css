@@ -1,3 +1,7 @@
+.saved-fields {
+  display: contents;
+}
+
 .goal-fields,
 .goal-target-fields {
   display: flex;

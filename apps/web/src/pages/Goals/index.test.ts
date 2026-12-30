@@ -104,7 +104,7 @@ beforeEach(() => {
   mocks.fetchActivityTypeDefinitions.mockResolvedValue([])
   mocks.fetchActivityFieldValues.mockResolvedValue({ values: [] })
   mocks.fetchCustomMetrics.mockResolvedValue([])
-  mocks.previewGoal.mockResolvedValue({ current: 3.2, unit: 'per month' })
+  mocks.previewGoal.mockResolvedValue({ current: 3.2, title: 'Sauna', unit: 'per month' })
 })
 afterEach(() => {
   render(null, root)
@@ -320,6 +320,55 @@ describe('editing a goal', () => {
 
     await click(buttonIn(editor('Weight'), 'Save'))
     expect(stored).toEqual([steps, { ...weight, max: 80 }])
+  })
+
+  describe('while a save is under way', () => {
+    const startSave = async () => {
+      let answer!: (error?: Error) => void
+      const saveNow = mocks.updateUserSettings.getMockImplementation()!
+      mocks.updateUserSettings.mockImplementationOnce(async (body: { goals: Goal[] }) => {
+        const error = await new Promise<Error | undefined>((resolve) => (answer = resolve))
+        if (error) throw error
+        return saveNow(body)
+      })
+      await open()
+      await click(named('Edit Weight'))
+      type(field(editor('Weight'), 'Max'), '80')
+      press(field(editor('Weight'), 'Max'), 'Enter')
+      act(() => editor('Weight').requestSubmit())
+      await settle()
+      return async (error?: Error) => {
+        answer(error)
+        await settle()
+      }
+    }
+    const fields = () => editor('Weight').querySelector('fieldset')!
+
+    it('takes no typing, and has the focus where it was when it fails', async () => {
+      const finish = await startSave()
+      expect(fields().disabled).toBe(true)
+      // jsdom leaves the focus in a field that is disabled; a browser does not.
+      act(() => field(editor('Weight'), 'Max').blur())
+
+      await finish(new Error('The server said no'))
+      expect(fields().disabled).toBe(false)
+      expect(document.activeElement).toBe(field(editor('Weight'), 'Max'))
+    })
+
+    it('does not close an editor that was opened anew', async () => {
+      const finish = await startSave()
+      await click(buttonIn(editor('Weight'), 'Cancel'))
+      await click(named('Edit Weight'))
+      const max = field(editor('Weight'), 'Max')
+      type(max, '90')
+
+      await finish()
+      expect(stored).toEqual([steps, { ...weight, max: 80 }])
+      expect(status()).toBe('Goal saved')
+      expect(field(editor('Weight'), 'Max')).toBe(max)
+      expect(max.value).toBe('90')
+      expect(document.activeElement).toBe(max)
+    })
   })
 
   it('says so when the goal was deleted elsewhere, and keeps the draft', async () => {

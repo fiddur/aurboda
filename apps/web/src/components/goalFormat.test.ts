@@ -35,6 +35,7 @@ const trend: GoalProgress = {
   id: ID,
   max: 0.7,
   pattern: 'coffee',
+  pattern_name: 'Morning coffee',
   source_type: 'activity_type',
 }
 
@@ -63,9 +64,9 @@ describe('goalFormat', () => {
     expect(goalFormat({ ...metric, losing_tomorrow: 0 }).losingTomorrow).toBe('')
   })
 
-  test('trend goals name their source in words, with display period and display unit, and lose nothing', () => {
+  test('trend goals use the name of their source, with display period and display unit, and lose nothing', () => {
     const f = goalFormat(trend)
-    expect(f.label).toBe('Coffee')
+    expect(f.label).toBe('Morning coffee')
     expect(f.windowLabel).toBe('monthly')
     expect(f.format(0.5)).toBe('0.50 per month')
     expect(f.losingTomorrow).toBe('')

@@ -175,7 +175,7 @@ describe('goal preview integration', () => {
     const [progress] = await getGoalsProgress(user)
 
     expect(preview.current).toBeGreaterThan(0)
-    expect(preview).toEqual({ current: progress.current, unit: 'per month' })
+    expect(preview).toEqual({ current: progress.current, title: 'Running', unit: 'per month' })
   })
 
   test('a metric total: the progress of the same goal once stored', async () => {
@@ -190,7 +190,7 @@ describe('goal preview integration', () => {
     await insertGoal(user, { ...definition, id, min: 70_000 })
     const [progress] = await getGoalsProgress(user)
 
-    expect(preview).toEqual({ current: 9_000, unit: 'count' })
+    expect(preview).toEqual({ current: 9_000, title: 'Steps', unit: 'count' })
     expect(preview.current).toBe(progress.current)
   })
 
@@ -201,6 +201,7 @@ describe('goal preview integration', () => {
     )
     expect(await getGoalPreview(getTestUser(), { goal_type: 'metric', metric: 'steps', window })).toEqual({
       current: 0,
+      title: 'Steps',
       unit: 'count',
     })
   })

@@ -88,7 +88,9 @@ export const goalFormat = (progress: GoalProgress): GoalFormat => {
   }
 }
 
-export const goalLabel = (goal: Goal): string => {
+/** The goal's name; its progress knows the names given to activity types and metrics. */
+export const goalLabel = (goal: Goal, progress?: GoalProgress): string => {
+  if (progress) return goalFormat(progress).label
   switch (goal.goal_type) {
     case 'trend':
       return trendGoalTitle(goal)

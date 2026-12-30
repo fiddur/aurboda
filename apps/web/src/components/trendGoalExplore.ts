@@ -3,7 +3,6 @@ import type { TrendGoal } from '@aurboda/api-spec'
 import { buildChartUrl } from '../utils/chart-url'
 import { trendAggregationOf } from './trendGoalEdits'
 
-/** The goal's trend in the Chart Explorer. */
 export const trendGoalExploreHref = (goal: TrendGoal): string =>
   buildChartUrl({
     ...(goal.measure

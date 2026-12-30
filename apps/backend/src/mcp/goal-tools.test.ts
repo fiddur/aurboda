@@ -5,7 +5,7 @@ import type { McpServer } from './helpers.ts'
 import { registerSettingsTools } from './settings-tools.ts'
 
 vi.mock('../services/goals.ts', () => ({
-  getGoalPreview: vi.fn(async () => ({ current: 3.2, unit: 'per month' })),
+  getGoalPreview: vi.fn(async () => ({ current: 3.2, title: 'Running', unit: 'per month' })),
   getGoalsProgress: vi.fn(async () => [{ current: 3 }]),
 }))
 vi.mock('../services/goal-streaks.ts', () => ({ getGoalStreaks: vi.fn(async () => [{ completed_days: 4 }]) }))
@@ -58,6 +58,7 @@ describe('get_goals', () => {
     expect(await getGoals({ goal: GOAL, view: 'preview' })).toEqual({
       current: 3.2,
       success: true,
+      title: 'Running',
       unit: 'per month',
     })
     expect(getGoalPreview).toHaveBeenLastCalledWith('alice', GOAL)

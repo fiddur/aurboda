@@ -3,13 +3,12 @@ import type { Goal } from '@aurboda/api-spec'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { orderGoals } from '../../components/goalEditing'
-import { goalLabel } from '../../components/goalFormat'
 import { createLatestWinsSaver } from '../../components/latestWinsSaver'
 import { useSaveGoals } from '../../components/useSaveGoals'
 import { requestErrorMessage } from '../../state/api'
 
 /** The goals in the order the user gives them: a move shows at once and is saved as it is made. */
-export const useGoalOrder = (goals: Goal[]) => {
+export const useGoalOrder = (goals: Goal[], labelOf: (goal: Goal) => string) => {
   const { mutateAsync } = useSaveGoals()
   // The order given here, until the server's has it. In a ref too, since a second move can come before the
   // first one is rendered.
@@ -50,7 +49,7 @@ export const useGoalOrder = (goals: Goal[]) => {
     const next = ids.toSpliced(from, 1).toSpliced(index, 0, id)
     show(next)
     setError(undefined)
-    setMoved(`${goalLabel(current[from])} moved to ${index + 1} of ${ids.length}`)
+    setMoved(`${labelOf(current[from])} moved to ${index + 1} of ${ids.length}`)
     saver.submit(next)
   }
 

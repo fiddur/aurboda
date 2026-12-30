@@ -25,7 +25,12 @@ import {
   metricTypeSchema,
   toDisplayName,
 } from './common.ts'
-import { trendMeasureShape, trendDisplayPeriodSchema, trendSourceTypeSchema } from './trends.ts'
+import {
+  halfLifeDaysSchema,
+  trendMeasureShape,
+  trendDisplayPeriodSchema,
+  trendSourceTypeSchema,
+} from './trends.ts'
 
 /**
  * Duration string for goal window (e.g., '7d', '2w', '1M').
@@ -112,7 +117,7 @@ const trendGoalObject = z.object({
     .default('monthly')
     .meta({ description: 'Display period for the trend value' }),
   goal_type: z.literal('trend').meta({ description: 'Goal type discriminant' }),
-  half_life_days: z.number().positive().default(15).meta({ description: 'EMA half-life in days' }),
+  half_life_days: halfLifeDaysSchema.default(15).meta({ description: 'EMA half-life in days' }),
   id: z.string().uuid().meta({ description: 'Unique identifier for the goal' }),
   max: z.number().optional().meta({ description: 'Maximum target value' }),
   min: z.number().optional().meta({ description: 'Minimum target value' }),
@@ -144,9 +149,14 @@ const trendSourceTitle = ({ pattern, source_type }: Pick<TrendGoal, 'pattern' | 
 export const trendGoalTitle = ({
   filter_value,
   measure,
+  pattern_name,
   ...source
-}: Pick<TrendGoal, 'filter_value' | 'measure' | 'pattern' | 'source_type'>): string =>
-  measure ? measureGoalTitle(measure, filter_value, trendSourceTitle(source)) : trendSourceTitle(source)
+}: Pick<TrendGoal, 'filter_value' | 'measure' | 'pattern' | 'source_type'> & {
+  pattern_name?: string
+}): string => {
+  const name = pattern_name ?? trendSourceTitle(source)
+  return measure ? measureGoalTitle(measure, filter_value, name) : name
+}
 
 export const measureGoalAggregationSchema = z.enum(['max', 'sum']).meta({
   id: 'MeasureGoalAggregation',
@@ -268,6 +278,7 @@ export type GoalPreviewBody = z.infer<typeof goalPreviewBodySchema>
 export const goalPreviewResponseSchema = baseResponseSchema
   .extend({
     current: z.number().meta({ description: 'The value a goal with this definition would have now' }),
+    title: z.string().meta({ description: "The goal's name, as the Goals page and the widget show it" }),
     unit: z.string().meta({
       description:
         "Unit of the value: the metric's storage unit, the measure's unit, or the trend's display unit such as 'per month'",
@@ -342,6 +353,7 @@ export const trendGoalProgressSchema = z
     max: z.number().optional(),
     min: z.number().optional(),
     pattern: z.string().meta({ description: 'Source pattern name' }),
+    pattern_name: z.string().meta({ description: "The activity type's or metric's display name" }),
     source_type: goalTrendSourceTypeSchema,
     ...trendMeasureShape,
   })

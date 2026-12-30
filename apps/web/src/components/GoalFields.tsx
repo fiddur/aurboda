@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact'
+
 import {
   activityMeasureUnits,
   type Goal,
@@ -5,7 +7,7 @@ import {
   type TrendGoal,
   validMetrics,
 } from '@aurboda/api-spec'
-import { useId } from 'preact/hooks'
+import { useId, useLayoutEffect, useRef } from 'preact/hooks'
 
 import { metricLabels } from '../utils/metricLabels'
 import { getDisplayUnit, type GoalField, isMissingBounds, toDisplayValue } from './goalEditing'
@@ -129,7 +131,6 @@ function WindowField({
   )
 }
 
-/** What the goal measures. */
 function GoalDefinitionFields({ goal, onEdit }: Pick<GoalFieldsProps, 'goal' | 'onEdit'>) {
   const measurable = useMeasurableTypes()
   switch (goal.goal_type) {
@@ -171,6 +172,31 @@ export function GoalTargetFields({
         <WindowField goal={goal} onBlur={onBlur} onInput={onInput} onToggleWindowHelp={onToggleWindowHelp} />
       )}
     </div>
+  )
+}
+
+/**
+ * Around the fields of a goal's form, which cannot be changed while it is saved: the form closes after that, and
+ * what was typed meanwhile would be lost. A save that fails leaves the focus in the field it was in.
+ */
+export function SavedFields({ saving, children }: { saving: boolean; children: ComponentChildren }) {
+  const fieldset = useRef<HTMLFieldSetElement>(null)
+  const focused = useRef<HTMLElement>()
+
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (saving) {
+      focused.current = fieldset.current?.contains(active) ? (active as HTMLElement) : undefined
+      return
+    }
+    if (!active || active === document.body) focused.current?.focus()
+    focused.current = undefined
+  }, [saving])
+
+  return (
+    <fieldset ref={fieldset} class="saved-fields" disabled={saving}>
+      {children}
+    </fieldset>
   )
 }
 

@@ -8,7 +8,7 @@ import { useDebounced } from './useDebounced'
 
 export type GoalPreview =
   | { status: 'incomplete' | 'loading' | 'error' }
-  | ({ status: 'ready' } & Pick<GoalPreviewResponse, 'current' | 'unit'>)
+  | ({ status: 'ready' } & Pick<GoalPreviewResponse, 'current' | 'title' | 'unit'>)
 
 /** The current value of a goal as it is typed, whatever its target. */
 export const useGoalPreview = (goal: Goal): GoalPreview => {

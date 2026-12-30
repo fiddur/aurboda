@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { GoalCurrentValue } from '../../components/GoalCurrentValue'
 import { replaceGoal, sameGoal } from '../../components/goalEditing'
-import { DurationHelp, GoalFields, GoalFormErrors } from '../../components/GoalFields'
+import { DurationHelp, GoalFields, GoalFormErrors, SavedFields } from '../../components/GoalFields'
 import { useGoalDraft } from '../../components/useGoalDraft'
 import { useSaveGoals } from '../../components/useSaveGoals'
 import { requestErrorMessage } from '../../state/api'
@@ -17,8 +17,8 @@ interface GoalEditorProps {
   onCancel: () => void
   onSaved: () => void
   onDeleted: () => void
-  /** A save or delete that failed after the editor was closed, so that it cannot be shown here. */
-  onLateError: (message: string) => void
+  /** How a save or delete ended after the editor was closed: the goal's card may have a new one open. */
+  onLateOutcome: (message: string) => void
   onUnsavedChange: (unsaved: boolean) => void
 }
 
@@ -35,7 +35,7 @@ export function GoalEditor({
   onCancel,
   onSaved,
   onDeleted,
-  onLateError,
+  onLateOutcome,
   onUnsavedChange,
 }: GoalEditorProps) {
   const queryClient = useQueryClient()
@@ -58,32 +58,34 @@ export function GoalEditor({
     return () => onUnsavedChange(false)
   }, [unsaved])
 
-  const run = async (change: () => Promise<unknown>, onDone: () => void) => {
+  const run = async (change: () => Promise<unknown>, onDone: () => void, lateMessage: string) => {
     setFailure(undefined)
     try {
       await change()
     } catch (cause) {
       const message = requestErrorMessage(cause, 'Failed to save the goal')
       if (form.current) setFailure(message)
-      else onLateError(message)
+      else onLateOutcome(message)
       return
     }
-    onDone()
+    if (form.current) onDone()
+    else onLateOutcome(lateMessage)
   }
 
   const saveGoal = () =>
     run(
-      () => save.mutateAsync((goals) => replaceSaved(goals, goal)),
-      () => {
+      async () => {
+        await save.mutateAsync((goals) => replaceSaved(goals, goal))
         void queryClient.invalidateQueries({ queryKey: ['goalHistory', goal.id] })
         void queryClient.invalidateQueries({ queryKey: ['goalBest', goal.id] })
         void queryClient.invalidateQueries({ queryKey: ['goalStreaks'] })
-        onSaved()
       },
+      onSaved,
+      'Goal saved',
     )
 
   const deleteGoal = () =>
-    run(() => remove.mutateAsync((goals) => goals.filter((g) => g.id !== goal.id)), onDeleted)
+    run(() => remove.mutateAsync((goals) => goals.filter((g) => g.id !== goal.id)), onDeleted, 'Goal deleted')
 
   return (
     <form
@@ -100,9 +102,11 @@ export function GoalEditor({
         if (e.key === 'Escape' && !e.defaultPrevented) onCancel()
       }}
     >
-      <div class="goal-fields">
-        <GoalFields {...draft.fields} />
-      </div>
+      <SavedFields saving={busy}>
+        <div class="goal-fields">
+          <GoalFields {...draft.fields} />
+        </div>
+      </SavedFields>
       {draft.showWindowHelp && <DurationHelp />}
       <GoalCurrentValue goal={goal} />
       <div class="goal-editor-actions">

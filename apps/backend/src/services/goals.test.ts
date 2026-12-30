@@ -1,4 +1,10 @@
-import type { GoalProgress, MetricGoalProgress, MetricType } from '@aurboda/api-spec'
+import type {
+  ActivityTypeDefinition,
+  CustomMetricDefinition,
+  GoalProgress,
+  MetricGoalProgress,
+  MetricType,
+} from '@aurboda/api-spec'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -12,7 +18,7 @@ import * as settings from './settings.ts'
 import * as trends from './trends.ts'
 
 vi.mock('../db', () => ({
-  getActivityTypeDefinitions: vi.fn(),
+  getActivityTypeDefinitions: vi.fn(async () => []),
   getDailyAggregates: vi.fn(),
   getDailyAggregateValues: vi.fn(),
   getGoals: vi.fn(),
@@ -593,6 +599,7 @@ describe('toWidgetProgress', () => {
       id: 'a0000004-0000-4000-8000-000000000004',
       max: 0.7,
       pattern: 'alcohol',
+      pattern_name: 'Alcohol',
       source_type: 'activity_type',
     }
     expect(toWidgetProgress(trend, { days: 3, state: 'on_target' })).toMatchObject({
@@ -874,6 +881,7 @@ describe('getGoalPreview', () => {
 
     expect(await getGoalPreview('testuser', { goal_type: 'metric', metric: 'steps', window: '7d' })).toEqual({
       current: 5672,
+      title: 'Steps',
       unit: 'count',
     })
     expect(settings.getEffectiveGoals).not.toHaveBeenCalled()
@@ -894,7 +902,7 @@ describe('getGoalPreview', () => {
         measure: 'e1rm',
         window: '30d',
       }),
-    ).toEqual({ current: 98, unit: 'kg' })
+    ).toEqual({ current: 98, title: 'strength_training · Best e1RM', unit: 'kg' })
   })
 
   test('a trend: its value in the display unit', async () => {
@@ -918,6 +926,39 @@ describe('getGoalPreview', () => {
         pattern: 'running',
         source_type: 'activity_type',
       }),
-    ).toEqual({ current: 3.2, unit: 'per month' })
+    ).toEqual({ current: 3.2, title: 'Running', unit: 'per month' })
+  })
+
+  test('a trend is named as its activity type or its own metric is', async () => {
+    vi.mocked(trends.getTrend).mockResolvedValue({
+      aggregation: 'count',
+      current_value: 3.2,
+      display_period: 'monthly',
+      display_unit: 'per month',
+      half_life_days: 15,
+      history: [],
+      lookback_days: 90,
+      pattern: 'running',
+      source_type: 'activity_type',
+    })
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValueOnce([
+      { display_name: 'Morning runs', name: 'running' } as ActivityTypeDefinition,
+    ])
+    const trend = { display_period: 'monthly', goal_type: 'trend', half_life_days: 15 } as const
+
+    const type = { ...trend, pattern: 'running', source_type: 'activity_type' } as const
+    expect((await getGoalPreview('testuser', type)).title).toBe('Morning runs')
+
+    vi.mocked(customMetrics.getCustomMetrics).mockResolvedValueOnce([
+      {
+        aggregation: 'sum',
+        description: 'Coffee cups',
+        name: 'coffee',
+        unit: 'count',
+      } as CustomMetricDefinition,
+    ])
+    const metric = { ...trend, pattern: 'coffee', source_type: 'metric' } as const
+    expect((await getGoalPreview('testuser', metric)).title).toBe('Coffee cups')
+    expect((await getGoalPreview('testuser', metric)).title).toBe('coffee')
   })
 })

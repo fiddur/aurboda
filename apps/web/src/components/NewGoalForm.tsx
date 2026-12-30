@@ -7,7 +7,7 @@ import type { ActivityTypeDefinition } from '../state/api'
 import { newId } from '../utils/uuid'
 import { GoalCurrentValue } from './GoalCurrentValue'
 import { newMetricGoal, newTrendGoal } from './goalEditing'
-import { DurationHelp, GoalFields, GoalFormErrors } from './GoalFields'
+import { DurationHelp, GoalFields, GoalFormErrors, SavedFields } from './GoalFields'
 import { newMeasureGoal } from './measureGoalEdits'
 import { useGoalDraft } from './useGoalDraft'
 import { useMeasurableTypes } from './useMeasurableTypes'
@@ -97,10 +97,12 @@ export function NewGoalForm({ initialGoal, isSaving, saveError, onCreate, onCanc
       }}
       onKeyDown={draft.onKeyDown}
     >
-      <GoalKindField goal={goal} onChange={draft.setGoal} />
-      <div class="goal-fields">
-        <GoalFields {...draft.fields} />
-      </div>
+      <SavedFields saving={isSaving}>
+        <GoalKindField goal={goal} onChange={draft.setGoal} />
+        <div class="goal-fields">
+          <GoalFields {...draft.fields} />
+        </div>
+      </SavedFields>
       {draft.showWindowHelp && <DurationHelp />}
       <GoalCurrentValue goal={goal} />
       <div class="create-panel-actions">

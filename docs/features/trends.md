@@ -82,7 +82,7 @@ Parameters (`GET /trends`, the `get_trend` MCP tool):
 - `source_type: 'activity_type'` and `pattern`: the activity type (its sub-types included).
 - `measure`: the measure to trend. Without it, an activity-type trend is the usual EMA rate.
 - `filter_field` / `filter_value`: one exercise, e.g. `sets.exercise` = `Squat`. Only that exercise's sets are measured and sessions without it do not count. Without them, every working set counts.
-- `half_life_days` and `lookback_days` as for any trend. The API default half-life is 15 days; the web app uses **120 days** for measure trends, which suits a strength best.
+- `half_life_days` (at most 3650) and `lookback_days` as for any trend. The API default half-life is 15 days; the web app uses **120 days** for measure trends, which suits a strength best.
 
 `display_period`, `aggregation`, `breakdown_fields` and `missing_days` do not apply. The result has `aggregation: 'max'`, the measure's unit as `display_unit` (`kg`, `s`, `reps`, or empty for a set count), and echoes `measure`, `filter_field` and `filter_value`.
 

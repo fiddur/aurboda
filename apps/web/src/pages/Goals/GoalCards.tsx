@@ -139,9 +139,11 @@ export function GoalCards({ goals, reordering, newGoalButton, onStatus }: GoalCa
   const progressMap = new Map(goalsProgress?.map((p) => [p.id, p]) ?? [])
   const completedDays = new Map(goalStreaks?.map((s) => [s.id, s.completed_days]) ?? [])
 
+  const labelOf = (goal: Goal) => goalLabel(goal, progressMap.get(goal.id))
+
   const [edited, setEdited] = useState<EditedGoal[]>([])
   const reportUnsaved = useUnsavedGuard()
-  const { error: orderError, move, moved, ordered } = useGoalOrder(goals)
+  const { error: orderError, move, moved, ordered } = useGoalOrder(goals, labelOf)
   const dragOf = useGoalDrag((goalId, targetId) => move(goalId, (_, ids) => ids.indexOf(targetId)))
   const keepMoveFocus = useMoveFocus()
 
@@ -224,14 +226,14 @@ export function GoalCards({ goals, reordering, newGoalButton, onStatus }: GoalCa
               {edit && (
                 <GoalEditor
                   goal={edit.goal}
-                  label={goalLabel(goal)}
+                  label={labelOf(goal)}
                   onCancel={() => {
                     focusEdit(goal.id)
                     closeEditor(goal.id)
                   }}
                   onSaved={() => finishSave(goal.id)}
                   onDeleted={() => finishDelete(goal.id)}
-                  onLateError={onStatus}
+                  onLateOutcome={onStatus}
                   onUnsavedChange={(unsaved) => reportUnsaved(goal.id, unsaved)}
                 />
               )}

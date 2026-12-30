@@ -23,16 +23,16 @@ export const fetchGoalsProgress = async (): Promise<GoalProgress[]> => {
   return response.data.goals
 }
 
-/** The current value of a goal that is not saved. */
 export const previewGoal = async (
   definition: GoalPreviewBody,
-): Promise<Pick<GoalPreviewResponse, 'current' | 'unit'>> => {
+): Promise<Pick<GoalPreviewResponse, 'current' | 'title' | 'unit'>> => {
   const { token } = auth.value
   const response = await axios.post<GoalPreviewResponse>(`${API_URL}/goals/preview`, definition, {
     headers: { Authorization: `Bearer ${token}` },
   })
 
-  return { current: response.data.current, unit: response.data.unit }
+  const { current, title, unit } = response.data
+  return { current, title, unit }
 }
 
 export const fetchGoalHistory = async (id: string, query: GoalHistoryQuery): Promise<GoalHistoryResponse> => {

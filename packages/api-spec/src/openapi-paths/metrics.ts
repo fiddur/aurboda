@@ -55,7 +55,7 @@ export const paths: ZodOpenApiPathsObject = {
       responses: {
         200: {
           content: { 'application/json': { schema: goalPreviewResponseSchema } },
-          description: 'The current value and its unit',
+          description: 'The current value, its unit and the name of the goal',
         },
         400: errorResponse(
           'Invalid body: an unknown kind of goal, a window that is not a duration or is longer than 1000 years, a trend without a pattern, or a filter without its value',

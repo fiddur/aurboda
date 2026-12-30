@@ -122,7 +122,7 @@ export function GoalCard({
   ...bar
 }: GoalCardProps) {
   const { goal, progress } = bar
-  const label = goalLabel(goal)
+  const label = goalLabel(goal, progress)
   return (
     <div id={goalCardId(goal.id)} class="goal-item" hidden={hidden}>
       {reorder ? (

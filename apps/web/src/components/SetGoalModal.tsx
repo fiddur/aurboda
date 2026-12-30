@@ -8,9 +8,10 @@ import { CloseIcon } from './CloseIcon'
 import { goalsUrl } from './goal-history-range'
 import { GoalCurrentValue } from './GoalCurrentValue'
 import { withGoal } from './goalEditing'
-import { DurationHelp, GoalFormErrors, GoalTargetFields } from './GoalFields'
+import { DurationHelp, GoalFormErrors, GoalTargetFields, SavedFields } from './GoalFields'
 import { goalDetail, goalLabel } from './goalFormat'
 import { useGoalDraft } from './useGoalDraft'
+import { useGoalPreview } from './useGoalPreview'
 import { useSaveGoals } from './useSaveGoals'
 import './AddToDashboardModal.css'
 import './DashboardEditor/style.css'
@@ -21,6 +22,7 @@ function NewGoalTarget({ goal: initial, onClose }: { goal: Goal; onClose: () => 
   const save = useSaveGoals()
   const { error, goal } = draft
   const { onEdit: _onEdit, ...target } = draft.fields
+  const preview = useGoalPreview(goal)
 
   if (save.isSuccess) return <GoalCreated goal={goal} onDone={onClose} />
 
@@ -36,13 +38,15 @@ function NewGoalTarget({ goal: initial, onClose }: { goal: Goal; onClose: () => 
     >
       <div class="set-goal-content">
         <div>
-          <p class="set-goal-label">{goalLabel(goal)}</p>
+          <p class="set-goal-label">{preview.status === 'ready' ? preview.title : goalLabel(goal)}</p>
           <p class="set-goal-detail">{goalDetail(goal)}</p>
         </div>
         <GoalCurrentValue goal={goal} />
-        <div class="goal-fields">
-          <GoalTargetFields {...target} />
-        </div>
+        <SavedFields saving={save.isPending}>
+          <div class="goal-fields">
+            <GoalTargetFields {...target} />
+          </div>
+        </SavedFields>
         {draft.showWindowHelp && <DurationHelp />}
       </div>
       <div class="modal-footer set-goal-footer">
