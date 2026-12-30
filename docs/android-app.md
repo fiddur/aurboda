@@ -108,6 +108,12 @@ queued metric keeps it. Both catalogues are cached, so the pickers offer them of
 successful load; after logging a type or metric not in use yet, the tab reloads the lists, whether it was
 sent at once, by **Retry** in the pending list, or by the background sync.
 
+All these lists (your types and metrics, both catalogues, your people; `ActivityTypeCache.kt`) are those of the account
+that is signed in, or last was: they stay through a sign-out, are emptied when another account signs in, and are only
+ever stored through `CredentialsManager.whileSignedInTo`, so a load that was under way for one account does not leave its
+lists to the next. The timer widgets read their types and timers from them too, so their sync fetches the types when none
+are kept (`refillActivityTypes`).
+
 There are far more web pages than fit on a bottom bar, so the **More** tab is a
 hub (`MoreScreen.kt`, `moreMenu`) that shows the web's phone menu (☰). Its sections are not kept by
 hand: the menu is defined once, in `packages/api-spec/src/menu.ts`, and `pnpm generate` writes it as
@@ -230,10 +236,13 @@ overridden, and a denied request records "off" so the user isn't re-prompted eve
 
 **The poll.** There is no FCM (the app ships on F-Droid): `NotificationWorker` is a periodic
 WorkManager job, every 15 minutes, that reads `GET /notifications?push_only=true&unread_only=true`
-after a stored high-water mark. The pure, unit-tested `decideCentralNotifications`
-(`CentralNotifications.kt`) picks the notifications created after the mark; the first run only
-records it, so turning delivery on doesn't dump the backlog (the old post poller's mark seeds
-it after an upgrade, so nothing that arrived since its last run is lost). One poll shows the newest
+after a stored high-water mark, one per account. The pure, unit-tested `decideCentralNotifications`
+(`CentralNotifications.kt`) picks the notifications created after the mark; an account's first run on
+the phone only records it, so turning delivery on or signing in to one more account doesn't dump the
+backlog. All it shows is a `confirm_wait` of the last three days, which has to reach every device. (The old post
+poller's mark seeds it after an upgrade, so nothing that arrived since its last run is lost, and
+`claimUnnamedMarks` gives the marks of a version that kept one per phone to the account that was signed in, or else to
+the first to sign in.) One poll shows the newest
 8 of them, and with those every `confirm_wait` (`notificationsOfOnePoll`). After a background
 sync succeeds, `SyncWorker` asks for one extra poll a minute later (`NotificationWorker.checkSoon`):
 an auto-share announces itself shortly after the activity lands and shares after the rule's
@@ -267,9 +276,9 @@ ongoing stays: the notification of a running timer, which its widget still shows
 the phone sensors and the timer sounds. So does "Signed out of Aurboda". A poll or an action button that was under
 way shows nothing afterwards: it posts through `CredentialsManager.whileSignedInTo`, under the same lock as the
 sign-out and only while the app is signed in to the account it asked for (server and user name). What it did not
-get to show is not marked as seen, so it comes after the next sign-in, unless another account was signed in
-meanwhile: the mark is one per phone. What was already shown does not come back; it is still on the Notifications
-page. A poll that ends with nobody signed in clears once more, since Android lists a notification only a moment
+get to show is not marked as seen, so it comes after that account's next sign-in, also when another account was signed
+in meanwhile: each account has its own mark. What was already shown does not come back; it is still on the
+Notifications page. A poll that ends with nobody signed in clears once more, since Android lists a notification only a moment
 after it was posted. Entries of the Add tab that were not sent yet wait for their account ("Whose an entry is" under
 [Navigation](#navigation)).
 

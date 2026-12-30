@@ -46,7 +46,7 @@ class NotificationWorker(
 
     /**
      * Shows and marks as seen only while the app is signed in to the account it asked for: what a sign-out keeps from
-     * being shown is new again at the next sign-in.
+     * being shown is new again at that account's next sign-in.
      */
     internal suspend fun poll(
         newClient: () -> HttpClient = { syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) }) },
@@ -55,10 +55,12 @@ class NotificationWorker(
         if (!isPostNotificationsEnabled(ctx)) return Result.success()
 
         val credentials = CredentialsManager.getCredentials(ctx) ?: return Result.success()
+        val account = credentials.account
+        claimUnnamedMarks(ctx, account)
 
         val httpClient = newClient()
         try {
-            val highWater = initialCentralHighWater(getCentralNotifyHighWater(ctx), getNotifyHighWater(ctx))
+            val highWater = initialCentralHighWater(getCentralNotifyHighWater(ctx, account), getNotifyHighWater(ctx, account))
             return when (val fetch = fetchPushNotifications(httpClient, credentials.apiUrl, credentials.authToken, highWater)) {
                 PushFetch.Unsupported -> legacyPoll(ctx, httpClient, credentials)
                 PushFetch.Failed -> Result.retry()
@@ -76,7 +78,7 @@ class NotificationWorker(
                             ensureCentralChannel(ctx, channel)
                             postServerNotification(ctx, notification, channel.id, androidNotificationId(notification.id))
                         }
-                        decision.newHighWater?.let { setCentralNotifyHighWater(ctx, it) }
+                        setCentralNotifyHighWater(ctx, account, decision.newHighWater)
                     }
                     if (isSignedIn) scheduleNextReminderPoll(ctx, httpClient, credentials.apiUrl, credentials.authToken)
                     Result.success()
@@ -114,14 +116,14 @@ class NotificationWorker(
             ?: return Result.retry()
 
         val notifyActors = following.following.filter { it.notifyOnPost }.map { it.actorUri }.toSet()
-        val decision = decideNotifications(timeline.entries, notifyActors, getNotifyHighWater(ctx))
+        val decision = decideNotifications(timeline.entries, notifyActors, getNotifyHighWater(ctx, credentials.account))
 
         CredentialsManager.whileSignedInTo(ctx, credentials) {
             if (decision.toNotify.isNotEmpty()) {
                 ensureChannel(ctx)
                 decision.toNotify.takeLast(MAX_PER_RUN).forEach { postNotification(ctx, it) }
             }
-            decision.newHighWater?.let { setNotifyHighWater(ctx, it) }
+            decision.newHighWater?.let { setNotifyHighWater(ctx, credentials.account, it) }
         }
         return Result.success()
     }

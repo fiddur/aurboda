@@ -234,6 +234,7 @@ class AppState(
         pinnedPages = emptyList()
         appTabs = defaultAppTabs
         isAdmin = null
+        unreadNotifications = 0
         currentScreen = AppScreen.Login
     }
 
@@ -323,7 +324,8 @@ class AppState(
 
     suspend fun refreshUnreadNotifications(httpClient: HttpClient) {
         val creds = credentials ?: return
-        setUnreadNotificationCount(fetchUnreadNotificationCount(httpClient, creds.apiUrl, creds.authToken))
+        val count = fetchUnreadNotificationCount(httpClient, creds.apiUrl, creds.authToken)
+        if (creds.isSameAccount(credentials)) setUnreadNotificationCount(count)
     }
 }
 

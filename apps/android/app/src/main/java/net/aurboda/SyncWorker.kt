@@ -70,7 +70,7 @@ class SyncWorker(
       processPendingData(credentials, reporter)?.let {
         return stopRun(attemptAt, reporter, it)
       }
-      refreshCachedPeople(applicationContext, httpClient, credentials.apiUrl, credentials.authToken)
+      refreshCachedPeople(applicationContext, httpClient, credentials)
 
       // Health Connect reads fail with HealthConnectException without the background read
       // permission; the foreground app catches up on the next open. Outbound sync (Step 2) only
@@ -276,7 +276,7 @@ class SyncWorker(
       val stop = syncStopOf(attempt.error.statusCode, attempt.error.message)
       if (countsAsEntryFailure(stop)) failed++
       if (stop != null) {
-        refreshInUseLists(applicationContext, httpClient, credentials.apiUrl, credentials.authToken, sentPayloads, activityTypes)
+        refreshInUseLists(applicationContext, httpClient, credentials, sentPayloads, activityTypes)
         reporter.updateStage(SyncStage.PendingData) {
           it.copy(
             status = SyncStageStatus.Failed,
@@ -287,7 +287,7 @@ class SyncWorker(
         return stop
       }
     }
-    refreshInUseLists(applicationContext, httpClient, credentials.apiUrl, credentials.authToken, sentPayloads, activityTypes)
+    refreshInUseLists(applicationContext, httpClient, credentials, sentPayloads, activityTypes)
     reporter.updateStage(SyncStage.PendingData) {
       it.copy(
         status = if (failed == 0) SyncStageStatus.Done else SyncStageStatus.Failed,
