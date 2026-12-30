@@ -166,17 +166,23 @@ describe('toSubscriptionBody', () => {
   })
 })
 
+const SUBSCRIPTION = { endpoint: ENDPOINT, keys: { auth: 'a', p256dh: 'p' } }
+
 const fakeBrowser = (overrides: Partial<PushBrowser> = {}) => {
   const calls: string[] = []
   const browser: PushBrowser = {
+    closeShown: async () => {
+      calls.push('closeShown')
+    },
     endpoint: async () => ENDPOINT,
     needsHomeScreen: false,
     permission: () => 'default',
     requestPermission: async () => 'granted',
     subscribe: async (key) => {
       calls.push(`subscribe ${key}`)
-      return { endpoint: ENDPOINT, keys: { auth: 'a', p256dh: 'p' } }
+      return SUBSCRIPTION
     },
+    subscription: async () => SUBSCRIPTION,
     subscriptionKey: async () => 'KEY',
     supported: true,
     unsubscribe: async () => {
@@ -249,28 +255,31 @@ describe('enablePush', () => {
 describe('dropUnknownSubscription', () => {
   it('drops a subscription the signed-in account does not list', async () => {
     const { browser, calls } = fakeBrowser()
-    expect(await dropUnknownSubscription(browser, fakeApi([subscription('other', false)]).api)).toBe(true)
+    expect(await dropUnknownSubscription(browser, fakeApi([subscription('other', false)]).api)).toEqual({
+      dropped: true,
+    })
     expect(calls).toEqual(['unsubscribe'])
   })
 
-  it("keeps the account's own subscription", async () => {
+  it("keeps the account's own subscription, and tells what the server says of it", async () => {
     const { browser, calls } = fakeBrowser()
-    expect(await dropUnknownSubscription(browser, fakeApi([subscription('mine', true)]).api)).toBe(false)
+    const mine = { ...subscription('mine', true), session_ended: true }
+    const { api } = fakeApi([subscription('other', false), mine])
+    expect(await dropUnknownSubscription(browser, api)).toEqual({ dropped: false, own: mine })
     expect(calls).toEqual([])
   })
 
   it('asks the server nothing without a subscription in this browser', async () => {
     const { api, calls: apiCalls } = fakeApi()
-    expect(await dropUnknownSubscription(fakeBrowser({ endpoint: async () => null }).browser, api)).toBe(
-      false,
-    )
+    const { browser } = fakeBrowser({ endpoint: async () => null })
+    expect(await dropUnknownSubscription(browser, api)).toEqual({ dropped: false })
     expect(apiCalls).toEqual([])
   })
 
   it('leaves a subscription that changed while the server was asked', async () => {
     const endpoints = [ENDPOINT, `${ENDPOINT}-new`]
     const { browser, calls } = fakeBrowser({ endpoint: async () => endpoints.shift() ?? null })
-    expect(await dropUnknownSubscription(browser, fakeApi().api)).toBe(false)
+    expect(await dropUnknownSubscription(browser, fakeApi().api)).toEqual({ dropped: false })
     expect(calls).toEqual([])
   })
 })
@@ -382,10 +391,50 @@ describe('reconcilePushSubscription', () => {
 
   it('keeps it when the key is unchanged or the server offers no push', async () => {
     const { browser, calls } = fakeBrowser({ permission: () => 'granted' })
-    const { api } = fakeApi([subscription('mine', true)])
+    const { api, calls: apiCalls } = fakeApi([subscription('mine', true)])
     expect(await reconcilePushSubscription(browser, api, async () => 'KEY')).toBe(false)
     expect(await reconcilePushSubscription(browser, api, async () => undefined)).toBe(false)
     expect(calls).toEqual([])
+    expect(apiCalls).toEqual([
+      ['list', ENDPOINT],
+      ['list', ENDPOINT],
+    ])
+  })
+
+  describe('for a subscription whose session has ended', () => {
+    const listed = [{ ...subscription('mine', true), session_ended: true }]
+
+    it('registers it again as it is', async () => {
+      const { browser, calls } = fakeBrowser({ permission: () => 'granted' })
+      const { api, calls: apiCalls } = fakeApi(listed)
+      expect(await reconcilePushSubscription(browser, api, async () => 'KEY')).toBe(true)
+      expect(apiCalls).toEqual([
+        ['list', ENDPOINT],
+        ['add', SUBSCRIPTION],
+      ])
+      expect(calls).toEqual([])
+    })
+
+    it('registers nothing when the browser has unsubscribed meanwhile', async () => {
+      const { browser, calls } = fakeBrowser({ permission: () => 'granted', subscription: async () => null })
+      const { api, calls: apiCalls } = fakeApi(listed)
+      expect(await reconcilePushSubscription(browser, api, async () => 'KEY')).toBe(false)
+      expect(apiCalls).toEqual([['list', ENDPOINT]])
+      expect(calls).toEqual([])
+    })
+
+    it('only renews it when the server key changed too', async () => {
+      const { browser, calls } = fakeBrowser({ permission: () => 'granted' })
+      const { api, calls: apiCalls } = fakeApi(listed)
+      expect(await reconcilePushSubscription(browser, api, async () => 'NEW')).toBe(true)
+      expect(calls).toEqual(['unsubscribe', 'subscribe NEW'])
+      expect(apiCalls).toEqual([
+        ['list', ENDPOINT],
+        ['list', ENDPOINT],
+        ['remove', 'mine'],
+        ['add', SUBSCRIPTION],
+      ])
+    })
   })
 
   it('asks for nothing without a subscription in this browser', async () => {

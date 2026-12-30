@@ -24,6 +24,7 @@ import type { RunNotificationAction } from '../services/notification-actions.ts'
 import type { WebPush } from '../services/web-push.ts'
 
 import { sessionOnly } from '../api/session-only.ts'
+import { askingToken } from '../services/bearer-user.ts'
 import {
   getNotificationTypeSettings,
   listNotificationsPage,
@@ -32,6 +33,7 @@ import {
   serializeNotification,
   setNotificationTypePreference,
 } from '../services/notifications.ts'
+import { SIGNED_OUT_ERROR } from '../services/ways-in.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
@@ -105,12 +107,17 @@ export const createNotificationsRouter = (
     sessionOnly,
     validateBody(addPushSubscriptionBodySchema),
     async (req, res) => {
-      const outcome = await webPush.subscribe(req.user!, req.body, req.get('user-agent'))
+      const outcome = await webPush.subscribe(req.user!, req.body, {
+        askingToken: askingToken(req),
+        userAgent: req.get('user-agent'),
+      })
       switch (outcome.status) {
         case 'disabled':
           return res.status(409).json({ error: PUSH_DISABLED, success: false })
         case 'invalid_endpoint':
           return res.status(400).json({ error: outcome.message, success: false })
+        case 'signed_out':
+          return res.status(401).json({ error: SIGNED_OUT_ERROR, success: false })
         case 'ok':
           return res.json({ subscription: outcome.subscription, success: true })
       }

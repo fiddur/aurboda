@@ -7,6 +7,8 @@ export interface PushSubscriptionRecord {
   auth: string
   user_agent: string | null
   created_at: Date
+  /** When the session that last subscribed the browser was issued; null in rows from before this was kept. */
+  session_issued_at: Date | null
   last_success_at: Date | null
   failure_count: number
 }
@@ -16,26 +18,30 @@ export interface PushSubscriptionInsert {
   p256dh: string
   auth: string
   user_agent: string | null
+  /** The epoch for a session that does not say, which never counts once the account's sessions were ended. */
+  session_issued_at: Date
 }
 
-const COLUMNS = 'id, endpoint, p256dh, auth, user_agent, created_at, last_success_at, failure_count'
+const COLUMNS =
+  'id, endpoint, p256dh, auth, user_agent, created_at, session_issued_at, last_success_at, failure_count'
 
-/** Subscribing the same endpoint again replaces its keys and user agent and clears its failures. */
+/** Subscribing the same endpoint again replaces its keys, user agent and session and clears its failures. */
 export const upsertPushSubscription = async (
   user: string,
   input: PushSubscriptionInsert,
 ): Promise<PushSubscriptionRecord> => {
   const result = await query<PushSubscriptionRecord>(
     user,
-    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent, session_issued_at)
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (endpoint) DO UPDATE SET
        p256dh = EXCLUDED.p256dh,
        auth = EXCLUDED.auth,
        user_agent = EXCLUDED.user_agent,
+       session_issued_at = EXCLUDED.session_issued_at,
        failure_count = 0
      RETURNING ${COLUMNS}`,
-    [input.endpoint, input.p256dh, input.auth, input.user_agent],
+    [input.endpoint, input.p256dh, input.auth, input.user_agent, input.session_issued_at],
   )
   return result.rows[0]!
 }
@@ -54,20 +60,26 @@ export const deletePushSubscription = async (user: string, id: string): Promise<
 }
 
 /**
- * Keeps `keepId` and the `max - 1` others most recently reached (or, never reached, created) and
- * deletes the rest. Resolves to how many were deleted.
+ * Keeps `keepId` and `max - 1` others, first those whose session has not ended and then the most recently
+ * reached (or, never reached, created), and deletes the rest. Resolves to how many were deleted.
  */
-export const trimPushSubscriptions = async (user: string, keepId: string, max: number): Promise<number> => {
+export const trimPushSubscriptions = async (
+  user: string,
+  keepId: string,
+  max: number,
+  sessionsValidFrom: Date | null,
+): Promise<number> => {
   const result = await query(
     user,
     `DELETE FROM push_subscriptions
      WHERE id <> $1 AND id NOT IN (
        SELECT id FROM push_subscriptions
        WHERE id <> $1
-       ORDER BY COALESCE(last_success_at, created_at) DESC, id DESC
+       ORDER BY $3::timestamptz IS NULL OR COALESCE(session_issued_at, created_at) > $3 DESC,
+         COALESCE(last_success_at, created_at) DESC, id DESC
        LIMIT $2
      )`,
-    [keepId, Math.max(max - 1, 0)],
+    [keepId, Math.max(max - 1, 0), sessionsValidFrom],
   )
   return result.rowCount ?? 0
 }

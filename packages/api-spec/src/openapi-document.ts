@@ -4428,7 +4428,7 @@ export const openApiDocument = createDocument({
       '/notifications/push/subscriptions': {
         get: {
           description:
-            "The browsers subscribed to this user's push notifications, oldest first. The keys are never returned. Give the SHA-256 of this browser's own endpoint as `endpoint_hash` to have its subscription marked `current`.",
+            "The browsers subscribed to this user's push notifications, oldest first, without those whose session has ended. The keys are never returned. Give the SHA-256 of this browser's own endpoint as `endpoint_hash` to have its subscription marked `current`; it is then listed also when its session has ended, with `session_ended`.",
           requestParams: { query: pushSubscriptionsQuerySchema },
           responses: {
             200: {
@@ -4442,7 +4442,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            'Subscribe a browser: the body is its `PushSubscription` JSON. Subscribing the same endpoint again updates it. The endpoint must be an HTTPS URL on a public address. A user keeps at most 20 subscriptions; past that the one that has gone longest without a push is dropped.',
+            'Subscribe a browser: the body is its `PushSubscription` JSON. The subscription counts until the session that makes this request is ended. Subscribing the same endpoint again updates it. The endpoint must be an HTTPS URL on a public address. A user keeps at most 20 subscriptions; past that one whose session has ended is dropped, else the one that has gone longest without a push.',
           requestBody: { content: { 'application/json': { schema: addPushSubscriptionBodySchema } } },
           responses: {
             200: {
@@ -4452,6 +4452,10 @@ export const openApiDocument = createDocument({
             400: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Invalid body, or the endpoint is not an HTTPS URL on a public address',
+            },
+            401: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'The session has ended meanwhile, so nothing was stored',
             },
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },

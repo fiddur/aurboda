@@ -121,7 +121,7 @@ export const registerNotificationTools = (
   if (webPush) {
     server.tool(
       'list_push_subscriptions',
-      "List the browsers subscribed to the user's push notifications (Web Push), oldest first, each with a readable browser label and when a push last reached it. Subscribing needs a browser: Settings → Notifications on the web.",
+      "List the browsers subscribed to the user's push notifications (Web Push), oldest first, each with a readable browser label and when a push last reached it. Browsers whose session has ended are not listed. Subscribing needs a browser: Settings → Notifications on the web.",
       {},
       async () => jsonResponse({ subscriptions: await webPush.list(user), success: true }),
     )

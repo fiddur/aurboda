@@ -46,4 +46,7 @@ export const notificationsTables: Record<string, string> = {
       failure_count   INTEGER NOT NULL DEFAULT 0
     )
   `,
+  push_subscriptions_session: `
+    ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS session_issued_at TIMESTAMPTZ
+  `,
 }
