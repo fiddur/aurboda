@@ -227,7 +227,8 @@ What it does not cover:
 
 - Until another process learns of the change, an old session can still mint a token there, and
   that token, issued after the change, survives it.
-- Clock skew between two instances can refuse a sign-in made in the instant after a change; sign in once more.
+- Clock skew between two instances can refuse a sign-in made in the instant after a change (sign in once more), or let
+  one through that was checked in the instant before it.
 - If storing the time fails after the new password is set, the answer is an error and the other
   sessions end only in the process that served it. Change the password again.
 

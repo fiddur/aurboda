@@ -142,6 +142,21 @@ describe('account deletion', () => {
         subject: `sub_${suffix}`,
         username: user,
       })
+      await centralDb.saveOidcCode({
+        answered_at: new Date(),
+        code_hash: `code_${suffix}`,
+        created_at: new Date(),
+        email: null,
+        email_verified: false,
+        invitation: null,
+        issuer: 'https://sso.example.com',
+        kind: 'login',
+        name: null,
+        provider_id: `sso_${suffix}`.slice(0, 31),
+        subject: `sub_${suffix}`,
+        username: user,
+        verifier_hash: 'vh',
+      })
       await centralDb.issueAccountEmailToken({
         email: 'del@example.com',
         expires_at: new Date(Date.now() + 3_600_000),
@@ -204,6 +219,7 @@ describe('account deletion', () => {
         'admins',
         'oauth_tokens',
         'oauth_authorization_codes',
+        'oidc_codes',
         'oidc_links',
         'session_confirmations',
         'webauthn_user_handles',
