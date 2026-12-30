@@ -4101,7 +4101,8 @@ export const openApiDocument = createDocument({
             },
             401: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid credentials',
+              description:
+                "Invalid credentials, or the account's sessions were ended while the password was being checked",
             },
             403: {
               content: { 'application/json': { schema: errorResponseSchema } },
@@ -6313,10 +6314,15 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: deleteResponseSchema } },
               description: 'Deleted',
             },
+            401: errorResponse('Not signed in, or the session was ended while the request ran'),
             404: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Not found',
             },
+            409: errorResponse('The last login method'),
+            503: errorResponse(
+              'Another change to how the account signs in is still being saved; nothing was changed',
+            ),
           },
           security: [{ bearerAuth: [] }],
           summary: 'Delete passkey',
@@ -6623,6 +6629,7 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: deleteResponseSchema } },
               description: 'Unlinked',
             },
+            401: errorResponse('Not signed in, or the session was ended while the request ran'),
             404: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'No such link',
@@ -6631,6 +6638,9 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'The last login method',
             },
+            503: errorResponse(
+              'Another change to how the account signs in is still being saved; nothing was changed',
+            ),
           },
           security: [{ bearerAuth: [] }],
           summary: 'Unlink a provider',
@@ -6862,7 +6872,8 @@ export const openApiDocument = createDocument({
             },
             401: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Not signed in, or the current password is wrong',
+              description:
+                'Not signed in, the current password is wrong, or the session was ended while the request ran; the error says whether the password was changed by then',
             },
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },
@@ -6875,7 +6886,8 @@ export const openApiDocument = createDocument({
             },
             503: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'The password could not be checked: the database does not ask for passwords',
+              description:
+                'The password could not be checked: the database does not ask for passwords, or another change to how the account signs in is still being saved',
             },
           },
           security: [{ bearerAuth: [] }],
@@ -6897,7 +6909,8 @@ export const openApiDocument = createDocument({
             },
             401: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Not signed in, or the current password is wrong',
+              description:
+                'Not signed in, the current password is wrong, or the session was ended while the request ran; the error says whether the password was changed by then',
             },
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },
@@ -6910,7 +6923,8 @@ export const openApiDocument = createDocument({
             },
             503: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'The password could not be checked: the database does not ask for passwords',
+              description:
+                'The password could not be checked: the database does not ask for passwords, or another change to how the account signs in is still being saved',
             },
           },
           security: [{ bearerAuth: [] }],
@@ -7008,6 +7022,9 @@ export const openApiDocument = createDocument({
               description:
                 'A new password was given while password sign-in is turned off on this server; the link stays unused',
             },
+            503: errorResponse(
+              'Another change to how the account signs in is still being saved; the link stays unused',
+            ),
           },
           summary: 'Complete account recovery',
           tags: ['Auth'],
@@ -7375,7 +7392,7 @@ export const openApiDocument = createDocument({
       '/user/settings/menu': {
         get: {
           description:
-            'Only what the menus need: the paths hidden from the menus and whether the user is an admin. The Android app reads it whenever it resumes; GET /user/settings carries the same fields.',
+            'Only what the menus need: the paths hidden from the menus, the paths pinned to the top of them and whether the user is an admin. The Android app reads it whenever it resumes; GET /user/settings carries the same fields.',
           responses: {
             200: {
               content: {

@@ -119,7 +119,7 @@ export function ActivityTimerConfigForm({
         )}
         <p class="activity-timer-form-hint">
           Up to {ACTIVITY_TIMER_MAX_TYPES}. Starting one stops any other timer running on this card. A type
-          with timers with sounds (set on its page) can run one of them.
+          with timers with sounds (set in its settings on the Activity types page) can run one of them.
         </p>
       </div>
       {types.length === 1 && (

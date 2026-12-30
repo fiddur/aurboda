@@ -2,10 +2,26 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-import { isMultiDaySpan, isReachable, presetRange, rangePresetOf, stepRange } from './rangePreset'
+import { isMultiDaySpan, isReachable, presetRange, rangePresetOf, stepRange, viewDay } from './rangePreset'
 
 const at = (iso: string) => new Date(iso)
 const iso = (range: { start: Date; end: Date }) => [range.start.toISOString(), range.end.toISOString()]
+
+describe('viewDay', () => {
+  const now = at('2026-11-17T10:00:00Z')
+
+  it('is the day of a day view, today included', () => {
+    expect(viewDay(presetRange('day', at('2026-11-03T12:00:00Z')), now)).toBe('2026-11-03')
+    expect(viewDay(presetRange('day', now), now)).toBe('2026-11-17')
+  })
+
+  it('is the middle of a past month, and today for a week or month still going on', () => {
+    expect(viewDay(presetRange('month', at('2026-10-05T12:00:00Z')), now)).toBe('2026-10-16')
+    expect(viewDay(presetRange('week', now), now)).toBe('2026-11-17')
+    const early = at('2026-11-04T10:00:00Z')
+    expect(viewDay(presetRange('month', early), early)).toBe('2026-11-04')
+  })
+})
 
 describe('presetRange', () => {
   it('gives the local day around a moment', () => {

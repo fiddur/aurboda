@@ -1,3 +1,5 @@
+import type { MetricType } from '@aurboda/api-spec'
+
 /**
  * Integration test for resolveMemberSeries — the per-member series + total + the
  * "last updated" data timestamp that challenge standings surface. Runs against a
@@ -8,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { ChallengeSpecFields } from '../db/index.ts'
 
 import { query } from '../db/connection.ts'
-import { insertActivity, insertTimeSeries } from '../db/index.ts'
+import { insertActivity, insertTimeSeries, upsertItemValueIdentity } from '../db/index.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { resolveMemberSeries } from './challenge-spec.ts'
 
@@ -22,6 +24,7 @@ const metricSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -112,6 +115,7 @@ describe('resolveMemberSeries integration', () => {
       filter_value: null,
       measure: null,
       pattern: 'steps',
+      scorecard: null,
       source_type: 'metric',
       unit: 'steps',
     }
@@ -153,6 +157,7 @@ describe('resolveMemberSeries integration', () => {
         filter_value: null,
         measure: null,
         pattern: 'steps',
+        scorecard: null,
         source_type: 'metric',
         unit: 'steps',
       },
@@ -379,6 +384,85 @@ describe('resolveMemberSeries integration', () => {
       expect(best.total).toBe(30)
     })
 
+    describe('scored by improvement', () => {
+      const improvement = (exercise = 'Push-ups'): ChallengeSpecFields => ({
+        ...pushUps('max_reps', 'max'),
+        aggregation: 'pct_change',
+        bucket_size: '1d',
+        filter_value: exercise,
+        unit: '%',
+      })
+
+      test('measures the best set against the best before the start, under any name of the exercise', async () => {
+        const user = getTestUser()
+        await upsertItemValueIdentity(user, 'sets.exercise', 'Armhävningar', 'push_up')
+        await lift(user, '2026-02-01T17:00:00Z', [gravlSet('Push-up', null, 50)])
+        await lift(user, '2026-05-01T17:00:00Z', [gravlSet('Push-up', null, 20)])
+        await lift(user, '2026-05-20T17:00:00Z', [
+          gravlSet('Push-up', null, 40, 'warmup'),
+          gravlSet('Push-up', null, 12),
+        ])
+        await lift(user, '2026-06-02T17:00:00Z', [
+          gravlSet('Pushups', null, 21),
+          gravlSet('Armhävningar', null, 25),
+          gravlSet('Squat', 100, 90),
+        ])
+        await lift(user, '2026-06-10T17:00:00Z', [gravlSet('Push-up', null, 22)])
+        await lift(user, '2026-06-15T00:00:00Z', [gravlSet('Push-up', null, 60)])
+
+        expect(await resolveMemberSeries(user, improvement('Push-up'), start, end, 'UTC')).toEqual({
+          baseline: 20,
+          buckets: [
+            { bucket_start: '2026-06-02T00:00:00.000Z', value: 25 },
+            { bucket_start: '2026-06-10T00:00:00.000Z', value: 0 },
+          ],
+          current: 25,
+          last_updated: '2026-06-10T17:00:00.000Z',
+          total: 25,
+        })
+      })
+
+      test('an exercise the catalogue does not know goes by its name', async () => {
+        const user = getTestUser()
+        const own = 'Zorbfoot wobble'
+        await lift(user, '2026-05-20T17:00:00Z', [gravlSet(own, null, 10)])
+        await lift(user, '2026-06-02T17:00:00Z', [gravlSet('zorbfoot WOBBLE ', null, 11)])
+        await lift(user, '2026-06-03T17:00:00Z', [gravlSet('Zorbfoot', null, 30)])
+
+        expect(await resolveMemberSeries(user, improvement(own), start, end, 'UTC')).toMatchObject({
+          baseline: 10,
+          current: 11,
+          total: 10,
+        })
+      })
+
+      test('the first day in the challenge is the start value without one before it', async () => {
+        const user = getTestUser()
+        await lift(user, '2026-06-04T17:00:00Z', [gravlSet('Push-ups', null, 10)])
+        // 23:30 on 4 June in Stockholm.
+        await lift(user, '2026-06-04T21:30:00Z', [gravlSet('Push-ups', null, 12)])
+        await lift(user, '2026-06-04T22:30:00Z', [gravlSet('Push-ups', null, 15)])
+
+        expect(await resolveMemberSeries(user, improvement(), start, end, 'Europe/Stockholm')).toMatchObject({
+          baseline: 12,
+          current: 15,
+          total: 25,
+        })
+      })
+
+      test('nobody without the exercise has a start value', async () => {
+        const user = getTestUser()
+        await lift(user, '2026-06-03T17:00:00Z', [gravlSet('Squat', 100, 5)])
+        expect(await resolveMemberSeries(user, improvement(), start, end, 'UTC')).toEqual({
+          baseline: null,
+          buckets: [],
+          current: null,
+          last_updated: null,
+          total: 0,
+        })
+      })
+    })
+
     test('a session without the filtered exercise is no data', async () => {
       const user = getTestUser()
       await lift(user, '2026-06-03T17:00:00Z', [gravlSet('Squat', 100, 5)])
@@ -386,6 +470,99 @@ describe('resolveMemberSeries integration', () => {
       const series = await resolveMemberSeries(user, pushUps('total_reps', 'sum'), start, end, 'UTC')
       expect(series.total).toBe(0)
       expect(series.last_updated).toBeNull()
+    })
+  })
+
+  describe('a metric scored by improvement', () => {
+    const start = new Date('2026-05-31T22:00:00Z')
+    const end = new Date('2026-06-14T22:00:00Z')
+    const improvement = (pattern: string): ChallengeSpecFields => ({
+      ...metricSpec,
+      aggregation: 'pct_change',
+      pattern,
+      unit: '%',
+    })
+    /** Rows as the strength score job stores them: local noon in Stockholm. */
+    const scores = (user: string, metric: MetricType, byDay: Record<string, number>) =>
+      insertTimeSeries(
+        user,
+        Object.entries(byDay).map(([day, value]) => ({
+          metric,
+          source: 'aurboda',
+          time: new Date(`${day}T10:00:00Z`),
+          value,
+        })),
+      )
+
+    test("a group's score: the day before the start is the start value, the first day counts", async () => {
+      const user = getTestUser()
+      await scores(user, 'strength_score_chest', {
+        '2026-05-31': 50,
+        '2026-06-01': 55,
+        '2026-06-14': 60,
+        '2026-06-15': 90,
+      })
+      expect(
+        await resolveMemberSeries(user, improvement('strength_score_chest'), start, end, 'Europe/Stockholm'),
+      ).toMatchObject({
+        baseline: 50,
+        buckets: [
+          { bucket_start: '2026-05-31T22:00:00.000Z', value: 10 },
+          { bucket_start: '2026-06-13T22:00:00.000Z', value: 10 },
+        ],
+        current: 60,
+        total: 20,
+      })
+    })
+
+    test('a member west of the time zone: the day before is no gain, and the last day counts to the end', async () => {
+      const user = getTestUser()
+      const noonInNewYork = (day: string) => new Date(`${day}T16:00:00Z`)
+      await insertTimeSeries(
+        user,
+        Object.entries({ '2026-05-30': 40, '2026-05-31': 50, '2026-06-14': 60 }).map(([day, value]) => ({
+          metric: 'strength_score_chest' as const,
+          source: 'aurboda' as const,
+          time: noonInNewYork(day),
+          value,
+        })),
+      )
+      expect(
+        await resolveMemberSeries(user, improvement('strength_score_chest'), start, end, 'Europe/Stockholm'),
+      ).toMatchObject({
+        baseline: 50,
+        buckets: [{ bucket_start: '2026-06-13T22:00:00.000Z', value: 20 }],
+        current: 60,
+        total: 20,
+      })
+    })
+
+    test('the overall score is the mean of the groups there were at the start', async () => {
+      const user = getTestUser()
+      await scores(user, 'strength_score_chest', { '2026-05-31': 60, '2026-06-02': 66 })
+      await scores(user, 'strength_score_back', { '2026-05-31': 40, '2026-06-02': 44 })
+      await scores(user, 'strength_score_biceps', { '2026-06-02': 5 })
+      await scores(user, 'strength_score', { '2026-05-31': 50, '2026-06-02': 38 })
+      const series = await resolveMemberSeries(
+        user,
+        improvement('strength_score'),
+        start,
+        end,
+        'Europe/Stockholm',
+      )
+      expect(series).toMatchObject({ baseline: 50, current: 55, total: 10 })
+      expect(series.last_updated).not.toBeNull()
+    })
+
+    test('VO2 max goes by its readings', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'vo2_max', source: 'manual', time: new Date('2026-05-10T10:00:00Z'), value: 40 },
+        { metric: 'vo2_max', source: 'manual', time: new Date('2026-06-05T10:00:00Z'), value: 38 },
+      ])
+      expect(
+        await resolveMemberSeries(user, improvement('vo2_max'), start, end, 'Europe/Stockholm'),
+      ).toMatchObject({ baseline: 40, current: 38, total: -5 })
     })
   })
 })

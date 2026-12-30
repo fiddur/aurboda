@@ -5,7 +5,6 @@ import {
   mergePersonBodySchema,
   peopleQuerySchema,
   personActivitiesQuerySchema,
-  personPostsQuerySchema,
   personRelationshipSuggestions,
   updatePersonBodySchema,
   updatePersonDateBodySchema,
@@ -21,7 +20,6 @@ import {
   listImportantDates,
   listPeopleView,
   listPersonActivities,
-  listPersonPosts,
   mergePeopleById,
   PERSON_NOT_FOUND,
   type PeopleDeps,
@@ -58,7 +56,7 @@ export const registerPeopleTools = (server: McpServer, user: string, deps: Peopl
 
   server.tool(
     'get_person',
-    'One person by ID with their dates, the 20 latest activities they were with, how many there are in all (activity_count) and by type (activity_types, most frequent first), and the journal entries related to them (journal_entries, newest first), and for a person linked to a Nextcloud contact, contact_link: the contact and the dates changed here that no longer follow it. All their activities are read with list_person_activities; their notes with get_notes (entity_type person).',
+    'One person by ID with their dates, the 20 latest activities they were with, how many there are in all (activity_count) and by type (activity_types, most frequent first), and the journal entries related to them (journal_entries, newest first), and for a person linked to a Nextcloud contact, contact_link: the contact and the dates changed here that no longer follow it. All their activities are read with list_person_activities; their notes with search_notes (entity_type person, entity_id).',
     { id: personId },
     async ({ id }) => {
       const person = await getPersonDetail(deps, user, id)
@@ -68,7 +66,7 @@ export const registerPeopleTools = (server: McpServer, user: string, deps: Peopl
 
   server.tool(
     'list_person_activities',
-    'The activities a person was with, newest first, a page at a time (limit default 50, at most 200): pass next_cursor as before for the next page. A merged activity appears once, under the id get_activity_detail takes. types (comma separated, subtypes included), start and end narrow the list; total counts what matches over all pages.',
+    'The activities a person was with, newest first, a page at a time (limit default 50, at most 200): pass next_cursor as before for the next page. A merged activity appears once, under the id get_activity takes. types (comma separated, subtypes included), start and end narrow the list; total counts what matches over all pages.',
     { id: z.string().uuid().describe('The person ID'), ...personActivitiesQuerySchema.shape },
     async ({ id, ...query }) => {
       const parsed = personActivitiesQuerySchema.safeParse(query)
@@ -171,12 +169,5 @@ export const registerPeopleTools = (server: McpServer, user: string, deps: Peopl
       const result = await listImportantDates(deps, user, parsed.data)
       return result.ok ? jsonResponse({ ...result.value, success: true }) : errorResponse(result.error)
     },
-  )
-
-  server.tool(
-    'list_person_posts',
-    "A person's recent posts from the user's own timeline (only what the user already received from their fediverse account), newest first. Fails for a person without a handle.",
-    { id: personId, ...personPostsQuerySchema.shape },
-    async ({ id, limit }) => respond(await listPersonPosts(deps, user, id, limit), 'entries'),
   )
 }

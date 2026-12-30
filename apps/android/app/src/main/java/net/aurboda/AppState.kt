@@ -137,6 +137,10 @@ class AppState(
     var hiddenPages by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /** Menu paths the user pinned to the top of the menus (`pinned_pages`), in order; kept as [hiddenPages] is. */
+    var pinnedPages by mutableStateOf<List<String>>(emptyList())
+        private set
+
     /** Whether the server says the user is an admin (`is_admin`); null until it has answered. */
     var isAdmin by mutableStateOf<Boolean?>(null)
         private set
@@ -192,10 +196,12 @@ class AppState(
 
     fun logout(notice: String? = null) {
         CredentialsManager.clearCredentials(context)
+        AddWhenStore.clear(context)
         loginNotice = notice
         currentTab = MainTab.Home
         moreDestination = null
         hiddenPages = emptyList()
+        pinnedPages = emptyList()
         isAdmin = null
         currentScreen = AppScreen.Login
     }
@@ -252,6 +258,7 @@ class AppState(
     fun setMenuSettingsFrom(settings: MenuSettings?) {
         if (settings == null) return
         hiddenPages = settings.hiddenPages
+        pinnedPages = settings.pinnedPages
         settings.isAdmin?.let { isAdmin = it }
     }
 

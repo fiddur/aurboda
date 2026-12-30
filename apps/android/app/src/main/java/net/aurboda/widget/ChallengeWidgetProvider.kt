@@ -290,7 +290,7 @@ private fun suggestionViews(
         setTextViewText(
             R.id.challenge_meta,
             challengeMetaLine(
-                suggestion.spec.unit,
+                challengeUnitLabel(suggestion.spec.unit, suggestion.spec.aggregation),
                 parseInstantMillis(suggestion.startTs),
                 parseInstantMillis(suggestion.endTs),
                 nowMillis,
@@ -333,10 +333,12 @@ private fun challengeViews(
     val click = openChallengeIntent(context, appWidgetId, config, credentials.serverUrl)
     val nowMillis = System.currentTimeMillis()
     val density = context.resources.displayMetrics.density
-    val rows = leaderboard(data.standings, myIdentityUrl(credentials.serverUrl, credentials.username))
+    val aggregation = data.summary.aggregation
+    val unitLabel = challengeUnitLabel(data.summary.unit, aggregation)
+    val rows = leaderboard(data.standings, myIdentityUrl(credentials.serverUrl, credentials.username), aggregation)
     // Over: final standings — medal the podium and say who won (and where you finished).
     val ended = nowMillis >= data.summary.endMillis
-    val banner = challengeResultBanner(rows, ended, data.summary.unit)
+    val banner = challengeResultBanner(rows, ended, data.summary.unit, aggregation)
     val bucketEnd = bucketEndFunction(data.effectiveBucketSize, data.summary.timezone, data.standings)
     val series =
         data.standings
@@ -346,7 +348,7 @@ private fun challengeViews(
                     s,
                     standingColor(s, i),
                     data.summary.startMillis,
-                    bestBucket = data.summary.aggregation == ChallengeAggregation.max,
+                    bestBucket = aggregation == ChallengeAggregation.max,
                     bucketEnd = bucketEnd,
                 )
             }
@@ -358,7 +360,7 @@ private fun challengeViews(
                 setTextViewText(R.id.challenge_title, data.summary.name)
                 setTextViewText(
                     R.id.challenge_meta,
-                    challengeMetaLine(data.summary.unit, data.summary.startMillis, data.summary.endMillis, nowMillis),
+                    challengeMetaLine(unitLabel, data.summary.startMillis, data.summary.endMillis, nowMillis),
                 )
                 setViewVisibility(R.id.challenge_status, View.GONE)
                 setViewVisibility(R.id.challenge_body, View.VISIBLE)
@@ -389,7 +391,10 @@ private fun challengeViews(
                     if (rows.isEmpty()) View.VISIBLE else View.GONE,
                 )
                 val substituted = hasSubstitutedMeRow(visible, rows)
-                for (row in visible) addView(R.id.leaderboard, rowViews(context, row, layout.showRank, ended, substituted))
+                for (row in visible) {
+                    val total = challengeTotalText(row, aggregation)
+                    addView(R.id.leaderboard, rowViews(context, row, total, layout.showRank, ended, substituted))
+                }
                 setOnClickPendingIntent(R.id.widget_root, click)
             }
         }
@@ -399,6 +404,7 @@ private fun challengeViews(
 private fun rowViews(
     context: Context,
     row: LeaderboardRow,
+    total: String,
     showRank: Boolean,
     ended: Boolean,
     substituted: Boolean,
@@ -422,5 +428,5 @@ private fun rowViews(
                 row.name
             }
         setTextViewText(R.id.member_name, name)
-        setTextViewText(R.id.member_total, formatChallengeTotal(row.total))
+        setTextViewText(R.id.member_total, total)
     }

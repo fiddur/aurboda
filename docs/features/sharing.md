@@ -236,7 +236,12 @@ static default image and has no oEmbed.
   Save is enabled; moving the earliest period asks for it again). Create one from a
   preset — Blank, Copy of home or Month in data (see
   [Dashboard → Dashboards page and presets](./dashboard.md#dashboards-page-and-presets))
-  — and it opens at `/u/<you>/<slug>`, private.
+  — and it opens at `/u/<you>/<slug>`, private; a blank one opens ready to edit.
+- **Change who sees it on the dashboard itself**: the header of your own dashboard has a button that
+  names its visibility (Only me, Anyone with the link or On my profile) and opens a small panel to
+  change it, which saves at once, and **Copy link** next to it unless it is private. On a published
+  period dashboard the panel links to `/dashboards` for the period lock. The home dashboard has no
+  visibility, so no such button.
 - **Share one period to the feed**: a period dashboard (home or your own) has a **Share to
   feed** button right of its period switcher that posts the period shown, from a snapshot of
   the config, with a link to its page only when it is unlisted or public; see
@@ -452,10 +457,10 @@ also carries `period` (the key, e.g. `2026-10`) and `window` (`start` and exclus
 `period_from`. `?period=` picks the period of a browsable dashboard (see
 [Period locks](#period-locks)).
 
-The same CRUD capability is available over MCP as `list_shared_dashboards`, `get_shared_dashboard`,
+The same CRUD capability is available over MCP as `list_shared_dashboards` (one with `id`),
 `create_shared_dashboard` (with `config` or `preset`), `update_shared_dashboard`, and `delete_shared_dashboard`
 (and `get_dashboard_data` for the resolved widget data),
-and for exercises `list_shared_exercises`, `get_shared_exercise`,
+and for exercises `list_shared_exercises` (one with `id`),
 `create_shared_exercise`, `update_shared_exercise` and `delete_shared_exercise`. Public viewing is web-only.
 
 ## Storage

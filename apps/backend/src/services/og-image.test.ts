@@ -37,6 +37,7 @@ const stepsCard = (
   bannerDataUri?: string,
 ): OgCard => ({
   challenge: {
+    aggregation: 'sum',
     bannerDataUri,
     joined: members.length,
     measure: 'Steps',

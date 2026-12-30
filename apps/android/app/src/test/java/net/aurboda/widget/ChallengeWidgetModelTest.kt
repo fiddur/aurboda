@@ -441,6 +441,105 @@ class ChallengeWidgetModelTest {
         assertEquals(listOf(1, 1, 3), rows.map { it.rank })
     }
 
+    private val improvementSpec =
+        spec.copy(aggregation = ChallengeAggregation.pct_change, pattern = "strength_score", unit = "%")
+
+    private fun improvement(name: String, baseline: Double?, total: Double) =
+        standing(name, "https://x/u/$name", emptyList()).copy(baseline = baseline, total = total)
+
+    @Test
+    fun `an improvement challenge says so instead of a bare percent sign`() {
+        val pick =
+            challengePicks(
+                listOf(hosted("mine", "https://aurboda.net/u/me/mine").copy(spec = improvementSpec)),
+                emptyList(),
+            ).single()
+        assertEquals("improvement (%)", pick.detail)
+        assertEquals("improvement", challengeUnitLabel(pick.unit, pick.aggregation))
+        assertEquals("steps", challengeUnitLabel("steps", ChallengeAggregation.sum))
+    }
+
+    @Test
+    fun `formatPercentChange writes a sign and at most one decimal, as the web does`() {
+        assertEquals("+14.2%", formatPercentChange(14.24))
+        assertEquals("+10%", formatPercentChange(10.0))
+        assertEquals("−3.1%", formatPercentChange(-3.1))
+        assertEquals("0%", formatPercentChange(0.0))
+        assertEquals("0%", formatPercentChange(-0.04))
+    }
+
+    @Test
+    fun `an improvement without a start value has no total and ranks last, also behind one below zero`() {
+        val rows =
+            leaderboard(
+                listOf(
+                    improvement("a", 62.0, 14.24),
+                    improvement("b", 60.0, 0.0),
+                    improvement("c", 80.0, -3.1),
+                    improvement("d", null, 0.0),
+                    improvement("e", null, 0.0),
+                ),
+                null,
+                ChallengeAggregation.pct_change,
+            )
+        assertEquals(listOf(1, 2, 3, 4, 4), rows.map { it.rank })
+        assertEquals(
+            listOf("+14.2%", "0%", "−3.1%", "—", "—"),
+            rows.map { challengeTotalText(it, ChallengeAggregation.pct_change) },
+        )
+        assertEquals(listOf("🏆", "2", "3", "4", "4"), rows.map { rankLabel(it.rank, ended = true, total = it.total) })
+    }
+
+    @Test
+    fun `the result of an improvement is in percent, and gives no place to a member without one`() {
+        val standings = listOf(improvement("alice", 62.0, 14.24), improvement("bo", 60.0, -2.0), improvement("cy", null, 0.0))
+        fun bannerFor(name: String): ChallengeResultBanner? {
+            val rows = leaderboard(standings, "https://x/u/$name", ChallengeAggregation.pct_change)
+            return challengeResultBanner(rows, ended = true, unit = "%", aggregation = ChallengeAggregation.pct_change)
+        }
+        assertEquals(ChallengeResultBanner("🏆", "You won!", "+14.2%"), bannerFor("alice"))
+        assertEquals(ChallengeResultBanner("🏆", "alice won", "+14.2% · you finished #2"), bannerFor("bo"))
+        assertEquals(ChallengeResultBanner("🏆", "alice won", "+14.2%"), bannerFor("cy"))
+    }
+
+    @Test
+    fun `an assessment shows the points gained, and a dash without a start value`() {
+        val change = ChallengeAggregation.change
+        val pointsSpec = spec.copy(aggregation = change, pattern = "scorecard", unit = "points")
+        val pick =
+            challengePicks(
+                listOf(hosted("mine", "https://aurboda.net/u/me/mine").copy(spec = pointsSpec)),
+                emptyList(),
+            ).single()
+        assertEquals("points gained", pick.detail)
+        assertEquals("points", challengeUnitLabel(pick.unit, pick.aggregation))
+
+        val standings = listOf(improvement("alice", 62.0, 4.24), improvement("bo", 60.0, -2.0), improvement("cy", null, 0.0))
+        val rows = leaderboard(standings, "https://x/u/alice", change)
+        assertEquals(listOf(1, 2, 3), rows.map { it.rank })
+        assertEquals(listOf("+4.2", "−2", "—"), rows.map { challengeTotalText(it, change) })
+        assertEquals(
+            ChallengeResultBanner("🏆", "You won!", "+4.2 points"),
+            challengeResultBanner(rows, ended = true, unit = "points", aggregation = change),
+        )
+    }
+
+    @Test
+    fun `raceRange starts at zero, and below it only when a line does`() {
+        fun series(vararg values: Double) = RaceSeries(0, values.mapIndexed { i, v -> RacePoint(i.toLong(), v) })
+        assertEquals(RaceRange(0.0, 1.0), raceRange(emptyList()))
+        assertEquals(RaceRange(0.0, 1.0), raceRange(listOf(series(0.0, 0.0))))
+        val above = raceRange(listOf(series(0.0, 100.0), series(0.0, 40.0)))
+        assertEquals(0.0, above.min, 1e-9)
+        assertEquals(105.0, above.max, 1e-9)
+        val both = raceRange(listOf(series(0.0, 10.0), series(0.0, -4.0)))
+        assertEquals(-4.2, both.min, 1e-9)
+        assertEquals(10.5, both.max, 1e-9)
+        val below = raceRange(listOf(series(0.0, -4.0)))
+        assertEquals(-4.2, below.min, 1e-9)
+        assertEquals(0.0, below.max, 1e-9)
+    }
+
     @Test
     fun `rankLabel medals the podium only once the challenge has ended, and only members who scored`() {
         assertEquals("1", rankLabel(1, ended = false, total = 10.0))

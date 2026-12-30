@@ -22,11 +22,29 @@ Custom activity types can be created on the **Activity Types** page (`/activity-
 | `color`            | Hex color for timeline rendering (e.g., `#ef4444`)                                                                                           |
 | `icon`             | Optional emoji or icon identifier                                                                                                            |
 | `show_on_timeline` | Whether activities of this type appear on the timeline (default: true)                                                                       |
+| `parent_type`      | Optional name of an existing type this one is a kind of; the parent's sessions include its sub-types'                                        |
 
 `display_name` and `display_category` are required, except for a name from the
 [activity type catalogue](activity-type-catalog.md): `POST /activity-types` (or
 `add_activity_type`) with only that name creates the type from its catalogue definition, and any
 field you give overrides the catalogue's.
+
+### The type's page
+
+A type's page (`/activity-type/<name>`) has two tabs:
+
+- **Overview & sessions**, the default: the trend, the timers to start, the
+  [sessions](#sessions-overview), the exercises and muscle groups of a type that has them, and links
+  to the charts. Its name on the Activity Types page and the type badge on an activity open this tab.
+- **Settings & fields** (`?tab=settings`): the display name, icon, color, category, parent type and
+  timeline switch, the [timers](#timers), the
+  [data schema](#data-schema-and-categorical-fields), and renaming or merging the type. **Edit** on
+  the Activity Types page opens it. Leaving it by a link, renaming and merging ask first when
+  settings, schema changes or an open timer are unsaved. The parent type can be any type but the
+  type itself and those below it; merging a type into one below it puts that one in its place.
+
+The built-in kinds of exercise start with the parent Exercise, and Nap and Rest with Sleep. A parent you
+clear stays cleared.
 
 ### Types made from a name
 
@@ -178,7 +196,7 @@ seeded on new databases and filled in on existing ones when the type has no sche
 still exactly an earlier built-in version (before `exercise` was marked categorical, or before
 `set_type`, `rpe`, `rir`, `distance` and `note` were declared) is upgraded in place. Any other
 schema counts as edited and is kept: the built-in schema can be extended (e.g. with a `tempo` item
-field) on the type's page or with `update_activity_type`. Clearing it entirely does not stick, though: a
+field) on the type's **Settings & fields** tab or with `update_activity_type`. Clearing it entirely does not stick, though: a
 `strength_training` type without a schema gets `sets` back on the next deploy, so to drop a field
 edit the schema rather than remove it. The built-in `meditation` and `guided_breathing` types get
 their fields from the [activity type catalogue](activity-type-catalog.md) the same way: filled in
@@ -260,7 +278,7 @@ Where item paths are accepted:
 
 The MCP tools mirror them: `query_activity_sessions` and `list_activity_field_values` take an
 item path for `group_by` / `filter_field` / `field`, `get_activity_records` is the records
-endpoint and `get_activity_item_history` is the item-history endpoint.
+endpoint and `get_activity` with `view: "item_history"` is the item-history endpoint.
 
 Measures can be charted and set as goals too. `GET /chart-data` (and `query_chart_data`, and the
 dashboard's bar chart) with `source_type=activity_type` and `measure=<measure>` aggregates each
@@ -288,7 +306,9 @@ for an exercise without weights) — with the full sets table collapsed under it
 Explorer** and **Set a goal** for the weekly bars (a measure goal, prefilled on the Goals page),
 **Add to dashboard** for the chart as shown (a combined chart of the bars and the line when the
 line is drawn, otherwise a bar chart), plus **Set a trend goal** (on the decaying best) and **Open
-trend in Chart Explorer** when the line is drawn. An exercise page can be shared at a public link, with its
+trend in Chart Explorer** when the line is drawn. The ⋮ menu of a strength exercise's record card has
+**Challenge friends**, which starts an [improvement challenge](challenges.md#improvement-in-percent) on that
+record. An exercise page can be shared at a public link, with its
 records, weekly chart with its trend line, and sessions' sets but nothing else of the sessions — see
 [Sharing → Shared exercises](./sharing.md#shared-exercises).
 
@@ -429,7 +449,8 @@ to two decimals.
   `session_count` in the period and `last_time`; most sets in the period first, then the most
   recently done) and `sessions` (those of the period that trained the group, newest first, with the
   group's measures and the exercises that trained it). An unknown group or a `start` not before
-  `end` is a 400. MCP: `list_muscle_groups` and `get_muscle_group_history`.
+  `end` is a 400. MCP: `get_muscle_groups`, with
+  `muscle_group` for one group's history.
 - `GET /activities/:id/item-history?field=sets.exercise` carries `muscle_groups` for a
   catalogue-backed field: per group its `muscle_group`, `name` and weighted `measures`, most sets
   first and the two `null` groups last; on those, `in_catalogue` is `true` for No muscle group and
@@ -452,12 +473,12 @@ muscle groups, with recovery and strength score, as rolling 7-day windows over 1
 The [strength score](strength-score.md) builds on the same catalogue matching: per reference lift
 the best estimated one-rep max of the last 90 days against a reference by sex and bodyweight,
 averaged per muscle group and overall (`GET /activity-types/:name/strength-score`, MCP
-`get_strength_score` and `get_strength_score_history`).
+`get_strength_score`, with `view: "history"` for the score over time).
 
 [Muscle recovery](muscle-recovery.md) uses the same recruitment weights over the last 10 days:
 per group how far the fatigue of its working sets has worn off, halving every 24 or 36 hours
-(`GET /activity-types/:name/muscle-groups/recovery`, MCP `get_muscle_recovery` and
-`get_muscle_recovery_history`).
+(`GET /activity-types/:name/muscle-groups/recovery`, MCP `get_muscle_recovery`,
+with `view: "history"` for the recovery over time).
 
 Each muscle group has a page of its own at
 `/activity-type/<type>/muscle/<item path>/<group>` (`/activity-type/strength_training/muscle/sets.exercise/chest`):
@@ -477,16 +498,17 @@ chart. A trend takes no muscle filter, so switching to the trend drops it.
 
 ## Timers
 
-The type page's **Timers** section holds the type's timers with sounds (at most 5): a count-in, a
-start sound, interval bells, a length with an end sound, and whether the activity stops at the
-length. Each is started from there, from the Add page or from the Activity timers card, and logs an
-activity of the type from the start sound; while one runs the section shows its player. See
+The **Timers** section of the type page's **Settings & fields** tab holds the type's timers with
+sounds (at most 5): a count-in, a start sound, interval bells, a length with an end sound, and
+whether the activity stops at the length. Each is started from the **Overview & sessions** tab, the
+Add page or the Activity timers card, and logs an activity of the type from the start sound; while
+one runs the overview shows its player. See
 [Timers with sounds](activity-timers.md#timers-with-sounds). Renaming a type keeps its timers; a
 merge target keeps its own, and takes the source's when it has none.
 
 ## Sessions Overview
 
-The activity type page (`/activity-type/<name>`) lists the type's sessions (descendant types
+The **Overview & sessions** tab of the activity type page (`/activity-type/<name>`) lists the type's sessions (descendant types
 included) with their length, average and maximum heart rate, minutes in HR zone 3 or higher, a
 box plot of the heart-rate samples and the zone mix. All box plots on a page share one bpm axis,
 so rows compare at a glance.
@@ -591,7 +613,7 @@ types in the `exercise` display category.
 - `GET /activity-types/:name/muscle-groups/:group?field=<item path>&start=&end=` -- One muscle
   group's totals, exercises and sessions over a period
 
-MCP tools: `list_activity_types`, `list_activity_type_catalog`, `add_activity_type`, `add_activity_type_catalog_fields`, `update_activity_type`, `delete_activity_type`, `merge_activity_type`, `query_activity_sessions`, `get_activity_records`, `get_activity_type_summary`, `list_activity_field_values`, `get_activity_neighbors`, `get_activity_item_history`, `merge_item_values`, `list_item_value_aliases`, `delete_item_value_alias`, `get_item_value_identity`, `set_item_value_identity`, `clear_item_value_identity`, `list_unmapped_item_values`, `list_muscle_groups`, `get_muscle_group_history`.
+MCP tools: `list_activity_types`, `list_activity_type_catalog`, `add_activity_type`, `add_activity_type_catalog_fields`, `update_activity_type`, `delete_activity_type`, `merge_activity_type`, `query_activity_sessions`, `get_activity_records`, `get_activity_type_summary`, `list_activity_field_values`, `get_activity` (`view: "neighbors"` and `view: "item_history"`), `merge_item_values`, `list_item_value_aliases`, `delete_item_value_alias`, `get_item_value_identity`, `set_item_value_identity`, `clear_item_value_identity`, `list_unmapped_item_values`, `get_muscle_groups`.
 
 ## Garmin Meditation Recognition
 

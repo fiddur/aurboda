@@ -7,6 +7,7 @@ import {
   type ScorecardSource,
   type ScorecardTemplate,
   type StoredExerciseCatalog,
+  type StoredMetricCatalog,
 } from '@aurboda/api-spec'
 
 import type { ScorecardRecord } from '../../db/index.ts'
@@ -26,6 +27,7 @@ import { getExerciseByKey, loadExerciseCatalog } from '../exercise-catalog.ts'
 import { loadMetricCatalog } from '../metric-catalog.ts'
 import { loadSessions } from '../queries/muscle-group-history.ts'
 import { loadScorecardInputs } from './load.ts'
+import { markLocalOnly } from './local-only.ts'
 import { computeScorecard } from './score.ts'
 import { scorecardTemplates } from './templates.ts'
 
@@ -44,6 +46,7 @@ export interface ScorecardStore {
 export interface ScorecardServiceDeps {
   exerciseCatalog: () => StoredExerciseCatalog
   load: (user: string, areas: ScorecardArea[], at: Date, now: Date) => Promise<LoadedScorecard>
+  metricCatalog: () => StoredMetricCatalog
   now: () => Date
   store: ScorecardStore
   templates: () => readonly ScorecardTemplate[]
@@ -63,6 +66,7 @@ export const defaultScorecardLoadDeps = (): ScorecardLoadDeps => ({
 export const defaultScorecardDeps = (): ScorecardServiceDeps => ({
   exerciseCatalog: loadExerciseCatalog,
   load: (user, areas, at, now) => loadScorecardInputs(user, areas, at, now, defaultScorecardLoadDeps()),
+  metricCatalog: loadMetricCatalog,
   now: () => new Date(),
   store: {
     delete: (...args) => deleteScorecard(...args),
@@ -146,8 +150,10 @@ const notFound = { error: NO_SCORECARD, status: 404, success: false } as const
 export const createScorecardService = (deps: ScorecardServiceDeps = defaultScorecardDeps()) => {
   const compute = async (user: string, record: ScorecardRecord, at: Date): Promise<Scorecard> => {
     const loaded = await deps.load(user, record.areas, at, deps.now())
+    const computed = computeScorecard(record, loaded.inputs, loaded.subjectAt(at), at, loaded.unitOf)
     return {
-      ...computeScorecard(record, loaded.inputs, loaded.subjectAt(at), at, loaded.unitOf),
+      ...computed,
+      areas: markLocalOnly(computed.areas, deps.metricCatalog()),
       at: at.toISOString(),
       created_at: record.created_at.toISOString(),
       id: record.id,

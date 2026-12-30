@@ -389,6 +389,8 @@ chip on an entry opens its form's page.
   from an earlier day ("Due since 3 Dec"; so does the list on `/check-ins`). A routine's due slot has **Done** (saved
   as preset) and **Skip**, each followed by **Undo** for 10 seconds, as on `/check-ins`; any other
   slot has **Fill in**.
+- **[Quick capture](menu.md#quick-capture)**, behind **Add** (+) at the bottom of a narrow screen, says how many check-ins
+  are due now and links to them.
 
 Done or Skip pressed under the bell, or a notification changed on another device, refreshes an open
 Check-ins page and the Home card without a reload.
@@ -405,23 +407,23 @@ key, `logged`, `activity_ids`, `entity_type`, `entity_id`, `note`, `deleted_at`)
 
 ## API
 
-| Route                                | MCP tool                    | What it does                                                                                                                                     |
-| ------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /check-in-forms`                | `list_check_in_forms`       | The forms; `deleted=true` for the deleted ones                                                                                                   |
-| `POST /check-in-forms`               | `add_check_in_form`         | Create one from `name` and `questions`, or from a `template`                                                                                     |
-| `GET /check-in-forms/{id}`           | `get_check_in_form`         | One form, deleted or not                                                                                                                         |
-| `PATCH /check-in-forms/{id}`         | `update_check_in_form`      | Change fields; `questions` replaces them all; `description`, `schedule` and `score` take null                                                    |
-| `DELETE /check-in-forms/{id}`        | `delete_check_in_form`      | Soft-delete it                                                                                                                                   |
-| `GET /check-in-forms/{id}/adherence` | `get_check_in_adherence`    | Slots done, skipped, missed and upcoming per day, and how often each question was answered                                                       |
-| `POST /check-in-forms/{id}/restore`  | `restore_check_in_form`     | Restore a deleted one                                                                                                                            |
-| `GET /check-in-templates`            | `list_check_in_templates`   | The built-in templates                                                                                                                           |
-| `GET /check-ins`                     | `query_check_ins`           | Newest first; `from`, `to`, `form_id`, `entity_type` + `entity_id`, `limit` (default 50), `cursor`, `deleted`                                    |
-| `POST /check-ins`                    | `submit_check_in`           | `{ form_id, answers, answered_at?, scheduled_for?, note?, use_defaults?, status?, entity_type?, entity_id? }` against the form's current version |
-| `PATCH /check-ins/{id}`              | `update_check_in`           | Change `answers`, `answered_at`, `scheduled_for` or `note`                                                                                       |
-| `DELETE /check-ins/{id}`             | `delete_check_in`           | Soft-delete it, remove its points and soft-delete its activities                                                                                 |
-| `POST /check-ins/{id}/restore`       | `restore_check_in`          | Restore it, write its points again and restore its activities                                                                                    |
-| `GET /due`                           | `list_due`                  | The day's slots with their state                                                                                                                 |
-| `POST /check-ins/schedule-preview`   | `preview_check_in_schedule` | A schedule's summary, next dates and whether it stays due, without saving it                                                                     |
+| Route                                | MCP tool                     | What it does                                                                                                                                     |
+| ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /check-in-forms`                | `list_check_in_forms`        | The forms; `deleted=true` for the deleted ones                                                                                                   |
+| `POST /check-in-forms`               | `add_check_in_form`          | Create one from `name` and `questions`, or from a `template`                                                                                     |
+| `GET /check-in-forms/{id}`           | `list_check_in_forms` (`id`) | One form, deleted or not                                                                                                                         |
+| `PATCH /check-in-forms/{id}`         | `update_check_in_form`       | Change fields; `questions` replaces them all; `description`, `schedule` and `score` take null                                                    |
+| `DELETE /check-in-forms/{id}`        | `delete_check_in_form`       | Soft-delete it                                                                                                                                   |
+| `GET /check-in-forms/{id}/adherence` | `get_check_in_adherence`     | Slots done, skipped, missed and upcoming per day, and how often each question was answered                                                       |
+| `POST /check-in-forms/{id}/restore`  | `restore_check_in_form`      | Restore a deleted one                                                                                                                            |
+| `GET /check-in-templates`            | `list_check_in_templates`    | The built-in templates                                                                                                                           |
+| `GET /check-ins`                     | `query_check_ins`            | Newest first; `from`, `to`, `form_id`, `entity_type` + `entity_id`, `limit` (default 50), `cursor`, `deleted`                                    |
+| `POST /check-ins`                    | `submit_check_in`            | `{ form_id, answers, answered_at?, scheduled_for?, note?, use_defaults?, status?, entity_type?, entity_id? }` against the form's current version |
+| `PATCH /check-ins/{id}`              | `update_check_in`            | Change `answers`, `answered_at`, `scheduled_for` or `note`                                                                                       |
+| `DELETE /check-ins/{id}`             | `delete_check_in`            | Soft-delete it, remove its points and soft-delete its activities                                                                                 |
+| `POST /check-ins/{id}/restore`       | `restore_check_in`           | Restore it, write its points again and restore its activities                                                                                    |
+| `GET /due`                           | `list_due`                   | The day's slots with their state                                                                                                                 |
+| `POST /check-ins/schedule-preview`   | `preview_check_in_schedule`  | A schedule's summary, next dates and whether it stays due, without saving it                                                                     |
 
 A check-in in an answer carries its form's name and the questions of the version it answered, so a
 client can show the history without a second call. Answers are refused with a 400 when a required

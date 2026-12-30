@@ -51,6 +51,41 @@ class AddWhenTest {
   }
 
   @Test
+  fun `a picked type gets the mode last used for it, else Starting now`() {
+    val stored = mapOf("coffee" to AddWhen.Moment)
+    assertEquals(AddWhen.Moment, whenModeFor("coffee", stored, pickedByHand = false, current = AddWhen.Now))
+    assertEquals(AddWhen.Now, whenModeFor("run", stored, pickedByHand = false, current = AddWhen.Moment))
+  }
+
+  @Test
+  fun `a mode chosen by hand is kept when a type is picked`() {
+    val stored = mapOf("coffee" to AddWhen.Moment)
+    assertEquals(AddWhen.Earlier, whenModeFor("coffee", stored, pickedByHand = true, current = AddWhen.Earlier))
+    assertEquals(AddWhen.Earlier, whenModeFor("run", stored, pickedByHand = true, current = AddWhen.Earlier))
+  }
+
+  @Test
+  fun `the stored modes come back as they were`() {
+    val modes = mapOf("coffee" to AddWhen.Moment, "run" to AddWhen.Earlier, "meditation" to AddWhen.Now)
+    assertEquals(modes, decodeWhenModes(encodeWhenModes(modes)))
+  }
+
+  @Test
+  fun `nothing or something else stored gives no modes`() {
+    listOf(null, "", "{", "null", "3", "[\"Now\"]").forEach { stored ->
+      assertEquals(emptyMap<String, AddWhen>(), decodeWhenModes(stored))
+    }
+  }
+
+  @Test
+  fun `a stored mode that does not exist is left out`() {
+    assertEquals(
+      mapOf("coffee" to AddWhen.Moment),
+      decodeWhenModes("""{"coffee":"Moment","run":"Later","walk":7,"swim":null,"row":{}}"""),
+    )
+  }
+
+  @Test
   fun `withInProgress marks the data running and keeps what the form had`() {
     assertEquals(buildJsonObject { put("in_progress", true) }, withInProgress(null))
     val data = buildJsonObject { put("mood", 3) }

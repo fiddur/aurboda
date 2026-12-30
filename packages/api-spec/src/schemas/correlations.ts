@@ -85,7 +85,7 @@ const IMPACT_METRIC_NAME = /^[a-z][a-z0-9_]*$/
 const MAX_IMPACT_METRIC_NAME_LENGTH = 50
 
 const IMPACT_EXTRA_METRICS_DESCRIPTION =
-  'Extra metrics (beyond HRV, heart rate and stress) to analyse the same way; non-cumulative ones recorded around the clock only; see get_impact_metrics / GET /correlations/impact-metrics'
+  'Extra metrics (beyond HRV, heart rate and stress) to analyse the same way; non-cumulative ones recorded around the clock only; see list_correlation_selectors (kind impact_metrics) / GET /correlations/impact-metrics'
 
 export const impactMetricsParamSchema = z
   .string()
@@ -1553,6 +1553,23 @@ export const impactMetricsInputSchema = z
   .meta({ id: 'ImpactMetricsInput' })
 
 export type ImpactMetricsInput = z.infer<typeof impactMetricsInputSchema>
+
+export const correlationSelectorKinds = ['selectors', 'impact_metrics'] as const
+
+export const listCorrelationSelectorsToolSchema = z
+  .object({
+    kind: z.enum(correlationSelectorKinds).optional().meta({
+      description:
+        'selectors (default): the dimensions to correlate; impact_metrics: the metrics an activity-impact analysis can take',
+    }),
+    period_days: impactMetricsInputSchema.shape.period_days.meta({
+      description: 'Only for impact_metrics: number of days to look at (default 30)',
+    }),
+  })
+  .meta({
+    description: 'Input for listing what can be correlated over MCP',
+    id: 'ListCorrelationSelectorsToolInput',
+  })
 
 /** A data dimension that resolves to events and a daily series. */
 export const selectorSchema = z

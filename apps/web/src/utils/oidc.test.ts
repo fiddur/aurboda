@@ -10,6 +10,7 @@ import {
   isLastLoginMethod,
   isUnauthorized,
   linkPageForRetry,
+  linkPlace,
   loginNext,
   loginReturningTo,
   nextFromQuery,
@@ -276,6 +277,31 @@ describe('linkPageForRetry', () => {
     expect(loginReturningTo(new URL(url, 'https://example.org'))).toBe(
       '/login?next=%2Fsettings%2Foidc-link%3Fx%3D1%23code%3Da%252Bb',
     )
+  })
+})
+
+describe('linkPlace', () => {
+  const inApp = { appCanLink: true, appUser: 'alice', embedded: true, user: 'alice' }
+
+  test('is the page in a browser, and the app in the app', () => {
+    expect(linkPlace({ appCanLink: false, appUser: undefined, embedded: false, user: 'alice' })).toEqual({
+      way: 'page',
+    })
+    expect(linkPlace(inApp)).toEqual({ way: 'app' })
+  })
+
+  test('is nowhere in an app that cannot link', () => {
+    expect(linkPlace({ ...inApp, appCanLink: false })).toMatchObject({
+      reason: expect.stringContaining('open Aurboda in a browser'),
+      way: 'none',
+    })
+  })
+
+  test.each(['bob', undefined])('is nowhere while the app is signed in as %s', (appUser) => {
+    expect(linkPlace({ ...inApp, appUser })).toMatchObject({
+      reason: expect.stringContaining('signed in as alice'),
+      way: 'none',
+    })
   })
 })
 

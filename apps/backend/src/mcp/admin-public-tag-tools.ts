@@ -1,4 +1,4 @@
-import { addPublicTagBlockBodySchema } from '@aurboda/api-spec'
+import { addPublicTagBlockBodySchema, setPublicTagPostHiddenToolSchema } from '@aurboda/api-spec'
 import { z } from 'zod'
 
 import type { CentralDb } from '../services/central-db.ts'
@@ -16,15 +16,20 @@ export const registerAdminPublicTagTools = (
     (await centralDb.isAdmin(user)) ? null : 'Admin permission required'
 
   server.tool(
-    'hide_public_tag_post',
-    'Hide one post from the public tag pages and the official feed: it is removed, and a later Announce or edit of it is not stored again. Takes the post id as list_public_tag_posts lists it. Admin-only.',
-    { id: z.string().uuid().describe('The post id, from the tag page listing') },
-    async ({ id }) => {
+    'set_public_tag_post_hidden',
+    `Hide one post from the public tag pages and the official feed, or stop hiding it (\`hidden\` true or false). The two take different ids. Admin-only.
+- hidden true: \`id\` is the post's, as list_posts (feed public_tag) lists it. The post is removed, and a later Announce or edit of it is not stored again.
+- hidden false: \`id\` is that of the hide, from list_hidden_public_tag_posts. Nothing is fetched back: the post returns when it is announced or edited again.`,
+    { ...setPublicTagPostHiddenToolSchema.shape },
+    async ({ hidden, id }) => {
       const denied = await requireAdmin()
       if (denied) return errorResponse(denied)
-      const hidden = await moderation.hide(id, user)
-      if (hidden == null) return errorResponse('Post not found on the tag pages')
-      return jsonResponse({ hidden, success: true })
+      if (!hidden) {
+        return (await moderation.unhide(id)) ? jsonResponse({ success: true }) : errorResponse('Not hidden')
+      }
+      const hide = await moderation.hide(id, user)
+      if (hide == null) return errorResponse('Post not found on the tag pages')
+      return jsonResponse({ hidden: hide, success: true })
     },
   )
 
@@ -36,18 +41,6 @@ export const registerAdminPublicTagTools = (
       const denied = await requireAdmin()
       if (denied) return errorResponse(denied)
       return jsonResponse({ hidden: await moderation.listHidden(), success: true })
-    },
-  )
-
-  server.tool(
-    'unhide_public_tag_post',
-    'Stop hiding a post on the public tag pages. Nothing is fetched back: the post returns when it is announced or edited again. Admin-only.',
-    { id: z.string().uuid().describe('Id of the hide, from list_hidden_public_tag_posts') },
-    async ({ id }) => {
-      const denied = await requireAdmin()
-      if (denied) return errorResponse(denied)
-      if (!(await moderation.unhide(id))) return errorResponse('Not hidden')
-      return jsonResponse({ success: true })
     },
   )
 

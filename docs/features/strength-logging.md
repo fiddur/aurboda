@@ -59,7 +59,8 @@ Top to bottom, under the line "Best lifts of the last 90 days":
 - **Score over time**: overall, one muscle group, or "All muscle groups" (one line per group, with
   a legend), over 90 days, a year or three years. For overall or one group its ⋮ menu opens the
   stored score metric in the Chart Explorer, adds it to a dashboard as a chart or a sparkline card,
-  or sets a goal on it.
+  sets a goal on it, or starts an [improvement challenge](challenges.md#improvement-in-percent) on it
+  (**Challenge friends**).
 - **What moved in 30 days**: the groups whose score differs from 30 days ago, first or lost scores
   first, then the largest change: "91 → 110 +19" with the reason, a new best lift of the last 30
   days ("New best: Bench press, 80 kg × 5 on" and the day, linking to the session), a better lift
@@ -199,7 +200,7 @@ While a session is open:
   `in_progress: true`; the finishing update queues the normal one. A type change still deletes the
   old type's record, for an activity that was synced before it was set back in progress.
 - It is one of the [running activities](activity-timers.md): the dashboard and timeline list it with
-  **Continue**, and `GET /activities/running` / `list_running_activities` return it.
+  **Continue**, and `GET /activities/running` / `get_recent_activities` with `window: "running"` return it.
 
 Each block shows last time's sets and the best e1RM for the exercise, its muscles when the name
 resolves to a catalogue entry, and, after each save, the records the session set (from the
@@ -246,8 +247,8 @@ or within the first second after the start sound (on `/strength/hold` too, which
   for an exercise done as timed sets) has a **Hold timer** section with the same editor.
 - An exercise's own timer is stored per user, matched by name ignoring case and surrounding spaces,
   and follows the name when exercise names are merged. It is read and written through
-  `GET/PUT/DELETE /exercise-timers` and the `list_exercise_timers`, `set_exercise_timer` and
-  `clear_exercise_timer` MCP tools (see [Activity timers](activity-timers.md#api)).
+  `GET/PUT/DELETE /exercise-timers` and the `list_exercise_timers` and `set_exercise_timer`
+  MCP tools (see [Activity timers](activity-timers.md#api)).
 - **A hold logs no activity of its own**: only the set does. In the Android app the sounds play
   natively, with the screen off.
 
@@ -316,6 +317,12 @@ and at the end, and the active calories of the session's time range:
 | `aurboda_strength_live` | The live draft: its id once saved, start time, blocks, last set |
 | `aurboda_strength_log`  | The unsaved past-session form (an edit keeps nothing locally)   |
 
+Drafts are kept per account and outlive logging out, so another account in the same browser is never
+offered them. The first account seen in a browser has the keys as they are, as older versions wrote them
+(`aurboda.unnamedKeysOf` says which one it is); for any other the account's name follows the key
+(`aurboda_strength_live.<account>`). Deleting an account removes its drafts from the browser it is deleted in.
+Without a login the session pages ask for one, since sets have nowhere to go.
+
 Older versions kept the weight step and the rest length on the device too
 (`aurboda_strength_weight_step`, `aurboda_strength_rest_s`). A value stored there is carried into the
 user settings once, only over a setting still at its default, and the keys are then removed.
@@ -330,7 +337,10 @@ yet, will retry`. A repeated create lands on the same row (the server upserts on
 time), but after a create of unknown outcome the page first looks for an open strength session with
 the same start time and adopts it, so the retry is an update. Opening
 a session in progress on a device that holds unsaved changes to it keeps those changes and saves
-them; otherwise the server copy wins.
+them; otherwise the server copy wins. A draft with nothing unsaved whose session was finished or discarded
+on another device gives way when a new session is started; without an answer from the server it stays.
+With something unsaved it stays too: the page of a finished session then offers to edit that version or to
+delete it, and **Discard** drops the draft of a session the server no longer has.
 
 A past session sends nothing until **Save**, which creates (or, in edit mode, updates)
 `start_time`, `end_time` (start plus the minutes entered) and `sets`, then opens the session's page.
@@ -339,7 +349,7 @@ a synced session's sets are changed with the generic edit form.
 
 ## Limits
 
-- One live draft per device; two devices editing one live session at once is last write wins.
+- One live draft per account on a device; two devices editing one live session at once is last write wins.
 - The browser's back and forward buttons are not guarded on the web (the Android app's back button
   is): they leave the live page without asking, and the session stays open to be continued.
 - Pounds are a display and input unit only; everything stored and sent by the API is kg.

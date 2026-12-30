@@ -92,7 +92,8 @@ the history has no points; each lift's best set (by e1RM) is still given, withou
   chart has the ⋮ menu for overall or one group, pointing at the [stored
   metrics](#stored-as-daily-metrics) (`strength_score`, `strength_score_<group>`): open in the
   Chart Explorer (a daily trend of the mean with the shortest half-life, 7 days), add to a
-  dashboard as a trend chart or a sparkline card, or set a goal. "All muscle groups" has no menu.
+  dashboard as a trend chart or a sparkline card, set a goal, or **Challenge friends** to an
+  [improvement challenge](challenges.md#improvement-in-percent). "All muscle groups" has no menu.
 - **Strength page, Muscles tab** (`/strength`): the overall score as a card linking to Progress,
   and per muscle group row its score group's points and 30-day change; an opened row lists that
   group's lifts as the score page does.
@@ -104,10 +105,10 @@ The Android app shows the same pages, embedded.
 
 ## REST and MCP
 
-| REST                                               | MCP                          |
-| -------------------------------------------------- | ---------------------------- |
-| `GET /activity-types/:name/strength-score`         | `get_strength_score`         |
-| `GET /activity-types/:name/strength-score/history` | `get_strength_score_history` |
+| REST                                               | MCP                                         |
+| -------------------------------------------------- | ------------------------------------------- |
+| `GET /activity-types/:name/strength-score`         | `get_strength_score`                        |
+| `GET /activity-types/:name/strength-score/history` | `get_strength_score` with `view: "history"` |
 
 - `GET /activity-types/:name/strength-score?field=sets.exercise&at=` is the score at `at` (ISO
   8601, default now) over the sessions of the type and its subtypes: `score`, `missing`,
@@ -164,7 +165,7 @@ goals, correlations, the Data page, the data export and the MCP metric tools.
 cannot be written.` (or `… cannot be deleted.`). The Add data form does not offer them. They are
   never sent to Health Connect.
 
-The score page and `get_strength_score` / `get_strength_score_history` still calculate on read; the
+The score page and `get_strength_score` still calculate on read; the
 stored metrics are a derived copy.
 
 ## Limits

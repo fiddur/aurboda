@@ -1,10 +1,12 @@
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
 
+import { isAdminTool } from '@aurboda/api-spec'
 import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 
+import { logHiddenError } from '../http-error.ts'
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
 
 type JsonSchema = Record<string, unknown>
@@ -184,16 +186,33 @@ export const unlistTool = (tool: RegisteredTool): void => {
   unlisted.add(tool)
 }
 
-const listedTools = (server: McpServer): [string, RegisteredTool][] =>
-  Object.entries(registeredTools(server)).filter(([, tool]) => tool.enabled && !unlisted.has(tool))
+type AdminCheck = () => Promise<boolean>
 
-export const installToolCatalogue = (server: McpServer): void => {
+const isAdminOrFalse = async (isAdmin: AdminCheck): Promise<boolean> => {
+  try {
+    return await isAdmin()
+  } catch (error) {
+    logHiddenError('MCP admin check', error)
+    return false
+  }
+}
+
+const listedTools = async (server: McpServer, isAdmin: AdminCheck): Promise<[string, RegisteredTool][]> => {
+  const tools = Object.entries(registeredTools(server)).filter(
+    ([, tool]) => tool.enabled && !unlisted.has(tool),
+  )
+  const open = tools.filter(([name]) => !isAdminTool(name))
+  return open.length === tools.length || !(await isAdminOrFalse(isAdmin)) ? open : tools
+}
+
+/** Lists the admin tools only to an admin. They check for themselves when called, so this only keeps the list short. */
+export const installToolCatalogue = (server: McpServer, isAdmin: AdminCheck): void => {
   server.tool(
     'describe_tools',
     "Full description and complete JSON input schema (nested objects, enums, formats, examples) of one or more tools. The tool list only shows each tool's first sentence and its top-level parameters — call this before using a tool whose parameters are objects or arrays.",
     { names: z.array(z.string().min(1)).min(1).max(20).describe('Tool names, as listed') },
     async ({ names }) => {
-      const tools = new Map(listedTools(server))
+      const tools = new Map(await listedTools(server, isAdmin))
       const known = names.flatMap((name) => {
         const tool = tools.get(name)
         return tool ? [fullToolDefinition(name, tool)] : []
@@ -204,8 +223,8 @@ export const installToolCatalogue = (server: McpServer): void => {
     },
   )
 
-  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: listedTools(server).map(([name, tool]) => ({
+  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: (await listedTools(server, isAdmin)).map(([name, tool]) => ({
       _meta: tool._meta,
       annotations: tool.annotations,
       description: terseDescription(tool.description),

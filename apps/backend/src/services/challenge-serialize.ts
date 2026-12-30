@@ -4,7 +4,8 @@ import type { ChallengeRecord } from '../db/index.ts'
 
 import { bannerUrlFor } from './challenge-banner.ts'
 import { announcementPending } from './challenge-results.ts'
-import { specToApi } from './challenge-spec.ts'
+import { announcesUpdates, specToApi } from './challenge-spec.ts'
+import { hostedChallengeUrl } from './challenge-updates-switch.ts'
 import { buildShareUrl } from './share-urls.ts'
 import { isPublicToVisibility } from './visibility.ts'
 
@@ -13,7 +14,13 @@ export const serializeChallenge = (
   record: ChallengeRecord,
   webHost: string,
   username: string,
+  announced: ReadonlySet<string>,
 ): Challenge => ({
+  announce_updates: announcesUpdates(
+    record.spec,
+    hostedChallengeUrl(webHost, username, record.slug),
+    announced,
+  ),
   announce_winner: record.announce_winner,
   announcement_pending: announcementPending(record, new Date()),
   banner_url: bannerUrlFor(record, webHost, username),

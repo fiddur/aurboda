@@ -155,6 +155,25 @@ export const detectedLocationsQuerySchema = timeRangeQuerySchema
 
 export type DetectedLocationsQuery = z.infer<typeof detectedLocationsQuerySchema>
 
+export const detectedLocationViews = ['detect', 'stored'] as const
+
+export const getDetectedLocationsToolSchema = z
+  .object({
+    end: timeRangeQuerySchema.shape.end.optional().meta({
+      description: 'Only for detect, which needs it: end date/time',
+    }),
+    min_duration: z.number().optional().meta({
+      description: 'Only for detect: minimum stay duration in minutes. Defaults to 60.',
+    }),
+    start: timeRangeQuerySchema.shape.start.optional().meta({
+      description: 'Only for detect, which needs it: start date/time',
+    }),
+    view: z.enum(detectedLocationViews).optional().meta({
+      description: 'detect (default): find them in a time range; stored: those found before, with addresses',
+    }),
+  })
+  .meta({ description: 'Input for reading detected locations over MCP', id: 'GetDetectedLocationsToolInput' })
+
 export const addNamedLocationBodySchema = z
   .object({
     auto_create_activity: z.boolean().optional().meta({
@@ -330,6 +349,39 @@ export const placesSummaryQuerySchema = timeRangeQuerySchema
   .meta({ id: 'PlacesSummaryQuery' })
 
 export type PlacesSummaryQuery = z.infer<typeof placesSummaryQuerySchema>
+
+export const placesSummaryViews = ['summary', 'overnight_stays'] as const
+
+export const getPlacesSummaryToolSchema = timeRangeQuerySchema
+  .extend({
+    arrival_before: overnightStaysQuerySchema.shape.arrival_before.meta({
+      description:
+        'Only for overnight_stays: latest arrival time on the morning side (default 10:00). The visit must include this time on day N+1.',
+      example: '10:00',
+    }),
+    departure_after: overnightStaysQuerySchema.shape.departure_after.meta({
+      description:
+        'Only for overnight_stays: earliest presence time on the evening side (default 17:00). The visit must include this time on day N.',
+      example: '17:00',
+    }),
+    group_by: locationSummaryGroupBySchema.optional().meta({
+      description: 'Only for the summary of one place: a breakdown per day, week, month or year',
+    }),
+    home_location: placesSummaryQuerySchema.shape.home_location.meta({
+      description:
+        'Only without location_name: the name of the place that counts as home, matched case-insensitively (default "Home")',
+      example: 'Home',
+    }),
+    location_name: locationSummaryQuerySchema.shape.location_name.optional().meta({
+      description: 'Only this named location; all places when left out',
+      example: 'Home',
+    }),
+    tz: ianaTimezoneSchema,
+    view: z.enum(placesSummaryViews).optional().meta({
+      description: 'summary (default); overnight_stays: each night at the place, which needs location_name',
+    }),
+  })
+  .meta({ description: 'Input for summarizing places over MCP', id: 'GetPlacesSummaryToolInput' })
 
 export const placesSummaryPlaceSchema = z
   .object({

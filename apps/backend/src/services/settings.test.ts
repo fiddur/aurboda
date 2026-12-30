@@ -819,6 +819,33 @@ describe('validateAndUpdateSettings', () => {
     )
   })
 
+  test('drops pinned pages that are no menu section link, and repeats, keeping the order', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', {
+      pinned_pages: ['/strength', '/add', '/meals', '/settings', '/strength', '/admin'],
+    })
+
+    expect(result.success).toBe(true)
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { pinned_pages: ['/strength', '/meals', '/admin'] },
+      [],
+    )
+  })
+
+  test('unpins every page with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { pinned_pages: null })
+
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {}, ['pinned_pages'])
+  })
+
   test('forgets the remembered report import mapping with null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({})
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})

@@ -291,6 +291,8 @@ import {
   type ThreadFederation,
 } from './services/challenge-thread-remote.ts'
 import { syncThreadEntryForPost } from './services/challenge-thread.ts'
+import { announcedChallengeUrls } from './services/challenge-updates-switch.ts'
+import { createChallengeUpdatesDeps, postChallengeUpdates } from './services/challenge-updates.ts'
 import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
@@ -478,6 +480,7 @@ import {
   startUsageFlushing,
 } from './services/usage-recorder.ts'
 import { createWahooService } from './services/wahoo.ts'
+import { createWaysIn } from './services/ways-in.ts'
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
@@ -1147,6 +1150,7 @@ const main = async () => {
     passwordSignIn,
     store: centralDb,
   })
+  const waysIn = createWaysIn({ auth })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
@@ -1163,6 +1167,7 @@ const main = async () => {
       await accounts.setPasswordLogin(user, true)
     },
     verificationLimiter: createTokenBucketLimiter(RATE_LIMITS.verification_mails, Date.now),
+    waysIn,
     webHost,
   })
   const accountEmail: AccountEmailDeps = {
@@ -1176,6 +1181,7 @@ const main = async () => {
   const startEmailVerification = (user: string) => startVerification(accountEmail, user)
   const passwordDeps = {
     audit: (user: string, message: string) => auditInfo(user, 'auth', message),
+    auth,
     checkPassword: async (user: string, password: string) => {
       try {
         await loginToUserDb(user, password)
@@ -1204,6 +1210,7 @@ const main = async () => {
       passwordSignIn,
       setPasswordLogin: centralDb.setPasswordLogin,
     }),
+    waysIn,
   }
   const sessionRevocation = createSessionRevocation({
     audit: (user, message, details) => auditInfo(user, 'auth', message, details),
@@ -1272,7 +1279,7 @@ const main = async () => {
       auditAdmins: (level, message, details, exclude) =>
         adminAudit(level, 'auth', message, details, { exclude }),
       createAccount: (input) => createAccount(signupDeps, input),
-      createSessionToken: (user) => confirmations.signIn(user),
+      createSessionToken: (user, issuedAt) => confirmations.signIn(user, { issuedAt }),
       discardAccount: async (user) => {
         await dropUserDb(userDb, user)
         signupBudget.giveBack()
@@ -1770,10 +1777,12 @@ const main = async () => {
       const ffmiMetricsDeps = defaultFfmiMetricsDeps()
       const fitnessScoreMetricDeps = defaultFitnessScoreMetricDeps()
       const workoutEffortsDeps = defaultWorkoutEffortsDeps()
+      const challengeUpdatesDeps = createChallengeUpdatesDeps(challengeThreadDeps)
       strengthScoreQueue = await createStrengthScoreQueue(boss, {
         isReadOnly,
         listUsers: () => listUserNames(userDb),
-        // The fitness score goes last: its scorecard rows may read the metrics the others store.
+        // The fitness score goes after the metrics its scorecard rows may read, and the posts about what
+        // got better after everything a challenge is scored on.
         refresh: refreshComputedMetrics([
           {
             label: 'Fat-free mass index metrics',
@@ -1790,6 +1799,10 @@ const main = async () => {
           {
             label: 'Fitness score metric',
             refresh: (user) => refreshFitnessScoreMetric(user, fitnessScoreMetricDeps),
+          },
+          {
+            label: 'Challenge updates',
+            refresh: (user) => postChallengeUpdates(challengeUpdatesDeps, user),
           },
         ]),
       })
@@ -2172,7 +2185,13 @@ const main = async () => {
       findLive: findLiveUploadUrl,
       isDeletedUser,
       run: (user, url, buffer) =>
-        runUpload(user, url, buffer, { apiBaseUrl, handlers: uploadHandlers, onProfileChanged, webHost }),
+        runUpload(user, url, buffer, {
+          announcedChallengeUrls,
+          apiBaseUrl,
+          handlers: uploadHandlers,
+          onProfileChanged,
+          webHost,
+        }),
       spend: spendUploadUrl,
       userExists: (username) => userExists(userDb, username),
     }),
@@ -2446,6 +2465,7 @@ const main = async () => {
     oidc,
     loginMethods,
     recordPasskeyCount: passwordOnly.recordPasskeyCount,
+    waysIn,
     webHost,
     webIndexPath,
     wellKnown,

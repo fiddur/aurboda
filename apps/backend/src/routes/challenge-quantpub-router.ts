@@ -22,6 +22,8 @@ import {
   quantChallengeLeaveBodySchema,
   type QuantChallengeLeaveResponse,
   type QuantChallengeList,
+  type QuantChallengeListQuery,
+  quantChallengeListQuerySchema,
   type QuantError,
   type QuantStandings,
 } from '@aurboda/api-spec'
@@ -49,6 +51,8 @@ import {
   entryToMemberData,
   type HostContext,
   quantMetricForSpec,
+  scoringsKnownTo,
+  toWireScoring,
 } from '../services/challenge-quantpub.ts'
 import { echoMismatchMessage, memberEchoMatches, resolveMemberSeries } from '../services/challenge-spec.ts'
 import { getChallengeStandings } from '../services/challenge-standings.ts'
@@ -92,9 +96,10 @@ const checkJoinEntry = async (
     return { error: 'Entry URL unreachable or not a challenge entry', status: 400 }
   }
   const { key } = quantMetricForSpec(challenge.spec)
-  if (entry.metric !== key || entry.scoring !== challenge.spec.aggregation) {
+  const scoring = toWireScoring(challenge.spec.aggregation)
+  if (entry.metric !== key || entry.scoring !== scoring) {
     return {
-      error: `The entry scores ${entry.metric} (${entry.scoring}); this challenge scores ${key} (${challenge.spec.aggregation})`,
+      error: `The entry scores ${entry.metric} (${entry.scoring}); this challenge scores ${key} (${scoring})`,
       status: 409,
     }
   }
@@ -115,13 +120,15 @@ export const createChallengeQuantpubRouter = (config: ChallengeQuantpubRouterCon
     webHost: config.webHost,
   })
 
-  router.get<{ username: string }, QuantChallengeList | QuantError>(
+  router.get<{ username: string }, QuantChallengeList | QuantError, unknown, QuantChallengeListQuery>(
     '/public/:username/challenges',
+    validateQuery(quantChallengeListQuerySchema),
     async (req, res) => {
       const { username } = req.params
       if (!isValidUsername(username)) return notFound(res, 'Profile not found')
       await orMissing(res, 'Profile not found', async () => {
-        const challenges = await listPublicChallenges(username)
+        const known = scoringsKnownTo(req.query.scoring)
+        const challenges = (await listPublicChallenges(username)).filter((c) => known(c.spec))
         const context = ctx(username)
         res.setHeader('Cache-Control', 'public, max-age=60')
         res.json({ items: challenges.map((c) => buildChallengeListItem(c, context)), kind: 'challengeList' })

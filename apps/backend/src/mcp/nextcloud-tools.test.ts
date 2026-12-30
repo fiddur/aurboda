@@ -48,14 +48,12 @@ describe('the Nextcloud tools', () => {
   test('answer what the service does', async () => {
     const nextcloud = service()
     const call = setup(nextcloud)
-    expect(JSON.parse((await call('get_nextcloud_connection')).text)).toEqual({
-      connected: true,
-      success: true,
-    })
     expect(JSON.parse((await call('poll_nextcloud_login')).text)).toMatchObject({ status: 'pending' })
     expect(JSON.parse((await call('disconnect_nextcloud')).text)).toMatchObject({ revoked: true })
-    expect(JSON.parse((await call('list_nextcloud_calendars')).text)).toEqual({ data: [], success: true })
-    expect(JSON.parse((await call('sync_nextcloud')).text)).toEqual({ status: 'syncing', success: true })
+    expect(JSON.parse((await call('list_nextcloud', { kind: 'calendars' })).text)).toEqual({
+      data: [],
+      success: true,
+    })
 
     await call('start_nextcloud_login', { server_url: 'cloud.example.org' })
     expect(nextcloud.startLogin).toHaveBeenCalledWith('alice', 'cloud.example.org')
@@ -66,7 +64,7 @@ describe('the Nextcloud tools', () => {
   test('list, link and unlink contacts', async () => {
     const nextcloud = service()
     const call = setup(nextcloud)
-    expect(JSON.parse((await call('list_nextcloud_contacts')).text)).toEqual({
+    expect(JSON.parse((await call('list_nextcloud', { kind: 'contacts' })).text)).toEqual({
       addressbooks: [],
       data: [],
       success: true,
@@ -86,17 +84,27 @@ describe('the Nextcloud tools', () => {
     })
   })
 
-  test('read, browse to and choose the folder of activity files', async () => {
+  test('read the folder of activity files and browse to another', async () => {
     const nextcloud = service()
     const call = setup(nextcloud)
     expect(JSON.parse((await call('get_nextcloud_files_folder')).text)).toEqual({
       folder_path: '/Sport',
       success: true,
     })
-    await call('list_nextcloud_folders', { path: '/Sport' })
-    expect(nextcloud.listFolders).toHaveBeenCalledWith('alice', '/Sport')
-    await call('set_nextcloud_files_folder', { folder_path: null })
-    expect(nextcloud.setFilesFolder).toHaveBeenCalledWith('alice', null)
+    await call('list_nextcloud', { kind: 'folders', path: '/Sport' })
+    expect(nextcloud.listFolders).toHaveBeenLastCalledWith('alice', '/Sport')
+    await call('list_nextcloud', { kind: 'folders' })
+    expect(nextcloud.listFolders).toHaveBeenLastCalledWith('alice', '/')
+  })
+
+  test.each(['calendars', 'contacts'])('list_nextcloud refuses a path with %s', async (kind) => {
+    const nextcloud = service()
+    expect(await setup(nextcloud)('list_nextcloud', { kind, path: '/Sport' })).toEqual({
+      isError: true,
+      text: `kind "${kind}" does not take path.`,
+    })
+    expect(nextcloud.listCalendars).not.toHaveBeenCalled()
+    expect(nextcloud.listContacts).not.toHaveBeenCalled()
   })
 
   test('answer an error with its reason', async () => {
@@ -104,7 +112,7 @@ describe('the Nextcloud tools', () => {
     nextcloud.listCalendars.mockRejectedValue(new NextcloudInputError('Nextcloud is not connected'))
     nextcloud.pollLogin.mockRejectedValue(new NextcloudApiError('Nextcloud answered 503', 503))
     const call = setup(nextcloud)
-    expect(await call('list_nextcloud_calendars')).toEqual({
+    expect(await call('list_nextcloud', { kind: 'calendars' })).toEqual({
       isError: true,
       text: 'Nextcloud is not connected',
     })
@@ -112,6 +120,6 @@ describe('the Nextcloud tools', () => {
   })
 
   test('say so when the server has no Nextcloud integration', async () => {
-    expect(await setup()('get_nextcloud_connection')).toMatchObject({ isError: true })
+    expect(await setup()('get_nextcloud_files_folder')).toMatchObject({ isError: true })
   })
 })

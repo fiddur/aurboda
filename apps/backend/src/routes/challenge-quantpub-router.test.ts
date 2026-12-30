@@ -59,6 +59,7 @@ const stepsSpec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -70,6 +71,7 @@ const bestSetSpec: ChallengeSpecFields = {
   filter_value: 'Push-ups',
   measure: 'max_reps',
   pattern: 'strength_training',
+  scorecard: null,
   source_type: 'activity_type',
   unit: 'reps',
 }
@@ -95,7 +97,11 @@ const challenge = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord =>
 const member = (overrides: Partial<ChallengeMemberRecord> = {}): ChallengeMemberRecord => ({
   actor: null,
   actor_verified_at: null,
+  cache_stamp: null,
+  cached_baseline: null,
+  cached_breakdown: null,
   cached_buckets: null,
+  cached_current: null,
   cached_total: null,
   challenge_id: 'c1',
   data_endpoint_url: 'https://ola.example/entry/old',
@@ -164,6 +170,22 @@ describe('GET /public/:username/challenges', () => {
     expect(res.body.items[0]).toMatchObject({ kind: 'challenge', metric: 'steps', name: 'November steps' })
     expect(res.body.items[0]).not.toHaveProperty('joinToken')
     expect(res.body.items[0]).not.toHaveProperty('members')
+  })
+
+  test('an improvement challenge is listed only for a reader that names its scoring', async () => {
+    const improvement = challenge({
+      name: 'Strength improvement',
+      spec: { ...challenge().spec, aggregation: 'pct_change', pattern: 'strength_score', unit: '%' },
+    })
+    vi.mocked(db.listPublicChallenges).mockResolvedValue([challenge(), improvement])
+    const names = async (query = '') =>
+      (await app().get(`/public/freja/challenges${query}`)).body.items.map((i: { name: string }) => i.name)
+    expect(await names()).toEqual(['November steps'])
+    expect(await names('?scoring=sum,count,max')).toEqual(['November steps'])
+    expect(await names('?scoring=sum,count,max,percentChange')).toEqual([
+      'November steps',
+      'Strength improvement',
+    ])
   })
 
   test('an invalid username is not found', async () => {
@@ -279,6 +301,21 @@ describe('POST /public/:username/challenges/:slug/members', () => {
     vi.mocked(federation.fetchChallengeEntry).mockResolvedValueOnce({ ...stepsEntry, scoring: 'count' })
     expect((await join()).status).toBe(409)
     expect(db.upsertChallengeMember).not.toHaveBeenCalled()
+  })
+
+  test('an improvement challenge takes an entry with that scoring only', async () => {
+    const improvementSpec: ChallengeSpecFields = {
+      ...challenge().spec,
+      aggregation: 'pct_change',
+      pattern: 'strength_score',
+      unit: '%',
+    }
+    vi.mocked(db.getChallengeBySlug).mockResolvedValue(challenge({ spec: improvementSpec }))
+    const entry = { ...stepsEntry, metric: 'aurboda:strengthScore' }
+    vi.mocked(federation.fetchChallengeEntry).mockResolvedValueOnce(entry)
+    expect((await join()).body.error).toContain('this challenge scores aurboda:strengthScore (percentChange)')
+    vi.mocked(federation.fetchChallengeEntry).mockResolvedValueOnce({ ...entry, scoring: 'percentChange' })
+    expect((await join()).status).toBe(200)
   })
 
   test('a measure challenge needs the vendor echo to match', async () => {

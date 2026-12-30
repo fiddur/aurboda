@@ -1,7 +1,14 @@
-import { goalHistoryQuerySchema, setTagMappingBodySchema, updateSettingsInputSchema } from '@aurboda/api-spec'
-import { z } from 'zod'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import type { z } from 'zod'
 
-import { getActivityTypeNames } from '../db/index.ts'
+import {
+  getGoalsToolSchema,
+  goalHistoryQuerySchema,
+  type GoalView,
+  setTagMappingBodySchema,
+  updateSettingsInputSchema,
+} from '@aurboda/api-spec'
+
 import { getGoalHistory } from '../services/goal-history.ts'
 import { getGoalStreaks } from '../services/goal-streaks.ts'
 import { getGoalsProgress } from '../services/goals.ts'
@@ -13,7 +20,9 @@ import {
   setTagMapping,
   validateAndUpdateSettings,
 } from '../services/settings.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, parameterError } from './helpers.ts'
+
+type GoalsParams = Omit<z.output<typeof getGoalsToolSchema>, 'view'>
 
 export const registerSettingsTools = (
   server: McpServer,
@@ -23,7 +32,7 @@ export const registerSettingsTools = (
 ) => {
   server.tool(
     'get_user_settings',
-    "Get user settings including birth date, effective HR zones, and timezone (tz). The tz field returns the user's time zone, from the phone while tz_follows_device is true or as chosen by hand otherwise — use it as the tz parameter for all other tools that require it.",
+    "Get user settings including birth date, effective HR zones, and timezone (tz). The tz field returns the user's time zone, from the phone while tz_follows_device is true or as chosen by hand otherwise — the tools that take a tz use it when tz is left out.",
     {},
     async () => {
       const result = await getSettingsResponse(user)
@@ -38,16 +47,6 @@ export const registerSettingsTools = (
     async (params) => {
       const result = await validateAndUpdateSettings(user, params, onHrSettingsChanged, onProfileChanged)
       return jsonResponse(result)
-    },
-  )
-
-  server.tool(
-    'get_unique_tags',
-    'Get all activity type names that have been defined. Returns a list of type identifier strings.',
-    {},
-    async () => {
-      const types = await getActivityTypeNames(user)
-      return jsonResponse({ data: types, success: true })
     },
   )
 
@@ -71,33 +70,29 @@ export const registerSettingsTools = (
     },
   )
 
-  server.tool(
-    'get_goal_progress',
-    'Get progress toward all user goals. Returns current value, min/max targets, and how much will be lost when the oldest day exits the rolling window.',
-    {},
-    async () => {
-      const goals = await getGoalsProgress(user)
-      return jsonResponse({ goals, success: true })
-    },
-  )
-
-  server.tool(
-    'get_goal_streaks',
-    "Get each goal's streak: completed_days is the finished days in a row on target, ending yesterday (days before the goal's first data do not count); streak (absent when there is none) says whether today is open (on target yesterday, short today, with needed_today: what today needs), locked (on target today and it cannot fall before the day ends, with needed_tomorrow) or on_target, and the day count to show. Slower than get_goal_progress: it walks each goal's history.",
-    {},
-    async () => {
-      const streaks = await getGoalStreaks(user)
-      return jsonResponse({ streaks, success: true })
-    },
-  )
-
-  server.tool(
-    'get_goal_history',
-    "Get a goal's value and on-target status (below/met/over) per past day in the user's device timezone (UTC when unset), or with bucket=month the count of on-target days per month. A day's value is the goal's rolling window sum (metric goals), rolling window sum or max (measure goals) or EMA (trend goals) at the end of that day, judged against the goal's current min/max. Today is partial and not counted in the summary or months. summary.longest_streak is the longest run of completed on-target days in the range (the most recent when tied; days before the goal's first data do not count), absent when none was on target.",
-    { id: z.string().uuid(), ...goalHistoryQuerySchema.shape },
-    async ({ id, ...query }) => {
-      const result = await getGoalHistory(user, id, query)
+  const goalsOf: Record<GoalView, (given: GoalsParams) => Promise<CallToolResult>> = {
+    history: async ({ id = '', ...given }) => {
+      const result = await getGoalHistory(user, id, goalHistoryQuerySchema.parse(given))
       return result ? jsonResponse(result) : errorResponse('Goal not found')
+    },
+    progress: async () => jsonResponse({ goals: await getGoalsProgress(user), success: true }),
+    streaks: async () => jsonResponse({ streaks: await getGoalStreaks(user), success: true }),
+  }
+
+  server.tool(
+    'get_goals',
+    `Get the progress toward all user goals, their streaks, or the history of one goal.
+- progress (default): current value, min/max targets, and how much will be lost when the oldest day exits the rolling window.
+- streaks: per goal, completed_days is the finished days in a row on target, ending yesterday (days before the goal's first data do not count); streak (absent when there is none) says whether today is open (on target yesterday, short today, with needed_today: what today needs), locked (on target today and it cannot fall before the day ends, with needed_tomorrow) or on_target, and the day count to show. Slower than progress: it walks each goal's history.
+- history: value and on-target status (below/met/over) of the goal \`id\` per past day in the user's device timezone (UTC when unset), or with bucket=month the count of on-target days per month. A day's value is the goal's rolling window sum (metric goals), rolling window sum or max (measure goals) or EMA (trend goals) at the end of that day, judged against the goal's current min/max. Today is partial and not counted in the summary or months. summary.longest_streak is the longest run of completed on-target days in the range (the most recent when tied; days before the goal's first data do not count), absent when none was on target.`,
+    { ...getGoalsToolSchema.shape },
+    async ({ view = 'progress', ...given }) => {
+      const problem = parameterError(
+        `view "${view}"`,
+        given,
+        view === 'history' ? { needs: ['id'], takes: ['bucket', 'lookback_days'] } : {},
+      )
+      return problem ? errorResponse(problem) : goalsOf[view](given)
     },
   )
 }

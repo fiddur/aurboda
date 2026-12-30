@@ -34,7 +34,7 @@ Settings via the API: `PATCH /api/user/settings` with `weather_enabled` (`true`,
 ## How Sync Works
 
 - **REST:** `POST /api/sync/weather` — `{ "full_resync": true }` or `{ "start_date": "YYYY-MM-DD" }`, both optional. The result counts `hours_stored`, `cells` (rounded locations fetched) and `cells_deferred` (rounded locations left for the next run), and carries `window_end` when a `start_date` run was capped. `success` is `true` only when the run's `status` is `success` (the HTTP status is 200 either way).
-- **MCP:** `sync_weather()`
+- **MCP:** `sync_source(provider: "weather")`
 - **Status:** `GET /api/sync/weather/status`, `get_sync_status(provider: "weather")`
 - **Reset:** `DELETE /api/sync/weather/state`, `reset_sync_state(provider: "weather")`. Both forget the sync state, so the next sync is a first sync. Stored weather is kept.
 

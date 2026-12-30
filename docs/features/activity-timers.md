@@ -53,13 +53,19 @@ activity:
   types on a dashboard, each a tile with a play button, Stop and Discard, "Today 12 min", the same
   30-second mis-tap rule, an optional one-tap log and an optional jump to the activity after a stop. The
   Android Home tab embeds the dashboard, so the card works there too. Visitors never see it.
+- **Quick capture.** On a narrow screen, **Add** (+) in the bar at the bottom opens a sheet on any page with the running
+  strip and the types of your dashboard's Activity timers cards, one tap each to start. See
+  [the menu](menu.md#quick-capture).
 - **Start timer.** On the Add page, the activity form asks **When**: **Starting now**, **Earlier**
   (Started and Ended, with the length and 15 min / 30 min / 1 h buttons) or **A moment** (one time,
   for something with no length). Its one button follows the choice: **Start timer** for Starting
   now, which starts the type now with the form's title, notes, people and fields, else **Add
-  activity**. Starting now is the default, and Earlier when the page is opened from the timeline
-  with a time. Without a type chosen the button asks for one. The running strip is shown at the
-  top of the Add page too, so a timer just started can be stopped there.
+  activity**. Picking a type chooses the When the account last used for that type in this browser, or Starting now
+  the first time; a choice made by hand stays when a type is picked, until the activity is saved.
+  Times nobody has set are those of the moment a type or a When is chosen or the page is shown again.
+  Opened from the timeline with a time, the form starts at Earlier
+  and stays there. Without a type chosen the button asks for one. The running strip is shown at the top of the Add page
+  too, so a timer just started can be stopped there.
 - **Activity page.** A running activity's page shows "Running since HH:MM", the ticking time,
   **Stop** and **Discard** (a live strength session keeps its **Continue** banner instead).
 - **Timeline.** A running activity is drawn up to now, growing each minute, and its tooltip ends in
@@ -74,10 +80,10 @@ when the start sound plays.
 
 ### Where they are set
 
-Timers belong to the **activity type**: the **Timers** section of the type's page
-(`/activity-type/<name>`) lists them with **Start**, **Edit** and **Delete**, and **Add a timer**
-opens the editor. A type holds at most 5. There is no timers page and no menu entry. The editor
-has:
+Timers belong to the **activity type**: the **Timers** section on the **Settings & fields** tab of
+the type's page (`/activity-type/<name>?tab=settings`) lists them with **Edit** and **Delete**, and
+**Add a timer** opens the editor. A type holds at most 5. There is no timers page and no menu entry.
+The editor has:
 
 - **Name** (optional; without one the timer is shown by its summary, e.g. "12 min · gong every 2 min").
 - **Count-in** in seconds (0 to 300), and **tick the last 3 s**.
@@ -89,7 +95,8 @@ has:
   counting).
 - **Vibrate** with each sound, where the device can.
 
-A timer is started from its type's page, from the Add page (with **Starting now** and a type that
+A timer is started from the **Overview & sessions** tab of its type's page, which lists the type's
+timers with **Start** when it has any, from the Add page (with **Starting now** and a type that
 has timers, chips offer **No timer** and each timer; the default is No timer, and the form's title,
 notes, people and fields go with the activity), and from a tile of the
 [Activity timers card](dashboard.md#activity-timers) set to run it.
@@ -127,7 +134,7 @@ plays at a time on a page.
 - **A timer stopped elsewhere** (another tab or device) is released from the page's running strip,
   sounds and all, once the running list no longer has it.
 - **After a reload**, a running timer shows "Sounds paused · Resume" on its row of the running strip,
-  on the card's tile and on its type's page; Resume (a tap, which a browser needs before it plays sound)
+  on the card's tile and on its type's overview; Resume (a tap, which a browser needs before it plays sound)
   plays the cues still ahead.
 - **Stopping or discarding** the activity on the page, from the player, the running strip, the card or
   the activity page, silences its sounds.
@@ -184,17 +191,17 @@ Two home-screen widgets start and stop timers from the phone; see
 
 ## API
 
-| REST                           | MCP                       | What it does                                                                                                         |
-| ------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `POST /activities/start`       | `start_activity`          | Start a timer; `activity_type`, and optionally `id`, `start_time`, `title`, `notes`, `data`, `people` and `timer_id` |
-| `POST /activities/{id}/stop`   | `stop_activity`           | Stop it; optionally `end_time` and `data`                                                                            |
-| `DELETE /activities/{id}`      | `delete_activity`         | Discard it                                                                                                           |
-| `GET /activities/running`      | `list_running_activities` | The running activities                                                                                               |
-| `POST /activities`             | `add_activity`            | Add any activity; the optional `id` makes it safe to retry                                                           |
-| `PATCH /activity-types/{name}` | `update_activity_type`    | `timers` replaces the type's timers with sounds; `GET /activity-types` answers each type with them                   |
-| `GET /exercise-timers`         | `list_exercise_timers`    | The exercises' own hold timers                                                                                       |
-| `PUT /exercise-timers`         | `set_exercise_timer`      | Set an exercise's hold timer; `exercise` and `timer` (a timer without an `id` gets one)                              |
-| `DELETE /exercise-timers`      | `clear_exercise_timer`    | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
+| REST                           | MCP                                              | What it does                                                                                                         |
+| ------------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `POST /activities/start`       | `start_activity`                                 | Start a timer; `activity_type`, and optionally `id`, `start_time`, `title`, `notes`, `data`, `people` and `timer_id` |
+| `POST /activities/{id}/stop`   | `stop_activity`                                  | Stop it; optionally `end_time` and `data`                                                                            |
+| `DELETE /activities/{id}`      | `delete_activity`                                | Discard it                                                                                                           |
+| `GET /activities/running`      | `get_recent_activities` with `window: "running"` | The running activities                                                                                               |
+| `POST /activities`             | `add_activity`                                   | Add any activity; the optional `id` makes it safe to retry                                                           |
+| `PATCH /activity-types/{name}` | `update_activity_type`                           | `timers` replaces the type's timers with sounds; `GET /activity-types` answers each type with them                   |
+| `GET /exercise-timers`         | `list_exercise_timers`                           | The exercises' own hold timers                                                                                       |
+| `PUT /exercise-timers`         | `set_exercise_timer`                             | Set an exercise's hold timer; `exercise` and `timer` (a timer without an `id` gets one)                              |
+| `DELETE /exercise-timers`      | `set_exercise_timer` with `timer: null`          | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
 
 `POST /activities/start` answers like `POST /activities`, and `POST /activities/{id}/stop` like
 `PATCH /activities/{id}`. A refusal for the activity's state is a 409 with `error_code`

@@ -42,6 +42,23 @@ export const isRunning = (
   return now.getTime() - new Date(run.updated_at).getTime() < RUNNING_WITHIN_MS
 }
 
+/** A run in the list of a source's imports: how it went, or how far it is. */
+export const runLine = (
+  run: Pick<ArchiveImportRun, 'counts' | 'id' | 'status' | 'updated_at'>,
+  now: Date,
+  here: RunsInThisTab,
+): string =>
+  isRunning(run, now, here) ? `${countParts(run).join(', ') || 'nothing yet'} (running)` : runSummary(run)
+
+/**
+ * What choosing a file does to the import that is running. Starting one by hand stops only another one started by
+ * hand, and a run does not say who started it: Dropbox, Nextcloud and Wahoo import activity files on their own.
+ */
+export const runningNotice = (run: Pick<ArchiveImportRun, 'id' | 'source'>, here: RunsInThisTab): string =>
+  run.source === 'activity_files' && !here.has(run.id)
+    ? 'An import is running. Choosing files stops it, unless it comes from Dropbox, Nextcloud or Wahoo.'
+    : 'An import is running. Choosing a file stops it.'
+
 const nothingGotThrough = ({ counts }: Pick<ArchiveImportRun, 'counts'>): boolean =>
   counts.failed > 0 && counts.imported + counts.updated + counts.duplicate === 0
 

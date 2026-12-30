@@ -158,6 +158,7 @@ export const cleanTestDb = async (): Promise<void> => {
     'challenge_members',
     'challenge_thread_copies',
     'challenge_post_follows',
+    'challenge_updates',
     'challenge_participations',
     'challenge_left',
     'challenge_thread_entries',

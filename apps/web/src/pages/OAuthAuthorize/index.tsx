@@ -6,7 +6,8 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { useIsAdmin } from '../../components/useIsAdmin'
 import { apiErrorMessage, authorizeOAuthClient, fetchOAuthClient } from '../../state/api'
-import { auth, logout } from '../../state/auth'
+import { auth } from '../../state/auth'
+import { leaveEndedSession, signOut } from '../../state/leave-session'
 import { isUnauthorized, loginReturningTo } from '../../utils/oidc'
 import {
   cancelUrl,
@@ -163,6 +164,7 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
   const username = auth.value.user ?? ''
 
   useEffect(() => {
+    const { token } = auth.value
     fetchOAuthClient(request.client_id)
       .then((data) => {
         if (data.client_id && data.client_name !== undefined && data.redirect_uris) {
@@ -180,8 +182,8 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
       })
       .catch((err: unknown) => {
         if (isUnauthorized(err)) {
-          // Signing out re-renders the page signed out, which logs in and returns here.
-          logout()
+          // A page without a session logs in and returns here.
+          leaveEndedSession(token)
           return
         }
         setLoadError(
@@ -217,6 +219,7 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
   const onAllow = async () => {
     setError(null)
     setBusy(true)
+    const { token } = auth.value
     try {
       const data = await authorizeOAuthClient(isMcpClient ? { ...request, access: mcpAccess } : request)
       if (mcpAccess === 'read' && data.redirect_url && data.access !== 'read') {
@@ -232,7 +235,7 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
       }
     } catch (err) {
       if (isUnauthorized(err)) {
-        logout()
+        leaveEndedSession(token)
         return
       }
       setError(apiErrorMessage(err, 'The connection could not be allowed.'))
@@ -282,7 +285,7 @@ function Consent({ request }: { request: OAuthAuthorizationBody }) {
           href="/login"
           onClick={(e) => {
             e.preventDefault()
-            logout()
+            void signOut(loginReturningTo(window.location))
           }}
         >
           Use another account

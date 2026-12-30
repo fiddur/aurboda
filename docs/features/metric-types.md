@@ -86,13 +86,13 @@ link to the measurements around it.
 
 ## API and MCP
 
-| REST                                              | MCP tool            | What it does                                                                                      |
-| ------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------- |
-| `GET /metrics`                                    | `list_metrics`      | Every metric with its display name, unit, group, `origin` and latest measurement                  |
-| `GET /metrics/:metric/measurements`               | `list_measurements` | A page of measurements, newest first: `until`, `source`, `limit` (50, at most 200) and `cursor`   |
-| `PATCH /metrics/:metric?time=…&source=…`          | `update_metric`     | Changes one measurement: `new_value`, `new_time` or both; answers with the `id` it has afterwards |
-| `DELETE /metrics/:metric?time=…&source=…`         | `delete_metric`     | Deletes one measurement                                                                           |
-| `POST`, `PATCH` and `DELETE` on `/metrics/custom` | `…_custom_metric`   | The definitions of custom metrics                                                                 |
+| REST                                              | MCP tool            | What it does                                                                                                                           |
+| ------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /metrics`                                    | `list_metrics`      | Every metric with its display name, unit, group, `origin` and latest measurement; the tool with `metric` gives the latest value of one |
+| `GET /metrics/:metric/measurements`               | `list_measurements` | A page of measurements, newest first: `until`, `source`, `limit` (50, at most 200) and `cursor`                                        |
+| `PATCH /metrics/:metric?time=…&source=…`          | `update_metric`     | Changes one measurement: `new_value`, `new_time` or both; answers with the `id` it has afterwards                                      |
+| `DELETE /metrics/:metric?time=…&source=…`         | `delete_metric`     | Deletes one measurement                                                                                                                |
+| `POST`, `PATCH` and `DELETE` on `/metrics/custom` | `…_custom_metric`   | The definitions of custom metrics                                                                                                      |
 
 `GET /metrics` marks a metric that cannot be written with `calculated`, and one that is worked out from
 another with `derived_from`. `GET …/measurements` answers 400 for such a derived metric. `PATCH` answers

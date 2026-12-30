@@ -9,12 +9,15 @@ import type { UserAccount } from '../services/central-user-accounts.ts'
 import type { PasswordAttempt, PasswordChanger, PasswordRemover } from '../services/password-change.ts'
 
 import { SESSION_ONLY_MESSAGE } from '../api/session-only.ts'
-import { errorResponseBody, isHttpError } from '../http-error.ts'
+import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
+import { createWaysIn, SIGNED_OUT_ERROR, WAYS_IN_BUSY_ERROR, type WaysIn } from '../services/ways-in.ts'
 import {
   createAccountRouter,
   NO_PASSWORD_TO_REMOVE_ERROR,
   ONLY_WAY_IN_ERROR,
   PASSWORD_CHANGE_OFF_ERROR,
+  PASSWORD_CHANGED_SIGNED_OUT_ERROR,
+  PASSWORD_REMOVED_SIGNED_OUT_ERROR,
   WRONG_CURRENT_PASSWORD_ERROR,
 } from './account-router.ts'
 
@@ -253,7 +256,11 @@ describe('/account/email', () => {
 })
 
 describe('POST /account/password', () => {
-  const buildPasswordApp = (change: PasswordChanger, remove: PasswordRemover = vi.fn<PasswordRemover>()) => {
+  const buildPasswordApp = (
+    change: PasswordChanger,
+    remove: PasswordRemover = vi.fn<PasswordRemover>(),
+    waysIn: Pick<WaysIn, 'changeSignedIn'> = createWaysIn({ auth: { getUsernameFromToken: () => 'alice' } }),
+  ) => {
     const attempt = { allowed: true as const, inconclusive: vi.fn(), succeeded: vi.fn() }
     const beginAttempt = vi.fn((_req: unknown, _username: string): PasswordAttempt => attempt)
     const app = express()
@@ -264,6 +271,7 @@ describe('POST /account/password', () => {
         beginAttempt,
         change,
         remove,
+        waysIn,
       }),
     )
     app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -273,6 +281,10 @@ describe('POST /account/password', () => {
     return { app, beginAttempt }
   }
   const body = { current_password: 'old', new_password: 'new' }
+  const busy = () =>
+    vi.fn(async (_username: string, _askingToken: string, _run: unknown): Promise<never> => {
+      throw httpError(503, WAYS_IN_BUSY_ERROR)
+    })
 
   test('answers the new session token', async () => {
     const change = vi.fn<PasswordChanger>(async (_user, _body, begin) => {
@@ -287,7 +299,7 @@ describe('POST /account/password', () => {
 
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ success: true, token: 'new-session' })
-    expect(change).toHaveBeenCalledWith('alice', body, expect.any(Function))
+    expect(change).toHaveBeenCalledWith('alice', body, expect.any(Function), 'old-session')
     expect(beginAttempt).toHaveBeenCalledWith(expect.anything(), 'alice')
   })
 
@@ -296,6 +308,8 @@ describe('POST /account/password', () => {
     [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_CHANGE_ERROR],
     [{ error: 'no_account', ok: false } as const, 409, NO_ACCOUNT_RECORD_ERROR],
     [{ error: 'passwords_off', ok: false } as const, 409, PASSWORD_CHANGE_OFF_ERROR],
+    [{ error: 'signed_out', ok: false, saved: false } as const, 401, SIGNED_OUT_ERROR],
+    [{ error: 'signed_out', ok: false, saved: true } as const, 401, PASSWORD_CHANGED_SIGNED_OUT_ERROR],
   ])('maps %o to %i', async (result, status, error) => {
     const { app } = buildPasswordApp(async () => result)
     const res = await supertest(app).post('/account/password').send(body)
@@ -304,8 +318,38 @@ describe('POST /account/password', () => {
     expect(res.body).toEqual({ error, success: false })
   })
 
+  test('changes nothing when another change does not finish in time', async () => {
+    const change = vi.fn<PasswordChanger>()
+    const changeSignedIn = busy()
+    const { app } = buildPasswordApp(change, undefined, { changeSignedIn })
+    const res = await supertest(app)
+      .post('/account/password')
+      .set('Authorization', 'Bearer old-session')
+      .send(body)
+
+    expect(res.status).toBe(503)
+    expect(res.body).toEqual({ error: WAYS_IN_BUSY_ERROR, success: false })
+    expect(changeSignedIn).toHaveBeenCalledExactlyOnceWith('alice', 'old-session', expect.any(Function))
+    expect(change).not.toHaveBeenCalled()
+  })
+
   describe('DELETE', () => {
     const removal = { current_password: 'old' }
+
+    test('removes nothing when another change does not finish in time', async () => {
+      const remove = vi.fn<PasswordRemover>()
+      const changeSignedIn = busy()
+      const { app } = buildPasswordApp(vi.fn<PasswordChanger>(), remove, { changeSignedIn })
+      const res = await supertest(app)
+        .delete('/account/password')
+        .set('Authorization', 'Bearer old-session')
+        .send(removal)
+
+      expect(res.status).toBe(503)
+      expect(res.body).toEqual({ error: WAYS_IN_BUSY_ERROR, success: false })
+      expect(changeSignedIn).toHaveBeenCalledExactlyOnceWith('alice', 'old-session', expect.any(Function))
+      expect(remove).not.toHaveBeenCalled()
+    })
 
     test('answers the new session token', async () => {
       const remove = vi.fn<PasswordRemover>(async (_user, _body, begin) => {
@@ -329,6 +373,8 @@ describe('POST /account/password', () => {
       [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_REMOVE_ERROR],
       [{ error: 'no_account', ok: false } as const, 409, NO_ACCOUNT_RECORD_ERROR],
       [{ error: 'only_way_in', ok: false } as const, 409, ONLY_WAY_IN_ERROR],
+      [{ error: 'signed_out', ok: false, saved: false } as const, 401, SIGNED_OUT_ERROR],
+      [{ error: 'signed_out', ok: false, saved: true } as const, 401, PASSWORD_REMOVED_SIGNED_OUT_ERROR],
     ])('maps %o to %i', async (result, status, error) => {
       const { app } = buildPasswordApp(vi.fn<PasswordChanger>(), async () => result)
       const res = await supertest(app).delete('/account/password').send(removal)

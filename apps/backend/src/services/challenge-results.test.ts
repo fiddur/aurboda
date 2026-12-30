@@ -54,6 +54,7 @@ const challenge = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord =>
     filter_value: null,
     measure: null,
     pattern: 'steps',
+    scorecard: null,
     source_type: 'metric',
     unit: 'steps',
   },
@@ -67,7 +68,7 @@ describe('computeChallengeResult', () => {
   test('ranks active scorers, podium is ranks 1–3, winner is rank 1', () => {
     const result = computeChallengeResult(
       [standing('bob', 200), standing('alice', 300), standing('carol', 100), standing('dan', 50)],
-      'steps',
+      { aggregation: 'sum', unit: 'steps' },
     )
     expect(result?.podium.map((e) => [e.display_name, e.rank, e.total])).toEqual([
       ['alice', 1, 300],
@@ -82,7 +83,7 @@ describe('computeChallengeResult', () => {
   test('equal totals share a rank (competition ranking) and a tie for first means several winners', () => {
     const result = computeChallengeResult(
       [standing('a', 100), standing('b', 100), standing('c', 90), standing('d', 80)],
-      'km',
+      { aggregation: 'sum', unit: 'km' },
     )
     expect(result?.podium.map((e) => [e.display_name, e.rank])).toEqual([
       ['a', 1],
@@ -95,26 +96,42 @@ describe('computeChallengeResult', () => {
   test('ignores withdrawn members and leaves zero-scorers off the podium (still counted as members)', () => {
     const result = computeChallengeResult(
       [standing('gone', 999, 'withdrawn'), standing('alice', 10), standing('zero', 0)],
-      'steps',
+      { aggregation: 'sum', unit: 'steps' },
     )
     expect(result?.podium.map((e) => e.display_name)).toEqual(['alice'])
     expect(result?.member_count).toBe(2)
   })
 
   test('is null when nobody scored', () => {
-    expect(computeChallengeResult([standing('a', 0), standing('b', 0)], 'steps')).toBeNull()
-    expect(computeChallengeResult([], 'steps')).toBeNull()
+    expect(
+      computeChallengeResult([standing('a', 0), standing('b', 0)], { aggregation: 'sum', unit: 'steps' }),
+    ).toBeNull()
+    expect(computeChallengeResult([], { aggregation: 'sum', unit: 'steps' })).toBeNull()
+  })
+
+  test('an improvement ranks by percent and names its scoring; one without a start value has no score', () => {
+    const result = computeChallengeResult(
+      [
+        { ...standing('new', 0), baseline: null },
+        { ...standing('odd', 12), baseline: null },
+        { ...standing('up', 14.52), baseline: 62 },
+        { ...standing('down', -3), baseline: 50 },
+      ],
+      { aggregation: 'pct_change', unit: '%' },
+    )
+    expect(result).toMatchObject({ aggregation: 'pct_change', member_count: 4, unit: '%' })
+    expect(result?.podium.map((e) => [e.display_name, e.rank, e.total])).toEqual([['up', 1, 14.52]])
   })
 
   test('caps a mass tie so the post cannot bloat', () => {
     const many = Array.from({ length: 30 }, (_, i) => standing(`m${i}`, 5))
-    expect(computeChallengeResult(many, 'steps')?.podium).toHaveLength(10)
+    expect(computeChallengeResult(many, { aggregation: 'sum', unit: 'steps' })?.podium).toHaveLength(10)
   })
 })
 
 describe('buildChallengeResultPost', () => {
   test('carries the canonical link + result, no message, visibility from the challenge', () => {
-    const result = computeChallengeResult([standing('alice', 1)], 'steps')!
+    const result = computeChallengeResult([standing('alice', 1)], { aggregation: 'sum', unit: 'steps' })!
     const post = buildChallengeResultPost(challenge(), result, 'https://aurboda.net', 'host')
     expect(post).toEqual({
       challenge: { name: 'August steps', result, url: 'https://aurboda.net/u/host/aug' },

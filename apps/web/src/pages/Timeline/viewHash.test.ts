@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest'
 import {
   buildViewHash,
   getDefaultOrientation,
+  isTodayEntry,
   parseViewHash,
   replaceViewHash,
+  timelineDayHref,
   timelineHref,
 } from './viewHash'
 
@@ -111,7 +113,34 @@ describe('timelineHref', () => {
   })
 })
 
+describe('timelineDayHref', () => {
+  it('has the whole local day in view, as the Day preset', () => {
+    const href = timelineDayHref('2026-12-01')
+    expect(href.startsWith('/timeline#from=')).toBe(true)
+    window.location.hash = href.slice(href.indexOf('#'))
+    expect(parseViewHash()).toEqual({
+      from: new Date(2026, 11, 1),
+      hide: [],
+      orientation: null,
+      to: new Date(2026, 11, 1, 23, 59, 59, 999),
+    })
+  })
+
+  it('is the Timeline alone for a date that is none', () => {
+    expect(timelineDayHref('tomorrow')).toBe('/timeline')
+  })
+})
+
 describe('replaceViewHash', () => {
+  it('marks an entry that shows today, which leaves no range on the address', () => {
+    history.replaceState(null, '', '/timeline')
+    expect(isTodayEntry()).toBe(false)
+    replaceViewHash('/timeline', '#hide=music')
+    expect(isTodayEntry()).toBe(true)
+    replaceViewHash('/timeline', '#from=2026-01-01T08:00:00.000Z')
+    expect(isTodayEntry()).toBe(false)
+  })
+
   it('writes the hash while the address is still the Timeline', () => {
     history.replaceState(null, '', '/timeline?embed=1')
     replaceViewHash('/timeline', '#from=2026-01-01T08:00:00.000Z')

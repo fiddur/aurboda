@@ -4,6 +4,7 @@ import { feedPostMessageMaxLength } from '@aurboda/api-spec'
 import { useState } from 'preact/hooks'
 
 import { type VisibilityOption, VisibilitySelector } from '../../components/VisibilitySelector'
+import { useAccountStorage } from '../../state/account-storage'
 import { addChallengeComment } from '../../state/api'
 import {
   AUDIENCE_LABEL,
@@ -26,8 +27,6 @@ const AUDIENCE_OPTIONS: VisibilityOption<ChallengeThreadAudience>[] = [
   },
 ]
 
-const browserStorage = () => window.localStorage
-
 export function ChallengeCommentComposer({
   challengeUrl,
   allowed,
@@ -42,10 +41,9 @@ export function ChallengeCommentComposer({
   onPosted: () => void
   onCancel?: () => void
 }) {
+  const storage = useAccountStorage()
   const [text, setText] = useState('')
-  const [audience, setAudience] = useState(() =>
-    defaultAudience(allowed, readRememberedAudience(browserStorage)),
-  )
+  const [audience, setAudience] = useState(() => defaultAudience(allowed, readRememberedAudience(storage)))
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const note = audienceNote(allowed, parent)
@@ -53,7 +51,7 @@ export function ChallengeCommentComposer({
 
   const choose = (next: ChallengeThreadAudience) => {
     setAudience(next)
-    rememberAudience(browserStorage, next)
+    rememberAudience(storage, next)
   }
 
   const submit = () => {

@@ -200,7 +200,7 @@ metric you already have is yours, and a later catalogue change never rewrites it
 - **LOINC codes** are not part of the catalogue.
 - **Reference ranges** are not part of the catalogue: they differ per lab, and a report entry
   carries its own.
-- Reads (`query_metrics`, `get_latest_metric`, charts) take the metric name only, not an alias,
+- Reads (`query_metrics`, `list_metrics` with `metric`, charts) take the metric name only, not an alias,
   and existing series are never converted.
 - The catalogue in the Android Add tab.
 

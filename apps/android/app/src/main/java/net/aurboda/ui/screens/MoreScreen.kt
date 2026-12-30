@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -33,9 +34,11 @@ import net.aurboda.MainTab
 import net.aurboda.MoreDestination
 import net.aurboda.api.menu.NavLink
 import net.aurboda.api.menu.appOnlyLinks
+import net.aurboda.api.menu.customizeMenuLink
 import net.aurboda.api.menu.helpLink
 import net.aurboda.api.menu.menuAlwaysShown
 import net.aurboda.api.menu.navSections
+import net.aurboda.api.menu.navTopLinks
 import net.aurboda.api.menu.notificationsLink
 import net.aurboda.api.menu.settingsLink
 import net.aurboda.badgeText
@@ -49,7 +52,13 @@ data class MoreItem(
 
 data class MoreSection(val id: String, val label: String, val icon: String, val items: List<MoreItem>)
 
-data class MoreMenu(val top: List<MoreItem>, val sections: List<MoreSection>, val bottom: List<MoreItem>)
+/** [pinned] is the user's own block under [top], filled by [visibleMoreMenu]; its pages are in [sections] too. */
+data class MoreMenu(
+    val top: List<MoreItem>,
+    val sections: List<MoreSection>,
+    val bottom: List<MoreItem>,
+    val pinned: List<MoreItem> = emptyList(),
+)
 
 /**
  * The URL an embedded page loads for a [MoreDestination.Web]: site paths are
@@ -112,16 +121,57 @@ private fun List<MoreItem>.visible(hiddenPages: Collection<String>, isAdmin: Boo
 
 /**
  * [menu] without the web pages in [hiddenPages], without the admin-only pages unless [isAdmin], and
- * without sections left empty; native screens always stay.
+ * without sections left empty; native screens always stay. The [pinnedPages] that are left in a section
+ * show pinned too, in that order.
  */
-fun visibleMoreMenu(menu: MoreMenu, hiddenPages: Collection<String>, isAdmin: Boolean = false): MoreMenu =
-    MoreMenu(
+fun visibleMoreMenu(
+    menu: MoreMenu,
+    hiddenPages: Collection<String>,
+    isAdmin: Boolean = false,
+    pinnedPages: List<String> = emptyList(),
+): MoreMenu {
+    val sections = menu.sections
+        .map { it.copy(items = it.items.visible(hiddenPages, isAdmin)) }
+        .filter { it.items.isNotEmpty() }
+    val pages = sections.flatMap { it.items }
+    return MoreMenu(
         top = menu.top.visible(hiddenPages, isAdmin),
-        sections = menu.sections
-            .map { it.copy(items = it.items.visible(hiddenPages, isAdmin)) }
-            .filter { it.items.isNotEmpty() },
+        sections = sections,
         bottom = menu.bottom.visible(hiddenPages, isAdmin),
+        pinned = pinnedPages.distinct().mapNotNull { path ->
+            pages.firstOrNull { it.destination == MoreDestination.Web(path) }
+        },
     )
+}
+
+/** What the hub lists between the pinned pages and the bottom entries. */
+sealed interface MoreEntry {
+    data class Section(val section: MoreSection) : MoreEntry
+
+    data class Page(val item: MoreItem) : MoreEntry
+}
+
+/**
+ * The sections of [menu], a [visibleMoreMenu]: one with a single page is that page's row, or nothing when
+ * the page shows pinned.
+ */
+fun moreEntries(menu: MoreMenu): List<MoreEntry> = menu.sections.mapNotNull { section ->
+    val only = section.items.singleOrNull()
+    when {
+        only == null -> MoreEntry.Section(section)
+        menu.pinned.any { it.destination == only.destination } -> null
+        else -> MoreEntry.Page(only)
+    }
+}
+
+/** How many pages [hiddenPages] takes out of the menus: the number the web's Settings → Menu shows. */
+fun hiddenMenuPageCount(hiddenPages: Collection<String>): Int =
+    (navTopLinks + navSections.flatMap { it.links } + appOnlyLinks).count { isPageHidden(it.href, hiddenPages) }
+
+fun customizeMenuLabel(hiddenPages: Collection<String>): String {
+    val count = hiddenMenuPageCount(hiddenPages)
+    return if (count > 0) "${customizeMenuLink.label} ($count hidden)" else customizeMenuLink.label
+}
 
 /**
  * The "More" tab: a hub listing every screen not on the bottom bar. Selecting an
@@ -151,6 +201,7 @@ fun MoreScreen(
     onToggleSection: (String) -> Unit = {},
     unreadNotifications: Int = 0,
     hiddenPages: List<String> = emptyList(),
+    pinnedPages: List<String> = emptyList(),
     isAdmin: Boolean? = null,
     webPageLinks: Int = 0,
     webPage: @Composable (url: String, modifier: Modifier) -> Unit = { url, pageModifier ->
@@ -173,6 +224,7 @@ fun MoreScreen(
                 onToggleSection = onToggleSection,
                 unreadNotifications = unreadNotifications,
                 hiddenPages = hiddenPages,
+                pinnedPages = pinnedPages,
                 isAdmin = isAdmin == true,
                 modifier = modifier,
             )
@@ -208,10 +260,11 @@ private fun MoreHub(
     onToggleSection: (String) -> Unit,
     unreadNotifications: Int,
     hiddenPages: List<String>,
+    pinnedPages: List<String>,
     isAdmin: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val menu = visibleMoreMenu(moreMenu, hiddenPages, isAdmin)
+    val menu = visibleMoreMenu(moreMenu, hiddenPages, isAdmin, pinnedPages)
     val openItem: (MoreItem) -> Unit = { item ->
         val destination = item.destination
         val tab = (destination as? MoreDestination.Web)?.let { mainTabForPath(it.path) }
@@ -227,34 +280,51 @@ private fun MoreHub(
             .verticalScroll(rememberScrollState()),
     ) {
         menu.top.forEach { item -> MoreRow(item.icon, item.label, badge(item)) { openItem(item) } }
+        menu.pinned.forEach { item -> MoreRow(item.icon, item.label, badge(item)) { openItem(item) } }
         HorizontalDivider()
-        menu.sections.forEach { section ->
-            val isOpen = section.id in openSections
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleSection(section.id) }
-                    .semantics { stateDescription = if (isOpen) "Expanded" else "Collapsed" }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconSlot(section.icon)
-                Text(
-                    text = section.label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    if (isOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                )
+        moreEntries(menu).forEach { entry ->
+            when (entry) {
+                is MoreEntry.Page ->
+                    MoreRow(entry.item.icon, entry.item.label, badge(entry.item)) { openItem(entry.item) }
+
+                is MoreEntry.Section -> {
+                    val section = entry.section
+                    val isOpen = section.id in openSections
+                    SectionRow(section, isOpen) { onToggleSection(section.id) }
+                    if (isOpen) {
+                        section.items.forEach { item -> MoreRow(null, item.label, badge(item)) { openItem(item) } }
+                    }
+                }
             }
-            if (isOpen) {
-                section.items.forEach { item -> MoreRow(null, item.label, badge(item)) { openItem(item) } }
-            }
+        }
+        MoreRow(customizeMenuLink.icon, customizeMenuLabel(hiddenPages), badgeCount = 0, quiet = true) {
+            onSelect(MoreDestination.Web(customizeMenuLink.href))
         }
         HorizontalDivider()
         menu.bottom.forEach { item -> MoreRow(item.icon, item.label, badge(item)) { openItem(item) } }
+    }
+}
+
+@Composable
+private fun SectionRow(section: MoreSection, isOpen: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .semantics { stateDescription = if (isOpen) "Expanded" else "Collapsed" }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconSlot(section.icon)
+        Text(
+            text = section.label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            if (isOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+        )
     }
 }
 
@@ -268,7 +338,13 @@ private fun IconSlot(icon: String?) {
 }
 
 @Composable
-private fun MoreRow(icon: String?, label: String, badgeCount: Int, onClick: () -> Unit) {
+private fun MoreRow(
+    icon: String?,
+    label: String,
+    badgeCount: Int,
+    quiet: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -279,7 +355,8 @@ private fun MoreRow(icon: String?, label: String, badgeCount: Int, onClick: () -
         IconSlot(icon)
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
+            style = if (quiet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+            color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
             modifier = Modifier.weight(1f),
         )
         if (badgeCount > 0) {

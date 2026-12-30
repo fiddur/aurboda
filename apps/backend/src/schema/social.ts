@@ -148,6 +148,20 @@ export const socialTables: Record<string, string> = {
   challenge_members_actor_verified_column: `
     ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS actor_verified_at TIMESTAMPTZ;
   `,
+  // The start and current value of an improvement (pct_change) challenge. Additive (idempotent).
+  challenge_members_improvement_columns: `
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cached_baseline DOUBLE PRECISION;
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cached_current DOUBLE PRECISION;
+  `,
+
+  // The scorecard of an assessment challenge, with what each member has on its tests and what a local
+  // member's cached standing was computed from. Additive (idempotent).
+  challenge_scorecard_columns: `
+    ALTER TABLE challenges ADD COLUMN IF NOT EXISTS scorecard JSONB;
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cached_breakdown JSONB;
+    ALTER TABLE challenge_members ADD COLUMN IF NOT EXISTS cache_stamp TEXT;
+    ALTER TABLE challenge_participations ADD COLUMN IF NOT EXISTS scorecard JSONB;
+  `,
 
   // The host-set banner image of a challenge, apart from `challenges` so listing
   // challenges never loads image bytes.
@@ -260,6 +274,25 @@ export const socialTables: Record<string, string> = {
       root_object_uri TEXT PRIMARY KEY,
       following       BOOLEAN NOT NULL,
       updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+
+  // Whether the user's improvements are posted in the thread of a challenge they host or joined, keyed by
+  // its canonical URL, and how far that has come. `enabled_at` is null when it is off; `best` holds the
+  // value per test already announced (or present when it was switched on), `pending` what waits to be
+  // posted since `changed_at`. `spec_key` and `stamp` say what they were computed for and from.
+  challenge_updates: `
+    CREATE TABLE IF NOT EXISTS challenge_updates (
+      challenge_url   TEXT PRIMARY KEY,
+      enabled_at      TIMESTAMPTZ,
+      spec_key        TEXT,
+      best            JSONB NOT NULL DEFAULT '{}',
+      pending         JSONB,
+      changed_at      TIMESTAMPTZ,
+      last_posted_at  TIMESTAMPTZ,
+      stamp           TEXT,
+      failed_at       TIMESTAMPTZ,
+      failed_attempts INTEGER NOT NULL DEFAULT 0
     )
   `,
 

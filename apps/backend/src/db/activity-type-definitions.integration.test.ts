@@ -124,7 +124,7 @@ describe('Hierarchical activity types', () => {
           display_category: 'other',
           parent_type: 'nonexistent_parent',
         }),
-      ).rejects.toThrow(/does not exist/)
+      ).rejects.toMatchObject({ message: expect.stringMatching(/does not exist/), status: 400 })
     })
 
     test('rejects self as parent', async () => {
@@ -136,7 +136,10 @@ describe('Hierarchical activity types', () => {
           display_category: 'other',
           parent_type: 'self_ref',
         }),
-      ).rejects.toThrow(/cannot reference the type itself/)
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/cannot reference the type itself/),
+        status: 400,
+      })
     })
   })
 
@@ -182,9 +185,12 @@ describe('Hierarchical activity types', () => {
         parent_type: 'a_type',
       })
       // Trying to set a_type.parent = b_type would create a cycle
-      await expect(updateActivityTypeDefinition(user, 'a_type', { parent_type: 'b_type' })).rejects.toThrow(
-        /cycle/,
-      )
+      await expect(
+        updateActivityTypeDefinition(user, 'a_type', { parent_type: 'b_type' }),
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/cycle/),
+        status: 400,
+      })
     })
   })
 
@@ -253,6 +259,20 @@ describe('Hierarchical activity types', () => {
       const expanded = await expandActivityTypes(user, ['nonexistent'])
       expect(expanded).toEqual(['nonexistent'])
     })
+  })
+
+  test('types whose parents form a loop are read to an end', async () => {
+    const user = getTestUser()
+    const type = { display_category: 'other' as const, display_name: 'Loop' }
+    await insertActivityTypeDefinition(user, { ...type, name: 'loop_a' })
+    await insertActivityTypeDefinition(user, { ...type, name: 'loop_b', parent_type: 'loop_a' })
+    await insertActivityTypeDefinition(user, { ...type, name: 'loop_c' })
+    await query(user, `UPDATE activity_type_definitions SET parent_type = 'loop_b' WHERE name = 'loop_a'`)
+
+    expect((await expandActivityTypes(user, ['loop_a'])).toSorted()).toEqual(['loop_a', 'loop_b'])
+    expect((await getDescendantTypes(user, 'loop_a')).toSorted()).toEqual(['loop_a', 'loop_b'])
+    const moved = await updateActivityTypeDefinition(user, 'loop_c', { parent_type: 'loop_a' })
+    expect(moved?.parent_type).toBe('loop_a')
   })
 
   describe('expandAncestorTypes', () => {
@@ -419,6 +439,53 @@ describe('Hierarchical activity types', () => {
       await mergeActivityTypeDefinition(user, 'parent_a', 'parent_b')
       const leaf = await getActivityTypeDefinition(user, 'leaf_x')
       expect(leaf?.parent_type).toBe('parent_b')
+    })
+
+    const insertChain = async (user: string, names: string[]) => {
+      for (const [i, name] of names.entries()) {
+        await insertActivityTypeDefinition(user, {
+          name,
+          display_name: name,
+          display_category: 'other',
+          parent_type: names[i - 1],
+        })
+      }
+    }
+    const parentOf = async (user: string, name: string) =>
+      (await getActivityTypeDefinition(user, name))?.parent_type ?? null
+
+    test('a target right below the source takes its place', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['near_top', 'near_source', 'near_target'])
+      await mergeActivityTypeDefinition(user, 'near_source', 'near_target')
+      expect(await parentOf(user, 'near_target')).toBe('near_top')
+    })
+
+    test('a target further down takes the place of the source, with the types between below it', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['far_source', 'far_between', 'far_target'])
+      await mergeActivityTypeDefinition(user, 'far_source', 'far_target')
+      expect(await parentOf(user, 'far_target')).toBeNull()
+      expect(await parentOf(user, 'far_between')).toBe('far_target')
+    })
+
+    test('a target below a source that is its own parent ends up at the top', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['looped_source', 'looped_target'])
+      await query(
+        user,
+        `UPDATE activity_type_definitions SET parent_type = name WHERE name = 'looped_source'`,
+      )
+      await mergeActivityTypeDefinition(user, 'looped_source', 'looped_target')
+      expect(await parentOf(user, 'looped_target')).toBeNull()
+    })
+
+    test('a target elsewhere in the hierarchy keeps its parent', async () => {
+      const user = getTestUser()
+      await insertChain(user, ['apart_top', 'apart_source'])
+      await insertChain(user, ['apart_other_top', 'apart_target'])
+      await mergeActivityTypeDefinition(user, 'apart_source', 'apart_target')
+      expect(await parentOf(user, 'apart_target')).toBe('apart_other_top')
     })
   })
 

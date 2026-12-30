@@ -53,7 +53,7 @@ import {
 } from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
 import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
-import { askingToken } from '../services/bearer-user.ts'
+import { askingToken, isSignedIn, sessionUser } from '../services/bearer-user.ts'
 import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
@@ -88,6 +88,7 @@ interface AuthRoutesDeps extends SignInAccountDeps {
   clearApiTokenNotice: (user: string, id: string, expiresAt: string | null) => Promise<void>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
+  now?: () => Date
 }
 
 export { isValidUsername, RESERVED_USERNAMES, USERNAME_REGEX } from '../services/account-signup.ts'
@@ -156,6 +157,7 @@ export const registerAuthRoutes = ({
   sessionRevocation,
   signupBudget,
   startEmailVerification,
+  now = () => new Date(),
 }: AuthRoutesDeps): void => {
   const signupDeps = accountSignupDeps({
     centralDb,
@@ -237,6 +239,13 @@ export const registerAuthRoutes = ({
     },
   )
 
+  /** Whether password sign-in is off and `user` has no other way in. Rejects with the 403 when there is another one. */
+  const needsAnotherWayIn = async (user: string): Promise<boolean> => {
+    if (await readPasswordSignIn(centralDb)) return false
+    if (await passwordOnly.isPasswordOnly(user)) return true
+    throw httpError(403, PASSWORD_LOGIN_OFF_ERROR)
+  }
+
   httpd.post<Record<string, never>, LoginResponse>('/login', async (req, res, next) => {
     const { username, password } = req.body ?? {}
     const user = typeof username === 'string' ? username.trim() : username
@@ -256,6 +265,8 @@ export const registerAuthRoutes = ({
     })
     if (!isAccount) return next(unauthorized)
 
+    // The session counts from before the check: a change that ends the sessions while this runs ends this one too.
+    const checkedFrom = now()
     // Only a password Postgres itself rejects is a failed login; anything else
     // is a server fault, logged here and answered 503.
     try {
@@ -266,15 +277,9 @@ export const registerAuthRoutes = ({
       return next(passwordCheckFault(user, err))
     }
 
-    let addLoginMethod = false
+    let addLoginMethod: boolean
     try {
-      if (!(await readPasswordSignIn(centralDb))) {
-        if (!(await passwordOnly.isPasswordOnly(user))) {
-          attempt.inconclusive()
-          return next(httpError(403, PASSWORD_LOGIN_OFF_ERROR))
-        }
-        addLoginMethod = true
-      }
+      addLoginMethod = await needsAnotherWayIn(user)
     } catch (err) {
       attempt.inconclusive()
       return next(err)
@@ -283,8 +288,12 @@ export const registerAuthRoutes = ({
     // No schema work here. Login only authenticates: the deploy-time sweep and
     // the auth middleware migrate, and `query()` repairs drift lazily when a
     // statement hits a schema error (#1125).
+    const token = await confirmations.signIn(user, { issuedAt: checkedFrom })
+    if (!isSignedIn(auth, token)) {
+      attempt.inconclusive()
+      return next(unauthorized)
+    }
     attempt.succeeded()
-    const token = await confirmations.signIn(user)
     const isAdmin = await centralDb.isAdmin(user)
 
     centralDb
@@ -301,10 +310,11 @@ export const registerAuthRoutes = ({
     '/auth/token',
     authMiddleware,
     sessionOnly,
-    (req, res) => {
-      const user = req.user!
-      const token = auth.createToken(user)
-      res.json({ success: true, token })
+    (req, res, next) => {
+      // Read again and minted without an await, as in a renewal.
+      const user = sessionUser(auth, askingToken(req))
+      if (user === null) return next(unauthorized)
+      res.json({ success: true, token: auth.createToken(user) })
     },
   )
 
@@ -349,14 +359,6 @@ export const registerAuthRoutes = ({
     },
   )
 
-  const sessionUser = (token: string): string | null => {
-    try {
-      return auth.getUsernameFromToken(token)
-    } catch {
-      return null
-    }
-  }
-
   httpd.post<Record<string, never>, SessionTokenResponse>(
     '/auth/session/renew',
     authMiddleware,
@@ -365,7 +367,7 @@ export const registerAuthRoutes = ({
       // Read again in the step that mints: the sessions may have been ended since the middleware
       // read it, and the new token would be issued after that.
       const asking = askingToken(req)
-      const username = sessionUser(asking)
+      const username = sessionUser(auth, asking)
       if (!username) return next(unauthorized)
       const token = auth.createToken(username, { renewable: true })
       await confirmations.carryOver(asking, token)
@@ -381,7 +383,7 @@ export const registerAuthRoutes = ({
       const asking = askingToken(req)
       const result = await sessionRevocation.signOutEverywhere(
         req.user!,
-        () => sessionUser(asking) !== null,
+        () => isSignedIn(auth, asking),
         asking,
       )
       if (!result.ok) {
@@ -393,7 +395,7 @@ export const registerAuthRoutes = ({
     },
   )
 
-  const apiTokenDeps = { centralDb, isAdmin: centralDb.isAdmin, now: () => new Date() }
+  const apiTokenDeps = { centralDb, isAdmin: centralDb.isAdmin, now }
 
   const clearNotice = (user: string, id: string, expiresAt: string | null): void => {
     clearApiTokenNotice(user, id, expiresAt).catch((err: unknown) => {

@@ -1,12 +1,28 @@
 import { addDays, differenceInCalendarDays, endOfDay, parseISO, startOfDay, subDays } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 
-import { fetchWindowFromRange, nextFetchRange, padFetchWindow } from './fetchRange'
+import { fetchRangeFor, fetchWindowFromRange, nextFetchRange, padFetchWindow } from './fetchRange'
 
 const today = new Date('2026-09-26T12:00:00Z')
 const day = (iso: string) => ({ end: endOfDay(parseISO(iso)), start: startOfDay(parseISO(iso)) })
 const spanDays = (r: { from: string; to: string }) =>
   differenceInCalendarDays(parseISO(r.to), parseISO(r.from)) + 1
+
+describe('fetchRangeFor', () => {
+  it('takes a day more on each side of the range, up to today', () => {
+    const { start, end } = day('2026-09-10')
+    expect(fetchRangeFor(start, end, today)).toEqual({ from: '2026-09-09', to: '2026-09-11' })
+    expect(fetchRangeFor(start, day('2026-09-26').end, today)).toEqual({
+      from: '2026-09-09',
+      to: '2026-09-26',
+    })
+  })
+
+  it('does not start after it ends for a range that lies ahead', () => {
+    const { start, end } = day('2026-10-10')
+    expect(fetchRangeFor(start, end, today)).toEqual({ from: '2026-09-26', to: '2026-09-26' })
+  })
+})
 
 describe('nextFetchRange', () => {
   it('keeps the same range object when the view lies inside a normal range', () => {

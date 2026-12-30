@@ -10,19 +10,45 @@
  */
 import { z } from 'zod'
 
-import { challengeAggregationSchema, challengeNameSchema, challengeSpecSchema } from './challenges.ts'
+import {
+  challengeAggregationSchema,
+  challengeBreakdownItemSchema,
+  challengeNameSchema,
+  challengeSourceTypeSchema,
+  challengeSpecSchema,
+} from './challenges.ts'
 import { httpUrlSchema } from './http-url.ts'
+import { shareVisibilitySchema } from './visibility.ts'
 
 const quantBucketSchema = z
   .string()
   .regex(/^\d+[smhd]$/, 'Must be {number}{unit} where unit is s, m, h or d')
   .meta({ description: 'Sample width: an integer followed by s, m, h or d (FEP-302f §6 syntax), e.g. `1d`' })
 
-export const quantChallengeScoringSchema = challengeAggregationSchema.meta({
+export const quantChallengeScorings = ['sum', 'count', 'max', 'percentChange', 'change'] as const
+
+export const quantChallengeScoringSchema = z.enum(quantChallengeScorings).meta({
   description:
-    "How a member's samples become a score: their sums added, the samples counted, or the best one",
+    "How a member's samples become a score: their sums added, the samples counted, the best one, or the improvement since the member's own start value, in percent of it (`percentChange`) or in the challenge's unit (`change`), where each sample's `sum` is the change of the score",
   id: 'QuantChallengeScoring',
 })
+
+export type QuantChallengeScoring = z.infer<typeof quantChallengeScoringSchema>
+
+/** What a reader of a challenge list sends as `scoring` to be given every kind this version knows. */
+export const QUANT_CHALLENGE_SCORING_PARAM = quantChallengeScorings.join(',')
+
+export const quantChallengeListQuerySchema = z
+  .object({
+    scoring: z.string().optional().meta({
+      description:
+        'The scorings the reader knows, comma-separated, e.g. `sum,count,max,percentChange,change`. A `percentChange` or `change` challenge is listed only when it is named here, since a reader from before it would refuse the whole list',
+      example: QUANT_CHALLENGE_SCORING_PARAM,
+    }),
+  })
+  .meta({ id: 'QuantChallengeListQuery' })
+
+export type QuantChallengeListQuery = z.infer<typeof quantChallengeListQuerySchema>
 
 const quantPersonSchema = z.object({
   actor: z.string().nullable().optional().meta({ description: 'ActivityPub actor id, where one exists' }),
@@ -42,9 +68,13 @@ export const quantChallengeMemberSchema = quantPersonSchema.meta({
 
 export const quantChallengeDocumentSchema = z
   .object({
-    aurboda: z.object({ spec: challengeSpecSchema }).optional().meta({
-      description: 'Vendor block: the exact Aurboda spec, so an Aurboda joiner scores it the same way',
-    }),
+    aurboda: z
+      .object({ spec: challengeSpecSchema, visibility: shareVisibilitySchema.optional() })
+      .optional()
+      .meta({
+        description:
+          'Vendor block: the exact Aurboda spec, so an Aurboda joiner scores it the same way, and whether the challenge is public or reachable only by its link',
+      }),
     bucket: quantBucketSchema.optional(),
     endTime: z.string().meta({ description: 'End of the window, exclusive (ISO 8601)' }),
     host: quantChallengeHostSchema,
@@ -146,18 +176,40 @@ export const quantChallengeSeriesSchema = z
 
 export type QuantChallengeSeries = z.infer<typeof quantChallengeSeriesSchema>
 
+const quantBaselineSchema = z.number().nullable().optional().meta({
+  description:
+    "With `percentChange` and `change`: the value the improvement is measured from, in the metric's own unit; null while the member has no result yet",
+})
+
+const quantCurrentSchema = z
+  .number()
+  .nullable()
+  .optional()
+  .meta({ description: "With `percentChange` and `change`: the value now, in the metric's own unit" })
+
+const quantBreakdownSchema = z.array(challengeBreakdownItemSchema).optional().meta({
+  description: 'Points per test or muscle group, at the start and now; never the results themselves',
+})
+
 export const quantChallengeEntrySchema = z
   .object({
     aurboda: z
       .object({
         aggregation: challengeAggregationSchema.optional(),
+        breakdown: quantBreakdownSchema,
         filterField: z.string().optional(),
         filterValue: z.string().optional(),
         measure: z.string().optional(),
+        sourceType: challengeSourceTypeSchema.optional(),
       })
       .optional()
-      .meta({ description: 'Vendor block: how an Aurboda member scored a measure challenge' }),
+      .meta({
+        description:
+          'Vendor block: how an Aurboda member scored a measure or assessment challenge, and the breakdown',
+      }),
+    baseline: quantBaselineSchema,
     challenge: z.string().meta({ description: 'The challenge this entry is for' }),
+    current: quantCurrentSchema,
     kind: z.literal('challengeEntry'),
     lastUpdated: z
       .string()
@@ -179,8 +231,14 @@ export type QuantChallengeEntry = z.infer<typeof quantChallengeEntrySchema>
 
 export const quantStandingsMemberSchema = quantPersonSchema
   .extend({
+    aurboda: z
+      .object({ breakdown: quantBreakdownSchema })
+      .optional()
+      .meta({ description: 'Vendor block: what the total is made of' }),
+    baseline: quantBaselineSchema,
+    current: quantCurrentSchema,
     lastUpdated: z.string().nullable(),
-    rank: z.number().int().min(1).meta({ description: 'Competition rank: equal totals share a rank' }),
+    rank: z.number().int().min(1).meta({ description: 'Competition rank: equal scores share a rank' }),
     samples: z.array(quantChallengeSampleSchema),
     stale: z.boolean().meta({ description: 'True when the latest fetch failed and the total is last-known' }),
     total: z.number(),

@@ -27,6 +27,7 @@ import {
   getCustomMetrics,
   updateCustomMetric,
 } from '../services/mutations.ts'
+import { getLatestMetric } from '../services/reports.ts'
 import {
   errorResponse,
   jsonResponse,
@@ -135,9 +136,33 @@ export const registerMetricTools = (server: McpServer, user: string) => {
 
   server.tool(
     'list_metrics',
-    "List every metric with its latest measurement: the built-in ones, the user's custom metrics, and names that hold measurements without a definition (`origin`). Each has its display name, unit and group. A metric with `derived_from` is worked out from that metric when it is read, so it has no measurements of its own; one that is `calculated` cannot be written, edited or deleted. The lab, body and test metrics that are added on first use are in list_metric_catalog.",
-    { tz: tzSchema },
-    async ({ tz }) => tzJsonResponse(await listMetrics(user), tz),
+    `List every metric with its latest measurement, only your own custom ones with their definitions, or get the latest value of one.
+- By default: the built-in metrics, the user's custom metrics, and names that hold measurements without a definition (\`origin\`). Each has its display name, unit and group. A metric with \`derived_from\` is worked out from that metric when it is read, so it has no measurements of its own; one that is \`calculated\` cannot be written, edited or deleted. The lab, body and test metrics that are added on first use are in list_metric_catalog.
+- metric: the most recent value of that metric regardless of age. Useful for lab data that may be months old (e.g., "what was last body_fat?", "latest ferritin?").
+- custom_only: true: all registered custom metric types with their full definitions.`,
+    {
+      custom_only: z
+        .boolean()
+        .optional()
+        .describe('true lists only the custom metrics, with their full definitions'),
+      metric: z
+        .string()
+        .min(1)
+        .max(50)
+        .optional()
+        .describe('Only the most recent value of this metric (built-in or custom)'),
+      tz: tzSchema,
+    },
+    async ({ custom_only, metric, tz }) => {
+      if (metric !== undefined) {
+        return custom_only
+          ? errorResponse('metric does not take custom_only.')
+          : tzJsonResponse(await getLatestMetric(user, metric), tz)
+      }
+      return custom_only
+        ? jsonResponse({ data: await getCustomMetrics(user), success: true })
+        : tzJsonResponse(await listMetrics(user), tz)
+    },
   )
 
   server.tool(
@@ -158,16 +183,6 @@ export const registerMetricTools = (server: McpServer, user: string) => {
 
       const result = await listMeasurements(user, metric, { ...query, until: untilTime?.toISOString() })
       return result.ok ? tzJsonResponse(result.value, tz) : errorResponse(result.error)
-    },
-  )
-
-  server.tool(
-    'list_custom_metrics',
-    'List all registered custom metric types for the user with their full definitions. For every metric, built-in ones included, use list_metrics.',
-    {},
-    async () => {
-      const metrics = await getCustomMetrics(user)
-      return jsonResponse({ data: metrics, success: true })
     },
   )
 

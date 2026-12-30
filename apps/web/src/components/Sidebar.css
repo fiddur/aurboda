@@ -183,6 +183,60 @@
   font-size: 0.85rem;
 }
 
+.sidebar-pinned {
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--white-a15);
+}
+
+.sidebar-pin-error {
+  margin: 0.25rem 1rem;
+  color: var(--color-chrome-danger);
+  font-size: 0.85rem;
+}
+
+.sidebar-row {
+  position: relative;
+}
+
+.sidebar-row .sidebar-link {
+  padding-right: 2.75rem;
+}
+
+.sidebar-row:hover .sidebar-link:not(.active) {
+  background: var(--color-chrome-hover);
+  color: var(--white);
+}
+
+.sidebar .sidebar-row .pin-button {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0.5rem;
+  height: auto;
+  color: var(--color-chrome-text);
+}
+
+.sidebar .sidebar-row .pin-button:hover:not(:disabled) {
+  color: var(--white);
+}
+
+@media (hover: hover) {
+  .sidebar-sub-links .sidebar-row:not(:hover, :focus-within) .pin-button,
+  .sidebar-nav > .sidebar-row:not(:hover, :focus-within) .pin-button {
+    opacity: 0;
+  }
+}
+
+.sidebar-link.quiet:not(:hover) {
+  color: color-mix(in srgb, var(--color-chrome-text) 80%, var(--color-chrome));
+}
+
+.sidebar-link.quiet,
+.sidebar-link.quiet .sidebar-icon {
+  font-size: 0.8rem;
+}
+
 .sidebar-user {
   margin-left: auto;
   padding-left: 0.5rem;

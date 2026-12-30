@@ -21,6 +21,7 @@ import { enumValueLabel, fieldLabel, listFields, scalarFields } from '../../comp
 import { timerRunner } from '../../components/TimerPlayer/runner'
 import { ActiveTimerPlayer } from '../../components/TimerPlayer/TimerPlayer'
 import { WithPicker } from '../../components/WithPicker'
+import { useAccountStorage } from '../../state/account-storage'
 import {
   addActivity,
   addActivityTypeDefinition,
@@ -36,6 +37,7 @@ import {
   type ActivityType,
   type ActivityTypeDefinition,
 } from '../../state/api'
+import { readWhenModes, rememberWhenMode, whenModeFor } from '../../state/whenMemory'
 import { toDisplayName } from '../../utils/displayName'
 import { buildActivityData, newTypeToCreate } from './activityData'
 import { catalogUnitOptions, chosenCatalogUnit, metricLabel, plainMetricUnit } from './metricUnit'
@@ -431,10 +433,13 @@ const ImportLine = () => (
 
 const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const queryClient = useQueryClient()
+  const storage = useAccountStorage()
   const [activityType, setActivityType] = useState<ActivityType>('')
   const [typeMissing, setTypeMissing] = useState(false)
   const [when, setWhen] = useState<WhenMode>(() => initialWhen(prefill))
+  const [whenChosen, setWhenChosen] = useState(() => initialWhen(prefill) !== 'now')
   const [times, setTimes] = useState<WhenTimes>(() => initialTimes(prefill, new Date()))
+  const [timesSet, setTimesSet] = useState(() => initialWhen(prefill) !== 'now')
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [comment, setComment] = useState('')
@@ -467,15 +472,39 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const timers = timerChoices(selectedTypeDef, when)
   const timer = chosenTimer(timers, timerId)
 
+  /** Times nobody has set follow the clock, however long the form has been open. */
+  const refreshTimes = () => {
+    if (!timesSet) setTimes(initialTimes(undefined, new Date()))
+  }
+
+  useEffect(() => {
+    document.addEventListener('visibilitychange', refreshTimes)
+    return () => document.removeEventListener('visibilitychange', refreshTimes)
+  }, [timesSet])
+
+  const changeTimes = (changed: WhenTimes) => {
+    setTimes(changed)
+    setTimesSet(true)
+  }
+
   const pickType = (type: string) => {
     setActivityType(type)
     setTypeMissing(false)
+    if (!whenChosen) setWhen(whenModeFor(type, readWhenModes(storage)))
+    refreshTimes()
     setStructuredData({})
     setListData({})
     setTimerId(undefined)
   }
 
+  const chooseWhen = (mode: WhenMode) => {
+    setWhen(mode)
+    setWhenChosen(true)
+    refreshTimes()
+  }
+
   const resetForm = () => {
+    setWhenChosen(false)
     setError('')
     setTitle('')
     setNotes('')
@@ -485,6 +514,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
     setStructuredData({})
     setListData({})
     setTimes(initialTimes(undefined, new Date()))
+    setTimesSet(false)
   }
 
   const startWithTimer = (chosen: Timer) => {
@@ -503,6 +533,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
       setError('A timer is already playing on this page: stop it first.')
       return
     }
+    rememberWhenMode(activityType, 'now', storage)
     setSuccess({ text: 'Timer started: the activity is logged from the start sound.' })
     resetForm()
   }
@@ -523,6 +554,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
         mode === 'now'
           ? await startActivity(body)
           : await addActivity({ ...body, ...activityTimes(mode, times) })
+      rememberWhenMode(activityType, mode, storage)
       if (comment.trim() && result.data?.id) {
         try {
           await addEntityComment('activity', result.data.id, comment.trim())
@@ -583,8 +615,8 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
         typeDefsLoaded={typeDefsQuery.isSuccess}
       />
 
-      <WhenControl mode={when} onChange={setWhen} />
-      <WhenFields mode={when} times={times} onChange={setTimes} />
+      <WhenControl mode={when} onChange={chooseWhen} />
+      <WhenFields mode={when} times={times} onChange={changeTimes} />
       <TimerChips choices={timers} selected={timer?.id} onPick={setTimerId} />
 
       <div class="form-field">

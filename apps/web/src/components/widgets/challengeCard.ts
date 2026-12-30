@@ -12,7 +12,7 @@ import {
 import { type ChallengeItem, groupChallengeItems } from '../../pages/Challenges/challenge-status'
 import { joinedChallengeHref } from '../../pages/Challenges/joined-link'
 import { formatChallengeWindow } from '../../pages/Challenges/race-series'
-import { describeSpec } from '../../pages/Challenges/spec-label'
+import { describeSpec, describeSpecWithUnit } from '../../pages/Challenges/spec-label'
 import { type ChallengeRaceView, liveRaceView } from '../../pages/Feed/challenge-race-view'
 import { podiumMedal } from '../../utils/podium'
 
@@ -125,7 +125,7 @@ export const challengeCardView = (
       const medal = ended && active[i].total > 0 ? podiumMedal(row.rank) : null
       return medal ? { ...row, medal } : row
     }),
-    specLabel: `${describeSpec(spec)} (${spec.unit}) · ${formatChallengeWindow(challenge.start_ts, challenge.end_ts, challenge.timezone)}`,
+    specLabel: `${describeSpecWithUnit(spec)} · ${formatChallengeWindow(challenge.start_ts, challenge.end_ts, challenge.timezone)}`,
   }
   return { finished: ended && active.some((s) => s.total > 0), view }
 }

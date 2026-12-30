@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'vitest'
 
-import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell'
+import {
+  opensOnce,
+  shouldShowBottomBar,
+  shouldShowGuestBar,
+  shouldShowNav,
+  shouldShowPlanBanner,
+  shouldShowSiteFooter,
+  staysWhenSignedOut,
+} from './shell'
 
 const GUEST_PAGES = [
   '/',
@@ -9,6 +17,8 @@ const GUEST_PAGES = [
   '/recover-request',
   '/recover',
   '/verify-email',
+  '/login/oidc',
+  '/signup/oidc',
   '/u/fiddur',
   '/u/fiddur/a3GVcs14D',
   '/u/fiddur/posts/abc',
@@ -31,6 +41,28 @@ describe('shouldShowNav', () => {
 
   test('keeps nav on the welcome and public pages for logged-in users', () => {
     for (const path of GUEST_PAGES) expect(shouldShowNav(path, true)).toBe(true)
+  })
+})
+
+describe('shouldShowBottomBar', () => {
+  test.each(['/', '/timeline', '/strength', '/strength/workouts', '/strength/session/s1/summary', '/u/maja'])(
+    'on %s for a signed-in user only',
+    (path) => {
+      expect(shouldShowBottomBar(path, true)).toBe(true)
+      expect(shouldShowBottomBar(path, false)).toBe(false)
+    },
+  )
+
+  test.each([
+    '/strength/session/s1',
+    '/strength/session/s1/',
+    '/strength/live',
+    '/strength/log',
+    '/strength/hold',
+    '/oauth/authorize',
+    '/confirm/oidc',
+  ])('not on %s', (path) => {
+    expect(shouldShowBottomBar(path, true)).toBe(false)
   })
 })
 
@@ -108,4 +140,35 @@ describe.each([
       expect(shouldShowSiteFooter(path, loggedIn)).toBe(false)
     }
   })
+})
+
+describe('staysWhenSignedOut', () => {
+  test.each([...GUEST_PAGES.filter((path) => path !== '/'), '/privacy', '/terms', '/help', '/changelog'])(
+    '%s is of use without a session',
+    (path) => expect(staysWhenSignedOut(path, 'alice')).toBe(true),
+  )
+
+  test.each([
+    ['/u/alice/week', 'alice', false],
+    ['/u/alice/posts/abc', 'alice', false],
+    ['/u/alice', 'alice', true],
+    ['/u/alicelike/week', 'alice', true],
+    ['/u/alice/week', 'bob', true],
+  ])('%s after the session of %s: %s', (path, user, stays) =>
+    expect(staysWhenSignedOut(path, user)).toBe(stays),
+  )
+
+  test.each(['/', '/settings', '/challenges', '/oauth/authorize', '/confirm/oidc'])('%s needs one', (path) =>
+    expect(staysWhenSignedOut(path)).toBe(false),
+  )
+})
+
+test('the pages that emailed links and sign-in providers open may not load again', () => {
+  expect(GUEST_PAGES.filter(opensOnce)).toEqual([
+    '/recover-request',
+    '/recover',
+    '/verify-email',
+    '/login/oidc',
+    '/signup/oidc',
+  ])
 })

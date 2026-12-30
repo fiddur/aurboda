@@ -457,9 +457,10 @@ fun AurbodaApp(
             onTabSelected = { tab ->
               guarded {
                 appState.selectTab(tab)
+                // Any tab: the page being left, Home's guide or Settings, may have tailored the menu.
+                scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
                 if (tab == MainTab.More) {
                   scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
-                  scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
                 }
               }
             },
@@ -528,6 +529,7 @@ fun AurbodaApp(
                 onToggleSection = { id -> appState.toggleMenuSection(id) },
                 unreadNotifications = appState.unreadNotifications,
                 hiddenPages = appState.hiddenPages,
+                pinnedPages = appState.pinnedPages,
                 isAdmin = appState.isAdmin,
                 webPageLinks = appState.morePageLinks,
                 onServerUrlChange = { newUrl -> appState.changeServerUrl(newUrl) },

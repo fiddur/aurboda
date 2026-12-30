@@ -168,6 +168,31 @@ export const muscleRecoveryHistoryQuerySchema = z
 
 export type MuscleRecoveryHistoryQuery = z.infer<typeof muscleRecoveryHistoryQuerySchema>
 
+export const muscleRecoveryViews = ['moment', 'history'] as const
+
+export const getMuscleRecoveryToolSchema = z
+  .object({
+    at: muscleRecoveryQuerySchema.shape.at.meta({
+      description:
+        'Only for moment: the time recovery is given for (ISO 8601); defaults to now. A later one shows where recovery will be if nothing more is trained',
+    }),
+    end: muscleRecoveryHistoryQuerySchema.shape.end.meta({
+      description:
+        'Only for history: end of the period and the last point (ISO 8601); defaults to now, and may lie ahead',
+    }),
+    field: muscleRecoveryFieldSchema,
+    start: muscleRecoveryHistoryQuerySchema.shape.start.meta({
+      description: `Only for history: start of the period (ISO 8601); defaults to ${MUSCLE_RECOVERY_HISTORY_DEFAULT_DAYS} days before end`,
+    }),
+    step_hours: muscleRecoveryHistoryQuerySchema.shape.step_hours.meta({
+      description: `Only for history: hours between two points, 1 to 24; defaults to ${MUSCLE_RECOVERY_HISTORY_DEFAULT_STEP_HOURS}`,
+    }),
+    view: z.enum(muscleRecoveryViews).optional().meta({
+      description: 'moment (default): recovery at one time; history: over a period',
+    }),
+  })
+  .meta({ description: 'Input for reading muscle recovery over MCP', id: 'GetMuscleRecoveryToolInput' })
+
 export const muscleRecoveryHistoryPointSchema = z
   .object({
     at: z.string().meta({ description: 'ISO time of the point' }),

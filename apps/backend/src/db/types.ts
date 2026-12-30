@@ -507,6 +507,7 @@ export interface UserSettings {
   manually_approve_followers?: boolean // Hold incoming follows for manual approval (locked account)
   onboarding_dismissed_at?: string // ISO 8601; the dashboard "Get started" guide stays hidden while set
   onboarding_manual_done?: OnboardingStepId[] // Get-started steps marked done by hand
+  pinned_pages?: string[] // Menu paths pinned to the top of the menus, in order
   rescue_time_key?: string // RescueTime API key (personal token)
   report_import_mapping?: ReportImportMapping // Column mapping of the last lab report spreadsheet import
   run_category_rules_seeded?: boolean // Internal: the default run-category deduction rules were created once

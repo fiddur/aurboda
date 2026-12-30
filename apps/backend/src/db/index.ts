@@ -537,6 +537,8 @@ export {
   listLeftChallengeUrls,
   listParticipationsAwaitingFinishNotice,
   listPublicChallenges,
+  listRunningChangeChallenges,
+  listRunningChangeParticipations,
   markChallengeMemberActorVerified,
   markChallengeFinishNotified,
   markChallengeResultPublished,
@@ -585,6 +587,15 @@ export {
 } from './challenge-thread-copy.ts'
 
 export { getChallengePostFollows, setChallengePostFollow } from './challenge-post-follows.ts'
+
+export {
+  type ChallengeUpdatesRecord,
+  type ChallengeUpdatesState,
+  deleteChallengeUpdates,
+  listEnabledChallengeUpdates,
+  saveChallengeUpdates,
+  setChallengeUpdatesEnabled,
+} from './challenge-updates.ts'
 
 export {
   type ChallengeBanner,

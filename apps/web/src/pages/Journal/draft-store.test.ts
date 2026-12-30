@@ -4,7 +4,6 @@ import type { DraftStorage } from './draft-store'
 
 import { uploadPlaceholder } from '../../components/MarkdownEditor/image-upload'
 import {
-  draftStorageFor,
   clearDraftIfConfirmed,
   draftToOffer,
   loadDraft,
@@ -129,20 +128,7 @@ describe('draftToOffer', () => {
   })
 })
 
-describe('draftStorageFor', () => {
-  test('one account never sees the draft another left in the same browser', () => {
-    const storage = memory()
-    const alice = draftStorageFor(storage, 'alice')
-    saveDraft(alice, { edited_at: 1, form, key: NEW_ENTRY_KEY })
-    expect(loadDraft(alice, NEW_ENTRY_KEY)?.form.content).toBe('Walked to the lake')
-    expect(loadDraft(draftStorageFor(storage, 'bob'), NEW_ENTRY_KEY)).toBeUndefined()
-    expect(loadDraft(storage, NEW_ENTRY_KEY)).toBeUndefined()
-  })
-
-  test('keeps no drafts without an account', () => {
-    expect(draftStorageFor(memory(), undefined)).toBeUndefined()
-  })
-
+describe('links of a draft', () => {
   test('a draft keeps its links across a reload, and an older draft without them reads as none', () => {
     const storage = memory()
     const anna = {

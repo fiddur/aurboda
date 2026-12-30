@@ -37,6 +37,14 @@ export function shouldShowNav(path: string, isLoggedIn: boolean): boolean {
   return isLoggedIn || !isGuestPage(path)
 }
 
+/** Screens of a workout under way, whose own buttons are at the bottom. */
+const FOCUSED_FLOW = /^\/strength\/(live|log|hold|session\/[^/]+)\/*$/
+
+/** Whether a narrow screen has the bottom bar: with the app navigation, for a signed-in user outside a focused flow. */
+export function shouldShowBottomBar(path: string, isLoggedIn: boolean): boolean {
+  return isLoggedIn && shouldShowNav(path, isLoggedIn) && !FOCUSED_FLOW.test(path)
+}
+
 /** The site footer. The logged-out welcome page scrolls as one block, so it renders the footer at the end of its own content. */
 export function shouldShowSiteFooter(path: string, isLoggedIn: boolean): boolean {
   if (isStandalonePage(path)) return false
@@ -48,6 +56,18 @@ const PUBLIC_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES, '/privacy', '/
 /** Whether a page is public or part of signing in, so no page of the signed-in app is above it. */
 export const isPublicPage = (path: string): boolean =>
   isStandalonePage(path) || isGuestPage(path) || PUBLIC_PAGES.includes(path)
+
+/** Whether a page gets someone into their account by a link or a code that works once, so it may not load again. */
+export const opensOnce = (path: string): boolean => ACCOUNT_LINK_PAGES.includes(path)
+
+/**
+ * Whether a page is of use to `user` once signed out. `/` was their home page rather than the welcome page, and
+ * their own dashboards and posts below `/u/<user>/` may be ones that only they can see.
+ */
+export const staysWhenSignedOut = (path: string, user = ''): boolean =>
+  path !== '/' &&
+  !path.startsWith(`/u/${encodeURIComponent(user)}/`) &&
+  (isGuestPage(path) || PUBLIC_PAGES.includes(path))
 
 /** The plan banner is for the signed-in app, not public share pages or the login and legal pages. */
 export function shouldShowPlanBanner(path: string, isLoggedIn: boolean): boolean {

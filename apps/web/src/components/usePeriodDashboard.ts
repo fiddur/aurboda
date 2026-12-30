@@ -1,7 +1,7 @@
 import type { DashboardConfig, DashboardDataResponse, WidgetDataMap } from '@aurboda/api-spec'
 
 import { periodGranularityOf, periodLabel } from '@aurboda/api-spec'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, type QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { auth } from '../state/auth'
@@ -28,6 +28,16 @@ export interface PeriodDashboardState {
   select: (key: string) => void
 }
 
+/**
+ * Asks again for a board's data once its config is saved. An invalidation leaves a first fetch running, and one
+ * that began before the save can answer for the config of before it.
+ */
+export const refetchBoardData = async (queryClient: QueryClient, boardId: string): Promise<void> => {
+  const queryKey = ['dashboardData', boardId]
+  await queryClient.cancelQueries({ queryKey })
+  await queryClient.invalidateQueries({ queryKey })
+}
+
 const sessionStore = () => window.sessionStorage
 
 const periodSlot = (
@@ -37,7 +47,11 @@ const periodSlot = (
   version: string,
 ): PeriodDataSlot => ({ boardId, granularity, period, version, viewer: auth.value.user ?? '' })
 
-/** Seeds a slot's query from sessionStorage, read at most once per query, and stores what it fetches. */
+/**
+ * Seeds a slot's query from sessionStorage, read at most once per query, and stores what it fetches. A
+ * cancelled read's fetch runs on, and one the server answered from the config of before a granularity switch
+ * must not replace the slot's own answer.
+ */
 const sessionCached = (slot: PeriodDataSlot | null, fetch: () => Promise<DashboardDataResponse>) => {
   let read: { value: CachedPeriodData | undefined } | undefined
   const stored = () => {
@@ -49,7 +63,9 @@ const sessionCached = (slot: PeriodDataSlot | null, fetch: () => Promise<Dashboa
     initialDataUpdatedAt: () => stored()?.savedAt,
     queryFn: async () => {
       const data = await fetch()
-      if (slot) writePeriodData(sessionStore, slot, data, Date.now())
+      if (slot && data.period && periodGranularityOf(data.period) === slot.granularity) {
+        writePeriodData(sessionStore, slot, data, Date.now())
+      }
       return data
     },
   }

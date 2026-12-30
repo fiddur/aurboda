@@ -299,7 +299,7 @@ started by Claude over MCP and finished in the editor (#1465). Drafts live in th
 `article_drafts` table (`id`, `article` JSONB, `visibility`, `created_at`, `updated_at`),
 **not** as a status on `feed_posts`, so no query that reads posts — the feed listing, the
 outbox, federation delivery, the public profile, the blog view, the Atom feed, timelines,
-`list_feed` — can ever see one. A draft is never federated.
+`list_posts` — can ever see one. A draft is never federated.
 
 A draft may be **incomplete** (`ArticleDraftContent`): the title may be empty, a chart
 block's `metric`, a correlation block's `trigger`/`outcome` and an impact block's `activity`
@@ -315,14 +315,14 @@ transaction rolls back and the draft stays as it was. A draft's own `tags`
 (see [Hashtags](#hashtags)) are kept in its content and become the post's explicit tags. A published article is edited in place
 as before (`PATCH /feed/articles/:postId`); there is no unpublish-to-draft.
 
-| REST                                    | MCP                     | Purpose                                                                                                                                                                           |
-| --------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /feed/article-drafts`              | `list_article_drafts`   | My drafts, most recently saved first                                                                                                                                              |
-| `POST /feed/article-drafts`             | `create_article_draft`  | Start a draft (`{ article?, visibility? }`; no `article` = empty and untitled)                                                                                                    |
-| `GET /feed/article-drafts/:id`          | `get_article_draft`     | One draft                                                                                                                                                                         |
-| `PATCH /feed/article-drafts/:id`        | `update_article_draft`  | Save changes; provided `title` / `blocks` / default window / `tags` / `visibility` replace the stored ones; over REST a `null` `default_start` / `default_end` / `tags` clears it |
-| `DELETE /feed/article-drafts/:id`       | `delete_article_draft`  | Delete a draft (nothing to retract)                                                                                                                                               |
-| `POST /feed/article-drafts/:id/publish` | `publish_article_draft` | Validate and publish; `{ visibility? }` overrides the draft's                                                                                                                     |
+| REST                                    | MCP                          | Purpose                                                                                                                                                                           |
+| --------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /feed/article-drafts`              | `list_article_drafts`        | My drafts, most recently saved first                                                                                                                                              |
+| `POST /feed/article-drafts`             | `create_article_draft`       | Start a draft (`{ article?, visibility? }`; no `article` = empty and untitled)                                                                                                    |
+| `GET /feed/article-drafts/:id`          | `list_article_drafts` (`id`) | One draft                                                                                                                                                                         |
+| `PATCH /feed/article-drafts/:id`        | `update_article_draft`       | Save changes; provided `title` / `blocks` / default window / `tags` / `visibility` replace the stored ones; over REST a `null` `default_start` / `default_end` / `tags` clears it |
+| `DELETE /feed/article-drafts/:id`       | `delete_article_draft`       | Delete a draft (nothing to retract)                                                                                                                                               |
+| `POST /feed/article-drafts/:id/publish` | `publish_article_draft`      | Validate and publish; `{ visibility? }` overrides the draft's                                                                                                                     |
 
 #### Sharing warnings
 
@@ -502,12 +502,12 @@ public tag relay run by the Social Web Foundation, `#running` is `running@tags.p
 follow of `<tag>@<host>`: the same pending → accepted lifecycle, the same `Undo{Follow}` on
 unfollow, and its posts arrive as boost cards through the normal inbox. The `feed_following`
 row is marked with the tag, so followed tags are listed apart from followed people
-(`GET /feed/following` and `list_following` return people only) through
+(`GET /feed/following` and `list_follows` with `kind: "following"` return people only) through
 `GET/POST /feed/followed-tags`, `PATCH /feed/followed-tags/:tag` and
 `DELETE /feed/followed-tags/:tag` (a tag is addressed by its name, unique per user), and over MCP
-`list_followed_tags`, `follow_tag`, `set_followed_tag_notify` and `unfollow_tag`.
+`list_follows` (`kind: "tags"`), and `follow_account`, `set_follow_notify` and `unfollow_account` with `tag`.
 Each followed tag has the same **`notify_on_post`** bell as a followed person (default on), set
-with `PATCH /feed/followed-tags/:tag` (`{ notify_on_post }`), the MCP `set_followed_tag_notify` or
+with `PATCH /feed/followed-tags/:tag` (`{ notify_on_post }`), the MCP `set_follow_notify` with `tag`, or
 the bell in the Followed tags block. With it on, a new post arriving through the tag raises a
 `feed_post` notification ("Carol posted in #running", naming the post's author, linking to the
 timeline filtered to the tag), once per post however many followed tags it carries (the key is the
@@ -804,7 +804,7 @@ snapshot on their timeline entries, the "🔄 X boosted" line on cards they boos
 reactions on the owner's own posts. Presentation only — the cached inbox URIs never move.
 
 Each follow carries a **`notify_on_post`** flag (default `true`), toggled per-actor with the
-bell in the web Following panel (or the `set_following_notify` MCP tool / `PATCH
+bell in the web Following panel (or the MCP tool `set_follow_notify` with `id` / `PATCH
 /feed/following/:id`). It controls whether that actor's new home-timeline posts raise a
 notification; muting is preserved across a re-follow. Followed tags carry the same flag, set by the
 tag (see [Hashtags](#hashtags)). The server raises these into the central
@@ -835,7 +835,7 @@ mark, since `published_at` can arrive out of order after federation retries. Ent
 before this shipped are **lazily backfilled**: each timeline read re-fetches a few unchecked
 objects (SSRF-guarded) and stamps their reply/Mention state.
 
-**Expanding a thread**: `GET /feed/timeline/:id/replies` (and the MCP `get_timeline_replies`
+**Expanding a thread**: `GET /feed/timeline/:id/replies` (and the MCP `get_post_replies`
 tool) fetches a live, bounded snapshot of the post's remote `replies` collection — at most 20
 replies from at most 15 SSRF-guarded requests within a 12s budget, HTML sanitised
 server-side; `partial: true` marks a thread longer than the budget. Nothing is stored — the
@@ -910,7 +910,7 @@ When a `Create` or `Update` for a `Note` is delivered, the inbox:
    redelivery replaces in place rather than duplicating), with the note's AS2 `Hashtag`s
    stored as `tags` (lowercase, no `#`, at most 10; on a card boosted by a
    [followed tag actor](#hashtags) the followed tag is added). `GET /feed/timeline?tag=running`
-   and `list_timeline`'s `tag` list only the entries carrying that tag; an invalid tag is a
+   and the `tag` of `list_posts` (`feed: "timeline"`) list only the entries carrying that tag; an invalid tag is a
    `400`.
 
 A card with **no** native structured payload (a Mastodon post) renders the sanitised HTML
@@ -933,7 +933,7 @@ shows its photos.
 A `Delete` removes the matching entry; unfollowing removes all of that actor's entries. The
 timeline is read back **newest-first**, keyset-paginated on `(published_at, id)` behind an
 opaque `next_cursor` — the same cursor style as the outbox — via `GET /feed/timeline` and the
-`list_timeline` MCP tool. The cursor carries the timestamp at Postgres' own **microsecond**
+`list_posts` MCP tool (`feed: "timeline"`). The cursor carries the timestamp at Postgres' own **microsecond**
 precision (selected as text alongside the row), because the page predicate compares at that
 precision: a millisecond-rounded cursor made a row sharing that millisecond unreachable from
 every page (#1025). Cursors issued before that fix are still accepted, at their old precision.
@@ -1197,7 +1197,7 @@ replies, and a bare comment lifted out of its thread reads as noise on a profile
 **Own-post comments (inbound).** Nothing new is ingested: a reply to one of the owner's still
 existing posts is already admitted to the timeline from **any** actor (#1060, above), so the
 comments under a post are simply the `timeline_entry` rows whose `in_reply_to_uri` is that
-post's object id. `GET /feed/:postId/replies` (MCP `get_feed_post_replies`) returns the
+post's object id. `GET /feed/:postId/replies` (MCP `get_post_replies`) returns the
 **latest 100** of them oldest-first as full `TimelineEntry`s — carrying the reader's own
 like/boost state and repliable in turn — with **no network fetch at all**. The owner's feed
 listing carries a `reply_count` per post from one batched count query per page (like the
@@ -1339,7 +1339,7 @@ author's own live render shows.
 
 **Lazy retro-enrichment (#996).** Entries ingested before enrichment shipped — or whose
 ingest-time enrichment failed transiently — would otherwise keep `structured = NULL` forever.
-Reading the timeline (REST `GET /feed/timeline` or the `list_timeline` MCP tool) kicks a
+Reading the timeline (REST `GET /feed/timeline` or the `list_posts` MCP tool) kicks a
 fire-and-forget pass that gives a small batch (3, newest first) of such Aurboda-shaped entries
 one more attempt through the same enricher. A **definitive** outcome (payload stored, or a
 gone/unauthorized/malformed response) stamps `enrich_attempted_at` so the entry is never
@@ -1580,8 +1580,8 @@ resolving.
   public post. An article renders from that server-resolved payload for a visitor (the same
   `TimelineArticle` a follower's timeline uses), since its live chart/correlation blocks fetch
   the owner-authenticated metric endpoints a visitor can't reach; the owner's own feed keeps
-  the live render (#1054). The MCP `list_feed`
-  tool remains the one surface that omits `structured` (an intentional payload-weight divergence
+  the live render (#1054). The MCP `list_posts`
+  tool (`feed: "mine"`) remains the one surface that omits `structured` (an intentional payload-weight divergence
   from `GET /feed`, not a capability gap: the underlying data is all reachable via the
   metric-query tools).
 - **Share an exercise** — an exercise's page (`/activity-type/:name/item/…`) has a **Share
@@ -1797,7 +1797,7 @@ page): 20 entries newest-first by `(published_at, id)` with `next_cursor`, each 
 timeline's entry shape (no structured payload, reactions or replies), plus the `tag` and
 `retention_days`. `GET /public/tags/:tag.atom` is its Atom feed (20 newest, each entry titled by
 its author, identified by the Note's id and linking to the original; a tag without a page falls
-through to the next handler). The MCP tool `list_public_tag_posts` (`tag`, `cursor`)
+through to the next handler). The MCP tool `list_posts` (`feed: "public_tag"`, `tag`, `cursor`)
 returns the same page. The web page (public, like `/blog`) renders each post as a read-only card
 with its `#tag` line, linking the tags that have a page of their own (for an admin, with the
 **Hide post** / **Block** buttons); the logged-out front page
@@ -1854,7 +1854,7 @@ Admin-only, the [tag page moderation](../admin.md#tag-page-moderation):
 `DELETE /admin/public-tag-posts/:id` hides a tag page post, `GET /admin/public-tag-hidden` and
 `DELETE /admin/public-tag-hidden/:id` list and unhide, `GET`/`POST /admin/public-tag-blocks`
 (`{ kind: "actor" | "domain", value }`) and `DELETE /admin/public-tag-blocks/:id` manage the blocks
-(MCP `hide_public_tag_post`, `list_hidden_public_tag_posts`, `unhide_public_tag_post`,
+(MCP `set_public_tag_post_hidden`, `list_hidden_public_tag_posts`,
 `list_public_tag_blocks`, `add_public_tag_block`, `remove_public_tag_block`).
 
 Public / federation (unauthenticated):
@@ -1877,7 +1877,7 @@ Public / federation (unauthenticated):
 | `GET /public/:username/articles.atom`                         | Atom 1.0 feed of the user's 20 newest public articles ([Blog view and Atom feed](#blog-view-and-atom-feed))                                                                                                                                                              |
 | `GET /public/official-feed`                                   | The instance's [official feed](#official-feed): public posts of the chosen users and remote authors with one of the chosen tags, newest-first, keyset page of 20 + `next_cursor`                                                                                         |
 | `GET /public/official-feed.atom`                              | Atom 1.0 feed of the official feed's 20 newest entries                                                                                                                                                                                                                   |
-| `GET /public/tags/:tag/posts`                                 | A [public tag page](#public-tag-pages): public posts with the tag from this server and others, newest-first, keyset page of 20 + `next_cursor` (MCP `list_public_tag_posts`)                                                                                             |
+| `GET /public/tags/:tag/posts`                                 | A [public tag page](#public-tag-pages): public posts with the tag from this server and others, newest-first, keyset page of 20 + `next_cursor` (MCP `list_posts`)                                                                                                        |
 | `GET /public/tags/:tag.atom`                                  | Atom 1.0 feed of a public tag page's 20 newest posts                                                                                                                                                                                                                     |
 | `GET /public/:username/posts/:postId`                         | One public/unlisted post, serialized like the listing (`FeedPostResponse`), for its permalink page `/u/:username/posts/:postId`                                                                                                                                          |
 | `GET /.well-known/webfinger`                                  | Resolve `acct:<username>@<host>` → the actor                                                                                                                                                                                                                             |
@@ -1907,13 +1907,12 @@ The public profile page (`/u/:username`, from
 `GET /public/:username/dashboards`'s `display_name`) shows it above `@username`. The account's
 email is never part of the actor or any public response.
 
-The owner-facing capability is also available over MCP as `list_feed`, `get_feed_post`, `share_activity`,
+The owner-facing capability is also available over MCP as `list_posts` (`feed`: `mine`, `timeline`, `public_tag` or `person`), `get_feed_post`, `share_activity`,
 `preview_activity_share`, `share_challenge`, `share_exercise`, `preview_exercise_share`, `share_dashboard_period`, `preview_dashboard_period_share`, `create_text_post`, `create_article`, `update_article`, `preview_article`, the [article draft](#article-drafts) tools, `export_article_markdown`, `update_feed_post`,
-`delete_feed_post`, `list_following`, `follow_actor`, `unfollow_actor`, `resolve_fediverse_url`, `list_followed_tags`,
-`follow_tag`, `set_followed_tag_notify`, `unfollow_tag`, `list_followers`,
-`approve_follower`, `reject_follower`, `list_timeline`, `like_timeline_post`,
-`unlike_timeline_post`, `boost_timeline_post`, `unboost_timeline_post`,
-`get_timeline_replies`, `reply_to_timeline_post`, `get_feed_post_replies`, and
+`delete_feed_post`, `list_follows` (`kind`: `following`, `followers` or `tags`), `follow_account`, `unfollow_account` and `set_follow_notify` (an account or a hashtag),
+`resolve_fediverse_url`, `approve_follower`, `reject_follower`,
+`set_post_reaction` (`reaction`: `like` or `boost`; `on`: `true` or `false`),
+`get_post_replies` (of your own post or of a timeline entry), `reply_to_timeline_post`, and
 `list_feed_post_reactions` — all backed by the same services as
 the REST routes (`get_feed_post` ↔ `GET /feed/:postId`; `create_article` / `update_article` ↔ `POST /feed/articles` / `PATCH
 /feed/articles/:postId`; `export_article_markdown` ↔ `GET /feed/articles/:postId/export`), so an

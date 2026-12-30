@@ -4,13 +4,22 @@
  * snapshot's samples and the totals' display form. DOM-free so it runs under
  * the Node test runner.
  */
-import type { FeedStructuredChallenge, QuantChallengeSample } from '@aurboda/api-spec'
+import {
+  type ChallengeAggregation,
+  type FeedStructuredChallenge,
+  formatPercentChange,
+  formatSigned,
+  isChangeAggregation,
+  type QuantChallengeSample,
+  type QuantChallengeScoring,
+  type QuantStandingsMember,
+} from '@aurboda/api-spec'
 
 import type { LineSeriesData } from '../../components/charts/TrendLineChart'
 
 import { httpLink } from '../../utils/http-link'
 import { memberColor } from '../Challenges/member-colors'
-import { formatTotal } from '../Challenges/spec-label'
+import { type StandingLabel, standingLabel } from '../Challenges/spec-label'
 
 const MIN_DRAWABLE_POINTS = 2
 
@@ -54,10 +63,26 @@ export const standingsRaceSeries = (structured: FeedStructuredChallenge): LineSe
     .filter((series) => series.data.length >= MIN_DRAWABLE_POINTS)
 }
 
-/** A member's total as the challenge page shows it, or with the wire unit when no Aurboda spec rode along. */
-export const formatStandingTotal = (structured: FeedStructuredChallenge, total: number): string => {
-  const spec = structured.challenge.aurboda?.spec
-  if (spec) return formatTotal(spec, total)
-  const unit = structured.challenge.unit
-  return unit ? `${Math.round(total).toLocaleString()} ${unit}` : Math.round(total).toLocaleString()
+/** The wire's name of a scoring as Aurboda's own. */
+export const scoringAggregation = (scoring: QuantChallengeScoring): ChallengeAggregation =>
+  scoring === 'percentChange' ? 'pct_change' : scoring
+
+const withUnit = (value: string, unit: string | undefined): string => (unit ? `${value} ${unit}` : value)
+
+/** A member's result as the challenge page shows it, or with the wire unit when no Aurboda spec rode along. */
+export const memberLabel = (
+  { challenge }: FeedStructuredChallenge,
+  member: Pick<QuantStandingsMember, 'aurboda' | 'baseline' | 'current' | 'total'>,
+): StandingLabel => {
+  const spec = challenge.aurboda?.spec
+  if (spec) return standingLabel(spec, { ...member, breakdown: member.aurboda?.breakdown })
+  const aggregation = scoringAggregation(challenge.scoring)
+  if (isChangeAggregation(aggregation) && typeof member.baseline !== 'number') return { total: '—' }
+  if (aggregation === 'pct_change') return { total: formatPercentChange(member.total) }
+  return {
+    total: withUnit(
+      aggregation === 'change' ? formatSigned(member.total) : Math.round(member.total).toLocaleString(),
+      challenge.unit,
+    ),
+  }
 }

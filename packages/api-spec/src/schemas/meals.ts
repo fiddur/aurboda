@@ -380,6 +380,32 @@ export const frequentFoodItemsQuerySchema = z
 
 export type FrequentFoodItemsQuery = z.infer<typeof frequentFoodItemsQuerySchema>
 
+export const frequentFoodKinds = ['meals', 'food_items'] as const
+
+export type FrequentFoodKind = (typeof frequentFoodKinds)[number]
+
+/** `limit` admits what food items do; meals take fewer, which their own schema checks. */
+export const queryFrequentFoodsToolSchema = z
+  .object({
+    kind: z.enum(frequentFoodKinds).meta({
+      description: 'meals: the meal names logged most often; food_items: the single foods',
+    }),
+    limit: frequentFoodItemsQuerySchema.shape.limit.unwrap().optional().meta({
+      description:
+        'How many to return: for meals default 6, at most 20; for food_items default 10, at most 50',
+    }),
+    meal_type: mealTypeSchema.optional().meta({
+      description: 'Only what is logged as this meal type, e.g. "breakfast"; meals needs it',
+    }),
+    since_days: frequentFoodItemsQuerySchema.shape.since_days.unwrap().optional().meta({
+      description: 'How many days back to count (1 to 365, default 90)',
+    }),
+  })
+  .meta({
+    description: 'Input for listing frequent meals and foods over MCP',
+    id: 'QueryFrequentFoodsToolInput',
+  })
+
 export const frequentFoodItemSchema = z
   .object({
     food_item_id: z.string().uuid().meta({

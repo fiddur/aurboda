@@ -10,6 +10,7 @@ vi.mock('../db/index.ts', async (importOriginal) => ({
   getChallengeById: vi.fn(),
   listChallengeMembers: vi.fn(),
   listChallengeParticipations: vi.fn(),
+  listEnabledChallengeUpdates: vi.fn(async () => []),
   updateChallenge: vi.fn(),
   updateChallengeParticipationSnapshot: vi.fn(),
 }))
@@ -37,6 +38,7 @@ const record = (overrides: Partial<ChallengeRecord> = {}): ChallengeRecord => ({
     filter_value: null,
     measure: null,
     pattern: 'steps',
+    scorecard: null,
     source_type: 'metric',
     unit: 'steps',
   },

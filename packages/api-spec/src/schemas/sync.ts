@@ -85,6 +85,39 @@ export const syncProviderSchema = z
 
 export type SyncProviderType = z.infer<typeof syncProviderSchema>
 
+/** The sources Aurboda fetches from by itself, so each can be synced now and have its sync state reset. */
+export const resettableSyncProviders = [
+  'oura',
+  'garmin',
+  'strava',
+  'gravl',
+  'rescuetime',
+  'calendar',
+  'lastfm',
+  'home_assistant',
+  'weather',
+  'dropbox',
+  'withings',
+  'wahoo',
+  'nextcloud',
+] as const
+
+export type ResettableSyncProvider = (typeof resettableSyncProviders)[number]
+
+export const syncSourceToolSchema = z
+  .object({
+    full_resync: z.boolean().optional().meta({
+      description:
+        'Read again from start_date, or from as far back as a first sync does. Not for dropbox, wahoo and nextcloud',
+    }),
+    provider: z.enum(resettableSyncProviders).meta({ description: 'Which source to sync' }),
+    start_date: dateOnlySchema.optional().meta({
+      description:
+        'How far back a first sync or full_resync reads; weather reads from it any time. Not for strava, calendar, dropbox, wahoo and nextcloud',
+    }),
+  })
+  .meta({ description: 'Input for syncing a data source over MCP', id: 'SyncSourceToolInput' })
+
 const resetDataTypeSchema = z.string().min(1).max(64)
 
 export const syncStateResetQuerySchema = z
@@ -142,6 +175,23 @@ export const reprocessGarminPushesResponseSchema = baseResponseSchema
   .meta({ id: 'ReprocessGarminPushesResponse' })
 
 export type ReprocessGarminPushesResponse = z.infer<typeof reprocessGarminPushesResponseSchema>
+
+export const sourceTasks = ['reprocess_garmin_pushes', 'subscribe_withings_push'] as const
+
+export type SourceTask = (typeof sourceTasks)[number]
+
+export const runSourceTaskToolSchema = z
+  .object({
+    since: reprocessGarminPushesBodySchema.shape.since.meta({
+      description:
+        'For reprocess_garmin_pushes: process what was pushed since this time (default 7 days ago, at most 90 days back). An earlier time is taken as 90 days ago',
+    }),
+    task: z.enum(sourceTasks).meta({
+      description:
+        'reprocess_garmin_pushes: process the stored pushes again; subscribe_withings_push: ask Withings to send its pushes again',
+    }),
+  })
+  .meta({ description: 'Input for a repair task of a data source over MCP', id: 'RunSourceTaskToolInput' })
 
 export const connectGarminPersonalKeyBodySchema = z
   .object({

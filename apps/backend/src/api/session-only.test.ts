@@ -21,6 +21,7 @@ import type { SignupBudget } from '../services/rate-limit.ts'
 import type { ConfirmationWays, SessionConfirmations } from '../services/session-confirmations.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
+import type { WaysIn } from '../services/ways-in.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
@@ -92,6 +93,7 @@ const build = () => {
       clientIp: () => undefined,
       discovery: none<OidcDiscovery>(),
       loginNext: none<LoginNext>(),
+      waysIn: none<WaysIn>(),
     }),
   )
   app.use(
@@ -103,6 +105,7 @@ const build = () => {
       confirmations: none<SessionConfirmations>(),
       invitationAuth: none<InvitationAuth>(),
       userDb: none<Client>(),
+      waysIn: none<WaysIn>(),
       webAuthn: none<WebAuthnService>(),
     }),
   )

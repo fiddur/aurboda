@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { isRunning, lastImportText, retryNote, runSummary } from './runSummary'
+import { isRunning, lastImportText, retryNote, runLine, runningNotice, runSummary } from './runSummary'
 
 const counts = { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 }
 
@@ -68,6 +68,38 @@ describe('lastImportText', () => {
     )
     expect(lastImportText({ ...run, counts: { ...counts, failed: 3, imported: 1 } }, now, elsewhere)).toBe(
       `Last import ${date}: 1 imported, 3 failed`,
+    )
+  })
+})
+
+describe('runLine', () => {
+  const now = new Date('2026-12-01T12:00:00Z')
+  const run = {
+    counts: { ...counts, imported: 12 },
+    id: 'r1',
+    status: 'open' as const,
+    updated_at: '2026-12-01T11:58:00Z',
+  }
+
+  test('says that a run is running rather than that it did not finish', () => {
+    expect(runLine(run, now, new Map())).toBe('12 imported (running)')
+    expect(runLine({ ...run, counts }, now, new Map())).toBe('nothing yet (running)')
+    expect(runLine(run, now, new Map([['r1', 'stopped']]))).toBe('12 imported (not finished)')
+    expect(runLine({ ...run, status: 'completed' }, now, new Map())).toBe('12 imported')
+  })
+})
+
+describe('runningNotice', () => {
+  const stops = 'An import is running. Choosing a file stops it.'
+
+  test('says that choosing a file stops the import that is running', () => {
+    expect(runningNotice({ id: 'r1', source: 'strava' }, new Map())).toBe(stops)
+    expect(runningNotice({ id: 'r1', source: 'activity_files' }, new Map([['r1', 'running']]))).toBe(stops)
+  })
+
+  test('leaves out the activity files a connected service may be importing', () => {
+    expect(runningNotice({ id: 'r1', source: 'activity_files' }, new Map())).toBe(
+      'An import is running. Choosing files stops it, unless it comes from Dropbox, Nextcloud or Wahoo.',
     )
   })
 })

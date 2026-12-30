@@ -79,6 +79,10 @@ export const CREATE_OIDC_CODES_TABLE = `
   )
 `
 
+export const ALTER_OIDC_CODES_COLUMNS = [
+  'ALTER TABLE oidc_codes ADD COLUMN IF NOT EXISTS answered_at TIMESTAMPTZ',
+]
+
 export const CREATE_OIDC_INDEXES = [
   'CREATE INDEX IF NOT EXISTS oidc_links_username_idx ON oidc_links (username)',
   'CREATE INDEX IF NOT EXISTS oidc_flows_created_at_idx ON oidc_flows (created_at)',
@@ -204,6 +208,8 @@ export interface OidcCodeRecord {
   name: string | null
   invitation: string | null
   verifier_hash: string
+  /** When the provider's answer arrived, before it was checked. Null in a code of an older version. */
+  answered_at: Date | null
   created_at: Date
 }
 
@@ -261,7 +267,7 @@ const FLOW_COLUMNS =
   'state_hash, provider_id, nonce, code_verifier, intent, username, invitation, verifier_hash, client, created_at'
 
 const CODE_COLUMNS =
-  'code_hash, kind, username, provider_id, issuer, subject, email, email_verified, name, invitation, verifier_hash, created_at'
+  'code_hash, kind, username, provider_id, issuer, subject, email, email_verified, name, invitation, verifier_hash, answered_at, created_at'
 
 const UPDATABLE = [
   'display_name',
@@ -474,7 +480,7 @@ export const createOidcApi = (
   saveOidcCode: async (code) => {
     const client = await getClient()
     await client.query(
-      `INSERT INTO oidc_codes (${CODE_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      `INSERT INTO oidc_codes (${CODE_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         code.code_hash,
         code.kind,
@@ -487,6 +493,7 @@ export const createOidcApi = (
         code.name,
         code.invitation,
         code.verifier_hash,
+        code.answered_at,
         code.created_at,
       ],
     )

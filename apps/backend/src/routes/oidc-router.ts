@@ -30,9 +30,11 @@ import {
 import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
+import type { WaysIn } from '../services/ways-in.ts'
 
 import { sendTooManyRequests } from '../api/rate-limit-middleware.ts'
 import { sessionOnly } from '../api/session-only.ts'
+import { askingToken } from '../services/bearer-user.ts'
 import { tooManyRequestsMessage } from '../services/rate-limit.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
@@ -44,6 +46,7 @@ export interface OidcRouterDeps {
   loginNext: LoginNext
   /** Keys the per-address limit of outgoing lookups; undefined leaves it aside. */
   clientIp: (req: Request) => string | undefined
+  waysIn: Pick<WaysIn, 'changeSignedIn'>
 }
 
 /**
@@ -55,7 +58,7 @@ export interface OidcRouterDeps {
 export const createOidcRouter = (
   authMiddleware: AnyMiddleware,
   oidc: OidcService,
-  { discovery, loginNext, clientIp }: OidcRouterDeps,
+  { discovery, loginNext, clientIp, waysIn }: OidcRouterDeps,
 ): TypedRouter => {
   const router = typedRouter()
 
@@ -202,7 +205,10 @@ export const createOidcRouter = (
     authMiddleware,
     sessionOnly,
     async (req, res) => {
-      const result = await oidc.unlink(req.user!, req.params.id)
+      const user = req.user!
+      const result = await waysIn.changeSignedIn(user, askingToken(req), () =>
+        oidc.unlink(user, req.params.id),
+      )
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
       res.json({ success: true })
     },

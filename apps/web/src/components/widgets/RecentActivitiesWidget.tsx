@@ -6,9 +6,11 @@ import { fetchRecentActivities } from '../../state/api'
 import { browserTz } from '../../state/api/client'
 import { DURATION_ACTIVITY_COLORS, DURATION_ACTIVITY_DEFAULT_COLOR } from '../../theme'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
+import { LogActivityLink } from '../LogActivityLink'
 import {
   emptyMessage,
   fallbackGlyph,
+  listsToday,
   recentActivitiesQuery,
   type RecentActivitiesCardConfig,
   recentActivitiesTitle,
@@ -76,31 +78,21 @@ interface RecentActivitiesViewProps {
   /** A period dashboard: the card lists the latest activities inside the period. */
   period?: boolean
   note?: string
-  /** The owner's rolling card offers to log an activity when it is empty. */
+  /** The owner's rolling card for today offers to log an activity. */
   canLog?: boolean
 }
 
 const Body = ({
-  canLog,
   config,
   data,
   loading,
   period,
-}: Required<Pick<RecentActivitiesViewProps, 'canLog' | 'loading' | 'period'>> &
+}: Required<Pick<RecentActivitiesViewProps, 'loading' | 'period'>> &
   Pick<RecentActivitiesViewProps, 'config' | 'data'>) => {
   if (loading) return <div class="chart-loading">Loading...</div>
   if (!data) return <div class="no-data">No data</div>
   if (data.activities.length === 0) {
-    return (
-      <div class="recent-activities-empty">
-        <span class="no-data">{emptyMessage(config, period)}</span>
-        {canLog && (
-          <a class="recent-activities-log" href="/add">
-            Log an activity
-          </a>
-        )}
-      </div>
-    )
+    return <div class="no-data">{emptyMessage(config, period)}</div>
   }
   const now = new Date()
   return (
@@ -124,18 +116,21 @@ export function RecentActivitiesView({
     <div class="chart-widget recent-activities">
       <div class="chart-widget-header">
         <h4>{recentActivitiesTitle(config, period)}</h4>
+        {canLog && <LogActivityLink />}
       </div>
       {note && <p class="recent-activities-note">{note}</p>}
-      <Body canLog={canLog} config={config} data={data} loading={loading} period={period} />
+      <Body config={config} data={data} loading={loading} period={period} />
     </div>
   )
 }
 
 export function RecentActivitiesWidget({
   config,
+  isEditing = false,
   note,
 }: {
   config: RecentActivitiesCardConfig
+  isEditing?: boolean
   note?: string
 }) {
   const params = recentActivitiesQuery(config, browserTz)
@@ -160,7 +155,7 @@ export function RecentActivitiesWidget({
       data={query.data ?? null}
       loading={query.isLoading}
       note={note}
-      canLog={(config.window ?? 'today') === 'today'}
+      canLog={!isEditing && listsToday(config)}
     />
   )
 }

@@ -204,7 +204,7 @@ CREATE INDEX idx_activity_tracks_simplified ON activity_tracks USING GIST (simpl
 
 Garmin writes a track when an activity's detail is synced, Strava when its streams are processed. A track needs at least two distinct fixes; `0,0` fixes are dropped and equal timestamps collapse to the first. The derived columns are computed in SQL from `geom` on every upsert.
 
-History is backfilled from `raw_records` without new API calls: Garmin from the stored activity detail (full resolution), Strava from the stored activity's `map.polyline` (a shape without timestamps, so M is spread evenly over `elapsed_time` and `full_resolution` is false). The backfill is incremental -- activities with a usable raw record and no track -- and runs per user in the `track-backfill` queue after each startup's schema sweep, or on demand through `POST /tracks/backfill` / the `backfill_activity_tracks` MCP tool.
+History is backfilled from `raw_records` without new API calls: Garmin from the stored activity detail (full resolution), Strava from the stored activity's `map.polyline` (a shape without timestamps, so M is spread evenly over `elapsed_time` and `full_resolution` is false). The backfill is incremental -- activities with a usable raw record and no track -- and runs per user in the `track-backfill` queue after each startup's schema sweep, or on demand through `POST /tracks/backfill` / the MCP tool `run_track_task` with `task: "backfill_tracks"`.
 
 #### `activity_features` - Computed Run Features
 
@@ -805,7 +805,7 @@ plainly.
 This covers the baseline cards (`get_baseline`), the period summary behind the
 dashboard metric and sparkline cards (`query_period_summary`), the daily
 summary's heart rate and `metrics_today`, metric trends (`get_trend`), the chart
-buckets (`query_chart_data`, `query_metrics_bucketed`), the daily values of
+buckets (`query_chart_data`, `query_metrics` with `bucket`), the daily values of
 a correlation `metric` selector and the metric outcome of
 `get_generic_correlation`. There the samples of each lag window and of the
 baseline days are binned, the mean and standard deviation are taken across the

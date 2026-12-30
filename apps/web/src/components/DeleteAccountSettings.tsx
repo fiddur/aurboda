@@ -1,7 +1,9 @@
 import { useLocation } from 'preact-iso'
 
+import { forgetAccountStorage } from '../state/account-storage'
 import { deleteMyAccount } from '../state/api'
-import { auth, logout } from '../state/auth'
+import { auth } from '../state/auth'
+import { signOut } from '../state/leave-session'
 import { DeleteAccountConfirm } from './DeleteAccountConfirm'
 import { SettingsSection } from './SettingsSection'
 
@@ -23,7 +25,8 @@ export function DeleteAccountSettings() {
           label="Delete account"
           onDelete={() => deleteMyAccount({ confirm_username: username })}
           onDeleted={() => {
-            logout()
+            forgetAccountStorage(username)
+            void signOut('/')
             route('/')
           }}
         />

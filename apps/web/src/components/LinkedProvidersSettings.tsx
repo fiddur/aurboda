@@ -3,7 +3,7 @@ import type { OidcLink, OidcPublicProvider } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'preact/hooks'
 
-import { canStartNativeOidc, isEmbedded, startNativeOidc } from '../embed'
+import { canStartNativeOidc, isEmbedded, readNativeAuth, startNativeOidc } from '../embed'
 import {
   apiErrorMessage,
   discoverOidcProvider,
@@ -12,8 +12,8 @@ import {
   startOidcLink,
   unlinkOidc,
 } from '../state/api'
-import { ensureStatusLoaded, oidcDynamicRegistration } from '../state/auth'
-import { isLastLoginMethod, oidcErrorMessage, unlinkedProviders } from '../utils/oidc'
+import { auth, ensureStatusLoaded, oidcDynamicRegistration } from '../state/auth'
+import { isLastLoginMethod, linkPlace, oidcErrorMessage, unlinkedProviders } from '../utils/oidc'
 import { AddLoginMethodNotice } from './AddLoginMethodNotice'
 import { OidcButtons } from './OidcButtons'
 import { SettingsSection } from './SettingsSection'
@@ -134,29 +134,24 @@ function FindProvider() {
 
 /**
  * Embedded in the app, Link asks the app to run the link (it opens the provider in a browser tab and
- * completes the link with its own session and verifier); an app too old to offer that gets a
- * pointer to the browser instead.
+ * completes the link with its own session and verifier). Where the app cannot, this says what to do instead.
  */
 function LinkButtons({ linkable, findable }: { linkable: OidcPublicProvider[]; findable: boolean }) {
-  if (!isEmbedded()) {
-    return (
-      <>
-        <OidcButtons className="oidc-buttons" providers={linkable} start={startOidcLink} verb="Link" />
-        {findable && <FindProvider />}
-      </>
-    )
+  const place = linkPlace({
+    appCanLink: canStartNativeOidc(),
+    appUser: readNativeAuth()?.user,
+    embedded: isEmbedded(),
+    user: auth.value.user,
+  })
+  if (place.way === 'none') {
+    return linkable.length === 0 && !findable ? null : <p class="link-in-browser">{place.reason}</p>
   }
-  if (canStartNativeOidc()) {
-    return (
-      <>
-        <OidcButtons className="oidc-buttons" providers={linkable} start={startLinkInApp} verb="Link" />
-        {findable && <FindProvider />}
-      </>
-    )
-  }
-  if (linkable.length === 0 && !findable) return null
+  const start = place.way === 'app' ? startLinkInApp : startOidcLink
   return (
-    <p class="link-in-browser">To link a sign-in provider, open Aurboda in a browser and go to Settings.</p>
+    <>
+      <OidcButtons className="oidc-buttons" providers={linkable} start={start} verb="Link" />
+      {findable && <FindProvider />}
+    </>
   )
 }
 

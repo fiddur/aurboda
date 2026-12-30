@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type * as Embed from '../embed'
 import type * as AuthState from './auth'
 
-import { readNativeAuth } from '../embed'
+import { isEmbedded, readNativeAuth } from '../embed'
 
 vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<{ AxiosError: typeof AxiosError; default: typeof axios }>()
@@ -23,7 +23,7 @@ vi.mock('../utils/passkeyCreate', () => ({ createPasskey: async () => '{}' }))
 vi.mock('../config', () => ({ API_URL: 'http://api.test' }))
 vi.mock('../embed', async (importOriginal) => ({
   ...(await importOriginal<typeof Embed>()),
-  isEmbedded: () => false,
+  isEmbedded: vi.fn(() => false),
   readNativeAuth: vi.fn(() => null),
 }))
 
@@ -195,6 +195,34 @@ describe('a new session', () => {
   })
 })
 
+it("keeps the app's session out of the storage of the browser", async () => {
+  vi.resetModules()
+  vi.stubGlobal('window', new EventTarget())
+  vi.mocked(isEmbedded).mockReturnValueOnce(true)
+  vi.mocked(readNativeAuth).mockReturnValueOnce({ token: 'a1', user: 'alice' })
+  localStorage.setItem('auth', '{"token":"b1","user":"bob"}')
+  const page: typeof AuthState = await import('./auth')
+  expect(page.auth.value).toEqual({ token: 'a1', user: 'alice' })
+  page.auth.value = { token: 'a2', user: 'alice' }
+  expect(page.storedAuth()).toEqual({ token: 'b1', user: 'bob' })
+})
+
+describe('dropPageSession', () => {
+  it('leaves the page without a session, and the one the browser has stored as it is', async () => {
+    vi.resetModules()
+    const page: typeof AuthState = await import('./auth')
+    page.auth.value = { token: 'a1', user: 'alice' }
+    expect(page.storedAuth()).toEqual({ token: 'a1', user: 'alice' })
+    localStorage.setItem('auth', '{"token":"b1","user":"bob"}')
+
+    page.dropPageSession()
+
+    expect(page.auth.value).toEqual({})
+    page.auth.value = {}
+    expect(page.storedAuth()).toEqual({ token: 'b1', user: 'bob' })
+  })
+})
+
 describe('native auth refresh', () => {
   const nativeTarget = () => {
     const target = new EventTarget()
@@ -211,6 +239,21 @@ describe('native auth refresh', () => {
 
     expect(state.auth.value).toEqual({ is_admin: true, token: 'fake-token', user: 'alice' })
     expect(JSON.parse(localStorage.getItem('auth') ?? '{}').is_admin).toBe(true)
+  })
+
+  it("keeps the page's own account when the app holds another one, and takes the app's when there is none", () => {
+    const bob = { token: 'bobs', user: 'bob' }
+    const alice = { token: 'renewed', user: 'alice' }
+    state.auth.value = bob
+    const target = nativeTarget()
+    vi.mocked(readNativeAuth).mockReturnValueOnce(alice).mockReturnValueOnce(alice)
+
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+    expect(state.auth.value).toBe(bob)
+
+    state.auth.value = {}
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+    expect(state.auth.value).toEqual(alice)
   })
 
   it('changes nothing without a bridge or with a malformed payload', () => {

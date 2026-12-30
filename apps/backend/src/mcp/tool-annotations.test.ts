@@ -65,11 +65,11 @@ describe('toolAnnotations', () => {
   })
 
   test('a sync reaches outside the server', () => {
-    expect(toolAnnotations('sync_garmin')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
+    expect(toolAnnotations('sync_source')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
   })
 
-  test('disconnecting is destructive', () => {
-    expect(toolAnnotations('disconnect_nextcloud')).toEqual({
+  test.each(['disconnect_nextcloud', 'unfollow_account'])('%s is destructive', (name) => {
+    expect(toolAnnotations(name)).toEqual({
       destructiveHint: true,
       idempotentHint: true,
       openWorldHint: true,
@@ -78,8 +78,22 @@ describe('toolAnnotations', () => {
   })
 
   test('matching routes writes', () => {
-    expect(toolAnnotations('match_routes')).toMatchObject({ readOnlyHint: false })
+    expect(toolAnnotations('run_track_task')).toMatchObject({ openWorldHint: false, readOnlyHint: false })
   })
+
+  test('setting a value back is an edit, not a deletion', () => {
+    expect(toolAnnotations('set_exercise_timer')).toMatchObject({
+      destructiveHint: false,
+      idempotentHint: true,
+    })
+  })
+
+  test.each(['follow_account', 'unfollow_account', 'set_post_reaction', 'run_source_task'])(
+    '%s reaches outside the server',
+    (name) => {
+      expect(toolAnnotations(name)).toMatchObject({ openWorldHint: true, readOnlyHint: false })
+    },
+  )
 
   test("matching a recipe's ingredients only reads, at the recipe's site", () => {
     expect(toolAnnotations('match_recipe_ingredients')).toEqual(toolAnnotations('preview_recipe'))
@@ -117,7 +131,7 @@ describe('registered tools', () => {
   const names = registeredToolNames()
 
   test('the registration scan finds the tools', () => {
-    expect(names.size).toBeGreaterThan(400)
+    expect(names.size).toBeGreaterThan(300)
   })
 
   test('every registered tool is classified', () => {

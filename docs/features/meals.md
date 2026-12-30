@@ -244,6 +244,7 @@ Meals:
 - `get_meal` -- get by ID, with its related `journal_entries`
 - `update_meal` -- update fields
 - `delete_meal` -- delete by ID
+- `query_frequent_foods` -- the meals (`kind: "meals"`) or food items (`kind: "food_items"`) logged most often, for logging one again
 - `query_meals_period_summary` -- daily-averaged nutrient intake + calories burned over a date range
 - `import_cronometer` -- import a Cronometer CSV export (see [Cronometer](#cronometer))
 
@@ -255,19 +256,18 @@ Food items & portions:
 - `match_recipe_ingredients` -- the ingredient lines of a recipe with the foods they may be, see [Recipes](recipes.md#working-it-out-from-the-ingredients)
 - `list_recent_recipes` -- the imported recipes used last, see [Recipes](recipes.md#recent-recipes)
 - `list_recipe_sites` / `add_recipe_site` / `update_recipe_site` / `remove_recipe_site` / `list_recipe_site_suggestions` -- the recipe sites the person keeps; `connect_recipe_site` / `disconnect_recipe_site` -- sign in to and out of a Byggvir collection, for private recipes; `search_recipes` -- search those that can be searched, see [Recipes](recipes.md#recipe-sites)
-- `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD
+- `add_food_item` / `update_food_item` / `delete_food_item` -- per-user food item CRUD; the nutrients go in one object, `nutrients` (`{ "calories": 120, "protein": 3.2 }`), where REST has them at the top level
 - `duplicate_food_item` -- copy a food item (per-user or central) into a fresh editable per-user `"<name> (copy)"`, including ingredients, portions, reference, and sensitivities
 - `list_food_item_portions` -- list a food's portions
 - `add_food_item_portion` / `update_food_item_portion` / `delete_food_item_portion` -- portion CRUD (per-user OR central food, soft pointer)
 - `set_default_food_item_portion` -- set/clear a per-user food's default logging amount (`portion_id` + `quantity`; `portion_id: null` = base unit, `quantity: null` = base quantity)
-- `set_shared_food_item_override` / `clear_shared_food_item_override` -- per-user overrides on a central item (`icon`, `default_portion_id`, `default_log_quantity`)
-- `set_food_item_ingredients` / `clear_food_item_ingredients` -- composite recipes (ingredients accept `quantity`+`unit` **or** `food_item_portion_id`+`portion_count`, like meal items); `set_food_item_reference` -- reference enrichment; `resnapshot_meals_for_food_item` -- refresh historical meal snapshots; `merge_food_items` / `preview_food_item_merge`
+- `set_shared_food_item_override` -- per-user overrides on a central item (`icon`, `default_portion_id`, `default_log_quantity`); `reset: true` removes them
+- `set_food_item_ingredients` / `clear_food_item_ingredients` -- composite recipes (ingredients accept `quantity`+`unit` **or** `food_item_portion_id`+`portion_count`, like meal items); the second empties the food's nutrient values too, while an empty list with the first keeps them; `set_food_item_reference` -- reference enrichment; `resnapshot_meals_for_food_item` -- refresh historical meal snapshots; `merge_food_items` / `preview_food_item_merge`
 
 Nutrient recommendations:
 
 - `get_nutrient_recommendations` -- effective merged list
-- `set_nutrient_recommendation` -- upsert a user override
-- `clear_nutrient_recommendation` -- revert to central default
+- `set_nutrient_recommendation` -- upsert a user override; `reset: true` reverts to the central default
 
 ## Multi-day Overview
 

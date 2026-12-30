@@ -6,7 +6,7 @@ import {
 import { z } from 'zod'
 
 import { createStrengthPlansService, type StrengthPlansService } from '../services/strength-plans.ts'
-import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+import { errorResponse, jsonResponse, type McpServer, untakenParameters } from './helpers.ts'
 
 const planId = z.string().describe('Plan ID')
 
@@ -41,7 +41,7 @@ const CREATE_DESCRIPTION = [
   'Each set has `reps` or `time` (seconds, for holds and timed sets) and, where it applies, `weight` in kg: for a dumbbell exercise the weight of ONE dumbbell, as sets are logged. `note` on a set is a cue; `note` on the plan is the idea behind it.',
   'Exercise names: use the user\'s own names first (list_activity_field_values with activity_type strength_training and field "sets.exercise"), so the logged sets continue their history; otherwise take a catalogue name from search_exercise_catalog and give that entry\'s key as `exercise_key` (an unknown key is refused).',
   'The created plan comes back with `muscle_groups`: the muscle groups its catalogue-matched exercises mainly work.',
-  "Before planning, read: get_training_instructions (the user's own goals, split, equipment and injuries to plan by), get_muscle_recovery (which muscle groups are ready, 80 and above; pass a later `at` for the day of a plan ahead), get_strength_score (best recent sets per lift, to pick weights), get_activity_item_history or query_activities for what was done last time, and list_strength_plans so as not to plan the same workout twice.",
+  "Before planning, read: get_training_instructions (the user's own goals, split, equipment and injuries to plan by), get_muscle_recovery (which muscle groups are ready, 80 and above; pass a later `at` for the day of a plan ahead), get_strength_score (best recent sets per lift, to pick weights), get_activity (view item_history) or query_activities for what was done last time, and list_strength_plans so as not to plan the same workout twice.",
 ].join(' ')
 
 export const registerStrengthPlanTools = (
@@ -51,16 +51,15 @@ export const registerStrengthPlanTools = (
 ) => {
   server.tool(
     'list_strength_plans',
-    'List planned strength workouts (see create_strength_plan), each with its sets, the `muscle_groups` its exercises mainly work and the `sessions` started from it (newest session first). `status`: `open` (default) gives the routines and the plans with a day that no session has been started from; `all` also the done ones. Plans with a day come first, earliest first, then routines by name. Before planning a new one, read get_training_instructions.',
-    { ...strengthPlansQuerySchema.shape },
-    async ({ status }) => jsonResponse({ plans: await service.list(user, status) }),
-  )
-
-  server.tool(
-    'get_strength_plan',
-    'Get one planned strength workout by ID, with its sets, the `muscle_groups` its exercises mainly work and the sessions started from it.',
-    { id: planId },
-    async ({ id }) => {
+    'List planned strength workouts (see create_strength_plan), or get one by `id`. Each has its sets, the `muscle_groups` its exercises mainly work and the `sessions` started from it (newest session first). `status`: `open` (default) gives the routines and the plans with a day that no session has been started from; `all` also the done ones. Plans with a day come first, earliest first, then routines by name. One by `id` is found whether done or not. Before planning a new one, read get_training_instructions.',
+    {
+      id: planId.optional().describe('Only this plan. Takes no status with it'),
+      ...strengthPlansQuerySchema.shape,
+    },
+    async ({ id, status }) => {
+      if (id === undefined) return jsonResponse({ plans: await service.list(user, status) })
+      const untaken = untakenParameters('id', { status }, [])
+      if (untaken) return errorResponse(untaken)
       const result = await service.get(user, id)
       return result.success ? jsonResponse(result.data) : errorResponse(result.error)
     },

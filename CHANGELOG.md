@@ -7,6 +7,33 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-30
+
+- **Challenge friends to improve.** A challenge can count how much each of you gets better, in percent of where you start, on the strength score, VO2 max or one exercise. [Read more](docs/features/challenges.md#improvement-in-percent)
+- **A bar at the bottom of the web app on phones.** Home, Timeline, a page of your own choice and the menu are one tap away, and Add starts a timer or logs a meal, a workout or a journal entry. [Read more](docs/features/menu.md#the-bar-at-the-bottom-of-a-narrow-screen)
+- **Challenges on a whole fitness assessment.** Everyone takes the same tests, the most points gained wins, and a table sets you side by side test by test. [Read more](docs/features/challenges.md#assessment-challenges)
+- **Your progress shows in the challenge's comments.** In the two new kinds of challenge you can choose that a short post tells the others what you improved, at most once a day. [Read more](docs/features/challenges.md#updates-in-the-thread)
+- **Pin your pages to the top of the menu.** Up to six, in the order you pin them, in the web app and on the More tab of the Android app. [Read more](docs/features/menu.md#pinning-pages)
+- **Tell Aurboda what you track.** Pick from seven areas and the menu hides the pages of those you leave out, which you can change at any time under Customize menu. [Read more](docs/features/menu.md#choosing-by-what-you-track)
+- **Switch between the Timeline and a list.** The Timeline and the Data page have a switch between them that keeps the day you are on. [Read more](docs/features/timeline.md#timeline-and-list)
+- **Sharing a browser keeps your things yours.** A workout with unsaved sets is offered only to the account it is from, and Log out on the workout's own page asks first. [Read more](docs/features/strength-logging.md#what-is-stored-on-the-device)
+- **Your AI assistant has fewer tools to choose from.** About 80 fewer, as related ones have become one, and the old names keep working. [Read more](docs/mcp-server.md#old-tool-names)
+- **Update before you use the new challenges.** The Challenge widget of an older Android app stops loading once one of them is in your list, and a friend on an older server cannot join one.
+- **Smaller fixes.** Links from a journal entry, an activity or an artist open the Timeline on the right dates, and a workout you finished on another device no longer blocks a new one.
+
+## 2026-12-29.2
+
+- **A way back in the web app on phones.** The bar on top names the page you are on, and a page below a menu page has an arrow that goes back to where you came from. [Read more](docs/features/menu.md#the-bar-on-a-narrow-screen)
+- **Tap a card to open its metric.** A metric or sparkline card on a dashboard leads to the metric's own page, which now starts with the trend. [Read more](docs/features/metric-types.md#a-metrics-page)
+- **An activity type's page has two tabs.** Your sessions come first, and Settings & fields holds the rest, where you can now change the colour and the parent type too. [Read more](docs/features/activity-types.md#the-types-page)
+- **A new blank dashboard opens ready to edit.** It offers a copy of your home or a month in data to start from, and at the top of its page you choose who can see it. [Read more](docs/features/dashboard.md#dashboards-page-and-presets)
+- **The Add page remembers When.** Starting now, Earlier or A moment is as you last chose it for that activity type on that device, in the web app and the Android app alike. [Read more](docs/features/activity-timers.md#on-the-web)
+- **New goals and challenges start at the top.** The button on top of the page opens the form right there, and a goal is saved when you press Create goal. [Read more](docs/features/goals.md#configuring-goals)
+- **Data sources on two tabs.** Live sync shows every source and is where you connect one, and Import history brings in what you have elsewhere. [Read more](docs/data-sources.md#data-sources-page)
+- **Details on the Analyze page open in view.** On a phone the details of a row open in a sheet over the page, and closing it leaves you where you were in the table. [Read more](docs/features/correlations.md#where-it-opens)
+- **Your AI assistant sees only the tools it can use.** Its tool list leaves out what the connection may not do, and it is answered in your own time zone unless it asks for another. [Read more](docs/mcp-server.md#tool-discovery)
+- **Smaller fixes.** The trends of heart rate zones and of HRV asleep, awake or active are no longer empty, Home always has a way to log something, and an activity type can be merged into one below it.
+
 ## 2026-12-29
 
 - **A page for all your metric types.** Metric types, under Setup in the menu, lists every kind of number Aurboda keeps for you, built-in or your own, with its latest value. [Read more](docs/features/metric-types.md)

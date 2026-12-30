@@ -41,10 +41,10 @@ const setup = (user: string, options: FeedToolsOptions = {}) => {
     deleteFeedPost: tool('delete_feed_post'),
     deliver,
     getFeedPost: tool('get_feed_post'),
-    listFeed: tool('list_feed'),
+    listPosts: tool('list_posts'),
     listFeedPostReactions: tool('list_feed_post_reactions'),
     publishArticleDraft: tool('publish_article_draft'),
-    setFollowedTagNotify: tool('set_followed_tag_notify'),
+    setFollowNotify: tool('set_follow_notify'),
     updateFeedPost: tool('update_feed_post'),
   }
 }
@@ -128,7 +128,7 @@ describe('list_feed_post_reactions', () => {
     ])
   })
 
-  test('list_feed_post_reactions and list_feed leave a hashtag account’s boost out', async () => {
+  test('list_feed_post_reactions and list_posts leave a hashtag account’s boost out', async () => {
     const user = getTestUser()
     const post = await createFeedPost(user, {
       activity_id: null,
@@ -144,11 +144,11 @@ describe('list_feed_post_reactions', () => {
       post_id: post.id,
     })
     await upsertFeedPostReaction(user, { actor_uri: ALICE, kind: 'announce', post_id: post.id })
-    const { listFeed, listFeedPostReactions } = setup(user)
+    const { listFeedPostReactions, listPosts } = setup(user)
 
     const reactions = JSON.parse((await listFeedPostReactions({ id: post.id })).content[0].text)
     expect(reactions.map((r: { actor_uri: string }) => r.actor_uri)).toEqual([ALICE])
-    const page = JSON.parse((await listFeed({ limit: 10 })).content[0].text)
+    const page = JSON.parse((await listPosts({ feed: 'mine', limit: 10 })).content[0].text)
     expect(page.posts.map((p: { boost_count: number }) => p.boost_count)).toEqual([1])
   })
 })
@@ -166,7 +166,7 @@ describe('get_feed_post', () => {
     await cleanTestDb()
   })
 
-  test('returns a followers-only post as list_feed lists it; an unknown id is an error', async () => {
+  test('returns a followers-only post as list_posts lists it; an unknown id is an error', async () => {
     const user = getTestUser()
     const post = await createFeedPost(user, {
       activity_id: null,
@@ -177,11 +177,11 @@ describe('get_feed_post', () => {
       visibility: 'followers',
     })
     await upsertFeedPostReaction(user, { actor_uri: ALICE, kind: 'like', post_id: post.id })
-    const { getFeedPost, listFeed } = setup(user)
+    const { getFeedPost, listPosts } = setup(user)
 
     const got = JSON.parse((await getFeedPost({ id: post.id })).content[0].text)
     expect(got).toMatchObject({ id: post.id, like_count: 1, visibility: 'followers' })
-    const page = JSON.parse((await listFeed({ limit: 10 })).content[0].text)
+    const page = JSON.parse((await listPosts({ feed: 'mine', limit: 10 })).content[0].text)
     expect(got).toEqual(page.posts[0])
     expect((await getFeedPost({ id: '00000000-0000-4000-8000-000000000000' })).content[0].text).toBe(
       'Feed post not found',
@@ -189,7 +189,7 @@ describe('get_feed_post', () => {
   })
 })
 
-describe('set_followed_tag_notify', () => {
+describe('set_follow_notify', () => {
   beforeAll(async () => {
     await startTestDb()
   }, CONTAINER_TIMEOUT)
@@ -209,13 +209,13 @@ describe('set_followed_tag_notify', () => {
       inbox_uri: 'https://tags.pub/user/running/inbox',
       tag: 'running',
     })
-    const { setFollowedTagNotify } = setup(user)
+    const { setFollowNotify } = setup(user)
 
-    const result = await setFollowedTagNotify({ notify_on_post: false, tag: '#Running' })
+    const result = await setFollowNotify({ notify_on_post: false, tag: '#Running' })
 
     expect(JSON.parse(result.content[0].text)).toMatchObject({ notify_on_post: false, tag: 'running' })
     expect((await getFeedFollowingByTag(user, 'running'))?.notify_on_post).toBe(false)
-    expect((await setFollowedTagNotify({ notify_on_post: true, tag: 'cycling' })).content[0].text).toBe(
+    expect((await setFollowNotify({ notify_on_post: true, tag: 'cycling' })).content[0].text).toBe(
       'Not following that tag',
     )
   })

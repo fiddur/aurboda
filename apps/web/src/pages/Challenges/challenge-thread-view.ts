@@ -121,21 +121,21 @@ export const flattenThreadPages = (pages: ChallengeThreadResponse[] | undefined)
 })
 
 export const readRememberedAudience = (
-  storage: () => Pick<Storage, 'getItem'>,
+  storage: Pick<Storage, 'getItem'> | undefined,
 ): ChallengeThreadAudience | null => {
   try {
-    return parseAudience(storage().getItem(AUDIENCE_STORAGE_KEY))
+    return parseAudience(storage?.getItem(AUDIENCE_STORAGE_KEY))
   } catch {
     return null
   }
 }
 
 export const rememberAudience = (
-  storage: () => Pick<Storage, 'setItem'>,
+  storage: Pick<Storage, 'setItem'> | undefined,
   audience: ChallengeThreadAudience,
 ) => {
   try {
-    storage().setItem(AUDIENCE_STORAGE_KEY, audience)
+    storage?.setItem(AUDIENCE_STORAGE_KEY, audience)
   } catch {
     // Storage blocked (private mode, embedded view): the default applies next time.
   }

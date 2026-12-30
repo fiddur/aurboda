@@ -10,7 +10,7 @@ import { z } from 'zod'
 
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 
-import { listRunningActivities, startActivity, stopActivity } from '../services/activity-timers.ts'
+import { startActivity, stopActivity } from '../services/activity-timers.ts'
 import {
   addActivity,
   deleteActivity,
@@ -18,7 +18,6 @@ import {
   restoreActivity,
   updateActivity,
 } from '../services/mutations.ts'
-import { backfillUserTracks, defaultTrackBackfillDeps } from '../services/track-backfill.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 
 export const registerActivityTools = (
@@ -114,13 +113,6 @@ export const registerActivityTools = (
   )
 
   server.tool(
-    'list_running_activities',
-    'List the running activities (timers): those with no end and `data.in_progress: true`, whatever their start, newest first, at most 50. Includes strength sessions logged live.',
-    { tz: tzSchema },
-    async ({ tz }) => tzJsonResponse({ activities: await listRunningActivities(user) }, tz),
-  )
-
-  server.tool(
     'delete_activity',
     'Delete an activity by its ID. Returns success if the activity was found and deleted.',
     { ...deleteActivityParamsSchema.shape },
@@ -192,12 +184,5 @@ export const registerActivityTools = (
 
       return tzJsonResponse(result, tz)
     },
-  )
-
-  server.tool(
-    'backfill_activity_tracks',
-    'Build missing activity GPS tracks from stored raw records: Garmin activity details at full resolution, Strava polylines as shape-only tracks. Incremental: only activities without a track. Times the segments each written track covers. Returns counts written per source and skipped.',
-    {},
-    async () => jsonResponse(await backfillUserTracks(user, defaultTrackBackfillDeps)),
   )
 }

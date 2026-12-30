@@ -27,6 +27,7 @@ const spec: ChallengeSpecFields = {
   filter_value: null,
   measure: null,
   pattern: 'steps',
+  scorecard: null,
   source_type: 'metric',
   unit: 'steps',
 }
@@ -55,7 +56,11 @@ const record: ChallengeRecord = {
 const member: ChallengeMemberRecord = {
   actor: null,
   actor_verified_at: null,
+  cache_stamp: null,
+  cached_baseline: null,
+  cached_breakdown: null,
   cached_buckets: null,
+  cached_current: null,
   cached_total: null,
   challenge_id: 'c1',
   data_endpoint_url: null,

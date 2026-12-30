@@ -68,6 +68,7 @@ const newChallenge = (host: string, isPublic: boolean) =>
       filter_value: null,
       measure: null,
       pattern: 'steps',
+      scorecard: null,
       source_type: 'metric',
       unit: 'steps',
     },

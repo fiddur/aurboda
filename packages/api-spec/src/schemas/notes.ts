@@ -476,7 +476,7 @@ export const updateNoteBodySchema = z
       description:
         "New end time, or null to clear it and make the comment a point in time. Only for a comment with `entity_type: 'time'` (or a 'day' entry given a start_time).",
     }),
-    expected_updated_at: iso8601DateTimeSchema.optional().meta({
+    expected_updated_at: z.iso.datetime({ offset: true }).optional().meta({
       description:
         'The `updated_at` the change was based on. When the comment has changed since, nothing is written and the answer is a 409 carrying the current comment.',
     }),
@@ -705,6 +705,32 @@ export const notesSearchQuerySchema = z
   .meta({ id: 'NotesSearchQuery' })
 
 export type NotesSearchQuery = z.infer<typeof notesSearchQuerySchema>
+
+/** What the search, the comments on an entity, the comments in a window and the deleted ones take, over MCP one tool. */
+export const searchNotesToolSchema = z
+  .object({
+    ...notesSearchQuerySchema.shape,
+    deleted: z.boolean().optional().meta({
+      description:
+        'true lists the deleted comments and entries that can still be restored. Takes no other filter',
+    }),
+    entity_id: notesQuerySchema.shape.entity_id.optional().meta({
+      description:
+        'With entity_type: every comment on this one entity (a UUID for most types, a composite key for metrics). Takes no other filter',
+    }),
+    entity_type: entityTypeSchema.optional().meta({
+      description: 'With entity_id: what kind of entity it is',
+    }),
+    from: z.union([dateOnlySchema, iso8601DateTimeSchema]).optional().meta({
+      description:
+        "From this local date (YYYY-MM-DD, inclusive) or, for a window of time, this instant (ISO 8601). A date is compared with a `day` entry's date, else with its start_time's date in tz. An instant needs `to` to be one as well",
+    }),
+    to: z.union([dateOnlySchema, iso8601DateTimeSchema]).optional().meta({
+      description:
+        'To this local date (YYYY-MM-DD, inclusive) or, for a window of time, this instant (ISO 8601). An instant is inclusive for comments anchored at a time, exclusive for the dates of `day` entries (a window ending at a local midnight does not include the day it opens)',
+    }),
+  })
+  .meta({ description: 'Input for searching and listing comments over MCP', id: 'SearchNotesToolInput' })
 
 export const deleteNoteQuerySchema = z
   .object({

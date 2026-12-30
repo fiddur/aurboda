@@ -57,22 +57,32 @@ export const storedAuth = (): AuthState => {
   }
 }
 
-const withNativeAuth = (fallback: AuthState): AuthState => readNativeAuth() ?? fallback
-
 const embedded = isEmbedded()
 export const auth = signal<AuthState>(initialAuth(embedded, readNativeAuth(), localStorage.getItem('auth')))
+let stores = !embedded
 auth.subscribe((value) => {
-  if (!embedded) localStorage.setItem('auth', JSON.stringify(value))
+  if (stores) localStorage.setItem('auth', JSON.stringify(value))
 })
 
 /**
- * Re-reads the native bridge whenever the app says its payload changed (`is_admin` learnt after the
- * page loaded), applied as at startup; no bridge or a malformed payload changes nothing.
+ * Leaves this page without a session until it loads again, and what the browser has stored as it is: that may
+ * be another account's by now, and nothing the page still had to save may go to that one.
+ */
+export const dropPageSession = (): void => {
+  stores = false
+  auth.value = {}
+}
+
+/**
+ * Re-reads the native bridge whenever the app says its payload changed (a renewed token, `is_admin` learnt
+ * after the page loaded). No bridge or a malformed payload changes nothing, nor does the app's account in a
+ * page that is signed in to another, by a recovery link for example.
  */
 export const listenForNativeAuth = (target: Pick<EventTarget, 'addEventListener'>) =>
   target.addEventListener(NATIVE_AUTH_EVENT, () => {
-    const next = withNativeAuth(auth.value)
-    if (next !== auth.value) auth.value = next
+    const next = readNativeAuth()
+    const { user } = auth.value
+    if (next && (!user || next.user === user)) auth.value = next
   })
 
 if (embedded) listenForNativeAuth(window)
@@ -220,13 +230,15 @@ export const signup = async (
   }
 }
 
-export const logout = () => {
-  const token = auth.value.token
-  if (token) {
-    import('./push-signout').then(({ forgetBrowserPush }) => forgetBrowserPush(token)).catch(() => undefined)
-  }
+/** What the browser keeps of an account next to its session, except for unsaved drafts. */
+export const clearKeptData = (): void => {
   clearCachedDashboards(() => localStorage)
   clearPeriodData(() => sessionStorage)
+}
+
+/** Pages sign out with `signOut` (leave-session.ts), which also takes the browser off push and leaves the page. */
+export const logout = (): void => {
+  clearKeptData()
   auth.value = {}
 }
 

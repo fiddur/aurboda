@@ -29,6 +29,13 @@ export const fetchWindowFromRange = (range: FetchRange): { start: Date; end: Dat
   start: startOfDay(parseISO(range.from)),
 })
 
+/** The days to fetch when a link opens the Timeline on a range: a day more on each side, none past today. */
+export const fetchRangeFor = (start: Date, end: Date, today: Date): FetchRange => {
+  const todayStr = toIsoDate(today)
+  const notPastToday = (date: Date) => (toIsoDate(date) > todayStr ? todayStr : toIsoDate(date))
+  return { from: notPastToday(subDays(start, 1)), to: notPastToday(addDays(end, 1)) }
+}
+
 /**
  * The fetch range follows the view rather than accumulating: once the view leaves the
  * fetched range, or the range is far wider than the view (after zooming in), it is
