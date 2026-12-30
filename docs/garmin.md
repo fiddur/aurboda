@@ -59,7 +59,7 @@ A user with the login (or a key) and Connect with Garmin would otherwise get eve
 
 When the automatic pull leaves a type to the push, it writes that type's `garmin` sync state as `idle` with the current time (unless a manual sync holds it as `syncing`), so the interval holds and a later pull resumes from there; no `Auto-syncing Garmin <type>` audit entry is written and nothing is fetched. For activities the detail step still runs, but an activity under a day old is left for its pushed FIT file, which is the full recording (the login's JSON detail would mark it done first); older activities get their detail from the login or the key as before.
 
-A **manual** sync (`POST /api/sync/garmin`, MCP `sync_garmin`, **Sync now** and **Full Re-sync**) is unchanged and fetches everything the login or the key serves, including history: that is how a user refills. When the pushes stop for 24 hours, the grant needs a reconnect, or the user stops sharing a permission, the automatic pull takes the types back by itself.
+A **manual** sync (`POST /api/sync/garmin`, MCP `sync_source` with `provider: "garmin"`, **Sync now** and **Full Re-sync**) is unchanged and fetches everything the login or the key serves, including history: that is how a user refills. When the pushes stop for 24 hours, the grant needs a reconnect, or the user stops sharing a permission, the automatic pull takes the types back by itself.
 
 Settings report the delivered types as `garmin_oauth.delivers`, and, for each data type, the connection that brings it as `garmin_data_sources`: `push` where Connect with Garmin delivers it, else the pull connection the sync would use for it (`session` for the login, `personal_key` for the key: a key serves every type it covers except sleep when a login also exists); a type nothing brings is left out. Once Connect with Garmin delivers something, the Garmin page shows that under each data type ("Delivered by Connect with Garmin", "Fetched through the Garmin login", "Fetched with the Personal API key").
 
@@ -336,7 +336,7 @@ does not duplicate it. See [Data import](./data-import.md#garmin-connect).
 Manually trigger a sync to fetch the latest data:
 
 - **REST:** `POST /api/sync/garmin`
-- **MCP:** `sync_garmin()`
+- **MCP:** `sync_source(provider: "garmin")`
 
 Options:
 

@@ -79,7 +79,7 @@ arrive) gets them from the file. See [Data import](./data-import.md#strava).
 Manually trigger a sync:
 
 - **REST:** `POST /api/sync/strava` (returns 202 -- fire-and-forget)
-- **MCP:** `sync_strava()`
+- **MCP:** `sync_source(provider: "strava")`
 
 Options:
 

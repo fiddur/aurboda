@@ -56,7 +56,7 @@ Settings via the API: `PATCH /api/user/settings` with `home_assistant_url`, `hom
 ## How Sync Works
 
 - **REST:** `POST /api/sync/home-assistant` — `{ "full_resync": true, "start_date": "YYYY-MM-DD" }` optional; `start_date` only applies together with `full_resync`. The result counts `locations_fetched` (states with coordinates HA returned), `locations_inserted` (rows that were new) and `locations_superseded` (new rows soft-deleted because an activity's own GPS track covers them).
-- **MCP:** `sync_home_assistant()`
+- **MCP:** `sync_source(provider: "home_assistant")`
 - **Status:** `GET /api/sync/home-assistant/status`, `get_sync_status(provider: "home_assistant")`
 - **Reset:** `DELETE /api/sync/home-assistant/state`, `reset_sync_state(provider: "home_assistant")`. Both forget the sync state, the last sync time included, so the next sync is a first sync. Stored positions are kept.
 
