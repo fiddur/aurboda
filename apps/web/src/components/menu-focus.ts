@@ -105,22 +105,33 @@ export const toggleFocus = (selected: readonly FocusId[], id: FocusId): FocusId[
   return id === 'everything' ? [id] : [...selected.filter((s) => s !== 'everything'), id]
 }
 
+export interface MenuPages {
+  hidden: readonly string[]
+  pinned: readonly string[]
+}
+
 export interface FocusPatch {
   hidden_pages: string[]
   pinned_pages?: string[]
 }
 
 /** The one settings change that tailors the menu; pins are set only for a user who has none. */
-export const focusPatch = (
-  selected: readonly FocusId[],
-  current: { hidden: readonly string[]; pinned: readonly string[] },
-): FocusPatch => {
+export const focusPatch = (selected: readonly FocusId[], current: MenuPages): FocusPatch => {
   const pins = keepPinnableMenuPaths(current.pinned).length === 0 ? pinsForFocus(selected) : []
   return {
     hidden_pages: hiddenForFocus(selected, current.hidden),
     ...(pins.length > 0 ? { pinned_pages: pins } : {}),
   }
 }
+
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.join() === b.join()
+
+/** Whether `pages` are the ones that sending a patch over `before` gives. */
+export const samePages = (
+  { before, sent }: { before: MenuPages; sent: FocusPatch },
+  pages: MenuPages,
+): boolean =>
+  sameList(sent.hidden_pages, pages.hidden) && sameList(sent.pinned_pages ?? before.pinned, pages.pinned)
 
 export const changesMenu = (patch: FocusPatch, hidden: readonly string[]): boolean =>
   patch.pinned_pages !== undefined ||

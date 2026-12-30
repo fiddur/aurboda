@@ -4,7 +4,9 @@ import { useQuery } from '@tanstack/react-query'
 import { subDays } from 'date-fns'
 import { useState } from 'preact/hooks'
 
+import { recentTypesParams } from '../pages/AddData/recentTypes'
 import {
+  fetchActivityTypeDefinitions,
   fetchArchiveImports,
   fetchDataSourcesOverview,
   fetchFollowing,
@@ -84,26 +86,32 @@ const useSourceSignals = (active: boolean): Signal<SourceSignals> => {
   }
 }
 
+/** Read again on every visit, and under the keys that logging invalidates: the step is ticked on the way back from it. */
 const useManualLogSignal = (active: boolean): Signal<boolean> => {
-  const activities = useQuery({
+  const typeDefs = useQuery({
     enabled: active,
+    queryFn: fetchActivityTypeDefinitions,
+    queryKey: ['activityTypeDefinitions'],
+    staleTime: SIGNAL_STALE_MS,
+  })
+  const activities = useQuery({
+    enabled: active && !typeDefs.isPending,
     queryFn: () =>
       fetchRecentActivities({
+        ...recentTypesParams(typeDefs.data ?? []),
         limit: 1,
         lookback_days: MANUAL_LOG_DAYS,
-        manual_only: true,
-        window: 'latest',
       }),
-    queryKey: ['getStarted', 'manualActivities'],
-    staleTime: SIGNAL_STALE_MS,
+    queryKey: ['recent-activities', 'get-started'],
+    refetchOnMount: 'always',
   })
   const hasActivity = (activities.data?.activities.length ?? 0) > 0
   const asksMeals = active && !activities.isPending && !hasActivity
   const meals = useQuery({
     enabled: asksMeals,
     queryFn: () => fetchMeals({ start: subDays(new Date(), MANUAL_LOG_DAYS).toISOString() }),
-    queryKey: ['getStarted', 'meals'],
-    staleTime: SIGNAL_STALE_MS,
+    queryKey: ['meals', 'get-started'],
+    refetchOnMount: 'always',
   })
   return {
     settled: !activities.isPending && (!asksMeals || !meals.isPending),
@@ -131,18 +139,17 @@ const useSocialSignal = (active: boolean): Signal<{ followingCount: number; chal
   }
 }
 
-/** Calls are made only while `active` and for the steps that show; `ready` once every one that will run has settled. */
+/** Calls are made only while `active` and for the steps that show; settled once every one that will run is. */
 const useDataSignals = (
   active: boolean,
   hidden: readonly string[],
-): { ready: boolean; signals: DataSignals } => {
+): Signal<Omit<DataSignals, 'hasManualLog'>> => {
   const asksSocial = active && showsSocialStep(hidden)
   const sources = useSourceSignals(active)
-  const manualLog = useManualLogSignal(active)
   const social = useSocialSignal(asksSocial)
   return {
-    ready: active && sources.settled && manualLog.settled && (!asksSocial || social.settled),
-    signals: { ...social.value, ...sources.value, hasManualLog: manualLog.value },
+    settled: active && sources.settled && (!asksSocial || social.settled),
+    value: { ...social.value, ...sources.value },
   }
 }
 
@@ -226,24 +233,26 @@ export function GetStartedGuide() {
   })
 
   const active = !!settings && !settings.onboarding_dismissed_at && !hiddenNow
-  const { ready, signals } = useDataSignals(active, hidden)
+  const signals = useDataSignals(active, hidden)
   const focus = useFocusTailoring(
     { hidden, loaded: !!settings, pinned },
     { asking: true, extra: withDone('focus') },
   )
 
-  if (!ready) return null
-
-  const input: GetStartedInput = {
-    ...signals,
+  const known = {
+    ...signals.value,
     dismissed: false,
     focusUnsaved: focus.status.status === 'saving' || focus.status.status === 'error',
     hiddenPages: hidden,
     manualDone,
     pinnedPages: pinned,
   }
-  const steps = getStartedSteps(input)
-  if (!isGetStartedVisible(input, steps)) return null
+  // The first log never decides whether the guide shows, so it is looked for only once the guide does.
+  const visible = signals.settled && isGetStartedVisible({ ...known, hasManualLog: false })
+  const manualLog = useManualLogSignal(visible)
+  if (!visible || !manualLog.settled) return null
+
+  const steps = getStartedSteps({ ...known, hasManualLog: manualLog.value })
 
   const dismiss = () => {
     setHiddenNow(true)
