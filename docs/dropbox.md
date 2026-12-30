@@ -79,12 +79,12 @@ activities already imported stay.
 
 ### REST and MCP
 
-| What                    | REST                                                                | MCP                                          |
-| ----------------------- | ------------------------------------------------------------------- | -------------------------------------------- |
-| Read the folder setting | `GET /api/dropbox/folder` (also the connected account email)        | `get_dropbox_folder`                         |
-| Set the folder          | `PUT /api/dropbox/folder` `{ "folder_path": "/Apps/WahooFitness" }` | `set_dropbox_folder`                         |
-| Sync now                | `POST /api/sync/dropbox`                                            | `sync_dropbox`                               |
-| Sync status             | `GET /api/sync/dropbox/status`                                      | `get_sync_status` with `provider: "dropbox"` |
+| What                    | REST                                                                | MCP                                                |
+| ----------------------- | ------------------------------------------------------------------- | -------------------------------------------------- |
+| Read the folder setting | `GET /api/dropbox/folder` (also the connected account email)        | `get_source_connection` with `provider: "dropbox"` |
+| Set the folder          | `PUT /api/dropbox/folder` `{ "folder_path": "/Apps/WahooFitness" }` | `set_import_folder` with `provider: "dropbox"`     |
+| Sync now                | `POST /api/sync/dropbox`                                            | `sync_source` with `provider: "dropbox"`           |
+| Sync status             | `GET /api/sync/dropbox/status`                                      | `get_sync_status` with `provider: "dropbox"`       |
 
 Connecting and disconnecting go through the browser (`/auth/dropbox/connect`, `/auth/dropbox/disconnect`).
 

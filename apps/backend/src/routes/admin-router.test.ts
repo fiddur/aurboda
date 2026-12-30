@@ -83,6 +83,7 @@ const overview = {
   last_api_at: null,
   last_ui_at: '2026-11-06T10:00:00.000Z',
   pre_existing: true,
+  retired_tools_30d: [],
   storage_bytes: 1024,
   use: {
     android: { active_days_30d: 0, last_at: null, reads_30d: 0, writes_30d: 0 },

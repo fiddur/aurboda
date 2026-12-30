@@ -1,6 +1,7 @@
 import { NUTRIENT_FIELD_NAMES } from '@aurboda/api-spec'
 
 import { trimStrings } from '../trim-input.ts'
+import { retiredTool } from './retired-tools.ts'
 
 export interface ToolCall {
   arguments?: unknown
@@ -37,12 +38,30 @@ const foldNutrients = (args: Record<string, unknown>): Record<string, unknown> =
 
 const FOOD_ITEM_TOOLS: ReadonlySet<unknown> = new Set(['add_food_item', 'update_food_item'])
 
-/**
- * A call as an assistant with an older tool list writes it, as the call it is now. The SDK drops arguments it does
- * not know without a word, so this has to come before it.
- */
-export const currentToolCall = (call: ToolCall): ToolCall => {
+const withNutrients = (call: ToolCall): ToolCall => {
   if (!FOOD_ITEM_TOOLS.has(call.name) || !isRecord(call.arguments)) return call
   const args = foldNutrients(call.arguments)
   return args === call.arguments ? call : { ...call, arguments: args }
 }
+
+const describingCurrentTools = (call: ToolCall): ToolCall => {
+  if (call.name !== 'describe_tools' || !isRecord(call.arguments)) return call
+  const { names } = call.arguments
+  if (!Array.isArray(names) || !names.some(retiredTool)) return call
+  const current = new Set(names.map((name: unknown) => retiredTool(name)?.tool ?? name))
+  return { ...call, arguments: { ...call.arguments, names: [...current] } }
+}
+
+const withCurrentName = (call: ToolCall): ToolCall => {
+  const retired = retiredTool(call.name)
+  if (!retired) return call
+  const old = call.arguments ?? {}
+  return { ...call, arguments: isRecord(old) ? retired.toArguments(old) : old, name: retired.tool }
+}
+
+/**
+ * A call as an assistant with an older tool list writes it, as the call it is now. The SDK drops arguments it does
+ * not know without a word, so this has to come before it.
+ */
+export const currentToolCall = (call: ToolCall): ToolCall =>
+  withNutrients(describingCurrentTools(withCurrentName(call)))
