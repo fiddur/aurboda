@@ -1,4 +1,4 @@
-import type { UserSettingsResponse } from '@aurboda/api-spec'
+import type { OnboardingStepId, UserSettingsResponse } from '@aurboda/api-spec'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -18,7 +18,12 @@ export interface MenuSettings {
   loaded: boolean
 }
 
-export type MenuSettingsPatch = { hidden_pages: string[] } | { pinned_pages: string[] }
+export interface MenuSettingsPatch {
+  hidden_pages?: string[]
+  pinned_pages?: string[]
+  onboarding_manual_done?: OnboardingStepId[]
+  onboarding_dismissed_at?: string
+}
 
 /**
  * The user's hidden and pinned menu paths; empty while the settings load or when they fail, so the
@@ -40,9 +45,9 @@ export const useMenuSettings = (): MenuSettings => {
 }
 
 /**
- * Saves one whole list, showing it at once. The cache is updated before the save is queued,
+ * Saves one or more whole lists, showing them at once. The cache is updated before the save is queued,
  * not in `onMutate`, because scoped saves run one at a time and a toggle made while one is queued
- * must build on the list it will send. The shared scope keeps them in order: each sends a full list,
+ * must build on the list it will send. The shared scope keeps them in order: each sends full lists,
  * and an older list arriving last would undo the newer one.
  *
  * A read under way when the change is made is dropped, because its answer may be from before the save.

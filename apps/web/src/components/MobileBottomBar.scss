@@ -36,6 +36,13 @@
   }
 }
 
+// A printed page is as narrow as a phone, and would carry a fixed bar on every sheet.
+@media print {
+  .bottom-bar {
+    display: none;
+  }
+}
+
 .bottom-bar-slot {
   flex: 1 1 0;
   min-width: 0;

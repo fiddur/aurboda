@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   auth: { value: { token: 'token' as string | undefined, user: 'maja' } },
   embedded: false,
   menu: { hidden: [] as string[], loaded: true, loading: false, pinned: [] as string[] },
+  sheetGone: false,
 }))
 vi.mock('../state/auth', () => ({
   auth: mocks.auth,
@@ -19,8 +20,11 @@ vi.mock('../embed', () => ({ isEmbedded: () => mocks.embedded }))
 vi.mock('./NotificationBell', () => ({ NotificationBellLink: () => null }))
 vi.mock('./useMenuSettings', () => ({ useMenuSettings: () => mocks.menu }))
 vi.mock('./QuickCapture', () => ({
-  QuickCapture: ({ onClose }: { onClose: () => void }) =>
-    h('div', { class: 'capture' }, h('button', { onClick: onClose }, 'Close')),
+  get QuickCapture() {
+    if (mocks.sheetGone) throw new Error('404')
+    return ({ onClose }: { onClose: () => void }) =>
+      h('div', { class: 'capture' }, h('button', { onClick: onClose }, 'Close'))
+  },
 }))
 
 import { Header } from './Header'
@@ -58,6 +62,7 @@ afterEach(async () => {
   root.remove()
   mocks.auth.value.token = 'token'
   mocks.embedded = false
+  mocks.sheetGone = false
   mocks.menu = { hidden: [], loaded: true, loading: false, pinned: [] }
 })
 
@@ -125,6 +130,15 @@ describe('its buttons', () => {
     expect(button('Add')?.getAttribute('aria-expanded')).toBe('true')
     await act(() => root.querySelector<HTMLButtonElement>('.capture button')?.click())
     expect(root.querySelector('.capture')).toBeNull()
+  })
+
+  it('open the Add page when the sheet cannot be fetched', async () => {
+    mocks.sheetGone = true
+    await open('/people')
+    await act(() => button('Add')?.click())
+    await flush()
+    expect(root.querySelector('.capture')).toBeNull()
+    expect(window.location.pathname).toBe('/add')
   })
 
   it('toggle the drawer from Menu, with ☰ telling the same', async () => {

@@ -128,8 +128,9 @@ removes the entry: a notification or widget link still opens the page. The app h
 it fetched in `AppState.hiddenPages` (the pinned pages in `AppState.pinnedPages`, and `is_admin` in `AppState.isAdmin`), fetched with
 `GET /user/settings/menu` (`fetchMenuSettings`; a server from before that route answers 404, and the
 app then reads the same fields from `GET /user/settings`) when the main screen starts
-or resumes, when More is tapped and when an embedded page (such as Settings, where the switches
-are) is closed; a failed fetch keeps the last lists, and before the first one nothing is hidden or pinned.
+or resumes, when a tab is tapped (so leaving Home after
+[tailoring the menu](features/menu.md#choosing-by-what-you-track) in its guide is enough) and when an embedded page (such as
+Settings, where the switches are) is closed; a failed fetch keeps the last lists, and before the first one nothing is hidden or pinned.
 
 Tapping **Home** or **Feed** while already on it reloads that tab's root page in
 a fresh WebView (with fresh history): `selectTab` bumps `AppState.tabReselections`
