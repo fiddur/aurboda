@@ -19,6 +19,9 @@ export const dayKey = (d: Date, tz: string): string => dayKeyFormatter(tz).forma
 export const shiftDayKey = (key: string, days: number): string =>
   Temporal.PlainDate.from(key).add({ days }).toString()
 
+export const daysBetween = (from: string, to: string): number =>
+  Temporal.PlainDate.from(from).until(Temporal.PlainDate.from(to), { largestUnit: 'days' }).days
+
 /** Local midnight of the calendar day `key` in `tz`. */
 export const dayStartInTz = (key: string, tz: string): Date =>
   new Date(Temporal.PlainDate.from(key).toZonedDateTime(tz).epochMilliseconds)

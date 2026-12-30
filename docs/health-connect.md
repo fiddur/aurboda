@@ -255,6 +255,43 @@ What a rejection does:
 Sleep efficiency is not gated: neither Health Connect nor Health Bridge writes it (Health Connect has no
 such field, and VeryFit's `sleepEfficiency` stays in `data.veryfit`). Only Oura writes the metric.
 
+### When one app or type stops
+
+The [`sync_stale` alert](./data-sources.md#sync-alerts) for Aurboda Android covers the phone as a whole. A daily
+job (06:37 UTC) also looks at each type of data from each app (`metadata.dataOrigin`), and raises
+`sync_stale` when one of them stops while other data still arrives: "Samsung Health has sent no heart rate or
+blood oxygen for 7 days". Types that stopped within two days of each other share one notification per app.
+
+It uses the same setting, "Tell me after … days without data" on the Aurboda Android page (N, default 7), and
+counts whole UTC days. 0 turns it off.
+
+- **What is watched:** an app's type of data with records on at least 7 days in the 60 days up to its last
+  record.
+- **How long it may be quiet:** N days, or twice the longest gap it had in those 60 days when that is longer.
+  Types most people do not record daily get at least 2 × N days: workouts, mindfulness sessions, weight and
+  other body measurements, blood pressure, blood glucose, body temperature, basal metabolic rate, VO₂ max,
+  meals and drinks. So does what an app only writes on days with a workout from it, such as a running app's distance.
+- **What a notification names:** the types over that limit, and the app's other daily types that stopped within
+  two days of them, are past N days and have a limit of at most 2 × N. A type that stopped later than those named
+  can bring a second notification; one that did not, and passes a longer limit afterwards, does not. When the
+  last of them to stop comes back, the others can be told once more.
+- **When it counts as quiet:** from its newest record, or from the last day a record of it first arrived if that is later.
+- **What raises nothing:**
+  - No new Health Connect data today or yesterday, or fewer than 3 days with some since it stopped. The phone is
+    then off or not syncing.
+    Readings the Aurboda app takes from a Bluetooth sensor count as new data too, so this alert still comes when
+    the app has lost its access to Health Connect but records a sensor.
+  - Data that was already over when it arrived, such as an import of old history.
+  - Anything quiet for more than 2 × N + 30 days.
+  - What Aurboda itself wrote, and types not named here or below. Menstruation, cervical mucus, ovulation
+    tests, basal body temperature and sexual activity are never watched.
+
+The other watched types are steps, distance, active and total calories, floors climbed, heart rate, HRV, resting
+heart rate, blood oxygen, respiratory rate and sleep. What the phone counts itself is followed as one app. It comes
+from `com.android.healthconnect.phone.<id>`, whose id has been seen to change every week or two, and came from
+`android` before Health Connect's update of June 2026
+([Android's docs](https://developer.android.com/health-and-fitness/health-connect/features/steps#attribution-change)).
+
 ### Source identity
 
 Some apps that write to Health Connect are also synced directly by Aurboda, and their records carry the app's own id in `metadata.clientRecordId`. Rather than storing such a session as a `health_connect` activity and letting the provider sync add a second row, the backend stores it **as the provider's activity** ([#1080](https://github.com/fiddur/aurboda/issues/1080)):

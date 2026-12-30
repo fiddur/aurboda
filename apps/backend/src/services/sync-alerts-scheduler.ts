@@ -2,10 +2,16 @@ import type { PgBoss } from './pg-boss.ts'
 
 import { auditError } from './audit-log.ts'
 
-const QUEUE_NAME = 'sync-alerts'
-
 /** Hourly, on its own queue: the 5-minute sync tick runs every provider sync and can take minutes. */
 export const SYNC_ALERTS_CRON = '7 * * * *'
+
+/** Daily, apart from the hourly job: it reads the JSON of every Health Connect record of the last months. */
+export const HEALTH_CONNECT_STREAM_ALERTS_CRON = '37 6 * * *'
+
+const schedules = {
+  'health-connect-stream-alerts': HEALTH_CONNECT_STREAM_ALERTS_CRON,
+  'sync-alerts': SYNC_ALERTS_CRON,
+}
 
 export interface SyncAlertsSchedulerDeps {
   listUsers: () => Promise<string[]>
@@ -34,12 +40,14 @@ export const runSyncAlerts = async (deps: SyncAlertsSchedulerDeps): Promise<numb
 export const createSyncAlertsScheduler = async (
   boss: PgBoss,
   deps: SyncAlertsSchedulerDeps,
+  queue: keyof typeof schedules = 'sync-alerts',
 ): Promise<void> => {
-  await boss.createQueue(QUEUE_NAME)
-  await boss.schedule(QUEUE_NAME, SYNC_ALERTS_CRON)
-  await boss.work(QUEUE_NAME, { batchSize: 1, pollingIntervalSeconds: 60 }, async () => {
+  const cron = schedules[queue]
+  await boss.createQueue(queue)
+  await boss.schedule(queue, cron)
+  await boss.work(queue, { batchSize: 1, pollingIntervalSeconds: 60 }, async () => {
     await runSyncAlerts(deps)
   })
-  console.info(`🔔 Sync alerts scheduler running (${SYNC_ALERTS_CRON})`)
+  console.info(`🔔 Sync alerts scheduler running: ${queue} (${cron})`)
 }
 /* v8 ignore stop */
