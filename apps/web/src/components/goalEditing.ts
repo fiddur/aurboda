@@ -1,4 +1,12 @@
-import { type Goal, type MetricGoal, metricUnits } from '@aurboda/api-spec'
+import {
+  type Goal,
+  type GoalPreviewBody,
+  type MetricGoal,
+  metricUnits,
+  type TrendGoal,
+} from '@aurboda/api-spec'
+
+import { EMA_HALF_LIFE_DEFAULT } from '../utils/half-life'
 
 export type GoalField = 'min' | 'max' | 'window'
 
@@ -30,7 +38,17 @@ export const fromDisplayValue = (metric: string, displayValue: string): number |
 
 export const isMissingBounds = (goal: Goal): boolean => goal.min === undefined && goal.max === undefined
 
+export const isGoalWindow = (text: string): boolean => /^\d+[smhdwM]$/.test(text)
+
+/** What the goal measures, without ID and target; undefined while something it needs is missing. */
+export const goalDefinition = (goal: Goal): GoalPreviewBody | undefined => {
+  if (goal.goal_type === 'trend' ? !goal.pattern : !isGoalWindow(goal.window)) return undefined
+  const { id: _id, max: _max, min: _min, ...definition } = goal
+  return definition
+}
+
 export const validateGoal = (goal: Goal): string | null => {
+  if (goal.goal_type === 'trend' && !goal.pattern) return 'Choose what to follow'
   if (isMissingBounds(goal)) {
     return 'At least one of Min or Max is required'
   }
@@ -43,7 +61,7 @@ export const validateGoal = (goal: Goal): string | null => {
   if (goal.min !== undefined && goal.max !== undefined && goal.min > goal.max) {
     return 'Min cannot be greater than Max'
   }
-  if (goal.goal_type !== 'trend' && !/^\d+[smhdwM]$/.test(goal.window)) {
+  if (goal.goal_type !== 'trend' && !isGoalWindow(goal.window)) {
     return 'Invalid window format'
   }
   return null
@@ -54,6 +72,16 @@ export const newMetricGoal = (id: string): MetricGoal => ({
   id,
   metric: 'steps',
   window: '7d',
+})
+
+export const newTrendGoal = (id: string): TrendGoal => ({
+  aggregation: 'count',
+  display_period: 'monthly',
+  goal_type: 'trend',
+  half_life_days: EMA_HALF_LIFE_DEFAULT,
+  id,
+  pattern: '',
+  source_type: 'activity_type',
 })
 
 /** The goal with what was typed in one of its fields; an empty bound is none. */
@@ -79,25 +107,20 @@ export const withGoal = (goals: Goal[], goal: Goal): Goal[] => [
 export const replaceGoal = (goals: Goal[], goal: Goal): Goal[] =>
   goals.map((g) => (g.id === goal.id ? goal : g))
 
+export interface EditedGoal {
+  goal: Goal
+  /** Where it was in the list when its edit began. */
+  index: number
+}
+
+/** The goals, with those being edited that are no longer among them back where they were. */
+export const withEditedGoals = (goals: Goal[], edited: EditedGoal[]): Goal[] =>
+  edited
+    .filter(({ goal }) => !goals.some((g) => g.id === goal.id))
+    .reduce((list, { goal, index }) => list.toSpliced(index, 0, goal), goals)
+
 /** The goals in the order of `ids`; a goal the order does not know goes last. */
 export const orderGoals = (goals: Goal[], ids: string[]): Goal[] => {
   const position = new Map(ids.map((id, index) => [id, index]))
   return goals.toSorted((a, b) => (position.get(a.id) ?? ids.length) - (position.get(b.id) ?? ids.length))
 }
-
-/**
- * The newly loaded goals, each with the edits made to it since `previous` was loaded. The goal being typed in is
- * kept even when it equals the previous one: it may have been typed back while the first change was being saved.
- */
-export const keepEdits = (
-  edited: Goal[],
-  previous: Goal[],
-  loaded: Goal[],
-  typingIn: string | null,
-): Goal[] =>
-  loaded.map((goal) => {
-    const local = edited.find((g) => g.id === goal.id)
-    if (!local || goal.id === typingIn) return local ?? goal
-    const before = previous.find((g) => g.id === goal.id)
-    return before && !sameGoal(local, before) ? local : goal
-  })

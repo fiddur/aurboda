@@ -68,6 +68,7 @@ The page at `/goals` shows a progress bar for each configured goal. Each display
 - **Min/Max markers** on the bar showing where the thresholds fall
 - **"Losing tomorrow"** indicator (explained below)
 - **Window info** (e.g., "Rolling 7d window from today")
+- **Edit**, which opens the goal's fields (see [Configuring Goals](#configuring-goals))
 
 The page auto-refreshes every 60 seconds.
 
@@ -86,7 +87,7 @@ page and the Android widget draw the same bars.
 
 ## History
 
-Click (or tap, or focus and press Enter) a goal on the Goals page to open its history under it; click it again to close. The open goal and range live in the URL (`/goals?history=<id>&range=90d`), so the view can be linked and survives a reload.
+Click (or tap, or focus and press Enter) a goal on the Goals page to open its history under it; click it again to close. The open goal and range live in the URL (`/goals?history=<id>&range=90d`), so the view can be linked and survives a reload; a link to a goal scrolls to it.
 
 A range switch picks how far back to look:
 
@@ -144,13 +145,32 @@ For a `sum` measure goal it reads the same way: the oldest day's volume or sets.
 
 ## Configuring Goals
 
-**+ New goal** at the top of the Goals page opens a panel right under the header. Choose **Metric** or
-**Activity measure** (offered when an activity type has list items to measure), fill in the fields and press
-**Create goal**; **Cancel** or Escape closes the panel without saving. If the save fails, the panel stays open
-with the error. The goals you have are changed, reordered and deleted under **Edit goals** at the bottom of the
-page, where a change saves itself once it is valid.
+Goals are created, changed, deleted and put in order on the Goals page's own cards; nothing is saved until you
+press the button that says so, except the order, which saves on each move. A goal is saved into the list as the
+server has it, so one added on another device meanwhile is kept.
 
-For each goal you can set:
+### New goal
+
+**+ New goal** at the top of the page opens a panel right under the header. Choose what to set a target for, fill
+in the fields and press **Create goal**; **Cancel** or Escape closes the panel without saving. If the save fails,
+the panel stays open with the error.
+
+| Set a target for     | What it is                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Metric**           | A total over a rolling window, such as steps in 7 days                                                  |
+| **Activity measure** | The best or the total of a [measure](#measure-goals); needs an activity type with list items to measure |
+| **Trend**            | A moving average, such as runs per month (a [trend goal](#trend-goals))                                 |
+
+Switching between the kinds keeps what was filled in for each.
+
+### Edit and delete
+
+**Edit** on a goal's card opens its fields under the bar; several goals can be open at once. **Save** stores
+them; **Cancel**, Escape or pressing **Edit** again leaves the goal as it was. **Delete** asks before it deletes.
+While something typed is not saved, leaving the page asks first. A goal that was deleted on another device while
+its fields were open is not brought back: saving it says so.
+
+### The fields
 
 | Field      | Description                                                                                                                       |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -159,13 +179,38 @@ For each goal you can set:
 | **Max**    | Maximum target. Same display conversion. At least one of min or max required.                                                     |
 | **Window** | Rolling window duration. Default `7d`. Supports: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `M` (months) |
 
+Under the fields, **Current** shows what the goal's value is right now, in the unit Min and Max are typed in, and
+follows the fields as they change, so the target can be compared with where you are before it is saved.
+
 A **measure goal** instead sets the activity type, an optional exercise filter (`filter_field` such as `sets.exercise` and `filter_value` such as `Bench Press`, given together), the measure, the aggregation (`max` or `sum`) and the window (default `30d`); min and max are in the measure's unit (kg, s, or a count). For a type with a catalogue-backed exercise field, a **Muscle group** select next to the exercise one sets a muscle-group filter instead (`filter_field` `sets.exercise.muscle_group`, `filter_value` the group key); choosing a group while the measure is not summed switches it to `set_count` with `sum`, and choosing a measure that is not summed clears the group. Over the API it is a goal with `goal_type: "measure"`.
 
-A **trend goal** targets a trend's current value: an EMA of an activity type or metric, or the decaying best of a measure (`measure`, with `filter_field` and `filter_value` for one exercise; half-life 120 days by default), such as "Squat e1RM trend at least 100 kg".
+A **trend goal** sets the source (an activity type or a metric), the aggregation, the period it is given per (day, week or month) and the half-life. For an activity type with list items it can follow a measure instead, optionally for one exercise: the decaying best has no aggregation or period, and its half-life is 120 days by default. A trend goal has no window; its min and max are in the trend's own unit, such as "per month". A goal on a screen time category keeps its category, and its period and half-life can be changed. **Open in Chart Explorer** on its card shows the trend itself.
 
-A goal can be created from a chart's ⋮ menu (**Set a goal**, in the Chart Explorer, on an exercise's page and on a muscle group's page): the Goals page opens with the New goal panel open and prefilled from the chart — a trend goal for a trend, a measure goal for a measure's bars — and only the min or max is left to type. A muscle group's chart, or a Chart Explorer bar chart filtered to one muscle group, prefills a measure goal on that group and measure with the window `7d`. The prefill comes in the URL (`/goals?new=trend&source_type=…&pattern=…&half_life_days=…&measure=…` or `/goals?new=measure&activity_type=…&measure=…`), which the page drops once read so a reload does not add it again.
+### From a chart
 
-Goals can be **drag-reordered** -- the order determines how they appear on the Goals page and in the Android widget. Changes save automatically. Each save changes only that goal (or the order) in the list as the server has it, so a goal added on another device meanwhile is kept.
+**Set a goal** in a chart's ⋮ menu (in the Chart Explorer, on an exercise's, a muscle group's or a test's page,
+and on the strength score and fitness charts) opens a dialog that names what the goal follows and shows its current value, so that only the
+target, and for a goal with one the window, is left to type. **Create goal** saves it, and **View on Goals →**
+goes to it. The goal measures what the chart shows:
+
+| Chart                                                                                                              | Goal                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| A trend                                                                                                            | A trend goal with the chart's half-life, and its aggregation and period or its measure                  |
+| Bars of a measure                                                                                                  | A measure goal over `30d`, or over `7d` for a muscle group                                              |
+| Bars that are totals of a built-in metric: **Sum**, the HR zones, and steps, distance and the like by day or finer | A metric goal over the bars' period: `1d` for daily or finer bars, `7d` for weekly, `1M` for monthly    |
+| Other bars of a metric (averages, counts, custom metrics)                                                          | A trend goal with the bars' aggregation, per day, week or month as the bars are, and a 15-day half-life |
+| Bars of an activity type without a measure, a journal chart, a muscle group's trend                                | None; the menu has no **Set a goal**                                                                    |
+
+The menu entry is also a link to the Goals page with the New goal panel open and prefilled, for opening it in a
+new tab: `/goals?new=trend&source_type=…&pattern=…&half_life_days=…&measure=…`,
+`/goals?new=measure&activity_type=…&measure=…` or `/goals?new=metric&metric=…&window=…`. The page drops the
+prefill from the URL once read, so a reload does not add it again.
+
+### Order
+
+**Reorder** at the top of the page (with two goals or more) turns the cards into rows with **↑** and **↓**
+buttons, which can also be dragged; **Done** goes back. The order determines how the goals appear on the Goals
+page, on the dashboard and in the Android widget, and each move saves at once.
 
 ### Window Types
 
@@ -188,7 +233,7 @@ The widget:
 - Updates after each background sync (every 15 minutes)
 - Uses the same color coding (orange through amber to yellow as the minimum gets closer, green once
   met, red over the maximum) and overflow bar, and the same green "★ 0" for a max goal kept at 0
-- Respects the drag order from the web settings
+- Lists the goals in the order of the Goals page
 - Is resizable; it lists the goals in a scrolling list, so a taller widget shows more of them at once
 - Tapping it opens the Goals page in the app
 
@@ -203,6 +248,10 @@ all goals). The MCP twins are `get_user_settings` and `update_user_settings`.
 - `GET /goals/progress` (`get_goals`): every goal with its current value and the "losing
   tomorrow" amount.
 - `GET /goals/{id}/history` (`get_goals` with `id` and `view: "history"`): see [History](#history).
+- `POST /goals/preview` (`get_goals` with `view: "preview"` and `goal`): the `current` value, `unit` and `title` of a
+  goal that is not saved. The body is what the goal measures (`goal_type` and the fields of that type, without `id`,
+  `min` and `max`), and the value is the one its progress would have. Nothing is stored. As in a saved goal, a
+  window reaches back at most 1000 years and a trend's half-life is in whole days, at most 3650.
 - `GET /goals/streaks` (`get_goals` with `view: "streaks"`): per goal, `completed_days` (finished days in a row on
   target, ending yesterday, from the goal's first data on) and, when there is one, `streak` with its `state` (`open`, `locked` or
   `on_target`), `days`, and `needed_today` or `needed_tomorrow`; see [Streaks](#streaks). It is
@@ -227,6 +276,6 @@ Goals work with any metric in the system. The metric must have data within the r
 
 ## Known Limitations
 
-- Metric goals only support **sum** aggregation over the window, and measure goals **sum** or **max**. There's no way to set a goal based on an average (e.g., "average sleep score above 80").
+- Metric goals only support **sum** aggregation over the window, and measure goals **sum** or **max**. For an average (e.g., "average sleep score above 80"), set a [trend goal](#trend-goals), which follows a moving average.
 - HR zone metrics are **computed on-the-fly**, not stored. This means goals for zone minutes depend on having exercise sessions with heart rate data.
 - The "losing tomorrow" calculation uses calendar day boundaries for day-based windows. For time-based windows (`h`, `m`, `s`), it uses exact time offsets.

@@ -49,7 +49,6 @@ import { SessionScatterChart } from '../../components/charts/SessionScatterChart
 import { trendPlot, trendPlotSeries } from '../../components/charts/trendGaps'
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
 import { useChartFirstDay } from '../../components/charts/useChartFirstDay'
-import { goalsHref } from '../../components/goalPrefill'
 import { MetricPicker } from '../../components/MetricPicker'
 import { SessionGroupPicker } from '../../components/sessions/SessionGroupPicker'
 import {
@@ -92,8 +91,10 @@ import { newWidgetId } from '../../utils/widget-id'
 import { allTimeBucket } from './allTime'
 import { buildBarDataHref } from './barDataHref'
 import { breakdownOptions } from './breakdownOptions'
+import { chartGoalHref } from './chartGoal'
 import {
   aggregationOptions,
+  type BucketSize,
   filterPatch,
   halfLifeOptions,
   MEASURE_HALF_LIFE_DEFAULT,
@@ -108,6 +109,8 @@ import {
   parseMeasureQuery,
   sourceDefaultAggregation,
   toggleBreakdownField,
+  type TrendAggregation,
+  trendAggregation,
   trendFilterPatch,
   withMuscleFilterRules,
 } from './chartMeasures'
@@ -134,7 +137,6 @@ import './style.css'
 
 type SourceType = 'metric' | 'activity_type' | 'journal'
 type ChartType = 'trend' | 'bar' | 'scatter'
-type BucketSize = '1m' | '5m' | '15m' | '1h' | '1d' | '1w' | '1M'
 
 const LOOKBACK_OPTIONS = [
   { label: '1 day', value: 1 },
@@ -180,12 +182,6 @@ interface ChartState extends ScatterState, JournalState {
 }
 
 const LEGACY_CATEGORY_SOURCE = 'productivity_category'
-
-type TrendAggregation = Exclude<ChartDataAggregation, 'max'>
-
-/** An EMA trend has no max: only a measure has one, and its trend is the decaying best. */
-const trendAggregation = (aggregation: ChartDataAggregation): TrendAggregation | undefined =>
-  aggregation === 'max' ? undefined : aggregation
 
 /** A measure charted as its decaying best: no display period or aggregation applies. */
 const isMeasureTrend = (state: ChartState): boolean => state.chart_type === 'trend' && Boolean(state.measure)
@@ -1106,31 +1102,6 @@ function buildWidgetFromState(
     id,
     type: 'trend_chart',
   } as DashboardWidget
-}
-
-/** The Goals page prefilled with a goal on this chart: its trend, or its measure for a measure's bars. */
-function chartGoalHref(state: ChartState): string | undefined {
-  const trendOnMuscleGroup = state.chart_type === 'trend' && muscleFilterOf(state)
-  if (state.source_type === 'journal' || !state.pattern || trendOnMuscleGroup) return undefined
-  if (state.chart_type === 'trend') {
-    return goalsHref({
-      ...(state.measure
-        ? measureParams(state)
-        : { aggregation: trendAggregation(state.aggregation), display_period: state.display_period }),
-      half_life_days: state.half_life_days,
-      new: 'trend',
-      pattern: state.pattern,
-      source_type: state.source_type,
-    })
-  }
-  return state.measure
-    ? goalsHref({
-        activity_type: state.pattern,
-        ...measureParams(state),
-        measure: state.measure,
-        new: 'measure',
-      })
-    : undefined
 }
 
 /** What a chart card saved without a title is called, as the title field's placeholder. */

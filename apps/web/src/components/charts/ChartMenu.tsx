@@ -1,8 +1,11 @@
-import type { DashboardWidget } from '@aurboda/api-spec'
+import type { DashboardWidget, Goal } from '@aurboda/api-spec'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
+import { newId } from '../../utils/uuid'
 import { AddToDashboardModal } from '../AddToDashboardModal'
+import { goalFromHref } from '../goalPrefill'
+import { SetGoalModal } from '../SetGoalModal'
 import './ChartMenu.css'
 
 type WidgetBuilder = (title: string, masked: string[]) => DashboardWidget
@@ -13,9 +16,12 @@ export interface ChartMenuProps {
   widget?: WidgetBuilder
   /** Breakdown fields the Add-to-dashboard dialog offers to mask (defaults to none). */
   breakdownFields?: string[]
+  /** The Goals page with the chart's goal prefilled (`goalsHref`); a plain click sets it in a dialog instead. */
   goalHref?: string
   /** Further Add-to-dashboard entries, listed after the chart's own. */
   extraWidgets?: { label: string; widget: WidgetBuilder }[]
+  /** Further goals, handled as `goalHref` and listed before the further links. */
+  extraGoals?: { label: string; href: string }[]
   /** Further links, listed last. */
   extraLinks?: { label: string; href: string }[]
 }
@@ -24,6 +30,7 @@ const SCREEN_EDGE_GAP = 8
 
 const NO_FIELDS: string[] = []
 const NO_WIDGETS: NonNullable<ChartMenuProps['extraWidgets']> = []
+const NO_GOALS: NonNullable<ChartMenuProps['extraGoals']> = []
 const NO_LINKS: NonNullable<ChartMenuProps['extraLinks']> = []
 
 const VerticalDots = () => (
@@ -34,6 +41,9 @@ const VerticalDots = () => (
   </svg>
 )
 
+const isPlainClick = (e: MouseEvent): boolean =>
+  e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey
+
 /** A ⋮ button with a chart's actions: open it in the Chart Explorer, add it to a dashboard, set a goal on it. */
 export function ChartMenu({
   exploreHref,
@@ -41,10 +51,12 @@ export function ChartMenu({
   breakdownFields = NO_FIELDS,
   goalHref,
   extraWidgets = NO_WIDGETS,
+  extraGoals = NO_GOALS,
   extraLinks = NO_LINKS,
 }: ChartMenuProps) {
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState<WidgetBuilder | undefined>(undefined)
+  const [newGoal, setNewGoal] = useState<Goal>()
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -75,15 +87,33 @@ export function ChartMenu({
     }
   }, [open])
 
-  if (!exploreHref && !widget && !goalHref && extraWidgets.length === 0 && extraLinks.length === 0) {
-    return null
-  }
+  const extras = extraWidgets.length + extraGoals.length + extraLinks.length
+  if (!exploreHref && !widget && !goalHref && extras === 0) return null
 
   const close = () => setOpen(false)
   const startAdding = (builder: WidgetBuilder) => {
     close()
     setAdding(() => builder)
   }
+  const goalLink = (label: string, href: string) => (
+    <a
+      key={label}
+      role="menuitem"
+      class="chart-menu-item"
+      href={href}
+      onClick={(e) => {
+        close()
+        const goal = isPlainClick(e) ? goalFromHref(href, newId()) : undefined
+        if (!goal) return
+        e.preventDefault()
+        // The router listens on window and follows a link even when its default is prevented.
+        e.stopPropagation()
+        setNewGoal(goal)
+      }}
+    >
+      {label}
+    </a>
+  )
 
   return (
     <div class="chart-menu-root" ref={rootRef}>
@@ -110,11 +140,7 @@ export function ChartMenu({
               Add to dashboard
             </button>
           )}
-          {goalHref && (
-            <a role="menuitem" class="chart-menu-item" href={goalHref} onClick={close}>
-              Set a goal
-            </a>
-          )}
+          {goalHref && goalLink('Set a goal', goalHref)}
           {extraWidgets.map((w) => (
             <button
               key={w.label}
@@ -126,6 +152,7 @@ export function ChartMenu({
               {w.label}
             </button>
           ))}
+          {extraGoals.map((g) => goalLink(g.label, g.href))}
           {extraLinks.map((l) => (
             <a key={l.label} role="menuitem" class="chart-menu-item" href={l.href} onClick={close}>
               {l.label}
@@ -138,6 +165,15 @@ export function ChartMenu({
           widget={adding}
           breakdownFields={breakdownFields}
           onClose={() => setAdding(undefined)}
+        />
+      )}
+      {newGoal && (
+        <SetGoalModal
+          goal={newGoal}
+          onClose={() => {
+            setNewGoal(undefined)
+            buttonRef.current?.focus()
+          }}
         />
       )}
     </div>

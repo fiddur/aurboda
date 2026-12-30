@@ -18,6 +18,8 @@ import { JOURNAL_AGGREGATION_OPTIONS, parseJournalAggregation } from './journalS
 
 type SourceType = 'metric' | 'activity_type' | 'journal'
 
+export type BucketSize = '1m' | '5m' | '15m' | '1h' | '1d' | '1w' | '1M'
+
 export type MeasureChoice = ActivityMeasure | ''
 
 export interface MeasureState {
@@ -41,6 +43,12 @@ export const parseMeasure = (raw: string | undefined, source_type: SourceType): 
   (activityMeasures as readonly string[]).includes(raw)
     ? (raw as ActivityMeasure)
     : ''
+
+export type TrendAggregation = Exclude<ChartDataAggregation, 'max'>
+
+/** An EMA trend has no max: only a measure has one, and its trend is the decaying best. */
+export const trendAggregation = (aggregation: ChartDataAggregation): TrendAggregation | undefined =>
+  aggregation === 'max' ? undefined : aggregation
 
 /** The measure of a chart URL with its item filter, which only applies with a measure. */
 export const parseMeasureQuery = (

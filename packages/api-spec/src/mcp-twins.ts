@@ -130,7 +130,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   get_feed_post: ['GET /feed/{postId}'],
   get_food_item: ['GET /food-items/{id}'],
   get_generic_correlation: ['POST /correlations/generic'],
-  get_goals: ['GET /goals/progress', 'GET /goals/streaks', 'GET /goals/{id}/history'],
+  get_goals: ['GET /goals/progress', 'GET /goals/streaks', 'GET /goals/{id}/history', 'POST /goals/preview'],
   get_hrv_activities_correlation: ['GET /correlations/hrv-activities'],
   get_item_value_identity: ['GET /activity-types/{name}/item-values/identity'],
   get_journal_context: ['GET /journal-context'],

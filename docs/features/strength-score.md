@@ -92,7 +92,7 @@ the history has no points; each lift's best set (by e1RM) is still given, withou
   chart has the ⋮ menu for overall or one group, pointing at the [stored
   metrics](#stored-as-daily-metrics) (`strength_score`, `strength_score_<group>`): open in the
   Chart Explorer (a daily trend of the mean with the shortest half-life, 7 days), add to a
-  dashboard as a trend chart or a sparkline card, set a goal, or **Challenge friends** to an
+  dashboard as a trend chart or a sparkline card, [set a goal](goals.md#from-a-chart), or **Challenge friends** to an
   [improvement challenge](challenges.md#improvement-in-percent). "All muscle groups" has no menu.
 - **Strength page, Muscles tab** (`/strength`): the overall score as a card linking to Progress,
   and per muscle group row its score group's points and 30-day change; an opened row lists that

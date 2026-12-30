@@ -115,6 +115,7 @@ export const OPERATIONS_BY_SCOPE: Readonly<Partial<Record<TokenScope, readonly s
     'GET /food-items/{id}/merge-preview',
     'GET /food-items/{id}/override',
     'GET /food-items/{id}/portions',
+    'POST /goals/preview',
     'GET /goals/progress',
     'GET /goals/progress/widget',
     'GET /goals/streaks',
