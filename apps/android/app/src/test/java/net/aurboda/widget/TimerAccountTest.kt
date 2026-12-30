@@ -5,7 +5,6 @@ import android.app.Application
 import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
-import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Looper
@@ -96,6 +95,8 @@ class TimerAccountTest {
 
     private fun timersInShade(): Int = context.getSystemService(NotificationManager::class.java).activeNotifications.count { it.tag == "activity_timer" }
 
+    private fun timesDrawnAnew(): Int = shadowOf(context).broadcastIntents.count { it.action == ActivityTimerWidgetProvider.ACTION_UPDATE_WIDGETS }
+
     /** Starts what it is asked to, and answers [running] as the running list; [during] runs while it works on a request. */
     private fun server(running: String = "", during: (path: String) -> Unit = {}): () -> HttpClient = {
         HttpClient(
@@ -154,7 +155,7 @@ class TimerAccountTest {
 
         shadowOf(context).clearBroadcastIntents()
         signIn(alice.copy(authToken = "newer-token"))
-        assertEquals(emptyList<Intent>(), shadowOf(context).broadcastIntents)
+        assertEquals(0, timesDrawnAnew())
         assertEquals(listOf("r1"), ActivityTimerStore.records(context).map { it.id })
     }
 
@@ -339,7 +340,7 @@ class TimerAccountTest {
 
         assertEquals(emptyList<TimerRecord>(), ActivityTimerStore.records(context))
         assertEquals(listOf("r1"), ActivityTimerStore.recordsOf(context, alice.account).map { it.id })
-        assertEquals(1, shadowOf(context).broadcastIntents.size)
+        assertEquals(1, timesDrawnAnew())
     }
 
     @Test

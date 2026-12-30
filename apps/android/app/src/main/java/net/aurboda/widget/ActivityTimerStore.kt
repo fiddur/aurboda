@@ -5,11 +5,12 @@ import android.content.SharedPreferences
 import android.util.Log
 import kotlinx.serialization.encodeToString
 import net.aurboda.AccountName
+import net.aurboda.accountOf
 import net.aurboda.appJson
+import net.aurboda.nameOf
 
 private const val TAG = "ActivityTimerStore"
 private const val PREFS_NAME = "activity_timers"
-private const val ACCOUNT_KEY = "account"
 private const val TIMERS_KEY = "timers"
 private const val TOTALS_KEY = "totals"
 private const val CONFIG_PREFIX = "config_"
@@ -36,28 +37,8 @@ object ActivityTimerStore {
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /**
-     * Puts [account]'s widgets, timers and totals in place and what another account had there away. What has no name
-     * yet, from an older version, becomes [account]'s. True when another account's was there.
-     */
-    fun showAccount(context: Context, account: AccountName): Boolean =
-        synchronized(lock) {
-            val prefs = prefs(context)
-            val name = nameOf(account)
-            val shown = prefs.getString(ACCOUNT_KEY, null)
-            if (shown == name) return false
-            val editor = prefs.edit().putString(ACCOUNT_KEY, name)
-            if (shown != null) {
-                val stored = prefs.all.keys - ACCOUNT_KEY
-                val back = stored.filter { it.substringBeforeLast('/', "") == name }
-                val away = stored.filterNot { '/' in it }
-                (back + away).forEach(editor::remove)
-                for (key in back) editor.putString(key.substringAfterLast('/'), prefs.getString(key, null))
-                for (key in away) editor.putString("$shown/$key", prefs.getString(key, null))
-            }
-            if (!editor.commit()) Log.w(TAG, "Changing the timers' account failed")
-            shown != null
-        }
+    /** See [SharedPreferences.showAccount]. */
+    fun showAccount(context: Context, account: AccountName): Boolean = synchronized(lock) { prefs(context).showAccount(account) }
 
     /** The other accounts with timers still to be sent, once for each such timer. */
     fun waitingFor(context: Context): List<AccountName> =
@@ -67,27 +48,20 @@ object ActivityTimerStore {
                 .filter { it.endsWith("/$TIMERS_KEY") }
                 .flatMap { key ->
                     val name = key.substringBeforeLast('/')
-                    val account = AccountName(name.substringBeforeLast('/'), name.substringAfterLast('/'))
-                    readRecords(prefs, "$name/").filter { it.waitsToBeSent }.map { account }
+                    readRecords(prefs, "$name/").filter { it.waitsToBeSent }.map { accountOf(name) }
                 }
         }
 
-    /**
-     * Gives the account shown all that was put away for [from], for a server that got another address. A widget the
-     * shown one has set up itself stays as it is.
-     */
+    /** See [SharedPreferences.accountsWithSettingsFor]. */
+    fun accountsWithSettingsFor(context: Context, widgetIds: List<Int>): Set<AccountName> =
+        synchronized(lock) { prefs(context).accountsWithSettingsFor(CONFIG_PREFIX, widgetIds) }
+
+    /** See [SharedPreferences.takeOver]. The timers of both are kept. */
     fun takeOver(context: Context, from: AccountName) {
         synchronized(lock) {
             val prefs = prefs(context)
-            val stored = prefs.all.keys.filter { it.substringBeforeLast('/', "") == nameOf(from) }
-            val editor = prefs.edit()
-            for (key in stored) {
-                val shownKey = key.substringAfterLast('/')
-                if (!prefs.contains(shownKey)) editor.putString(shownKey, prefs.getString(key, null))
-                editor.remove(key)
-            }
-            editor.putString(TIMERS_KEY, appJson.encodeToString(readRecords(prefs) + readRecords(prefs, "${nameOf(from)}/")))
-            editor.commit()
+            val timers = readRecords(prefs) + readRecords(prefs, "${nameOf(from)}/")
+            prefs.takeOver(from) { putString(TIMERS_KEY, appJson.encodeToString(timers)) }
         }
     }
 
@@ -106,8 +80,6 @@ object ActivityTimerStore {
                 }
             } to Unit
         }
-
-    private fun nameOf(account: AccountName): String = "${account.server_url}/${account.username}"
 
     /** What goes before the keys of [account]: nothing for the one shown. */
     private fun prefixOf(prefs: SharedPreferences, account: AccountName): String {

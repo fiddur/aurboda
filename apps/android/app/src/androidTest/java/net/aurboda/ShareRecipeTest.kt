@@ -1,6 +1,7 @@
 package net.aurboda
 
 import android.content.Intent
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -27,10 +28,12 @@ class ShareRecipeTest {
   private val args = InstrumentationRegistry.getArguments()
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
 
+  @OptIn(ExperimentalTestApi::class)
   private val compose =
-    AndroidComposeTestRule(ActivityScenarioRule<MainActivity>(share("Moon buns https://first.example/r/buns"))) {
-      currentActivity(it)
-    }
+    AndroidComposeTestRule(
+      ActivityScenarioRule<MainActivity>(share("Moon buns https://first.example/r/buns")),
+      effectsOnTheMainThread(),
+    ) { currentActivity(it) }
   private val steps = EmulatorSteps(compose, instrumentation, screenshotDir, prefix = "share-")
 
   @get:Rule

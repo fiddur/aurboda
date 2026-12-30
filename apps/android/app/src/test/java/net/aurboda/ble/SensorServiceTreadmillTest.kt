@@ -3,6 +3,8 @@ package net.aurboda.ble
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.WorkManagerTestInitHelper
 import net.aurboda.AccountName
 import net.aurboda.CredentialsManager
 import net.aurboda.alice
@@ -38,6 +40,7 @@ class SensorServiceTreadmillTest {
   @Test
   fun `restored sessions are queued for their own account, or for the last one when they have none`() {
     installFakeAndroidKeyStore()
+    WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().build())
     CredentialsManager.saveCredentials(context, carol.serverUrl, carol.username, carol.authToken)
     CredentialsManager.clearCredentials(context)
     val sessions = mapOf("AA:01" to sessionEndedLongAgo(alice.account), "AA:02" to sessionEndedLongAgo(null))

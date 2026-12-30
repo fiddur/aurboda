@@ -79,6 +79,7 @@ import net.aurboda.ui.screens.unreadBadgeTab
 import net.aurboda.ui.theme.AurbodaAppTheme
 import net.aurboda.update.SelfUpdate
 import net.aurboda.widget.challengeWidgetUrls
+import net.aurboda.widget.refreshDataWidgets
 import net.aurboda.writableRecordTypes
 import java.time.Instant
 import java.time.LocalDate
@@ -896,14 +897,7 @@ fun HealthConnectScreen(
               } finally {
                 reporter.end()
               }
-              net.aurboda.widget.HrZoneWidgetProvider
-                .triggerUpdate(context)
-              net.aurboda.widget.ChallengeWidgetProvider
-                .triggerUpdate(context)
-              net.aurboda.widget.MetricWidgetProvider
-                .triggerUpdate(context)
-              net.aurboda.widget.LastSleepWidgetProvider
-                .triggerUpdate(context)
+              refreshDataWidgets(context)
             }
           }
         }

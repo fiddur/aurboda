@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import net.aurboda.AccountName
 
 /**
  * Activity timer: one type per widget, 1×1 to 4×1 and wider. A tap starts a timer and the next stops it and saves
@@ -57,13 +56,6 @@ class ActivityTimersWidgetProvider : AppWidgetProvider() {
 private fun refreshActivityTimers(context: Context) {
     renderActivityTimers(context)
     ActivityTimerSyncWorker.enqueue(context)
-}
-
-/** After a sign-in: with another account, its timers take the last one's place, whose sounds stop. */
-fun changeTimerAccount(context: Context, account: AccountName) {
-    if (!ActivityTimerStore.showAccount(context, account)) return
-    TimerSoundService.cancel(context, runId = null)
-    ActivityTimerWidgetProvider.triggerUpdate(context)
 }
 
 private fun removeActivityTimerWidgets(context: Context, appWidgetIds: IntArray) {

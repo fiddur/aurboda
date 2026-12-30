@@ -20,12 +20,8 @@ import net.aurboda.R
 import net.aurboda.WidgetGoalProgress
 import net.aurboda.fetchGoalsProgress
 import net.aurboda.forgetRefusedToken
-import net.aurboda.tokenRefusalPlugin
+import net.aurboda.syncHttpClient
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.android.Android
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.serialization.kotlinx.json.json
-import net.aurboda.appJson
 
 private const val COLOR_VALUE = 0xFFFFFFFF.toInt()
 private const val COLOR_STREAK_OPEN = 0xFFF9AB33.toInt()  // Call-to-action orange
@@ -52,7 +48,10 @@ class GoalsWidgetService : RemoteViewsService() {
     }
 }
 
-class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService.RemoteViewsFactory {
+class GoalsRemoteViewsFactory(
+    private val context: Context,
+    private val newClient: () -> HttpClient = { syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it, notify = true) }) },
+) : RemoteViewsService.RemoteViewsFactory {
 
     private var goals: List<WidgetGoalProgress> = emptyList()
 
@@ -69,15 +68,11 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
 
     private suspend fun fetchGoals(): List<WidgetGoalProgress> {
         val credentials = CredentialsManager.getCredentials(context) ?: return emptyList()
-
-        val httpClient = HttpClient(Android) {
-            install(ContentNegotiation) { json(appJson) }
-            install(tokenRefusalPlugin { forgetRefusedToken(context, it, notify = true) })
-        }
-
+        val httpClient = newClient()
         return try {
             when (val result = fetchGoalsProgress(httpClient, credentials.apiUrl, credentials.authToken)) {
-                is DataResult.Success -> result.data.goals
+                is DataResult.Success ->
+                    if (CredentialsManager.whileSignedInTo(context, credentials) {}) result.data.goals else emptyList()
                 is DataResult.Error -> {
                     Log.e(TAG, "Error fetching goals: ${result.message}")
                     emptyList()

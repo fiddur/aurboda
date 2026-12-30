@@ -91,9 +91,10 @@ sign-out it waits on the phone, also while another account is signed in. Once it
 it is back in the list, and the next background sync or **Retry** sends it. **Account & server** says how many
 entries wait for which other account, never what is in them, with **Delete**. When the user name is the signed-in
 one and only the server's address differs, **Move to this account** is there too, for a server that got another
-address. The [timer widgets](#activity-timer-widgets)' timers that are still to be sent are counted, moved and deleted
-with them. A treadmill session is the account's that was signed in when the belt started. If the app was signed out
-then, it is the account's that is signed in when the session ends, or last was (`CredentialsManager.lastAccount`:
+address, also when nothing waits but a widget on the home screen was set up at that address and is not now
+(`accountsWithWidgetSettings`). The [timer widgets](#activity-timer-widgets)' timers that are still to be sent are
+counted, moved and deleted with them. A treadmill session is the account's that was signed in when the belt started. If the app
+was signed out then, it is the account's that is signed in when the session ends, or last was (`CredentialsManager.lastAccount`:
 signing out removes the token and keeps the server and the user name). A session that was not logged
 automatically is the account's that logs it on the **Live** screen. What a version that did not name the account left queued goes to the account signed in at the update
 or, with none, to the first one to sign in after it.
@@ -275,7 +276,8 @@ account leaves the shade, and the same when another account signs in (`clearAcco
 `CredentialsManager` clears or replaces the account). A new token of the same account changes nothing. What is
 ongoing stays: the notification of a running timer, which its widget still shows too, and those of the sensors,
 the phone sensors and the timer sounds. So does "Signed out of Aurboda". When another account signs in, the running
-timer's notification and its sounds go too ("Whose a timer is" under [Activity timer widgets](#activity-timer-widgets)). A poll or an action button that was under
+timer's notification and its sounds go too ("Whose a timer is" under [Activity timer widgets](#activity-timer-widgets)).
+The other [home-screen widgets](#home-screen-widgets) stop showing the account's values. A poll or an action button that was under
 way shows nothing afterwards: it posts through `CredentialsManager.whileSignedInTo`, under the same lock as the
 sign-out and only while the app is signed in to the account it asked for (server and user name). What it did not
 get to show is not marked as seen, so it comes after that account's next sign-in, also when another account was signed
@@ -996,6 +998,20 @@ Both refresh like the Challenge widget: a WorkManager worker (unique,
 (`updatePeriodMillis`) and after every sync, so a sync that brings a new night
 refreshes Last night.
 
+**Whose data a widget shows.** That of the account that is signed in. When the app is signed out (by **Log Out**, by a
+change of server or because the server refused its token), and when an account signs in, `CredentialsManager` has Goals,
+Challenge, Metric and Last night load again at once (`refreshDataWidgets`). Signed out they show no values: "Sign in to
+Aurboda to see …", with the name of the metric or challenge above it, and Goals "No goals to show. Tap to open Aurboda."
+Such a refresh does not wait for one under way (`REPLACE`), but for Goals, whose list the launcher loads: there one
+under way, which gives up after a minute without an answer, ends first. What a refresh has loaded is drawn, and the
+challenge a widget moves on to stored, only through `CredentialsManager.whileSignedInTo`, so one that was under way
+for an account leaves nothing on the widgets afterwards.
+Which metric or challenge a widget shows is each account's own choice: when another account signs in, the first one's is
+put away under its name in the same preferences (`metric_widget`, `challenge_widget`), as the timers are ("Whose a timer
+is" under [Activity timer widgets](#activity-timer-widgets)), and a widget the new one has not set up says "Tap to pick a
+metric" or "Tap to choose a challenge". After a change of the server's address the same person is another account too:
+**Account & server** then offers **Move to this account** (see "Whose an entry is" under [Navigation](#navigation)).
+
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they
 pick the initial tab/page; because the activity is `singleTop`, a tap while the
@@ -1141,17 +1157,17 @@ Add tab's pending queue.
 
 **Whose a timer is.** All of that is one account's, the one signed in or that last was (`account` in the same file). A
 sign-out changes nothing: the widgets go on, and what they log is sent after the account's next sign-in. When
-another account signs in, `ActivityTimerStore.showAccount` puts it all away under the first one's name
+another account signs in, `showWidgetsOf` (`WidgetAccount.kt`) puts it all away under the first one's name
 (`<server>/<user>/timers` and so on) and that of the new one in place, so each account has its own widget settings,
 timers and totals: a widget it has not set up says "Tap to choose an activity". The sounds stop, and a broadcast draws
-the widgets and the notifications again (`changeTimerAccount`, called by `CredentialsManager.saveCredentials`). A timer
+the widgets and the notifications again (`changeWidgetAccount`, called by `CredentialsManager.saveCredentials`). A timer
 that was running goes on without them, on the server too when that has it; when its account is back, so are the widget and
 the notification, not the sounds, and what was not sent is sent. If the widget was removed meanwhile, the timer runs on
 at the server, and the next widget set up for its type takes it over. A sync under way for the first account stores what it learns
 with that account. **Account & server** counts what is still to be sent (see "Whose an entry is" under
 [Navigation](#navigation)); **Delete** there also deletes on the server what already is there, once its account signs in
-again, and **Move to this account** there brings the widget settings too, except for a widget already set
-up again. What an older version stored is the account's that is signed in at the update, or last was.
+again, and **Move to this account** there brings the settings of all widgets too, except for a widget already set up
+again. What an older version stored is the account's that is signed in at the update, or last was.
 
 ## Update channels
 
@@ -1228,6 +1244,8 @@ password as instrumentation arguments. The app reaches the host at `http://10.0.
 so the login screenshots show the "Not encrypted" line under the server URL
 ([Server URL and unencrypted servers](#server-url-and-unencrypted-servers)).
 That server carries no app, so no update prompt covers the screens; `UpdateTest` has a run of its own at the end.
+Each test makes its Compose rule with `effectsOnTheMainThread()` and waits with `waitUntil`, `settle` or `letRun`, not with
+a plain sleep, in which the app's effects stand still.
 
 `SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
 `example.invalid` to show the no-provider sentence (`login-no-provider`), then the username

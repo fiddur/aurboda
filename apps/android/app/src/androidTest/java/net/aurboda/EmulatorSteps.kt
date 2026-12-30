@@ -27,6 +27,8 @@ import androidx.test.espresso.web.assertion.WebViewAssertions.webMatches
 import androidx.test.espresso.web.model.Atoms.getCurrentUrl
 import androidx.test.espresso.web.sugar.Web.WebInteraction
 import androidx.test.espresso.web.sugar.Web.onWebView
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.hamcrest.CoreMatchers.allOf
 import org.hamcrest.CoreMatchers.containsString
 import org.hamcrest.Matcher
@@ -35,6 +37,7 @@ import org.junit.runners.model.Statement
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
 
 private const val HC_READ_STEPS = "android.permission.health.READ_STEPS"
 
@@ -65,6 +68,14 @@ fun signedOutAtStart(instrumentation: Instrumentation): TestRule = TestRule { ba
 }
 
 /**
+ * For the Compose rule of every emulator test. By default (Compose 1.7) a request that ends on another thread can run the
+ * app's effects and a whole frame there, and crash the frame the main thread is drawing. With this dispatcher they run
+ * on the main thread, whenever the test moves the clock.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun effectsOnTheMainThread(): CoroutineContext = StandardTestDispatcher()
+
+/**
  * The steps the emulator tests share: screenshots, waiting for embedded pages, typing, foreign
  * windows, logging in.
  */
@@ -79,7 +90,16 @@ class EmulatorSteps(
   /** Lets an embedded page load: the WebView's work is invisible to Compose's idling. */
   fun settle() {
     compose.waitForIdle()
-    Thread.sleep(SETTLE_MS)
+    letRun(SETTLE_MS)
+  }
+
+  /** Waits as the app would run by itself: the clock its effects run on stands still in a plain sleep. */
+  fun letRun(millis: Long) {
+    val end = SystemClock.uptimeMillis() + millis
+    while (SystemClock.uptimeMillis() < end) {
+      compose.mainClock.advanceTimeByFrame()
+      Thread.sleep(FRAME_MS)
+    }
   }
 
   /**
@@ -93,7 +113,7 @@ class EmulatorSteps(
       val held = compose.onNodeWithText(label).fetchSemanticsNode().config
         .getOrNull(SemanticsProperties.EditableText)?.text?.length
       if (held == value.length) return
-      Thread.sleep(SETTLE_MS / 4)
+      letRun(SETTLE_MS / 4)
     }
   }
 
@@ -120,13 +140,13 @@ class EmulatorSteps(
     repeat(FOREGROUND_CHECKS) {
       if (ui.rootInActiveWindow?.packageName?.toString() == instrumentation.targetContext.packageName) {
         if (++inFront == 2) return
-        Thread.sleep(SETTLE_MS / 4)
+        letRun(SETTLE_MS / 4)
       } else {
         inFront = 0
         screenshot("other-window")
         // Each back is given time to land: pressing on through a closing window leaves the app.
         if (!answerNotResponding() && backs++ < MAX_BACKS) ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        Thread.sleep(SETTLE_MS)
+        letRun(SETTLE_MS)
       }
     }
   }
@@ -233,7 +253,7 @@ class EmulatorSteps(
         return
       } catch (e: Throwable) {
         if (SystemClock.uptimeMillis() > deadline) throw e
-        Thread.sleep(RETRY_MS)
+        letRun(RETRY_MS)
       }
     }
   }
@@ -262,6 +282,7 @@ class EmulatorSteps(
     private const val PAGE_TIMEOUT_MS = 30_000L
     private const val SCRIPT_TIMEOUT_MS = 10_000L
     private const val RETRY_MS = 500L
+    private const val FRAME_MS = 16L
     private const val TYPE_ATTEMPTS = 3
     private const val FOREGROUND_CHECKS = 8
     private const val MAX_BACKS = 2
