@@ -255,6 +255,35 @@ What a rejection does:
 Sleep efficiency is not gated: neither Health Connect nor Health Bridge writes it (Health Connect has no
 such field, and VeryFit's `sleepEfficiency` stays in `data.veryfit`). Only Oura writes the metric.
 
+### When one app or type stops
+
+The [`sync_stale` alert](./data-sources.md#sync-alerts) for Aurboda Android covers the phone as a whole. A daily
+job (06:37 UTC) also looks at each type of data from each app (`metadata.dataOrigin`), and raises
+`sync_stale` when one of them stops while other data still arrives: "Samsung Health has sent no heart rate or
+blood oxygen for 7 days". Types that stopped within two days of each other share one notification per app.
+
+It uses the same setting, "Tell me after … days without data" on the Aurboda Android page (N, default 7), and
+counts whole UTC days. 0 turns it off.
+
+- **What is watched:** an app's type of data with records on at least 7 days in the 60 days up to its last
+  record.
+- **How long it may be quiet:** N days, or twice the longest gap it had in those 60 days when that is longer.
+  Types most people do not record daily get at least 2 × N days: workouts, mindfulness sessions, weight and
+  other body measurements, blood pressure, blood glucose, body temperature, basal metabolic rate, VO₂ max,
+  meals and drinks.
+- **When it counts as quiet:** from its newest record, or from when that arrived if that is later.
+- **What raises nothing:**
+  - Fewer than 3 days with new Health Connect data since it stopped. The phone is then off or not syncing.
+  - Data that was already over when it arrived, such as an import of old history.
+  - Anything quiet for more than 2 × N + 30 days.
+  - What Aurboda itself wrote, and types not named here or below. Menstruation, cervical mucus, ovulation
+    tests, basal body temperature and sexual activity are never watched.
+
+The other watched types are steps, distance, active and total calories, floors climbed, heart rate, HRV, resting
+heart rate, blood oxygen, respiratory rate and sleep. Steps the phone counts itself come from
+`com.android.healthconnect.phone.<id>`, whose id Android changes every week or two, so they are followed as one
+app.
+
 ### Source identity
 
 Some apps that write to Health Connect are also synced directly by Aurboda, and their records carry the app's own id in `metadata.clientRecordId`. Rather than storing such a session as a `health_connect` activity and letting the provider sync add a second row, the backend stores it **as the provider's activity** ([#1080](https://github.com/fiddur/aurboda/issues/1080)):

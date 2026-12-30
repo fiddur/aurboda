@@ -359,6 +359,10 @@ import {
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
 import { createGuardedFetch } from './services/guarded-fetch.ts'
+import {
+  defaultHealthConnectStreamAlertDeps,
+  raiseHealthConnectStreamAlerts,
+} from './services/health-connect-stream-alerts.ts'
 import { createInvitationAuth, readInvitationsCancelledAt } from './services/invitation.ts'
 import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
 import { fetchLinkCard } from './services/link-cards/fetch-card.ts'
@@ -1864,6 +1868,20 @@ const main = async () => {
       })
     } catch (error) {
       console.error('Failed to initialize sync alerts scheduler:', error)
+    }
+    try {
+      await createSyncAlertsScheduler(
+        boss,
+        {
+          listUsers: () => listUserNames(userDb),
+          raiseSyncAlerts: raiseHealthConnectStreamAlerts(
+            defaultHealthConnectStreamAlertDeps({ isReadOnly, raiseBestEffort: notifier.raiseBestEffort }),
+          ),
+        },
+        'health-connect-stream-alerts',
+      )
+    } catch (error) {
+      console.error('Failed to initialize Health Connect stream alerts scheduler:', error)
     }
   }
 
