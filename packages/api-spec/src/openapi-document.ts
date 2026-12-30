@@ -7396,7 +7396,7 @@ export const openApiDocument = createDocument({
       '/user/settings/menu': {
         get: {
           description:
-            'Only what the menus need: the paths hidden from the menus, the paths pinned to the top of them and whether the user is an admin. The Android app reads it whenever it resumes; GET /user/settings carries the same fields.',
+            'Only what the menus need: the paths hidden from the menus, the paths pinned to the top of them, the places on the bottom bar of the Android app and whether the user is an admin. The Android app reads it whenever it resumes; GET /user/settings carries the same fields.',
           responses: {
             200: {
               content: {
