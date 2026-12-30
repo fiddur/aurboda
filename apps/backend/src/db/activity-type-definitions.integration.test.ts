@@ -124,7 +124,7 @@ describe('Hierarchical activity types', () => {
           display_category: 'other',
           parent_type: 'nonexistent_parent',
         }),
-      ).rejects.toThrow(/does not exist/)
+      ).rejects.toMatchObject({ message: expect.stringMatching(/does not exist/), status: 400 })
     })
 
     test('rejects self as parent', async () => {
@@ -136,7 +136,10 @@ describe('Hierarchical activity types', () => {
           display_category: 'other',
           parent_type: 'self_ref',
         }),
-      ).rejects.toThrow(/cannot reference the type itself/)
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/cannot reference the type itself/),
+        status: 400,
+      })
     })
   })
 
@@ -182,9 +185,12 @@ describe('Hierarchical activity types', () => {
         parent_type: 'a_type',
       })
       // Trying to set a_type.parent = b_type would create a cycle
-      await expect(updateActivityTypeDefinition(user, 'a_type', { parent_type: 'b_type' })).rejects.toThrow(
-        /cycle/,
-      )
+      await expect(
+        updateActivityTypeDefinition(user, 'a_type', { parent_type: 'b_type' }),
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/cycle/),
+        status: 400,
+      })
     })
   })
 

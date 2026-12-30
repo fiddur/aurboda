@@ -9,6 +9,7 @@ import { askToConfirm, ConfirmDialog } from './components/ConfirmDialog/index.js
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
+import { MobileBottomBar } from './components/MobileBottomBar.jsx'
 import { PlanBanner } from './components/PlanBanner.jsx'
 import { Sidebar } from './components/Sidebar.jsx'
 import { useBrowserTimezoneDefault } from './components/useBrowserTimezoneDefault.js'
@@ -340,6 +341,7 @@ function AppShell() {
         </main>
         {!embedded && shouldShowSiteFooter(path, isLoggedIn) && <Footer />}
       </div>
+      <MobileBottomBar />
       <ConfirmDialog />
     </>
   )

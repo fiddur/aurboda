@@ -1,0 +1,89 @@
+@use '../styles/mixins';
+
+.bottom-bar {
+  display: none;
+}
+
+@include mixins.narrow-shell {
+  :root:has(.bottom-bar) {
+    --bottom-bar-height: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: var(--bottom-bar-height);
+
+    // The largest viewport height reaches below the browser's own bar, and a page as high as the screen
+    // would end under this one.
+    #app {
+      min-height: 100dvh;
+      height: 100dvh;
+    }
+  }
+
+  // Over the page and its pop-ups, under everything that covers the screen: the drawer, dialogs and full-screen views.
+  .bottom-bar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 40;
+    box-sizing: border-box;
+    height: var(--bottom-bar-height);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    display: flex;
+    background: var(--color-chrome);
+    border-top: 1px solid var(--white-a15);
+  }
+
+  // A full-screen view covers the bar, but the keyboard would still reach it.
+  :root:has(.test-run, .timeline-fullscreen, .strength-picker) .bottom-bar {
+    display: none;
+  }
+}
+
+.bottom-bar-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0 0.125rem;
+  border: none;
+  background: transparent;
+  color: var(--color-chrome-text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bottom-bar-slot[aria-current='page'] {
+  background: var(--color-chrome-active);
+  color: var(--white);
+}
+
+.bottom-bar-slot:focus-visible {
+  outline: 2px solid var(--color-cta);
+  outline-offset: -2px;
+}
+
+.bottom-bar-icon {
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+}
+
+.bottom-bar-add .bottom-bar-icon {
+  width: 2.25rem;
+  border-radius: 999px;
+  background: var(--color-cta);
+  color: var(--color-cta-text);
+  font-weight: 700;
+  text-align: center;
+}
+
+.bottom-bar-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}

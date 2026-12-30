@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 
 import { useLocation } from 'preact-iso'
-import { useCallback, useEffect, useState } from 'preact/hooks'
+import { useEffect } from 'preact/hooks'
 
 import { auth, ensureStatusLoaded, signupMode } from '../state/auth'
 import { signOutFromMenu } from '../state/leave-session'
@@ -26,6 +26,7 @@ import {
   visibleLinks,
   visibleSections,
 } from './nav-links'
+import { closeNavDrawer, navDrawerOpen, toggleNavDrawer } from './navDrawer'
 import { NotificationBellLink } from './NotificationBell'
 import { useMenuSettings } from './useMenuSettings'
 import { useOpenSections } from './useOpenSections'
@@ -182,23 +183,19 @@ export function Header() {
   const authHrefs = headerAuthHrefs(query.next)
   const canSignup = signupMode.value === 'open'
 
-  const [drawerOpen, setDrawerOpen] = useState(false)
-
-  const toggleDrawer = useCallback(() => setDrawerOpen((v) => !v), [])
-  const closeDrawer = useCallback(() => setDrawerOpen(false), [])
+  const drawerOpen = navDrawerOpen.value
 
   useEffect(() => {
     if (!drawerOpen) return
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false)
+      if (e.key === 'Escape') closeNavDrawer()
     }
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
   }, [drawerOpen])
 
-  useEffect(() => {
-    setDrawerOpen(false)
-  }, [url])
+  useEffect(closeNavDrawer, [url])
+  useEffect(() => closeNavDrawer, [])
 
   useEffect(() => {
     if (!isLoggedIn) ensureStatusLoaded()
@@ -210,7 +207,7 @@ export function Header() {
         {parent && <BackLink parent={parent} />}
         <button
           class="hamburger-btn"
-          onClick={toggleDrawer}
+          onClick={toggleNavDrawer}
           aria-label="Open navigation menu"
           aria-expanded={drawerOpen}
           type="button"
@@ -232,27 +229,31 @@ export function Header() {
         )}
       </nav>
 
-      {drawerOpen && <div class="drawer-backdrop" onClick={closeDrawer} />}
+      {drawerOpen && <div class="drawer-backdrop" onClick={closeNavDrawer} />}
 
       <nav class={`nav-drawer${drawerOpen ? ' open' : ''}`} aria-hidden={!drawerOpen}>
         <div class="drawer-header">
           <span class="drawer-title">Menu</span>
-          <button class="drawer-close-btn" onClick={closeDrawer} aria-label="Close menu" type="button">
+          <button class="drawer-close-btn" onClick={closeNavDrawer} aria-label="Close menu" type="button">
             ✕
           </button>
         </div>
         {isLoggedIn ? (
-          <DrawerMenu url={url} onNavigate={closeDrawer} />
+          <DrawerMenu url={url} onNavigate={closeNavDrawer} />
         ) : (
           <>
-            <a href={authHrefs.login} class={url === '/login' ? 'active' : undefined} onClick={closeDrawer}>
+            <a
+              href={authHrefs.login}
+              class={url === '/login' ? 'active' : undefined}
+              onClick={closeNavDrawer}
+            >
               Login
             </a>
             {canSignup && (
               <a
                 href={authHrefs.signup}
                 class={url === '/signup' ? 'active' : undefined}
-                onClick={closeDrawer}
+                onClick={closeNavDrawer}
               >
                 Sign up
               </a>
@@ -260,7 +261,7 @@ export function Header() {
             <a
               href={HELP_LINK.href}
               class={url === HELP_LINK.href ? 'active' : undefined}
-              onClick={closeDrawer}
+              onClick={closeNavDrawer}
             >
               {HELP_LINK.label}
             </a>
