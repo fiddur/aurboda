@@ -143,5 +143,5 @@ export const countDone = (steps: readonly GetStartedStep[]): number => steps.fil
 /** Steps that came after accounts had finished the guide, which must not bring it back for them. */
 const ADDED_STEPS: readonly GetStartedStepId[] = ['focus', 'first_log']
 
-export const isGetStartedVisible = (input: GetStartedInput, steps: readonly GetStartedStep[]): boolean =>
-  !input.dismissed && steps.some((step) => !step.done && !ADDED_STEPS.includes(step.id))
+export const isGetStartedVisible = (input: GetStartedInput): boolean =>
+  !input.dismissed && getStartedSteps(input).some((step) => !step.done && !ADDED_STEPS.includes(step.id))

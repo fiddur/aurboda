@@ -8,7 +8,10 @@ import {
   FOCUS_CHOICES,
   focusFromHidden,
   type FocusId,
+  type FocusPatch,
   focusPatch,
+  type MenuPages,
+  samePages,
   toggleFocus,
 } from './menu-focus'
 import { type MenuSettings, type MenuSettingsPatch, useSaveMenuSettings } from './useMenuSettings'
@@ -49,8 +52,15 @@ export const useFocusTailoring = (
     },
   })
 
+  // Until the settings are read again after a failed save, they still show the lists it sent.
+  const [attempt, setAttempt] = useState<{ before: MenuPages; sent: FocusPatch } | null>(null)
+  const current =
+    status.status === 'error' && attempt && samePages(attempt, { hidden, pinned })
+      ? attempt.before
+      : { hidden, pinned }
+
   const selected = draft ?? (asking || !loaded ? [] : focusFromHidden(hidden))
-  const patch = focusPatch(selected, { hidden, pinned })
+  const patch = focusPatch(selected, current)
   const saving = status.status === 'saving'
 
   return {
@@ -64,6 +74,7 @@ export const useFocusTailoring = (
     tailor: () => {
       setDraft(selected)
       setStatus({ status: 'saving' })
+      setAttempt({ before: current, sent: patch })
       save({ ...patch, ...extra })
     },
     toggle: (id) => setDraft(toggleFocus(selected, id)),

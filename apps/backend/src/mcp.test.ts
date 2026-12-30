@@ -3280,9 +3280,8 @@ describe('MCP Server', () => {
       expect(response.status).toBe(200)
       expect(toolResult.success).toBe(true)
       expect(toolResult.data).toHaveLength(1)
-      expect((await callNoteTool(app, token, 'query_notes', { ...window, limit: 5 })).toolResult).toEqual(
-        toolResult,
-      )
+      const old = { ...window, from: `${window.from} `, limit: 5 }
+      expect((await callNoteTool(app, token, 'query_notes', old)).toolResult).toEqual(toolResult)
       expect(mutations.getNotesInRange).toHaveBeenCalledWith(
         'testuser',
         new Date('2024-01-15T00:00:00Z'),
