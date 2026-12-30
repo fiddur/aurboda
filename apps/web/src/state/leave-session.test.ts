@@ -381,14 +381,55 @@ describe('followOtherTabs', () => {
     expect(loads()).toEqual(['/login'])
   })
 
+  const startsWith = (held: AuthState) => {
+    vi.mocked(storedAuth).mockReturnValue(held)
+    tab.addEventListener.mockClear()
+    page.followOtherTabs()
+  }
+  const show = (visibilityState: 'hidden' | 'visible') => {
+    tab.visibilityState = visibilityState
+    tell(tab, 'visibilitychange')
+  }
+
   it('looks again when the tab is shown, in case it heard of nothing', () => {
+    show('hidden')
+    show('visible')
+    show('hidden')
     vi.mocked(storedAuth).mockReturnValue({})
-    tab.visibilityState = 'hidden'
-    tell(tab, 'visibilitychange')
     expect(loads()).toEqual([])
-    tab.visibilityState = 'visible'
-    tell(tab, 'visibilitychange')
+    show('visible')
     expect(loads()).toEqual(['/login'])
+  })
+
+  it('looks when a tab opened in the background is shown for the first time', () => {
+    vi.mocked(storedAuth).mockReturnValue({})
+    show('visible')
+    expect(loads()).toEqual(['/login'])
+  })
+
+  it('looks when a tab is shown that signed in itself and was hidden since', () => {
+    startsWith({})
+    vi.mocked(storedAuth).mockReturnValue(alice)
+    show('hidden')
+    vi.mocked(storedAuth).mockReturnValue({})
+    show('visible')
+    expect(loads()).toEqual(['/login'])
+  })
+
+  it('does not act while the tab is hidden, but for what it hears', () => {
+    vi.mocked(storedAuth).mockReturnValue({})
+    show('hidden')
+    expect(loads()).toEqual([])
+    otherTabStores({})
+    expect(loads()).toEqual(['/login'])
+  })
+
+  it('keeps a session the browser could not store when the tab is shown again', () => {
+    startsWith({})
+    show('hidden')
+    show('visible')
+    expect(auth.value).toBe(alice)
+    expect(loads()).toEqual([])
   })
 
   it('listens to nothing in the app, which has a session of its own', () => {

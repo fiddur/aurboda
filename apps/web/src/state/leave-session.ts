@@ -105,6 +105,8 @@ const pageForStored = (held: AuthState, user: string | undefined): string | unde
   return held.session_ended ? pageAfterSessionEnd(user) : pageAfterSignOut(user)
 }
 
+const storedUser = (): string | undefined => storedAuth().user
+
 const followStoredSession = (): void => {
   const held = storedAuth()
   const { user } = auth.value
@@ -124,15 +126,20 @@ const followStoredSession = (): void => {
  * more. A signed-out one stays, but for the login page, which goes on as whoever signed in. It loads again too,
  * so that a sign-in still under way in it does not land on the other account's page. A page opened by an emailed
  * link or a provider may not load again, and takes the change over where it is.
+ *
+ * A tab that is shown looks for itself, in case it heard of nothing, but only at what changed while it was hidden:
+ * where the storage is full, it may hold a session the browser has not stored.
  */
 export const followOtherTabs = (): void => {
   if (isEmbedded()) return
+  let known = storedUser()
   window.addEventListener('storage', ({ key }) => {
     // Without a key, everything was cleared.
     if (key === 'auth' || key === null) followStoredSession()
   })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') followStoredSession()
+    if (document.visibilityState === 'visible' && storedUser() !== known) followStoredSession()
+    known = storedUser()
   })
 }
 
