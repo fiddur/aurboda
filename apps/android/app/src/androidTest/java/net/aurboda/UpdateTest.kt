@@ -1,5 +1,6 @@
 package net.aurboda
 
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -25,7 +26,8 @@ class UpdateTest {
   private val args = InstrumentationRegistry.getArguments()
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
 
-  private val compose = createAndroidComposeRule<MainActivity>()
+  @OptIn(ExperimentalTestApi::class)
+  private val compose = createAndroidComposeRule<MainActivity>(effectsOnTheMainThread())
   private val steps = EmulatorSteps(compose, instrumentation, screenshotDir, prefix = "update-")
 
   @get:Rule

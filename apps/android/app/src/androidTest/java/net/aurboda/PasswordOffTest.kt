@@ -1,5 +1,6 @@
 package net.aurboda
 
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -38,7 +39,8 @@ class PasswordOffTest {
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
   private val serverUrl = args.getString("serverUrl")?.trimEnd('/')
 
-  private val compose = createAndroidComposeRule<MainActivity>()
+  @OptIn(ExperimentalTestApi::class)
+  private val compose = createAndroidComposeRule<MainActivity>(effectsOnTheMainThread())
   private val steps = EmulatorSteps(compose, instrumentation, screenshotDir, prefix = "password-off-")
 
   @get:Rule

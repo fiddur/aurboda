@@ -1240,6 +1240,8 @@ password as instrumentation arguments. The app reaches the host at `http://10.0.
 so the login screenshots show the "Not encrypted" line under the server URL
 ([Server URL and unencrypted servers](#server-url-and-unencrypted-servers)).
 That server carries no app, so no update prompt covers the screens; `UpdateTest` has a run of its own at the end.
+Each test makes its Compose rule with `effectsOnTheMainThread()` and waits with `waitUntil`, `settle` or `letRun`, not with
+a plain sleep, in which the app's effects stand still.
 
 `SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
 `example.invalid` to show the no-provider sentence (`login-no-provider`), then the username

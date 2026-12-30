@@ -3,6 +3,7 @@ package net.aurboda
 import android.app.NotificationManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -46,7 +47,8 @@ class SmokeTest {
   private val args = InstrumentationRegistry.getArguments()
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
 
-  private val compose = createAndroidComposeRule<MainActivity>()
+  @OptIn(ExperimentalTestApi::class)
+  private val compose = createAndroidComposeRule<MainActivity>(effectsOnTheMainThread())
   private val steps = EmulatorSteps(compose, instrumentation, screenshotDir)
 
   @get:Rule
