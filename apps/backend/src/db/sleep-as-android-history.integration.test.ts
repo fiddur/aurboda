@@ -284,16 +284,17 @@ describe('Sleep as Android sleeps', () => {
       },
     )
 
-    test('has implausible stages taken out, as any Health Connect sleep', async () => {
+    test('keeps its phases however much is deep, where a copy of it does not', async () => {
       const user = getTestUser()
       const deep = sleepRecord(SLEEP_AS_ANDROID, 'deep', {
         stages: [stage(5, START, '2026-12-11T05:00:00.000Z')],
       })
-      const { rejected } = await processHealthConnectBatch(user, 'SleepSessionRecord', [deep])
-      expect(rejected).toHaveLength(1)
-      expect((await sleeps(user))[0]?.data.stages).toEqual([
-        expect.objectContaining({ stage: 2, startTime: START }),
-      ])
+      const deepCopy = sleepRecord(GOOGLE, 'deep-copy', { stages: deep.stages })
+      const { rejected } = await processHealthConnectBatch(user, 'SleepSessionRecord', [deep, deepCopy])
+      expect(rejected).toEqual([expect.objectContaining({ origin: GOOGLE })])
+      const [session, other] = await sleeps(user)
+      expect(session.data.stages).toEqual([expect.objectContaining({ stage: 5 })])
+      expect(other.data.stages).toEqual([expect.objectContaining({ stage: 2 })])
     })
 
     test('gives way to a copy with sleep phases while it has none, and takes over once it has', async () => {
@@ -448,7 +449,7 @@ describe('Sleep as Android sleeps', () => {
 
   describe('splitSleepAsAndroidSleepsOnce', () => {
     beforeEach(async () => {
-      await query(getTestUser(), `DELETE FROM schema_migrations WHERE name = 'sleep_as_android_source_v1'`)
+      await query(getTestUser(), `DELETE FROM schema_migrations WHERE name = 'sleep_as_android_source_v2'`)
     })
 
     test('gives an overwritten row back to its session with its notes, and the copy a row of its own', async () => {
@@ -621,6 +622,24 @@ describe('Sleep as Android sleeps', () => {
       expect(rows.find((row) => row.id === withings)?.superseded_by).toBe(id)
     })
 
+    test('gives a stored session back the phases the plausibility limit took out', async () => {
+      const user = getTestUser()
+      const deep = sleepRecord(SLEEP_AS_ANDROID, 'deep', {
+        stages: [stage(5, START, '2026-12-11T05:00:00.000Z')],
+      })
+      await storeRaw(user, [deep])
+      await insertActivity(user, {
+        activity_type: 'sleep',
+        data: { ...deep, stages: [stage(2, START, '2026-12-11T05:00:00.000Z')] },
+        end_time: new Date(deep.endTime),
+        external_id: EXTERNAL_ID,
+        source: 'sleep_as_android',
+        start_time: new Date(START),
+      })
+      await splitSleepAsAndroidSleepsOnce(user)
+      expect((await sleeps(user))[0]?.data.stages).toEqual([expect.objectContaining({ stage: 5 })])
+    })
+
     test('hides a copy that started before midnight UTC', async () => {
       const user = getTestUser()
       const own = sleepRecord(SLEEP_AS_ANDROID, 'own', { startTime: '2026-12-11T00:10:00.000Z' })
@@ -684,6 +703,21 @@ describe('Sleep as Android sleeps', () => {
       const rows = await sleeps(user)
       expect(rows).toHaveLength(1)
       expect(rows[0]?.end_time).toEqual(new Date('2026-12-11T04:00:00.000Z'))
+    })
+
+    test('leaves a copy live that the user kept after deleting its session, when it runs again', async () => {
+      const user = getTestUser()
+      const own = sleepRecord(SLEEP_AS_ANDROID, 'own')
+      const copy = sleepRecord(GOOGLE, 'copy')
+      await storeRaw(user, [own, copy])
+      const id = await oldRow(user, copy)
+      await splitSleepAsAndroidSleepsOnce(user)
+      await query(user, `UPDATE activities SET deleted_at = NOW() WHERE id = $1`, [id])
+      await query(user, `DELETE FROM schema_migrations WHERE name LIKE 'sleep_as_android_source%'`)
+
+      expect(await splitSleepAsAndroidSleepsOnce(user)).toMatchObject({ skipped: false })
+      const kept = (await sleeps(user)).find((row) => row.source === 'health_connect')
+      expect(await liveIds(user)).toEqual([kept?.id])
     })
 
     test(

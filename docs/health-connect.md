@@ -216,7 +216,7 @@ The app uses Health Connect's **Changes API** with token-based tracking:
 
 Health Connect takes writes from any Android app and checks little, so Aurboda holds what arrives to a
 fixed, wide set of limits for values that cannot be true ([#1723](https://github.com/fiddur/aurboda/issues/1723)).
-The limits are the same for every app, and catch the impossible, not the unusual:
+The limits are the same for every app, apart from one exception below, and catch the impossible, not the unusual:
 
 | Kind           | Rejected when                                                                                                                    |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -229,10 +229,16 @@ three hours or more. A shorter sleep swings too much to judge, so a nap is never
 itself already holds `HeartRateVariabilityRmssdRecord` to 1–200 ms when an app writes one, so the HRV limit
 is a backstop there; it matters more for Apple Health, which enforces no range.
 
+Sleep as Android is the exception for `sleep_stages`. It tells phases from movement, and its deep sleep
+[roughly corresponds to N3 and part of N2](https://sleep.urbandroid.org/docs/sleep/sleep_tracking_theory.html), so more
+than half of a night can be deep there. Its phases are kept as written. A copy another app writes back is held to
+the limit.
+
 What a rejection does:
 
 - The **raw record is always kept**, so a changed limit can be applied later by reprocessing it. Nothing
-  already stored is reprocessed when the limits change.
+  already stored is reprocessed when the limits change. The one time it was, for
+  the phases of [Sleep as Android](#sleep-as-android) sessions, took a migration.
 - A rejected **HRV** value is not stored as a metric point.
 - A rejected **sleep** keeps its times, its asleep/awake timeline and its total sleep; only the split goes:
   light, deep and REM stages become plain "sleeping", as a Fitbit night looks.
@@ -320,8 +326,8 @@ the same start. As plain `health_connect` sleeps the session and the copy were o
 app wrote last. The session is therefore told by its writing app and its start, and the copy stays a
 `health_connect` row:
 
-- There is no provider to ask for more, so no enrichment job is queued, and implausible stages are taken out as
-  for any Health Connect sleep.
+- There is no provider to ask for more, so no enrichment job is queued.
+- Its stages are not held to the [plausibility limit](#plausibility-limits) for deep sleep.
 - Deleting the last Health Connect record of a session takes the `sleep_as_android` row and its notes with it,
   since nothing else fills that row. The copy stays, and shows again, unless you edited the session: then your
   edit stays over the copy.
@@ -331,11 +337,11 @@ app wrote last. The session is therefore told by its writing app and its start, 
   the type or moves the times would otherwise leave the other one showing.
 - Where sleeps overlap, a session with sleep phases, or one you edited, outranks the ones passed on from
   elsewhere, see [Overlapping sleeps](features/sleep.md#overlapping-sleeps).
-- Sessions stored before this are moved to the new source once at startup (the `sleep_as_android_source_v1`
+- Sessions stored before this are moved to the new source once at startup (the `sleep_as_android_source_v2`
   migration). The row keeps its id, so its notes, comments and people stay with it. Where a copy had taken the
   row over, it gets the session's title, end and data back from the raw records in the same statement, and the
-  copy a row of its own. A night you deleted stays deleted, with the content it had. A record that cannot be
-  stored is logged and passed over.
+  copy a row of its own. A night you deleted stays deleted, with the content it had, and one you
+  edited keeps the phases your edit holds. A record that cannot be stored is logged and passed over.
 
 Only sleep sessions are stored this way. Heart rate that Sleep as Android writes stays `health_connect`.
 

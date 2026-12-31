@@ -136,9 +136,11 @@ type GatedSleep = { data: Record<string, unknown>; rejected: Implausible | null 
  * A sleep's data with an implausible deep/light/REM split taken out, whether it comes as a timeline or as
  * per-stage totals; one rejection is reported, the timeline's first. A plain row gets its timeline collapsed
  * to asleep/awake rather than losing the key, since the upsert merge would keep an earlier upload's stages;
- * a row under a provider identity leaves `stages` to the provider.
+ * a row under a provider identity leaves `stages` to the provider. Sleep as Android is not judged: it tells
+ * its phases from movement, and what it calls deep takes in part of what a sleep lab calls N2.
  */
 const gateSleepData = (data: Record<string, unknown>, options: { providerIdentity: boolean }): GatedSleep => {
+  if (dataOriginOf(data) === SLEEP_AS_ANDROID_HC_ORIGIN) return { data, rejected: null }
   const timeline = gateSleepTimeline(data, options)
   const totals = gateStageTotals(timeline.data)
   return { data: totals.data, rejected: timeline.rejected ?? totals.rejected }
