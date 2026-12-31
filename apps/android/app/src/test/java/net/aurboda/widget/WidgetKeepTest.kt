@@ -528,9 +528,11 @@ class WidgetKeepTest {
         drawAll(metric, challenge)
         removals.forEachIndexed { index, (load, removal) ->
             assertEquals(removals.size - index, keptFiles().size)
-            during = removal
+            removal()
+            val left = keptFiles()
+            assertEquals(removals.size - index - 1, left.size)
             load()
-            assertEquals(removals.size - index - 1, keptFiles().size)
+            assertEquals(left, keptFiles())
         }
     }
 
