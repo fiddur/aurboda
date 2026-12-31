@@ -19,7 +19,7 @@ lost.
 
 - **Reading works** for every page that was opened on the device before. With a connection nothing is different: the
   server is always asked first, and a kept copy is never shown before its answer. A server that is silent instead of
-  away is waited for: a page opens from what is kept after 6 seconds.
+  away is waited for: a page opens from what is kept after 6 seconds, and has its data up to 15 seconds later.
 - **The web app opens**, in a new tab or from the home screen, once [the app itself is kept](#the-app-itself). Any page
   does, also one that was never opened here, which then says that it has nothing to show yet. That needs `https://`:
   browsers do not allow it for a server on plain `http://` (other than `localhost`), where only a page that is
@@ -39,7 +39,7 @@ lost.
   goal it changes is not the one it started from, and a strength session goes on
   only from its own draft on the device, never from a kept copy. What is only added, such as a new goal or a food in a
   meal, goes into the list as the server has it, and needs no question.
-- Pictures, sound recordings and map tiles are not kept.
+- Pictures, sound recordings and map tiles are not kept, nor are the sounds of [timers](activity-timers.md) in a browser.
 
 ## The app itself
 
@@ -64,7 +64,8 @@ whole on the device until all of the new one is there, so a fetch that is cut of
   without anyone signed in. When another account signs in, the first one's goes when its first page has loaded.
   A sign-out in the Android app's own settings, or another account signing in there, deletes it as well.
 - An answer that a page cannot show, such as one that an older version of the app kept, is deleted, and the page is
-  opened anew without it.
+  opened anew without it. Where that does not help, the page says that something went wrong and has a **Reload**
+  button.
 
 ## For developers
 

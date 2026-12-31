@@ -1683,7 +1683,9 @@ the running pick ending soonest, Advance at once for an unknown URL, Suggest(fal
 - **A web layout A/B without a rebuild** (#1058): the SPA is one minified bundle served by nginx
   (`/usr/share/nginx/html/assets/index-<hash>.js`, named in `GET /`). `curl` it, string-replace the
   changed helper with the old implementation, and serve the patched copy through
-  `page.setRequestInterception` + `req.respond` for `/\/assets\/index-.*\.js$/`. Only your browser
+  `page.setRequestInterception` + `req.respond` for `/\/assets\/index-.*\.js$/`, after
+  `page.setBypassServiceWorker(true)`: a signed-in page keeps the bundle, and its service worker
+  (#2803) would answer with that one. Only your browser
   sees it and nothing in the container is mutated. Minified helpers stay greppable — the right
   margin shipped as `mT=e=>e===0?14:e*45+20`, the tick clamp verbatim as
   `Math.max(3,Math.min(6,Math.floor(f/60)))`. Reproducing the reported bug with the old constants

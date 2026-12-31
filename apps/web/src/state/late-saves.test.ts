@@ -280,6 +280,7 @@ describe('an edited goal', () => {
     await submit()
     expect(window.confirm).toHaveBeenCalledOnce()
     expect(root.textContent).toContain('Not saved, since')
+    expect(client.getQueryData<UserSettingsResponse>(['userSettings'])?.goals).toEqual([steps(12_000)])
     vi.mocked(window.confirm).mockReturnValueOnce(true)
     await submit()
     expect(sent).toHaveBeenCalledWith('/user/settings', {
