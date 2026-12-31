@@ -90,7 +90,8 @@ Each time a passkey is added this way, a mail about it goes to the account's
 verified email address, and the audit log records "Passkey added" with its
 nickname. Deleting one is recorded there too, without a mail. A passkey keeps
 working after the password is changed or reset, so delete one you do not
-recognise.
+recognise, and then choose **Sign out everywhere**: deleting it does not end a
+session made with it.
 
 ### Creating passkeys in the Android app
 

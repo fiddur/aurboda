@@ -103,7 +103,7 @@ const noticeSentence = (kind: RecoveryNoticeKind, username: string): string =>
   })[kind]
 
 const SIGNED_OUT_NOTICE =
-  'Every other device and browser that was signed in, the Android app included, has been signed out. Passkeys, linked sign-in providers, API tokens and MCP connections were kept: remove any you do not recognise under Settings.'
+  'Every other device and browser that was signed in, the Android app included, has been signed out. Passkeys, linked sign-in providers, API tokens and MCP connections were kept: remove any you do not recognise under Settings, and then choose Sign out everywhere there.'
 
 export const recoveryNoticeEmail = ({
   username,

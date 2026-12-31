@@ -142,7 +142,8 @@ settings it has no MCP tool. Settings are read at every send, so a change applie
 connection gives up after a few seconds. The backend logs only "Sent <kind> mail" or the SMTP error
 class, never a recipient, a link or a token.
 
-A password reset or change, or **Sign out everywhere**, ends the account's other session tokens; API tokens, MCP sign-ins and
+A password reset or change, or **Sign out everywhere**, ends the account's other session tokens; passkeys, linked
+sign-in providers, API tokens, MCP sign-ins and
 Health Bridge devices keep working (see [account-recovery.md](account-recovery.md#existing-sessions)).
 
 ## Sign-in

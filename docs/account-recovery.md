@@ -209,7 +209,8 @@ page that set it stays signed in: the answer carries a new session token. When a
 has signed out or in to another account since, the page follows the browser instead: it goes to the login
 page, or loads again as that account. **Passkeys**, linked
 **sign-in providers**, **API tokens**, **MCP sign-ins** and **Health Bridge devices** keep working; remove any
-you do not recognise under **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
+you do not recognise under **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. Then choose
+**Sign out everywhere**: removing a passkey or a provider does not end a session made with it. A recovery sign-in without a new password (to add a passkey) ends nothing.
 The browsers that are signed out also stop getting push notifications ([how](features/notifications.md#browser-push)).
 
 A browser whose session was ended goes to the login page with "You were signed out", which says to try the

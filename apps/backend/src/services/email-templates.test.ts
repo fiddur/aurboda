@@ -83,6 +83,7 @@ describe('messages', () => {
       for (const part of [message.text, message.html]) {
         expect(part).toContain('the Android app included, has been signed out')
         expect(part).toContain('Passkeys, linked sign-in providers, API tokens and MCP connections were kept')
+        expect(part).toContain('and then choose Sign out everywhere')
       }
     }
     const signIn = recoveryNoticeEmail({ kind: 'recovery_sign_in', username: 'alice' })
