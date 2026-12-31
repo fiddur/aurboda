@@ -151,7 +151,7 @@ describe('the pools of getDbForUser', () => {
 
     for (const user of users) {
       const db = await getDbForUser(user)
-      await Promise.all(Array.from({ length: 5 }, () => db.query('SELECT pg_sleep(0.02)')))
+      await Promise.all(Array.from({ length: 5 }, () => db.query('SELECT pg_sleep(0.1)')))
     }
 
     const held = await admin.query<{ count: number }>(

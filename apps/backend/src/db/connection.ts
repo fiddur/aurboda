@@ -42,6 +42,9 @@ const USER_POOL_MAX = 5
 const POOL_IDLE_TIMEOUT_MS = 30_000
 const POOL_CONNECTION_TIMEOUT_MS = 30_000
 
+/** Without it, a query waiting on a host that is gone never ends, and keeps its place in `userConnections`. */
+const POOL_KEEPALIVE_DELAY_MS = 60_000
+
 const userConnections = createConnectionBudget(
   userConnectionsMax(process.env.USER_DB_CONNECTIONS_MAX, USER_POOL_MAX),
 )
@@ -403,6 +406,8 @@ export const getDbForUser = (
           connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS,
           database: userDbName(user),
           idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
+          keepAlive: true,
+          keepAliveInitialDelayMillis: POOL_KEEPALIVE_DELAY_MS,
           max: USER_POOL_MAX,
         },
         user,
