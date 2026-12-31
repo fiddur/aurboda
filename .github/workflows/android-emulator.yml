@@ -128,8 +128,6 @@ jobs:
           printf '{"versionCode":%s,"versionName":"1.0.%s"}\n' "$UPDATE_VERSION_CODE" "$UPDATE_VERSION_CODE" > ../../emulator-update/version.json
           ./gradlew assembleGithubDebug assembleGithubDebugAndroidTest
 
-      # The server is on plain http, where a page gets no service worker. The WebView of this image reads
-      # its switches from webview-command-line, and with this one OfflineTest finds what an https server gives.
       - name: Run the instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -144,7 +142,6 @@ jobs:
             adb logcat -c
             adb shell settings put global hide_error_dialogs 1
             adb shell rm -rf "$SCREENSHOT_DIR"
-            adb shell "echo '_ --unsafely-treat-insecure-origin-as-secure=http://10.0.2.2:$BACKEND_PORT' > /data/local/tmp/webview-command-line && chmod 644 /data/local/tmp/webview-command-line"
             ./gradlew connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.serverUrl="http://10.0.2.2:$BACKEND_PORT" -Pandroid.testInstrumentationRunnerArguments.username="$TEST_USER" -Pandroid.testInstrumentationRunnerArguments.password="$TEST_PASSWORD" -Pandroid.testInstrumentationRunnerArguments.screenshotDir="$SCREENSHOT_DIR" || touch ../../emulator-tests-failed
             mkdir -p ../../emulator-output
             cp -r app/build/reports/androidTests ../../emulator-output/test-report || true

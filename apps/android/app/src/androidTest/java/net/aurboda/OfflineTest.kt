@@ -21,15 +21,65 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+
+private const val RELAY_PORT = 8098
+
+/**
+ * Passes on to [server] what comes in on this device's own [RELAY_PORT]: the server is on plain http, where a page has a
+ * service worker only when its address is the device's own. Closed, it refuses connections and ends those under way.
+ */
+private class Relay(private val server: URL) : AutoCloseable {
+  private val listener = ServerSocket(RELAY_PORT, 64, InetAddress.getByName("127.0.0.1"))
+  private val sockets = ConcurrentHashMap.newKeySet<Socket>()
+
+  init {
+    thread(isDaemon = true) {
+      while (!listener.isClosed) {
+        runCatching { listener.accept() }.onSuccess { client -> thread(isDaemon = true) { connect(client) } }
+      }
+    }
+  }
+
+  private fun connect(client: Socket) {
+    val upstream = Socket()
+    val both = listOf(client, upstream)
+    sockets += both
+    runCatching {
+      if (listener.isClosed) return@runCatching
+      upstream.connect(InetSocketAddress(server.host, if (server.port == -1) server.defaultPort else server.port), 10_000)
+      val answers = thread(isDaemon = true) { pass(upstream, client) }
+      pass(client, upstream)
+      answers.join()
+    }
+    both.forEach(Socket::close)
+    sockets -= both.toSet()
+  }
+
+  private fun pass(from: Socket, to: Socket) {
+    runCatching { from.getInputStream().copyTo(to.getOutputStream()) }
+    runCatching { to.shutdownOutput() }
+  }
+
+  override fun close() {
+    listener.close()
+    sockets.forEach(Socket::close)
+  }
+}
 
 /**
  * Opens Goals in the app with a goal of its own, waits until the page has kept itself and what it loaded, switches
  * airplane mode on and opens it again: the page comes from the device, and says so. A page that was never opened comes
- * up too, without its data. Back online the page goes on, and logging out deletes what was kept. The server's address
- * has to count as secure in the WebView, else pages have no service worker: the workflow that runs this
- * (.github/workflows/android-emulator.yml) sees to it. Without its arguments it is skipped.
+ * up too, without its data. Back online the page goes on, and logging out deletes what was kept. The app reaches the
+ * server through a [Relay], which goes when airplane mode comes. Without its arguments it is skipped.
  */
 @RunWith(AndroidJUnit4::class)
 class OfflineTest {
@@ -46,9 +96,12 @@ class OfflineTest {
   val rules: RuleChain =
     RuleChain.outerRule(grantedPermissions(instrumentation)).around(signedOutAtStart(instrumentation)).around(compose)
 
+  private var relay: Relay? = null
+
   /** Whatever happened, since the tests after this one need the network. */
   @After
   fun goOnline() {
+    relay?.close()
     steps.shell("cmd connectivity airplane-mode disable")
     val deadline = SystemClock.uptimeMillis() + NETWORK_TIMEOUT_MS
     while (connectivity.activeNetwork == null && SystemClock.uptimeMillis() < deadline) Thread.sleep(500)
@@ -58,8 +111,10 @@ class OfflineTest {
   fun pagesOpenInAirplaneMode() {
     val serverUrl = args.getString("serverUrl")?.trimEnd('/')
     assumeTrue("serverUrl argument", serverUrl != null)
-    val server = serverUrl!!
-    val (user, password) = signUpWithAGoal(EmulatorApi(server))
+    val (user, password) = signUpWithAGoal(EmulatorApi(serverUrl!!))
+    val relayed = URL(serverUrl)
+    relay = Relay(relayed)
+    val server = "http://127.0.0.1:$RELAY_PORT"
 
     steps.logIn(server, user, password)
     steps.settle()
@@ -70,6 +125,7 @@ class OfflineTest {
     steps.screenshot("goals-online")
 
     leavePage()
+    relay?.close()
     airplaneMode(on = true)
     openPage("/goals")
     steps.inPage {
@@ -90,6 +146,7 @@ class OfflineTest {
     steps.screenshot("never-opened-page")
 
     airplaneMode(on = false)
+    relay = Relay(relayed)
     steps.inPage(BACK_TIMEOUT_MS) { assertFalse("the notice, back online", noticeText().contains(NO_CONNECTION)) }
     steps.screenshot("back-online")
 
@@ -161,9 +218,6 @@ class OfflineTest {
 
   /** The page's code is about 500 files, which an emulator takes a while to fetch and store. */
   private fun waitUntilKept() = steps.inPage(FILL_TIMEOUT_MS) {
-    check(steps.runInPage("return window.isSecureContext") == "true") {
-      "the server's address does not count as secure in this WebView, so no page is kept (see docs/android-app.md, Emulator runs)"
-    }
     val held = JSONObject(JSONTokener(steps.runInPage(WHAT_IS_KEPT)).nextValue() as String)
     val keys = held.optJSONArray("keys")?.toString().orEmpty()
     check(held.optBoolean("shell") && held.optBoolean("worker") && "userSettings" in keys && "goalsProgress" in keys) {

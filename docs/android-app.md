@@ -1348,10 +1348,9 @@ back on in a `finally`, and the test fails when that does not work, so the other
 the app itself and its answers, and switches airplane mode on. Goals then opens from the device with the goal and the line
 that says so (`goals-in-airplane-mode`), and Sleep, which was never opened, comes up without data (`never-opened-page`).
 With airplane mode off the line goes (`back-online`), and **Log Out** deletes what was kept (`logged-out`; its
-screenshots are prefixed `offline-`). Airplane mode is switched off again whatever happens. A page on plain `http://` has no
-service worker, so the workflow has the WebView treat the server as secure: it writes
-`--unsafely-treat-insecure-origin-as-secure=http://10.0.2.2:8080` to `/data/local/tmp/webview-command-line`, which a
-WebView reads on a debuggable system image only. Without that the test fails and says so.
+screenshots are prefixed `offline-`). Airplane mode is switched off again whatever happens. A page on plain `http://` has a
+service worker only when its address is the device's own, so the app reaches the server through a relay on
+`127.0.0.1` in the test, which goes when airplane mode comes.
 
 `UpdateTest` updates the app from its server. After the run of the other tests,
 `scripts/android-emulator-update-run.sh` copies a second debug build, version `1.0.1000000`, and its
