@@ -515,17 +515,22 @@ class WidgetKeepTest {
         }
     }
 
-    @Test
-    fun `a removed widget keeps nothing, also when it is removed during a load`() = runTest {
+    /** Every data widget, all with something kept: what loads it, and what removes it. */
+    private suspend fun removals(): List<Pair<suspend () -> Unit, () -> Unit>> {
         val (metric, challenge) = placeMetric() to placeChallenge()
         val sleep = placeSleep()
-        val removals = listOf<Pair<suspend () -> Unit, () -> Unit>>(
+        drawAll(metric, challenge)
+        return listOf(
             suspend { drawMetric(metric) } to { remove(metric).also { MetricWidgetProvider().onDeleted(context, intArrayOf(metric)) } },
             suspend { drawChallenge(challenge) } to { remove(challenge).also { ChallengeWidgetProvider().onDeleted(context, intArrayOf(challenge)) } },
             suspend { drawSleep() } to { remove(sleep).also { LastSleepWidgetProvider().onDisabled(context) } },
             suspend { goalRows().let {} } to { remove(goalsWidget).also { HrZoneWidgetProvider().onDisabled(context) } },
         )
-        drawAll(metric, challenge)
+    }
+
+    @Test
+    fun `a removed widget keeps nothing, also when it is loaded once more`() = runTest {
+        val removals = removals()
         removals.forEachIndexed { index, (load, removal) ->
             assertEquals(removals.size - index, keptFiles().size)
             removal()
@@ -533,6 +538,22 @@ class WidgetKeepTest {
             assertEquals(removals.size - index - 1, left.size)
             load()
             assertEquals(left, keptFiles())
+        }
+    }
+
+    @Test
+    fun `a widget removed during a load keeps nothing`() = runTest {
+        val removals = removals()
+        removals.forEachIndexed { index, (load, removal) ->
+            assertEquals(removals.size - index, keptFiles().size)
+            var isRemoved = false
+            during = {
+                if (!isRemoved) removal()
+                isRemoved = true
+            }
+            load()
+            assertTrue(isRemoved)
+            assertEquals(removals.size - index - 1, keptFiles().size)
         }
     }
 

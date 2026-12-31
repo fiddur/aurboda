@@ -81,7 +81,7 @@ const setup = () => {
   }
   const look = () => looks.splice(0).forEach((run) => run())
   const comeBack = () => back.forEach((listener) => listener())
-  return { ask, busy, comeBack, reachable, renewal, shows }
+  return { ask, busy, client, comeBack, reachable, renewal, shows }
 }
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 1))
 
@@ -214,6 +214,14 @@ describe('a save that replaces what the server has', () => {
     page.ask.mockReturnValue(true)
     await save()
     expect(page.ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not wait or ask for data that the page went on from', async () => {
+    const day = page.shows('meals', 'yesterday')
+    day.leave()
+    page.client.removeQueries({ queryKey: ['meals', 'yesterday'] })
+    await save()
+    expect(page.ask).not.toHaveBeenCalled()
   })
 
   it('fails as any other without a connection', async () => {

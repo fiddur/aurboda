@@ -83,6 +83,9 @@ A new query is kept without doing anything. What to think of:
 - **A PUT or PATCH with axios** is guarded without doing anything. One with `fetch` first awaits
   `pageRenewal.mayReplace(pageRenewal.visit())`. A save that itself makes sure that nothing newer is lost says
   `replaces_knowingly: true` in its axios options.
+- **A save that is sent later than the change was made** (after a pause, in a queue, as the page goes) may be sent
+  when another page is open. Take `pageRenewal.visit()` when the change is made, and pass it on as
+  `from_page: () => page`.
 - **A save nobody asked for** (a default carried over, a time zone taken from the browser) does not happen while
   `keptQueries.showsKept(key)` says that what it was decided on is a kept copy.
 - **`setQueryData` does not change what is kept.** Only the server's answer to the query does, so invalidate the

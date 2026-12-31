@@ -95,7 +95,7 @@ export function Dashboard() {
     staleTime: 5 * 60 * 1000,
   })
 
-  const draft = useDashboardDraft('home', (_key, config) => saveDashboard(config), {
+  const draft = useDashboardDraft('home', (_key, config, options) => saveDashboard(config, options), {
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       alert('Failed to save the dashboard. Please try again.')

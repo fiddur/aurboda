@@ -22,6 +22,8 @@ import {
 } from '@aurboda/api-spec'
 import axios from 'axios'
 
+import type { SaveOptions } from '../replacing'
+
 import { API_URL } from '../../config'
 import { auth } from '../auth'
 import { buildArticlesAtomUrl, buildOfficialFeedAtomUrl, buildPublicTagAtomUrl } from './blogUrls'
@@ -46,9 +48,11 @@ export const createSharedDashboard = async (body: CreateSharedDashboardBody): Pr
 export const updateSharedDashboard = async (
   id: string,
   body: UpdateSharedDashboardBody,
+  options?: SaveOptions,
 ): Promise<SharedDashboard> => {
   const response = await axios.put<SharedDashboardResponse>(`${API_URL}/shared-dashboards/${id}`, body, {
     headers: authHeaders(),
+    ...options,
   })
   if (!response.data.dashboard) throw new Error(response.data.error ?? 'Failed to update shared dashboard')
   return response.data.dashboard

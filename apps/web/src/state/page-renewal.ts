@@ -51,7 +51,7 @@ export interface PageRenewal {
   changed: () => void
   /** The person clicked or typed, so a save may ask again. */
   acted: () => void
-  /** The page as it is now, for a save that starts now and may be sent when another one is open. */
+  /** The page as it is now, for a change that is made now and may be sent when another one is open. */
   visit: () => PageVisit
   /** Rejects where a save from the page would replace what the server has with what was made from an older copy. */
   mayReplace: (page: PageVisit) => Promise<void>
@@ -143,8 +143,10 @@ export const createPageRenewal = ({
           lookLater()
         }),
         // One that is waited for may also fail, or be left.
-        followed.getQueryCache().subscribe(({ query }) => {
-          if (query.isActive() && onlyKept(query)) page.kept.add(query)
+        followed.getQueryCache().subscribe(({ query, type }) => {
+          // The page went on to other data, such as the next day's: nothing answers this one any more.
+          if (type === 'removed') page.kept.delete(query)
+          else if (query.isActive() && onlyKept(query)) page.kept.add(query)
           lookLater()
         }),
         // What is unsaved now is saved by the time the queries have their answers.

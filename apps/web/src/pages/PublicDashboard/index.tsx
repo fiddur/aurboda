@@ -71,19 +71,23 @@ function OwnerSharedDashboard({ username, slug }: { username: string; slug: stri
   const share = listQuery.data?.find((d) => d.slug === slug)
   usePageTitle(share?.name)
 
-  const draft = useDashboardDraft(share?.id ?? '', (id, config) => updateSharedDashboard(id, { config }), {
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: ['sharedDashboards'] })
-      alert('Failed to save the dashboard. Please try again.')
+  const draft = useDashboardDraft(
+    share?.id ?? '',
+    (id, config, options) => updateSharedDashboard(id, { config }, options),
+    {
+      onError: () => {
+        void queryClient.invalidateQueries({ queryKey: ['sharedDashboards'] })
+        alert('Failed to save the dashboard. Please try again.')
+      },
+      onSaved: async (_id, updated) => {
+        await patchCachedSharedDashboard(queryClient, updated.id, {
+          config: updated.config,
+          updated_at: updated.updated_at,
+        })
+        void refetchBoardData(queryClient, updated.id)
+      },
     },
-    onSaved: async (_id, updated) => {
-      await patchCachedSharedDashboard(queryClient, updated.id, {
-        config: updated.config,
-        updated_at: updated.updated_at,
-      })
-      void refetchBoardData(queryClient, updated.id)
-    },
-  })
+  )
 
   if (listQuery.isLoading) {
     return (

@@ -667,8 +667,11 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
   const [outages, setOutages] = useState(0)
   const serverNoteRef = useRef<NoteDetail | undefined>(undefined)
   const shownFormRef = useRef<EntryForm | undefined>(undefined)
-  /** The draft in use of an entry that could not be loaded: what the server has is not known yet. */
-  const blindDraftRef = useRef<EntryDraft | undefined>(undefined)
+  /**
+   * The draft in use where the entry was not loaded, or is not the version the draft was made from. It meets the
+   * server's version before it is saved.
+   */
+  const unmetDraftRef = useRef<EntryDraft | undefined>(undefined)
   const [form, setForm] = useState<EntryForm>(() => emptyEntryForm())
   const formRef = useRef(form)
   formRef.current = form
@@ -699,7 +702,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
 
   /** Nothing was changed here since the entry was loaded, or it could not be loaded at all. */
   const isUntouched = () =>
-    blindDraftRef.current === undefined &&
+    unmetDraftRef.current === undefined &&
     changesRef.current.length === 0 &&
     (shownFormRef.current === undefined || formRef.current === shownFormRef.current)
 
@@ -746,7 +749,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
       const { current: before } = serverNoteRef
       keepNote({ ...before, ...note, replies: before?.replies ?? note.replies })
       setThreadRoot((current) => current ?? { ...note, replies: [] })
-      clearDraftIfConfirmed(storage, draftKey(), sent)
+      clearDraftIfConfirmed(storage, draftKey(), sent, note.updated_at)
       void queryClient.invalidateQueries({ queryKey: JOURNAL_KEY })
     },
     [queryClient, storage],
@@ -787,7 +790,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
           await createEntry(sent)
           return { kind: 'saved' }
         }
-        if (blindDraftRef.current && !(await meetServer(idRef.current, sent))) return { kind: 'conflict' }
+        if (unmetDraftRef.current && !(await meetServer(idRef.current, sent))) return { kind: 'conflict' }
         const changesBefore = changesRef.current.length
         const result = await updateJournalEntry(
           idRef.current,
@@ -816,11 +819,13 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
   const meetServer = async (id: string, sent: EntryForm): Promise<boolean> => {
     const changesBefore = changesRef.current.length
     const note = await fetchNote(id, browserTimezone() ?? undefined)
-    const basedOn = blindDraftRef.current?.based_on
-    blindDraftRef.current = undefined
+    const basedOn = unmetDraftRef.current?.based_on
+    unmetDraftRef.current = undefined
     const serverForm = showAround(note)
     mergeSince(note.attachments ?? [], changesBefore)
     if (note.updated_at === basedOn || sameEntry(sent, serverForm)) return true
+    // The version shown is no base for the draft until the person has chosen.
+    updatedAtRef.current = basedOn
     conflictChangesBeforeRef.current = changesBefore
     setConflict(note)
     return false
@@ -837,7 +842,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
     (next: EntryForm) => {
       formRef.current = next
       setForm(next)
-      const basedOn = updatedAtRef.current ?? blindDraftRef.current?.based_on
+      const { based_on: basedOn } = unmetDraftRef.current ?? { based_on: updatedAtRef.current }
       saveDraft(storage, {
         ...(basedOn ? { based_on: basedOn } : {}),
         edited_at: Date.now(),
@@ -864,7 +869,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
       .then((note) => {
         const again = shownFormRef.current !== undefined
         if (cancelled) return
-        if (blindDraftRef.current) return void autosaver.flush()
+        if (unmetDraftRef.current) return void autosaver.flush()
         if (again && !isUntouched()) return
         const serverForm = showAround(note)
         setForm(serverForm)
@@ -879,7 +884,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
         setLoaded(true)
       })
       .catch((error: unknown) => {
-        if (cancelled || shownFormRef.current || blindDraftRef.current) return
+        if (cancelled || shownFormRef.current || unmetDraftRef.current) return
         const draft = loadDraft(storage, initialId)
         if (draft) setOffer(draft)
         setLoadError(isUnreachable(error) ? 'away' : 'gone')
@@ -893,7 +898,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
   useEffect(
     () =>
       serverReach.onBack(() => {
-        if (blindDraftRef.current) void autosaver.flush()
+        if (unmetDraftRef.current) void autosaver.flush()
         else if (initialId !== undefined && isUntouched()) setOutages((count) => count + 1)
       }),
     [autosaver, initialId],
@@ -958,13 +963,15 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
 
   const takeOffer = () => {
     if (!offer) return
-    if (initialId !== undefined && !shownFormRef.current) {
-      blindDraftRef.current = offer
+    const madeFromOther = offer.based_on !== undefined && offer.based_on !== updatedAtRef.current
+    if (initialId !== undefined && (!shownFormRef.current || madeFromOther)) {
+      unmetDraftRef.current = offer
       setLoaded(true)
     }
     edit(offer.form)
     setOffer(undefined)
     startEditing(false)
+    if (unmetDraftRef.current) void autosaver.flush()
   }
 
   const discardOffer = () => {

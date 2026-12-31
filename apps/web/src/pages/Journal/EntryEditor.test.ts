@@ -88,6 +88,10 @@ const type = (text: string) =>
     title()!.dispatchEvent(new Event('input', { bubbles: true }))
   })
 
+const press = (label: string) =>
+  act(() => [...root.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
+const DRAFT_KEY = 'aurboda.journal.draft.n1'
+
 const goAway = async () => {
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
   await serverReach.check()
@@ -171,12 +175,10 @@ describe('a draft taken up while its entry could not be loaded', () => {
   const keepDraft = (text: string, based_on?: string) => {
     const form = { ...formFromNote(note(text)) }
     mocks.stored.set(
-      'aurboda.journal.draft.n1',
+      DRAFT_KEY,
       JSON.stringify({ based_on, edited_at: Date.parse('2026-12-01T12:00:00Z'), form, key: 'n1' }),
     )
   }
-  const press = (label: string) =>
-    act(() => [...root.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
   const openAway = async () => {
     await goAway()
     await open('n1')
@@ -247,6 +249,89 @@ describe('a draft taken up while its entry could not be loaded', () => {
     await settle()
     expect(title()?.value).toBe('Draft')
     expect(root.querySelector('.journal-conflict')).not.toBeNull()
+  })
+})
+
+describe('a draft of an entry that was loaded', () => {
+  const FIRST = '2026-12-01T10:00:00Z'
+  const LATER = '2026-12-02T10:00:00Z'
+  const keepDraft = (text: string, edited_at: string, based_on: string | undefined = FIRST) =>
+    mocks.stored.set(
+      DRAFT_KEY,
+      JSON.stringify({
+        based_on,
+        edited_at: Date.parse(edited_at),
+        form: formFromNote(note(text)),
+        key: 'n1',
+      }),
+    )
+  const offer = () => root.querySelector('.journal-offer')
+  const conflict = () => root.querySelector('.journal-conflict')
+  const saved = (text: string) =>
+    vi
+      .mocked(updateJournalEntry)
+      .mockResolvedValue({ kind: 'saved', note: note(text, '2026-12-04T10:00:00Z') })
+
+  it.each([
+    ['before', '2026-12-01T12:00:00Z'],
+    ['after', '2026-12-03T12:00:00Z'],
+  ])('asks which to keep when it was last changed %s another version was saved', async (_when, edited_at) => {
+    keepDraft('Draft', edited_at)
+    vi.mocked(fetchNote).mockResolvedValue(note('Theirs', LATER))
+    await open('n1')
+    expect(title()?.value).toBe('Theirs')
+    await press('Use it')
+    await settle()
+    expect(updateJournalEntry).not.toHaveBeenCalled()
+    expect(title()?.value).toBe('Draft')
+    expect(conflict()?.textContent).toContain('Theirs')
+    saved('Draft')
+    await press('Keep mine')
+    await settle()
+    expect(updateJournalEntry).toHaveBeenCalledExactlyOnceWith(
+      'n1',
+      expect.objectContaining({ expected_updated_at: LATER, title: 'Draft' }),
+    )
+  })
+
+  it('still asks after the page was left without a choice, whatever was typed meanwhile', async () => {
+    keepDraft('Draft', '2026-12-01T12:00:00Z')
+    vi.mocked(fetchNote).mockResolvedValue(note('Theirs', LATER))
+    await open('n1')
+    await press('Use it')
+    await settle()
+    await type('Draft and more')
+    await act(() => render(null, root))
+    await open('n1')
+    await press('Use it')
+    await settle()
+    expect(title()?.value).toBe('Draft and more')
+    expect(conflict()?.textContent).toContain('Theirs')
+    expect(updateJournalEntry).not.toHaveBeenCalled()
+  })
+
+  it('is saved like any change when the entry is still the version it was made from', async () => {
+    keepDraft('Draft', '2026-12-01T12:00:00Z')
+    vi.mocked(fetchNote).mockResolvedValue(note('First', FIRST))
+    await open('n1')
+    await press('Use it')
+    saved('Draft')
+    await act(() => void title()!.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+    await settle()
+    expect(conflict()).toBeNull()
+    expect(fetchNote).toHaveBeenCalledOnce()
+    expect(updateJournalEntry).toHaveBeenCalledExactlyOnceWith(
+      'n1',
+      expect.objectContaining({ expected_updated_at: FIRST, title: 'Draft' }),
+    )
+  })
+
+  it('goes without a word when its save had landed', async () => {
+    keepDraft('Draft', '2026-12-01T12:00:00Z')
+    vi.mocked(fetchNote).mockResolvedValue(note('Draft', LATER))
+    await open('n1')
+    expect(offer()).toBeNull()
+    expect(mocks.stored.size).toBe(0)
   })
 })
 

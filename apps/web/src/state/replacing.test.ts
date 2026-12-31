@@ -49,6 +49,16 @@ describe('guardReplacing', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it('goes by the page the change was made in when that is given, and changes that one', async () => {
+    page = visit()
+    await setup().patch('/list', {}, { from_page: () => old })
+    expect(mayReplace).toHaveBeenCalledOnce()
+    expect(mayReplace.mock.lastCall?.[0]).toBe(old)
+    page = old
+    await setup().patch('/list', {}, { from_page: () => visit() })
+    expect(mayReplace).toHaveBeenCalledOnce()
+  })
+
   it('leaves other requests, and pages without a kept copy, alone', async () => {
     const client = setup()
     await client.get('/list')

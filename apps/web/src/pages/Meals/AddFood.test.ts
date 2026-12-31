@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   updateMealApi: vi.fn(),
 }))
 vi.mock('../../state/api', () => mocks)
+vi.mock('../../state/auth', () => ({ auth: { value: { token: 'token', user: 'maja' } } }))
 vi.mock('../EntityDetail/LocationInfo', () => ({ LocationInfo: () => null, MEAL_LOCATION_WINDOW_MS: 0 }))
 vi.mock('../EntityDetail/NotesSection', () => ({ NotesSection: () => null }))
 vi.mock('../Journal/JournalEntryRefs', () => ({ JournalEntryRefs: () => null }))
@@ -208,14 +209,18 @@ describe('AddFood', () => {
     meal.food_items = [appleRow, pear, { name: 'Soup' }]
     await click(button('Add to Lunch'))
     expect(mocks.updateMealApi).toHaveBeenCalledTimes(1)
-    expect(mocks.updateMealApi).toHaveBeenCalledWith('m1', {
-      food_items: [
-        appleRow,
-        pear,
-        { name: 'Soup', quantity: undefined, unit: undefined },
-        { food_item_id: 'bun', name: 'Bun', quantity: 2, unit: 'st' },
-      ],
-    })
+    expect(mocks.updateMealApi).toHaveBeenCalledWith(
+      'm1',
+      {
+        food_items: [
+          appleRow,
+          pear,
+          { name: 'Soup', quantity: undefined, unit: undefined },
+          { food_item_id: 'bun', name: 'Bun', quantity: 2, unit: 'st' },
+        ],
+      },
+      { replaces_knowingly: true },
+    )
   })
 
   it('counts the amount in another unit', async () => {

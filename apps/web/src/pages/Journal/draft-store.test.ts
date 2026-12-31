@@ -68,6 +68,17 @@ describe('the draft store', () => {
     expect(loadDraft(storage, 'abc')).toBeUndefined()
   })
 
+  test('newer typing than what the server confirmed is from then on made from that version', () => {
+    const storage = memory()
+    saveDraft(storage, { based_on: 'v1', edited_at: 5, form: { ...form, content: 'Walked on' }, key: 'abc' })
+    clearDraftIfConfirmed(storage, 'abc', form, 'v2')
+    expect(loadDraft(storage, 'abc')).toMatchObject({
+      based_on: 'v2',
+      edited_at: 5,
+      form: { content: 'Walked on' },
+    })
+  })
+
   test('keeps no picture still on its way, since its upload ends with the page', () => {
     const storage = memory()
     const uploading = { ...form, content: `Walked to the lake\n${uploadPlaceholder('lake.jpg')}\n` }
@@ -119,6 +130,13 @@ describe('draftToOffer', () => {
     expect(
       draftToOffer(draft, { form: { ...form, content: 'Newer' }, updated_at: '2026-11-20T11:00:00Z' }),
     ).toBeUndefined()
+  })
+
+  test('one that knows its version whenever it says something else, however old it is', () => {
+    const known = { ...draft, based_on: '2026-11-20T09:00:00Z' }
+    const theirs = { form: { ...form, content: 'Theirs' }, updated_at: '2026-11-20T11:00:00Z' }
+    expect(draftToOffer(known, theirs)).toBe(known)
+    expect(draftToOffer(known, { ...theirs, form })).toBeUndefined()
   })
 
   test('a new entry offers any draft with words in it', () => {

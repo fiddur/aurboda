@@ -1,9 +1,12 @@
 import { DEFAULT_APP_TABS, type OnboardingStepId, type UserSettingsResponse } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import type { PageVisit } from '../state/page-renewal'
+
 import { tellAppMenuChanged } from '../embed'
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
+import { pageRenewal } from '../state/kept'
 
 const SETTINGS_KEY = ['userSettings'] as const
 const SAVE_KEY = ['menu-settings'] as const
@@ -64,7 +67,8 @@ export const useSaveMenuSettings = (
 ) => {
   const queryClient = useQueryClient()
   const mutation = useMutation({
-    mutationFn: (patch: MenuSettingsPatch) => updateUserSettings(patch),
+    mutationFn: ({ page, patch }: { page: PageVisit; patch: MenuSettingsPatch }) =>
+      updateUserSettings(patch, { from_page: () => page }),
     onError: (err) => handlers.onError?.(err),
     onSettled: () => {
       if (queryClient.isMutating({ mutationKey: SAVE_KEY }) > 1) return
@@ -82,6 +86,6 @@ export const useSaveMenuSettings = (
     queryClient.setQueryData<UserSettingsResponse>(SETTINGS_KEY, (current) =>
       current ? { ...current, ...shown } : current,
     )
-    mutation.mutate(patch)
+    mutation.mutate({ page: pageRenewal.visit(), patch })
   }
 }

@@ -7,6 +7,7 @@ import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import type { RecipeMealRow } from '../../components/recipeAmount'
+import type { PageVisit } from '../../state/page-renewal'
 
 import { AtLeast } from '../../components/AtLeast'
 import { ConfirmButton } from '../../components/ConfirmButton'
@@ -23,6 +24,7 @@ import {
   type FoodItemEntity,
   updateMealApi,
 } from '../../state/api'
+import { pageRenewal } from '../../state/kept'
 import { useHeldPage } from '../../state/page-hold'
 import { createDebouncedFlusher } from '../../utils/debouncedFlusher'
 import { usePageTitle } from '../../utils/pageTitle'
@@ -505,7 +507,7 @@ export function MealDetail() {
 
   // Stable ref to the latest save callback so the debounced flushers always
   // invoke the most recent closure rather than one captured at first render.
-  const saveRef = useRef<(body: UpdateMealBody) => void>(() => {})
+  const saveRef = useRef<(body: UpdateMealBody, page: PageVisit) => void>(() => {})
   const savesInFlightRef = useRef(new Set<Promise<boolean>>())
   const latestSaveRef = useRef(new Map<string, UpdateMealBody>())
   // The fields whose latest save failed.
@@ -515,8 +517,12 @@ export function MealDetail() {
   // qty/unit typing), meal_type custom edits debounce 600 ms too. Both
   // flush synchronously on unmount so navigating away mid-debounce doesn't
   // drop the user's last edit (the bug behind "Back doesn't show new item").
+  // Each keeps the page of the edit: by the time the flushed save is sent, another one is open.
   const itemsFlusherRef = useRef(
-    createDebouncedFlusher<UpdateMealBody>(FOOD_ITEM_DEBOUNCE_MS, (body) => saveRef.current(body)),
+    createDebouncedFlusher<{ body: UpdateMealBody; page: PageVisit }>(
+      FOOD_ITEM_DEBOUNCE_MS,
+      ({ body, page }) => saveRef.current(body, page),
+    ),
   )
   // Serialized last-saved food_items body — used by commitItems to de-dupe
   // identical-payload schedules so on-load backfills don't trigger writes.
@@ -528,7 +534,10 @@ export function MealDetail() {
   /** Bumped when the rows are replaced, so each one starts over with its new food. */
   const [itemsVersion, setItemsVersion] = useState(0)
   const mealTypeFlusherRef = useRef(
-    createDebouncedFlusher<string>(FOOD_ITEM_DEBOUNCE_MS, (v) => saveRef.current({ meal_type: v })),
+    createDebouncedFlusher<{ meal_type: string; page: PageVisit }>(
+      FOOD_ITEM_DEBOUNCE_MS,
+      ({ meal_type, page }) => saveRef.current({ meal_type }, page),
+    ),
   )
 
   // No unmount-time invalidate of ['meals']: every save mutation already
@@ -598,9 +607,10 @@ export function MealDetail() {
   }, [meal?.food_items, items])
 
   const updateMutation = useMutation({
-    mutationFn: (body: UpdateMealBody) => updateMealApi(id, body),
+    mutationFn: ({ body, page }: { body: UpdateMealBody; page: PageVisit }) =>
+      updateMealApi(id, body, { from_page: () => page }),
     onError: (err: Error) => setSaveError(err.message ?? 'Save failed'),
-    onSuccess: (saved, { food_items }) => {
+    onSuccess: (saved, { body: { food_items } }) => {
       if (food_items) {
         storedItemsRef.current = serializedItems(saved.food_items)
         if (JSON.stringify({ food_items }) === unsavedItemsRef.current) unsavedItemsRef.current = null
@@ -627,13 +637,13 @@ export function MealDetail() {
     },
   })
 
-  const save = (body: UpdateMealBody) => {
+  const save = (body: UpdateMealBody, page = pageRenewal.visit()) => {
     setSaveError(null)
     setAdded(null)
     setEdited(true)
     for (const field of Object.keys(body)) latestSaveRef.current.set(field, body)
     unsavedRef.current = fieldsOf(unsavedRef.current, (field) => !(field in body))
-    const saving = updateMutation.mutateAsync(body).then(
+    const saving = updateMutation.mutateAsync({ body, page }).then(
       () => true,
       () => {
         const lost = fieldsOf(body, (field) => latestSaveRef.current.get(field) === body)
@@ -723,7 +733,7 @@ export function MealDetail() {
     setEdited(true)
     unsavedItemsRef.current = serialized
     setAdded(null)
-    itemsFlusherRef.current.schedule(body)
+    itemsFlusherRef.current.schedule({ body, page: pageRenewal.visit() })
   }
 
   const undoAdded = () => {
@@ -787,7 +797,7 @@ export function MealDetail() {
                   mealTypeFlusherRef.current.cancel()
                   save({ meal_type: v })
                 } else {
-                  mealTypeFlusherRef.current.schedule(v)
+                  mealTypeFlusherRef.current.schedule({ meal_type: v, page: pageRenewal.visit() })
                 }
               }}
               onCustomCommit={(v) => {
