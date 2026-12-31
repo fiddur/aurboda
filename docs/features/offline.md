@@ -30,7 +30,8 @@ lost.
 - **An old copy does not replace newer data unasked.** A save from a page that was opened from what was kept first
   waits for what the server has now. If that is something else, the page asks before it saves; **Cancel** saves
   nothing. Two pages look after this themselves: a journal entry compares versions, and a strength session goes on
-  only from its own draft on the device, never from a kept copy.
+  only from its own draft on the device, never from a kept copy. What is only added, such as a new goal or a food in a
+  meal, goes into the list as the server has it, and needs no question.
 - Pictures, sound recordings and map tiles are not kept.
 
 ## What is kept, and for how long

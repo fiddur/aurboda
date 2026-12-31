@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DashboardConfig, UserSettingsResponse } from '@aurboda/api-spec'
+import type { DashboardConfig, Goal, UserSettingsResponse } from '@aurboda/api-spec'
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
@@ -33,6 +33,7 @@ import { JournalContextSettings } from '../components/JournalContextSettings'
 import { PageMain } from '../components/PageMain'
 import { useDashboardDraft } from '../components/useDashboardDraft'
 import { useSaveMenuSettings } from '../components/useMenuSettings'
+import { GoalEditor } from '../pages/Goals/GoalEditor'
 import { MealDetail } from '../pages/Meals/MealDetail'
 import { fetchDashboard, fetchUserSettings, saveDashboard } from './api'
 import { keptQueries, pageRenewal } from './kept'
@@ -47,7 +48,9 @@ const meal = (...foods: string[]) => ({
   meal_type: 'lunch',
   time: '2026-12-29T12:00:00.000Z',
 })
-const settings = (...kinds: string[]) => ({
+const steps = (min: number): Goal => ({ goal_type: 'metric', id: 'g1', metric: 'steps', min, window: '7d' })
+const settings = (min: number, ...kinds: string[]) => ({
+  goals: [steps(min)],
   journal_context: kinds.map((kind) => ({ id: kind, kind })),
   success: true,
 })
@@ -67,7 +70,7 @@ const answer = async (config: InternalAxiosRequestConfig) => {
     '/dashboard': { dashboard: board('One', 'Two', 'Newer') },
     '/journal-context': { data: { date: '2026-12-29', items: [] }, success: true },
     '/meals/m1': { data: meal('Egg', 'Toast', 'Milk'), success: true },
-    '/user/settings': settings('moon', 'weather', 'training_load'),
+    '/user/settings': settings(10_000, 'moon', 'weather', 'training_load'),
   }
   return { config, data: known[url] ?? { data: [], success: true }, headers: {}, status: 200, statusText: '' }
 }
@@ -85,6 +88,22 @@ const Menu = () => {
         { onClick: () => void (save({ hidden_pages: ['/a'] }), save({ hidden_pages: ['/a', '/b'] })) },
         'Hide',
       )
+    : null
+}
+const Goals = () => {
+  const { data } = useQuery({ queryFn: fetchUserSettings, queryKey: ['userSettings'] })
+  const goal = data?.goals?.[0]
+  const nothing = () => undefined
+  return goal
+    ? h(GoalEditor, {
+        goal,
+        label: 'Steps',
+        onCancel: nothing,
+        onDeleted: nothing,
+        onLateOutcome: nothing,
+        onSaved: nothing,
+        onUnsavedChange: nothing,
+      })
     : null
 }
 const boardPages: unknown[] = []
@@ -128,6 +147,7 @@ const Shell = () => {
       h(Route, { component: Context, path: '/context' }),
       h(Route, { component: Menu, path: '/menu' }),
       h(Route, { component: Board, path: '/board' }),
+      h(Route, { component: Goals, path: '/goals' }),
       h(Route, { component: Other, path: '/other' }),
       h(Route, { component: Late as typeof Other, path: '/late' }),
     ]),
@@ -180,7 +200,7 @@ beforeEach(async () => {
   await serverReach.check()
   const known: [unknown[], unknown][] = [
     [['meal', 'm1'], { ...meal('Egg', 'Toast'), time: new Date('2026-12-29T12:00:00.000Z') }],
-    [['userSettings'], settings('moon', 'weather') as Partial<UserSettingsResponse>],
+    [['userSettings'], settings(8_000, 'moon', 'weather') as Partial<UserSettingsResponse>],
     [['dashboard'], board('One', 'Two')],
   ]
   for (const [key, data] of known) kept.set(JSON.stringify(key), { data, saved_at: 1_000 })
@@ -222,6 +242,40 @@ describe('an edit that is saved as its page goes', () => {
     await leave()
     expect(sent).toHaveBeenCalledOnce()
     expect(window.confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('an edited goal', () => {
+  const edit = async () => {
+    const window = [...root.querySelectorAll('input')].find((input) => input.value === '7d')!
+    await act(() => {
+      window.value = '30d'
+      window.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const submit = async () => {
+    await act(() => root.querySelector('form')!.requestSubmit())
+    await settle()
+  }
+
+  it('asks before what it was in a kept copy replaces a newer one', async () => {
+    await open('/goals')
+    await edit()
+    await comeBack()
+    await submit()
+    expect(window.confirm).toHaveBeenCalledOnce()
+    expect(sent).not.toHaveBeenCalledWith('/user/settings', expect.anything())
+  })
+
+  it('is saved without a word where the page came from the server', async () => {
+    await comeBack()
+    await open('/goals')
+    await edit()
+    await submit()
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(sent).toHaveBeenCalledWith('/user/settings', {
+      goals: [{ ...steps(10_000), window: '30d' }],
+    })
   })
 })
 

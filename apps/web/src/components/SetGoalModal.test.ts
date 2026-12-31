@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   updateUserSettings: vi.fn(),
 }))
 vi.mock('../state/api', () => mocks)
+vi.mock('../state/auth', () => ({ auth: { value: { token: 'token' } } }))
 
 import { SetGoalModal } from './SetGoalModal'
 
