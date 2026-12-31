@@ -136,9 +136,11 @@ type GatedSleep = { data: Record<string, unknown>; rejected: Implausible | null 
  * A sleep's data with an implausible deep/light/REM split taken out, whether it comes as a timeline or as
  * per-stage totals; one rejection is reported, the timeline's first. A plain row gets its timeline collapsed
  * to asleep/awake rather than losing the key, since the upsert merge would keep an earlier upload's stages;
- * a row under a provider identity leaves `stages` to the provider.
+ * a row under a provider identity leaves `stages` to the provider. Sleep as Android is not judged: it tells
+ * its phases from movement, and what it calls deep takes in part of what a sleep lab calls N2.
  */
 const gateSleepData = (data: Record<string, unknown>, options: { providerIdentity: boolean }): GatedSleep => {
+  if (dataOriginOf(data) === SLEEP_AS_ANDROID_HC_ORIGIN) return { data, rejected: null }
   const timeline = gateSleepTimeline(data, options)
   const totals = gateStageTotals(timeline.data)
   return { data: totals.data, rejected: timeline.rejected ?? totals.rejected }
@@ -272,6 +274,7 @@ import { pushAll } from '../utils.ts'
 import {
   adoptLegacyActivity,
   daysCovered,
+  deleteArrivalsOfDeletedSleeps,
   insertActivities,
   insertActivity,
   linkSleepCopiesToEdits,
@@ -330,14 +333,20 @@ export const healthConnectSession = (
 const isProvidersOwn = ({ source }: Activity): boolean =>
   source !== 'health_connect' && source !== 'sleep_as_android'
 
-/** Lets the edits of the nights among [activities] cover a session or copy that was just stored. */
-const coverByEdits = async (user: string, activities: Activity[]): Promise<void> => {
+/**
+ * Applies what the user did to a night to the session or copy of it that was just stored: an edit covers it, and
+ * a deletion deletes it.
+ */
+const followUserChanges = async (user: string, activities: Activity[]): Promise<void> => {
   const starts = activities.filter((a) => a.activity_type === 'sleep').map((a) => a.start_time)
-  const linked = await linkSleepCopiesToEdits(user, starts)
-  if (linked.length === 0) return
+  const changed = [
+    ...(await linkSleepCopiesToEdits(user, starts)),
+    ...(await deleteArrivalsOfDeletedSleeps(user, starts)),
+  ]
+  if (changed.length === 0) return
   await materializeSupersededOnDays(
     user,
-    daysCovered(linked.map((start_time) => ({ activity_type: 'sleep', start_time }))),
+    daysCovered(changed.map((start_time) => ({ activity_type: 'sleep', start_time }))),
   )
 }
 
@@ -364,7 +373,7 @@ export const storeHealthConnectActivity = async (
   const activityId = await insertActivity(user, activity, {
     onConflict: isProvidersOwn(activity) ? 'fill_in' : 'overwrite',
   })
-  await coverByEdits(user, [activity])
+  await followUserChanges(user, [activity])
   // HC sends `notes` as a single string. Persist it as a synced note row
   // (source='health_connect') so it round-trips cleanly: outbound HC sync
   // only includes user-authored (source IS NULL) notes, so this row never
@@ -553,7 +562,7 @@ export const processHealthConnectBatch = async (
       )),
       ...(await insertActivities(user, activities.filter(isProvidersOwn), { onConflict: 'fill_in' })),
     ]
-    await coverByEdits(user, activities)
+    await followUserChanges(user, activities)
     // Persist notes for activities that carry them. Match on (external_id) for
     // sessions stored under an identity of their own and on (type + start_time)
     // for plain HC rows, which carry no external_id. A Sleep as Android session

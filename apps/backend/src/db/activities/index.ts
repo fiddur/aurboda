@@ -22,6 +22,7 @@ export { retireSingleLiftTypes, type RetireSingleLiftTypesResult } from './singl
 export {
   adoptLegacyActivity,
   deleteActivity,
+  deleteArrivalsOfDeletedSleeps,
   deleteGarminActivityWithWrongType,
   findSameInstantManualActivities,
   hardDeleteActivitiesByExternalIdPrefix,

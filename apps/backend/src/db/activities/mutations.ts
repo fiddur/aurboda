@@ -539,15 +539,50 @@ export const insertActivities = async (
   return inserted
 }
 
+/** SQL: whether two rows are a Sleep as Android session and the copy another app wrote back at the same start. */
+const isSessionAndCopy = (a: string, b: string): string => {
+  const isSession = (row: string) => `${row}.source = 'sleep_as_android'`
+  const isCopy = (row: string) => `${row}.source = 'health_connect' AND ${row}.external_id IS NULL`
+  return `(${a}.start_time = ${b}.start_time AND ${a}.activity_type = 'sleep' AND ${b}.activity_type = 'sleep'
+    AND ((${isSession(a)} AND ${isCopy(b)}) OR (${isCopy(a)} AND ${isSession(b)})))`
+}
+
+/** Takes the other one of a Sleep as Android session and its copy along: to the user they are one night. */
 export const deleteActivity = async (user: string, id: string): Promise<boolean> => {
   if (!UUID_RE.test(id)) return false
   const result = await query(
     user,
-    `UPDATE activities SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+    `WITH deleted AS (
+       UPDATE activities SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL
+       RETURNING source, external_id, activity_type, start_time
+     ), other AS (
+       UPDATE activities a SET deleted_at = NOW() FROM deleted d
+        WHERE a.deleted_at IS NULL AND ${isSessionAndCopy('a', 'd')}
+     )
+     SELECT 1 FROM deleted`,
     [id],
   )
 
-  return (result.rowCount ?? 0) > 0
+  return result.rows.length > 0
+}
+
+/**
+ * Deletes a Sleep as Android session or copy at one of [starts] that was stored after the user deleted the
+ * other one, which would bring the night back. One that was there before the deletion is left alone. Answers
+ * the starts of the deleted ones.
+ */
+export const deleteArrivalsOfDeletedSleeps = async (user: string, starts: Date[]): Promise<Date[]> => {
+  if (starts.length === 0) return []
+  const { rows } = await query<{ start_time: Date }>(
+    user,
+    `UPDATE activities a SET deleted_at = d.deleted_at
+       FROM activities d
+      WHERE a.start_time = ANY($1::timestamptz[]) AND a.deleted_at IS NULL
+        AND a.created_at > d.deleted_at AND ${isSessionAndCopy('a', 'd')}
+      RETURNING a.start_time`,
+    [starts],
+  )
+  return rows.map((row) => row.start_time)
 }
 
 export const softDeleteActivityByExternalId = async (
@@ -761,19 +796,29 @@ export const restoreSetlessTombstone = async (
   return result.rows.length > 0
 }
 
-/** Also clears the mark of `softDeleteCalendarEventsRemovedFromFeed`, or a later delete by the user would not stick. */
+/**
+ * Also clears the mark of `softDeleteCalendarEventsRemovedFromFeed`, or a later delete by the user would not stick,
+ * and brings back what `deleteActivity` took along.
+ */
 export const restoreActivity = async (user: string, id: string): Promise<boolean> => {
   if (!UUID_RE.test(id)) return false
   const result = await query(
     user,
-    `UPDATE activities
-        SET deleted_at = NULL,
-            data = CASE WHEN data ? 'removed_from_feed' THEN data - 'removed_from_feed' ELSE data END
-      WHERE id = $1 AND deleted_at IS NOT NULL`,
+    `WITH restored AS (
+       UPDATE activities
+          SET deleted_at = NULL,
+              data = CASE WHEN data ? 'removed_from_feed' THEN data - 'removed_from_feed' ELSE data END
+        WHERE id = $1 AND deleted_at IS NOT NULL
+        RETURNING source, external_id, activity_type, start_time
+     ), other AS (
+       UPDATE activities a SET deleted_at = NULL FROM restored r
+        WHERE a.deleted_at IS NOT NULL AND ${isSessionAndCopy('a', 'r')}
+     )
+     SELECT 1 FROM restored`,
     [id],
   )
 
-  return (result.rowCount ?? 0) > 0
+  return result.rows.length > 0
 }
 
 export const updateActivity = async (
