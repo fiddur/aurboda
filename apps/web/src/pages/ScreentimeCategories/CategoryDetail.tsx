@@ -783,7 +783,11 @@ export function CategoryDetail() {
   const isLoggedIn = auth.value.token
   const queryClient = useQueryClient()
 
-  const { data: category, isLoading: categoryLoading } = useQuery({
+  const {
+    data: category,
+    isError: categoryFailed,
+    isLoading: categoryLoading,
+  } = useQuery({
     enabled: !!isLoggedIn && !!categoryId,
     queryFn: () => fetchScreentimeCategoryById(categoryId),
     queryKey: ['screentime-category', categoryId],
@@ -840,6 +844,14 @@ export function CategoryDetail() {
     return (
       <div class="page page--full data-sources-page">
         <p class="loading">Loading...</p>
+      </div>
+    )
+  }
+
+  if (categoryFailed) {
+    return (
+      <div class="page page--full data-sources-page">
+        <p class="error">Failed to load the category</p>
       </div>
     )
   }

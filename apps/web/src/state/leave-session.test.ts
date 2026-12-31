@@ -5,6 +5,7 @@ import type * as LeaveSession from './leave-session'
 import { isEmbedded } from '../embed'
 import { mayLeave, setLeaveGuard } from '../leaveGuard'
 import { auth, type AuthState, dropPageSession, logout, storedAuth } from './auth'
+import { keptAnswers } from './kept'
 import { periodDataKey } from './periodDataCache'
 import { forgetBrowserPush } from './push-signout'
 
@@ -16,6 +17,7 @@ vi.mock('./auth', () => ({
   logout: vi.fn(),
   storedAuth: vi.fn(),
 }))
+vi.mock('./kept', () => ({ keptAnswers: { forget: vi.fn() } }))
 vi.mock('./push-signout', () => ({ forgetBrowserPush: vi.fn() }))
 
 const PUSH_WAIT_MS = 3000
@@ -63,6 +65,7 @@ beforeEach(async () => {
     auth.value = {}
   })
   vi.mocked(forgetBrowserPush).mockResolvedValue()
+  vi.mocked(keptAnswers.forget).mockResolvedValue()
   vi.resetModules()
   page = await import('./leave-session')
 })
@@ -103,6 +106,7 @@ describe('leaveEndedSession', () => {
     vi.mocked(storedAuth).mockReturnValue(saved)
     leaveEndedSession()
     expect(logout).toHaveBeenCalledExactlyOnceWith(true)
+    expect(keptAnswers.forget).toHaveBeenCalledOnce()
     expect(location.assign).toHaveBeenCalledWith('/login?signed_out=1&next=%2Fsettings%3Ftab%3Da%26b%3Dc')
     expect(location.reload).not.toHaveBeenCalled()
   })
@@ -141,6 +145,7 @@ describe('leaveEndedSession', () => {
     location.pathname = '/blog'
     leaveEndedSession()
     expect(logout).toHaveBeenCalledOnce()
+    expect(keptAnswers.forget).toHaveBeenCalledOnce()
     expect(location.reload).not.toHaveBeenCalled()
     expect(location.assign).not.toHaveBeenCalled()
   })
@@ -207,6 +212,30 @@ describe('signOut', () => {
 
     auth.value = alice
     vi.mocked(forgetBrowserPush).mockReturnValueOnce(new Promise<void>(() => undefined))
+    const second = signOut()
+    await vi.advanceTimersByTimeAsync(PUSH_WAIT_MS)
+    await second
+    expect(location.assign).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+  })
+
+  it('deletes what was kept for when the server cannot be reached, once signed out, and waits for it too', async () => {
+    vi.useFakeTimers()
+    let deleted: () => void = () => undefined
+    vi.mocked(keptAnswers.forget).mockImplementationOnce(() => {
+      expect(auth.value).toEqual({})
+      return new Promise<void>((resolve) => (deleted = resolve))
+    })
+    const first = signOut()
+    expect(keptAnswers.forget).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(PUSH_WAIT_MS - 1)
+    expect(location.assign).not.toHaveBeenCalled()
+    deleted()
+    await first
+    expect(location.assign).toHaveBeenCalledOnce()
+
+    auth.value = alice
+    vi.mocked(keptAnswers.forget).mockReturnValueOnce(new Promise<void>(() => undefined))
     const second = signOut()
     await vi.advanceTimersByTimeAsync(PUSH_WAIT_MS)
     await second
@@ -304,6 +333,7 @@ describe('followOtherTabs', () => {
     expect(storage.getItem('other')).toBe('stays')
     expect(logout).not.toHaveBeenCalled()
     expect(forgetBrowserPush).not.toHaveBeenCalled()
+    expect(keptAnswers.forget).not.toHaveBeenCalled()
   })
 
   it('acts for nobody by the time the page is left', () => {

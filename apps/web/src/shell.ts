@@ -51,7 +51,9 @@ export function shouldShowSiteFooter(path: string, isLoggedIn: boolean): boolean
   return isLoggedIn || path !== '/'
 }
 
-const PUBLIC_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES, '/privacy', '/terms', '/help', '/changelog']
+const SIGN_IN_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES]
+
+const PUBLIC_PAGES = [...SIGN_IN_PAGES, '/privacy', '/terms', '/help', '/changelog']
 
 /** Whether a page is public or part of signing in, so no page of the signed-in app is above it. */
 export const isPublicPage = (path: string): boolean =>
@@ -80,3 +82,7 @@ export function shouldShowPlanBanner(path: string, isLoggedIn: boolean): boolean
     !PUBLIC_PAGES.includes(path)
   )
 }
+
+/** What a signed-in user sees without a connection may be old on every page but those for signing in. */
+export const shouldShowOfflineNotice = (path: string, isLoggedIn: boolean): boolean =>
+  isLoggedIn && !isStandalonePage(path) && !SIGN_IN_PAGES.includes(path)

@@ -15,6 +15,8 @@ import {
   restoreNoteTemplate,
   searchJournal,
 } from '../../state/api'
+import { keptUnlessSearched } from '../../state/kept-queries'
+import { serverReach } from '../../state/server-reach'
 import { renderMarkdown } from '../../utils/markdown'
 import { entityHref } from '../Timeline/commentItems'
 import { AttachmentStrip, PictureViewer, useInlinePictures } from './Attachments'
@@ -487,6 +489,7 @@ const useJournalPages = (query: JournalQuery): JournalPages =>
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
       searchJournal({ ...query, cursor: pageParam }),
+    meta: keptUnlessSearched(query.q),
     queryKey: [...JOURNAL_LIST_KEY, query],
   })
 
@@ -506,17 +509,19 @@ const JournalEntries = ({
 
   const sentinel = useRef<HTMLDivElement>(null)
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list
+  // Without the server a page more is the same pages again, and the end of the list would ask for it over and over.
+  const canLoadMore = hasNextPage && !isFetchingNextPage && serverReach.reachable.value
   useEffect(() => {
     const node = sentinel.current
     if (!node || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver((seen) => {
-      if (seen.some((entry) => entry.isIntersecting) && hasNextPage && !isFetchingNextPage) {
+      if (seen.some((entry) => entry.isIntersecting) && canLoadMore) {
         void fetchNextPage()
       }
     })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [canLoadMore, fetchNextPage])
 
   return (
     <>

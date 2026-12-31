@@ -3,6 +3,7 @@ import type { ExerciseCatalogQuery, ExerciseCatalogSearchResult } from '@aurboda
 import { type InfiniteData, keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 
 import { searchExerciseCatalog } from '../state/api'
+import { keptUnlessSearched } from '../state/kept-queries'
 import { loadedCatalog, nextCatalogOffset } from './exerciseCatalogPages'
 
 type CatalogQuery = Omit<Partial<ExerciseCatalogQuery>, 'limit' | 'offset'>
@@ -30,6 +31,7 @@ export const useExerciseCatalogPages = ({
     getNextPageParam: (_last, pages) => nextCatalogOffset(pages),
     initialPageParam: 0,
     placeholderData: keepPreviousData,
+    meta: keptUnlessSearched(query.q),
     queryFn: ({ pageParam }) => searchExerciseCatalog({ ...query, limit: pageSize, offset: pageParam }),
     queryKey: ['exercise-catalog', 'pages', query, pageSize],
     staleTime,

@@ -21,7 +21,7 @@ const withMessage = async <T>(request: () => Promise<T>, fallback: string): Prom
   try {
     return await request()
   } catch (error) {
-    throw new Error(apiErrorMessage(error, fallback))
+    throw new Error(apiErrorMessage(error, fallback), { cause: error })
   }
 }
 

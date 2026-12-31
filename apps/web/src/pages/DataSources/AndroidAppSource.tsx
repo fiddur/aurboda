@@ -37,6 +37,7 @@ export function AndroidAppSource() {
 
   const heartRateQuery = useQuery({
     enabled: !!isLoggedIn,
+    meta: { kept_as: ['heartRate7days'] },
     queryFn: () => fetchHeartRate(start7days, end),
     queryKey: ['heartRate7days', formatISO(start7days, { representation: 'date' })],
     staleTime: 5 * 60 * 1000,
@@ -44,6 +45,7 @@ export function AndroidAppSource() {
 
   const sleepQuery = useQuery({
     enabled: !!isLoggedIn,
+    meta: { kept_as: ['sleep7days'] },
     queryFn: () => fetchActivities(start7days, end, ['sleep']),
     queryKey: ['sleep7days', formatISO(start7days, { representation: 'date' })],
     staleTime: 5 * 60 * 1000,
@@ -51,6 +53,7 @@ export function AndroidAppSource() {
 
   const exerciseQuery = useQuery({
     enabled: !!isLoggedIn,
+    meta: { kept_as: ['exercise7days'] },
     queryFn: () => fetchActivities(start7days, end, ['exercise']),
     queryKey: ['exercise7days', formatISO(start7days, { representation: 'date' })],
     staleTime: 5 * 60 * 1000,

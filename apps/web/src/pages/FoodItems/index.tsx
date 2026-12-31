@@ -43,6 +43,7 @@ export function FoodItems() {
 
   const { data: items, isLoading } = useQuery({
     enabled: !!isLoggedIn && debouncedQuery.length > 0,
+    meta: { keep: false },
     queryFn: () => searchFoodItemsApi(debouncedQuery, 100),
     queryKey: ['foodItems', debouncedQuery],
     staleTime: 30_000,

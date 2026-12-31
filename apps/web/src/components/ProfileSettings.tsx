@@ -128,6 +128,11 @@ function EmailVerificationLine({ state }: { state: EmailState | undefined }) {
   )
 }
 
+const recoveryHint = (email_enabled: boolean): string =>
+  email_enabled
+    ? 'Once you confirm it with the emailed link, it lets you reset your password or recover a lost passkey. A password reset signs you out everywhere else, the Android app included; passkeys, linked sign-in providers, API tokens and MCP connections keep working.'
+    : 'This server does not send email yet; once it does, a confirmed address lets you reset your password or recover a lost passkey.'
+
 /** Display name (a user setting, federated) and email (private, on the account). */
 export function ProfileSettings() {
   const queryClient = useQueryClient()
@@ -205,10 +210,7 @@ export function ProfileSettings() {
         {email.typed === null && holdText && <p class="email-status">{holdText}</p>}
         <p class="field-description">
           Private: only you and the server&apos;s admins see it. Saves when you leave the field or press
-          Enter.{' '}
-          {emailData?.email_enabled
-            ? 'Once you confirm it with the emailed link, it lets you reset your password or recover a lost passkey. A password reset signs you out everywhere else, the Android app included; passkeys, linked sign-in providers, API tokens and MCP connections keep working.'
-            : 'This server does not send email yet; once it does, a confirmed address lets you reset your password or recover a lost passkey.'}
+          Enter. {emailData && recoveryHint(emailData.email_enabled)}
         </p>
       </div>
     </SettingsSection>

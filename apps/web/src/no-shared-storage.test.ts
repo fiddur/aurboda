@@ -21,6 +21,7 @@ const storageFiles: Record<string, string> = {
   'pages/Strength/draftStorage.ts': 'older settings, carried over once',
   'state/account-storage.ts': 'account in the key',
   'state/auth.ts': 'the session itself',
+  'state/kept-answers.ts': 'account in the key, deleted on sign-out',
   'state/leave-session.ts': 'clears what the tab kept',
   'utils/confirmNotes.ts': 'the tab: a sign-in under way',
   'utils/oidc.ts': 'a sign-in under way',
@@ -54,7 +55,7 @@ describe('what the browser keeps', () => {
   it('is kept apart from the start of the page, before anything is shown', () => {
     const index = withoutComments(readFileSync(join(srcDir, 'index.tsx'), 'utf8'))
     const [separate, reload, follow, show] = [
-      '\nseparateAccounts(auth, queryClient)\n',
+      '\nseparateAccounts(auth, queryClient, dropKept)\n',
       '\nreloadStaleRestoredPages()\n',
       '\nfollowOtherTabs()\n',
       '\nrender(<App />',

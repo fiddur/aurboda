@@ -6,6 +6,7 @@ import { useState } from 'preact/hooks'
 import type { Activity } from '../../state/api'
 
 import { apiErrorMessage } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { DiscardButton } from '../RunningActivities/DiscardButton'
 import { useNow } from '../useNow'
 import { timerRunner } from './runner'
@@ -92,6 +93,7 @@ export const ActiveTimerPlayer = ({ label }: { label?: string }) => {
   const [error, setError] = useState('')
   const [pending, setPending] = useState<'discard' | 'stop'>()
   const failure = timerRunner.failure.value
+  useHeldPage(run !== null)
   if (!run) {
     const shown = error || (failure ? `Not saved: ${failure}` : '')
     return shown ? <p class="timer-player-error">{shown}</p> : null

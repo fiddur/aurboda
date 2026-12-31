@@ -42,6 +42,7 @@ export const useFitnessScoreHistory = (days: number) => {
   const period = useMemo(() => scoreChartPeriod(days, new Date()), [days])
   return useQuery({
     placeholderData: keepPreviousData,
+    meta: { kept_as: [...scorecardKeys.history, days] },
     queryFn: async () =>
       (await fetchMetricTimeSeries(FITNESS_SCORE_METRIC, new Date(period.start), new Date(period.end))).map(
         ([time, value]) => ({ date: time.toISOString(), value }),

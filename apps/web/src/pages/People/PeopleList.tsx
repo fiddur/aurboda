@@ -208,6 +208,7 @@ export function PeopleList() {
   })
   const datesQuery = useQuery({
     enabled: isLoggedIn,
+    meta: { kept_as: [...PEOPLE_KEY, 'dates'] },
     queryFn: () => fetchImportantDates(),
     queryKey: [...PEOPLE_KEY, 'dates', today],
   })

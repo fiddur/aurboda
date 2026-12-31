@@ -11,6 +11,7 @@ import {
   scanSuggestedSegments,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { keptUnlessSearched } from '../../state/kept-queries'
 import { formatDistance } from '../EntityDetail/format-utils'
 import { ActivityTypeName } from '../Routes/ActivityTypeName'
 import { formatElapsed, typeDisplayName } from '../Routes/format'
@@ -82,6 +83,7 @@ export function Segments() {
 
   const { data: segments = [], isLoading } = useQuery({
     enabled,
+    meta: keptUnlessSearched(search),
     queryFn: () => fetchSegments(segmentsQuery),
     queryKey: search ? ['segments', search] : ['segments'],
   })

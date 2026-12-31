@@ -30,7 +30,7 @@ const siteFrom = async (
     const { data } = await request()
     if (data.data) return data.data
   } catch (error) {
-    throw new Error(apiErrorMessage(error, fallback))
+    throw new Error(apiErrorMessage(error, fallback), { cause: error })
   }
   throw new Error(fallback)
 }
@@ -71,7 +71,9 @@ export const removeRecipeSiteApi = async (id: string): Promise<void> => {
       headers: authHeaders(),
     })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'The site could not be removed. Try again in a moment.'))
+    throw new Error(apiErrorMessage(error, 'The site could not be removed. Try again in a moment.'), {
+      cause: error,
+    })
   }
 }
 
@@ -86,7 +88,7 @@ export const connectRecipeSiteApi = async (id: string): Promise<string> => {
     )
     if (data.data) return data.data.authorize_url
   } catch (error) {
-    throw new Error(apiErrorMessage(error, fallback))
+    throw new Error(apiErrorMessage(error, fallback), { cause: error })
   }
   throw new Error(fallback)
 }

@@ -2,7 +2,8 @@ import type { NotificationsResponse } from '@aurboda/api-spec'
 
 import { type InfiniteData, useInfiniteQuery } from '@tanstack/react-query'
 
-import { NOTIFICATION_PAGES_KEY, useMarkAllNotificationsRead } from '../../components/notification-queries'
+import { NOTIFICATION_PAGES_KEY } from '../../components/notification-keys'
+import { useMarkAllNotificationsRead } from '../../components/notification-queries'
 import { NotificationList } from '../../components/NotificationList'
 import { PushOffer } from '../../components/PushOffer'
 import { fetchNotifications } from '../../state/api'

@@ -107,6 +107,7 @@ export function CombinedChartWidget({ config }: { config: CombinedChartConfig })
         return { data: { current_value: trend.current_value, history: trend.history }, kind: 'trend' }
       },
       enabled: !pending,
+      meta: { kept_as: ['combined-chart-layer', layer, config.lookback_days] },
       queryKey: ['combined-chart-layer', layer, lookback_days],
       ...HEAVY_QUERY_OPTIONS,
       staleTime: 5 * 60 * 1000,

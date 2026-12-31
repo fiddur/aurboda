@@ -18,6 +18,7 @@ import {
   addFoodItemPortionApi,
   deleteFoodItemPortionApi,
   duplicateFoodItemApi,
+  fetchFoodItemDetailApi,
   setDefaultPortionApi,
   updateFoodItemPortionApi,
 } from '../../state/api/meals'
@@ -29,16 +30,6 @@ import './FoodItemDetail.css'
 import { RecipeSourceBlock } from './RecipeSourceBlock'
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
-
-const fetchFoodItem = async (id: string): Promise<ApiFoodItemDetail> => {
-  const { token } = auth.value
-  const res = await fetch(`${API_URL}/food-items/${id}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!res.ok) throw new Error('Food item not found')
-  const json = await res.json()
-  return json.data
-}
 
 const updateFoodItemApi = async (id: string, body: Record<string, unknown>): Promise<ApiFoodItemDetail> => {
   const { token } = auth.value
@@ -233,7 +224,7 @@ export function FoodItemDetail() {
   const id = params.id
 
   const { data: item, isLoading } = useQuery({
-    queryFn: () => fetchFoodItem(id),
+    queryFn: () => fetchFoodItemDetailApi(id),
     queryKey: ['foodItem', id],
   })
 

@@ -1,3 +1,4 @@
+/* Shared by the lines above a page: PlanBanner and OfflineNotice. */
 .plan-banner {
   display: flex;
   flex-wrap: wrap;
@@ -36,7 +37,7 @@
   font-weight: 600;
 }
 
-.plan-banner-dismiss {
+.plan-banner-button {
   background: none;
   border: none;
   color: inherit;
@@ -64,4 +65,9 @@
     border-color: var(--red-800);
     color: var(--red-100);
   }
+}
+
+.plan-banner-button:disabled {
+  cursor: default;
+  text-decoration: none;
 }

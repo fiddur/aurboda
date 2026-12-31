@@ -1,4 +1,11 @@
-import type { JournalContext, Note, NoteAttachment, NoteRevision, NoteTemplate } from '@aurboda/api-spec'
+import type {
+  JournalContext,
+  Note,
+  NoteAttachment,
+  NoteDetail,
+  NoteRevision,
+  NoteTemplate,
+} from '@aurboda/api-spec'
 
 import { DELETED_NOTE_RETENTION_DAYS, NOTE_TITLE_MAX_LENGTH } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -31,6 +38,9 @@ import {
   updateJournalEntry,
   uploadNoteAttachment,
 } from '../../state/api'
+import { keptQueries } from '../../state/kept'
+import { useHeldPage } from '../../state/page-hold'
+import { isUnreachable, serverReach } from '../../state/server-reach'
 import { ATTACHMENT_SCHEME } from '../../utils/attachment-ref'
 import { browserTimezone } from '../../utils/browserTimezone'
 import { renderMarkdown } from '../../utils/markdown'
@@ -81,6 +91,7 @@ import { addLink, personLink, type RelatedLink, refusedLinkKeys } from './relate
 import { useTemplates } from './Templates'
 
 const UNDO_MS = 10_000
+const noteKey = (id: string) => ['note', id]
 const ATTACHMENT_UNDO_MS = 6000
 
 const uploadProblem = (error: unknown): string => {
@@ -93,6 +104,16 @@ const uploadProblem = (error: unknown): string => {
   if (status === 400 || status === 415) return 'That file is not a picture or recording Aurboda can keep.'
   return 'The file could not be added. Please try again.'
 }
+
+/** `away`: the server could not be asked. */
+type LoadError = 'away' | 'gone'
+
+const LoadProblem = ({ problem }: { problem: LoadError | undefined }) =>
+  problem ? (
+    <p class="journal-error" role="alert">
+      This entry could not be loaded.{problem === 'gone' && ' It may have been deleted.'}
+    </p>
+  ) : null
 
 const sortByPosition = (list: NoteAttachment[]) => [...list].sort((a, b) => a.position - b.position)
 
@@ -629,6 +650,8 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
   const queryClient = useQueryClient()
   const storage = useAccountStorage()
   const templates = useTemplates()
+  // It loads its entry again itself, and may be recording, or offer a draft that goes when a new entry is left.
+  useHeldPage()
 
   const idRef = useRef<string | undefined>(initialId)
   const updatedAtRef = useRef<string | undefined>(undefined)
@@ -639,7 +662,10 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
   const savedRelatedRef = useRef<RelatedLink[]>([])
 
   const [loaded, setLoaded] = useState(initialId === undefined)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<LoadError | undefined>(undefined)
+  const [outages, setOutages] = useState(0)
+  const serverNoteRef = useRef<NoteDetail | undefined>(undefined)
+  const shownFormRef = useRef<EntryForm | undefined>(undefined)
   const [form, setForm] = useState<EntryForm>(() => emptyEntryForm())
   const formRef = useRef(form)
   formRef.current = form
@@ -668,6 +694,11 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
     setMode('edit')
   }
 
+  /** Nothing was changed here since the entry was loaded, or it could not be loaded at all. */
+  const isUntouched = () =>
+    changesRef.current.length === 0 &&
+    (shownFormRef.current === undefined || formRef.current === shownFormRef.current)
+
   const setAttachments = (next: NoteAttachment[]) => {
     attachmentsRef.current = next
     setAttachmentsState(next)
@@ -676,6 +707,11 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
   usePageTitle(form.title.trim())
 
   const draftKey = () => idRef.current ?? NEW_ENTRY_KEY
+
+  const keepNote = (note: NoteDetail) => {
+    serverNoteRef.current = note
+    if (note.id) keptQueries.keep(noteKey(note.id), note)
+  }
 
   const mergeSince = (server: NoteAttachment[], changesBefore: number) => {
     const { addedSince, removedSince } = attachmentChangesSince(changesRef.current.slice(changesBefore))
@@ -689,6 +725,8 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
       savedRelatedRef.current = note.related ?? sent.related
       setGoneLinks((current) => (current.size === 0 ? current : new Set()))
       if (note.attachments) mergeSince(note.attachments, changesBefore)
+      const { current: before } = serverNoteRef
+      keepNote({ ...before, ...note, replies: before?.replies ?? note.replies })
       setThreadRoot((current) => current ?? { ...note, replies: [] })
       clearDraftIfConfirmed(storage, draftKey(), sent)
       void queryClient.invalidateQueries({ queryKey: JOURNAL_KEY })
@@ -782,14 +820,18 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
       return
     }
     let cancelled = false
-    fetchNote(initialId, browserTimezone() ?? undefined)
+    keptQueries
+      .withKept(noteKey(initialId), () => fetchNote(initialId, browserTimezone() ?? undefined))
       .then((note) => {
-        if (cancelled) return
+        const again = shownFormRef.current !== undefined
+        if (cancelled || (again && !isUntouched())) return
         const serverForm = formFromNote(note)
         setNoteContext(note.context)
         updatedAtRef.current = note.updated_at
         setSavedAt(note.updated_at)
         savedRelatedRef.current = serverForm.related
+        serverNoteRef.current = note
+        shownFormRef.current = serverForm
         setForm(serverForm)
         setAttachments(sortByPosition(note.attachments ?? []))
         setThreadRoot(note)
@@ -797,22 +839,31 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
           form: serverForm,
           updated_at: note.updated_at,
         })
-        if (draft) setOffer(draft)
-        else removeDraft(storage, initialId)
-        setMode(initialEntryMode({ content: serverForm.content, isNew: false }))
+        setOffer(draft)
+        if (!draft) removeDraft(storage, initialId)
+        if (!again) setMode(initialEntryMode({ content: serverForm.content, isNew: false }))
+        setLoadError(undefined)
         setLoaded(true)
       })
-      .catch(() => {
-        if (cancelled) return
+      .catch((error: unknown) => {
+        if (cancelled || shownFormRef.current) return
         const draft = loadDraft(storage, initialId)
         if (draft) setOffer(draft)
-        setLoadError(true)
+        setLoadError(isUnreachable(error) ? 'away' : 'gone')
       })
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per entry; the template list may arrive later
-  }, [initialId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per entry and outage; the template list may arrive later
+  }, [initialId, outages])
+
+  useEffect(
+    () =>
+      serverReach.onBack(() => {
+        if (initialId !== undefined && isUntouched()) setOutages((count) => count + 1)
+      }),
+    [initialId],
+  )
 
   useEffect(() => {
     if (initialId !== undefined || !templateId || !templates.data) return
@@ -996,6 +1047,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
   const refreshReplies = async () => {
     if (!idRef.current) return
     const note = await fetchNote(idRef.current)
+    keepNote(note)
     setThreadRoot(note)
   }
   const threadMutation = useMutation({
@@ -1027,11 +1079,7 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
         timeline={timelineLink(form)}
       />
 
-      {loadError && (
-        <p class="journal-error" role="alert">
-          This entry could not be loaded. It may have been deleted.
-        </p>
-      )}
+      <LoadProblem problem={loadError} />
 
       {offer && <DraftOffer draft={offer} onUse={takeOffer} onDiscard={discardOffer} />}
 

@@ -176,7 +176,7 @@ export const fetchOwnChallengeTests = async (
     return res.data.areas ?? null
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 404) return null
-    throw new Error(apiErrorMessage(error, 'Couldn’t load your tests.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t load your tests.'), { cause: error })
   }
 }
 
@@ -192,7 +192,7 @@ export const fetchJoinedChallenge = async (
     )
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 404) return null
-    throw new Error(apiErrorMessage(error, 'Couldn’t load the challenge.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t load the challenge.'), { cause: error })
   }
   if (!res.data.participation) throw new Error(res.data.error ?? 'Couldn’t load the challenge.')
   return res.data
@@ -210,7 +210,7 @@ export const fetchChallengeThreadAsViewer = async (
     })
     return res.data
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t load the comments.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t load the comments.'), { cause: error })
   }
 }
 
@@ -231,7 +231,7 @@ export const fetchChallengeThread = async (
     )
     return res.data
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t load the comments.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t load the comments.'), { cause: error })
   }
 }
 
@@ -242,7 +242,7 @@ export const addChallengeComment = async (body: ChallengeCommentBody): Promise<C
       headers: authHeaders(),
     })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t post the comment. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t post the comment. Please try again.'), { cause: error })
   }
   if (!res.data.entry) throw new Error(res.data.error ?? 'Couldn’t post the comment.')
   return res.data.entry
@@ -268,7 +268,9 @@ export const setChallengeCommentHidden = async (
           params: { challenge_url: challengeUrl },
         })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, hidden ? 'Couldn’t hide that.' : 'Couldn’t unhide that.'))
+    throw new Error(apiErrorMessage(error, hidden ? 'Couldn’t hide that.' : 'Couldn’t unhide that.'), {
+      cause: error,
+    })
   }
   if (!res.data.entry) throw new Error(res.data.error ?? 'No entry returned')
   return res.data.entry
@@ -288,7 +290,7 @@ export const setChallengePostFollowing = async (
       { headers: authHeaders() },
     )
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t change following that post.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t change following that post.'), { cause: error })
   }
   if (res.data.following === undefined) throw new Error(res.data.error ?? 'No answer returned')
   return res.data.following

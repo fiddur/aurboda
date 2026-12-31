@@ -23,6 +23,7 @@ const notesCountKey = (id: string) => [...PEOPLE_KEY, 'merge-notes', id] as cons
 const useNotesCount = (id: string | undefined) =>
   useQuery({
     enabled: Boolean(id),
+    meta: { keep: false },
     queryFn: async () => (await fetchComments('person', id!)).length,
     queryKey: notesCountKey(id ?? ''),
   })

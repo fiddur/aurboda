@@ -11,6 +11,7 @@ import axios from 'axios'
 
 import { API_URL } from '../../config'
 import { auth } from '../auth'
+import { unlessUnreachable } from '../server-reach'
 
 export const fetchScreentimeCategories = async (): Promise<ScreentimeCategory[]> => {
   const { token } = auth.value
@@ -27,8 +28,8 @@ export const fetchScreentimeCategoryById = async (id: string): Promise<Screentim
       headers: { Authorization: `Bearer ${token}` },
     })
     return response.data.data ?? null
-  } catch {
-    return null
+  } catch (error) {
+    return unlessUnreachable(null)(error)
   }
 }
 

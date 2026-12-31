@@ -15,6 +15,7 @@ import {
   updateActivity,
   updateStrengthPlan,
 } from '../../state/api'
+import { retryUpTo } from '../../state/server-reach'
 import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
 import { sessionUrl } from './constants'
@@ -232,7 +233,7 @@ const FromSession = ({ id }: { id: string }) => {
     gcTime: 0,
     queryFn: () => fetchActivityById(id),
     queryKey: ['entity-detail', 'activity', id, 'strength'],
-    retry: 1,
+    retry: retryUpTo(1),
     staleTime: 0,
   })
   if (query.isLoading) return <p class="loading">Loading…</p>

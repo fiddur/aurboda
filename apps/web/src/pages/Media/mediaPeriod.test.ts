@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 
 import {
+  keptMediaPeriod,
   type MediaPeriod,
   periodFromQuery,
   periodLabel,
@@ -161,5 +162,17 @@ describe('across daylight saving time', () => {
       { from: '2026-03-18', to: '2026-03-24' },
       ['2026-10-24T22:00:00.000Z', '2026-10-25T23:00:00.000Z'],
     ])
+  })
+})
+
+describe('keptMediaPeriod', () => {
+  test('lets the last window of a preset stand in for today’s, with what else tells the queries apart', () => {
+    expect(keptMediaPeriod({ preset: '12m' }, 'artist', 'Air')).toEqual({
+      kept_as: ['media-summary', '12m', 'artist', 'Air'],
+    })
+  })
+
+  test('keeps chosen dates as they are', () => {
+    expect(keptMediaPeriod({ from: '2026-01-01', to: '2026-01-31' })).toEqual({})
   })
 })

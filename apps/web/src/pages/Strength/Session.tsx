@@ -10,6 +10,7 @@ import { useWeightUnit } from '../../components/useWeightUnit'
 import { useAccountStorage } from '../../state/account-storage'
 import { fetchActivityById } from '../../state/api'
 import { auth } from '../../state/auth'
+import { retryUpTo } from '../../state/server-reach'
 import { isNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
 import { safeBackPath } from './backPath'
@@ -193,7 +194,7 @@ const SavedSession = ({
     gcTime: 0,
     queryFn: () => fetchActivityById(id),
     queryKey: ['entity-detail', 'activity', id, 'strength'],
-    retry: 1,
+    retry: retryUpTo(1),
     staleTime: 0,
   })
   const storage = useAccountStorage()
@@ -268,7 +269,7 @@ const NewSession = ({
     enabled: !resumable && Boolean(repeat),
     queryFn: () => fetchActivityById(repeat ?? ''),
     queryKey: ['entity-detail', 'activity', repeat, 'strength'],
-    retry: 1,
+    retry: retryUpTo(1),
   })
   const planSource = useStrengthPlan(plan, !resumable)
 
