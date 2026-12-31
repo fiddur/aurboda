@@ -34,7 +34,7 @@ private const val TAG = "LastSleepWidget"
 /** The More-tab page a tap opens. */
 private const val SLEEP_PAGE_PATH = "/sleep"
 
-private const val KEPT_SLEEP = "last_sleep"
+private val KEPT_SLEEP = KeptName("last_sleep", LastSleepWidgetProvider::class.java)
 
 /**
  * Home-screen widget showing the most recent night — score, length, bed and
@@ -56,6 +56,8 @@ class LastSleepWidgetProvider : AppWidgetProvider() {
     ) {
         LastSleepWidgetWorker.enqueue(context)
     }
+
+    override fun onDisabled(context: Context) = forgetWidgetData(context, KEPT_SLEEP)
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)

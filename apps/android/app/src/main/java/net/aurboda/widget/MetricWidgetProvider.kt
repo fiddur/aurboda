@@ -145,7 +145,7 @@ private suspend fun loadCustomMetrics(
  */
 private data class WidgetSeries(val points: List<SparkPoint>, val unit: String?, val tailError: DataResult.Error? = null)
 
-private fun keptMetricName(appWidgetId: Int) = "metric_$appWidgetId"
+private fun keptMetricName(appWidgetId: Int) = KeptName("metric_$appWidgetId", MetricWidgetProvider::class.java, appWidgetId)
 
 /** What a widget showed after its last full load, with the settings it was loaded for. */
 @Serializable

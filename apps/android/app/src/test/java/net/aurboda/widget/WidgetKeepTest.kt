@@ -3,6 +3,8 @@ package net.aurboda.widget
 import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
 import android.view.View
@@ -78,6 +80,7 @@ class WidgetKeepTest {
     private var challengeUrl = JULY
     private var challengeEnd: Instant = Instant.now().plus(10, ChronoUnit.DAYS).minusSeconds(60)
     private var isJoined = true
+    private var goalsWidget = 0
 
     /** How the server fails, by path; null for the answer as it should be. */
     private var failing: (path: String) -> HttpStatusCode? = { null }
@@ -101,6 +104,7 @@ class WidgetKeepTest {
             Configuration.Builder().setExecutor(SynchronousExecutor()).setTaskExecutor(SynchronousExecutor()).setWorkerFactory(noLoads).build(),
         )
         signIn(alice)
+        goalsWidget = place<HrZoneWidgetProvider>(R.layout.widget_hr_zones)
     }
 
     private fun signIn(who: CredentialsManager.Credentials) = CredentialsManager.saveCredentials(context, who.serverUrl, who.username, who.authToken)
@@ -184,6 +188,10 @@ class WidgetKeepTest {
         challengeUrl = url
         saveChallengeWidgetConfig(context, id, ChallengeWidgetConfig(url, "July steps"))
     }
+
+    /** The launcher's id is no widget of the app any more. */
+    private fun remove(id: Int) =
+        shadowOf(widgets).addBoundWidget(id, AppWidgetProviderInfo().apply { provider = ComponentName("gone", "gone") })
 
     private fun placeSleep() = place<LastSleepWidgetProvider>(R.layout.widget_last_sleep)
 
@@ -484,18 +492,19 @@ class WidgetKeepTest {
 
     @Test
     fun `a file of another account is not read`() {
+        val x = KeptName("x", HrZoneWidgetProvider::class.java)
         CredentialsManager.whileSignedInTo(context, alice) {
-            keepForWidget(context, alice, "x", SparklineCardConfig.serializer(), SparklineCardConfig(metric = "steps"), fetchedAt = 5)
+            keepForWidget(context, alice, x, SparklineCardConfig.serializer(), SparklineCardConfig(metric = "steps"), fetchedAt = 5)
         }
-        assertEquals(KeptValue(SparklineCardConfig(metric = "steps"), 5), keptForWidget(context, alice, "x", SparklineCardConfig.serializer()))
-        assertNull(keptForWidget(context, carol, "x", SparklineCardConfig.serializer()))
+        assertEquals(KeptValue(SparklineCardConfig(metric = "steps"), 5), keptForWidget(context, alice, x, SparklineCardConfig.serializer()))
+        assertNull(keptForWidget(context, carol, x, SparklineCardConfig.serializer()))
         assertEquals(setOf("x.json"), keptFiles())
         File(context.noBackupFilesDir, "widget_data/x.json").writeText("{\"account\"")
-        assertNull(keptForWidget(context, alice, "x", SparklineCardConfig.serializer()))
+        assertNull(keptForWidget(context, alice, x, SparklineCardConfig.serializer()))
     }
 
     @Test
-    fun `a load that ends after a sign-out keeps nothing, nor does a removed widget`() = runTest {
+    fun `a load that ends after a sign-out keeps nothing`() = runTest {
         val (metric, challenge) = placeMetric() to placeChallenge()
         placeSleep()
         for (draw in listOf<suspend () -> Unit>({ drawMetric(metric) }, { drawChallenge(challenge) }, { drawSleep() }, { goalRows() })) {
@@ -504,12 +513,25 @@ class WidgetKeepTest {
             draw()
             assertEquals(emptySet<String>(), keptFiles())
         }
-        during = {}
-        signIn(alice)
+    }
+
+    @Test
+    fun `a removed widget keeps nothing, also when it is removed during a load`() = runTest {
+        val (metric, challenge) = placeMetric() to placeChallenge()
+        val sleep = placeSleep()
+        val removals = listOf<Pair<suspend () -> Unit, () -> Unit>>(
+            suspend { drawMetric(metric) } to { remove(metric).also { MetricWidgetProvider().onDeleted(context, intArrayOf(metric)) } },
+            suspend { drawChallenge(challenge) } to { remove(challenge).also { ChallengeWidgetProvider().onDeleted(context, intArrayOf(challenge)) } },
+            suspend { drawSleep() } to { remove(sleep).also { LastSleepWidgetProvider().onDisabled(context) } },
+            suspend { goalRows().let {} } to { remove(goalsWidget).also { HrZoneWidgetProvider().onDisabled(context) } },
+        )
         drawAll(metric, challenge)
-        MetricWidgetProvider().onDeleted(context, intArrayOf(metric))
-        ChallengeWidgetProvider().onDeleted(context, intArrayOf(challenge))
-        assertEquals(setOf("goals.json", "last_sleep.json"), keptFiles())
+        removals.forEachIndexed { index, (load, removal) ->
+            assertEquals(removals.size - index, keptFiles().size)
+            during = removal
+            load()
+            assertEquals(removals.size - index - 1, keptFiles().size)
+        }
     }
 
     private fun retries(): List<WorkInfo> = WorkManager.getInstance(context).getWorkInfosForUniqueWork(WidgetRetryWorker.WORK_NAME).get()
@@ -596,6 +618,7 @@ class WidgetKeepTest {
 
     @Test
     fun `a retry has the widgets load again once the server answers, and gives up after an hour`() = runTest {
+        remove(goalsWidget)
         assertEquals("nothing on the home screen", "Success" to false, runRetry())
         placeSleep()
         assertEquals("Success" to true, runRetry())

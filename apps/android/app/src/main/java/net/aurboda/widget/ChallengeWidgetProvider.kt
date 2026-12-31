@@ -241,7 +241,7 @@ private data class KeptChallenge(
     val suggestion: DiscoveredChallenge? = null,
 )
 
-private fun keptChallengeName(appWidgetId: Int) = "challenge_$appWidgetId"
+private fun keptChallengeName(appWidgetId: Int) = KeptName("challenge_$appWidgetId", ChallengeWidgetProvider::class.java, appWidgetId)
 
 private fun isSameChallenge(url: String, other: String): Boolean = url.trimEnd('/') == other.trimEnd('/')
 

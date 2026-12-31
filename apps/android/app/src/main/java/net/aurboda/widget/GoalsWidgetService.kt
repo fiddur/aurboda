@@ -30,7 +30,7 @@ private const val COLOR_VALUE = 0xFFFFFFFF.toInt()
 private const val COLOR_STREAK_OPEN = 0xFFF9AB33.toInt()  // Call-to-action orange
 
 private const val TAG = "GoalsWidgetService"
-private const val KEPT_GOALS = "goals"
+internal val KEPT_GOALS = KeptName("goals", HrZoneWidgetProvider::class.java)
 
 /** The rows of the list. [note], a row of its own above the goals, says that the last load failed. */
 private data class GoalsList(val goals: List<WidgetGoalProgress>, val note: String? = null, val isToday: Boolean = true)

@@ -1045,7 +1045,8 @@ metric" or "Tap to choose a challenge". After a change of the server's address t
 "updated 22:10", "updated yesterday 22:10" or "updated 28 Dec" (`WidgetUpdated.kt`). Goals have it in a row above the
 first goal, Challenge before the unit, Metric in the place of the average (of the change on a one-cell-high widget) and
 Last night after "asleep". It is kept until the next good load, a sign-out, another account's sign-in, or until the widget
-is removed; a Metric or Challenge widget set to something else does not show it. Some of it is left out when it would no
+is removed (for Goals and Last night the last one of its kind); a Metric or Challenge widget set to something else does
+not show it. Some of it is left out when it would no
 longer be true: a challenge's result and medals when the standings are from before its end, a night that ended more than
 36 hours ago (an earlier night than today's is titled "Night to Wed"), and a goal's streak and "tomorrow" hint from an
 earlier day. With nothing kept a widget says that it could not load.

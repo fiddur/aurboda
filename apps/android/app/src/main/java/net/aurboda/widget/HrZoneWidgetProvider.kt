@@ -26,6 +26,8 @@ class HrZoneWidgetProvider : AppWidgetProvider() {
     }
   }
 
+  override fun onDisabled(context: Context) = forgetWidgetData(context, KEPT_GOALS)
+
   override fun onReceive(
     context: Context,
     intent: Intent,
