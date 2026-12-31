@@ -93,8 +93,8 @@ type FirstAnswerListener = (query: Query, differs: boolean) => void
 
 export interface KeptQueries {
   persister: QueryPersister
-  /** The same for a request outside TanStack Query. */
-  withKept: <T>(key: QueryKey, run: () => Promise<T>) => Promise<T>
+  /** The same for a request outside TanStack Query. `gone` is aborted when what it gave is no longer shown. */
+  withKept: <T>(key: QueryKey, run: () => Promise<T>, gone?: AbortSignal) => Promise<T>
   /** Keeps what the server answered to a save under the key that `withKept` loads it with. */
   keep: (key: QueryKey, data: unknown) => void
   /** The hashes of the queries that show a kept copy, with when the server gave it. */
@@ -143,13 +143,15 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
   const shownFrom = signal<ReadonlyMap<string, number>>(new Map())
   /** What the server last gave each query of this page. Unlike the query's data it holds no unsaved change. */
   const given = new WeakMap<Query, KeptAnswer>()
+  /** What a save has put in a query since then. */
+  const savedSince = new WeakMap<Query, KeptAnswer>()
   const latestRun = new WeakMap<Query, object>()
   const landing = new WeakMap<Query, Copy>()
   const onlyKept = new WeakSet<Query>()
   const firstAnswerListeners = new Set<FirstAnswerListener>()
   /** Queries that a page has put data in itself, with the account it did so for, until that is kept or not. */
   const byHand = new Map<Query, string>()
-  /** What `withKept` last gave a kept copy for. */
+  /** What `withKept` gave a kept copy for that is still shown. */
   const stoodIn = new Set<string>()
   let followed: QueryClient | undefined
 
@@ -218,13 +220,21 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
           Math.abs(query.state.dataUpdatedAt - state.submittedAt) <= SAME_MOMENT_MS,
       )
 
+  /** The newest that the server is known to have had, without what a change only hopes for. */
+  const known = (query: Query): KeptAnswer | undefined => savedSince.get(query) ?? given.get(query)
+
   /** What a save put in a query is what the server has now, so the kept copy follows once no change is under way. */
   const keepByHand = (client: QueryClient) => {
     for (const [query, user] of byHand) {
       if (changedWith(query, client, 'pending')) continue
       byHand.delete(query)
       const key = keptKey(query)
-      if (key !== undefined && !changedWith(query, client, 'error')) write(user, key, query.state.data)
+      const { data, dataUpdatedAt } = query.state
+      if (key === undefined || changedWith(query, client, 'error')) continue
+      // A change that failed puts back what was there, which is no newer for that.
+      if (sameData(known(query)?.data, data)) continue
+      savedSince.set(query, { data, saved_at: dataUpdatedAt })
+      write(user, key, data)
     }
   }
 
@@ -241,9 +251,9 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
    * last answered, but not where it holds what a change that failed, or is still under way, only hoped for.
    */
   const heldBy = (query: Query, client: QueryClient): KeptAnswer | undefined => {
-    const own = given.get(query)
+    const own = known(query)
     const { data, dataUpdatedAt } = query.state
-    if (data === undefined || (own && own.data === data)) return own
+    if (data === undefined || (own && sameData(own.data, data))) return own
     const unsaved = changedWith(query, client, 'pending') || changedWith(query, client, 'error')
     return unsaved ? own : { data, saved_at: dataUpdatedAt }
   }
@@ -302,6 +312,7 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
     const kept = landing.get(query)
     const before = given.get(query)
     landing.delete(query)
+    savedSince.delete(query)
     given.set(query, { data: query.state.data, saved_at: kept?.saved_at ?? query.state.dataUpdatedAt })
     mark(query.queryHash, kept?.saved_at)
     if (!kept) {
@@ -365,6 +376,7 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
       for (const key of keys) if (key !== undefined) void answers.remove(user, key)
       for (const query of shown) {
         given.delete(query)
+        savedSince.delete(query)
         onlyKept.delete(query)
         landing.delete(query)
         mark(query.queryHash, undefined)
@@ -384,15 +396,17 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
     persister: persister as QueryPersister,
     shownFrom,
     showsKept: (key) => shownFrom.value.has(hashKey(key)),
-    withKept: async <T>(key: QueryKey, run: () => Promise<T>): Promise<T> => {
+    withKept: async <T>(key: QueryKey, run: () => Promise<T>, gone?: AbortSignal): Promise<T> => {
       const user = currentUser()
       if (user === undefined) return run()
       const hash = hashKey(key)
       const outcome = await answerOrCopy(user, run, () => readKept(user, hash))
-      if (outcome.kept) stoodIn.add(hash)
-      else {
+      if (!outcome.kept) {
         stoodIn.delete(hash)
         write(user, hash, outcome.data)
+      } else if (!gone?.aborted) {
+        stoodIn.add(hash)
+        gone?.addEventListener('abort', () => stoodIn.delete(hash), { once: true })
       }
       return (outcome.kept ? outcome.kept.data : outcome.data) as T
     },

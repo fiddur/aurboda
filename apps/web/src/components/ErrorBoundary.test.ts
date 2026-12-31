@@ -40,6 +40,19 @@ const Page = () => {
   if (error) return h('p', {}, 'No connection')
   return h('p', {}, data ? data.rows.join() : 'Loading')
 }
+const Row = ({ row }: { row: { name: string } }) => h('li', {}, row.name.trim())
+const Rows = () => {
+  const { data } = useQuery({
+    queryFn: async () => (await answers()).rows.map((name) => ({ name })),
+    queryKey: ['rows'],
+  })
+  if (!data) return h('p', {}, 'No connection')
+  return h(
+    'ul',
+    {},
+    data.map((row) => h(Row, { row })),
+  )
+}
 const Broken = () => {
   mounts()
   throw new Error('a mistake')
@@ -59,6 +72,7 @@ const Shell = () => {
       { path } as never,
       h(Router, null, [
         h(Route, { component: Page, path: '/list' }),
+        h(Route, { component: Rows, path: '/rows' }),
         h(Route, { component: Broken, path: '/broken' }),
         h(Route, { component: Fine, path: '/fine' }),
         h(Route, { component: Late as typeof Fine, path: '/late' }),
@@ -142,6 +156,14 @@ describe('ErrorBoundary', () => {
     await act(() => serverReach.answered())
     await settle()
     expect(page()).toBe('new')
+  })
+
+  it('does so too where several rows fail at once', async () => {
+    keep('rows', [{ title: 'a' }, { title: 'b' }, { title: 'c' }])
+    await open('/rows')
+    expect(page()).toBe('No connection')
+    expect(console.error).toHaveBeenCalledTimes(3)
+    expect(mocks.kept.size).toBe(0)
   })
 
   it('says so when that does not help, with the menu still there', async () => {

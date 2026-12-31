@@ -152,7 +152,7 @@ describe('the server answers', () => {
     const KEPT = 'alice ["things"]'
     const changing = async (mutationFn: () => Promise<unknown>, options: object = {}) => {
       const all = setup()
-      open(all.client, { queryFn: all.ask })
+      const page = open(all.client, { queryFn: all.ask })
       await settle()
       await vi.advanceTimersByTimeAsync(HOUR)
       const change = () =>
@@ -161,7 +161,7 @@ describe('the server answers', () => {
           .build(all.client, { mutationFn, ...options })
           .execute(undefined)
           .catch(() => undefined)
-      return { ...all, change }
+      return { ...all, change, page }
     }
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -190,6 +190,35 @@ describe('the server answers', () => {
       await change()
       await settle()
       expect(store.get(KEPT)?.data).toBe('answer 1')
+    })
+
+    it.each([100, 5_000])('leaves the copy as old as it is when it fails after %i ms', async (ms) => {
+      const saved = { rows: ['saved'] }
+      const { change, client, goAway, page, store } = await changing(
+        () => wait(ms).then(() => Promise.reject(noAnswer())),
+        {
+          onError: (_error: unknown, _change: unknown, before: unknown) =>
+            void client.setQueryData(KEY, before),
+          onMutate: () => {
+            const before = client.getQueryData(KEY)
+            client.setQueryData(KEY, { rows: ['hoped for'] })
+            return before
+          },
+        },
+      )
+      client.setQueryData(KEY, saved)
+      await settle()
+      const kept = store.get(KEPT)
+      expect(kept).toMatchObject({ data: saved, saved_at: NOW + HOUR + 20 })
+
+      await vi.advanceTimersByTimeAsync(HOUR)
+      void change()
+      await vi.advanceTimersByTimeAsync(ms + 10)
+      expect(client.getQueryData(KEY)).toEqual(saved)
+      expect(store.get(KEPT)).toEqual(kept)
+      goAway()
+      await client.refetchQueries({ queryKey: KEY })
+      expect(page.result()).toMatchObject({ data: saved, dataUpdatedAt: kept!.saved_at })
     })
 
     it('keeps the answer to a save outside of TanStack Query', async () => {
@@ -766,6 +795,21 @@ describe('forgetShown', () => {
     back()
     await settle()
     expect(page.result().data).toBe('answer 1')
+  })
+
+  it('leaves what `withKept` gave to something that is gone', async () => {
+    const { ask, goAway, keep, kept, store } = setup()
+    keep(KEY, 'old')
+    keep(['other'], 'old')
+    goAway()
+    const [left, leftEarly] = [new AbortController(), new AbortController()]
+    await kept.withKept(KEY, ask, left.signal)
+    left.abort()
+    const late = kept.withKept(['other'], ask, leftEarly.signal)
+    leftEarly.abort()
+    await late
+    expect(kept.forgetShown()).toBe(false)
+    expect(store.size).toBe(2)
   })
 
   it('has nothing to delete where the server answered', async () => {

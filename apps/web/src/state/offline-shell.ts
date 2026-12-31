@@ -46,7 +46,7 @@ export const fillShell = async ({ caches, entry, fetch }: OfflineShellDeps): Pro
   }
   const fresh = (path: string) => get(path, { cache: 'no-store' })
 
-  const list = await (await fresh(FILES)).text()
+  const list = await (await get(FILES, { cache: 'no-cache' })).text()
   const wanted: unknown = JSON.parse(list)
   if (!isOfflineFiles(wanted)) throw new Error('Not a list of files')
   if (wanted.entry !== entry) return 'newer'

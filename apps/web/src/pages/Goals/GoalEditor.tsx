@@ -10,7 +10,9 @@ import { DurationHelp, GoalFields, GoalFormErrors, SavedFields } from '../../com
 import { useGoalDraft } from '../../components/useGoalDraft'
 import { useSaveGoals } from '../../components/useSaveGoals'
 import { requestErrorMessage } from '../../state/api'
-import { askToReplace } from '../../state/kept'
+
+const CHANGED_SINCE =
+  'This goal has been changed somewhere else since it was loaded here. Save anyway? That undoes the newer changes. Cancel leaves everything as it is.'
 
 interface GoalEditorProps {
   goal: Goal
@@ -69,7 +71,9 @@ export function GoalEditor({
   const saveGoal = () =>
     run(
       async () => {
-        await save.mutateAsync((goals) => replaceSaved(goals, goal, original, askToReplace))
+        await save.mutateAsync((goals) =>
+          replaceSaved(goals, goal, original, () => window.confirm(CHANGED_SINCE)),
+        )
         void queryClient.invalidateQueries({ queryKey: ['goalHistory', goal.id] })
         void queryClient.invalidateQueries({ queryKey: ['goalBest', goal.id] })
         void queryClient.invalidateQueries({ queryKey: ['goalStreaks'] })

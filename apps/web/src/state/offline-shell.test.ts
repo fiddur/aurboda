@@ -92,15 +92,15 @@ describe('fillShell', () => {
     expect(page.headers.get('content-security-policy')).toBe(POLICY)
     expect(await page.text()).toBe(first.page)
     const fresh = server.asked.filter(({ init }) => init?.cache === 'no-store').map(({ path }) => path)
-    expect(fresh.sort()).toEqual(['/config.js', '/favicon.ico', '/index.html', '/offline-files.json'])
+    expect(fresh.sort()).toEqual(['/config.js', '/favicon.ico', '/index.html'])
   })
 
-  it('asks for the list alone while nothing has changed', async () => {
+  it('asks for the list alone while nothing has changed, and whether that has', async () => {
     const { fill, server } = setup()
     await fill()
     server.asked.length = 0
     await expect(fill()).resolves.toBe('unchanged')
-    expect(server.asked.map(({ path }) => path)).toEqual(['/offline-files.json'])
+    expect(server.asked).toEqual([{ init: { cache: 'no-cache' }, path: '/offline-files.json' }])
   })
 
   it('follows a new version: fetches what is new, and drops what is gone', async () => {

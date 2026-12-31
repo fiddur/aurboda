@@ -19,7 +19,8 @@ export const ErrorBoundary = ({ children, path }: { children: ComponentChildren;
     console.error(caught)
     const now = attempt.current
     now.failed = true
-    now.retrying = !now.retried && keptQueries.forgetShown()
+    // Every child that fails in the same render comes here.
+    if (!now.retried) now.retrying = keptQueries.forgetShown()
     now.retried = true
   })
   const { failed, retrying } = attempt.current
