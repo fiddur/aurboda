@@ -23,7 +23,9 @@ import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
 import net.aurboda.R
 import net.aurboda.api.models.LatestSleep
+import net.aurboda.api.models.LatestSleepResponse
 import net.aurboda.forgetRefusedToken
+import net.aurboda.isUnreachable
 import net.aurboda.syncHttpClient
 import java.time.ZoneId
 
@@ -31,6 +33,8 @@ private const val TAG = "LastSleepWidget"
 
 /** The More-tab page a tap opens. */
 private const val SLEEP_PAGE_PATH = "/sleep"
+
+private val KEPT_SLEEP = KeptName("last_sleep", LastSleepWidgetProvider::class.java)
 
 /**
  * Home-screen widget showing the most recent night — score, length, bed and
@@ -52,6 +56,8 @@ class LastSleepWidgetProvider : AppWidgetProvider() {
     ) {
         LastSleepWidgetWorker.enqueue(context)
     }
+
+    override fun onDisabled(context: Context) = forgetWidgetData(context, KEPT_SLEEP)
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
@@ -106,7 +112,8 @@ class LastSleepWidgetWorker(
                     when (result) {
                         is DataResult.Error -> {
                             Log.w(TAG, "Widget $id: ${result.message}")
-                            lastSleepStatusViews(applicationContext, id, "Couldn't load your sleep")
+                            keptSleepViews(applicationContext, manager, id, credentials)
+                                ?: lastSleepStatusViews(applicationContext, id, "Couldn't load your sleep")
                         }
                         is DataResult.Success -> {
                             val sleep = result.data.data
@@ -117,7 +124,12 @@ class LastSleepWidgetWorker(
                             }
                         }
                     }
-                CredentialsManager.whileSignedInTo(applicationContext, credentials) { manager.updateAppWidget(id, views) }
+                CredentialsManager.whileSignedInTo(applicationContext, credentials) {
+                    if (result is DataResult.Success) {
+                        keepForWidget(applicationContext, credentials, KEPT_SLEEP, LatestSleepResponse.serializer(), result.data)
+                    }
+                    manager.updateAppWidget(id, views)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -125,6 +137,7 @@ class LastSleepWidgetWorker(
                 Log.e(TAG, "Rendering widget $id failed", e)
             }
         }
+        if (result is DataResult.Error && result.isUnreachable) WidgetRetryWorker.enqueue(applicationContext)
         return Result.success()
     }
 
@@ -159,12 +172,35 @@ private fun stageBreakdownText(items: List<StageBreakdownItem>): CharSequence {
     return text
 }
 
+/** The night of the last good load, marked with its time; null when none was kept or the server would not give it any more. */
+private fun keptSleepViews(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetId: Int,
+    credentials: CredentialsManager.Credentials,
+): RemoteViews? {
+    val kept = keptForWidget(context, credentials, KEPT_SLEEP, LatestSleepResponse.serializer()) ?: return null
+    val now = System.currentTimeMillis()
+    val sleep = kept.value.data?.takeIf { isStillLatestSleep(it, now) } ?: return null
+    val zone = ZoneId.systemDefault()
+    return lastSleepViews(
+        context,
+        appWidgetManager,
+        appWidgetId,
+        sleep,
+        title = keptSleepTitle(sleep, now, zone),
+        updated = updatedText(kept.fetchedAt, now, zone),
+    )
+}
+
 /** One RemoteViews per launcher size (the launcher picks the closest), all sharing the same click. */
 private fun lastSleepViews(
     context: Context,
     appWidgetManager: AppWidgetManager,
     appWidgetId: Int,
     sleep: LatestSleep,
+    title: String = LAST_SLEEP_TITLE,
+    updated: String? = null,
 ): RemoteViews {
     val click = openMorePathIntent(context, appWidgetId, SLEEP_PAGE_PATH)
     val density = context.resources.displayMetrics.density
@@ -178,7 +214,7 @@ private fun lastSleepViews(
         widgetSizes(appWidgetManager, appWidgetId).associateWith { size ->
             val layout = planLastSleepLayout(size.width, size.height)
             RemoteViews(context.packageName, R.layout.widget_last_sleep).apply {
-                setTextViewText(R.id.sleep_title, LAST_SLEEP_TITLE)
+                setTextViewText(R.id.sleep_title, title)
                 setTextViewText(R.id.sleep_range, range)
                 setViewVisibility(R.id.sleep_range, View.VISIBLE)
                 setViewVisibility(R.id.sleep_status, View.GONE)
@@ -189,7 +225,7 @@ private fun lastSleepViews(
                 setViewVisibility(R.id.sleep_score, if (hasScore) View.VISIBLE else View.GONE)
                 setViewVisibility(R.id.sleep_score_unit, if (hasScore) View.VISIBLE else View.GONE)
                 setTextViewText(R.id.sleep_duration, headline.duration)
-                setTextViewText(R.id.sleep_duration_unit, headline.durationLabel)
+                setTextViewText(R.id.sleep_duration_unit, listOfNotNull(headline.durationLabel, updated).joinToString(" · "))
 
                 val showStrip = layout.showStrip && segments.isNotEmpty()
                 setViewVisibility(R.id.sleep_strip, if (showStrip) View.VISIBLE else View.GONE)

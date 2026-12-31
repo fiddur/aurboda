@@ -1,5 +1,6 @@
 package net.aurboda.widget
 
+import kotlinx.serialization.Serializable
 import net.aurboda.api.models.Challenge
 import net.aurboda.api.models.ChallengeAggregation
 import net.aurboda.api.models.ChallengeEffectiveBucketSize
@@ -187,6 +188,7 @@ fun discoveredHostLabel(c: DiscoveredChallenge): String = c.hostHandle ?: c.host
 fun challengeSuggestionText(name: String, host: String): String = "$name\nby $host\n\nTap to see and join"
 
 /** What the widget shows about the challenge itself (name, unit, window). */
+@Serializable
 data class ChallengeSummary(
     val url: String,
     val name: String,
@@ -536,9 +538,10 @@ fun challengeTotalText(row: LeaderboardRow, aggregation: ChallengeAggregation): 
 /**
  * The widget's second line: the unit and where the challenge is in its window
  * ("steps · 13 days left", "steps · last day", "steps · starts in 2 days",
- * "steps · ended"). [endMillis] is the exclusive window end.
+ * "steps · ended"), after [updated] when what is shown was kept from an earlier load. [endMillis] is the exclusive
+ * window end.
  */
-fun challengeMetaLine(unit: String, startMillis: Long, endMillis: Long, nowMillis: Long): String {
+fun challengeMetaLine(unit: String, startMillis: Long, endMillis: Long, nowMillis: Long, updated: String? = null): String {
     val phase =
         when {
             nowMillis < startMillis -> {
@@ -551,7 +554,7 @@ fun challengeMetaLine(unit: String, startMillis: Long, endMillis: Long, nowMilli
                 if (days <= 1) "last day" else "$days days left"
             }
         }
-    return "$unit · $phase"
+    return listOfNotNull(updated, unit, phase).joinToString(" · ")
 }
 
 /**

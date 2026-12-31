@@ -19,6 +19,7 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
 import net.aurboda.CredentialsManager
 import net.aurboda.CustomMetricDefinition
 import net.aurboda.DataResult
@@ -30,6 +31,7 @@ import net.aurboda.cacheCustomMetrics
 import net.aurboda.fetchCustomMetrics
 import net.aurboda.forgetRefusedToken
 import net.aurboda.getCachedCustomMetrics
+import net.aurboda.isUnreachable
 import net.aurboda.syncHttpClient
 import java.time.LocalDate
 import java.time.ZoneId
@@ -60,6 +62,7 @@ class MetricWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         clearMetricWidgetConfig(context, appWidgetIds)
+        for (id in appWidgetIds) forgetWidgetData(context, keptMetricName(id))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -137,9 +140,16 @@ private suspend fun loadCustomMetrics(
 
 /**
  * The plotted points and their unit: daily totals for a summed metric; for an averaged one,
- * bucket averages ending in the latest sample, whose response carries the unit.
+ * bucket averages ending in the latest sample, whose response carries the unit. With [tailError]
+ * they end in the newest average instead.
  */
-private data class WidgetSeries(val points: List<SparkPoint>, val unit: String?)
+private data class WidgetSeries(val points: List<SparkPoint>, val unit: String?, val tailError: DataResult.Error? = null)
+
+private fun keptMetricName(appWidgetId: Int) = KeptName("metric_$appWidgetId", MetricWidgetProvider::class.java, appWidgetId)
+
+/** What a widget showed after its last full load, with the settings it was loaded for. */
+@Serializable
+private data class KeptMetric(val metric: String, val lookback_days: Int, val content: MetricWidgetContent)
 
 private suspend fun fetchWidgetSeries(
     httpClient: HttpClient,
@@ -193,7 +203,7 @@ private suspend fun averagedWidgetSeries(
         is DataResult.Success -> WidgetSeries(averagedSeries(metric, buckets, tail.data.data ?: emptyList()), tail.data.unit)
         is DataResult.Error -> {
             Log.w(TAG, "Latest samples of $metric: ${tail.message}")
-            WidgetSeries(averagedSeries(metric, buckets, emptyList()), null)
+            WidgetSeries(averagedSeries(metric, buckets, emptyList()), null, tailError = tail)
         }
     }
 }
@@ -239,11 +249,23 @@ suspend fun renderMetricWidget(
             }
             seriesCall.await() to summaryCall.await()
         }
+    fun contentViews(content: MetricWidgetContent, fetchedAt: Long? = null): RemoteViews {
+        val updated = fetchedAt?.let { MetricUpdated(it, System.currentTimeMillis(), zone) }
+        return if (content.valueText == null) {
+            metricStatusViews(context, appWidgetId, config, title, "No data in the last $lookbackDays days", updated)
+        } else {
+            metricViews(context, appWidgetManager, appWidgetId, config, title, content, updated)
+        }
+    }
+    var loaded: MetricWidgetContent? = null
     val views =
         when (series) {
             is DataResult.Error -> {
                 Log.w(TAG, "Widget $appWidgetId: ${series.message}")
-                metricStatusViews(context, appWidgetId, config, title, "Couldn't load data")
+                keptForWidget(context, credentials, keptMetricName(appWidgetId), KeptMetric.serializer())
+                    ?.takeIf { it.value.metric == config.metric && it.value.lookback_days == lookbackDays }
+                    ?.let { contentViews(it.value.content, it.fetchedAt) }
+                    ?: metricStatusViews(context, appWidgetId, config, title, "Couldn't load data")
             }
             is DataResult.Success -> {
                 val stats =
@@ -262,14 +284,21 @@ suspend fun renderMetricWidget(
                         series.data.unit,
                         stats,
                     )
-                if (content.valueText == null) {
-                    metricStatusViews(context, appWidgetId, config, title, "No data in the last $lookbackDays days")
-                } else {
-                    metricViews(context, appWidgetManager, appWidgetId, config, title, content)
-                }
+                // Half an answer is shown, but does not take the place of a whole one that was kept.
+                if (summary is DataResult.Success && series.data.tailError == null) loaded = content
+                contentViews(content)
             }
         }
-    CredentialsManager.whileSignedInTo(context, credentials) { appWidgetManager.updateAppWidget(appWidgetId, views) }
+    val isShown =
+        CredentialsManager.whileSignedInTo(context, credentials) {
+            loaded?.let {
+                val kept = KeptMetric(config.metric, lookbackDays, it)
+                keepForWidget(context, credentials, keptMetricName(appWidgetId), KeptMetric.serializer(), kept)
+            }
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+    val failures = listOfNotNull(series as? DataResult.Error, summary as? DataResult.Error, (series as? DataResult.Success)?.data?.tailError)
+    if (isShown && failures.any { it.isUnreachable }) WidgetRetryWorker.enqueue(context)
 }
 
 private fun metricConfigureIntent(context: Context, appWidgetId: Int): PendingIntent {
@@ -297,16 +326,34 @@ private fun unconfiguredMetricViews(context: Context, appWidgetId: Int): RemoteV
         setOnClickPendingIntent(R.id.widget_root, metricConfigureIntent(context, appWidgetId))
     }
 
+private const val COLOR_CHANGE = 0xCCFFFFFF.toInt()
+private const val COLOR_UPDATED = 0x99FFFFFF.toInt()
+
+/** When the content kept from an earlier load is from, as the widget says it. */
+private class MetricUpdated(fetchedAt: Long, now: Long, zone: ZoneId) {
+    val line = updatedLine(fetchedAt, now, zone)
+    val short = updatedShortText(fetchedAt, now, zone)
+}
+
+/** The corner beside the title: the change, or in grey when the content is from. */
+private fun RemoteViews.setCorner(changeText: String?, updated: String?) {
+    val text = updated ?: changeText
+    setTextViewText(R.id.metric_change, text ?: "")
+    setTextColor(R.id.metric_change, if (updated != null) COLOR_UPDATED else COLOR_CHANGE)
+    setViewVisibility(R.id.metric_change, if (text != null) View.VISIBLE else View.GONE)
+}
+
 private fun metricStatusViews(
     context: Context,
     appWidgetId: Int,
     config: SparklineCardConfig,
     title: String,
     message: String,
+    updated: MetricUpdated? = null,
 ): RemoteViews =
     RemoteViews(context.packageName, R.layout.widget_metric).apply {
         setTextViewText(R.id.metric_title, title)
-        setViewVisibility(R.id.metric_change, View.GONE)
+        setCorner(changeText = null, updated = updated?.short)
         setViewVisibility(R.id.metric_body, View.GONE)
         setViewVisibility(R.id.metric_status, View.VISIBLE)
         setTextViewText(R.id.metric_status, message)
@@ -321,26 +368,27 @@ private fun metricViews(
     config: SparklineCardConfig,
     title: String,
     content: MetricWidgetContent,
+    updated: MetricUpdated?,
 ): RemoteViews {
     val click = openMorePathIntent(context, appWidgetId, metricPagePath(config.metric))
     val density = context.resources.displayMetrics.density
     val lineColor = sparklineColor(config.color)
+    val subtitle = updated?.line ?: content.subtitle
     val perSize =
         widgetSizes(appWidgetManager, appWidgetId).associateWith { size ->
             val layout = planMetricWidgetLayout(size.width, size.height)
             RemoteViews(context.packageName, R.layout.widget_metric).apply {
                 setTextViewText(R.id.metric_title, title)
-                setTextViewText(R.id.metric_change, content.changeText ?: "")
-                setViewVisibility(R.id.metric_change, if (content.changeText != null) View.VISIBLE else View.GONE)
+                setCorner(content.changeText, updated = if (layout.showSubtitle) null else updated?.short)
                 setViewVisibility(R.id.metric_status, View.GONE)
                 setViewVisibility(R.id.metric_body, View.VISIBLE)
                 setTextViewText(R.id.metric_value, content.valueText ?: "")
                 setTextViewText(R.id.metric_unit, content.unit ?: "")
                 setViewVisibility(R.id.metric_unit, if (content.unit != null) View.VISIBLE else View.GONE)
-                setTextViewText(R.id.metric_subtitle, content.subtitle ?: "")
+                setTextViewText(R.id.metric_subtitle, subtitle ?: "")
                 setViewVisibility(
                     R.id.metric_subtitle,
-                    if (layout.showSubtitle && content.subtitle != null) View.VISIBLE else View.GONE,
+                    if (layout.showSubtitle && subtitle != null) View.VISIBLE else View.GONE,
                 )
                 setViewVisibility(R.id.metric_sparkline, if (layout.showSparkline) View.VISIBLE else View.GONE)
                 if (layout.showSparkline) {

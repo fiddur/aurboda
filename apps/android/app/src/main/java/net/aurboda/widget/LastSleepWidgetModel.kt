@@ -5,6 +5,7 @@ import net.aurboda.api.models.SleepStageMinutes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -27,6 +28,19 @@ fun sleepStageColor(stage: Int): Int = SLEEP_STAGE_COLORS[stage] ?: SLEEP_STAGE_
 
 /** The widget's title: the Last night card's default; a widget has no settings of its own. */
 const val LAST_SLEEP_TITLE = "Last night"
+
+/** How long after its end `GET /latest-sleep` still answers with a sleep. */
+private const val LATEST_SLEEP_MAX_AGE_MILLIS = 36L * 60 * 60 * 1000
+
+/** Whether the server would still give a kept [sleep] as the latest one, had no newer been recorded. */
+fun isStillLatestSleep(sleep: LatestSleep, now: Long): Boolean = now - parseInstantMillis(sleep.endTime) <= LATEST_SLEEP_MAX_AGE_MILLIS
+
+/** "Last night" for a kept night that ended today, else "Night to Wed". */
+fun keptSleepTitle(sleep: LatestSleep, now: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+    val end = Instant.ofEpochMilli(parseInstantMillis(sleep.endTime)).atZone(zone)
+    if (end.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) return LAST_SLEEP_TITLE
+    return "Night to ${DateTimeFormatter.ofPattern("EEE", locale).format(end)}"
+}
 
 /** "7h 24m", "45m", "8h" — `formatMinutesAsHM` on the web, on whole minutes. */
 fun formatMinutesAsHM(minutes: Double): String {

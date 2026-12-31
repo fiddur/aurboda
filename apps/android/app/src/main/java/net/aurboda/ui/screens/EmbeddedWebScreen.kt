@@ -18,14 +18,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -226,7 +225,9 @@ fun EmbeddedWebScreen(
 ) {
     val context = LocalContext.current
     var loading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var pageError by remember { mutableStateOf<WebPageError?>(null) }
+    // From an error until another page is drawn: what the WebView shows meanwhile is an error page of its own.
+    var covered by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var authBridge by remember { mutableStateOf<InstalledAuthBridge?>(null) }
@@ -294,6 +295,16 @@ fun EmbeddedWebScreen(
             }
         }
         if (leaveGuard != null) leaveGuard.confirmThen(goBack) else goBack()
+    }
+
+    val reload: () -> Unit = {
+        pageError = null
+        loading = true
+        webView?.reload()
+    }
+    (pageError as? WebPageError.NoAnswer)?.let { ReloadOnNewNetwork(it, reload) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (pageError is WebPageError.NoAnswer) reload()
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -389,15 +400,25 @@ fun EmbeddedWebScreen(
                             return false
                         }
 
+                        // The WebView tells of an error status before it starts the page that came with it.
+                        private var errorAnswerToStart: String? = null
+
                         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                             // A full page load never inherits the previous page's keep-awake.
                             view.keepScreenOn = false
+                            if (url != null && url == errorAnswerToStart) return
                             loading = true
-                            errorMessage = null
+                            pageError = null
+                        }
+
+                        override fun onPageCommitVisible(view: WebView, url: String?) {
+                            if (pageError == null) covered = false
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
+                            errorAnswerToStart = null
                             loading = false
+                            if (pageError == null) covered = false
                             if (url != null) pageUrl = url
                             // Not when the restored page's own load ends, cut short by the back that set this.
                             if (clearHistoryOnLoad && (url == null || !isSamePage(url, startUrl))) {
@@ -426,7 +447,8 @@ fun EmbeddedWebScreen(
                             // ignore failed sub-resources (images, tiles, etc.).
                             if (request.isForMainFrame) {
                                 loading = false
-                                errorMessage = "Could not load page"
+                                pageError = WebPageError.NoAnswer(request.url.host, activeNetwork(context))
+                                covered = true
                             }
                         }
 
@@ -442,7 +464,9 @@ fun EmbeddedWebScreen(
                             // /api, not the main-frame load, so not this branch.)
                             if (request.isForMainFrame) {
                                 loading = false
-                                errorMessage = "Could not load page"
+                                pageError = WebPageError.Http(request.url.host, errorResponse.statusCode)
+                                errorAnswerToStart = request.url.toString()
+                                covered = true
                             }
                         }
                     }
@@ -456,29 +480,14 @@ fun EmbeddedWebScreen(
             onRelease = { it.destroy() },
         )
 
-        if (loading && errorMessage == null) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        if (covered) {
+            Surface(modifier = Modifier.fillMaxSize().testTag(WEB_PAGE_COVER), color = MaterialTheme.colorScheme.background) {
+                Box(contentAlignment = Alignment.Center) { pageError?.let { WebPageErrorMessage(it, onRetry = reload) } }
+            }
         }
 
-        errorMessage?.let { message ->
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(message)
-                Button(
-                    onClick = {
-                        errorMessage = null
-                        loading = true
-                        webView?.reload()
-                    },
-                ) {
-                    Text("Retry")
-                }
-            }
+        if (loading && pageError == null) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
     }
 }

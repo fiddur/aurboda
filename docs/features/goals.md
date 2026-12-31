@@ -235,6 +235,8 @@ The widget:
   met, red over the maximum) and overflow bar, and the same green "★ 0" for a max goal kept at 0
 - Lists the goals in the order of the Goals page
 - Is resizable; it lists the goals in a scrolling list, so a taller widget shows more of them at once
+- Shows the goals of the last good load when a refresh fails, under a row with their time ("Updated
+  yesterday 22:10"); goals from an earlier day have no hint
 - Tapping it opens the Goals page in the app
 
 It reads `GET /goals/progress/widget`; see [Android app: Home-screen widgets](../android-app.md#home-screen-widgets).

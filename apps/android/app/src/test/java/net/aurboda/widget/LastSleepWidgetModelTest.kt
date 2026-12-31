@@ -1,5 +1,7 @@
 package net.aurboda.widget
 
+import java.time.Instant
+import java.util.Locale
 import net.aurboda.api.models.LatestSleep
 import net.aurboda.api.models.SleepStageMinutes
 import net.aurboda.api.models.SleepStageSegment
@@ -150,5 +152,21 @@ class LastSleepWidgetModelTest {
         assertTrue(tall.showStages)
         assertTrue(tall.showVitals)
         assertEquals(234, tall.stripWidthDp)
+    }
+
+    private fun at(iso: String) = Instant.parse(iso).toEpochMilli()
+
+    @Test
+    fun `a kept night is last night only on the day it ended, in the phone's zone`() {
+        val stockholm = ZoneId.of("Europe/Stockholm")
+        assertEquals("Last night", keptSleepTitle(sleep(), at("2026-12-18T22:59:00Z"), stockholm, Locale.ENGLISH))
+        assertEquals("Night to Fri", keptSleepTitle(sleep(), at("2026-12-18T23:01:00Z"), stockholm, Locale.ENGLISH))
+        assertEquals("Last night", keptSleepTitle(sleep(), at("2026-12-18T23:01:00Z"), ZoneId.of("UTC"), Locale.ENGLISH))
+    }
+
+    @Test
+    fun `a night is the latest one until 36 hours after its end`() {
+        assertTrue(isStillLatestSleep(sleep(), at("2026-12-19T18:00:00Z")))
+        assertFalse(isStillLatestSleep(sleep(), at("2026-12-19T18:00:01Z")))
     }
 }

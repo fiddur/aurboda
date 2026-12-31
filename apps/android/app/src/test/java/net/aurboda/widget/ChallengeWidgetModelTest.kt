@@ -625,4 +625,9 @@ class ChallengeWidgetModelTest {
         // Without a banner the chart always stays.
         assertTrue(planChallengeWidgetLayout(widthDp = 110f, heightDp = 110f, memberCount = 5).showChart)
     }
+
+    @Test
+    fun `the meta line begins with when kept standings are from`() {
+        assertEquals("updated 22:10 · steps · ended", challengeMetaLine("steps", 0, DAY_MILLIS, 2 * DAY_MILLIS, "updated 22:10"))
+    }
 }

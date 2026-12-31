@@ -18,15 +18,24 @@ import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
 import net.aurboda.R
 import net.aurboda.WidgetGoalProgress
+import net.aurboda.WidgetGoalsProgressResponse
 import net.aurboda.fetchGoalsProgress
 import net.aurboda.forgetRefusedToken
+import net.aurboda.isUnreachable
 import net.aurboda.syncHttpClient
 import io.ktor.client.HttpClient
+import java.time.ZoneId
 
 private const val COLOR_VALUE = 0xFFFFFFFF.toInt()
 private const val COLOR_STREAK_OPEN = 0xFFF9AB33.toInt()  // Call-to-action orange
 
 private const val TAG = "GoalsWidgetService"
+internal val KEPT_GOALS = KeptName("goals", HrZoneWidgetProvider::class.java)
+
+/** The rows of the list. [note], a row of its own above the goals, says that the last load failed. */
+private data class GoalsList(val goals: List<WidgetGoalProgress>, val note: String? = null, val isToday: Boolean = true)
+
+private val NO_GOALS = GoalsList(emptyList())
 
 /** The streak part bold and coloured by its tone, then the grey losing text. */
 private fun hintText(hint: GoalHint): CharSequence {
@@ -53,7 +62,7 @@ class GoalsRemoteViewsFactory(
     private val newClient: () -> HttpClient = { syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it, notify = true) }) },
 ) : RemoteViewsService.RemoteViewsFactory {
 
-    private var goals: List<WidgetGoalProgress> = emptyList()
+    private var list = NO_GOALS
 
     override fun onCreate() {
         Log.d(TAG, "RemoteViewsFactory created")
@@ -62,38 +71,70 @@ class GoalsRemoteViewsFactory(
     override fun onDataSetChanged() {
         Log.d(TAG, "onDataSetChanged called")
         // Fetch goals synchronously (this runs on a binder thread, not main thread)
-        goals = runBlocking { fetchGoals() }
-        Log.d(TAG, "Fetched ${goals.size} goals")
+        list = runBlocking { fetchGoals() }
+        Log.d(TAG, "Fetched ${list.goals.size} goals")
     }
 
-    private suspend fun fetchGoals(): List<WidgetGoalProgress> {
-        val credentials = CredentialsManager.getCredentials(context) ?: return emptyList()
+    private suspend fun fetchGoals(): GoalsList {
+        val credentials = CredentialsManager.getCredentials(context) ?: return NO_GOALS
         val httpClient = newClient()
         return try {
             when (val result = fetchGoalsProgress(httpClient, credentials.apiUrl, credentials.authToken)) {
-                is DataResult.Success ->
-                    if (CredentialsManager.whileSignedInTo(context, credentials) {}) result.data.goals else emptyList()
+                is DataResult.Success -> {
+                    val isShown =
+                        CredentialsManager.whileSignedInTo(context, credentials) {
+                            keepForWidget(context, credentials, KEPT_GOALS, WidgetGoalsProgressResponse.serializer(), result.data)
+                        }
+                    if (isShown) GoalsList(result.data.goals) else NO_GOALS
+                }
                 is DataResult.Error -> {
                     Log.e(TAG, "Error fetching goals: ${result.message}")
-                    emptyList()
+                    val kept = keptGoals(credentials)
+                    if (!CredentialsManager.whileSignedInTo(context, credentials) {}) return NO_GOALS
+                    if (result.isUnreachable) WidgetRetryWorker.enqueue(context)
+                    kept
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Exception fetching goals", e)
-            emptyList()
+            NO_GOALS
         } finally {
             httpClient.close()
         }
     }
 
-    override fun onDestroy() {
-        goals = emptyList()
+    /** The goals of the last good load, marked with its time; without one, that they could not be loaded. */
+    private fun keptGoals(credentials: CredentialsManager.Credentials): GoalsList {
+        val kept =
+            keptForWidget(context, credentials, KEPT_GOALS, WidgetGoalsProgressResponse.serializer())
+                ?: return GoalsList(emptyList(), note = "Couldn't load your goals")
+        if (kept.value.goals.isEmpty()) return NO_GOALS
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        return GoalsList(
+            kept.value.goals,
+            note = updatedLine(kept.fetchedAt, now, zone),
+            isToday = isFromToday(kept.fetchedAt, now, zone),
+        )
     }
 
-    override fun getCount(): Int = goals.size
+    override fun onDestroy() {
+        list = NO_GOALS
+    }
+
+    override fun getCount(): Int = list.goals.size + noteRows()
+
+    private fun noteRows(): Int = if (list.note != null) 1 else 0
+
+    private fun noteViews(note: String): RemoteViews =
+        RemoteViews(context.packageName, R.layout.widget_goals_updated).apply {
+            setTextViewText(R.id.goals_updated, note)
+            setOnClickFillInIntent(R.id.goals_updated, Intent())
+        }
 
     override fun getViewAt(position: Int): RemoteViews {
-        val goal = goals.getOrNull(position)
+        list.note?.let { if (position == 0) return noteViews(it) }
+        val goal = list.goals.getOrNull(position - noteRows())
             ?: return RemoteViews(context.packageName, R.layout.widget_goal_item)
 
         val views = RemoteViews(context.packageName, R.layout.widget_goal_item)
@@ -112,7 +153,7 @@ class GoalsRemoteViewsFactory(
             views.setTextColor(R.id.goal_value, COLOR_VALUE)
         }
 
-        views.setTextViewText(R.id.goal_losing, hintText(goalHint(goal)))
+        views.setTextViewText(R.id.goal_losing, hintText(goalHint(goal, list.isToday)))
 
         val target = goal.max ?: goal.min ?: 1.0
         val progressPercent = (goal.current / target) * 100
@@ -162,7 +203,7 @@ class GoalsRemoteViewsFactory(
 
     override fun getLoadingView(): RemoteViews? = null
 
-    override fun getViewTypeCount(): Int = 1
+    override fun getViewTypeCount(): Int = 2
 
     override fun getItemId(position: Int): Long = position.toLong()
 

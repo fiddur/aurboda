@@ -9,6 +9,7 @@ import net.aurboda.ble.SensorService
 import net.aurboda.ble.TreadmillAutoLogPrefs
 import net.aurboda.phonesensors.movePhoneSensorReadings
 import net.aurboda.widget.changeWidgetAccount
+import net.aurboda.widget.forgetWidgetData
 import net.aurboda.widget.refreshDataWidgets
 import net.aurboda.widget.showWidgetsOf
 
@@ -70,6 +71,7 @@ object CredentialsManager {
         if (account != signedIn?.account) clearAccountNotifications(context)
         if (account != before) {
             clearCachedLists(context)
+            forgetWidgetData(context)
             SensorService.restart(context)
         }
         changeWidgetAccount(context, account)
@@ -159,6 +161,7 @@ object CredentialsManager {
         Log.d(TAG, "Clearing credentials")
         getEncryptedPrefs(context).edit().remove(KEY_AUTH_TOKEN).remove(KEY_TOKEN_RENEWED_AT).apply()
         clearAccountNotifications(context)
+        forgetWidgetData(context)
         refreshDataWidgets(context, atOnce = true)
     }
 

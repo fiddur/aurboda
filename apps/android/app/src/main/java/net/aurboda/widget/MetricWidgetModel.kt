@@ -1,5 +1,6 @@
 package net.aurboda.widget
 
+import kotlinx.serialization.Serializable
 import net.aurboda.CustomMetricDefinition
 import net.aurboda.api.metrics.builtinDashboardMetrics
 import net.aurboda.api.metrics.sumMetrics
@@ -104,6 +105,7 @@ fun metricAverageText(
     return "$lookbackDays-day avg ${formatMetricValue(metric, stats.avg, locale)}"
 }
 
+@Serializable
 data class SparkPoint(val timeMillis: Long, val value: Double)
 
 /** The newest sample, whatever order the server sent them in; null for an empty series. */
@@ -214,6 +216,7 @@ fun scaleSparkline(points: List<SparkPoint>, widthPx: Float, heightPx: Float, in
 }
 
 /** What one metric widget shows; [valueText] null means no data in the window. */
+@Serializable
 data class MetricWidgetContent(
     val valueText: String?,
     val unit: String?,

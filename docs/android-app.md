@@ -313,11 +313,16 @@ Tapping one opens Feed the same way. Auto-enable likewise falls back to "any bel
 ## Embedded web views
 
 `ui/screens/EmbeddedWebScreen.kt` is the reusable WebView host: it enables
-JavaScript + DOM storage, shows a native loading spinner and a retry-able error
-state (covering both network failures and main-frame HTTP errors such as a `5xx`
-or `404` on the page shell — a client-rendered SPA returns `200` for `/feed`, so
-token-expiry `401`s surface on client-side `fetch`, not the main-frame load), and
-lets the system back gesture walk the WebView history first.
+JavaScript + DOM storage, shows a native loading spinner and an error
+state, and lets the system back gesture walk the WebView history first.
+
+The error state (`WebPageError.kt`) covers the WebView, whose own error page is not
+seen, and has a **Retry** button. Without an answer it says "Can't reach <host>" and
+loads the page again by itself, when the phone gets a network it did not have when
+the page failed and when the screen is resumed. A main-frame HTTP error, such as a
+`5xx` or `404` on the page shell, reads "<host> answered with an error (502)" and
+waits for **Retry**. A client-rendered SPA returns `200` for `/feed`, so token-expiry
+`401`s surface on client-side `fetch`, not the main-frame load.
 
 The WebView follows the **system dark-mode** setting even though the native UI
 stays light: it is built against a day/night-themed context
@@ -1009,7 +1014,7 @@ These `AppWidgetProvider`s live in `widget/`:
   colours), minutes per stage and resting HR, HRV and Body Battery against their
   30-day averages, the rows below the headline dropping as the height shrinks
   (`planLastSleepLayout` in `LastSleepWidgetModel.kt`) — the dashboard's
-  [Last Night](features/dashboard.md#last-night) card. Its title is always
+  [Last Night](features/dashboard.md#last-night) card. Its title is
   "Last night": the widget has no settings. `LastSleepWidgetWorker` fetches the night once per
   refresh for every widget. Tapping it opens `/sleep` in the More tab.
 - **Activity timer** and **Activity timers**: tap to start a timer for an
@@ -1034,6 +1039,22 @@ put away under its name in the same preferences (`metric_widget`, `challenge_wid
 is" under [Activity timer widgets](#activity-timer-widgets)), and a widget the new one has not set up says "Tap to pick a
 metric" or "Tap to choose a challenge". After a change of the server's address the same person is another account too:
 **Account & server** then offers **Move to this account** (see "Whose an entry is" under [Navigation](#navigation)).
+
+**When a load fails.** Goals, Challenge, Metric and Last night keep what they last loaded (`WidgetKeep.kt`: JSON files in
+`noBackupFilesDir/widget_data`, so not in the backups) and show it again when a refresh fails, with the time it was loaded:
+"updated 22:10", "updated yesterday 22:10" or "updated 28 Dec" (`WidgetUpdated.kt`). Goals have it in a row above the
+first goal, Challenge before the unit, Metric in the place of the average (of the change on a one-cell-high widget) and
+Last night after "asleep". It is kept until the next good load, a sign-out, another account's sign-in, or until the widget
+is removed (for Goals and Last night the last one of its kind); a Metric or Challenge widget set to something else does
+not show it. Some of it is left out when it would no
+longer be true: a challenge's result and medals when the standings are from before its end, a night that ended more than
+36 hours ago (an earlier night than today's is titled "Night to Wed"), and a goal's streak and "tomorrow" hint from an
+earlier day. With nothing kept a widget says that it could not load.
+A load that failed because the server could not be reached also enqueues `WidgetRetryWorker` (`WidgetRetry.kt`, unique,
+needs a network). That is a load with no answer, with one that is not the server's own, or with status 502, 503 or 504.
+The worker asks `GET /status` after 30 seconds, then at doubling intervals for about an hour, and has all four widgets
+load again once the server answers. If a load fails all the same right after that, the next retry waits 15 minutes. Another
+server that hosts a challenge being away does not count. Any other error waits for the next ordinary refresh.
 
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they
@@ -1325,7 +1346,12 @@ until `DownloadManager` is done and the hash is checked (`ready`), and taps **In
 installer or its question about installing from this app (`installer`; its screenshots are prefixed `update-`).
 It stops there, since a finished install would replace the app under test.
 
-All the tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
+`PageErrorTest` shows an embedded page that the test itself serves on the emulator, so it needs no backend and no
+arguments: a `502` with a page (`error-answer`), a refused connection (`no-answer`) and at last the page (`page`), each
+after **Retry**. The WebView's callbacks come in an order of their own, which the unit tests only imitate. Its screenshots
+are prefixed `page-error-`.
+
+All the other tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
 steps they share, the two-step login among them), so their order does not matter.
 
 The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
