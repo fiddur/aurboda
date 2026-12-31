@@ -17,7 +17,7 @@ export interface UserDb extends Queryable {
 export interface PoolLike {
   connect: () => Promise<PoolClient>
   end: () => Promise<void>
-  on: (event: 'error', listener: (err: Error) => void) => unknown
+  on: Pool['on']
 }
 
 export type MakePool = (config: PoolConfig) => PoolLike
@@ -41,6 +41,8 @@ export const createRolePool = (
   pool.on('error', (err) =>
     console.error(`⚠️ Idle Postgres client error (${config.database ?? 'pool'}):`, err),
   )
+  // Nor does `pg-pool` listen while a client is checked out. Its queries reject with the same error.
+  pool.on('connect', (client) => client.on('error', () => {}))
 
   const roleApplied = new WeakSet<PoolClient>()
 

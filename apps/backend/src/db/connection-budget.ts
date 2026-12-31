@@ -223,7 +223,7 @@ export const createConnectionBudget = (
       pump()
     }
 
-    return { connect: () => connect(member), end, on: (event, listener) => pool.on(event, listener) }
+    return { connect: () => connect(member), end, on: pool.on.bind(pool) }
   }
 
   return { makePool }

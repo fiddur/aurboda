@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { type AddressInfo, connect, createServer } from 'node:net'
+import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Client, Pool } from 'pg'
 import format from 'pg-format'
@@ -14,6 +14,31 @@ const SETUP_TIMEOUT = 120_000
 const MAX = 4
 // Sessions are server-wide, and the server is shared by every file of the run.
 const APPLICATION = `budget_${randomBytes(4).toString('hex')}`
+
+/** Passes everything on except that either side is done, as when the host has gone. */
+const startProxy = async (databaseUri: string) => {
+  const target = new URL(databaseUri)
+  const { hostname: host, port } = target
+  const inbounds = new Set<Socket>()
+  const server = createServer({ allowHalfOpen: true }, (inbound) => {
+    const outbound = connect({ allowHalfOpen: true, host, port: Number(port) })
+    inbounds.add(inbound)
+    inbound.on('error', () => outbound.destroy())
+    inbound.on('close', () => outbound.destroy())
+    outbound.on('error', () => {})
+    inbound.pipe(outbound, { end: false })
+    outbound.pipe(inbound, { end: false })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  target.hostname = '127.0.0.1'
+  target.port = String((server.address() as AddressInfo).port)
+  return {
+    close: () => server.close(),
+    reset: () => inbounds.forEach((inbound) => inbound.resetAndDestroy()),
+    uri: target.toString(),
+  }
+}
 
 describe('connection budget against real Postgres', () => {
   let database: TestDatabase
@@ -83,32 +108,35 @@ describe('connection budget against real Postgres', () => {
   })
 
   test('a connection whose other end never closes gives its place back', async () => {
-    const target = new URL(database.uri)
-    const { hostname: host, port: targetPort } = target
-    // Passes everything on except that either side is done, as when the host has gone.
-    const proxy = createServer({ allowHalfOpen: true }, (inbound) => {
-      const outbound = connect({ allowHalfOpen: true, host, port: Number(targetPort) })
-      inbound.on('error', () => outbound.destroy())
-      inbound.on('close', () => outbound.destroy())
-      outbound.on('error', () => {})
-      inbound.pipe(outbound, { end: false })
-      outbound.pipe(inbound, { end: false })
-    })
-    proxy.listen(0, '127.0.0.1')
-    await once(proxy, 'listening')
-    target.hostname = '127.0.0.1'
-    target.port = String((proxy.address() as AddressInfo).port)
-
+    const proxy = await startProxy(database.uri)
     const budget = createConnectionBudget(1, (config) => new Pool(config), 100)
     const [first, second] = [0, 1].map(() =>
       createRolePool(
-        { connectionString: target.toString(), connectionTimeoutMillis: 5000 },
+        { connectionString: proxy.uri, connectionTimeoutMillis: 5000 },
         undefined,
         budget.makePool,
       ),
     )
 
     await first!.query('SELECT 1')
+    expect((await second!.query('SELECT 2 AS n')).rows).toEqual([{ n: 2 }])
+
+    await Promise.all([first!.end(), second!.end()])
+    proxy.close()
+  })
+
+  test('a connection lost in the middle of a query fails that query and gives its place back', async () => {
+    const proxy = await startProxy(database.uri)
+    const budget = createConnectionBudget(1)
+    const [first, second] = [proxy.uri, database.uri].map((connectionString) =>
+      createRolePool({ connectionString, connectionTimeoutMillis: 5000 }, undefined, budget.makePool),
+    )
+
+    const client = await first!.connect()
+    const lost = expect(client.query('SELECT pg_sleep(1)')).rejects.toThrow('ECONNRESET')
+    proxy.reset()
+    await lost
+    client.release()
     expect((await second!.query('SELECT 2 AS n')).rows).toEqual([{ n: 2 }])
 
     await Promise.all([first!.end(), second!.end()])
