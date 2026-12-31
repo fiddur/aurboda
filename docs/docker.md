@@ -488,13 +488,15 @@ Each user has their own database, so the backend keeps one pool per user:
 
 The scheduled jobs visit every user every five minutes, so the total is what bounds the connections, however
 many users there are. At the total, a new connection first closes the least recently used idle one of
-another user. Apart from live timelines that makes 39 per running backend (30 + 5 + 3, and one admin
-connection), twice that while a deploy overlaps: 78 fits PostgreSQL's default `max_connections=100` with room
-for live timelines, and the bundled 200 in `docker-compose.yml` leaves room to raise `USER_DB_CONNECTIONS_MAX`.
+another user. That makes 39 per running backend (30 + 5 + 3, and one admin connection), twice that while a
+deploy overlaps. Live timelines come on top, and for as long as they take, password checks and
+[data exports](data-export.md): 78 leaves room for them within PostgreSQL's default `max_connections=100`, and
+the bundled 200 in `docker-compose.yml` leaves room to raise `USER_DB_CONNECTIONS_MAX`.
 
 `connectionTimeoutMillis` (30 s) also bounds the wait for a free connection. When all 5 of a user's
 connections are busy for longer than that — a slow query holding them during a large sync, say — further
-queries for that user fail instead of queueing indefinitely; when all 30 are busy, any user's can. In the
+queries for that user fail instead of queueing indefinitely; when all 30 are busy, any user's can. A query
+that waits for one of the 30 first and for its user's pool after that can take twice as long to fail. In the
 backend logs that shows up as `timeout exceeded when trying to connect` errors (and 500 responses),
 followed by `all 30 user database connections are busy` in the second case.
 

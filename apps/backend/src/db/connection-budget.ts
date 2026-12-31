@@ -4,6 +4,9 @@ import type { MakePool } from './pool.ts'
 
 const DEFAULT_USER_CONNECTIONS_MAX = 30
 
+/** How long a connection may take to close. One to a host that is gone would keep its place for minutes. */
+const CLOSE_TIMEOUT_MS = 5000
+
 /** The cap from `USER_DB_CONNECTIONS_MAX`; at least `min`, so that one user can always fill their pool. */
 export const userConnectionsMax = (
   value: string | undefined,
@@ -68,6 +71,7 @@ const isFull = ({ evicting, pool }: Member) =>
 export const createConnectionBudget = (
   max: number,
   createPool: (config: PoolConfig) => Pool = (config) => new Pool(config),
+  closeTimeoutMs = CLOSE_TIMEOUT_MS,
 ): { makePool: MakePool } => {
   const members = new Set<Member>()
   const waiters = new Set<Waiter>()
@@ -187,7 +191,15 @@ export const createConnectionBudget = (
       if (pool.ended && member.connected.size === 0) members.delete(member)
     }
 
-    pool.on('connect', (client) => member.connected.add(client))
+    pool.on('connect', (client) => {
+      member.connected.add(client)
+      const { stream } = client.connection
+      stream.once('finish', () => {
+        const timer = setTimeout(() => stream.destroy(), closeTimeoutMs)
+        timer.unref()
+        stream.once('close', () => clearTimeout(timer))
+      })
+    })
     pool.on('acquire', (client) => {
       member.checkedOut.add(client)
       pumpSoon()

@@ -32,6 +32,7 @@ const fakeServer = () => {
           callback(new Error('refused'))
         }, 1)
       },
+      connection: { stream: new EventEmitter() },
       end: (callback: () => void) => {
         state.closing += 1
         setTimeout(() => {
