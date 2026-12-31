@@ -116,6 +116,7 @@ const setup = (account: Account) => {
             }),
           listOidcLinksForUser: async () => account.links.map((id) => ({ id, provider_enabled: true })),
         },
+        wayInChanged: async () => {},
         webHost: 'https://aurboda.example',
       } as unknown as OidcServiceDeps),
       { waysIn } as OidcRouterDeps,
@@ -126,6 +127,7 @@ const setup = (account: Account) => {
     createWebAuthnRouter({
       authMiddleware: signedIn,
       loginMethods,
+      wayInChanged: async () => {},
       waysIn,
       webAuthn: {
         deleteCredential: (_username: string, id: string) =>

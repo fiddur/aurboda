@@ -86,6 +86,13 @@ A user can register multiple passkeys (e.g. one in 1Password and one
 device-bound on Android), and we recommend doing so for resilience —
 see Recovery below.
 
+Each time a passkey is added this way, a mail about it goes to the account's
+verified email address, and the audit log records "Passkey added" with its
+nickname. Deleting one is recorded there too, without a mail. A passkey keeps
+working after the password is changed or reset, so delete one you do not
+recognise, and then choose **Sign out everywhere**: deleting it does not end a
+session made with it.
+
 ### Creating passkeys in the Android app
 
 The app's signup and Settings are the web pages, embedded, and an embedded

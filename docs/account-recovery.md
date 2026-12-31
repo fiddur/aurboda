@@ -69,10 +69,11 @@ account has the address.
    Either way you are signed in. A read-only account (an expired plan) can recover too.
 
 5. A short notice goes to the address afterwards: "Your Aurboda password was reset", which also says
-   that every other device and browser was signed out and that API tokens and MCP connections were
-   kept, or "Your Aurboda account was signed in to with a recovery link". It carries no link. The
-   account's audit log records "Password reset by email; other sessions signed out" or "Recovery
-   sign-in", and is trimmed to its retention as on any sign-in.
+   that every other device and browser was signed out and that passkeys, linked sign-in providers,
+   API tokens and MCP connections were kept, or "Your Aurboda account was signed in to with a
+   recovery link". It carries no link. The account's audit log records "Password reset by email;
+   other sessions signed out" or "Recovery sign-in", and is trimmed to its retention as on any
+   sign-in.
 
 Over the API, both steps are public and REST only, like `/login`, and limited per client IP like it
 (see [admin.md](admin.md#rate-limits)): `POST /account/recovery/request` `{ identifier }` and
@@ -206,9 +207,10 @@ Setting a new password, by a reset link or in Settings, removing it, or **Sign o
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
 page that set it stays signed in: the answer carries a new session token. When another tab of the browser
 has signed out or in to another account since, the page follows the browser instead: it goes to the login
-page, or loads again as that account. **API tokens**, **MCP
-sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
-**Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
+page, or loads again as that account. **Passkeys**, linked
+**sign-in providers**, **API tokens**, **MCP sign-ins** and **Health Bridge devices** keep working; remove any
+you do not recognise under **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. Then choose
+**Sign out everywhere**: removing a passkey or a provider does not end a session made with it. A recovery sign-in without a new password (to add a passkey) ends nothing.
 The browsers that are signed out also stop getting push notifications ([how](features/notifications.md#browser-push)).
 
 A browser whose session was ended goes to the login page with "You were signed out", which says to try the

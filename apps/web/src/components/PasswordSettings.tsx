@@ -120,7 +120,7 @@ export function PasswordSettings() {
     <SettingsSection
       id="password"
       title="Password"
-      description="Changing the password signs you out on every other device and browser, the Android app included unless you change it in the app. API tokens and MCP connections keep working. An account made with a sign-in provider or a passkey has no password: set one with a recovery link from the login page."
+      description="Changing the password signs you out on every other device and browser, the Android app included unless you change it in the app. Passkeys, linked sign-in providers, API tokens and MCP connections keep working. An account made with a sign-in provider or a passkey has no password: set one with a recovery link from the login page."
     >
       <form onSubmit={onSubmit}>
         <div class="form-field">

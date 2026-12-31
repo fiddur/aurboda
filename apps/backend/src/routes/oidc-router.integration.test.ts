@@ -316,6 +316,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       store,
       usernameTaken: async () => false,
       vouchesFor: discovery.vouchesFor,
+      wayInChanged: async () => {},
       webHost: WEB,
     })
     const authMiddleware: AnyMiddleware = (req, _res, next) => {

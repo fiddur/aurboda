@@ -11,6 +11,7 @@ import {
   trialEndingEmail,
   verificationEmail,
   verifyEmailLink,
+  wayInAddedEmail,
 } from './email-templates.ts'
 
 describe('links', () => {
@@ -67,7 +68,9 @@ describe('messages', () => {
     const message = recoveryEmail({ link, username: 'alice' })
     for (const part of [message.text, message.html]) {
       expect(part).toContain('signs you out on every other device and browser, the Android app included')
-      expect(part).toContain('API tokens and MCP connections keep working')
+      expect(part).toContain(
+        'Passkeys, linked sign-in providers, API tokens and MCP connections keep working',
+      )
     }
   })
 
@@ -79,12 +82,31 @@ describe('messages', () => {
       const message = recoveryNoticeEmail({ kind, username: 'alice' })
       for (const part of [message.text, message.html]) {
         expect(part).toContain('the Android app included, has been signed out')
-        expect(part).toContain('API tokens and MCP connections were kept')
+        expect(part).toContain('Passkeys, linked sign-in providers, API tokens and MCP connections were kept')
+        expect(part).toContain('and then choose Sign out everywhere')
       }
     }
     const signIn = recoveryNoticeEmail({ kind: 'recovery_sign_in', username: 'alice' })
     expect(signIn.text).not.toContain('signed out')
     expect(signIn.html).not.toContain('signed out')
+  })
+
+  test('the mail about a new way to sign in says that a new password does not close it', () => {
+    const passkey = wayInAddedEmail({ change: 'passkey_added', username: '<b>x</b>' })
+    expect(passkey.text).toBe(
+      [
+        'A passkey was just added to the Aurboda account <b>x</b>. It can be used to sign in, also after the password is changed or reset.',
+        'If that was not you, sign in and go to Settings. There, change your password if you sign in with one, delete the passkey, and last choose Sign out everywhere. Remove any API token or MCP connection you do not recognise too, and tell the server admin.',
+      ].join('\n\n'),
+    )
+    expect(passkey.html).toContain('&lt;b&gt;x&lt;/b&gt;')
+    const provider = wayInAddedEmail({ change: 'provider_linked', username: 'alice' })
+    expect(provider.text).toContain('A sign-in provider was just linked to the Aurboda account alice.')
+    expect(provider.text).toContain('unlink the provider, and last choose Sign out everywhere')
+    for (const { html, text } of [passkey, provider]) {
+      expect(text).not.toMatch(/https?:/)
+      expect(html).not.toContain('href')
+    }
   })
 
   test('the email change notices say what happened and from when recovery works', () => {
@@ -95,7 +117,7 @@ describe('messages', () => {
       [
         'The email address of the Aurboda account alice was just changed in Settings, away from this address.',
         'The new address cannot be used to recover the account before 28 December 2026.',
-        'If that was not you, sign in, change the password (which signs out every other device) and set the address back under Settings, and tell the server admin.',
+        'If that was not you, sign in and go to Settings. There, change your password if you sign in with one, remove any passkey or sign-in provider you do not recognise, set the address back, and last choose Sign out everywhere. Remove any API token or MCP connection you do not recognise too, and tell the server admin.',
       ].join('\n\n'),
     )
     const removed = emailChangedNoticeEmail({ kind: 'removed', recoveryFrom, username: '<b>x</b>' })
