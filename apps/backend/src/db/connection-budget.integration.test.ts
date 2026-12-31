@@ -183,7 +183,8 @@ describe('the pools of getDbForUser', () => {
     }
 
     const held = await admin.query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = ANY($1)',
+      `SELECT count(*)::int AS count FROM pg_stat_activity
+       WHERE datname = ANY($1) AND backend_type = 'client backend'`,
       [users.map((user) => `aurboda_${user}`)],
     )
     expect(held.rows).toEqual([{ count: 6 }])

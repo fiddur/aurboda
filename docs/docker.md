@@ -493,6 +493,10 @@ deploy overlaps. Live timelines come on top, and for as long as they take, passw
 [data exports](data-export.md): 78 leaves room for them within PostgreSQL's default `max_connections=100`, and
 the bundled 200 in `docker-compose.yml` leaves room to raise `USER_DB_CONNECTIONS_MAX`.
 
+Set it lower only on a server with few users, and keep it well above how many of them are active at once.
+Saving a check-in and recategorizing screen time hold one connection as a lock and do their work on others, so
+if every connection is such a lock, all of them wait until one gives up after 30 s.
+
 `connectionTimeoutMillis` (30 s) also bounds the wait for a free connection. When all 5 of a user's
 connections are busy for longer than that — a slow query holding them during a large sync, say — further
 queries for that user fail instead of queueing indefinitely; when all 30 are busy, any user's can. A query
