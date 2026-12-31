@@ -95,6 +95,12 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
     reason: 'The API base goes into an installer command the user runs; the web UI calls nothing with it',
   },
   {
+    file: 'apps/web/src/components/OfflineNotice.tsx',
+    line: 10,
+    operations: [],
+    reason: 'Names the server that can’t be reached; the web UI calls nothing with it',
+  },
+  {
     file: 'apps/web/src/pages/DataSources/AurbodaSource.tsx',
     line: 185,
     operations: [],
