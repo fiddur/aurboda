@@ -17,7 +17,7 @@
         android:fadeScrollbars="true"
         android:scrollbarStyle="outsideOverlay" />
 
-    <!-- Shown without goals, signed out and when they could not be loaded -->
+    <!-- Shown without goals and signed out -->
     <TextView
         android:id="@+id/empty_view"
         android:layout_width="match_parent"

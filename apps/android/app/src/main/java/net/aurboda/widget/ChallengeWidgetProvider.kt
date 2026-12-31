@@ -22,6 +22,7 @@ import android.text.style.StyleSpan
 import android.view.View
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
 import net.aurboda.forgetRefusedToken
@@ -29,9 +30,11 @@ import net.aurboda.R
 import net.aurboda.api.models.ChallengeAggregation
 import net.aurboda.api.models.ChallengeStanding
 import net.aurboda.api.models.DiscoveredChallenge
+import net.aurboda.isUnreachable
 import net.aurboda.parseChallengeUrl
 import net.aurboda.syncHttpClient
 import net.aurboda.urlEncode
+import java.time.ZoneId
 
 private const val TAG = "ChallengeWidget"
 
@@ -62,6 +65,7 @@ class ChallengeWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         clearChallengeWidgetConfig(context, appWidgetIds)
+        for (id in appWidgetIds) forgetWidgetData(context, keptChallengeName(id))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -153,61 +157,150 @@ suspend fun renderChallengeWidget(
     }
     // Another account has its own choice for this widget, and is drawn by the refresh its sign-in asks for.
     fun ifStillSignedIn(change: () -> Unit) = CredentialsManager.whileSignedInTo(context, credentials, change)
+    val kept = keptForWidget(context, credentials, keptChallengeName(appWidgetId), KeptChallenge.serializer())
+    val keptForConfig = kept?.takeIf { isSameChallenge(it.value.config_url, config.url) }
     val loaded =
         when (lists) {
             is DataResult.Error -> {
                 Log.w(TAG, "Widget $appWidgetId: ${lists.message}")
-                val views = statusViews(context, appWidgetId, config, credentials.serverUrl, lists.message)
-                ifStillSignedIn { appWidgetManager.updateAppWidget(appWidgetId, views) }
+                val views =
+                    keptForConfig?.let { keptChallengeViews(context, appWidgetManager, appWidgetId, credentials, it) }
+                        ?: statusViews(context, appWidgetId, config, credentials.serverUrl, lists.message)
+                val isShown = ifStillSignedIn { appWidgetManager.updateAppWidget(appWidgetId, views) }
+                if (isShown && lists.isUnreachable) WidgetRetryWorker.enqueue(context)
                 return
             }
             is DataResult.Success -> lists.data
         }
     val nowMillis = System.currentTimeMillis()
     val picks = challengePicks(loaded.hosted, loaded.joined)
-    val views =
+
+    suspend fun standings(pick: ChallengePick) =
+        drawStandings(context, appWidgetManager, appWidgetId, httpClient, credentials, pick, kept)
+    val drawn =
         when (val target = widgetTarget(config.url, picks, nowMillis)) {
             is WidgetTarget.Keep -> {
                 // Refresh the cached name so a rename shows up in the loading/error states too.
                 if (target.pick.name != config.name) {
                     ifStillSignedIn { saveChallengeWidgetConfig(context, appWidgetId, config.copy(name = target.pick.name)) }
                 }
-                standingsViews(context, appWidgetManager, appWidgetId, httpClient, credentials, target.pick)
+                standings(target.pick)
             }
             is WidgetTarget.Advance -> {
                 Log.i(TAG, "Widget $appWidgetId: moving on from \"${config.name}\" to \"${target.pick.name}\"")
                 ifStillSignedIn { saveChallengeWidgetConfig(context, appWidgetId, ChallengeWidgetConfig(target.pick.url, target.pick.name)) }
-                standingsViews(context, appWidgetManager, appWidgetId, httpClient, credentials, target.pick)
+                standings(target.pick)
             }
             is WidgetTarget.Suggest -> {
-                val suggestion = fetchWidgetSuggestion(httpClient, credentials)
-                when {
-                    suggestion != null -> suggestionViews(context, appWidgetId, suggestion, nowMillis)
-                    target.fallback != null ->
-                        standingsViews(context, appWidgetManager, appWidgetId, httpClient, credentials, target.fallback)
-                    else -> unconfiguredViews(context, appWidgetId, "No open challenges — tap to pick one")
+                val found = fetchWidgetSuggestion(httpClient, credentials)
+                val suggestion = (found as? DataResult.Success)?.data
+                val keptSuggestion =
+                    keptForConfig?.value?.suggestion?.takeIf { suggested ->
+                        found is DataResult.Error && suggested.isOpen(nowMillis) && picks.none { isSameChallenge(it.url, suggested.shareUrl) }
+                    }
+                val drawn =
+                    when {
+                        suggestion != null ->
+                            DrawnChallenge(
+                                suggestionViews(context, appWidgetId, suggestion, nowMillis),
+                                keep = KeptChallenge(config.url, suggestion = suggestion),
+                            )
+                        keptForConfig != null && keptSuggestion != null ->
+                            DrawnChallenge(suggestionViews(context, appWidgetId, keptSuggestion, nowMillis, keptForConfig.fetchedAt))
+                        target.fallback != null -> standings(target.fallback)
+                        else ->
+                            DrawnChallenge(
+                                unconfiguredViews(context, appWidgetId, "No open challenges — tap to pick one"),
+                                forget = found is DataResult.Success,
+                            )
+                    }
+                if (found is DataResult.Error) {
+                    Log.w(TAG, "Challenge discovery failed: ${found.message}")
+                    drawn.copy(isServerUnreachable = drawn.isServerUnreachable || found.isUnreachable)
+                } else {
+                    drawn
                 }
             }
         }
-    ifStillSignedIn { appWidgetManager.updateAppWidget(appWidgetId, views) }
+    val isShown =
+        ifStillSignedIn {
+            if (drawn.forget) forgetWidgetData(context, keptChallengeName(appWidgetId))
+            drawn.keep?.let {
+                keepForWidget(context, credentials, keptChallengeName(appWidgetId), KeptChallenge.serializer(), it, fetchedAt = nowMillis)
+            }
+            appWidgetManager.updateAppWidget(appWidgetId, drawn.views)
+        }
+    if (isShown && drawn.isServerUnreachable) WidgetRetryWorker.enqueue(context)
 }
 
-/** The race chart + leaderboard of [pick], or a status line when its standings can't be loaded. */
-private suspend fun standingsViews(
+/** What a widget last loaded, one of the two, while it was set to the challenge at [config_url]. */
+@Serializable
+private data class KeptChallenge(
+    val config_url: String,
+    val standings: ChallengeWidgetData? = null,
+    val suggestion: DiscoveredChallenge? = null,
+)
+
+private fun keptChallengeName(appWidgetId: Int) = "challenge_$appWidgetId"
+
+private fun isSameChallenge(url: String, other: String): Boolean = url.trimEnd('/') == other.trimEnd('/')
+
+private fun DiscoveredChallenge.isOpen(nowMillis: Long): Boolean = nowMillis < parseInstantMillis(endTs)
+
+/** What one refresh came to: [keep] is for when a later one fails, [forget] says that what was kept is no longer so. */
+private data class DrawnChallenge(
+    val views: RemoteViews,
+    val keep: KeptChallenge? = null,
+    val forget: Boolean = false,
+    val isServerUnreachable: Boolean = false,
+)
+
+/** The race chart + leaderboard of [pick]; the kept ones, or else a status line, when its standings can't be loaded. */
+private suspend fun drawStandings(
     context: Context,
     appWidgetManager: AppWidgetManager,
     appWidgetId: Int,
     httpClient: HttpClient,
     credentials: CredentialsManager.Credentials,
     pick: ChallengePick,
-): RemoteViews =
+    kept: KeptValue<KeptChallenge>?,
+): DrawnChallenge =
     when (val data = loadChallengeWidgetData(httpClient, credentials, pick.summary())) {
         is DataResult.Error -> {
             Log.w(TAG, "Widget $appWidgetId: ${data.message}")
-            statusViews(context, appWidgetId, ChallengeWidgetConfig(pick.url, pick.name), credentials.serverUrl, data.message)
+            val keptStandings = kept?.value?.standings?.takeIf { isSameChallenge(it.summary.url, pick.url) }
+            val views =
+                if (kept != null && keptStandings != null) {
+                    challengeViews(context, appWidgetManager, appWidgetId, credentials, keptStandings.copy(summary = pick.summary()), kept.fetchedAt)
+                } else {
+                    statusViews(context, appWidgetId, ChallengeWidgetConfig(pick.url, pick.name), credentials.serverUrl, data.message)
+                }
+            // Another server being away says nothing about the user's own, the one that is asked again.
+            DrawnChallenge(views, isServerUnreachable = data.isUnreachable && isOwnChallenge(credentials, pick.url))
         }
-        is DataResult.Success -> challengeViews(context, appWidgetManager, appWidgetId, credentials, data.data)
+        is DataResult.Success ->
+            DrawnChallenge(
+                challengeViews(context, appWidgetManager, appWidgetId, credentials, data.data),
+                keep = KeptChallenge(pick.url, standings = data.data),
+            )
     }
+
+/** What was kept, marked with its time; null for a suggestion to join a challenge that is over. */
+private fun keptChallengeViews(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetId: Int,
+    credentials: CredentialsManager.Credentials,
+    kept: KeptValue<KeptChallenge>,
+): RemoteViews? {
+    kept.value.standings?.let {
+        return challengeViews(context, appWidgetManager, appWidgetId, credentials, it, kept.fetchedAt)
+    }
+    val nowMillis = System.currentTimeMillis()
+    return kept.value.suggestion
+        ?.takeIf { it.isOpen(nowMillis) }
+        ?.let { suggestionViews(context, appWidgetId, it, nowMillis, kept.fetchedAt) }
+}
 
 /** The sizes the launcher may show this widget at (portrait/landscape), in dp. */
 fun widgetSizes(appWidgetManager: AppWidgetManager, appWidgetId: Int): List<SizeF> {
@@ -282,6 +375,7 @@ private fun suggestionViews(
     appWidgetId: Int,
     suggestion: DiscoveredChallenge,
     nowMillis: Long,
+    keptSince: Long? = null,
 ): RemoteViews =
     RemoteViews(context.packageName, R.layout.widget_challenge).apply {
         setTextViewText(R.id.challenge_title, "Join a challenge?")
@@ -292,6 +386,7 @@ private fun suggestionViews(
                 parseInstantMillis(suggestion.startTs),
                 parseInstantMillis(suggestion.endTs),
                 nowMillis,
+                keptSince?.let { updatedText(it, nowMillis, ZoneId.systemDefault()) },
             ),
         )
         setViewVisibility(R.id.challenge_body, View.GONE)
@@ -319,13 +414,17 @@ private fun statusViews(
         setOnClickPendingIntent(R.id.widget_root, openChallengeIntent(context, appWidgetId, config, serverUrl))
     }
 
-/** One RemoteViews per launcher size (the launcher picks the closest), all sharing the same click. */
+/**
+ * One RemoteViews per launcher size (the launcher picks the closest), all sharing the same click. [keptSince] is when
+ * [data] was loaded, for what is kept from an earlier refresh.
+ */
 private fun challengeViews(
     context: Context,
     appWidgetManager: AppWidgetManager,
     appWidgetId: Int,
     credentials: CredentialsManager.Credentials,
     data: ChallengeWidgetData,
+    keptSince: Long? = null,
 ): RemoteViews {
     val config = ChallengeWidgetConfig(url = data.summary.url, name = data.summary.name)
     val click = openChallengeIntent(context, appWidgetId, config, credentials.serverUrl)
@@ -335,7 +434,9 @@ private fun challengeViews(
     val unitLabel = challengeUnitLabel(data.summary.unit, aggregation)
     val rows = leaderboard(data.standings, myIdentityUrl(credentials.serverUrl, credentials.username), aggregation)
     // Over: final standings — medal the podium and say who won (and where you finished).
-    val ended = nowMillis >= data.summary.endMillis
+    // Standings from before the end are not final, whatever the time is now.
+    val ended = (keptSince ?: nowMillis) >= data.summary.endMillis
+    val updated = keptSince?.let { updatedText(it, nowMillis, ZoneId.systemDefault()) }
     val banner = challengeResultBanner(rows, ended, data.summary.unit, aggregation)
     val bucketEnd = bucketEndFunction(data.effectiveBucketSize, data.summary.timezone, data.standings)
     val series =
@@ -358,7 +459,7 @@ private fun challengeViews(
                 setTextViewText(R.id.challenge_title, data.summary.name)
                 setTextViewText(
                     R.id.challenge_meta,
-                    challengeMetaLine(unitLabel, data.summary.startMillis, data.summary.endMillis, nowMillis),
+                    challengeMetaLine(unitLabel, data.summary.startMillis, data.summary.endMillis, nowMillis, updated),
                 )
                 setViewVisibility(R.id.challenge_status, View.GONE)
                 setViewVisibility(R.id.challenge_body, View.VISIBLE)

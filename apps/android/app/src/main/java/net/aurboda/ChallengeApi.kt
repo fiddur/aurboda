@@ -38,6 +38,9 @@ fun parseChallengeUrl(url: String): ChallengeUrl? {
     return ChallengeUrl(base = base, username = parts[0], slug = parts[1])
 }
 
+fun isOwnInstance(credentials: CredentialsManager.Credentials, instanceBase: String): Boolean =
+    instanceBase.trimEnd('/') == credentials.serverUrl.trimEnd('/')
+
 /**
  * The API base for the instance at [instanceBase]. The user's own instance is
  * answered locally from [credentials]; any other instance is discovered through
@@ -48,9 +51,7 @@ suspend fun resolveApiBase(
     credentials: CredentialsManager.Credentials,
     instanceBase: String,
 ): DataResult<String> {
-    if (instanceBase.trimEnd('/') == credentials.serverUrl.trimEnd('/')) {
-        return DataResult.Success(credentials.apiUrl)
-    }
+    if (isOwnInstance(credentials, instanceBase)) return DataResult.Success(credentials.apiUrl)
     return discoverApiBase(httpClient, instanceBase)
 }
 
@@ -127,7 +128,7 @@ private suspend inline fun <reified T> getJson(
             DataResult.Success(appJson.decodeFromString<T>(response.bodyAsText()))
         } else {
             Log.e(TAG, "GET $url failed: ${response.status}")
-            DataResult.Error("Server returned ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
         }
     } catch (e: CancellationException) {
         // A stopped worker must stop, not carry on with a fake "error" result.

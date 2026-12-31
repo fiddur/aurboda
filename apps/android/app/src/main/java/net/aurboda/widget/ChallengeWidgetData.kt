@@ -1,9 +1,9 @@
 package net.aurboda.widget
 
-import android.util.Log
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
 import net.aurboda.api.models.Challenge
@@ -15,10 +15,10 @@ import net.aurboda.fetchChallengeParticipations
 import net.aurboda.fetchChallenges
 import net.aurboda.fetchDiscoverChallenges
 import net.aurboda.fetchPublicChallengeStandings
+import net.aurboda.isOwnInstance
+import net.aurboda.isUnreachable
 import net.aurboda.parseChallengeUrl
 import net.aurboda.resolveApiBase
-
-private const val TAG = "ChallengeWidgetData"
 
 /** The signed-in user's own challenges — the same for every widget, so fetched once per refresh. */
 data class ChallengeWidgetLists(val hosted: List<Challenge>, val joined: List<ChallengeParticipation>)
@@ -36,17 +36,23 @@ suspend fun fetchChallengeWidgetLists(
         if (hostedResult is DataResult.Success && joinedResult is DataResult.Success) {
             DataResult.Success(ChallengeWidgetLists(hostedResult.data, joinedResult.data))
         } else {
-            DataResult.Error("Couldn't load challenges")
+            val errors = listOfNotNull(hostedResult as? DataResult.Error, joinedResult as? DataResult.Error)
+            DataResult.Error("Couldn't load challenges", (errors.firstOrNull { it.isUnreachable } ?: errors.first()).statusCode)
         }
     }
 
 /** Everything one widget render needs: the challenge itself and its current standings. */
+@Serializable
 data class ChallengeWidgetData(
     val summary: ChallengeSummary,
     val standings: List<ChallengeStanding>,
     /** The bucket size the host aggregated with; null from a host that doesn't send it (inferred instead). */
     val effectiveBucketSize: ChallengeEffectiveBucketSize?,
 )
+
+/** Whether the challenge at [url] is hosted by the user's own server. */
+fun isOwnChallenge(credentials: CredentialsManager.Credentials, url: String): Boolean =
+    parseChallengeUrl(url)?.let { isOwnInstance(credentials, it.base) } == true
 
 /**
  * Load a widget's standings from whichever instance hosts the challenge (via its
@@ -63,30 +69,26 @@ suspend fun loadChallengeWidgetData(
     val apiBase =
         when (val resolved = resolveApiBase(httpClient, credentials, parsed.base)) {
             is DataResult.Success -> resolved.data
-            is DataResult.Error -> return DataResult.Error("Couldn't load standings")
+            is DataResult.Error -> return DataResult.Error("Couldn't load standings", resolved.statusCode)
         }
     return when (val standings = fetchPublicChallengeStandings(httpClient, apiBase, parsed.username, parsed.slug)) {
         is DataResult.Success ->
             DataResult.Success(
                 ChallengeWidgetData(summary, standings.data.members ?: emptyList(), standings.data.effectiveBucketSize),
             )
-        is DataResult.Error -> DataResult.Error("Couldn't load standings")
+        is DataResult.Error -> DataResult.Error("Couldn't load standings", standings.statusCode)
     }
 }
 
 /**
  * The challenge the widget should suggest joining — the first open one hosted by
- * someone the user follows — or null when there is none. A failed discovery is
- * null too: a suggestion is a nicety, never an error state on the home screen.
+ * someone the user follows — or null when there is none.
  */
 suspend fun fetchWidgetSuggestion(
     httpClient: HttpClient,
     credentials: CredentialsManager.Credentials,
-): DiscoveredChallenge? =
+): DataResult<DiscoveredChallenge?> =
     when (val result = fetchDiscoverChallenges(httpClient, credentials.apiUrl, credentials.authToken)) {
-        is DataResult.Success -> result.data.firstOrNull()
-        is DataResult.Error -> {
-            Log.w(TAG, "Challenge discovery failed: ${result.message}")
-            null
-        }
+        is DataResult.Success -> DataResult.Success(result.data.firstOrNull())
+        is DataResult.Error -> result
     }

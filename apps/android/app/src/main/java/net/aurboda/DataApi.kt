@@ -30,6 +30,11 @@ sealed class DataResult<out T> {
     data class Error(val message: String, val statusCode: Int? = null) : DataResult<Nothing>()
 }
 
+private val GATEWAY_STATUSES = setOf(502, 503, 504)
+
+/** The server itself said nothing: no answer, one that is not its own (does not parse), or a proxy's that it is away. */
+val DataResult.Error.isUnreachable: Boolean get() = statusCode == null || statusCode in GATEWAY_STATUSES
+
 /** Flat goal progress for the widget — works for both metric and trend goals. */
 @Serializable
 data class WidgetGoalProgress(
@@ -118,7 +123,7 @@ suspend fun fetchGoalsProgress(
             DataResult.Success(parsed)
         } else {
             Log.e("DataApi", "Goals progress error: ${response.status}")
-            DataResult.Error("Server returned ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
         }
     } catch (e: Exception) {
         Log.e("DataApi", "Error fetching goals progress", e)
@@ -318,7 +323,7 @@ suspend fun fetchPeople(
             DataResult.Success((parsed.people ?: emptyList()).filter { !it.archived })
         } else {
             Log.e("DataApi", "People error: ${response.status}")
-            DataResult.Error("Server returned ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
         }
     } catch (e: Exception) {
         Log.e("DataApi", "Error fetching people", e)
@@ -381,7 +386,7 @@ suspend fun fetchActivityTypes(
             DataResult.Success(parsed.data)
         } else {
             Log.e("DataApi", "Activity types error: ${response.status}")
-            DataResult.Error("Server returned ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
         }
     } catch (e: Exception) {
         Log.e("DataApi", "Error fetching activity types", e)
@@ -435,7 +440,7 @@ suspend fun fetchActivityTypeCatalog(
             DataResult.Success(parsed.data?.entries ?: emptyList())
         } else {
             Log.e("DataApi", "Activity type catalogue error: ${response.status}")
-            DataResult.Error("Server returned ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
         }
     } catch (e: Exception) {
         Log.e("DataApi", "Error fetching activity type catalogue", e)
@@ -476,7 +481,7 @@ suspend fun fetchCustomMetrics(
             DataResult.Success(parsed.data ?: emptyList())
         } else {
             Log.e("DataApi", "Custom metrics error: ${response.status}")
-            DataResult.Error("Server returned ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
         }
     } catch (e: Exception) {
         Log.e("DataApi", "Error fetching custom metrics", e)
@@ -532,7 +537,7 @@ suspend fun fetchMetricCatalog(
             DataResult.Success(parsed.data?.entries ?: emptyList())
         } else {
             Log.e("DataApi", "Metric catalogue error: ${response.status}")
-            DataResult.Error("Server returned ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
         }
     } catch (e: Exception) {
         Log.e("DataApi", "Error fetching metric catalogue", e)

@@ -84,6 +84,19 @@ fun changeWidgetAccount(context: Context, account: AccountName) {
     ActivityTimerWidgetProvider.triggerUpdate(context)
 }
 
+private val dataWidgetProviders =
+    listOf(
+        HrZoneWidgetProvider::class.java,
+        ChallengeWidgetProvider::class.java,
+        MetricWidgetProvider::class.java,
+        LastSleepWidgetProvider::class.java,
+    )
+
+internal fun hasDataWidgets(context: Context): Boolean {
+    val manager = AppWidgetManager.getInstance(context)
+    return dataWidgetProviders.any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+}
+
 /**
  * Has the widgets that show the account's data load it again, or ask to sign in, without making the caller wait. After a
  * change of account that is [atOnce]: a load under way is cut short, as what it brings is of no use any more.

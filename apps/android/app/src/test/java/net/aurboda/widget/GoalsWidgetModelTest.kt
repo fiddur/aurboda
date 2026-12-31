@@ -168,4 +168,12 @@ class GoalsWidgetModelTest {
             assertNotEquals(COLOR_OVER_MAX, color)
         }
     }
+
+    @Test
+    fun `goals kept from an earlier day say nothing of the streak or tomorrow`() {
+        assertEquals(
+            GoalHint(streak = null, tone = null, losing = ""),
+            goalHint(zone(streakDays = 11, streakState = "locked"), isToday = false),
+        )
+    }
 }

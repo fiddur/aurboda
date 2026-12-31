@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The goals list's first row when the goals could not be loaded: when those below are from, or that there are none. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/goals_updated"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:textColor="#88FFFFFF"
+    android:textSize="10sp" />

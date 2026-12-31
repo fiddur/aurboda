@@ -64,7 +64,11 @@ enum class StreakTone { OPEN, ON_TARGET }
 /** The row's middle hint: an optional streak part, and the grey "lost tomorrow" part. */
 data class GoalHint(val streak: String?, val tone: StreakTone?, val losing: String)
 
-fun goalHint(goal: WidgetGoalProgress): GoalHint {
+private val NO_HINT = GoalHint(streak = null, tone = null, losing = "")
+
+/** Both parts are about the day the goals were loaded: nothing unless that [isToday]. */
+fun goalHint(goal: WidgetGoalProgress, isToday: Boolean = true): GoalHint {
+    if (!isToday) return NO_HINT
     val losing =
         if (goal.losingTomorrow > 0) "(-${formatGoalValue(goal.losingTomorrow, goal.unit)} tomorrow)" else ""
     val days = goal.streakDays ?: return GoalHint(streak = null, tone = null, losing = losing)
