@@ -321,7 +321,9 @@ seen, and has a **Retry** button. Without an answer it says "Can't reach <host>"
 loads the page again by itself, when the phone gets a network it did not have when
 the page failed and when the screen is resumed. A main-frame HTTP error, such as a
 `5xx` or `404` on the page shell, reads "<host> answered with an error (502)" and
-waits for **Retry**. A client-rendered SPA returns `200` for `/feed`, so token-expiry
+waits for **Retry**. Once the page has [kept the app itself](features/offline.md#the-app-itself), which takes a
+server on `https://`, a page opens from the device instead and says so itself, and the error state is not seen. A
+client-rendered SPA returns `200` for `/feed`, so token-expiry
 `401`s surface on client-side `fetch`, not the main-frame load.
 
 The WebView follows the **system dark-mode** setting even though the native UI
@@ -329,6 +331,10 @@ stays light: it is built against a day/night-themed context
 (`Theme.Aurboda.WebView`) with algorithmic darkening allowed, so the embedded web
 app's `prefers-color-scheme` resolves to dark when the system is dark and its own
 dark CSS applies (the page declares `color-scheme: light dark`).
+
+What the pages keep on the device for that belongs to an account. A sign-out in the app, and another account signing in,
+deletes it (`WebKept.kt`): in a WebView without a window, with a page on the server's origin that deletes the
+database. The rest of the site's storage stays, such as drafts that must outlive a sign-out.
 
 ### JS dialogs and file inputs
 
@@ -1337,6 +1343,14 @@ on Settings with the notice to add another way in (`add-method`). **More → Acc
 entry the test queued for the admin waits (`another-account-waits`); after **Log Out** there, the admin's password is turned away with the server's sentence and the
 app stays signed out (`refused`; its screenshots are prefixed `password-off-`). The switch is turned
 back on in a `finally`, and the test fails when that does not work, so the other tests find it on.
+
+`OfflineTest` signs up a fresh `off…` account with a goal, opens Goals (`goals-online`), waits until the page has kept
+the app itself and its answers, and switches airplane mode on. Goals then opens from the device with the goal and the line
+that says so (`goals-in-airplane-mode`), and Sleep, which was never opened, comes up without data (`never-opened-page`).
+With airplane mode off the line goes (`back-online`), and **Log Out** deletes what was kept (`logged-out`; its
+screenshots are prefixed `offline-`). Airplane mode is switched off again whatever happens. A page on plain `http://` has a
+service worker only when its address is the device's own, so the app reaches the server through a relay on
+`127.0.0.1` in the test, which goes when airplane mode comes.
 
 `UpdateTest` updates the app from its server. After the run of the other tests,
 `scripts/android-emulator-update-run.sh` copies a second debug build, version `1.0.1000000`, and its

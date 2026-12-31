@@ -9,7 +9,14 @@ interface KeptRow extends KeptAnswer {
   key: string
   /** The length of the data's JSON. */
   size: number
+  shape: number
 }
+
+/**
+ * A kept answer is what a query function returned, and may be read by a newer version of the app. Raise this when a
+ * query function's result changes shape: answers of any other shape are not read.
+ */
+export const KEPT_SHAPE = 1
 
 export const DATABASE = 'aurboda-kept'
 const STORE = 'answers'
@@ -35,6 +42,8 @@ export interface KeptAnswersDeps {
  */
 export interface KeptAnswers {
   read: (user: string, key: string) => Promise<KeptAnswer | undefined>
+  /** Deletes one answer, also where it is still queued. A read after it finds nothing. */
+  remove: (user: string, key: string) => Promise<void>
   /** Queues an answer; the last one for a key wins, and it is written about a second later. */
   write: (user: string, key: string, data: unknown) => void
   /** Writes what is queued. */
@@ -90,7 +99,7 @@ export const createKeptAnswers = ({
   now,
   user: currentUser,
 }: KeptAnswersDeps): KeptAnswers => {
-  const queue = new Map<string, Omit<KeptRow, 'size'>>()
+  const queue = new Map<string, Omit<KeptRow, 'shape' | 'size'>>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let connection: Promise<IDBDatabase> | undefined
 
@@ -134,7 +143,7 @@ export const createKeptAnswers = ({
     stopTimer()
     if (queue.size === 0) return
     const rows = [...queue.values()]
-      .map((row): KeptRow => ({ ...row, size: sizeOf(row.data) }))
+      .map((row): KeptRow => ({ ...row, shape: KEPT_SHAPE, size: sizeOf(row.data) }))
       .filter((row) => row.size <= MAX_ANSWER_SIZE)
     queue.clear()
     await attempt(async () => {
@@ -149,6 +158,18 @@ export const createKeptAnswers = ({
       await settled(transaction)
     })
   }
+
+  const removeIf = (user: string, key: string, unwanted: (row: KeptRow) => boolean) =>
+    attempt(async () => {
+      const db = await connect()
+      const transaction = db.transaction(STORE, 'readwrite')
+      const store = transaction.objectStore(STORE)
+      const found = store.get([user, key])
+      found.onsuccess = () => {
+        if (found.result && unwanted(found.result as KeptRow)) store.delete([user, key])
+      }
+      await settled(transaction)
+    })
 
   return {
     drop,
@@ -174,7 +195,16 @@ export const createKeptAnswers = ({
           | KeptRow
           | undefined
       })
-      return row && { data: row.data, saved_at: row.saved_at }
+      if (!row) return undefined
+      if (row.shape !== KEPT_SHAPE) {
+        void removeIf(user, key, ({ shape }) => shape !== KEPT_SHAPE)
+        return undefined
+      }
+      return { data: row.data, saved_at: row.saved_at }
+    },
+    remove: async (user, key) => {
+      queue.delete(JSON.stringify([user, key]))
+      await removeIf(user, key, () => true)
     },
     tidy: async (user) => {
       await attempt(async () => {

@@ -57,6 +57,7 @@ const settings = (min: number, ...kinds: string[]) => ({
 const board = (...titles: string[]) => ({ sections: titles.map((title) => ({ id: title, title })) })
 
 let away = true
+let serverGoal = steps(10_000)
 let hold: Promise<unknown> | undefined
 const sent = vi.fn<(url: string, body: unknown) => void>()
 const answer = async (config: InternalAxiosRequestConfig) => {
@@ -70,7 +71,10 @@ const answer = async (config: InternalAxiosRequestConfig) => {
     '/dashboard': { dashboard: board('One', 'Two', 'Newer') },
     '/journal-context': { data: { date: '2026-12-29', items: [] }, success: true },
     '/meals/m1': { data: meal('Egg', 'Toast', 'Milk'), success: true },
-    '/user/settings': settings(10_000, 'moon', 'weather', 'training_load'),
+    '/user/settings': {
+      ...settings(10_000, 'moon', 'weather', 'training_load'),
+      goals: [serverGoal],
+    },
   }
   return { config, data: known[url] ?? { data: [], success: true }, headers: {}, status: 200, statusText: '' }
 }
@@ -182,6 +186,7 @@ beforeEach(async () => {
   kept.clear()
   axios.defaults.adapter = answer
   away = true
+  serverGoal = steps(10_000)
   hold = undefined
   Late = notLoaded()
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
@@ -267,10 +272,31 @@ describe('an edited goal', () => {
     expect(sent).not.toHaveBeenCalledWith('/user/settings', expect.anything())
   })
 
-  it('is saved without a word where the page came from the server', async () => {
+  it('asks too where the page came from the server and the goal has changed since', async () => {
     await comeBack()
     await open('/goals')
     await edit()
+    serverGoal = steps(12_000)
+    await submit()
+    expect(window.confirm).toHaveBeenCalledOnce()
+    expect(root.textContent).toContain('Not saved, since')
+    expect(client.getQueryData<UserSettingsResponse>(['userSettings'])?.goals).toEqual([steps(12_000)])
+    vi.mocked(window.confirm).mockReturnValueOnce(true)
+    await submit()
+    expect(sent).toHaveBeenCalledWith('/user/settings', {
+      goals: [{ ...steps(10_000), window: '30d' }],
+    })
+  })
+
+  it.each([
+    ['the page came from the server', false],
+    ['only other settings have changed since the copy it came from', true],
+  ])('is saved without a word where %s', async (_case, fromCopy) => {
+    kept.set(JSON.stringify(['userSettings']), { data: settings(10_000, 'moon'), saved_at: 1_000 })
+    if (!fromCopy) await comeBack()
+    await open('/goals')
+    await edit()
+    if (fromCopy) await comeBack()
     await submit()
     expect(window.confirm).not.toHaveBeenCalled()
     expect(sent).toHaveBeenCalledWith('/user/settings', {

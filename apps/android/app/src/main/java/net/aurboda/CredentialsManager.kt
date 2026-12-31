@@ -72,6 +72,7 @@ object CredentialsManager {
         if (account != before) {
             clearCachedLists(context)
             forgetWidgetData(context)
+            before?.let { WebKept.forget(context, it.server_url) }
             SensorService.restart(context)
         }
         changeWidgetAccount(context, account)
@@ -162,6 +163,7 @@ object CredentialsManager {
         getEncryptedPrefs(context).edit().remove(KEY_AUTH_TOKEN).remove(KEY_TOKEN_RENEWED_AT).apply()
         clearAccountNotifications(context)
         forgetWidgetData(context)
+        lastAccount(context)?.let { WebKept.forget(context, it.server_url) }
         refreshDataWidgets(context, atOnce = true)
     }
 

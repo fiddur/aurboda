@@ -863,12 +863,12 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
       if (template && !draft) setForm(emptyEntryForm(new Date(), template.content))
       return
     }
-    let cancelled = false
+    const gone = new AbortController()
     keptQueries
-      .withKept(noteKey(initialId), () => fetchNote(initialId, browserTimezone() ?? undefined))
+      .withKept(noteKey(initialId), () => fetchNote(initialId, browserTimezone() ?? undefined), gone.signal)
       .then((note) => {
         const again = shownFormRef.current !== undefined
-        if (cancelled) return
+        if (gone.signal.aborted) return
         if (unmetDraftRef.current) return void autosaver.flush()
         if (again && !isUntouched()) return
         const serverForm = showAround(note)
@@ -884,14 +884,12 @@ export const EntryEditor = ({ id: initialId, templateId }: { id?: string; templa
         setLoaded(true)
       })
       .catch((error: unknown) => {
-        if (cancelled || shownFormRef.current || unmetDraftRef.current) return
+        if (gone.signal.aborted || shownFormRef.current || unmetDraftRef.current) return
         const draft = loadDraft(storage, initialId)
         if (draft) setOffer(draft)
         setLoadError(isUnreachable(error) ? 'away' : 'gone')
       })
-    return () => {
-      cancelled = true
-    }
+    return () => gone.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per entry and outage; the template list may arrive later
   }, [initialId, outages])
 

@@ -1,13 +1,8 @@
 package net.aurboda
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
 import androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView
@@ -78,10 +73,10 @@ class PasswordOffTest {
       }
       steps.screenshot("add-method")
 
-      openAccountPage()
+      steps.openAccountPage()
       compose.onNodeWithText("1 entry waits for $admin", substring = true).performScrollTo().assertExists()
       steps.screenshot("another-account-waits")
-      logOut()
+      steps.logOut()
       steps.logIn(server, admin, adminPassword, done = { steps.shows(PASSWORD_OFF_SENTENCE) })
       compose.waitForIdle()
       assertNull("signed in although passwords are off", CredentialsManager.getCredentials(instrumentation.targetContext))
@@ -117,21 +112,6 @@ class PasswordOffTest {
     created_at = "2026-11-01T08:00:00Z",
     account = account,
   )
-
-  private fun openAccountPage() {
-    steps.dismissForeignWindow()
-    compose.onAllNodes(hasText("More") and hasClickAction()).onFirst().performClick()
-    compose.waitForIdle()
-    compose.onAllNodes(hasText("Account & server") and hasClickAction()).onFirst().performScrollTo().performClick()
-    compose.waitForIdle()
-  }
-
-  private fun logOut() {
-    compose.onAllNodes(hasText("Log Out") and hasClickAction()).onFirst().performScrollTo().performClick()
-    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) {
-      compose.onAllNodesWithText(EmulatorSteps.IDENTIFIER_LABEL).fetchSemanticsNodes().isNotEmpty()
-    }
-  }
 
   private companion object {
     const val NOTICE_PART = "Add a passkey or link a sign-in provider now."

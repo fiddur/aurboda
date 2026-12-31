@@ -1,6 +1,6 @@
 import type { Goal, MeasureGoal, TrendGoal } from '@aurboda/api-spec'
 
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import {
   fromDisplayValue,
@@ -10,6 +10,7 @@ import {
   newTrendGoal,
   orderGoals,
   replaceGoal,
+  replaceSaved,
   sameGoal,
   toDisplayValue,
   validateGoal,
@@ -123,6 +124,21 @@ describe('changes to the list of goals', () => {
     const edited = { ...steps, min: 80000 }
     expect(replaceGoal([steps, zone2], edited)).toEqual([edited, zone2])
     expect(replaceGoal([zone2], edited)).toEqual([zone2])
+  })
+
+  test('replaceSaved asks only where the server has the goal otherwise than the edit began with', () => {
+    const edited = { ...steps, min: 80000 }
+    const changed = { ...steps, min: 90000 }
+    const ask = vi.fn(() => false)
+    expect(replaceSaved([steps, zone2], edited, steps, ask)).toEqual([edited, zone2])
+    // A retry of a save that did get through.
+    expect(replaceSaved([edited, zone2], edited, steps, ask)).toEqual([edited, zone2])
+    expect(ask).not.toHaveBeenCalled()
+    expect(() => replaceSaved([changed, zone2], edited, steps, ask)).toThrow('Not saved, since')
+    ask.mockReturnValueOnce(true)
+    expect(replaceSaved([changed, zone2], edited, steps, ask)).toEqual([edited, zone2])
+    expect(() => replaceSaved([zone2], edited, steps, ask)).toThrow('has been deleted')
+    expect(ask).toHaveBeenCalledTimes(2)
   })
 
   test('orderGoals puts a goal it does not know last', () => {

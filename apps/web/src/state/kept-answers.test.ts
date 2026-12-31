@@ -5,6 +5,7 @@ import {
   createKeptAnswers,
   DATABASE,
   FLUSH_AFTER_MS,
+  KEPT_SHAPE,
   MAX_AGE_MS,
   MAX_ANSWER_SIZE,
   MAX_ANSWERS,
@@ -102,6 +103,50 @@ describe('createKeptAnswers', () => {
     await save('alice', 'a', 'old')
     await save('alice', 'a', 'x'.repeat(MAX_ANSWER_SIZE))
     expect(await data(answers.read('alice', 'a'))).toBe('old')
+  })
+})
+
+describe('the shape of an answer', () => {
+  const rows = async (factory: IDBFactory, change?: (store: IDBObjectStore) => void) => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = factory.open(DATABASE)
+      request.onsuccess = () => resolve(request.result)
+    })
+    const store = db.transaction('answers', 'readwrite').objectStore('answers')
+    change?.(store)
+    const all = store.getAll()
+    await new Promise<void>((resolve) => (store.transaction.oncomplete = () => resolve()))
+    db.close()
+    return all.result as { key: string; shape?: number }[]
+  }
+
+  it.each([undefined, KEPT_SHAPE - 1, KEPT_SHAPE + 1])(
+    'is not read and goes when it is %s',
+    async (shape) => {
+      const { answers, factory, open, save } = setup()
+      await save('alice', 'a', 1)
+      await save('alice', 'b', 2)
+      await rows(factory, (store) =>
+        store.put({ data: 1, key: 'a', saved_at: 1, shape, size: 1, user: 'alice' }),
+      )
+      expect(await open().read('alice', 'a')).toBeUndefined()
+      await vi.waitFor(async () => expect((await rows(factory)).map(({ key }) => key)).toEqual(['b']))
+      expect(await data(answers.read('alice', 'b'))).toBe(2)
+    },
+  )
+})
+
+describe('remove', () => {
+  it('deletes one answer, also a queued one, before a read that follows at once', async () => {
+    const { answers, save } = setup()
+    await save('alice', 'a', 1)
+    await save('alice', 'b', 2)
+    answers.write('alice', 'a', 3)
+    void answers.remove('alice', 'a')
+    expect(await answers.read('alice', 'a')).toBeUndefined()
+    await answers.flush()
+    expect(await answers.read('alice', 'a')).toBeUndefined()
+    expect(await data(answers.read('alice', 'b'))).toBe(2)
   })
 })
 
