@@ -77,6 +77,7 @@ needs the first command again.
 | `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`  | `true` lets the [ActivityWatch category import](./features/screentime-categories.md#import-from-activitywatch) fetch from private/loopback addresses, `http://localhost:5600` included (for a server on the same machine or LAN as ActivityWatch)                                                                                                                                                   | `false` (public addresses only) |
 | `FEDERATION_ALLOW_PRIVATE_ADDRESSES`     | `true` lets fediverse deliveries and lookups reach private/loopback addresses; needed when this server's own name leads to a private address from where it runs ([admin.md](admin.md#federation))                                                                                                                                                                                                   | `false` (public addresses only) |
 | `TRUST_PROXY`                            | Proxies whose `X-Forwarded-For` the backend trusts, in Express `trust proxy` form ([Behind your own proxy](#behind-your-own-proxy))                                                                                                                                                                                                                                                                 | `loopback` (the bundled nginx)  |
+| `USER_DB_CONNECTIONS_MAX`                | Most connections one backend holds to the users' databases together; an integer of at least 5, any other value logs a warning and gives the default ([Database connections and tuning](#database-connections-and-tuning))                                                                                                                                                                           | `30`                            |
 | `CSP_REPORT_ONLY`                        | `true` makes the web pages' content security policy report-only, so it blocks nothing ([Architecture](#architecture)); read by the image's entrypoint when the container starts                                                                                                                                                                                                                     | `false` (enforced)              |
 
 ### Generating a Session Secret
@@ -478,23 +479,24 @@ newer server (18+) the export answers `503` until the image's client is raised t
 
 Each user has their own database, so the backend keeps one pool per user:
 
-| Pool                     | Max connections | Notes                                                    |
-| ------------------------ | --------------- | -------------------------------------------------------- |
-| Per-user pool            | 5 per user      | Idle connections close after 30 s; idle pools drain to 0 |
-| Live timeline (`LISTEN`) | +1 per user     | Only while that user has a live timeline open            |
-| Central database pool    | 5               | Users, settings, shared data                             |
-| pg-boss (job queue)      | 3               |                                                          |
+| Pool                     | Max connections         | Notes                                                                     |
+| ------------------------ | ----------------------- | ------------------------------------------------------------------------- |
+| Per-user pools           | 5 per user, 30 in total | Idle connections close after 30 s; the total is `USER_DB_CONNECTIONS_MAX` |
+| Live timeline (`LISTEN`) | +1 per user             | Only while that user has a live timeline open                             |
+| Central database pool    | 5                       | Users, settings, shared data                                              |
+| pg-boss (job queue)      | 3                       |                                                                           |
 
-Only active users hold connections, so the bundled `max_connections=200` in
-`docker-compose.yml` covers roughly 30 users being active at the same moment
-(6 each, plus 8 for the central pool and pg-boss). Raise it if you host more.
+The scheduled jobs visit every user every five minutes, so the total is what bounds the connections, however
+many users there are. At the total, a new connection first closes the least recently used idle one of
+another user. Apart from live timelines that makes 39 per running backend (30 + 5 + 3, and one admin
+connection), twice that while a deploy overlaps: 78 fits PostgreSQL's default `max_connections=100` with room
+for live timelines, and the bundled 200 in `docker-compose.yml` leaves room to raise `USER_DB_CONNECTIONS_MAX`.
 
-`connectionTimeoutMillis` (30 s) also bounds the wait for a free slot in a pool.
-When all 5 of a user's connections are busy for longer than that — a slow query
-holding them during a large sync, say — further queries for that user fail
-instead of queueing indefinitely. In the backend logs that shows up as
-`timeout exceeded when trying to connect` errors (and 500 responses) for that
-user only; other users are unaffected.
+`connectionTimeoutMillis` (30 s) also bounds the wait for a free connection. When all 5 of a user's
+connections are busy for longer than that — a slow query holding them during a large sync, say — further
+queries for that user fail instead of queueing indefinitely; when all 30 are busy, any user's can. In the
+backend logs that shows up as `timeout exceeded when trying to connect` errors (and 500 responses),
+followed by `all 30 user database connections are busy` in the second case.
 
 ### Postgres tuning
 

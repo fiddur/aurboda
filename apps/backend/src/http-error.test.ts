@@ -151,6 +151,10 @@ describe('routeErrorMessage', () => {
     ['a dropped database connection', new Error('Connection terminated unexpectedly')],
     ['an exhausted database pool', new Error('timeout exceeded when trying to connect')],
     [
+      'an exhausted connection budget',
+      new Error('timeout exceeded when trying to connect: all 30 user database connections are busy'),
+    ],
+    [
       'an error caused by a dropped database connection',
       new Error('Saving failed', { cause: new Error('Connection terminated') }),
     ],
