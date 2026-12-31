@@ -205,7 +205,7 @@ describe('getDbForUser', () => {
   test('sizes the pool and bounds the wait for a connection', async () => {
     await getDbForUser('hank')
 
-    expect(mocks.pools[0]!.config).toMatchObject({ database: 'aurboda_hank', max: 5 })
+    expect(mocks.pools[0]!.config).toMatchObject({ database: 'aurboda_hank', keepAlive: true, max: 5 })
     expect(mocks.pools[0]!.config.connectionTimeoutMillis).toBeGreaterThan(0)
     expect(mocks.pools[0]!.config.idleTimeoutMillis).toBeGreaterThan(0)
   })

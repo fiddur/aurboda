@@ -54,7 +54,12 @@ vi.mock('pg', () => {
     Pool: class {
       config: Record<string, unknown>
       end = vi.fn(async () => {})
+      ending = false
+      idleCount = 0
       on = vi.fn()
+      options = { max: 5 }
+      totalCount = 0
+      waitingCount = 0
       connect = vi.fn(async () => ({
         query: async (sql: string, params?: unknown[]) => runQuery(this.config.database, sql, params),
         release: () => {},
