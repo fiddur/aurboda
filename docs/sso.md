@@ -303,6 +303,9 @@ linked already still logs in.
   address and **Find provider**; when a provider is found its sign-in opens with your address filled
   in, otherwise "No sign-in provider was found for that address."
 - **Unlink**: the **Unlink** button. It is disabled for the last way into the account.
+- **Notice**: linking a provider to an account sends a mail to its verified email address, and the
+  audit log records "Sign-in provider linked" with the provider's name. Unlinking is recorded there
+  too, without a mail. A link keeps working after the password is changed or reset.
 - **Remove your password**: Settings → **Password** → **Remove my password**, with the current
   password, once a passkey or a provider link is another way in (see
   [account-recovery.md](account-recovery.md#removing-your-password)).

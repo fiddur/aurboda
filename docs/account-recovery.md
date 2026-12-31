@@ -69,10 +69,11 @@ account has the address.
    Either way you are signed in. A read-only account (an expired plan) can recover too.
 
 5. A short notice goes to the address afterwards: "Your Aurboda password was reset", which also says
-   that every other device and browser was signed out and that API tokens and MCP connections were
-   kept, or "Your Aurboda account was signed in to with a recovery link". It carries no link. The
-   account's audit log records "Password reset by email; other sessions signed out" or "Recovery
-   sign-in", and is trimmed to its retention as on any sign-in.
+   that every other device and browser was signed out and that passkeys, linked sign-in providers,
+   API tokens and MCP connections were kept, or "Your Aurboda account was signed in to with a
+   recovery link". It carries no link. The account's audit log records "Password reset by email;
+   other sessions signed out" or "Recovery sign-in", and is trimmed to its retention as on any
+   sign-in.
 
 Over the API, both steps are public and REST only, like `/login`, and limited per client IP like it
 (see [admin.md](admin.md#rate-limits)): `POST /account/recovery/request` `{ identifier }` and

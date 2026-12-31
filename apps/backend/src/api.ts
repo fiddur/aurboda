@@ -484,6 +484,7 @@ import {
   startUsageFlushing,
 } from './services/usage-recorder.ts'
 import { createWahooService } from './services/wahoo.ts'
+import { createWayInNotifier } from './services/way-in-notices.ts'
 import { createWaysIn } from './services/ways-in.ts'
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
@@ -1155,6 +1156,10 @@ const main = async () => {
     store: centralDb,
   })
   const waysIn = createWaysIn({ auth })
+  const wayInChanged = createWayInNotifier({
+    audit: (user, message, details) => auditInfo(user, 'auth', message, details),
+    mailer,
+  })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
@@ -1305,6 +1310,7 @@ const main = async () => {
       store: centralDb,
       usernameTaken: (user) => isUsernameTaken(signupDeps, user),
       vouchesFor: oidcDiscovery.vouchesFor,
+      wayInChanged,
       webHost,
     }),
     signInSettings: createSignInSettingsAdmin({
@@ -2489,6 +2495,7 @@ const main = async () => {
     loginMethods,
     recordPasskeyCount: passwordOnly.recordPasskeyCount,
     waysIn,
+    wayInChanged,
     webHost,
     webIndexPath,
     wellKnown,

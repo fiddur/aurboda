@@ -186,6 +186,7 @@ const setup = ({
         ? { error: 'Username already exists', ok: false, status: 409 }
         : { is_admin: false, ok: true, token: `token-${input.username}`, username: input.username },
   )
+  const wayInChanged = vi.fn<OidcServiceDeps['wayInChanged']>(async () => {})
   const startEmailVerification = vi.fn()
   const discardAccount = vi.fn(async (_username: string) => {})
   const audit = vi.fn(async (_username: string, _message: string, _details?: Record<string, unknown>) => {})
@@ -225,6 +226,7 @@ const setup = ({
     store: memory.store as never,
     usernameTaken: async (username) => username === 'taken',
     vouchesFor: vi.fn(async (_provider: Pick<OidcProviderRecord, 'issuer'>, email: string) => vouches(email)),
+    wayInChanged,
     webHost: WEB,
   }
   const service = createOidcService(deps)
@@ -905,6 +907,7 @@ describe('OIDC flow service', () => {
         ok: false,
         status: 400,
       })
+      expect(s.deps.wayInChanged).toHaveBeenCalledExactlyOnceWith('ada', 'provider_linked', 'Google')
     })
 
     test("another account's session cannot complete it, and the code is used up", async () => {
@@ -966,6 +969,7 @@ describe('OIDC flow service', () => {
         ok: true,
       })
       expect(s.memory.links).toHaveLength(1)
+      expect(s.deps.wayInChanged).not.toHaveBeenCalled()
     })
 
     test('the domain rule applies to linking', async () => {
@@ -1286,15 +1290,17 @@ describe('OIDC flow service', () => {
     })
 
     test('unlinks when another login method is left', async () => {
-      const { service, link, memory } = await linked(2)
+      const { deps, service, link, memory } = await linked(2)
       expect(await service.unlink('ada', link.id)).toEqual({ ok: true })
       expect(memory.links).toEqual([])
+      expect(deps.wayInChanged).toHaveBeenCalledExactlyOnceWith('ada', 'provider_unlinked', 'Google')
     })
 
     test('refuses to unlink the last login method', async () => {
-      const { service, link, memory } = await linked(1)
+      const { deps, service, link, memory } = await linked(1)
       expect(await service.unlink('ada', link.id)).toMatchObject({ ok: false, status: 409 })
       expect(memory.links).toHaveLength(1)
+      expect(deps.wayInChanged).not.toHaveBeenCalled()
     })
 
     test('unlinks a provider that is turned off while another login method is left', async () => {

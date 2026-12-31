@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { CentralDb, SignupMode } from '../services/central-db.ts'
 import type { InvitationAuth, InvitationValidationResult } from '../services/invitation.ts'
 import type { SessionConfirmations } from '../services/session-confirmations.ts'
+import type { WayInNotifier } from '../services/way-in-notices.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 
 import * as dbIndex from '../db/index.ts'
@@ -51,6 +52,7 @@ const buildApp = (
     now?: () => Date
     recordPasskeyCount?: (username: string) => Promise<void>
     signupBudget?: SignupBudget
+    wayInChanged?: WayInNotifier
     waysIn?: Pick<WaysIn, 'changeSignedIn'>
   } = {},
 ) => {
@@ -90,6 +92,7 @@ const buildApp = (
       recordPasskeyCount: options.recordPasskeyCount,
       signupBudget: options.signupBudget ?? createSignupBudget(Date.now),
       userDb: {} as Client,
+      wayInChanged: options.wayInChanged ?? (async () => {}),
       waysIn: options.waysIn ?? createWaysIn({ auth: { getUsernameFromToken: () => 'alice' } }),
       webAuthn: webAuthn as WebAuthnService,
     }),
@@ -241,11 +244,26 @@ describe('POST /webauthn/register/verify', () => {
       verifyRegistration: vi.fn(async () => ({ credentialId: 'cred-1', verified: true })),
     }
     const recordPasskeyCount = vi.fn(async () => {})
-    const app = buildApp(webAuthn, { authenticatedUser: 'alice', recordPasskeyCount })
-    const res = await supertest(app).post('/webauthn/register/verify').send({ response_json: '{}' })
+    const wayInChanged = vi.fn(async () => {})
+    const app = buildApp(webAuthn, { authenticatedUser: 'alice', recordPasskeyCount, wayInChanged })
+    const res = await supertest(app)
+      .post('/webauthn/register/verify')
+      .send({ nickname: 'Work laptop', response_json: '{}' })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ credential_id: 'cred-1', success: true, verified: true })
     expect(recordPasskeyCount).toHaveBeenCalledWith('alice')
+    expect(wayInChanged.mock.calls).toEqual([['alice', 'passkey_added', 'Work laptop']])
+  })
+
+  test('a passkey that is not verified tells nobody', async () => {
+    const wayInChanged = vi.fn(async () => {})
+    const app = buildApp(
+      { verifyRegistration: vi.fn(async () => ({ verified: false })) },
+      { authenticatedUser: 'alice', wayInChanged },
+    )
+    const res = await supertest(app).post('/webauthn/register/verify').send({ response_json: '{}' })
+    expect(res.status).toBe(400)
+    expect(wayInChanged).not.toHaveBeenCalled()
   })
 
   test('a failure to record the passkey count does not fail the registration', async () => {
@@ -874,22 +892,43 @@ describe('PATCH /webauthn/credentials/:id', () => {
 describe('DELETE /webauthn/credentials/:id', () => {
   test('404 when not found', async () => {
     const webAuthn: Partial<WebAuthnService> = {
-      deleteCredential: vi.fn(async () => false),
+      deleteCredential: vi.fn(async () => true),
+      listCredentials: vi.fn(async () => [{ credential_id: 'cred-1' }] as never),
     }
-    const app = buildApp(webAuthn, { authenticatedUser: 'alice' })
+    const wayInChanged = vi.fn(async () => {})
+    const app = buildApp(webAuthn, { authenticatedUser: 'alice', loginMethods: 1, wayInChanged })
     const res = await supertest(app).delete('/webauthn/credentials/missing')
     expect(res.status).toBe(404)
+    expect(webAuthn.deleteCredential).not.toHaveBeenCalled()
+    expect(wayInChanged).not.toHaveBeenCalled()
+  })
+
+  test('404 when it is gone by the time it is deleted', async () => {
+    const wayInChanged = vi.fn(async () => {})
+    const app = buildApp(
+      {
+        deleteCredential: vi.fn(async () => false),
+        listCredentials: vi.fn(async () => [{ credential_id: 'cred-1' }] as never),
+      },
+      { authenticatedUser: 'alice', wayInChanged },
+    )
+    const res = await supertest(app).delete('/webauthn/credentials/cred-1')
+    expect(res.status).toBe(404)
+    expect(wayInChanged).not.toHaveBeenCalled()
   })
 
   test('200 on success', async () => {
     const webAuthn: Partial<WebAuthnService> = {
       deleteCredential: vi.fn(async () => true),
+      listCredentials: vi.fn(async () => [{ credential_id: 'cred-1', nickname: 'Old phone' }] as never),
     }
     const recordPasskeyCount = vi.fn(async () => {})
-    const app = buildApp(webAuthn, { authenticatedUser: 'alice', recordPasskeyCount })
+    const wayInChanged = vi.fn(async () => {})
+    const app = buildApp(webAuthn, { authenticatedUser: 'alice', recordPasskeyCount, wayInChanged })
     const res = await supertest(app).delete('/webauthn/credentials/cred-1')
     expect(res.status).toBe(200)
     expect(recordPasskeyCount).toHaveBeenCalledWith('alice')
+    expect(wayInChanged.mock.calls).toEqual([['alice', 'passkey_deleted', 'Old phone']])
   })
 
   test('503 without deleting when another change does not finish in time', async () => {
