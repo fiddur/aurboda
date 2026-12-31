@@ -29,8 +29,9 @@ const board = periodDataKey({
 const start = (first: AuthState) => {
   const auth = signal<AuthState>(first)
   const client = new QueryClient()
-  stops.push(separateAccounts(auth, client), () => client.clear())
-  return { auth, client }
+  const dropKept = vi.fn()
+  stops.push(separateAccounts(auth, client, dropKept), () => client.clear())
+  return { auth, client, dropKept }
 }
 const load = (client: QueryClient, name: () => Promise<string>) => {
   const observer = new QueryObserver(client, {
@@ -55,10 +56,11 @@ describe('separateAccounts', () => {
     ['another account', bob],
     ['no account', {}],
   ])('drops what was loaded and kept when the account gives way to %s', (_case, next) => {
-    const { auth, client } = start(alice)
+    const { auth, client, dropKept } = start(alice)
     client.setQueryData(['userSettings'], 'Alice')
     auth.value = next
     expect(nameIn(client)).toBeUndefined()
+    expect(dropKept).toHaveBeenCalledOnce()
     expect(sessionStorage.getItem(board)).toBeNull()
   })
 
@@ -67,10 +69,11 @@ describe('separateAccounts', () => {
     ['a confirmed session', { ...alice, confirmed_for: 'prompt', token: 'a3' }],
     ['an admin flag', { ...alice, is_admin: true }],
   ])('keeps everything for %s of the same account', (_case, next) => {
-    const { auth, client } = start(alice)
+    const { auth, client, dropKept } = start(alice)
     client.setQueryData(['userSettings'], 'Alice')
     auth.value = next
     expect(nameIn(client)).toBe('Alice')
+    expect(dropKept).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(board)).toBe('{}')
   })
 

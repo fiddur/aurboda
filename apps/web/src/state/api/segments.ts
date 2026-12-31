@@ -47,7 +47,7 @@ const postSegmentDetail = async (url: string, body: object): Promise<SegmentDeta
     return response.data.data!
   } catch (error) {
     const reason: unknown = axios.isAxiosError(error) ? error.response?.data?.error : undefined
-    if (typeof reason === 'string' && reason) throw new Error(reason)
+    if (typeof reason === 'string' && reason) throw new Error(reason, { cause: error })
     throw error
   }
 }

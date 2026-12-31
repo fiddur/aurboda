@@ -7,7 +7,7 @@ import { apiErrorMessage, fetchMediaSummary } from '../../state/api'
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY } from '../../theme'
 import { KindSelect, useMediaArtistKinds } from './KindSelect'
-import { periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
+import { keptMediaPeriod, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
 import {
   hrefWithQuery,
   KINDS_INTRO,
@@ -183,6 +183,7 @@ export function MediaKinds() {
   const summary = useQuery({
     enabled: isLoggedIn && range !== null && summaryZone.ready,
     placeholderData: keepPreviousData,
+    meta: keptMediaPeriod(period, 'kinds-page', fetchLimit.limit),
     queryFn: () => fetchMediaSummary({ end, limit: fetchLimit.limit, start }),
     queryKey: ['media-summary', start, end, 'kinds-page', fetchLimit.limit],
   })

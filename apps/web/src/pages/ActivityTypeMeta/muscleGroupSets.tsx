@@ -42,6 +42,7 @@ export const useMuscleGroupSets = (name: string, path: string) => {
   }, [lookback])
   const chart = chartOf(name, path)
   const query = useQuery({
+    meta: { kept_as: ['chart-data', 'muscle-groups', name, path, lookback] },
     queryFn: () => fetchChartData({ ...chart, end: range.end, start: range.start }),
     queryKey: ['chart-data', 'muscle-groups', name, path, range],
     staleTime: 5 * 60 * 1000,

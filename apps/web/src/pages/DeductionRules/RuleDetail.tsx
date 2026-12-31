@@ -23,6 +23,7 @@ import {
   updateDeductionRule,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { useHeldPage } from '../../state/page-hold'
 import { usePageTitle } from '../../utils/pageTitle'
 import {
   defaultFields,
@@ -164,6 +165,7 @@ function RuleForm({ id, rule }: { id?: string; rule?: DeductionRule }) {
 
   const [fields, setFields] = useState<RuleFormFields>(rule ? ruleToFields(rule) : defaultFields)
   const [conditionsDirty, setConditionsDirty] = useState(false)
+  useHeldPage(isNew || conditionsDirty)
   const [previewResult, setPreviewResult] = useState<{
     would_affect: number
     sample_days: number

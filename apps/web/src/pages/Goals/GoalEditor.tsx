@@ -41,7 +41,7 @@ export function GoalEditor({
   const queryClient = useQueryClient()
   const [original] = useState(saved)
   const draft = useGoalDraft(() => original)
-  const save = useSaveGoals()
+  const save = useSaveGoals({ edits: true })
   const remove = useSaveGoals()
   const [failure, setFailure] = useState<string>()
   const form = useRef<HTMLFormElement>(null)

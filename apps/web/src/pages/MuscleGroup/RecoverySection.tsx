@@ -19,6 +19,7 @@ const useMuscleRecoveryHistory = (name: string, field: string, days: number) => 
   const period = useMemo(() => recoveryPeriod(new Date(), days), [days])
   const query = useQuery({
     placeholderData: keepPreviousData,
+    meta: { kept_as: ['muscle-recovery-history', name, field, days] },
     queryFn: () => fetchMuscleRecoveryHistory(name, { field, ...period }),
     queryKey: ['muscle-recovery-history', name, field, period.start, period.end, period.step_hours],
     staleTime: 5 * 60 * 1000,

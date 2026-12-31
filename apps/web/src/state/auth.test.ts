@@ -287,3 +287,51 @@ describe('native auth refresh', () => {
     expect(state.auth.value).toBe(before)
   })
 })
+
+describe('the server status', () => {
+  const status = (version: string) => ({ data: { signup_mode: 'closed', version } })
+  const outage = new AxiosError('Network Error', 'ERR_NETWORK')
+  let fresh: typeof AuthState
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.resetModules()
+    fresh = await import('./auth')
+  })
+  afterEach(() => {
+    vi.mocked(axios.get).mockReset()
+    vi.restoreAllMocks()
+  })
+
+  it('comes from what was kept when the server is away, and is asked for again after', async () => {
+    fresh.setStatusKeeper((ask) => ask().catch(() => status('1.0.1').data as never))
+    vi.mocked(axios.get).mockRejectedValueOnce(outage).mockResolvedValueOnce(status('1.0.2'))
+    await fresh.fetchStatus()
+    expect(fresh.serverVersion.value).toBe('1.0.1')
+    expect(fresh.statusFailed.value).toBe(false)
+    await fresh.refreshStatus()
+    expect(fresh.serverVersion.value).toBe('1.0.2')
+  })
+
+  it('stays as it is when asking again fails', async () => {
+    vi.mocked(axios.get).mockResolvedValueOnce(status('1.0.1')).mockRejectedValueOnce(outage)
+    await fresh.fetchStatus()
+    await fresh.refreshStatus()
+    expect(fresh.serverVersion.value).toBe('1.0.1')
+    expect(fresh.statusFailed.value).toBe(false)
+  })
+
+  it('is asked for again after an outage that left the page without one', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(outage).mockResolvedValueOnce(status('1.0.2'))
+    await fresh.fetchStatus()
+    expect(fresh.statusFailed.value).toBe(true)
+    await fresh.refreshStatus()
+    expect(fresh.signupMode.value).toBe('closed')
+    expect(fresh.statusFailed.value).toBe(false)
+  })
+
+  it('is not asked for by a page that never did', async () => {
+    await fresh.refreshStatus()
+    expect(axios.get).not.toHaveBeenCalled()
+  })
+})

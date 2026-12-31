@@ -71,6 +71,7 @@ export const KnownValuesInput = ({
   const { data: catalogData } = useQuery({
     enabled: catalog === 'exercises' && catalogQuery.length >= 2,
     placeholderData: keepPreviousData,
+    meta: { keep: false },
     queryFn: () => searchExerciseCatalog({ limit: 8, q: catalogQuery }),
     queryKey: ['exercise-catalog', 'search', catalogQuery],
     staleTime: STALE_TIME,

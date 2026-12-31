@@ -43,6 +43,7 @@ const MergeForm = ({
   const preview = useQuery({
     enabled: valid && previewed === into,
     gcTime: 0,
+    meta: { keep: false },
     queryFn: () => mergeNoteTags([from.tag], previewed ?? '', true),
     queryKey: [...JOURNAL_TAGS_KEY, 'merge-preview', from.tag, previewed],
     retry: false,

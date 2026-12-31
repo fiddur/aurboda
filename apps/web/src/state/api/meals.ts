@@ -36,6 +36,7 @@ import type {
 
 import axios from 'axios'
 
+import type { SaveOptions } from '../replacing'
 import type { Meal } from './types'
 
 import { API_URL } from '../../config'
@@ -85,10 +86,15 @@ export const addMealApi = async (body: AddMealBody): Promise<Meal> => {
   return mapMeal(response.data.data!)
 }
 
-export const updateMealApi = async (id: string, body: UpdateMealBody): Promise<Meal> => {
+export const updateMealApi = async (
+  id: string,
+  body: UpdateMealBody,
+  options?: SaveOptions,
+): Promise<Meal> => {
   const { token } = auth.value
   const response = await axios.patch<MealResponse>(`${API_URL}/meals/${id}`, body, {
     headers: { Authorization: `Bearer ${token}` },
+    ...options,
   })
   return mapMeal(response.data.data!)
 }

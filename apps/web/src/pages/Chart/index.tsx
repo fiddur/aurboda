@@ -775,9 +775,21 @@ const NO_BAR_BUCKETS: { bucket_start: string; value: number }[] = []
 const hasSource = (params: { activity_type_id?: string; pattern?: string; source_type: string }): boolean =>
   params.source_type === 'journal' || Boolean(params.pattern || params.activity_type_id)
 
-function TrendDisplay({ params, menu }: { params: FetchTrendParams; menu: ComponentChild }) {
+/** What tells the ranges apart, which all end today. */
+type RangeChoice = Pick<ChartState, 'lookback_days' | 'since'>
+
+function TrendDisplay({
+  params,
+  menu,
+  range,
+}: {
+  params: FetchTrendParams
+  menu: ComponentChild
+  range: RangeChoice
+}) {
   const trendQuery = useQuery({
     enabled: hasSource(params),
+    meta: { kept_as: ['trend', { ...params, lookback_days: undefined }, range] },
     queryFn: () => fetchTrend(params),
     queryKey: ['trend', params],
     staleTime: 5 * 60 * 1000,
@@ -840,7 +852,15 @@ function TrendDisplay({ params, menu }: { params: FetchTrendParams; menu: Compon
   )
 }
 
-function BarDisplay({ params, menu }: { params: FetchChartDataParams; menu: ComponentChild }) {
+function BarDisplay({
+  params,
+  menu,
+  range,
+}: {
+  params: FetchChartDataParams
+  menu: ComponentChild
+  range: RangeChoice
+}) {
   const { source_type, pattern, bucket_size, breakdown_fields } = params
   const { journal_entity_types, journal_q, journal_related_id, journal_related_type, journal_tags } = params
   const getBarHref = useMemo(() => {
@@ -871,6 +891,7 @@ function BarDisplay({ params, menu }: { params: FetchChartDataParams; menu: Comp
 
   const barQuery = useQuery({
     enabled: hasSource(params),
+    meta: { kept_as: ['chart-data', { ...params, end: undefined, start: undefined }, range] },
     queryFn: () => fetchChartData(params),
     queryKey: ['chart-data', params],
     staleTime: 5 * 60 * 1000,
@@ -963,6 +984,7 @@ function ScatterDisplay({
   const groupBy = state.group_by || undefined
   const sessionsQuery = useQuery({
     enabled: Boolean(state.pattern),
+    meta: { kept_as: ['activity-sessions', state.pattern, groupBy, state.lookback_days, state.since] },
     queryFn: () => fetchActivitySessions(state.pattern, { end, group_by: groupBy, start }),
     queryKey: ['activity-sessions', state.pattern, groupBy, start, end],
     staleTime: 5 * 60 * 1000,
@@ -1298,6 +1320,7 @@ export function Chart() {
     () => chartRange({ lookback_days: state.lookback_days, since: state.since }, new Date(), firstDay),
     [state.lookback_days, state.since, firstDay],
   )
+  const range: RangeChoice = { lookback_days: state.lookback_days, since: state.since }
   const scatter = state.chart_type === 'scatter'
   const journal = state.source_type === 'journal'
   const journalParams = journalParamsOf(state)
@@ -1344,6 +1367,7 @@ export function Chart() {
       ) : state.chart_type === 'trend' ? (
         <TrendDisplay
           menu={menu}
+          range={range}
           params={{
             ...(state.measure
               ? measureParams(state)
@@ -1363,6 +1387,7 @@ export function Chart() {
       ) : (
         <BarDisplay
           menu={menu}
+          range={range}
           params={{
             aggregation: state.aggregation,
             breakdown_fields: state.breakdown_fields.length > 0 ? state.breakdown_fields : undefined,

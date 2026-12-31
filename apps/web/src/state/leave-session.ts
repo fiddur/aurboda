@@ -2,10 +2,11 @@ import { isEmbedded } from '../embed'
 import { mayLeave, setLeaveGuard } from '../leaveGuard'
 import { opensOnce, staysWhenSignedOut } from '../shell'
 import { auth, type AuthState, dropPageSession, logout, storedAuth } from './auth'
+import { keptAnswers } from './kept'
 import { clearPeriodData } from './periodDataCache'
 import { forgetBrowserPush } from './push-signout'
 
-/** How long a sign-out waits for the browser to be taken off the account's push notifications. */
+/** How long a sign-out waits for the browser to give up the account's push notifications and what it kept. */
 export const PUSH_WAIT_MS = 3000
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -30,11 +31,14 @@ const giveWay = (to?: string): void => {
   leaveFor(to)
 }
 
-/** Signs this page out, and resolves once the browser gets no more pushes. */
+/** Signs this page out, and resolves once the browser gets no more pushes and holds no more kept answers. */
 const signOutHere = async (ended = false): Promise<void> => {
   const { token } = auth.value
   logout(ended)
-  if (token) await forgetBrowserPush(token).catch(() => undefined)
+  await Promise.all([
+    keptAnswers.forget(),
+    token ? forgetBrowserPush(token).catch(() => undefined) : undefined,
+  ])
 }
 
 /**

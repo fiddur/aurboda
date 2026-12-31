@@ -874,6 +874,7 @@ function SchedulePreviewLines({ draft }: { draft: FormDraft }) {
   const schedule = built.errors.length === 0 ? built.value : null
   const preview = useQuery({
     enabled: schedule !== null,
+    meta: { keep: false },
     queryFn: () => fetchSchedulePreview({ count: 3, schedule: schedule! }),
     queryKey: checkInKeys.schedulePreview(schedule),
     staleTime: 60_000,

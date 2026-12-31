@@ -14,6 +14,7 @@ import {
   personKey,
   restorePerson,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { birthdayLabel, filterPeople, type MergeSide, mergeSummary } from './people-view'
 import { personHref } from './PeopleList'
 import { offerUndo } from './undo'
@@ -23,6 +24,7 @@ const notesCountKey = (id: string) => [...PEOPLE_KEY, 'merge-notes', id] as cons
 const useNotesCount = (id: string | undefined) =>
   useQuery({
     enabled: Boolean(id),
+    meta: { keep: false },
     queryFn: async () => (await fetchComments('person', id!)).length,
     queryKey: notesCountKey(id ?? ''),
   })
@@ -233,6 +235,7 @@ function KeepStep({
 }
 
 export function MergePersonDialog({ person, onClose }: { person: PersonDetail; onClose: () => void }) {
+  useHeldPage()
   const [other, setOther] = useState<Person | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose

@@ -14,6 +14,7 @@ import {
   startArchiveImport,
 } from '../../../state/api'
 import { auth } from '../../../state/auth'
+import { useHeldPage } from '../../../state/page-hold'
 import { usePageTitle } from '../../../utils/pageTitle'
 import { LoginRequired } from '../shared'
 import { type ArchiveListing, type ArchiveSource, openArchive } from './archiveSource'
@@ -345,6 +346,7 @@ function ImportOutcome({
 function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<Status>('idle')
+  useHeldPage(status !== 'idle')
   const [progress, setProgress] = useState<ImportProgress | null>(null)
   const [read, setRead] = useState<number | null>(null)
   const [error, setError] = useState('')

@@ -42,7 +42,7 @@ export const appendToMeal = async (
   const current = await fetchMeal(mealId)
   if (hasLeft()) return null
   const food_items = mealItemsPlusOne(current.food_items, item)
-  const saved = await updateMealApi(mealId, { food_items })
+  const saved = await updateMealApi(mealId, { food_items }, { replaces_knowingly: true })
   await queryClient.cancelQueries({ queryKey: ['meal', mealId] })
   queryClient.setQueryData(['meal', mealId], { ...saved, journal_entries: current.journal_entries })
   refreshFoodLists(queryClient)

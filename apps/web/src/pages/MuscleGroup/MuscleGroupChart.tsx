@@ -28,13 +28,16 @@ const CAPTION =
 const ChartBody = ({
   chart,
   groupName,
+  lookbackDays,
   period,
 }: {
   chart: ReturnType<typeof muscleGroupChart>
   groupName: string
+  lookbackDays: number
   period: MuscleGroupPeriod
 }) => {
   const query = useQuery({
+    meta: { kept_as: ['chart-data', 'muscle-group', chart, lookbackDays] },
     queryFn: () => fetchChartData({ ...chart, end: period.end, start: period.start }),
     queryKey: ['chart-data', 'muscle-group', chart, period.start, period.end],
     staleTime: 5 * 60 * 1000,
@@ -109,7 +112,7 @@ export const MuscleGroupChart = ({
           })}
         />
       </div>
-      <ChartBody chart={chart} groupName={groupName} period={period} />
+      <ChartBody chart={chart} groupName={groupName} lookbackDays={lookbackDays} period={period} />
     </section>
   )
 }

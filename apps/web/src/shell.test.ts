@@ -5,6 +5,7 @@ import {
   shouldShowBottomBar,
   shouldShowGuestBar,
   shouldShowNav,
+  shouldShowOfflineNotice,
   shouldShowPlanBanner,
   shouldShowSiteFooter,
   staysWhenSignedOut,
@@ -171,4 +172,26 @@ test('the pages that emailed links and sign-in providers open may not load again
     '/login/oidc',
     '/signup/oidc',
   ])
+})
+
+describe('shouldShowOfflineNotice', () => {
+  test('shows to a signed-in user wherever what they see may be old, public pages included', () => {
+    for (const path of ['/', '/goals', '/u/fiddur/week', '/blog', '/changelog']) {
+      expect(shouldShowOfflineNotice(path, true)).toBe(true)
+      expect(shouldShowOfflineNotice(path, false)).toBe(false)
+    }
+  })
+
+  test('hides on the pages for signing in', () => {
+    for (const path of [
+      '/login',
+      '/signup',
+      '/recover',
+      '/verify-email',
+      '/oauth/authorize',
+      '/confirm/oidc',
+    ]) {
+      expect(shouldShowOfflineNotice(path, true)).toBe(false)
+    }
+  })
 })

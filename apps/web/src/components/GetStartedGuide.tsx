@@ -71,6 +71,7 @@ const useSourceSignals = (active: boolean): Signal<SourceSignals> => {
   })
   const imports = useQuery({
     enabled: asksMore,
+    meta: { keep: false },
     queryFn: () => fetchArchiveImports(),
     queryKey: ['getStarted', 'archiveImports'],
     staleTime: SIGNAL_STALE_MS,

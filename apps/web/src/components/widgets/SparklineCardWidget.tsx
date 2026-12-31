@@ -127,6 +127,7 @@ export function SparklineCardWidget({ config, linked = false }: SparklineCardWid
 
   const fetcher = metricFetchers[metric] ?? ((s: Date, e: Date) => fetchMetricTimeSeries(metric, s, e))
   const timeSeriesQuery = useQuery({
+    meta: { kept_as: ['sparkline', metric, lookback_days] },
     queryFn: () => fetcher(start, end),
     queryKey: ['sparkline', metric, formatISO(start, { representation: 'date' })],
     staleTime: 5 * 60 * 1000,
@@ -134,6 +135,7 @@ export function SparklineCardWidget({ config, linked = false }: SparklineCardWid
 
   const apiMetric = metricToApiMetric[metric] ?? metric
   const periodSummaryQuery = useQuery({
+    meta: { kept_as: ['periodSummary', metric, lookback_days] },
     queryFn: () => fetchPeriodSummary(start, end, [apiMetric]),
     queryKey: ['periodSummary', metric, formatISO(start, { representation: 'date' })],
     ...HEAVY_QUERY_OPTIONS,

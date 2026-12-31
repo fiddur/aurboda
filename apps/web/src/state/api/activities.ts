@@ -19,6 +19,7 @@ import {
 } from '@aurboda/api-spec'
 import axios from 'axios'
 
+import type { SaveOptions } from '../replacing'
 import type { Activity, ActivityType, Scrobble } from './types'
 
 import { API_URL } from '../../config'
@@ -102,10 +103,12 @@ export const softDeleteActivity = async (id: string): Promise<void> => {
 export const updateActivity = async (
   id: string,
   body: UpdateActivityBody,
+  options?: SaveOptions,
 ): Promise<{ id: string | undefined }> => {
   const { token } = auth.value
   const response = await axios.patch<UpdateActivityResponse>(`${API_URL}/activities/${id}`, body, {
     headers: { Authorization: `Bearer ${token}` },
+    ...options,
   })
   return { id: response.data.data?.id }
 }

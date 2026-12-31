@@ -49,6 +49,7 @@ function Resolved({ uri }: { uri: string }) {
     // Dropped on leaving: the card keeps its like and boost state to itself, so a cached lookup
     // would show the state from before them.
     gcTime: 0,
+    meta: { keep: false },
     queryFn: () => resolveFediverseUrl(uri),
     queryKey: ['feed', 'resolve', uri],
     refetchOnWindowFocus: false,

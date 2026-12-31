@@ -49,7 +49,7 @@ export function PlanBanner() {
       )}
       <a href="/settings#plan">Plan details</a>
       {banner.dismissable && (
-        <button type="button" class="plan-banner-dismiss" onClick={dismiss}>
+        <button type="button" class="plan-banner-button" onClick={dismiss}>
           Dismiss
         </button>
       )}

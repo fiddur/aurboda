@@ -1,4 +1,11 @@
-import type { FoodItem, FoodItemInput, FrequentFoodItem, MealSlot, UpdateMealBody } from '@aurboda/api-spec'
+import type {
+  AddMealBody,
+  FoodItem,
+  FoodItemInput,
+  FrequentFoodItem,
+  MealSlot,
+  UpdateMealBody,
+} from '@aurboda/api-spec'
 
 import { NUTRIENT_FIELDS } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -1024,19 +1031,31 @@ function MealsContent({ dayKey }: { dayKey: string }) {
     toggleCompletedMutation,
   } = useMealMutations(mealsQueryKey, meals)
 
-  const handleCreateAndOpen = async (slot: MealSlot) => {
-    const id = newId()
+  const openNewMealMutation = useMutation({
+    mutationFn: (meal: AddMealBody & { id: string }) => addMealApi(meal),
+    onSuccess: (_saved, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['meals'] })
+      queryClient.invalidateQueries({ queryKey: ['mealsPeriodSummary'] })
+      route(`/meals/${id}`)
+    },
+  })
+  const saveFailed = [
+    openNewMealMutation,
+    upsertMutation,
+    updateMutation,
+    deleteMutation,
+    toggleCompletedMutation,
+  ].some((mutation) => mutation.isError)
+
+  const handleCreateAndOpen = (slot: MealSlot) => {
     const mealTime = new Date(dayKey)
     mealTime.setHours(slot.default_hour, 0, 0, 0)
-    await addMealApi({
-      id,
+    openNewMealMutation.mutate({
+      id: newId(),
       meal_type: slot.name.toLowerCase(),
       source: 'manual',
       time: mealTime.toISOString(),
     })
-    queryClient.invalidateQueries({ queryKey: ['meals'] })
-    queryClient.invalidateQueries({ queryKey: ['mealsPeriodSummary'] })
-    route(`/meals/${id}`)
   }
 
   const handleCreateAtTime = (slot: MealSlot, hour: number, minute: number) => {
@@ -1090,22 +1109,18 @@ function MealsContent({ dayKey }: { dayKey: string }) {
     })
   }
 
-  const handleCreateAdHocMeal = async () => {
-    const id = newId()
+  const handleCreateAdHocMeal = () => {
     const mealTime = new Date()
     const dayDate = new Date(dayKey)
     mealTime.setFullYear(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate())
     // Default to a custom "other" meal_type so the editor shows custom mode
     // instead of silently defaulting to lunch. The user can rename freely.
-    await addMealApi({
-      id,
+    openNewMealMutation.mutate({
+      id: newId(),
       meal_type: 'other',
       source: 'manual',
       time: mealTime.toISOString(),
     })
-    queryClient.invalidateQueries({ queryKey: ['meals'] })
-    queryClient.invalidateQueries({ queryKey: ['mealsPeriodSummary'] })
-    route(`/meals/${id}`)
   }
 
   if (!isLoggedIn) return <p>Please log in to use meal tracking.</p>
@@ -1170,8 +1185,10 @@ function MealsContent({ dayKey }: { dayKey: string }) {
           </label>
         </div>
 
-        {(upsertMutation.isError || updateMutation.isError) && (
-          <p class="error-message">Something went wrong. Please try again.</p>
+        {saveFailed && (
+          <p class="error-message" role="alert">
+            Something went wrong. Please try again.
+          </p>
         )}
       </div>
 

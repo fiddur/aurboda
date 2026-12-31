@@ -22,6 +22,7 @@ import { MenuSettings } from './MenuSettings'
 
 let root: HTMLElement
 
+const savedPatches = () => mocks.updateUserSettings.mock.calls.map(([patch]) => patch)
 const settle = async () => {
   for (let round = 0; round < 3; round++) {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))))
@@ -91,17 +92,14 @@ describe('MenuSettings', () => {
     expect(showSwitch('Meals')?.checked).toBe(true)
     await act(() => star('Unpin Feed')?.click())
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([
-      [{ pinned_pages: ['/feed', '/meals'] }],
-      [{ pinned_pages: ['/meals'] }],
-    ])
+    expect(savedPatches()).toEqual([{ pinned_pages: ['/feed', '/meals'] }, { pinned_pages: ['/meals'] }])
   })
 
   it('hides a pinned page without touching its pin, which still counts and can be taken off', async () => {
     await open({ hidden_pages: [], pinned_pages: ['/meals'] })
     await act(() => showSwitch('Meals')?.click())
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([[{ hidden_pages: ['/meals'] }]])
+    expect(savedPatches()).toEqual([{ hidden_pages: ['/meals'] }])
     expect(count()).toContain('1 of 6')
     expect(star('Unpin Meals')?.disabled).toBe(false)
   })
@@ -115,7 +113,7 @@ describe('MenuSettings', () => {
     expect(showSwitch('Admin')).toBeNull()
     await act(() => star('Unpin Admin')?.click())
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([[{ pinned_pages: [] }]])
+    expect(savedPatches()).toEqual([{ pinned_pages: [] }])
   })
 
   it('has no star for Add and the app-only page, and none to press for a seventh page', async () => {
@@ -151,29 +149,27 @@ describe('MenuSettings', () => {
     await settle()
     await act(() => answer())
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([
-      [
-        {
-          hidden_pages: [
-            '/deduction-rules',
-            '/reports',
-            '/tests',
-            '/routes',
-            '/segments',
-            '/places',
-            '/journal',
-            '/check-ins',
-            '/people',
-            '/reminders',
-            '/screentime-categories',
-            '/media',
-            '/feed',
-            '/dashboards',
-            '/challenges',
-          ],
-          pinned_pages: ['/strength', '/meals'],
-        },
-      ],
+    expect(savedPatches()).toEqual([
+      {
+        hidden_pages: [
+          '/deduction-rules',
+          '/reports',
+          '/tests',
+          '/routes',
+          '/segments',
+          '/places',
+          '/journal',
+          '/check-ins',
+          '/people',
+          '/reminders',
+          '/screentime-categories',
+          '/media',
+          '/feed',
+          '/dashboards',
+          '/challenges',
+        ],
+        pinned_pages: ['/strength', '/meals'],
+      },
     ])
     expect(chosen()).toEqual(['Strength and fitness', 'Nutrition'])
     expect(tailor()?.textContent).toBe('Tailor my menu')
@@ -197,7 +193,7 @@ describe('MenuSettings', () => {
     expect(chosen()).toEqual(['Everything'])
     await act(() => tailor()?.click())
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([[{ hidden_pages: [] }]])
+    expect(savedPatches()).toEqual([{ hidden_pages: [] }])
   })
 
   it('says when tailoring failed, keeps the choice and can try again', async () => {
@@ -256,11 +252,11 @@ describe("the Android app's bottom bar in MenuSettings", () => {
     await chooseTab(2, '')
     expect(tabValues()).toEqual(['/timeline', '/', 'app:sync', '/add', ''])
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([
-      [{ app_tabs: ['/timeline', '/add', '/feed', 'app:sync'] }],
-      [{ app_tabs: ['/timeline', '/add', '/feed', 'app:sync', '/'] }],
-      [{ app_tabs: ['/timeline', '/', '/feed', 'app:sync', '/add'] }],
-      [{ app_tabs: ['/timeline', '/', 'app:sync', '/add'] }],
+    expect(savedPatches()).toEqual([
+      { app_tabs: ['/timeline', '/add', '/feed', 'app:sync'] },
+      { app_tabs: ['/timeline', '/add', '/feed', 'app:sync', '/'] },
+      { app_tabs: ['/timeline', '/', '/feed', 'app:sync', '/add'] },
+      { app_tabs: ['/timeline', '/', 'app:sync', '/add'] },
     ])
   })
 
@@ -277,7 +273,7 @@ describe("the Android app's bottom bar in MenuSettings", () => {
     expect(tabValues()).toEqual(['/', '/add', '/feed', 'app:sync', ''])
     expect(usualTabs()).toBeUndefined()
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([[{ app_tabs: null }]])
+    expect(savedPatches()).toEqual([{ app_tabs: null }])
     expect(tabValues()).toEqual(['/', '/add', '/feed', 'app:sync', ''])
   })
 

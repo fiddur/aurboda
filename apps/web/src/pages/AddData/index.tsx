@@ -37,6 +37,7 @@ import {
   type ActivityType,
   type ActivityTypeDefinition,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { readWhenModes, rememberWhenMode, whenModeFor } from '../../state/whenMemory'
 import { toDisplayName } from '../../utils/displayName'
 import { buildActivityData, newTypeToCreate } from './activityData'
@@ -450,6 +451,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const [success, setSuccess] = useState<Success>()
   const [error, setError] = useState('')
   const [timerId, setTimerId] = useState<string>()
+  useHeldPage([activityType, ...people].some(Boolean))
 
   const typeDefsQuery = useQuery({
     queryFn: fetchActivityTypeDefinitions,
@@ -738,6 +740,7 @@ const AddMetricForm = ({
   const [metric, setMetric] = useState(initialMetric ?? '')
   const [value, setValue] = useState('')
   const [unitChoice, setUnitChoice] = useState<{ metric: string; unit: string }>()
+  useHeldPage(metric !== (initialMetric ?? ''))
   const [time, setTime] = useState(() => initialTimes(prefill, new Date()).moment)
   const [comment, setComment] = useState('')
   const [commentOpen, setCommentOpen] = useState(false)

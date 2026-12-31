@@ -139,6 +139,7 @@ export function ActivitySummaryWidget({ config }: ActivitySummaryWidgetProps) {
   const start = startOfDay(subDays(new Date(), lookback_days))
 
   const activitiesQuery = useQuery({
+    meta: { kept_as: ['activities', lookback_days] },
     queryFn: () => fetchActivities(start, end),
     queryKey: ['activities', formatISO(start, { representation: 'date' })],
     staleTime: 5 * 60 * 1000,

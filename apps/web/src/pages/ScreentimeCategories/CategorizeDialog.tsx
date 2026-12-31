@@ -10,6 +10,7 @@ import {
   fetchScreentimeCategoryById,
   updateScreentimeCategory,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { markRecategorizing } from './recategorization'
 import { appendRuleTerm, escapeRegexChars, suggestEntryTerm } from './rules'
 import { type AddedPattern, addedPattern } from './uncategorizedModel'
@@ -68,6 +69,7 @@ export function CategorizeDialog({
   const queryClient = useQueryClient()
   const ordered = flattenTree(buildCategoryTree(categories)).flatMap((node) => node.category ?? [])
   const suggested = suggestEntryTerm(app)
+  useHeldPage()
   const [customTerm, setCustomTerm] = useState('')
   const [selectedOption, setSelectedOption] = useState<'app' | 'title' | 'custom'>(
     suggested ? 'title' : 'app',
@@ -104,10 +106,11 @@ export function CategorizeDialog({
       const id = category?.id ?? targetId
       const fresh = await fetchScreentimeCategoryById(id)
       if (!fresh) throw new Error('The category is gone. Pick another one.')
-      await updateScreentimeCategory(id, {
-        rule_regex: appendRuleTerm(fresh.rule_regex, term),
-        rule_type: 'regex',
-      })
+      await updateScreentimeCategory(
+        id,
+        { rule_regex: appendRuleTerm(fresh.rule_regex, term), rule_type: 'regex' },
+        { replaces_knowingly: true },
+      )
       return { added: addedPattern(fresh, term), id }
     },
     onSuccess: ({ added, id }) => {

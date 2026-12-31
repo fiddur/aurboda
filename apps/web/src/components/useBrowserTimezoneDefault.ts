@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks'
 
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
+import { keptQueries } from '../state/kept'
 import { browserTimezone, createTimezoneAdopter } from '../utils/browserTimezone'
 
 const adopt = createTimezoneAdopter()
@@ -18,9 +19,10 @@ export const useBrowserTimezoneDefault = () => {
     staleTime: 5 * 60 * 1000,
   })
   const storedTz = data?.tz
+  const kept = keptQueries.showsKept(['userSettings'])
 
   useEffect(() => {
-    if (!token || !user) return
+    if (!token || !user || kept) return
     void adopt({
       browserTz: browserTimezone(),
       // Read again rather than filled in from the answer, which may arrive when another account is signed in.
@@ -29,5 +31,5 @@ export const useBrowserTimezoneDefault = () => {
       storedTz,
       user,
     })
-  }, [token, user, storedTz, queryClient])
+  }, [token, user, storedTz, kept, queryClient])
 }

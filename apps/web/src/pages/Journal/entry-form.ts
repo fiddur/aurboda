@@ -133,11 +133,15 @@ export const discardOnLeave = (
   isEmpty: boolean,
 ): boolean => !opened.savedEntry && !opened.deleted && isEmpty
 
+/** As the server gives them back: with those in the text, each once, in no order of the person's. */
+const savedTags = ({ content, tags }: Pick<EntryForm, 'content' | 'tags'>): string =>
+  [...new Set([...tags, ...extractHashtags(content)])].sort().join(',')
+
 /** Two forms say the same thing to the server. */
 export const sameEntry = (a: EntryForm, b: EntryForm): boolean =>
   a.title.trim() === b.title.trim() &&
   a.content === b.content &&
-  a.tags.join(',') === b.tags.join(',') &&
+  savedTags(a) === savedTags(b) &&
   sameLinks(a.related, b.related) &&
   a.allDay === b.allDay &&
   (a.allDay ? a.date === b.date : a.start === b.start && a.end === b.end)

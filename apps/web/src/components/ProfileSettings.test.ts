@@ -54,6 +54,30 @@ const leave = (id = EMAIL) => act(() => field(id).blur())
 const press = (key: string) =>
   act(() => void field().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key })))
 
+describe('what the email address is for', () => {
+  const show = async (answer: () => Promise<unknown>) => {
+    api.fetchMyEmail.mockImplementation(answer as typeof api.fetchMyEmail)
+    act(() => render(null, root))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    act(() => render(h(QueryClientProvider, { client }, h(ProfileSettings, null)), root))
+    await settle()
+  }
+
+  it.each([
+    [true, 'Once you confirm it'],
+    [false, 'This server does not send email yet'],
+  ])('is said when the server sends email: %s', async (email_enabled, hint) => {
+    await show(async () => ({ email: null, email_enabled, verified: false }))
+    expect(root.textContent).toContain(hint)
+  })
+
+  it('is left out while that is not known', async () => {
+    await show(() => Promise.reject(new Error('Network Error')))
+    expect(root.textContent).toContain('Private: only you')
+    expect(root.textContent).not.toMatch(/Once you confirm|does not send email/)
+  })
+})
+
 describe('the email address', () => {
   it('is saved once its field is left, not when the window loses the focus', async () => {
     type('new@example.org')

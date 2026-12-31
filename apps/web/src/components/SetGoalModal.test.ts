@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   updateUserSettings: vi.fn(),
 }))
 vi.mock('../state/api', () => mocks)
+vi.mock('../state/auth', () => ({ auth: { value: { token: 'token' } } }))
 
 import { SetGoalModal } from './SetGoalModal'
 
@@ -100,9 +101,10 @@ describe('SetGoalModal', () => {
     type('Min', '8000')
     type('Window', '7d')
     await press('Create goal')
-    expect(mocks.updateUserSettings).toHaveBeenCalledExactlyOnceWith({
-      goals: [other, { ...steps, min: 8000, window: '7d' }],
-    })
+    expect(mocks.updateUserSettings).toHaveBeenCalledExactlyOnceWith(
+      { goals: [other, { ...steps, min: 8000, window: '7d' }] },
+      { replaces_knowingly: true },
+    )
     expect(root.querySelector('[role=status]')!.textContent).toBe('Goal created')
     expect(root.querySelector('a')!.getAttribute('href')).toMatch(/^\/goals\?history=new/)
     expect(document.activeElement).toBe(button('Done'))

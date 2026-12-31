@@ -16,6 +16,7 @@ import type { ProductivityRecord } from './types'
 
 import { API_URL } from '../../config'
 import { auth } from '../auth'
+import { unlessUnreachable } from '../server-reach'
 
 export interface ProductivityResult {
   records: ProductivityRecord[]
@@ -63,8 +64,8 @@ export const fetchProductivityById = async (id: string): Promise<ProductivityRec
       end_time: new Date(record.end_time),
       start_time: new Date(record.start_time),
     }
-  } catch {
-    return null
+  } catch (error) {
+    return unlessUnreachable(null)(error)
   }
 }
 

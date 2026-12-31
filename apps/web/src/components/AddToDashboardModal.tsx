@@ -10,6 +10,7 @@ import { useState } from 'preact/hooks'
 
 import { initialMaskedFields, journalFiltersWarning, unmaskedNamesWarning } from '../pages/Chart/updateWidget'
 import { fetchDashboard, listSharedDashboards, saveDashboard, updateSharedDashboard } from '../state/api'
+import { useHeldPage } from '../state/page-hold'
 import { newSectionId } from '../utils/widget-id'
 import { journalChartTitle } from './widgets/chartTitle'
 import './AddToDashboardModal.css'
@@ -85,6 +86,7 @@ export function AddToDashboardModal({ widget, breakdownFields, onClose }: AddToD
   const [targetId, setTargetId] = useState('home')
   const [selectedSectionId, setSelectedSectionId] = useState('')
   const [newSectionTitle, setNewSectionTitle] = useState('')
+  useHeldPage()
   const [masked, setMasked] = useState<string[]>(() => initialMaskedFields(breakdownFields))
   const [saved, setSaved] = useState(false)
 

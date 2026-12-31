@@ -12,7 +12,7 @@ export type UploadFailure = Error & { status?: number; network?: boolean }
 const uploadFailure = (error: unknown): UploadFailure => {
   if (!axios.isAxiosError(error)) return error instanceof Error ? error : new Error(String(error))
   const body = error.response?.data as BaseResponse | undefined
-  return Object.assign(new Error(body?.error ?? error.message), {
+  return Object.assign(new Error(body?.error ?? error.message, { cause: error }), {
     network: error.response === undefined,
     status: error.response?.status,
   })

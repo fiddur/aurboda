@@ -12,7 +12,15 @@ import { CHART_PRIMARY } from '../../theme'
 import { usePageTitle } from '../../utils/pageTitle'
 import { timelineHref } from '../Timeline/viewHash'
 import { KindSelect, useMediaArtistKinds } from './KindSelect'
-import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
+import {
+  isAllTime,
+  keptMediaPeriod,
+  type MediaPeriod,
+  type MediaWindow,
+  periodFromQuery,
+  periodQuery,
+  windowOf,
+} from './mediaPeriod'
 import { formatChange, hrefWithQuery, kindSetFor, mediaLink, mediaViewKey, percentChange } from './mediaView'
 import { todayIn, zonedWindow } from './mediaZone'
 import {
@@ -121,6 +129,7 @@ const LatestPlays = ({ plays }: { plays: MediaPlay[] }) =>
 
 const useArtistQueries = (
   name: string,
+  chosen: MediaPeriod,
   range: MediaWindow | null,
   now: Date,
   summaryZone: { zone: string; ready: boolean },
@@ -135,11 +144,13 @@ const useArtistQueries = (
   const period = useQuery({
     enabled: enabled && summaryZone.ready && range !== null,
     placeholderData: keepPreviousData,
+    meta: keptMediaPeriod(chosen, 'artist', name, limit),
     queryFn: () => fetchMediaSummary({ artist: name, end, limit, start }),
     queryKey: ['media-summary', start, end, 'artist', name, limit],
   })
   const allTime = useQuery({
     enabled: enabled && summaryZone.ready,
+    meta: keptMediaPeriod({ preset: 'all' }, 'artist by year', name),
     queryFn: () =>
       fetchMediaSummary({ artist: name, bucket: 'year', end: allTimeEnd, limit: 1, start: allTimeStart }),
     queryKey: ['media-summary', 'all', allTimeEnd, 'artist', name],
@@ -248,12 +259,14 @@ export function MediaArtist() {
   const name = (params.name as string | undefined) ?? ''
   const summaryZone = useSummaryZone()
   const now = todayIn(new Date(), summaryZone.zone)
-  const range = windowOf(periodFromQuery(query), now)
+  const chosen = periodFromQuery(query)
+  const range = windowOf(chosen, now)
   const isLoggedIn = Boolean(auth.value.token)
   const viewKey = `${name}\u0000${mediaViewKey(query)}`
   const fetchLimit = useFetchLimit(viewKey)
   const { allTime, error, latest, loading, period } = useArtistQueries(
     name,
+    chosen,
     range,
     now,
     summaryZone,
