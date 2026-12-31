@@ -33,6 +33,7 @@ const setup = () => {
 
   const answers = {
     read: vi.fn(async (user: string, key: string) => store.get(at(user, key))),
+    remove: vi.fn(async (user: string, key: string) => void store.delete(at(user, key))),
     write: vi.fn((user: string, key: string, data: unknown) => {
       store.set(at(user, key), { data, saved_at: Date.now() })
     }),
@@ -147,13 +148,66 @@ describe('the server answers', () => {
     expect(answers.read).not.toHaveBeenCalled()
   })
 
-  it('does not keep what a page writes itself before the server has it', async () => {
-    const { ask, client, store } = setup()
-    open(client, { queryFn: ask })
-    await settle()
-    client.setQueryData(KEY, 'hoped for')
-    await settle()
-    expect(store.get('alice ["things"]')?.data).toBe('answer 1')
+  describe('a change that a page makes', () => {
+    const KEPT = 'alice ["things"]'
+    const changing = async (mutationFn: () => Promise<unknown>, options: object = {}) => {
+      const all = setup()
+      open(all.client, { queryFn: all.ask })
+      await settle()
+      await vi.advanceTimersByTimeAsync(HOUR)
+      const change = () =>
+        all.client
+          .getMutationCache()
+          .build(all.client, { mutationFn, ...options })
+          .execute(undefined)
+          .catch(() => undefined)
+      return { ...all, change }
+    }
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+    it('is kept once the server has saved it, and not before', async () => {
+      const { change, client, store } = await changing(() => wait(500))
+      client.setQueryData(KEY, 'hoped for')
+      void change()
+      await settle()
+      expect(store.get(KEPT)?.data).toBe('answer 1')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(store.get(KEPT)?.data).toBe('hoped for')
+    })
+
+    it.each([100, 5_000])('keeps the answer to a save that took %i ms', async (ms) => {
+      const { change, client, store } = await changing(() => wait(ms), {
+        onSuccess: () => void client.setQueryData(KEY, 'saved'),
+      })
+      void change()
+      await vi.advanceTimersByTimeAsync(ms + 10)
+      expect(store.get(KEPT)?.data).toBe('saved')
+    })
+
+    it('is not kept when it fails', async () => {
+      const { change, client, store } = await changing(() => Promise.reject(noAnswer()))
+      client.setQueryData(KEY, 'hoped for')
+      await change()
+      await settle()
+      expect(store.get(KEPT)?.data).toBe('answer 1')
+    })
+
+    it('keeps the answer to a save outside of TanStack Query', async () => {
+      const { client, store } = await changing(() => Promise.resolve())
+      client.setQueryData(KEY, 'saved')
+      await settle()
+      expect(store.get(KEPT)).toEqual({ data: 'saved', saved_at: NOW + HOUR + 20 })
+    })
+
+    it('is not kept for the next account, nor under a key that is never kept', async () => {
+      const { answers, client, state } = await changing(() => Promise.resolve())
+      answers.write.mockClear()
+      client.setQueryData(['apiTokens'], 'secret')
+      client.setQueryData(KEY, 'saved')
+      state.user = 'bob'
+      await settle()
+      expect(answers.write).not.toHaveBeenCalled()
+    })
   })
 
   it('does not keep the late answer to a request that another has replaced', async () => {
@@ -687,5 +741,40 @@ describe('drop', () => {
     give({ data: 'old', saved_at: NOW })
     await settle()
     expect(kept.shownFrom.value.size).toBe(0)
+  })
+})
+
+describe('forgetShown', () => {
+  it('deletes the copies that are shown, and only those, and loads them again', async () => {
+    const { ask, back, client, goAway, keep, kept, store } = setup()
+    keep(KEY, 'old')
+    keep(['left'], 'old')
+    keep(['status'], 'old')
+    goAway()
+    await kept.withKept(['status'], ask)
+    const left = open(client, { queryFn: ask, queryKey: ['left'] })
+    const page = open(client, { queryFn: ask })
+    await settle()
+    left.stop()
+    expect(page.result().data).toBe('old')
+
+    expect(kept.forgetShown()).toBe(true)
+    await settle()
+    expect([...store.keys()]).toEqual(['alice ["left"]'])
+    expect(page.result()).toMatchObject({ data: undefined, status: 'error' })
+    expect(kept.forgetShown()).toBe(false)
+    back()
+    await settle()
+    expect(page.result().data).toBe('answer 1')
+  })
+
+  it('has nothing to delete where the server answered', async () => {
+    const { answers, ask, client, kept, store } = setup()
+    open(client, { queryFn: ask })
+    await kept.withKept(['status'], ask)
+    await settle()
+    expect(kept.forgetShown()).toBe(false)
+    expect(answers.remove).not.toHaveBeenCalled()
+    expect(store.size).toBe(2)
   })
 })

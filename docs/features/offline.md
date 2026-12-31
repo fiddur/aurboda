@@ -1,7 +1,8 @@
 # Without a connection
 
-The web app, and the web pages inside the Android app, keep what they load on the device. When the server
-cannot be reached, a page that is open shows that instead of an error, and a line above it says so:
+The web app, and the web pages inside the Android app, keep what they load on the device, and the app itself with
+it. When the server cannot be reached, a page shows that instead of an error, also one that is opened just then, and
+a line above it says so:
 
 > No connection to aurboda.net. Showing what was loaded yesterday at 22:10. **Try again**
 
@@ -16,12 +17,17 @@ lost.
 
 ## What works, and what does not
 
-- **Reading works** for every page that was opened on the device before, from any page that is still open. With
-  a connection nothing is different: the server is always asked first, and a kept copy is never shown before its
-  answer.
-- **The web app itself has to be open already.** Loading or reloading the site needs the connection.
-- **A page whose code is not on the device yet** says that it needs a connection, and opens by itself once there is
-  one.
+- **Reading works** for every page that was opened on the device before. With a connection nothing is different: the
+  server is always asked first, and a kept copy is never shown before its answer. A server that is silent instead of
+  away is waited for: a page opens from what is kept after 6 seconds.
+- **The web app opens**, in a new tab or from the home screen, once [the app itself is kept](#the-app-itself). Any page
+  does, also one that was never opened here, which then says that it has nothing to show yet. That needs `https://`:
+  browsers do not allow it for a server on plain `http://` (other than `localhost`), where only a page that is
+  open already goes on.
+- **A page whose code is not on the device yet**, which happens only while the app itself is not kept, says that it
+  needs a connection, and opens by itself once there is one.
+- **Links that work once** need the connection: resetting a password, confirming an email address, signing in with
+  another service, connecting an app. Without one they show the browser's own error page, and are not used up.
 - **A day shows only what was loaded for that day** (Timeline, Data, Places, Meals, the journal's "on this day").
   A window that ends today, such as the last 30 days of Sleep, shows the last one that was loaded.
 - **Saving does not work, and is not saved up for later.** A save fails at once and says so. What already waited
@@ -29,10 +35,21 @@ lost.
   [strength session](strength-logging.md) under way.
 - **An old copy does not replace newer data unasked.** A save from a page that was opened from what was kept first
   waits for what the server has now. If that is something else, the page asks before it saves; **Cancel** saves
-  nothing. Two pages look after this themselves: a journal entry compares versions, and a strength session goes on
+  nothing. Three pages look after this themselves: a journal entry compares versions, the goal editor asks when the
+  goal it changes is not the one it started from, and a strength session goes on
   only from its own draft on the device, never from a kept copy. What is only added, such as a new goal or a food in a
   meal, goes into the list as the server has it, and needs no question.
 - Pictures, sound recordings and map tiles are not kept.
+
+## The app itself
+
+A few seconds after a page has loaded with someone signed in, the browser fetches the rest of the app's code, about
+500 files and 1.5 MB, and keeps it. That happens again after each new version of the server, and never with the
+browser's or the phone's data saver on. The files are the same for everyone and hold nothing of an account, so signing
+out leaves them.
+
+With a connection the page always comes from the server, so a new version shows at the first load. The one before stays
+whole on the device until all of the new one is there, so a fetch that is cut off does no harm.
 
 ## What is kept, and for how long
 
@@ -45,11 +62,13 @@ lost.
   typing.
 - **Signing out deletes all of it**, also when a session ends by itself, and so does the next page that is opened
   without anyone signed in. When another account signs in, the first one's goes when its first page has loaded.
-  A sign-out in the Android app's own settings deletes it when the app next opens a page.
+  A sign-out in the Android app's own settings, or another account signing in there, deletes it as well.
+- An answer that a page cannot show, such as one that an older version of the app kept, is deleted, and the page is
+  opened anew without it.
 
 ## For developers
 
-All of it is in `apps/web/src/state/`:
+What keeps the answers is in `apps/web/src/state/`:
 
 | File              | What it does                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -59,6 +78,19 @@ All of it is in `apps/web/src/state/`:
 | `page-renewal.ts` | When the page is mounted anew after a kept copy (`components/PageMain.tsx` does it), and `page-hold.ts` what stops it |
 | `replacing.ts`    | Has every PUT and PATCH from a page with a kept copy wait and ask                                                     |
 | `kept.ts`         | The instances the app uses, and whose answers they may keep                                                           |
+
+What keeps the app itself:
+
+| File                               | What it does                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| `offline-files-plugin.ts`          | Lists the files of a build in `/offline-files.json`                                         |
+| `src/state/offline-shell.ts`       | Has the page put them in the cache `aurboda-shell`, and then registers the service worker   |
+| `public/sw.js`                     | Answers a page load or a file from that cache when the network does not; never writes to it |
+| `src/components/ErrorBoundary.tsx` | Mounts a page that fails to render anew without the kept copies it showed, once, or says so |
+
+The service worker leaves alone what `nginx.conf` sends to the backend. **A new path there** that is opened as a page, or
+a new page behind a link that works once, belongs in the lists in `sw.js` (`sw.test.ts` compares them with
+`nginx.conf`). **A new file in `public/`** that a page asks for goes in `PLAIN_FILES`, in the plugin and in `sw.js`.
 
 "Cannot be reached" is a request without an answer, or a 502, 503 or 504 that does not have the API's own JSON.
 Every other status is an answer and shows as it always did. One failed request is not enough: the server counts as
@@ -89,5 +121,7 @@ A new query is kept without doing anything. What to think of:
   `from_page: () => page`.
 - **A save nobody asked for** (a default carried over, a time zone taken from the browser) does not happen while
   `keptQueries.showsKept(key)` says that what it was decided on is a kept copy.
-- **`setQueryData` does not change what is kept.** Only the server's answer to the query does, so invalidate the
-  query after a save, as most pages do.
+- **`setQueryData` after a save is kept** like an answer of the server's. What is put in a query while a change is
+  still under way is kept once that has succeeded, and not when it fails.
+- **A query function whose result changes shape**: raise `KEPT_SHAPE` in `kept-answers.ts`. Nothing that was kept
+  before is then read any more.

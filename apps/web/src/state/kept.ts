@@ -21,8 +21,11 @@ export const keptQueries = createKeptQueries({ answers: keptAnswers, reach: serv
 const ASK_TO_REPLACE =
   'This change was made to a copy kept on this device, and the server may have a newer version. Save anyway? That can undo the newer changes. Cancel leaves everything as it is.'
 
+/** Asks the person whether to save what was made from an older version than the server's. */
+export const askToReplace = (): boolean => window.confirm(ASK_TO_REPLACE)
+
 export const pageRenewal = createPageRenewal({
-  askToReplace: () => window.confirm(ASK_TO_REPLACE),
+  askToReplace,
   busy: () => hasUnsaved() || isPageHeld(),
   kept: keptQueries,
   later: (look) => void setTimeout(look),

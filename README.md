@@ -78,7 +78,7 @@ Everything above feeds a common data model, so every feature works across every 
 - **Check in** -- your own [check-in forms](docs/features/check-ins.md), answers logged as metrics, with schedules that notify when due
 - **Test yourself** -- built-in [reaction time and memory span tests](docs/features/tests.md) whose results become metrics
 - **Make it yours** -- [choose which pages show in the menu](docs/features/menu.md), so the menu holds only what you use
-- **Without a connection** -- an open page [shows what it loaded before](docs/features/offline.md) when the server cannot be reached
+- **Without a connection** -- the app opens and [shows what it loaded before](docs/features/offline.md) when the server cannot be reached
 - **AI access** -- full query access from Claude or any [MCP](docs/mcp-server.md) client (60+ tools)
 
 Each links to detailed docs, and the sections below walk through the highlights with screenshots.

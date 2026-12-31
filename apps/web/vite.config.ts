@@ -1,12 +1,13 @@
 import preact from '@preact/preset-vite'
 import { defineConfig } from 'vitest/config'
 
+import { offlineFiles } from './offline-files-plugin'
 import { scalarBundle } from './scalar-bundle-plugin'
 
 // https://vitejs.dev/config/
 export default defineConfig({
   envDir: '../..',
-  plugins: [preact(), scalarBundle()],
+  plugins: [preact(), scalarBundle(), offlineFiles()],
   build: {
     sourcemap: true,
   },

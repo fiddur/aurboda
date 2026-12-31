@@ -15,7 +15,10 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.onView
@@ -245,8 +248,8 @@ class EmulatorSteps(
   }
 
   /** Element lookups do not wait for the page to render, so a step is tried until it works. */
-  fun inPage(action: () -> Unit) {
-    val deadline = SystemClock.uptimeMillis() + PAGE_TIMEOUT_MS
+  fun inPage(timeoutMs: Long = PAGE_TIMEOUT_MS, action: () -> Unit) {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
     while (true) {
       try {
         action()
@@ -255,6 +258,22 @@ class EmulatorSteps(
         if (SystemClock.uptimeMillis() > deadline) throw e
         letRun(RETRY_MS)
       }
+    }
+  }
+
+  fun openAccountPage() {
+    dismissForeignWindow()
+    compose.onAllNodes(hasText("More") and hasClickAction()).onFirst().performClick()
+    compose.waitForIdle()
+    compose.onAllNodes(hasText("Account & server") and hasClickAction()).onFirst().performScrollTo().performClick()
+    compose.waitForIdle()
+  }
+
+  /** From the account page. */
+  fun logOut() {
+    compose.onAllNodes(hasText("Log Out") and hasClickAction()).onFirst().performScrollTo().performClick()
+    compose.waitUntil(LOGIN_TIMEOUT_MS) {
+      compose.onAllNodesWithText(IDENTIFIER_LABEL).fetchSemanticsNodes().isNotEmpty()
     }
   }
 
@@ -268,7 +287,8 @@ class EmulatorSteps(
     shell("screencap -p $screenshotDir/$prefix${"%02d".format(step)}-$name.png")
   }
 
-  private fun shell(command: String) {
+  /** Runs [command] as `adb shell` does, and waits until it is done. */
+  fun shell(command: String) {
     ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
       it.readBytes()
     }

@@ -5,11 +5,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { GoalCurrentValue } from '../../components/GoalCurrentValue'
-import { replaceGoal, sameGoal } from '../../components/goalEditing'
+import { replaceSaved, sameGoal } from '../../components/goalEditing'
 import { DurationHelp, GoalFields, GoalFormErrors, SavedFields } from '../../components/GoalFields'
 import { useGoalDraft } from '../../components/useGoalDraft'
 import { useSaveGoals } from '../../components/useSaveGoals'
 import { requestErrorMessage } from '../../state/api'
+import { askToReplace } from '../../state/kept'
 
 interface GoalEditorProps {
   goal: Goal
@@ -20,13 +21,6 @@ interface GoalEditorProps {
   /** How a save or delete ended after the editor was closed: the goal's card may have a new one open. */
   onLateOutcome: (message: string) => void
   onUnsavedChange: (unsaved: boolean) => void
-}
-
-const replaceSaved = (goals: Goal[], goal: Goal): Goal[] => {
-  if (!goals.some((g) => g.id === goal.id)) {
-    throw new Error('Not saved: this goal has been deleted in the meantime')
-  }
-  return replaceGoal(goals, goal)
 }
 
 export function GoalEditor({
@@ -41,7 +35,7 @@ export function GoalEditor({
   const queryClient = useQueryClient()
   const [original] = useState(saved)
   const draft = useGoalDraft(() => original)
-  const save = useSaveGoals({ edits: true })
+  const save = useSaveGoals()
   const remove = useSaveGoals()
   const [failure, setFailure] = useState<string>()
   const form = useRef<HTMLFormElement>(null)
@@ -75,7 +69,7 @@ export function GoalEditor({
   const saveGoal = () =>
     run(
       async () => {
-        await save.mutateAsync((goals) => replaceSaved(goals, goal))
+        await save.mutateAsync((goals) => replaceSaved(goals, goal, original, askToReplace))
         void queryClient.invalidateQueries({ queryKey: ['goalHistory', goal.id] })
         void queryClient.invalidateQueries({ queryKey: ['goalBest', goal.id] })
         void queryClient.invalidateQueries({ queryKey: ['goalStreaks'] })
