@@ -33,6 +33,7 @@ const Page = () => {
   return null
 }
 
+const savedPatches = () => mocks.updateUserSettings.mock.calls.map(([patch]) => patch)
 const settle = async () => {
   for (let round = 0; round < 3; round++) {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))))
@@ -115,7 +116,7 @@ describe('the pinned block of the sidebar', () => {
     stored.pinned_pages = ['/strength']
     await open('/')
     await click(button('Pin Meals to the top of the menu'))
-    expect(mocks.updateUserSettings.mock.calls).toEqual([[{ pinned_pages: ['/strength', '/meals'] }]])
+    expect(savedPatches()).toEqual([{ pinned_pages: ['/strength', '/meals'] }])
     expect(pinnedHrefs()).toEqual(['/strength', '/meals'])
     expect(button('Unpin Meals')).not.toBeNull()
     expect(button('Pin Feed to the top of the menu')).not.toBeNull()
@@ -125,7 +126,7 @@ describe('the pinned block of the sidebar', () => {
     stored.pinned_pages = ['/strength', '/meals']
     await open('/')
     await click(button('Unpin Strength', group()))
-    expect(mocks.updateUserSettings.mock.calls).toEqual([[{ pinned_pages: ['/meals'] }]])
+    expect(savedPatches()).toEqual([{ pinned_pages: ['/meals'] }])
     expect(pinnedHrefs()).toEqual(['/meals'])
   })
 

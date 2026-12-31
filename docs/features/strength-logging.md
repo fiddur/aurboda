@@ -337,7 +337,10 @@ yet, will retry`. A repeated create lands on the same row (the server upserts on
 time), but after a create of unknown outcome the page first looks for an open strength session with
 the same start time and adopts it, so the retry is an update. Opening
 a session in progress on a device that holds unsaved changes to it keeps those changes and saves
-them; otherwise the server copy wins. A draft with nothing unsaved whose session was finished or discarded
+them; otherwise the server copy wins. While the server can't be reached, what is
+[kept of it on the device](offline.md) may lack the latest sets: the session then goes on from its draft on this
+device, saved or not, and on a device without one the page says that it needs a connection, and opens the session once
+there is one. A draft with nothing unsaved whose session was finished or discarded
 on another device gives way when a new session is started; without an answer from the server it stays.
 With something unsaved it stays too: the page of a finished session then offers to edit that version or to
 delete it, and **Discard** drops the draft of a session the server no longer has.

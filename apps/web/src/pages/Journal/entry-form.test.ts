@@ -132,6 +132,12 @@ describe('isEntryEmpty and sameEntry', () => {
     )
     expect(sameEntry(base, { ...base, content: 'x' })).toBe(false)
   })
+
+  test('nor does the order of the tags, nor one that is in the text too', () => {
+    const mine = { ...base, content: 'Home from #travel', tags: ['travel', 'sun', 'family'] }
+    expect(sameEntry(mine, { ...mine, tags: ['family', 'sun'] })).toBe(true)
+    expect(sameEntry(mine, { ...mine, tags: ['family'] })).toBe(false)
+  })
 })
 
 describe('discardOnLeave', () => {

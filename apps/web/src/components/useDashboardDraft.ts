@@ -2,6 +2,10 @@ import type { DashboardConfig } from '@aurboda/api-spec'
 
 import { useMemo, useRef, useState } from 'preact/hooks'
 
+import type { PageVisit } from '../state/page-renewal'
+import type { SaveOptions } from '../state/replacing'
+
+import { pageRenewal } from '../state/kept'
 import { createLatestWinsSaver, type LatestWinsSaver } from './latestWinsSaver'
 
 export interface DashboardDraft {
@@ -9,6 +13,11 @@ export interface DashboardDraft {
   config: DashboardConfig | null
   submit: (config: DashboardConfig) => void
   clear: () => void
+}
+
+interface Edit {
+  config: DashboardConfig
+  page: PageVisit
 }
 
 interface DraftHandlers<R> {
@@ -23,7 +32,7 @@ interface DraftHandlers<R> {
  */
 export const useDashboardDraft = <R>(
   key: string,
-  save: (key: string, config: DashboardConfig) => Promise<R>,
+  save: (key: string, config: DashboardConfig, options: SaveOptions) => Promise<R>,
   handlers: DraftHandlers<R>,
 ): DashboardDraft => {
   const [draft, setDraft] = useState<{ key: string; config: DashboardConfig } | null>(null)
@@ -31,10 +40,10 @@ export const useDashboardDraft = <R>(
   latest.current = { handlers, save }
 
   const saver = useMemo(() => {
-    const clearIfIdle = (s: LatestWinsSaver<DashboardConfig>) =>
+    const clearIfIdle = (s: LatestWinsSaver<Edit>) =>
       setDraft((d) => (d?.key === key && !s.isBusy() ? null : d))
-    const created: LatestWinsSaver<DashboardConfig> = createLatestWinsSaver(
-      (config: DashboardConfig) => latest.current.save(key, config),
+    const created: LatestWinsSaver<Edit> = createLatestWinsSaver(
+      ({ config, page }: Edit) => latest.current.save(key, config, { from_page: () => page }),
       {
         onError: (error) => {
           clearIfIdle(created)
@@ -59,7 +68,7 @@ export const useDashboardDraft = <R>(
     config: draft?.key === key ? draft.config : null,
     submit: (config) => {
       setDraft({ config, key })
-      saver.submit(config)
+      saver.submit({ config, page: pageRenewal.visit() })
     },
   }
 }

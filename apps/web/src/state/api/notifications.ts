@@ -88,7 +88,7 @@ export const runNotificationAction = async (id: string, key: string): Promise<No
     )
     return response.data.notification
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t do that. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t do that. Please try again.'), { cause: error })
   }
 }
 
@@ -125,7 +125,7 @@ export const addPushSubscription = async (
     )
     return response.data.subscription
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t turn on push for this browser.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t turn on push for this browser.'), { cause: error })
   }
 }
 
@@ -142,6 +142,6 @@ export const sendTestPush = async (): Promise<SendTestPushResponse> => {
     })
     return response.data
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t send a test push.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t send a test push.'), { cause: error })
   }
 }

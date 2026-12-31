@@ -37,6 +37,7 @@ export const useMetricSeries = (metric: string, days: number) => {
   return useQuery({
     enabled: Boolean(auth.value.token),
     placeholderData: keepPreviousData,
+    meta: { kept_as: [...TEST_RUNS_KEY, 'chart', metric, days] },
     queryFn: async () =>
       chartPoints(await fetchMetricTimeSeries(metric, new Date(period.start), new Date(period.end))),
     queryKey: [...TEST_RUNS_KEY, 'chart', metric, period.start, period.end],

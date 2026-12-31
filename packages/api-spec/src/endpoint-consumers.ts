@@ -61,19 +61,19 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/state/api/social.ts',
-    line: 123,
+    line: 127,
     operations: ['GET /public/{username}/articles.atom'],
     reason: 'buildArticlesAtomUrl appends the feed path to API_URL; a subscribe link',
   },
   {
     file: 'apps/web/src/state/api/social.ts',
-    line: 134,
+    line: 138,
     operations: ['GET /public/official-feed.atom'],
     reason: 'buildOfficialFeedAtomUrl appends the feed path to API_URL; a subscribe link',
   },
   {
     file: 'apps/web/src/state/api/social.ts',
-    line: 149,
+    line: 153,
     operations: ['GET /public/tags/{tag}.atom'],
     reason: 'buildPublicTagAtomUrl appends the feed path to API_URL; a subscribe link',
   },
@@ -93,6 +93,12 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
     line: 30,
     operations: [],
     reason: 'The API base goes into an installer command the user runs; the web UI calls nothing with it',
+  },
+  {
+    file: 'apps/web/src/components/OfflineNotice.tsx',
+    line: 11,
+    operations: [],
+    reason: 'Names the server that can’t be reached; the web UI calls nothing with it',
   },
   {
     file: 'apps/web/src/pages/DataSources/AurbodaSource.tsx',

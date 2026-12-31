@@ -2,6 +2,7 @@ import type { Timer } from '@aurboda/api-spec'
 
 import { useEffect, useState } from 'preact/hooks'
 
+import { useHeldPage } from '../../state/page-hold'
 import { keepScreenAwake } from '../../utils/keepAwake'
 import { timerAudio } from '../TimerPlayer/runner'
 import { type HoldHandle, type HoldRunnerDeps, startHold } from './holdRun'
@@ -19,6 +20,7 @@ const holdDeps = (keepAwake: boolean): HoldRunnerDeps => ({
  */
 export const useHold = ({ keepAwake }: { keepAwake: boolean }) => {
   const [hold, setHold] = useState<HoldHandle>()
+  useHeldPage(hold !== undefined)
   useEffect(() => () => hold?.cancel(), [hold])
   return {
     clear: () => setHold(undefined),

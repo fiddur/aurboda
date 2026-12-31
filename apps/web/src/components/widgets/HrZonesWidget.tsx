@@ -119,6 +119,7 @@ export function HrZonesWidget({ config }: HrZonesWidgetProps) {
 
   const { data: periodSummary, isLoading } = useQuery({
     enabled: !!isLoggedIn,
+    meta: { kept_as: ['periodSummary', 'hr-zones', lookback_days] },
     queryFn: () => fetchPeriodSummary(new Date(dateRange.start), new Date(dateRange.end), hrZoneMetrics),
     queryKey: ['periodSummary', dateRange.start, dateRange.end],
     ...HEAVY_QUERY_OPTIONS,

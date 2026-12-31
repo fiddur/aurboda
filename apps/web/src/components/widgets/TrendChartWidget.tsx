@@ -130,23 +130,26 @@ export function TrendChartWidget({ config, origin }: TrendChartWidgetProps) {
   const { aggregation, display_period, half_life_days } = params
   const journalFilters = journalChartFiltersOf(params)
 
+  const keyFor = (lookback: unknown) => [
+    'trend',
+    source_type,
+    pattern,
+    half_life_days,
+    lookback,
+    display_period,
+    aggregation,
+    breakdown_fields,
+    missing_days,
+    measure,
+    filter_field,
+    filter_value,
+    journalFilters,
+  ]
   const trendQuery = useQuery({
+    // The days since a date are one more every day.
+    meta: since ? { kept_as: keyFor(since) } : undefined,
     queryFn: () => fetchTrend({ ...params, ...(breakdown_fields?.length ? { breakdown_fields } : {}) }),
-    queryKey: [
-      'trend',
-      source_type,
-      pattern,
-      half_life_days,
-      params.lookback_days,
-      display_period,
-      aggregation,
-      breakdown_fields,
-      missing_days,
-      measure,
-      filter_field,
-      filter_value,
-      journalFilters,
-    ],
+    queryKey: keyFor(params.lookback_days),
     ...HEAVY_QUERY_OPTIONS,
     staleTime: 5 * 60 * 1000,
   })

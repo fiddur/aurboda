@@ -8,6 +8,8 @@ import type {
 
 import axios from 'axios'
 
+import type { SaveOptions } from '../replacing'
+
 import { API_URL } from '../../config'
 import { auth } from '../auth'
 
@@ -20,10 +22,14 @@ export const fetchDashboard = async (): Promise<DashboardConfig> => {
   return response.data.dashboard
 }
 
-export const saveDashboard = async (dashboard: DashboardConfig): Promise<DashboardConfig> => {
+export const saveDashboard = async (
+  dashboard: DashboardConfig,
+  options?: SaveOptions,
+): Promise<DashboardConfig> => {
   const { token } = auth.value
   const response = await axios.put<DashboardResponse>(`${API_URL}/dashboard`, dashboard, {
     headers: { Authorization: `Bearer ${token}` },
+    ...options,
   })
 
   return response.data.dashboard

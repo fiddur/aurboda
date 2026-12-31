@@ -118,7 +118,58 @@ export const passwordSignIn = signal(true)
 /** The last /status request failed: the signup mode is unknown, so say nothing about signing up. */
 export const statusFailed = signal(false)
 
+type Ask<T> = () => Promise<T>
+let keepStatus = (ask: Ask<ServerStatusResponse>): Promise<ServerStatusResponse> => ask()
 let statusFetchPromise: Promise<void> | null = null
+
+/** Has `/status` answered from a kept copy too, given here since what is kept knows whose it is from this file. */
+export const setStatusKeeper = (keeper: typeof keepStatus): void => {
+  keepStatus = keeper
+}
+
+const askForStatus = async (): Promise<ServerStatusResponse> =>
+  (await axios.get<ServerStatusResponse>(`${API_URL}/status`)).data
+
+const applyStatus = ({
+  android_app,
+  billing_enabled,
+  contact_fediverse,
+  contact_reddit,
+  email_enabled,
+  official_feed,
+  oidc_dynamic_registration,
+  password_sign_in,
+  price_text,
+  public_tag_pages,
+  signup_allowed,
+  signup_mode,
+  trial_days,
+  version,
+}: ServerStatusResponse): void => {
+  signupAllowed.value = signup_allowed
+  signupMode.value = signup_mode
+  officialFeedEnabled.value = official_feed === true
+  publicTagPages.value = public_tag_pages ?? []
+  contactFediverse.value = contact_fediverse || null
+  contactReddit.value = contact_reddit || null
+  emailEnabled.value = email_enabled === true
+  oidcDynamicRegistration.value = oidc_dynamic_registration === true
+  passwordSignIn.value = password_sign_in !== false
+  serverBilling.value = { billing_enabled, price_text, trial_days }
+  serverVersion.value = version || null
+  androidApp.value = android_app ?? null
+  statusFailed.value = false
+}
+
+/** Asks for the status again after an outage, which may have left the page with an old one or with none. */
+export const refreshStatus = async (): Promise<void> => {
+  if (signupMode.value === undefined && !statusFailed.value) return
+  try {
+    applyStatus(await keepStatus(askForStatus))
+  } catch {
+    // What the page has stays.
+  }
+}
 
 export const fetchStatus = async () => {
   if (signupMode.value !== undefined) return
@@ -126,36 +177,7 @@ export const fetchStatus = async () => {
 
   statusFetchPromise = (async () => {
     try {
-      const response = await axios.get<ServerStatusResponse>(`${API_URL}/status`)
-      const {
-        android_app,
-        billing_enabled,
-        contact_fediverse,
-        contact_reddit,
-        email_enabled,
-        official_feed,
-        oidc_dynamic_registration,
-        password_sign_in,
-        price_text,
-        public_tag_pages,
-        signup_allowed,
-        signup_mode,
-        trial_days,
-        version,
-      } = response.data
-      signupAllowed.value = signup_allowed
-      signupMode.value = signup_mode
-      officialFeedEnabled.value = official_feed === true
-      publicTagPages.value = public_tag_pages ?? []
-      contactFediverse.value = contact_fediverse || null
-      contactReddit.value = contact_reddit || null
-      emailEnabled.value = email_enabled === true
-      oidcDynamicRegistration.value = oidc_dynamic_registration === true
-      passwordSignIn.value = password_sign_in !== false
-      serverBilling.value = { billing_enabled, price_text, trial_days }
-      serverVersion.value = version || null
-      androidApp.value = android_app ?? null
-      statusFailed.value = false
+      applyStatus(await keepStatus(askForStatus))
     } catch (error) {
       logAuthFailure('Status fetch failed', error)
       signupAllowed.value = false

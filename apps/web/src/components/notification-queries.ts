@@ -9,11 +9,10 @@ import {
   runNotificationAction,
 } from '../state/api'
 import { auth } from '../state/auth'
+import { LATEST_NOTIFICATIONS_KEY, NOTIFICATION_PAGES_KEY } from './notification-keys'
 import { refreshAfterNotificationChange } from './notification-refresh'
 import { markAllReadInPage, markReadInPage } from './notifications'
 
-export const LATEST_NOTIFICATIONS_KEY = ['notifications', 'latest'] as const
-export const NOTIFICATION_PAGES_KEY = ['notifications', 'pages'] as const
 const LATEST_LIMIT = 20
 
 /** The newest notifications and the unread count, shared by the badge, the dropdown and the mobile bar. */

@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import type { SaveStatus } from './SaveStatusIndicator'
 
 import { requestErrorMessage } from '../state/api'
+import { useHeldPage } from '../state/page-hold'
 import {
   changesMenu,
   FOCUS_CHOICES,
@@ -41,6 +42,7 @@ export const useFocusTailoring = (
   { asking = false, extra, onSaved }: Options = {},
 ): FocusTailoring => {
   const [draft, setDraft] = useState<readonly FocusId[] | null>(null)
+  useHeldPage(draft !== null)
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
   const save = useSaveMenuSettings({
     onError: (err) =>

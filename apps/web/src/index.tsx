@@ -10,6 +10,8 @@ import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
 import { MobileBottomBar } from './components/MobileBottomBar.jsx'
+import { OfflineNotice } from './components/OfflineNotice.jsx'
+import { PageMain } from './components/PageMain.jsx'
 import { PlanBanner } from './components/PlanBanner.jsx'
 import { Sidebar } from './components/Sidebar.jsx'
 import { useBrowserTimezoneDefault } from './components/useBrowserTimezoneDefault.js'
@@ -19,14 +21,24 @@ import { usePushReconcile } from './components/usePushReconcile.js'
 import { API_URL } from './config.js'
 import { handBackAuthToNative, isEmbedded, readNativeAuth } from './embed.js'
 import { lazyPage } from './lazyPage.js'
+import { watchStyles } from './missedStyles.js'
 import { NotFound } from './pages/_404.jsx'
-import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
+import {
+  shouldShowGuestBar,
+  shouldShowNav,
+  shouldShowOfflineNotice,
+  shouldShowPlanBanner,
+  shouldShowSiteFooter,
+} from './shell.js'
 import { separateAccounts } from './state/account-change.js'
 import { renewSessionToken } from './state/api/sessions.js'
-import { auth, storedAuth } from './state/auth.js'
+import { auth, refreshStatus, setStatusKeeper, storedAuth } from './state/auth.js'
 import { createConfirmRetry, markSessionUser } from './state/confirm.js'
+import { dropKept, keptQueries, lookAfterKept, pageRenewal } from './state/kept.js'
 import { followOtherTabs, leaveEndedSession, reloadStaleRestoredPages } from './state/leave-session.js'
 import { queryClient } from './state/queryClient.js'
+import { guardReplacing } from './state/replacing.js'
+import { reportAnswers, serverReach, watchConnection } from './state/server-reach.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
 import { useInAppHistory } from './utils/inAppHistory.js'
@@ -210,8 +222,9 @@ function AppShell() {
       {showNav && <Sidebar />}
       <div class="app-content">
         {showGuestBar && <GuestBar />}
+        {shouldShowOfflineNotice(path, isLoggedIn) && <OfflineNotice path={path} />}
         {showPlanBanner && <PlanBanner />}
-        <main>
+        <PageMain path={path}>
           <Router>
             <Route path="/u/:username/posts/:postId" component={PublicPost} />
             <Route path="/u/:username/articles" component={PublicArticles} />
@@ -338,7 +351,7 @@ function AppShell() {
             <Route path="/changelog" component={Changelog} />
             <Route default component={NotFound} />
           </Router>
-        </main>
+        </PageMain>
         {!embedded && shouldShowSiteFooter(path, isLoggedIn) && <Footer />}
       </div>
       <MobileBottomBar />
@@ -360,9 +373,20 @@ export function App() {
 
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
 
-separateAccounts(auth, queryClient)
+separateAccounts(auth, queryClient, dropKept)
 reloadStaleRestoredPages()
 followOtherTabs()
+
+// Before the interceptor that sends a request again once confirmed: every answer is reported as it came.
+reportAnswers(axios, serverReach)
+watchStyles()
+watchConnection(serverReach)
+keptQueries.follow(queryClient)
+pageRenewal.follow(queryClient)
+guardReplacing(axios, pageRenewal)
+setStatusKeeper((ask) => keptQueries.withKept(['status'], ask))
+serverReach.onBack(() => void refreshStatus())
+lookAfterKept()
 
 const checkSession = createSessionCheck({
   adopt: (state) => {

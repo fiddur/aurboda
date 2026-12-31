@@ -12,6 +12,8 @@ import {
   JOURNAL_LIST_KEY,
   updateUserSettings,
 } from '../state/api'
+import { pageRenewal } from '../state/kept'
+import { useHeldPage } from '../state/page-hold'
 import { browserTimezone } from '../utils/browserTimezone'
 import { ActivityTypePicker } from './ActivityTypePicker'
 import {
@@ -423,6 +425,8 @@ export function JournalContextSettings({
   itemsRef.current = items
   const savedRef = useRef(JSON.stringify(saved ?? []))
   const editedRef = useRef(false)
+  /** The last edit's, since it may be saved once another page is open. */
+  const pageRef = useRef(pageRenewal.visit())
   const savingRef = useRef(false)
   const mountedRef = useRef(true)
   const closingRef = useRef(false)
@@ -437,14 +441,16 @@ export function JournalContextSettings({
 
   const edit = (next: JournalContextItem[]) => {
     editedRef.current = true
+    pageRef.current = pageRenewal.visit()
     setItems(next)
   }
 
   const save = async (sent: JournalContextItem[]) => {
+    const { current: page } = pageRef
     savingRef.current = true
     if (mountedRef.current) setStatus({ status: 'saving' })
     try {
-      const result = await updateUserSettings({ journal_context: sent })
+      const result = await updateUserSettings({ journal_context: sent }, { from_page: () => page })
       savedRef.current = JSON.stringify(sent)
       queryClient.setQueryData(['userSettings'], result)
       void queryClient.invalidateQueries({ queryKey: ['journal-context'] })
@@ -482,6 +488,7 @@ export function JournalContextSettings({
   )
 
   const pending = autosaveStep(items, savedRef.current, true)
+  useHeldPage(pending.action !== 'none')
   const problem = pending.action === 'blocked' ? pending.problem : undefined
 
   return (

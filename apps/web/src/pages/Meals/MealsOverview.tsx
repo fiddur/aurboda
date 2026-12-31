@@ -437,8 +437,12 @@ export function MealsOverview() {
   const queries = useQueries({
     queries: ranges.map((r) => {
       const filterCompleted = countOnlyCompleted && r.window.days > 1
+      const movesWithToday = r.window.days > 1 && endDate === ymd(new Date())
       return {
         enabled: !!isLoggedIn,
+        meta: movesWithToday
+          ? { kept_as: ['mealsPeriodSummary', r.window.days, tz, filterCompleted] }
+          : undefined,
         queryFn: () =>
           fetchMealsPeriodSummary({
             count_only_completed: filterCompleted,

@@ -22,6 +22,7 @@ export function ActivityWatchAndroidSource() {
 
   const productivityQuery = useQuery({
     enabled: !!isLoggedIn,
+    meta: { kept_as: ['productivity7days'] },
     queryFn: () => fetchProductivity(start7days, end),
     queryKey: ['productivity7days', formatISO(start7days, { representation: 'date' })],
     staleTime: 5 * 60 * 1000,

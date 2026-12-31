@@ -3,6 +3,7 @@ import type { AddSpanRunBody, SpanInput, TestRun, TestRunResponse } from '@aurbo
 import { SPAN_V1, SPAN_V1_LAYOUT } from '@aurboda/api-spec'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { useHeldPage } from '../../state/page-hold'
 import { keepScreenAwake } from '../../utils/keepAwake'
 import { useAddTestRun } from './queries'
 import { refreshRateHz } from './refreshRate'
@@ -44,6 +45,7 @@ const blockStyle = ({ x, y }: { x: number; y: number }) => {
 }
 
 export function SpanRun({ onClose }: Props) {
+  useHeldPage()
   const [stage, setStage] = useState<RunStage>('ready')
   const [prompt, setPrompt] = useState('')
   const [response, setResponse] = useState<TestRunResponse | null>(null)

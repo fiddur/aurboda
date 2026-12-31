@@ -18,6 +18,7 @@ import { offersLogging } from '../../components/widgets/recentActivities'
 import { fetchDashboard, fetchDashboardData, resetDashboard, saveDashboard } from '../../state/api'
 import { auth } from '../../state/auth'
 import { readCachedDashboard, writeCachedDashboard } from '../../state/dashboardCache'
+import { useHeldPage } from '../../state/page-hold'
 import './style.css'
 
 const browserStorage = () => window.localStorage
@@ -77,6 +78,7 @@ function DashboardHeader({
 export function Dashboard() {
   const queryClient = useQueryClient()
   const [isEditing, setIsEditing] = useState(false)
+  useHeldPage(isEditing)
   const [sharingPeriod, setSharingPeriod] = useState<string | null>(null)
   const user = auth.value.user
 
@@ -93,7 +95,7 @@ export function Dashboard() {
     staleTime: 5 * 60 * 1000,
   })
 
-  const draft = useDashboardDraft('home', (_key, config) => saveDashboard(config), {
+  const draft = useDashboardDraft('home', (_key, config, options) => saveDashboard(config, options), {
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       alert('Failed to save the dashboard. Please try again.')

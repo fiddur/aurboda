@@ -1,5 +1,5 @@
 import { AxiosError, type AxiosResponse } from 'axios'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { SessionDraft } from './sessionModel'
 
@@ -11,6 +11,8 @@ import {
   saveLiveSession,
   type SaveStatus,
 } from './saveQueue'
+
+vi.mock('../../config', () => ({ API_URL: 'http://api.test' }))
 
 const deferred = () => {
   let resolve!: () => void

@@ -9,8 +9,11 @@ import type {
 
 import axios from 'axios'
 
+import type { SaveOptions } from '../replacing'
+
 import { API_URL } from '../../config'
 import { auth } from '../auth'
+import { unlessUnreachable } from '../server-reach'
 
 export const fetchScreentimeCategories = async (): Promise<ScreentimeCategory[]> => {
   const { token } = auth.value
@@ -27,8 +30,8 @@ export const fetchScreentimeCategoryById = async (id: string): Promise<Screentim
       headers: { Authorization: `Bearer ${token}` },
     })
     return response.data.data ?? null
-  } catch {
-    return null
+  } catch (error) {
+    return unlessUnreachable(null)(error)
   }
 }
 
@@ -46,12 +49,13 @@ export const createScreentimeCategory = async (
 export const updateScreentimeCategory = async (
   id: string,
   body: UpdateScreentimeCategoryBody,
+  options?: SaveOptions,
 ): Promise<ScreentimeCategory> => {
   const { token } = auth.value
   const response = await axios.patch<ScreentimeCategoryResponse>(
     `${API_URL}/screentime-categories/${id}`,
     body,
-    { headers: { Authorization: `Bearer ${token}` } },
+    { headers: { Authorization: `Bearer ${token}` }, ...options },
   )
   return response.data.data!
 }

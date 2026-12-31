@@ -234,6 +234,8 @@ export const updateJournalEntry = async (id: string, body: UpdateNoteBody): Prom
   try {
     const response = await axios.patch<NoteResponse>(`${API_URL}/notes/${encodeURIComponent(id)}`, body, {
       headers: authHeaders(),
+      // The version it was made from goes along, and the server refuses it when it has another.
+      replaces_knowingly: true,
     })
     return { kind: 'saved', note: requireNote(response.data.data) }
   } catch (error) {

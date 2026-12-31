@@ -5,6 +5,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { TimerEditor } from '../../components/TimerPlayer/TimerEditor'
 import { type ActivityTypeDefinition, apiErrorMessage, updateActivityTypeDefinition } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import {
   canAddTimer,
   draftFromTimer,
@@ -32,6 +33,7 @@ export function TimersSection({
   const [editing, setEditing] = useState<Editing>()
   const [error, setError] = useState('')
   const isEditing = editing !== undefined
+  useHeldPage(isEditing)
   useEffect(() => onEditingChange(isEditing), [isEditing, onEditingChange])
 
   const save = useMutation<unknown, Error, TimerInput[]>({
