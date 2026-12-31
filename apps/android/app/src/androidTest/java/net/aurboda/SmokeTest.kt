@@ -1,7 +1,9 @@
 package net.aurboda
 
+import android.app.NotificationManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -9,7 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
 import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
@@ -27,6 +29,11 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
+private const val SHADE_TEST_ID = 4711
+
+/** Not the timer widget's own tag: coming back to the app takes away what has that tag and no running timer. */
+private const val ONGOING_TAG = "emulator-test-ongoing"
+
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
  * opens every bottom tab and one embedded page, rotates the activity on that page, follows a link
@@ -40,7 +47,8 @@ class SmokeTest {
   private val args = InstrumentationRegistry.getArguments()
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
 
-  private val compose = createAndroidComposeRule<MainActivity>()
+  @OptIn(ExperimentalTestApi::class)
+  private val compose = createAndroidComposeRule<MainActivity>(effectsOnTheMainThread())
   private val steps = EmulatorSteps(compose, instrumentation, screenshotDir)
 
   @get:Rule
@@ -186,16 +194,42 @@ class SmokeTest {
     compose.onNode(hasText("More") and isSelected()).assertExists()
   }
 
+  private val notificationManager = instrumentation.targetContext.getSystemService(NotificationManager::class.java)
+
+  /** Shown by the test in the app's name: the poll and a timer widget take too long to do it. */
+  private fun showInShade(tag: String?, isOngoing: Boolean) {
+    val context = instrumentation.targetContext
+    NotificationWorker.ensureCentralChannel(context, OTHER_NOTIFICATION_CHANNEL)
+    notificationManager.notify(
+      tag,
+      SHADE_TEST_ID,
+      NotificationCompat.Builder(context, OTHER_NOTIFICATION_CHANNEL.id)
+        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setContentTitle("Emulator test")
+        .setOngoing(isOngoing)
+        .build(),
+    )
+  }
+
+  private fun waitForShade(vararg tags: String?) = compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) {
+    notificationManager.activeNotifications.filter { it.id == SHADE_TEST_ID }.map { it.tag }.toSet() == tags.toSet()
+  }
+
   /**
    * A token the server refuses, as after a password change or reset elsewhere: coming back to the
-   * app checks it and lands on the login screen with the reason.
+   * app checks it and lands on the login screen with the reason. The account's notifications leave the shade with it.
    */
   private fun signedOutByTheServer() {
+    showInShade(tag = null, isOngoing = false)
+    showInShade(tag = ONGOING_TAG, isOngoing = true)
+    waitForShade(null, ONGOING_TAG)
     val stored = storedCredentials()
     CredentialsManager.saveCredentials(instrumentation.targetContext, stored.serverUrl, stored.username, "aaaa-bbbb-cccc")
     compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
     compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { steps.shows(SESSION_REFUSED_MESSAGE) }
+    waitForShade(ONGOING_TAG)
+    notificationManager.cancel(ONGOING_TAG, SHADE_TEST_ID)
     steps.settle()
     steps.screenshot("signed-out")
   }
@@ -216,7 +250,7 @@ class SmokeTest {
   private fun noProviderForEmail(serverUrl: String): Boolean {
     steps.enterText(EmulatorSteps.IDENTIFIER_LABEL, "nobody@example.invalid")
     if (!steps.holdsServerUrl(serverUrl)) return false
-    compose.onNode(hasText("Continue") and hasClickAction()).performScrollTo().performClick()
+    if (!steps.press("Continue")) return false
     compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) { steps.shows(NO_PROVIDER_MESSAGE) || steps.isEmptyLoginForm() }
     if (!steps.shows(NO_PROVIDER_MESSAGE)) return false
     compose.waitForIdle()

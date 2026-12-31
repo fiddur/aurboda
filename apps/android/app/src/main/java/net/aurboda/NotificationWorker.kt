@@ -39,34 +39,48 @@ class NotificationWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result = pollLock.withLock { poll() }
+    override suspend fun doWork(): Result = pollLock.withLock {
+        // The system lists a notification a moment after it was posted, and a sign-out in that moment misses it.
+        poll().also { if (!CredentialsManager.hasCredentials(applicationContext)) clearAccountNotifications(applicationContext) }
+    }
 
-    private suspend fun poll(): Result {
+    /**
+     * Shows and marks as seen only while the app is signed in to the account it asked for: what a sign-out keeps from
+     * being shown is new again at that account's next sign-in.
+     */
+    internal suspend fun poll(
+        newClient: () -> HttpClient = { syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) }) },
+    ): Result {
         val ctx = applicationContext
         if (!isPostNotificationsEnabled(ctx)) return Result.success()
 
         val credentials = CredentialsManager.getCredentials(ctx) ?: return Result.success()
+        val account = credentials.account
+        claimUnnamedMarks(ctx, account)
 
-        val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(ctx, it, notify = true) })
+        val httpClient = newClient()
         try {
-            val highWater = initialCentralHighWater(getCentralNotifyHighWater(ctx), getNotifyHighWater(ctx))
+            val highWater = initialCentralHighWater(getCentralNotifyHighWater(ctx, account), getNotifyHighWater(ctx, account))
             return when (val fetch = fetchPushNotifications(httpClient, credentials.apiUrl, credentials.authToken, highWater)) {
-                PushFetch.Unsupported -> legacyPoll(ctx, httpClient, credentials.apiUrl, credentials.authToken)
+                PushFetch.Unsupported -> legacyPoll(ctx, httpClient, credentials)
                 PushFetch.Failed -> Result.retry()
                 is PushFetch.Ok -> {
-                    reconcileShown(ctx, httpClient, credentials.apiUrl, credentials.authToken)
+                    reconcileShown(ctx, httpClient, credentials)
                     val decision = decideCentralNotifications(fetch.page.notifications, highWater)
-                    if (decision.toNotify.isNotEmpty()) {
-                        val types = fetchNotificationTypes(httpClient, credentials.apiUrl, credentials.authToken)
-                            ?.types ?: emptyList()
+                    val types = if (decision.toNotify.isEmpty()) {
+                        emptyList()
+                    } else {
+                        fetchNotificationTypes(httpClient, credentials.apiUrl, credentials.authToken)?.types ?: emptyList()
+                    }
+                    val isSignedIn = CredentialsManager.whileSignedInTo(ctx, credentials) {
                         notificationsOfOnePoll(decision.toNotify, MAX_PER_RUN).forEach { notification ->
                             val channel = notificationChannelFor(notification.type, types)
                             ensureCentralChannel(ctx, channel)
                             postServerNotification(ctx, notification, channel.id, androidNotificationId(notification.id))
                         }
+                        setCentralNotifyHighWater(ctx, account, decision.newHighWater)
                     }
-                    decision.newHighWater?.let { setCentralNotifyHighWater(ctx, it) }
-                    scheduleNextReminderPoll(ctx, httpClient, credentials.apiUrl, credentials.authToken)
+                    if (isSignedIn) scheduleNextReminderPoll(ctx, httpClient, credentials.apiUrl, credentials.authToken)
                     Result.success()
                 }
             }
@@ -95,25 +109,27 @@ class NotificationWorker(
         }
     }
 
-    private suspend fun legacyPoll(ctx: Context, httpClient: HttpClient, apiUrl: String, authToken: String): Result {
-        val following = fetchFollowingList(httpClient, apiUrl, authToken)
+    private suspend fun legacyPoll(ctx: Context, httpClient: HttpClient, credentials: CredentialsManager.Credentials): Result {
+        val following = fetchFollowingList(httpClient, credentials.apiUrl, credentials.authToken)
             ?: return Result.retry()
-        val timeline = fetchTimelinePage(httpClient, apiUrl, authToken)
+        val timeline = fetchTimelinePage(httpClient, credentials.apiUrl, credentials.authToken)
             ?: return Result.retry()
 
         val notifyActors = following.following.filter { it.notifyOnPost }.map { it.actorUri }.toSet()
-        val decision = decideNotifications(timeline.entries, notifyActors, getNotifyHighWater(ctx))
+        val decision = decideNotifications(timeline.entries, notifyActors, getNotifyHighWater(ctx, credentials.account))
 
-        if (decision.toNotify.isNotEmpty()) {
-            ensureChannel(ctx)
-            decision.toNotify.takeLast(MAX_PER_RUN).forEach { postNotification(ctx, it) }
+        CredentialsManager.whileSignedInTo(ctx, credentials) {
+            if (decision.toNotify.isNotEmpty()) {
+                ensureChannel(ctx)
+                decision.toNotify.takeLast(MAX_PER_RUN).forEach { postNotification(ctx, it) }
+            }
+            decision.newHighWater?.let { setNotifyHighWater(ctx, credentials.account, it) }
         }
-        decision.newHighWater?.let { setNotifyHighWater(ctx, it) }
         return Result.success()
     }
 
     /** Withdraws the server notifications in the shade that were read elsewhere or deleted, and updates the revised ones. */
-    private suspend fun reconcileShown(ctx: Context, httpClient: HttpClient, apiUrl: String, authToken: String) {
+    private suspend fun reconcileShown(ctx: Context, httpClient: HttpClient, credentials: CredentialsManager.Credentials) {
         val shown = ctx.getSystemService(NotificationManager::class.java).activeNotifications
             .mapNotNull { sbn ->
                 val extras = sbn.notification.extras
@@ -126,12 +142,15 @@ class NotificationWorker(
             .distinctBy { it.serverId }
             .take(MAX_RECONCILED)
         if (shown.isEmpty()) return
-        val page = fetchPushNotificationsByIds(httpClient, apiUrl, authToken, shown.map { it.serverId }) ?: return
+        val page = fetchPushNotificationsByIds(httpClient, credentials.apiUrl, credentials.authToken, shown.map { it.serverId })
+            ?: return
         val decision = reconcileShownNotifications(shown, page.notifications) ?: return
         val manager = NotificationManagerCompat.from(ctx)
-        decision.cancel.forEach { manager.cancel(it) }
-        decision.repost.forEach {
-            postServerNotification(ctx, it.notification, it.channelId, it.androidId, alertOnce = true)
+        CredentialsManager.whileSignedInTo(ctx, credentials) {
+            decision.cancel.forEach { manager.cancel(it) }
+            decision.repost.forEach {
+                postServerNotification(ctx, it.notification, it.channelId, it.androidId, alertOnce = true)
+            }
         }
     }
 

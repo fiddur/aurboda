@@ -1,6 +1,7 @@
 package net.aurboda
 
 import android.os.SystemClock
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -60,7 +61,8 @@ class PasskeyTest {
     }
   }
 
-  private val compose = createAndroidComposeRule<MainActivity>()
+  @OptIn(ExperimentalTestApi::class)
+  private val compose = createAndroidComposeRule<MainActivity>(effectsOnTheMainThread())
   private val steps = EmulatorSteps(compose, instrumentation, screenshotDir, prefix = "passkey-")
 
   @get:Rule
@@ -190,7 +192,7 @@ class PasskeyTest {
     val deadline = SystemClock.uptimeMillis() + PASSKEY_TIMEOUT_MS
     while (!condition()) {
       if (SystemClock.uptimeMillis() > deadline) fail("timed out waiting for $what")
-      Thread.sleep(RETRY_MS)
+      steps.letRun(RETRY_MS)
     }
   }
 

@@ -69,7 +69,7 @@ export interface StaleSource {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const sourceInfo = (source: StaleAlertSourceId) => {
+export const sourceInfo = (source: StaleAlertSourceId) => {
   const info = connectableSources.find((entry) => entry.id === source)
   return { link: info?.path ?? '/data-sources', name: info?.name ?? source }
 }

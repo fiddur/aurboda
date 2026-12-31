@@ -43,7 +43,7 @@ export const recoveryCompleteBodySchema = z
   .object({
     new_password: accountPasswordSchema.optional().meta({
       description:
-        "The new password. Leave it out to sign in without changing the password (for adding a new passkey). Setting it ends the account's other session tokens (browsers, the Android app, `GET /auth/token` tokens); API tokens and MCP sign-ins keep working. The answer's token is the new session.",
+        "The new password. Leave it out to sign in without changing the password (for adding a new passkey). Setting it ends the account's other session tokens (browsers, the Android app, `GET /auth/token` tokens); passkeys, linked sign-in providers, API tokens, MCP sign-ins and Health Bridge devices keep working. The answer's token is the new session.",
     }),
     token: emailLinkTokenSchema,
   })

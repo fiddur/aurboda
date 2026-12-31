@@ -210,7 +210,7 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
   sync_stale: {
     admin_only: false,
     description:
-      'A data source that usually sends data has sent nothing for the number of days set on its page under Data sources',
+      'A data source that usually sends data, or one app or type of data that usually arrives through Health Connect, has sent nothing for the number of days set on its page under Data sources',
     group: 'data_sources',
     label: 'No new data',
   },

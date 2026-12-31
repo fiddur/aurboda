@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import net.aurboda.AccountName
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
 import net.aurboda.PendingActivityOutcome
@@ -21,12 +22,21 @@ import net.aurboda.removePendingEntry
 import net.aurboda.sendPendingActivity
 import java.time.Instant
 
-/** Queued with the claim held: the caller sends it with [sendQueuedTreadmillActivity], which releases it. */
+/**
+ * Queued with the claim held: the caller sends it with [sendQueuedTreadmillActivity], which releases it.
+ * Without an [account] it is the last account's.
+ */
 fun queueTreadmillActivity(
   context: Context,
   payload: PendingActivityPayload,
+  account: AccountName?,
 ): PendingEntry {
-  val entry = PendingEntry(data = PendingPayload.Activity(payload), created_at = Instant.now().toString())
+  val entry =
+    PendingEntry(
+      data = PendingPayload.Activity(payload),
+      created_at = Instant.now().toString(),
+      account = account ?: CredentialsManager.lastAccount(context),
+    )
   addPendingEntry(context, entry, claim = true)
   return entry
 }
@@ -38,7 +48,9 @@ suspend fun sendQueuedTreadmillActivity(
   credentials: (Context) -> CredentialsManager.Credentials? = CredentialsManager::getCredentials,
 ) {
   try {
-    withContext(Dispatchers.IO) { sendClaimedActivity(context, httpClient, entry, credentials(context) ?: return@withContext) }
+    withContext(Dispatchers.IO) {
+      credentials(context)?.takeIf { it.account == entry.account }?.let { sendClaimedActivity(context, httpClient, entry, it) }
+    }
   } finally {
     releasePendingEntry(entry.id)
   }

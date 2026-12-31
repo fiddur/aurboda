@@ -359,6 +359,10 @@ import {
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
 import { createGuardedFetch } from './services/guarded-fetch.ts'
+import {
+  defaultHealthConnectStreamAlertDeps,
+  raiseHealthConnectStreamAlerts,
+} from './services/health-connect-stream-alerts.ts'
 import { createInvitationAuth, readInvitationsCancelledAt } from './services/invitation.ts'
 import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
 import { fetchLinkCard } from './services/link-cards/fetch-card.ts'
@@ -480,6 +484,7 @@ import {
   startUsageFlushing,
 } from './services/usage-recorder.ts'
 import { createWahooService } from './services/wahoo.ts'
+import { createWayInNotifier } from './services/way-in-notices.ts'
 import { createWaysIn } from './services/ways-in.ts'
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
@@ -1151,6 +1156,10 @@ const main = async () => {
     store: centralDb,
   })
   const waysIn = createWaysIn({ auth })
+  const wayInChanged = createWayInNotifier({
+    audit: (user, message, details) => auditInfo(user, 'auth', message, details),
+    mailer,
+  })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
@@ -1224,7 +1233,7 @@ const main = async () => {
   const adminAudit = createAdminAudit({ getAdmins: () => centralDb.getAdmins(), write: auditLog })
 
   const loginMethods = createLoginMethodCounter({
-    countOidcLinks: centralDb.countOidcLinks,
+    countEnabledOidcLinks: centralDb.countEnabledOidcLinks,
     countPasskeys,
     getPasswordLogin: centralDb.getPasswordLogin,
   })
@@ -1301,6 +1310,7 @@ const main = async () => {
       store: centralDb,
       usernameTaken: (user) => isUsernameTaken(signupDeps, user),
       vouchesFor: oidcDiscovery.vouchesFor,
+      wayInChanged,
       webHost,
     }),
     signInSettings: createSignInSettingsAdmin({
@@ -1864,6 +1874,20 @@ const main = async () => {
       })
     } catch (error) {
       console.error('Failed to initialize sync alerts scheduler:', error)
+    }
+    try {
+      await createSyncAlertsScheduler(
+        boss,
+        {
+          listUsers: () => listUserNames(userDb),
+          raiseSyncAlerts: raiseHealthConnectStreamAlerts(
+            defaultHealthConnectStreamAlertDeps({ isReadOnly, raiseBestEffort: notifier.raiseBestEffort }),
+          ),
+        },
+        'health-connect-stream-alerts',
+      )
+    } catch (error) {
+      console.error('Failed to initialize Health Connect stream alerts scheduler:', error)
     }
   }
 
@@ -2471,6 +2495,7 @@ const main = async () => {
     loginMethods,
     recordPasskeyCount: passwordOnly.recordPasskeyCount,
     waysIn,
+    wayInChanged,
     webHost,
     webIndexPath,
     wellKnown,

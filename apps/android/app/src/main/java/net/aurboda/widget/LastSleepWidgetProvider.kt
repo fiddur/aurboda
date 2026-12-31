@@ -55,16 +55,16 @@ class LastSleepWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_UPDATE_WIDGETS) LastSleepWidgetWorker.enqueue(context)
+        if (intent.action == ACTION_UPDATE_WIDGETS) LastSleepWidgetWorker.enqueue(context, intent.refreshPolicy())
     }
 
     companion object {
         const val ACTION_UPDATE_WIDGETS = "net.aurboda.ACTION_UPDATE_LAST_SLEEP_WIDGETS"
 
         /** Refresh every Last night widget — called after a sync, which may bring a new night. */
-        fun triggerUpdate(context: Context) {
+        fun triggerUpdate(context: Context, atOnce: Boolean = false) {
             val intent = Intent(context, LastSleepWidgetProvider::class.java).apply { action = ACTION_UPDATE_WIDGETS }
-            context.sendBroadcast(intent)
+            context.sendBroadcast(intent.atOnce(atOnce))
         }
     }
 }
@@ -78,7 +78,11 @@ class LastSleepWidgetWorker(
     context: Context,
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = refresh()
+
+    internal suspend fun refresh(
+        newClient: () -> HttpClient = { syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) }) },
+    ): Result {
         val manager = AppWidgetManager.getInstance(applicationContext)
         val ids = manager.getAppWidgetIds(ComponentName(applicationContext, LastSleepWidgetProvider::class.java))
         if (ids.isEmpty()) return Result.success()
@@ -89,8 +93,7 @@ class LastSleepWidgetWorker(
             }
             return Result.success()
         }
-        val httpClient: HttpClient =
-            syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) })
+        val httpClient = newClient()
         val result =
             try {
                 fetchLatestSleep(httpClient, credentials.apiUrl, credentials.authToken)
@@ -114,7 +117,7 @@ class LastSleepWidgetWorker(
                             }
                         }
                     }
-                manager.updateAppWidget(id, views)
+                CredentialsManager.whileSignedInTo(applicationContext, credentials) { manager.updateAppWidget(id, views) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -128,9 +131,9 @@ class LastSleepWidgetWorker(
     companion object {
         private const val WORK_NAME = "last_sleep_widget_refresh"
 
-        fun enqueue(context: Context) {
+        fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
             val request = OneTimeWorkRequestBuilder<LastSleepWidgetWorker>().build()
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
         }
     }
 }

@@ -1,6 +1,9 @@
 package net.aurboda.ble
 
 import kotlinx.serialization.json.JsonPrimitive
+import net.aurboda.AccountName
+import net.aurboda.alice
+import net.aurboda.carol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -15,7 +18,7 @@ class TreadmillAutoLogTest {
   /** Feeds (seconds after start, km/h) readings that are expected not to end a session. */
   private fun sessionAfter(vararg readings: Pair<Int, Float>): TreadmillSession? =
     readings.fold(null as TreadmillSession?) { session, (seconds, kmh) ->
-      val step = onTreadmillSpeed(session, start + seconds * 1_000L, kmh)
+      val step = onTreadmillSpeed(session, start + seconds * 1_000L, kmh) { null }
       assertNull(step.finished)
       step.session
     }
@@ -30,6 +33,7 @@ class TreadmillAutoLogTest {
     moving_millis = movingMillis,
     fast_millis = fastMillis,
     distance_meters = distanceMeters,
+    account = null,
   )
 
   @Test
@@ -110,8 +114,8 @@ class TreadmillAutoLogTest {
   fun `a reading out of order changes nothing`() {
     val session = sessionAfter(0 to 5f, 2 to 5f)!!
 
-    assertSame(session, onTreadmillSpeed(session, start + 1_000, 9f).session)
-    assertSame(session, onTreadmillSpeed(session, start + 2_000, 9f).session)
+    assertSame(session, onTreadmillSpeed(session, start + 1_000, 9f) { null }.session)
+    assertSame(session, onTreadmillSpeed(session, start + 2_000, 9f) { null }.session)
   }
 
   @Test
@@ -149,7 +153,7 @@ class TreadmillAutoLogTest {
     val session = sessionAfter(0 to 5f, 1 to 0f)
     val restart = start + 1_000 + AUTO_LOG_PAUSE_LIMIT_MS + 1
 
-    val step = onTreadmillSpeed(session, restart, 8f)
+    val step = onTreadmillSpeed(session, restart, 8f) { null }
     val ended = step.finished!!
     val restarted = step.session!!
 
@@ -157,6 +161,16 @@ class TreadmillAutoLogTest {
     assertEquals(start + 1_000, ended.end_millis)
     assertEquals(restart, restarted.start_millis)
     assertEquals(0L, restarted.moving_millis)
+  }
+
+  @Test
+  fun `a session is the account's that was signed in when it started, to its end`() {
+    val started = onTreadmillSpeed(null, start, 5f) { alice.account }.session
+    val later = onTreadmillSpeed(started, start + 1_000, 5f) { error("Asked for in the middle of a session") }.session
+    val step = onTreadmillSpeed(later, start + 1_000 + AUTO_LOG_PAUSE_LIMIT_MS + 1, 5f) { carol.account }
+
+    assertEquals(alice.account, step.finished!!.account)
+    assertEquals(carol.account, step.session!!.account)
   }
 
   @Test
@@ -173,7 +187,7 @@ class TreadmillAutoLogTest {
   /** Feeds (address, seconds after start, km/h) readings that are expected not to end a session. */
   private fun sessionsAfter(vararg readings: Triple<String, Int, Float>): Map<String, TreadmillSession> =
     readings.fold(emptyMap()) { sessions, (address, seconds, kmh) ->
-      val steps = onTreadmillSpeed(sessions, address, start + seconds * 1_000L, kmh)
+      val steps = onTreadmillSpeed(sessions, address, start + seconds * 1_000L, kmh) { null }
       assertEquals(emptyList<FinishedTreadmillSession>(), steps.finished)
       steps.sessions
     }
@@ -205,7 +219,7 @@ class TreadmillAutoLogTest {
     val sessions = sessionsAfter(Triple("a", 0, 5f), Triple("b", 1, 5f))
     val late = start + 1_000 + AUTO_LOG_PAUSE_LIMIT_MS + 1
 
-    val steps = onTreadmillSpeed(sessions, "b", late, 5f)
+    val steps = onTreadmillSpeed(sessions, "b", late, 5f) { null }
 
     assertEquals(listOf(start + 1_000), steps.finished.map { it.start_millis })
     assertSame(sessions["a"], steps.sessions["a"])
@@ -292,6 +306,7 @@ class TreadmillAutoLogTest {
     logged: Boolean,
     fastMillis: Long = 0,
     distanceMeters: Double = 1_204.0,
+    account: AccountName? = null,
   ) = TreadmillSessionOutcome(
     start_millis = start,
     end_millis = start + 600_000,
@@ -299,6 +314,7 @@ class TreadmillAutoLogTest {
     fast_millis = fastMillis,
     distance_meters = distanceMeters,
     logged = logged,
+    account = account,
   )
 
   @Test
@@ -309,11 +325,12 @@ class TreadmillAutoLogTest {
 
   @Test
   fun `the outcome carries the session and whether it was logged`() {
-    val session = finished(movingMillis = 600_000, fastMillis = 300_000, distanceMeters = 1_204.0)
+    val session = finished(movingMillis = 600_000, fastMillis = 300_000, distanceMeters = 1_204.0).copy(account = alice.account)
+    val missed = outcome(logged = false, fastMillis = 300_000, account = alice.account)
 
-    assertEquals(outcome(logged = true, fastMillis = 300_000), treadmillSessionOutcome(session, logged = true))
-    assertEquals(outcome(logged = false, fastMillis = 300_000), treadmillSessionOutcome(session, logged = false))
-    assertEquals(session, outcome(logged = false, fastMillis = 300_000).finished())
+    assertEquals(missed.copy(logged = true), treadmillSessionOutcome(session, logged = true))
+    assertEquals(missed, treadmillSessionOutcome(session, logged = false))
+    assertEquals(session, missed.finished())
   }
 
   @Test
@@ -349,6 +366,9 @@ class TreadmillAutoLogTest {
     val latest = outcome(logged = true).later(2_000_000)
 
     assertEquals(listOf(missed, latest), outcomesAfterSession(listOf(missed, logged), latest, latest.end_millis))
+
+    val others = logged.copy(account = alice.account)
+    assertEquals(listOf(others, latest), outcomesAfterSession(listOf(others, logged), latest, latest.end_millis))
   }
 
   @Test

@@ -274,6 +274,7 @@ import { pushAll } from '../utils.ts'
 import {
   adoptLegacyActivity,
   daysCovered,
+  deleteArrivalsOfDeletedSleeps,
   insertActivities,
   insertActivity,
   linkSleepCopiesToEdits,
@@ -332,14 +333,20 @@ export const healthConnectSession = (
 const isProvidersOwn = ({ source }: Activity): boolean =>
   source !== 'health_connect' && source !== 'sleep_as_android'
 
-/** Lets the edits of the nights among [activities] cover a session or copy that was just stored. */
-const coverByEdits = async (user: string, activities: Activity[]): Promise<void> => {
+/**
+ * Applies what the user did to a night to the session or copy of it that was just stored: an edit covers it, and
+ * a deletion deletes it.
+ */
+const followUserChanges = async (user: string, activities: Activity[]): Promise<void> => {
   const starts = activities.filter((a) => a.activity_type === 'sleep').map((a) => a.start_time)
-  const linked = await linkSleepCopiesToEdits(user, starts)
-  if (linked.length === 0) return
+  const changed = [
+    ...(await linkSleepCopiesToEdits(user, starts)),
+    ...(await deleteArrivalsOfDeletedSleeps(user, starts)),
+  ]
+  if (changed.length === 0) return
   await materializeSupersededOnDays(
     user,
-    daysCovered(linked.map((start_time) => ({ activity_type: 'sleep', start_time }))),
+    daysCovered(changed.map((start_time) => ({ activity_type: 'sleep', start_time }))),
   )
 }
 
@@ -366,7 +373,7 @@ export const storeHealthConnectActivity = async (
   const activityId = await insertActivity(user, activity, {
     onConflict: isProvidersOwn(activity) ? 'fill_in' : 'overwrite',
   })
-  await coverByEdits(user, [activity])
+  await followUserChanges(user, [activity])
   // HC sends `notes` as a single string. Persist it as a synced note row
   // (source='health_connect') so it round-trips cleanly: outbound HC sync
   // only includes user-authored (source IS NULL) notes, so this row never
@@ -555,7 +562,7 @@ export const processHealthConnectBatch = async (
       )),
       ...(await insertActivities(user, activities.filter(isProvidersOwn), { onConflict: 'fill_in' })),
     ]
-    await coverByEdits(user, activities)
+    await followUserChanges(user, activities)
     // Persist notes for activities that carry them. Match on (external_id) for
     // sessions stored under an identity of their own and on (type + start_time)
     // for plain HC rows, which carry no external_id. A Sleep as Android session

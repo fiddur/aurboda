@@ -6863,7 +6863,7 @@ export const openApiDocument = createDocument({
       '/account/password': {
         post: {
           description:
-            "Change the signed-in account's password, given the current one. It ends every other session token of the account (other browsers, the Android app, `GET /auth/token` tokens); API tokens, MCP sign-ins and Health Bridge devices keep working. The answer's token is the new session: the client replaces the token it holds with it. A wrong current password counts as a failed login. An account without a password sign-in (created through single sign-on, or passkey-only) sets its first password with a recovery link instead. Allowed for a read-only account. No MCP twin: it is session-only.",
+            "Change the signed-in account's password, given the current one. It ends every other session token of the account (other browsers, the Android app, `GET /auth/token` tokens); passkeys, linked sign-in providers, API tokens, MCP sign-ins and Health Bridge devices keep working. The answer's token is the new session: the client replaces the token it holds with it. A wrong current password counts as a failed login. An account without a password sign-in (created through single sign-on, or passkey-only) sets its first password with a recovery link instead. Allowed for a read-only account. No MCP twin: it is session-only.",
           requestBody: { content: { 'application/json': { schema: changePasswordBodySchema } } },
           responses: {
             200: {
@@ -7010,7 +7010,7 @@ export const openApiDocument = createDocument({
       '/account/recovery/complete': {
         post: {
           description:
-            "Use a recovery link: with `new_password`, sets the account's password and ends every other session token of the account (browsers, the Android app, `GET /auth/token` tokens; API tokens and MCP sign-ins keep working); without it, changes nothing about the password and ends nothing. Either way the answer is a session token like `/login`'s, with the username, so the user can then add a new passkey. While password sign-in is turned off on the server, `new_password` is refused and the link only signs in, to add a passkey or link a provider. The link works once, within 30 minutes, and only while the address it went to is still the account's verified email. Works for a read-only account. Public and rate-limited per client IP. No MCP twin, like `/login`.",
+            "Use a recovery link: with `new_password`, sets the account's password and ends every other session token of the account (browsers, the Android app, `GET /auth/token` tokens; passkeys, linked sign-in providers, API tokens, MCP sign-ins and Health Bridge devices keep working); without it, changes nothing about the password and ends nothing. Either way the answer is a session token like `/login`'s, with the username, so the user can then add a new passkey. While password sign-in is turned off on the server, `new_password` is refused and the link only signs in, to add a passkey or link a provider. The link works once, within 30 minutes, and only while the address it went to is still the account's verified email. Works for a read-only account. Public and rate-limited per client IP. No MCP twin, like `/login`.",
           requestBody: { content: { 'application/json': { schema: recoveryCompleteBodySchema } } },
           responses: {
             200: {

@@ -3,6 +3,7 @@ package net.aurboda.widget
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 
 /**
@@ -10,6 +11,11 @@ import android.os.Bundle
  * the activity, or with single tap logs a point at once. See [renderActivityTimers] and [ActivityTimerActionReceiver].
  */
 class ActivityTimerWidgetProvider : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_UPDATE_WIDGETS) refreshActivityTimers(context)
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         refreshActivityTimers(context)
     }
@@ -20,6 +26,15 @@ class ActivityTimerWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         removeActivityTimerWidgets(context, appWidgetIds)
+    }
+
+    companion object {
+        const val ACTION_UPDATE_WIDGETS = "net.aurboda.ACTION_UPDATE_TIMER_WIDGETS"
+
+        /** Draws every widget of both timer providers, and their notifications, without making the caller wait for it. */
+        fun triggerUpdate(context: Context) {
+            context.sendBroadcast(Intent(context, ActivityTimerWidgetProvider::class.java).setAction(ACTION_UPDATE_WIDGETS))
+        }
     }
 }
 

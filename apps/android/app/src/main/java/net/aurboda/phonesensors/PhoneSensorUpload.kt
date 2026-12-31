@@ -1,5 +1,6 @@
 package net.aurboda.phonesensors
 
+import android.content.Context
 import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.request.headers
@@ -11,11 +12,14 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import net.aurboda.CredentialsManager
 import net.aurboda.appJson
 import net.aurboda.isPermanentRefusal
 
 private const val TAG = "PhoneSensorUpload"
+private const val UPLOAD_TIMEOUT_MS = 30_000L
 
 @Serializable
 data class PhoneSensorBulkItem(
@@ -97,4 +101,22 @@ suspend fun uploadPhoneSensorQueue(
     if (outcome is PhoneSensorUploadOutcome.Failed && !dropsPhoneSensorChunk(outcome.status)) return chunks.drop(i).flatten()
   }
   return emptyList()
+}
+
+/** Sends what waits for the account of [credentials], and nothing of another's. */
+suspend fun sendPhoneSensorReadings(
+  context: Context,
+  httpClient: HttpClient,
+  credentials: CredentialsManager.Credentials,
+) {
+  val queue = loadPhoneSensorQueue(context, credentials.account)
+  if (queue.isEmpty()) return
+  val remaining =
+    withTimeoutOrNull(UPLOAD_TIMEOUT_MS) {
+      uploadPhoneSensorQueue(queue, post = { chunk ->
+        postPhoneSensorReadings(httpClient, credentials.apiUrl, credentials.authToken, chunk)
+      })
+    } ?: return
+  val sent = queue.dropLast(remaining.size).toSet()
+  if (sent.isNotEmpty()) removeSentPhoneSensorReadings(context, credentials.account, sent)
 }

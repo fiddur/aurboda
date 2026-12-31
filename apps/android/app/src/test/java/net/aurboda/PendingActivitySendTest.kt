@@ -129,7 +129,7 @@ class PendingActivitySendTest {
 
   @Test
   fun `a stored entry gets the created activity's id`() {
-    val entry = PendingEntry(id = "e1", data = PendingPayload.Activity(payload), created_at = "2026-11-01T08:00:00Z")
+    val entry = PendingEntry(id = "e1", data = PendingPayload.Activity(payload), created_at = "2026-11-01T08:00:00Z", account = null)
     val updated = entry.withCreatedActivityId("a1")
     assertEquals("a1", (updated.data as PendingPayload.Activity).payload.created_activity_id)
   }

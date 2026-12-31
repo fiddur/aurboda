@@ -78,7 +78,7 @@ its own times, title and stages. Sleep as Android also saves sleeps without phas
 to one of those sources when that one does have them and covers more than half of it, and still leads otherwise.
 Once you edit a Sleep as Android sleep, your edit leads over those sources, with or without phases. It also covers
 the copy another app wrote back at the same start, so that copy stays hidden when you make the sleep a nap or move
-its times.
+its times. Deleting or restoring the sleep does the same to the copy.
 
 The sleep that gives way is kept as a source record of the night. When it covers two recordings, both stay and it
 goes with the one it overlaps most. Garmin and Oura measure the night themselves, so with those the rule above

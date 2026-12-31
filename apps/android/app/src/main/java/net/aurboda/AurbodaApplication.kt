@@ -20,6 +20,7 @@ class AurbodaApplication : Application() {
   override fun onCreate() {
     super.onCreate()
 
+    claimUnnamedEntries(this) { CredentialsManager.lastAccount(this) }
     backgroundSyncStatus.value = loadBackgroundSyncStatus(this)
     sessionRefused.value = isSessionRefused(this)
 

@@ -345,6 +345,18 @@ class ActivityTimerSyncTest {
     }
 
     @Test
+    fun `a run whose widget is gone goes to an idle widget of its type, and waits as it is without one`() {
+        val stranded = running.copy(widget_id = 3, create_attempted = true, server_id = "s1", timer_id = "t1")
+        val moved = reconcileTimers(listOf(stranded), emptyList(), listOf(config), listOf(activity("s1", type = "reading")))
+        assertEquals(listOf(stranded.copy(widget_id = 7)), moved.records)
+        assertTrue(moved.cleared.isEmpty())
+
+        val other = listOf(config.copy(activity_types = listOf("walk")))
+        assertEquals(listOf(stranded), reconcileTimers(listOf(stranded), emptyList(), other, listOf(activity("s1", type = "reading"))).records)
+        assertTrue(reconcileTimers(listOf(stranded), emptyList(), listOf(config), emptyList()).records.isEmpty())
+    }
+
+    @Test
     fun `spans keep only finished activities`() {
         val spans = timerSpans(listOf(activity("a", endIso), activity("b"), activity("c", "2026-12-06T09:02:00+01:00", start = "2026-12-06T08:27:00+01:00")))
         assertEquals(2, spans.size)

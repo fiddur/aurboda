@@ -1597,7 +1597,8 @@ Robolectric against the tryout server.
 - Gotchas, each of which cost a round trip:
   - `CredentialsManager` uses EncryptedSharedPreferences → `KeyStoreException` under Robolectric.
     `mockkObject(CredentialsManager)` + `every { getCredentials(any()) } returns Credentials(...)`
-    (mockk is already a test dependency); read the bearer from `$TRYOUT_DIR/token.txt`.
+    (mockk is already a test dependency); read the bearer from `$TRYOUT_DIR/token.txt`. Or call
+    `installFakeAndroidKeyStore()` (`src/test`), with which the real one works.
   - `ShadowAppWidgetManager.createWidget()` fires `onUpdate` → "WorkManager is not initialized".
     `WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().setWorkerFactory(<noop factory>).build())`
     — the noop factory also stops the provider's own enqueued refresh from re-applying RemoteViews

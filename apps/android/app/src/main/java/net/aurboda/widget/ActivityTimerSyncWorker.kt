@@ -16,6 +16,7 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import net.aurboda.AccountName
 import net.aurboda.AddActivityBody
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
@@ -28,6 +29,7 @@ import net.aurboda.fetchRunningActivities
 import net.aurboda.forgetRefusedToken
 import net.aurboda.getCachedActivityTypes
 import net.aurboda.postActivity
+import net.aurboda.refillActivityTypes
 import net.aurboda.startTimerActivity
 import net.aurboda.stopTimerActivity
 import net.aurboda.syncHttpClient
@@ -114,15 +116,30 @@ class ActivityTimerRenderWorker(
 }
 
 /**
- * One sync of the timer records, storing each step as it happens; with [reconcile], also the running list and
- * the totals, best-effort. True when a transient failure wants a retry. Without credentials it does nothing.
+ * One sync of the signed-in account's timer records, storing each step as it happens; with [reconcile], also the
+ * running list and the totals, best-effort. True when a transient failure wants a retry. Without credentials it does nothing.
  */
-suspend fun runActivityTimerSync(context: Context, reconcile: Boolean): Boolean {
+suspend fun runActivityTimerSync(
+    context: Context,
+    reconcile: Boolean,
+    newClient: () -> HttpClient = { syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it, notify = true) }) },
+): Boolean {
     val credentials = CredentialsManager.getCredentials(context) ?: return false
-    val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it, notify = true) })
+    val account = credentials.account
+    // Already so, unless the app was killed in the middle of a sign-in, so the sync does not depend on it.
     try {
+        CredentialsManager.whileSignedInTo(context, credentials) { showWidgetsOf(context, account) }
+    } catch (e: Exception) {
+        Log.w(TAG, "Checking whose widgets are shown failed", e)
+    }
+    val httpClient = newClient()
+    try {
+        refillActivityTypes(context, httpClient, credentials)
         val api = timerApiOf(context, httpClient, credentials)
-        val result = syncTimers(ActivityTimerStore.records(context), api, System.currentTimeMillis()) { ActivityTimerStore.applySyncStep(context, it) }
+        val result =
+            syncTimers(ActivityTimerStore.recordsOf(context, account), api, System.currentTimeMillis()) {
+                ActivityTimerStore.applySyncStep(context, account, it)
+            }
         result.stop?.let {
             Log.w(TAG, "Timer sync stopped: ${it.message}")
             return false
@@ -130,7 +147,7 @@ suspend fun runActivityTimerSync(context: Context, reconcile: Boolean): Boolean 
         if (result.retry) return true
         if (reconcile) {
             try {
-                reconcileWithServer(context, api)
+                reconcileWithServer(context, account, api)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -143,12 +160,12 @@ suspend fun runActivityTimerSync(context: Context, reconcile: Boolean): Boolean 
     }
 }
 
-private suspend fun reconcileWithServer(context: Context, api: TimerApi) {
-    val configs = timerWidgetIds(context).mapNotNull { ActivityTimerStore.config(context, it) }
-    val startedBefore = startedTimerIds(ActivityTimerStore.records(context))
+private suspend fun reconcileWithServer(context: Context, account: AccountName, api: TimerApi) {
+    val configs = timerWidgetIds(context).mapNotNull { ActivityTimerStore.configOf(context, account, it) }
+    val startedBefore = startedTimerIds(ActivityTimerStore.recordsOf(context, account))
     when (val running = api.running()) {
         is DataResult.Success ->
-            ActivityTimerStore.applyReconcile(context) { records, lasts ->
+            ActivityTimerStore.applyReconcile(context, account) { records, lasts ->
                 reconcileTimers(records, lasts.values, configs, running.data, startedBefore)
             }
         is DataResult.Error -> Log.w(TAG, "Running activities: ${running.message}")
@@ -158,7 +175,7 @@ private suspend fun reconcileWithServer(context: Context, api: TimerApi) {
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
     when (val range = api.activitiesInRange(timerIso(timerTotalsWindowStart(zone, now)), timerIso(now), types)) {
-        is DataResult.Success -> ActivityTimerStore.saveTotals(context, sumTimerTotals(timerSpans(range.data), zone, now))
+        is DataResult.Success -> ActivityTimerStore.saveTotals(context, account, sumTimerTotals(timerSpans(range.data), zone, now))
         is DataResult.Error -> Log.w(TAG, "Timer totals: ${range.message}")
     }
 }

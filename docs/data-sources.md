@@ -80,7 +80,7 @@ Livsmedelsverket food library.
 - **Full resync** option to re-fetch historical data
 - **Sync state tracking** per provider with rate limit handling
 
-**Triggered enrichment** ([#1080](https://github.com/fiddur/aurboda/issues/1080)): when the Android app delivers a Health Connect session written by an app we also sync directly — Garmin Connect (`com.garmin.android.apps.connectmobile`) or Gravl (`com.liteup.getgains`) — the session is stored under that provider's identity and an enrichment job fetches the provider's own detail right away (Gravl's sets, Garmin's summary + per-second detail, Garmin's sleep record). Polling remains the fallback for devices without Health Connect and for edits made after the fact. See [Health Connect → Source identity](./health-connect.md#source-identity).
+**Triggered enrichment** ([#1080](https://github.com/fiddur/aurboda/issues/1080)): when the Android app delivers a Health Connect session written by an app we also sync directly — Garmin Connect (`com.garmin.android.apps.connectmobile`) or Gravl (`com.liteup.getgains`) — the session is stored under that provider's identity and an enrichment job fetches the provider's own detail right away (Gravl's sets, Garmin's summary + per-second detail, Garmin's sleep record). Polling remains the fallback for devices without Health Connect and for edits made after the fact. See [Health Connect → Source identity](./health-connect.md#source-identity). Sleep sessions written by Sleep as Android (`com.urbandroid.sleep`) get a source of their own too, without an enrichment job, see [Health Connect → Sleep as Android](./health-connect.md#sleep-as-android).
 
 **Push-based sources** (ActivityWatch, Health Connect, OwnTracks) receive data from agents/apps:
 
@@ -136,6 +136,9 @@ An hourly job (cron `7 * * * *`) checks every account that is not read-only:
 
 - **`sync_stale`**: a connected source that has delivered data sent nothing for N days, once per quiet
   period; new data ends it. Not raised while the source's sync is being refused.
+  For Aurboda Android it is also raised when one app stops writing a type of data to Health Connect while other
+  data still arrives. A daily job checks that; see
+  [When one app or type stops](./health-connect.md#when-one-app-or-type-stops).
 
 A third, **`implausible_values`**, says when Health Connect or Health Bridge brought a value that cannot be
 true, which was left out; see [Plausibility limits](./health-connect.md#plausibility-limits).

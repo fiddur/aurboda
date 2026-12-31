@@ -32,9 +32,17 @@ const inspect = (source: string) => {
 }
 
 const directory = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url))
+interface Job {
+  steps?: { id?: string; run?: string; uses?: string; with?: Record<string, unknown> }[]
+}
+const jobsOf = (source: string) => Object.entries<Job>(parseDocument(source).toJS().jobs)
+
 const workflows = globSync('*.{yml,yaml}', { cwd: directory })
   .sort()
-  .map((path) => ({ name: basename(path), ...inspect(readFileSync(`${directory}${path}`, 'utf8')) }))
+  .map((path) => {
+    const source = readFileSync(`${directory}${path}`, 'utf8')
+    return { jobs: jobsOf(source), name: basename(path), ...inspect(source) }
+  })
 
 describe('the check itself', () => {
   const sha = 'a'.repeat(40)
@@ -69,5 +77,35 @@ describe('.github/workflows', () => {
     test('pins every action to a commit, with its version as a comment', () => expect(unpinned).toEqual([]))
     test('sets permissions at the top level', () => expect(hasPermissions).toBe(true))
     test('passes secrets to scripts through env', () => expect(scriptsWithSecrets).toEqual([]))
+  })
+
+  test('every job that runs the Android tests restores the one cache for them', () => {
+    const jobs = workflows
+      .flatMap((workflow) =>
+        workflow.jobs.map(([job, { steps = [] }]) => ({ name: `${workflow.name} ${job}`, steps })),
+      )
+      .filter(({ steps }) => steps.some(({ run }) => /gradlew .*Test\b/.test(run ?? '')))
+    const using = (action: string) =>
+      jobs.map(({ steps }) => steps.find(({ uses }) => uses?.startsWith(`${action}@`)))
+
+    expect(jobs.map(({ name }) => name)).toEqual([
+      'android-emulator.yml emulator',
+      'android.yml test',
+      'ci.yml android',
+    ])
+    for (const gradle of using('gradle/actions/setup-gradle')) {
+      expect(gradle?.with).toEqual({ 'cache-disabled': true, 'cache-provider': 'basic' })
+    }
+    const [first, ...others] = using('actions/cache/restore')
+    expect(first?.with?.key).toMatch(/^android-tests-/)
+    for (const other of others) expect(other?.with).toEqual(first?.with)
+
+    const id = others.at(-1)?.id
+    expect(id).toBeDefined()
+    expect(using('actions/cache/save').map((save) => save?.with)).toEqual([
+      undefined,
+      undefined,
+      { key: `\${{ steps.${id}.outputs.cache-primary-key }}`, path: first?.with?.path },
+    ])
   })
 })

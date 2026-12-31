@@ -17,13 +17,13 @@
         android:fadeScrollbars="true"
         android:scrollbarStyle="outsideOverlay" />
 
-    <!-- Empty view shown when no goals -->
+    <!-- Shown without goals, signed out and when they could not be loaded -->
     <TextView
         android:id="@+id/empty_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"
-        android:text="No goals configured"
+        android:text="No goals to show. Tap to open Aurboda."
         android:textColor="#88FFFFFF"
         android:textSize="14sp"
         android:visibility="gone" />
