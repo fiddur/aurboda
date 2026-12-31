@@ -2,8 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 
 import type { Activity } from './types.ts'
 
+import { deleteActivity } from '../services/mutations.ts'
+import { restoreActivity } from '../services/restore.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { getSleepSessions, insertActivity, insertOverride, restoreActivity } from './activities/index.ts'
+import { getSleepSessions, insertActivity, insertOverride } from './activities/index.ts'
 import { query } from './connection.ts'
 import { deleteHealthConnectRecords, processHealthConnectBatch } from './health-connect.ts'
 import { insertRawRecords } from './raw-records.ts'
@@ -366,6 +368,84 @@ describe('Sleep as Android sleeps', () => {
     })
   })
 
+  describe('deleted by the user', () => {
+    const own = sleepRecord(SLEEP_AS_ANDROID, 'own')
+    const copy = sleepRecord(GOOGLE, 'copy')
+
+    test.each(['sleep_as_android', 'health_connect'])(
+      'takes the session and its copy along, and brings both back: %s',
+      async (source) => {
+        const user = getTestUser()
+        await processHealthConnectBatch(user, 'SleepSessionRecord', [own, copy])
+        const [session] = await sleeps(user)
+        const { id } = (await sleeps(user)).find((row) => row.source === source)!
+
+        expect(await deleteActivity(user, id)).toMatchObject({ deleted: true })
+        expect((await sleeps(user)).map((row) => row.deleted)).toEqual([true, true])
+
+        expect(await restoreActivity(user, id)).toMatchObject({ restored: true })
+        expect((await sleeps(user)).map((row) => row.deleted)).toEqual([false, false])
+        expect(await liveIds(user)).toEqual([session.id])
+      },
+    )
+
+    test.each([
+      ['a copy', own, copy],
+      ['a session', copy, own],
+    ])('stays deleted when %s arrives later, until it is restored', async (_name, first, later) => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [first])
+      const [{ id }] = await sleeps(user)
+      await deleteActivity(user, id)
+
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [later])
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [first, later])
+      expect((await sleeps(user)).map((row) => row.deleted)).toEqual([true, true])
+
+      await restoreActivity(user, id)
+      const rows = await sleeps(user)
+      expect(rows.map((row) => row.deleted)).toEqual([false, false])
+      expect(await liveIds(user)).toEqual([rows[0].id])
+    })
+
+    test('shows a Withings night again that an arriving session had hidden', async () => {
+      const user = getTestUser()
+      const withings = await insertActivity(user, {
+        activity_type: 'sleep',
+        end_time: new Date('2026-12-11T05:10:00.000Z'),
+        source: 'withings',
+        start_time: new Date('2026-12-10T21:10:00.000Z'),
+      })
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [copy])
+      await deleteActivity(user, (await sleeps(user)).find((row) => row.source === 'health_connect')!.id)
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+      expect(await liveIds(user)).toEqual([withings])
+    })
+
+    test('leaves the other sleeps at the same start alone', async () => {
+      const user = getTestUser()
+      const garmin = await insertActivity(user, {
+        activity_type: 'sleep',
+        end_time: new Date('2026-12-11T05:00:00.000Z'),
+        external_id: 'garmin-sleep',
+        source: 'garmin',
+        start_time: new Date(START),
+      })
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+      await deleteActivity(user, (await sleeps(user)).find((row) => row.source === 'sleep_as_android')!.id)
+      expect(await liveIds(user)).toEqual([garmin])
+    })
+
+    test('keeps a session whose copy alone was deleted earlier', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own, copy])
+      await query(user, `UPDATE activities SET deleted_at = NOW() WHERE source = 'health_connect'`)
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own, copy])
+      const [session] = await sleeps(user)
+      expect(await liveIds(user)).toEqual([session.id])
+    })
+  })
+
   describe('splitSleepAsAndroidSleepsOnce', () => {
     beforeEach(async () => {
       await query(getTestUser(), `DELETE FROM schema_migrations WHERE name = 'sleep_as_android_source_v1'`)
@@ -571,6 +651,18 @@ describe('Sleep as Android sleeps', () => {
       const rows = await sleeps(user)
       expect(rows).toHaveLength(2)
       expect(rows.every((row) => row.deleted)).toBe(true)
+    })
+
+    test('keeps a deleted night deleted that is sent again before the one-off', async () => {
+      const user = getTestUser()
+      const own = sleepRecord(SLEEP_AS_ANDROID, 'own')
+      await storeRaw(user, [own])
+      const id = await oldRow(user, own)
+      await deleteActivity(user, id)
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [own])
+
+      await splitSleepAsAndroidSleepsOnce(user)
+      expect((await sleeps(user)).every((row) => row.deleted)).toBe(true)
     })
 
     test('uses the last modified record when a session was written more than once', async () => {
