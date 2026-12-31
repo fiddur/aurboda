@@ -17,6 +17,8 @@ export interface EntryDraft {
   form: EntryForm
   /** When it was last changed, ms since the epoch. */
   edited_at: number
+  /** The `updated_at` of the version it was made from, where that was known. */
+  based_on?: string
 }
 
 const storageKey = (key: string) => `aurboda.journal.draft.${key}`
@@ -58,6 +60,7 @@ export const loadDraft = (storage: DraftStorage | undefined, key: string): Entry
     const parsed = JSON.parse(raw) as Partial<EntryDraft>
     if (parsed.key !== key || typeof parsed.edited_at !== 'number' || !isForm(parsed.form)) return undefined
     return {
+      ...(typeof parsed.based_on === 'string' ? { based_on: parsed.based_on } : {}),
       edited_at: parsed.edited_at,
       form: settled({ ...parsed.form, related: parsed.form.related ?? [] }),
       key,

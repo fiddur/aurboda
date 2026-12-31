@@ -27,6 +27,7 @@ vi.mock('../state/kept', () => ({
   },
 }))
 
+import { useMissingPage } from '../state/missing-page'
 import { loadedWhen, offlineText, shownState as shownStateOf } from './offline-notice'
 import { OfflineNotice } from './OfflineNotice'
 
@@ -104,6 +105,26 @@ describe('OfflineNotice', () => {
     expect(text()).toBe(
       'No connection to aurboda.example. Nothing of this page is kept on this device, so there is nothing to show yet.',
     )
+  })
+
+  it('does not say that anything is shown of a page whose code could not be loaded', async () => {
+    reachable.value = false
+    const Missing = () => {
+      useMissingPage(true)
+      return null
+    }
+    await act(() =>
+      render(
+        h(QueryClientProvider, { client }, [
+          h(OfflineNotice, { path: '/goals' }),
+          h(Uses, { load: loads, name: 'userSettings' }),
+          h(Missing, {}),
+        ]),
+        root,
+      ),
+    )
+    await settle()
+    expect(text()).toBe('No connection to aurboda.example.')
   })
 
   it('follows the page to another one', async () => {

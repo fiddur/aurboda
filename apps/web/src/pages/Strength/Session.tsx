@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useLocation, useRoute } from 'preact-iso'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
@@ -10,24 +10,21 @@ import { useWeightUnit } from '../../components/useWeightUnit'
 import { useAccountStorage } from '../../state/account-storage'
 import { fetchActivityById } from '../../state/api'
 import { auth } from '../../state/auth'
+import { keptQueries } from '../../state/kept'
 import { retryUpTo } from '../../state/server-reach'
-import { isNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
 import { safeBackPath } from './backPath'
-import { detailUrl, sessionUrl, STRENGTH_TYPE } from './constants'
+import { detailUrl, sessionUrl } from './constants'
 import { clearLiveDraft, readLiveDraft, writeLiveDraft } from './draftStorage'
 import { timesFromActivity } from './formModel'
 import { LiveSession } from './LiveSession'
 import { PastSession } from './PastSession'
 import { liveBlocksFromPlan } from './planModel'
 import { useStrengthPlan } from './queries'
+import { isOver, savedMode } from './savedMode'
 import {
   blocksFromSets,
   isDirty,
-  isEditable,
-  isInProgress,
-  liveDraftFromServer,
-  loggedSetCount,
   newLiveDraft,
   planFromSession,
   type SessionDraft,
@@ -44,6 +41,8 @@ interface LiveState {
   notice?: string
 }
 
+const NEEDS_CONNECTION =
+  "This session can't go on without a connection, since its latest sets may not be on this device."
 const PLAN_GONE = 'That plan no longer exists. Starting an empty session.'
 
 const ReadOnlySession = ({
@@ -99,48 +98,6 @@ const OtherDraftNotice = ({ draft }: { draft: SessionDraft }) => (
   </div>
 )
 
-type SavedMode =
-  | { kind: 'loading' }
-  | { kind: 'error' }
-  | { kind: 'gone' }
-  | { kind: 'live'; draft: SessionDraft }
-  | { kind: 'other-draft'; draft: SessionDraft }
-  | { kind: 'read-only'; activity: Activity }
-  | { kind: 'edit'; activity: Activity }
-
-type ActivityQuery = Pick<UseQueryResult<{ activity: Activity }>, 'data' | 'error' | 'isLoading'>
-
-/** The server answers with a discarded session too, marked as deleted. */
-const isGone = ({ data, error }: ActivityQuery): boolean =>
-  data ? Boolean(data.activity.deleted_at) : isNotFound(error)
-
-/** Finished or discarded elsewhere, with nothing unsaved here. No answer from the server says neither. */
-const isOver = (local: SessionDraft, query: ActivityQuery): boolean =>
-  !isDirty(local) && (isGone(query) || (query.data ? !isInProgress(query.data.activity.data) : false))
-
-/** A dirty local draft of this session wins over the server copy; one of another session blocks it. */
-const liveMode = (id: string, activity: Activity, local: SessionDraft | undefined): SavedMode => {
-  if (local && isDirty(local)) {
-    if (local.id === id) return { draft: local, kind: 'live' }
-    if (loggedSetCount(local.blocks) > 0) return { draft: local, kind: 'other-draft' }
-  }
-  const start_time = activity.start_time.toISOString()
-  return { draft: liveDraftFromServer({ data: activity.data, id, start_time }), kind: 'live' }
-}
-
-const savedMode = (id: string, query: ActivityQuery, local: SessionDraft | undefined): SavedMode => {
-  if (query.isLoading) return { kind: 'loading' }
-  const activity = query.data?.activity
-  if (!activity || isGone(query)) {
-    if (local?.id === id && !isOver(local, query)) return { draft: local, kind: 'live' }
-    return { kind: isGone(query) ? 'gone' : 'error' }
-  }
-  if (isInProgress(activity.data)) return liveMode(id, activity, local)
-  return activity.activity_type === STRENGTH_TYPE && isEditable(activity, id)
-    ? { activity, kind: 'edit' }
-    : { activity, kind: 'read-only' }
-}
-
 const EndedSession = ({
   activity,
   back,
@@ -190,13 +147,15 @@ const SavedSession = ({
   back?: string
   onLive: (state: LiveState) => void
 }) => {
+  const queryKey = ['entity-detail', 'activity', id, 'strength']
   const query = useQuery({
     gcTime: 0,
     queryFn: () => fetchActivityById(id),
-    queryKey: ['entity-detail', 'activity', id, 'strength'],
+    queryKey,
     retry: retryUpTo(1),
     staleTime: 0,
   })
+  const kept = keptQueries.showsKept(queryKey)
   const storage = useAccountStorage()
   const [local, setLocal] = useState(() => readLiveDraft(storage))
   const forget = () => {
@@ -207,8 +166,8 @@ const SavedSession = ({
   const activity = query.data?.activity
   usePageTitle(activity?.title)
   const mode = useMemo(
-    () => savedMode(id, { data: query.data, error: query.error, isLoading: query.isLoading }, local),
-    [id, query.data, query.error, query.isLoading, local],
+    () => savedMode(id, { data: query.data, error: query.error, isLoading: query.isLoading, kept }, local),
+    [id, query.data, query.error, query.isLoading, kept, local],
   )
   const liveDraft = mode.kind === 'live' ? mode.draft : undefined
 
@@ -223,7 +182,9 @@ const SavedSession = ({
     case 'live':
       return <p class="loading">Loading…</p>
     case 'error':
-      return <p class="error">The session could not be loaded.</p>
+      return (
+        <p class="error">{mode.needsConnection ? NEEDS_CONNECTION : 'The session could not be loaded.'}</p>
+      )
     case 'gone':
       return <p class="error">This session is deleted.</p>
     case 'other-draft':

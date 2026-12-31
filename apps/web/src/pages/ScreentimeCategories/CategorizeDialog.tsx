@@ -10,6 +10,7 @@ import {
   fetchScreentimeCategoryById,
   updateScreentimeCategory,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { markRecategorizing } from './recategorization'
 import { appendRuleTerm, escapeRegexChars, suggestEntryTerm } from './rules'
 import { type AddedPattern, addedPattern } from './uncategorizedModel'
@@ -68,6 +69,7 @@ export function CategorizeDialog({
   const queryClient = useQueryClient()
   const ordered = flattenTree(buildCategoryTree(categories)).flatMap((node) => node.category ?? [])
   const suggested = suggestEntryTerm(app)
+  useHeldPage()
   const [customTerm, setCustomTerm] = useState('')
   const [selectedOption, setSelectedOption] = useState<'app' | 'title' | 'custom'>(
     suggested ? 'title' : 'app',

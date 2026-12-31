@@ -12,6 +12,8 @@ import { previewTimerSound, timerAudio } from '../../components/TimerPlayer/runn
 import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
 import { useAccountStorage } from '../../state/account-storage'
+import { updateActivity } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { keepScreenAwake } from '../../utils/keepAwake'
 import { formatMeasure } from '../../utils/measures'
 import { usePageTitle } from '../../utils/pageTitle'
@@ -35,6 +37,7 @@ import {
   createSaveQueue,
   discardLiveSession,
   finishLiveSession,
+  type LiveApi,
   type SaveStatus,
   saveLiveSession,
 } from './saveQueue'
@@ -174,6 +177,14 @@ const SessionIntro = ({ notice, planId }: { notice?: string; planId?: string }) 
   </>
 )
 
+/** The draft is never made from a kept copy, so what it saves is the newest there is. */
+const ownApi: LiveApi = {
+  ...liveApi,
+  update: async (id, body) => {
+    await updateActivity(id, body, { replaces_knowingly: true })
+  },
+}
+
 export const LiveSession = ({
   initial,
   notice,
@@ -198,6 +209,7 @@ export const LiveSession = ({
   const now = useNow(1000)
   const history = useSessionHistory(draft.id)
   useEffect(() => keepScreenAwake(), [])
+  useHeldPage()
 
   const navigation = useRef({ onId, route })
   navigation.current = { onId, route }
@@ -220,7 +232,7 @@ export const LiveSession = ({
         save: async () => {
           if (finishingRef.current) return
           const snapshot = draftRef.current
-          const id = await saveLiveSession(snapshot, liveApi, {
+          const id = await saveLiveSession(snapshot, ownApi, {
             dropPlan: () => {
               const { plan_id: _, ...rest } = draftRef.current
               store(rest)
@@ -342,7 +354,7 @@ export const LiveSession = ({
     void close(
       'finishing',
       async () => {
-        const id = await finishLiveSession(draftRef.current, liveApi, new Date().toISOString())
+        const id = await finishLiveSession(draftRef.current, ownApi, new Date().toISOString())
         return id ? summaryUrl(id) : '/strength/workouts'
       },
       'The session could not be finished. Your sets are kept on this device; try again.',

@@ -31,6 +31,7 @@ import {
   updateArticleDraft,
   uploadFeedImage,
 } from '../state/api'
+import { useHeldPage } from '../state/page-hold'
 import {
   blocksStillUploading,
   buildArticleBody,
@@ -569,6 +570,7 @@ export const ArticleEditorDialog = ({
 }) => {
   const queryClient = useQueryClient()
   const editing = post?.kind === 'article'
+  useHeldPage()
   const [initial] = useState(() => initialArticleEditorState(editing ? post : draft))
   const { data: selectors } = useQuery({
     queryFn: fetchCorrelationSelectors,

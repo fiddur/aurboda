@@ -96,7 +96,7 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/components/OfflineNotice.tsx',
-    line: 10,
+    line: 11,
     operations: [],
     reason: 'Names the server that can’t be reached; the web UI calls nothing with it',
   },

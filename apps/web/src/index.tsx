@@ -21,6 +21,7 @@ import { usePushReconcile } from './components/usePushReconcile.js'
 import { API_URL } from './config.js'
 import { handBackAuthToNative, isEmbedded, readNativeAuth } from './embed.js'
 import { lazyPage } from './lazyPage.js'
+import { watchStyles } from './missedStyles.js'
 import { NotFound } from './pages/_404.jsx'
 import {
   shouldShowGuestBar,
@@ -36,6 +37,7 @@ import { createConfirmRetry, markSessionUser } from './state/confirm.js'
 import { dropKept, keptQueries, lookAfterKept, pageRenewal } from './state/kept.js'
 import { followOtherTabs, leaveEndedSession, reloadStaleRestoredPages } from './state/leave-session.js'
 import { queryClient } from './state/queryClient.js'
+import { guardReplacing } from './state/replacing.js'
 import { reportAnswers, serverReach, watchConnection } from './state/server-reach.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
@@ -377,9 +379,11 @@ followOtherTabs()
 
 // Before the interceptor that sends a request again once confirmed: every answer is reported as it came.
 reportAnswers(axios, serverReach)
+watchStyles()
 watchConnection(serverReach)
 keptQueries.follow(queryClient)
 pageRenewal.follow(queryClient)
+guardReplacing(axios, pageRenewal)
 setStatusKeeper((ask) => keptQueries.withKept(['status'], ask))
 serverReach.onBack(() => void refreshStatus())
 lookAfterKept()

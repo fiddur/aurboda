@@ -23,6 +23,7 @@ import {
   type FoodItemEntity,
   updateMealApi,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { createDebouncedFlusher } from '../../utils/debouncedFlusher'
 import { usePageTitle } from '../../utils/pageTitle'
 import { recipeAddressFromText } from '../../utils/recipeAddress'
@@ -490,6 +491,9 @@ export function MealDetail() {
   const [items, setItems] = useState<FoodItemEdit[]>([])
   const [flags, setFlags] = useState<string[]>([])
   const [macros, setMacros] = useState<MacroValues>({})
+  /** The rest of an edit is saved a moment later, or as the page goes, so the page stays once there was one. */
+  const [edited, setEdited] = useState(false)
+  useHeldPage(edited)
 
   const [savedFlash, setSavedFlash] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -626,6 +630,7 @@ export function MealDetail() {
   const save = (body: UpdateMealBody) => {
     setSaveError(null)
     setAdded(null)
+    setEdited(true)
     for (const field of Object.keys(body)) latestSaveRef.current.set(field, body)
     unsavedRef.current = fieldsOf(unsavedRef.current, (field) => !(field in body))
     const saving = updateMutation.mutateAsync(body).then(
@@ -715,6 +720,7 @@ export function MealDetail() {
     const serialized = JSON.stringify(body)
     if (serialized === lastItemsBodyRef.current) return
     lastItemsBodyRef.current = serialized
+    setEdited(true)
     unsavedItemsRef.current = serialized
     setAdded(null)
     itemsFlusherRef.current.schedule(body)

@@ -102,10 +102,12 @@ export const softDeleteActivity = async (id: string): Promise<void> => {
 export const updateActivity = async (
   id: string,
   body: UpdateActivityBody,
+  { replaces_knowingly }: { replaces_knowingly?: true } = {},
 ): Promise<{ id: string | undefined }> => {
   const { token } = auth.value
   const response = await axios.patch<UpdateActivityResponse>(`${API_URL}/activities/${id}`, body, {
     headers: { Authorization: `Bearer ${token}` },
+    replaces_knowingly,
   })
   return { id: response.data.data?.id }
 }

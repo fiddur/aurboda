@@ -6,6 +6,7 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { useAccountStorage } from '../../state/account-storage'
 import { addActivity, updateActivity } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { detailUrl, STRENGTH_TYPE } from './constants'
 import { clearLogDraft, readLogDraft, writeLogDraft } from './draftStorage'
 import { defaultTimes, sessionInterval, type SessionTimes } from './formModel'
@@ -35,7 +36,9 @@ export const PastSession = ({
   const storage = useAccountStorage()
   const [initial] = useState(() => (edit ? undefined : readLogDraft(storage)))
   const [times, setTimes] = useState<SessionTimes>(() => edit?.times ?? initial ?? defaultTimes(new Date()))
-  const [blocks, setBlocks] = useState<ExerciseBlock[]>(() => edit?.blocks ?? initial?.blocks ?? [])
+  const [initialBlocks] = useState<ExerciseBlock[]>(() => edit?.blocks ?? initial?.blocks ?? [])
+  const [blocks, setBlocks] = useState(initialBlocks)
+  useHeldPage(blocks !== initialBlocks)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | undefined>()
 

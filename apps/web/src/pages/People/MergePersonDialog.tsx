@@ -14,6 +14,7 @@ import {
   personKey,
   restorePerson,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { birthdayLabel, filterPeople, type MergeSide, mergeSummary } from './people-view'
 import { personHref } from './PeopleList'
 import { offerUndo } from './undo'
@@ -234,6 +235,7 @@ function KeepStep({
 }
 
 export function MergePersonDialog({ person, onClose }: { person: PersonDetail; onClose: () => void }) {
+  useHeldPage()
   const [other, setOther] = useState<Person | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose

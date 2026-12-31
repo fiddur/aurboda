@@ -23,6 +23,7 @@ import {
   updateFoodItemPortionApi,
 } from '../../state/api/meals'
 import { auth } from '../../state/auth'
+import { pageRenewal } from '../../state/kept'
 import { OPEN_FOOD_FACTS_SOURCE, openFoodFactsProductUrl } from '../../utils/barcode'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
 import { usePageTitle } from '../../utils/pageTitle'
@@ -31,8 +32,11 @@ import { RecipeSourceBlock } from './RecipeSourceBlock'
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
 
+const mayReplace = () => pageRenewal.mayReplace(pageRenewal.visit())
+
 const updateFoodItemApi = async (id: string, body: Record<string, unknown>): Promise<ApiFoodItemDetail> => {
   const { token } = auth.value
+  await mayReplace()
   const res = await fetch(`${API_URL}/food-items/${id}`, {
     body: JSON.stringify(body),
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -57,6 +61,7 @@ const setIngredientsApi = async (
   ingredients: FoodItemIngredient[],
 ): Promise<ApiFoodItemDetail> => {
   const { token } = auth.value
+  await mayReplace()
   const res = await fetch(`${API_URL}/food-items/${id}/ingredients`, {
     body: JSON.stringify({ ingredients }),
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -108,6 +113,7 @@ const setSharedIconOverrideApi = async (id: string, icon: string | null): Promis
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           method: 'PUT',
         }
+  await mayReplace()
   const res = await fetch(`${API_URL}/food-items/${id}/override`, init)
   if (!res.ok) {
     const json = (await res.json().catch(() => ({}))) as { error?: string }
@@ -125,6 +131,7 @@ const setReferenceApi = async (id: string, referenceId: string | null): Promise<
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           method: 'PUT',
         }
+  await mayReplace()
   const res = await fetch(`${API_URL}/food-items/${id}/reference`, init)
   if (!res.ok) {
     const json = (await res.json().catch(() => ({}))) as { error?: string }

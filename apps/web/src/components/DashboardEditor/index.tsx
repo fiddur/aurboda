@@ -10,6 +10,7 @@ import { useState } from 'preact/hooks'
 
 import { tagList } from '../../pages/Journal/journal-list'
 import { fetchCorrelationSelectors } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { SPARKLINE_DEFAULT_COLOR } from '../../theme'
 import { getMetricDisplayName } from '../../utils/metricLabels'
 import { ActivityTypePicker } from '../ActivityTypePicker'
@@ -386,6 +387,7 @@ export function DashboardEditor({
   sharedBoard = false,
   widget: existingWidget,
 }: DashboardEditorProps) {
+  useHeldPage()
   const [selectedTemplate, setSelectedTemplate] = useState<WidgetTemplate | null>(
     () => (existingWidget && templateOf(existingWidget.type)) ?? null,
   )

@@ -15,6 +15,7 @@ import {
   updateActivity,
   updateStrengthPlan,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { retryUpTo } from '../../state/server-reach'
 import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
@@ -89,9 +90,11 @@ const PlanForm = ({
   const [name, setName] = useState(plan?.name ?? '')
   const [day, setDay] = useState(plan?.planned_for ?? '')
   const [note, setNote] = useState(plan?.note ?? '')
-  const [blocks, setBlocks] = useState<ExerciseBlock[]>(() =>
+  const [initialBlocks] = useState<ExerciseBlock[]>(() =>
     plan ? blocksFromPlan(plan.sets) : (source?.blocks ?? []),
   )
+  const [blocks, setBlocks] = useState(initialBlocks)
+  useHeldPage(blocks !== initialBlocks)
   const nameRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (fromSession) nameRef.current?.focus()

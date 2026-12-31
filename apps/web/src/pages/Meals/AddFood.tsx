@@ -21,6 +21,7 @@ import {
   fetchRecentRecipesApi,
   findFoodByBarcodeApi,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { usePageTitle } from '../../utils/pageTitle'
 import { rememberAdded, returnToMeal } from './addedNotice'
 import './addFood.scss'
@@ -346,6 +347,7 @@ function AddFoodToMeal({ mealId, label, mealType }: { mealId: string; label: str
   const [text, setText] = useState('')
   const [picked, setPicked] = useState<PickedFood | null>(null)
   const [recipeUrl, setRecipeUrl] = useState<string | null>(null)
+  useHeldPage(picked !== null || recipeUrl !== null)
   const fieldRef = useRef<HTMLInputElement>(null)
   const { add, error, item: tried, pending } = useAddToMeal(mealId)
   const search = useFoodSearch({

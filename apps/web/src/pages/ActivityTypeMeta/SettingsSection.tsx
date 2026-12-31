@@ -5,6 +5,7 @@ import { IconInput } from '../../components/IconInput'
 import { SaveCancelRow } from '../../components/SaveCancelRow'
 import { useSaveStatus } from '../../components/SaveStatusIndicator'
 import { type ActivityTypeDefinition, apiErrorMessage, updateActivityTypeDefinition } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { displayCategoryOptions } from '../../utils/displayCategories'
 import { suggestEmoji } from '../../utils/emojiLookup'
 import { changedSettings, parentTypeOptions, type TypeSettings } from './typeSettings'
@@ -30,6 +31,7 @@ export function SettingsSection({
   const shown = { ...current, ...draft }
   const changes = changedSettings(current, draft)
   const hasChanges = Object.keys(changes).length > 0
+  useHeldPage(hasChanges)
   useEffect(() => onUnsavedChange(hasChanges), [hasChanges, onUnsavedChange])
 
   const set = (patch: Partial<TypeSettings>) => setDraft((prev) => ({ ...prev, ...patch }))

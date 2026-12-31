@@ -8,10 +8,11 @@ cannot be reached, a page that is open shows that instead of an error, and a lin
 Where nothing of the page is kept, because it was never opened here or [is never kept](#what-is-kept-and-for-how-long),
 the line says that instead.
 
-The line goes away by itself once the server answers, and what the page shows is loaded again. A page that was
-opened from what was kept then starts over where it stood, so that a form in it has the server's values and not the
-old ones. It stays as it is if something was typed or chosen in it, or is running in it, and so does a page that
-had been loaded from the server before the connection was lost.
+The line goes away by itself once the server answers, and what the page shows is loaded again. If the server has
+something else than what was kept, a page that was opened from the kept copy then starts over where it stood, so
+that a form in it has the server's values and not the old ones. It stays as it is if something was typed, chosen or
+moved in it, or is running in it, and so does a page that had been loaded from the server before the connection was
+lost.
 
 ## What works, and what does not
 
@@ -19,11 +20,17 @@ had been loaded from the server before the connection was lost.
   a connection nothing is different: the server is always asked first, and a kept copy is never shown before its
   answer.
 - **The web app itself has to be open already.** Loading or reloading the site needs the connection.
+- **A page whose code is not on the device yet** says that it needs a connection, and opens by itself once there is
+  one.
 - **A day shows only what was loaded for that day** (Timeline, Data, Places, Meals, the journal's "on this day").
   A window that ends today, such as the last 30 days of Sleep, shows the last one that was loaded.
 - **Saving does not work, and is not saved up for later.** A save fails at once and says so. What already waited
   for the connection still does: a [journal](journal.md) entry's draft, and a
   [strength session](strength-logging.md) under way.
+- **An old copy does not replace newer data unasked.** A save from a page that was opened from what was kept first
+  waits for what the server has now. If that is something else, the page asks before it saves; **Cancel** saves
+  nothing. Two pages look after this themselves: a journal entry compares versions, and a strength session goes on
+  only from its own draft on the device, never from a kept copy.
 - Pictures, sound recordings and map tiles are not kept.
 
 ## What is kept, and for how long
@@ -49,6 +56,7 @@ All of it is in `apps/web/src/state/`:
 | `kept-answers.ts` | The database: reads, queued writes, tidying, deleting                                                                 |
 | `kept-queries.ts` | The TanStack Query persister that keeps answers and shows them, `withKept` for requests outside of it, `NOT_KEPT`     |
 | `page-renewal.ts` | When the page is mounted anew after a kept copy (`components/PageMain.tsx` does it), and `page-hold.ts` what stops it |
+| `replacing.ts`    | Has every PUT and PATCH from a page with a kept copy wait and ask                                                     |
 | `kept.ts`         | The instances the app uses, and whose answers they may keep                                                           |
 
 "Cannot be reached" is a request without an answer, or a 502, 503 or 504 that does not have the API's own JSON.
@@ -69,6 +77,13 @@ A new query is kept without doing anything. What to think of:
   `.catch(unlessUnreachable([]))`. Otherwise "nothing" replaces what was kept.
 - **A plain number for `retry`** keeps asking a server that is away: use `retryUpTo(1)`.
 - **Something that runs in a page without anything being typed** (a test, a timer, a recording) calls
-  `useHeldPage()`, or it is gone when the server is back and the page is mounted anew.
+  `useHeldPage()`, or it is gone when the server is back and the page is mounted anew. So does an open dialog, and an
+  editor that is changed by buttons or dragging outside a `<form>`: `useHeldPage(<has edits>)`. Typing, choosing and
+  the buttons of a form are seen without it.
+- **A PUT or PATCH with axios** is guarded without doing anything. One with `fetch` first awaits
+  `pageRenewal.mayReplace(pageRenewal.visit())`. A save that itself makes sure that nothing newer is lost says
+  `replaces_knowingly: true` in its axios options.
+- **A save nobody asked for** (a default carried over, a time zone taken from the browser) does not happen while
+  `keptQueries.showsKept(key)` says that what it was decided on is a kept copy.
 - **`setQueryData` does not change what is kept.** Only the server's answer to the query does, so invalidate the
   query after a save, as most pages do.

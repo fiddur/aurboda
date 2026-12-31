@@ -43,6 +43,7 @@ import {
   updateSharedDashboard,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { useHeldPage } from '../../state/page-hold'
 import { patchCachedSharedDashboard } from '../../state/sharedDashboardsCache'
 import { isNotFound, retryUnlessNotFound } from '../../utils/is-not-found'
 import { usePageTitle } from '../../utils/pageTitle'
@@ -57,6 +58,7 @@ const gridClass = (type: SectionType): string =>
 function OwnerSharedDashboard({ username, slug }: { username: string; slug: string }) {
   const queryClient = useQueryClient()
   const [isEditing, setIsEditing] = useState(readEditParam)
+  useHeldPage(isEditing)
   useEffect(clearEditParam, [])
 
   const listQuery = useQuery({

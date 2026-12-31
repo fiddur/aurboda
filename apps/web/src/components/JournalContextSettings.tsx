@@ -12,6 +12,7 @@ import {
   JOURNAL_LIST_KEY,
   updateUserSettings,
 } from '../state/api'
+import { useHeldPage } from '../state/page-hold'
 import { browserTimezone } from '../utils/browserTimezone'
 import { ActivityTypePicker } from './ActivityTypePicker'
 import {
@@ -482,6 +483,7 @@ export function JournalContextSettings({
   )
 
   const pending = autosaveStep(items, savedRef.current, true)
+  useHeldPage(pending.action !== 'none')
   const problem = pending.action === 'blocked' ? pending.problem : undefined
 
   return (

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks'
 import { SaveCancelRow } from '../../components/SaveCancelRow'
 import { useSaveStatus } from '../../components/SaveStatusIndicator'
 import { updateActivityTypeDefinition } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import {
   addItemField,
   removeItemField,
@@ -174,6 +175,7 @@ export function DataSchemaSection({
   }, [])
 
   const hasChanges = JSON.stringify(fields) !== currentJson
+  useHeldPage(hasChanges)
   useEffect(() => onUnsavedChange(hasChanges), [hasChanges, onUnsavedChange])
 
   return (

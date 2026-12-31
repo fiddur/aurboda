@@ -156,6 +156,23 @@ describe('the server answers', () => {
     expect(store.get('alice ["things"]')?.data).toBe('answer 1')
   })
 
+  it('does not keep the late answer to a request that another has replaced', async () => {
+    const { client, store } = setup()
+    const answers: ((data: string) => void)[] = []
+    const queryFn = () => new Promise<string>((resolve) => answers.push(resolve))
+    client.setQueryData(KEY, 'shown')
+    open(client, { queryFn, staleTime: 0 })
+    await settle()
+    void client.refetchQueries({ queryKey: KEY })
+    await settle()
+    expect(answers).toHaveLength(2)
+    answers[1]!('after the save')
+    await settle()
+    answers[0]!('before the save')
+    await settle()
+    expect(store.get('alice ["things"]')?.data).toBe('after the save')
+  })
+
   it('tries again where one request was lost, and shows that answer', async () => {
     const { client, keep, kept } = setup()
     keep(KEY, 'old')
@@ -422,7 +439,7 @@ describe('the server is back', () => {
   it('says when a query that had only a kept copy is answered, but not of one that was answered before', async () => {
     const { ask, back, client, goAway, keep, kept } = setup()
     const answered: unknown[] = []
-    kept.onFirstAnswer((query) => answered.push(query.queryKey[0]))
+    kept.onFirstAnswer((query, differs) => answered.push([query.queryKey[0], differs]))
     open(client, { queryFn: ask, queryKey: ['mine'] })
     await settle()
     keep(KEY, 'old')
@@ -437,8 +454,36 @@ describe('the server is back', () => {
     expect(answered).toEqual([])
     back()
     await settle()
-    expect(answered).toEqual(['things'])
+    expect(answered).toEqual([['things', true]])
     expect(onlyKept()).toEqual([])
+  })
+
+  it('says that nothing is new when the answer is what was kept', async () => {
+    const { back, client, goAway, keep, kept, state } = setup()
+    const differed: boolean[] = []
+    kept.onFirstAnswer((_query, differs) => differed.push(differs))
+    keep(KEY, { at: new Date(NOW), rows: [1] })
+    goAway()
+    open(client, {
+      queryFn: async () => {
+        if (state.away) throw noAnswer()
+        return { at: new Date(NOW), rows: [1] }
+      },
+    })
+    await settle()
+    expect(kept.showsKept(KEY)).toBe(true)
+    back()
+    await settle()
+    expect(differed).toEqual([false])
+    expect(kept.showsKept(KEY)).toBe(false)
+  })
+
+  it('takes what a page starts with, as loaded at 0, for a kept copy', async () => {
+    const { ask, client, goAway, kept } = setup()
+    goAway()
+    open(client, { initialData: 'cached', initialDataUpdatedAt: 0, queryFn: ask })
+    await settle()
+    expect(client.getQueryCache().findAll({ predicate: kept.onlyKept })).toHaveLength(1)
   })
 
   it('loads again what was given a kept copy just as it came back', async () => {

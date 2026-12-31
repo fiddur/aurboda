@@ -13,6 +13,7 @@ import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { fetchFoodItemDetailApi, importRecipeApi, previewRecipeApi } from '../state/api'
+import { useHeldPage } from '../state/page-hold'
 import { messageOf } from '../utils/messageOf'
 import { AtLeast } from './AtLeast'
 import {
@@ -548,6 +549,7 @@ export function RecipeCard({
   onAdd,
   onClose: onCloseWith,
 }: RecipeCardProps) {
+  useHeldPage()
   const {
     data: preview,
     error: previewError,

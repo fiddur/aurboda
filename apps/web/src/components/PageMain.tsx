@@ -1,12 +1,14 @@
 import type { ComponentChildren } from 'preact'
 
-import { useLayoutEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 
 import { pageRenewal } from '../state/kept'
 import { holdScroll } from '../utils/holdScroll'
 
 /** What a click changes in a form without an `input` or `change` event. */
 const CHANGED_BY_CLICK = '[aria-checked], [aria-pressed], form button'
+
+const ACTS = ['click', 'input']
 
 const onClick = (event: MouseEvent) => {
   if (event.target instanceof Element && event.target.closest(CHANGED_BY_CLICK)) pageRenewal.changed()
@@ -33,6 +35,13 @@ export const PageMain = ({ children, path }: { children: ComponentChildren; path
       ...(page ? [{ element: page, top: top.current.page }] : []),
     ])
   }, [round, path])
+
+  useEffect(() => {
+    for (const type of ACTS) document.addEventListener(type, pageRenewal.acted, true)
+    return () => {
+      for (const type of ACTS) document.removeEventListener(type, pageRenewal.acted, true)
+    }
+  }, [])
 
   /** A browser may say that a field was left as it goes with the page, and fields save when they are left. */
   const onFocusOut = (event: FocusEvent) => {

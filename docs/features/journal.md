@@ -48,7 +48,9 @@ optional end time, or **No time of day** with a date. It opens on "now".
   server has confirmed it. If a save never landed -- the tab closed offline, say --
   opening the entry again offers the draft: **Use it** or **Discard**. Drafts are kept
   per account and outlive a sign-out (an expired session must not lose the text), so
-  another account in the same browser is never offered them.
+  another account in the same browser is never offered them. A draft can also be used
+  while the entry itself can't be loaded; once it can, the draft is saved if the entry is
+  still the version it was made from, and is a conflict (below) if not.
 - **Conflicts**: if the entry changed elsewhere since you opened it (another tab or
   device), the save answers `409` and nothing is overwritten. The editor shows both
   texts and offers **Keep mine**, **Keep theirs** or **Keep both** (theirs, a `---`

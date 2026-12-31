@@ -57,6 +57,7 @@ vi.mock('./Templates', () => ({ useTemplates: () => ({ data: [] }) }))
 import { fetchNote, updateJournalEntry } from '../../state/api'
 import { isPageHeld } from '../../state/page-hold'
 import { serverReach } from '../../state/server-reach'
+import { formFromNote } from './entry-form'
 import { EntryEditor } from './EntryEditor'
 
 const note = (title: string, updated_at = '2026-12-01T10:00:00Z') =>
@@ -161,6 +162,91 @@ describe('an entry while the server cannot be reached', () => {
     await comeBack(note('Other'))
     expect(title()?.value).toBe('New')
     expect(fetchNote).not.toHaveBeenCalled()
+  })
+})
+
+describe('a draft taken up while its entry could not be loaded', () => {
+  const FIRST = '2026-12-01T10:00:00Z'
+  const LATER = '2026-12-02T10:00:00Z'
+  const keepDraft = (text: string, based_on?: string) => {
+    const form = { ...formFromNote(note(text)) }
+    mocks.stored.set(
+      'aurboda.journal.draft.n1',
+      JSON.stringify({ based_on, edited_at: Date.parse('2026-12-01T12:00:00Z'), form, key: 'n1' }),
+    )
+  }
+  const press = (label: string) =>
+    act(() => [...root.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
+  const openAway = async () => {
+    await goAway()
+    await open('n1')
+    await press('Use it')
+  }
+  const saved = () =>
+    vi.mocked(updateJournalEntry).mockResolvedValue({ kind: 'saved', note: note('Draft', LATER) })
+
+  it('is what the editor shows', async () => {
+    keepDraft('Draft', FIRST)
+    await openAway()
+    expect(title()?.value).toBe('Draft')
+  })
+
+  it('is saved over the version it was made from once the server is back', async () => {
+    keepDraft('Draft', FIRST)
+    await openAway()
+    await type('Draft and more')
+    saved()
+    await comeBack(note('First', FIRST))
+    expect(title()?.value).toBe('Draft and more')
+    expect(updateJournalEntry).toHaveBeenCalledExactlyOnceWith(
+      'n1',
+      expect.objectContaining({ expected_updated_at: FIRST, title: 'Draft and more' }),
+    )
+    expect(root.querySelector('.journal-offer, .journal-conflict')).toBeNull()
+  })
+
+  it.each([
+    ['another version', FIRST],
+    ['a version it does not know of', undefined],
+  ])('neither gives way to %s nor replaces it, but asks', async (_what, basedOn) => {
+    keepDraft('Draft', basedOn)
+    await openAway()
+    await comeBack(note('Theirs', LATER))
+    expect(title()?.value).toBe('Draft')
+    expect(updateJournalEntry).not.toHaveBeenCalled()
+    expect(root.querySelector('.journal-conflict')?.textContent).toContain('Theirs')
+    saved()
+    await press('Keep mine')
+    await settle()
+    expect(updateJournalEntry).toHaveBeenCalledExactlyOnceWith(
+      'n1',
+      expect.objectContaining({ expected_updated_at: LATER, title: 'Draft' }),
+    )
+  })
+
+  it('still asks when it was taken up twice before the server was back', async () => {
+    keepDraft('Draft', FIRST)
+    await openAway()
+    await act(() => render(null, root))
+    await open('n1')
+    await press('Use it')
+    await comeBack(note('Theirs', LATER))
+    expect(root.querySelector('.journal-conflict')).not.toBeNull()
+  })
+
+  it('is not replaced by an answer that was already on its way', async () => {
+    keepDraft('Draft', FIRST)
+    await goAway()
+    await open('n1')
+    let answer: (loaded: NoteDetail) => void = () => undefined
+    vi.mocked(fetchNote).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await act(() => serverReach.answered())
+    await press('Use it')
+    vi.mocked(fetchNote).mockResolvedValue(note('Theirs', LATER))
+    await act(() => answer(note('Theirs', LATER)))
+    await settle()
+    expect(title()?.value).toBe('Draft')
+    expect(root.querySelector('.journal-conflict')).not.toBeNull()
   })
 })
 

@@ -11,6 +11,7 @@ import {
 import type { KeptAnswer, KeptAnswers } from './kept-answers'
 import type { ServerReach } from './server-reach'
 
+import { sameData } from '../utils/sameData'
 import { isUnreachable } from './server-reach'
 
 declare module '@tanstack/react-query' {
@@ -88,6 +89,8 @@ export interface KeptQueriesDeps {
   user: () => string | undefined
 }
 
+type FirstAnswerListener = (query: Query, differs: boolean) => void
+
 export interface KeptQueries {
   persister: QueryPersister
   /** The same for a request outside TanStack Query. */
@@ -101,8 +104,10 @@ export interface KeptQueries {
    * it was lost.
    */
   onlyKept: (query: Query) => boolean
-  /** Calls `listener` when the server answers a query that was `onlyKept` until then. */
-  onFirstAnswer: (listener: (query: Query) => void) => () => void
+  /** Calls `listener` when the server answers a query that was `onlyKept` until then, with whether it says otherwise. */
+  onFirstAnswer: (listener: FirstAnswerListener) => () => void
+  /** Whether a query shows a kept copy now. Read while rendering, it renders again when that changes. */
+  showsKept: (key: QueryKey) => boolean
   /** Follows `client`'s queries, and loads what shows a kept copy again once the server answers. */
   follow: (client: QueryClient) => () => void
   /** The account changed: nothing is shown from a kept copy any more. */
@@ -136,7 +141,7 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
   const latestRun = new WeakMap<Query, object>()
   const landing = new WeakMap<Query, Copy>()
   const onlyKept = new WeakSet<Query>()
-  const firstAnswerListeners = new Set<(query: Query) => void>()
+  const firstAnswerListeners = new Set<FirstAnswerListener>()
 
   const mark = (hash: string, savedAt: number | undefined) => {
     if (shownFrom.value.get(hash) === savedAt) return
@@ -221,7 +226,8 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
     const held = heldBy(query, client)
     if (given.has(query)) return held
     const copy = newer(held, await readKept(user, key))
-    return copy && copy !== held ? { ...copy, first: true } : held
+    // What a page starts with as loaded at 0 is a copy of its own (the dashboard's), no answer either.
+    return copy && (copy !== held || copy.saved_at === 0) ? { ...copy, first: true } : held
   }
 
   const persister = async (
@@ -242,7 +248,8 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
       () => copyFor(query, context.client, user, key),
     )
     if (!outcome.kept) {
-      write(user, key, outcome.data)
+      // A run that another has replaced may have been answered before what was saved since.
+      if (latestRun.get(query) === run) write(user, key, outcome.data)
       return outcome.data
     }
     if (latestRun.get(query) === run) landing.set(query, outcome.kept)
@@ -261,11 +268,14 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
 
   const settle = (client: QueryClient, query: Query) => {
     const kept = landing.get(query)
+    const before = given.get(query)
     landing.delete(query)
     given.set(query, { data: query.state.data, saved_at: kept?.saved_at ?? query.state.dataUpdatedAt })
     mark(query.queryHash, kept?.saved_at)
     if (!kept) {
-      if (onlyKept.delete(query)) for (const listener of firstAnswerListeners) listener(query)
+      if (!onlyKept.delete(query)) return
+      const differs = !sameData(before?.data, query.state.data)
+      for (const listener of firstAnswerListeners) listener(query, differs)
       return
     }
     if (kept.first) onlyKept.add(query)
@@ -304,6 +314,7 @@ export const createKeptQueries = ({ answers, reach, user: currentUser }: KeptQue
     onlyKept: (query) => onlyKept.has(query),
     persister: persister as QueryPersister,
     shownFrom,
+    showsKept: (key) => shownFrom.value.has(hashKey(key)),
     withKept: async <T>(key: QueryKey, run: () => Promise<T>): Promise<T> => {
       const user = currentUser()
       if (user === undefined) return run()

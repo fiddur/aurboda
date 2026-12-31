@@ -3,6 +3,7 @@ import { useEffect, useReducer, useState } from 'preact/hooks'
 
 import { API_URL } from '../config'
 import { keptQueries } from '../state/kept'
+import { isPageMissing } from '../state/missing-page'
 import { serverReach } from '../state/server-reach'
 import { offlineText, shownState } from './offline-notice'
 import './PlanBanner.css'
@@ -18,7 +19,8 @@ const useActiveQueries = (): Query[] => {
 
 const Notice = ({ path }: { path: string }) => {
   const [trying, setTrying] = useState(false)
-  const shown = shownState(useActiveQueries(), keptQueries.shownFrom.value, path)
+  const active = useActiveQueries()
+  const shown = isPageMissing() ? 'waiting' : shownState(active, keptQueries.shownFrom.value, path)
 
   const tryAgain = async () => {
     setTrying(true)

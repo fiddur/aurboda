@@ -28,6 +28,7 @@ import {
   updateUserSettings,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { keptQueries } from '../../state/kept'
 import { retryUpTo } from '../../state/server-reach'
 import { muscleTiers } from '../ActivityTypeItem/catalogEntryView'
 import { SETS_PATH, STRENGTH_QUERY_KEYS, STRENGTH_TYPE } from './constants'
@@ -188,11 +189,12 @@ export const useStrengthPrefs = () => {
     queryKey: ['userSettings'],
     staleTime: FIVE_MIN,
   })
+  const kept = keptQueries.showsKept(['userSettings'])
   const [legacy] = useState(() => readLegacyPrefs())
   const [chosen, setChosen] = useState<Partial<Pick<StrengthPrefs, 'rest_s' | 'weight_step'>>>({})
 
   useEffect(() => {
-    if (!data || !user) return
+    if (!data || !user || kept) return
     void carryLegacyPrefs({
       onSaved: (settings) => queryClient.setQueryData(['userSettings'], settings),
       save: updateUserSettings,
@@ -200,7 +202,7 @@ export const useStrengthPrefs = () => {
       storage: browserStorage(),
       user,
     })
-  }, [data, user, queryClient])
+  }, [data, user, kept, queryClient])
 
   const save = (update: UpdateSettingsInput) =>
     updateUserSettings(update)
