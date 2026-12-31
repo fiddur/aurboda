@@ -56,9 +56,11 @@ const PG_CONNECTION_MESSAGES = new Set([
   'Query read timeout',
   'The server does not support SSL connections',
   'There was an error establishing an SSL connection',
-  'timeout exceeded when trying to connect',
   'timeout expired',
 ])
+
+/** `connection-budget.ts` adds what is exhausted to `pg-pool`'s own message. */
+const POOL_EXHAUSTED_MESSAGE = 'timeout exceeded when trying to connect'
 
 type ErrorFields = Error & { code?: unknown; isAxiosError?: unknown; response?: unknown; syscall?: unknown }
 
@@ -81,7 +83,8 @@ const isInternalError = (error: unknown): boolean =>
   (isDatabaseErrorLike(error) ||
     isSystemErrorLike(error) ||
     PROGRAMMING_ERRORS.has(error.name) ||
-    PG_CONNECTION_MESSAGES.has(error.message))
+    PG_CONNECTION_MESSAGES.has(error.message) ||
+    error.message.startsWith(POOL_EXHAUSTED_MESSAGE))
 
 export const isClientFacingError = (error: unknown): error is Error =>
   error instanceof Error &&
