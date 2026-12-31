@@ -207,9 +207,9 @@ Setting a new password, by a reset link or in Settings, removing it, or **Sign o
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
 page that set it stays signed in: the answer carries a new session token. When another tab of the browser
 has signed out or in to another account since, the page follows the browser instead: it goes to the login
-page, or loads again as that account. **API tokens**, **MCP
-sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
-**Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
+page, or loads again as that account. **Passkeys**, linked
+**sign-in providers**, **API tokens**, **MCP sign-ins** and **Health Bridge devices** keep working; remove any
+you do not recognise under **Settings**, where the MCP sign-ins are under **Settings → Connected apps**. A recovery sign-in without a new password (to add a passkey) ends nothing.
 The browsers that are signed out also stop getting push notifications ([how](features/notifications.md#browser-push)).
 
 A browser whose session was ended goes to the login page with "You were signed out", which says to try the

@@ -123,6 +123,10 @@ export const recoveryNoticeEmail = ({
   }
 }
 
+/** Signing out comes last: removing a passkey or a provider does not end a session made with it. */
+const ifNotYou = (steps: string): string =>
+  `If that was not you, sign in and go to Settings. There, change your password if you sign in with one, ${steps}, and last choose Sign out everywhere. Remove any API token or MCP connection you do not recognise too, and tell the server admin.`
+
 const ADDED_WAYS_IN = {
   passkey_added: {
     remove: 'delete the passkey',
@@ -146,7 +150,7 @@ export const wayInAddedEmail = ({
   const { remove, sentence, subject } = ADDED_WAYS_IN[change]
   const lines = [
     `${sentence(username)} It can be used to sign in, also after the password is changed or reset.`,
-    `If that was not you, sign in, choose Sign out everywhere under Settings, ${remove} there, change your password if you have one, and tell the server admin.`,
+    ifNotYou(remove),
   ]
   return {
     html: page(paragraphs(lines.map(escapeHtml))),
@@ -178,7 +182,7 @@ export const emailChangedNoticeEmail = ({
     kind === 'changed'
       ? `The new address cannot be used to recover the account before ${date}.`
       : `An address added now cannot be used to recover the account before ${date}.`,
-    'If that was not you, sign in, change the password (which signs out every other device) and set the address back under Settings, and tell the server admin.',
+    ifNotYou('remove any passkey or sign-in provider you do not recognise, set the address back'),
   ]
   return {
     html: page(paragraphs(lines.map(escapeHtml))),

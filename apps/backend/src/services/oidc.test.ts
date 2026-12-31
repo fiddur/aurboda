@@ -570,7 +570,7 @@ describe('OIDC flow service', () => {
     })
 
     test('signup creates the account through createAccount, links the identity and keeps the verified email', async () => {
-      const { service, startAndCallback, createAccount, memory, startEmailVerification, verifier } =
+      const { deps, service, startAndCallback, createAccount, memory, startEmailVerification, verifier } =
         signupSetup()
       const code = fragmentCode(await startAndCallback())
 
@@ -595,6 +595,7 @@ describe('OIDC flow service', () => {
       ])
       expect(memory.emails.get('ada')).toEqual({ email: 'ada.lovelace@example.com', verified: true })
       expect(startEmailVerification).not.toHaveBeenCalled()
+      expect(deps.wayInChanged).not.toHaveBeenCalled()
       expect(await service.signup({ code, username: 'ada2', verifier: verifier() })).toMatchObject({
         ok: false,
         status: 400,
@@ -949,6 +950,17 @@ describe('OIDC flow service', () => {
         ok: false,
         status: 400,
       })
+    })
+
+    test('an identity that another account links at the same moment is 409, and tells nobody', async () => {
+      const s = setup()
+      const code = await linkCode(s)
+      s.memory.store.insertOidcLink.mockResolvedValueOnce(null)
+      expect(await s.service.completeLink('ada', code, s.verifier())).toMatchObject({
+        ok: false,
+        status: 409,
+      })
+      expect(s.deps.wayInChanged).not.toHaveBeenCalled()
     })
 
     test('an identity linked to another user is 409, and to this user already is a success', async () => {

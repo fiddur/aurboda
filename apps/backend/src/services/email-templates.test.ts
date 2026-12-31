@@ -95,13 +95,13 @@ describe('messages', () => {
     expect(passkey.text).toBe(
       [
         'A passkey was just added to the Aurboda account <b>x</b>. It can be used to sign in, also after the password is changed or reset.',
-        'If that was not you, sign in, choose Sign out everywhere under Settings, delete the passkey there, change your password if you have one, and tell the server admin.',
+        'If that was not you, sign in and go to Settings. There, change your password if you sign in with one, delete the passkey, and last choose Sign out everywhere. Remove any API token or MCP connection you do not recognise too, and tell the server admin.',
       ].join('\n\n'),
     )
     expect(passkey.html).toContain('&lt;b&gt;x&lt;/b&gt;')
     const provider = wayInAddedEmail({ change: 'provider_linked', username: 'alice' })
     expect(provider.text).toContain('A sign-in provider was just linked to the Aurboda account alice.')
-    expect(provider.text).toContain('unlink the provider there')
+    expect(provider.text).toContain('unlink the provider, and last choose Sign out everywhere')
     for (const { html, text } of [passkey, provider]) {
       expect(text).not.toMatch(/https?:/)
       expect(html).not.toContain('href')
@@ -116,7 +116,7 @@ describe('messages', () => {
       [
         'The email address of the Aurboda account alice was just changed in Settings, away from this address.',
         'The new address cannot be used to recover the account before 28 December 2026.',
-        'If that was not you, sign in, change the password (which signs out every other device) and set the address back under Settings, and tell the server admin.',
+        'If that was not you, sign in and go to Settings. There, change your password if you sign in with one, remove any passkey or sign-in provider you do not recognise, set the address back, and last choose Sign out everywhere. Remove any API token or MCP connection you do not recognise too, and tell the server admin.',
       ].join('\n\n'),
     )
     const removed = emailChangedNoticeEmail({ kind: 'removed', recoveryFrom, username: '<b>x</b>' })

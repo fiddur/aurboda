@@ -574,9 +574,11 @@ describe('POST /webauthn/signup/verify', () => {
     const ensureUserAccount = vi.fn(async () => true)
     const setPasswordLogin = vi.fn(async () => true)
     const recordPasskeyCount = vi.fn(async () => {})
+    const wayInChanged = vi.fn(async () => {})
     const confirmations = createTestConfirmations({ auth: { createToken: () => 'fresh-token' } })
     const app = buildApp(webAuthn, {
       recordPasskeyCount,
+      wayInChanged,
       confirmations,
       centralDb: {
         addAdmin,
@@ -610,6 +612,7 @@ describe('POST /webauthn/signup/verify', () => {
     // The wire payload must not include the random password we generated.
     expect(JSON.stringify(res.body)).not.toMatch(/password/i)
     expect(recordPasskeyCount).toHaveBeenCalledWith('alice')
+    expect(wayInChanged).not.toHaveBeenCalled()
     expect(addAdmin).toHaveBeenCalledWith('alice')
     expect(ensureUserAccount).toHaveBeenCalledWith('alice', {
       createdAt: expect.any(Date),
