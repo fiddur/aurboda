@@ -602,6 +602,11 @@ published advisory does not turn open pull requests red. Versions forced on tran
 under `overrides` in `pnpm-workspace.yaml`, each with its reason, and the advisories the audit passes
 over until their upgrade lands are under `auditConfig.ignoreGhsas` there.
 
+The jobs that run the Android tests keep what Gradle and Robolectric download in a cache of their own,
+`android-tests-<hash of the build files>`, because Maven Central refuses runners that ask too much (429).
+The Android job of `ci.yml` saves it on `develop`, and every branch reads it. After a change to the build files, the last
+one is used and only what is new is downloaded.
+
 The generator behind the Kotlin models is a Java program that Dependabot does not see. Its version and
 SHA-256 are in `packages/api-spec/src/openapi-generator.ts`, which downloads it, checks it on every run and
 starts it. Another version changes the models.

@@ -53,7 +53,7 @@ export const createTrendsRouter = (authMiddleware: AnyMiddleware): TypedRouter =
       const journalError = journalChartError({ ...req.query, breakdown_fields })
       if (journalError) return res.status(400).json({ error: journalError, success: false })
 
-      const halfLifeDays = half_life_days ? parseInt(half_life_days, 10) : undefined
+      const halfLifeDays = half_life_days ? Number(half_life_days) : undefined
       const lookbackDays = lookback_days ? parseInt(lookback_days, 10) : undefined
 
       const customMetrics = await getCustomMetrics(user)

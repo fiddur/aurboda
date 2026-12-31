@@ -85,6 +85,22 @@ lost answer that can leave the first one there too, where it shows and can be de
 The pending list follows the queue as it changes: an entry queued by a submit, marked failed, or sent
 by Retry or by the background sync shows up or goes away without leaving the tab.
 
+**Whose an entry is.** An entry names the account it was added for (`PendingEntry.account`: the server's
+address and the user name) and is listed and sent only while the app is signed in to that account. After a
+sign-out it waits on the phone, also while another account is signed in. Once its own account is signed in again
+it is back in the list, and the next background sync or **Retry** sends it. **Account & server** says how many
+entries wait for which other account, never what is in them, with **Delete**. When the user name is the signed-in
+one and only the server's address differs, **Move to this account** is there too, for a server that got another
+address, also when nothing waits but a widget on the home screen was set up at that address and is not now
+(`accountsWithWidgetSettings`). The [timer widgets](#activity-timer-widgets)' timers that are still to be sent are
+counted, moved and deleted with them, and so are the readings of the [phone sensors](#phone-sensors), which it counts
+apart ("1 entry and 40 sensor readings wait for …"). A treadmill session is the account's that was signed in when the
+belt started. If the app was signed out then, it is the account's that is signed in when the session ends, or last was
+(`CredentialsManager.lastAccount`: signing out removes the token and keeps the server and the user name). Its note on
+the **Live** screen is the same account's, and **Move to this account** brings it along. What a version that did not
+name the account left queued goes to the account signed in at the update or, with none, to the first one to sign in
+after it.
+
 Like the web Add data form, the Add tab offers the built-in catalogues. The activity type picker lists
 the [activity type catalogue](features/activity-type-catalog.md)'s types not in use yet under
 **Built-in**, after your own (matched by name, display name or alias; variants are not listed), and a
@@ -95,6 +111,12 @@ the unit the metric is stored in preselected. A unit is sent only when another o
 queued metric keeps it. Both catalogues are cached, so the pickers offer them offline after one
 successful load; after logging a type or metric not in use yet, the tab reloads the lists, whether it was
 sent at once, by **Retry** in the pending list, or by the background sync.
+
+All these lists (your types and metrics, both catalogues, your people; `ActivityTypeCache.kt`) are those of the account
+that is signed in, or last was: they stay through a sign-out, are emptied when another account signs in, and are only
+ever stored through `CredentialsManager.whileSignedInTo`, so a load that was under way for one account does not leave its
+lists to the next. The timer widgets read their types and timers from them too, so their sync fetches the types when none
+are kept (`refillActivityTypes`).
 
 There are far more web pages than fit on a bottom bar, so the **More** tab is a
 hub (`MoreScreen.kt`, `moreMenu`) that shows the web's phone menu (☰). Its sections are not kept by
@@ -218,10 +240,13 @@ overridden, and a denied request records "off" so the user isn't re-prompted eve
 
 **The poll.** There is no FCM (the app ships on F-Droid): `NotificationWorker` is a periodic
 WorkManager job, every 15 minutes, that reads `GET /notifications?push_only=true&unread_only=true`
-after a stored high-water mark. The pure, unit-tested `decideCentralNotifications`
-(`CentralNotifications.kt`) picks the notifications created after the mark; the first run only
-records it, so turning delivery on doesn't dump the backlog (the old post poller's mark seeds
-it after an upgrade, so nothing that arrived since its last run is lost). One poll shows the newest
+after a stored high-water mark, one per account. The pure, unit-tested `decideCentralNotifications`
+(`CentralNotifications.kt`) picks the notifications created after the mark; an account's first run on
+the phone only records it, so turning delivery on or signing in to one more account doesn't dump the
+backlog. All it shows is a `confirm_wait` of the last three days, which has to reach every device. (The old post
+poller's mark seeds it after an upgrade, so nothing that arrived since its last run is lost, and
+`claimUnnamedMarks` gives the marks of a version that kept one per phone to the account that was signed in, or else to
+the first to sign in.) One poll shows the newest
 8 of them, and with those every `confirm_wait` (`notificationsOfOnePoll`). After a background
 sync succeeds, `SyncWorker` asks for one extra poll a minute later (`NotificationWorker.checkSoon`):
 an auto-share announces itself shortly after the activity lands and shares after the rule's
@@ -246,6 +271,22 @@ alerting again (`setOnlyAlertOnce`): a pending auto-share turns into "was shared
 shared" and loses its "Don't share" button. A server that predates `ids` ignores it and answers
 notifications that were not asked for; the app then leaves the shade alone. Notifications posted
 before this version carry no extras and are left as they are.
+
+**Signing out.** When the app is signed out, by **Log Out**, by a change of server or because the server
+refused its token ([Refused tokens](#refused-tokens-and-read-only-accounts)), everything it has shown for the
+account leaves the shade, and the same when another account signs in (`clearAccountNotifications`, called where
+`CredentialsManager` clears or replaces the account). A new token of the same account changes nothing. What is
+ongoing stays: the notification of a running timer, which its widget still shows too, and those of the sensors,
+the phone sensors and the timer sounds. So does "Signed out of Aurboda". When another account signs in, the running
+timer's notification and its sounds go too ("Whose a timer is" under [Activity timer widgets](#activity-timer-widgets)).
+The other [home-screen widgets](#home-screen-widgets) stop showing the account's values. A poll or an action button that was under
+way shows nothing afterwards: it posts through `CredentialsManager.whileSignedInTo`, under the same lock as the
+sign-out and only while the app is signed in to the account it asked for (server and user name). What it did not
+get to show is not marked as seen, so it comes after that account's next sign-in, also when another account was signed
+in meanwhile: each account has its own mark. What was already shown does not come back; it is still on the
+Notifications page. A poll that ends with nobody signed in clears once more, since Android lists a notification only a moment
+after it was posted. Entries of the Add tab that were not sent yet wait for their account ("Whose an entry is" under
+[Navigation](#navigation)).
 
 **Showing one.** Each notification shows its title and body on a channel per notification
 group (`notifications_<group>`, named after the group, e.g. "Feed"; a type the server lists
@@ -686,7 +727,8 @@ or a token a page handed back. Requests under way with the old token are answere
   once when it is open, otherwise on the next open. When background work (sync,
   the notification poll, a widget, the phone sensors) is the one refused, a
   "Signed out of Aurboda" notification says so, in its own **Sign-in** channel,
-  and goes away at the next sign-in. The embedded pages never tell
+  and goes away at the next sign-in. The account's other notifications leave the shade
+  ([Signing out](#notifications)). The embedded pages never tell
   the app about a `401` (they get the token through the auth bridge), so the app
   checks the stored token itself whenever the main screen resumes: the menu settings
   read (`GET /api/user/settings/menu`) is that check. Background sync that hits a `401` stops without a retry.
@@ -721,7 +763,8 @@ or a token a page handed back. Requests under way with the old token are answere
 
 The app leaves its sign-in store (`AurbodaSecurePrefs`) and the local ActivityWatch key out of Android's
 cloud backup and device transfer: both are encrypted with a key that never leaves the device, so a copy
-could not be read elsewhere. A restored or transferred install asks to sign in again. The stores with data
+could not be read elsewhere. A restored or transferred install asks to sign in again; Add entries and sensor readings
+that moved with it wait there for their account. The stores with data
 still queued for upload (`PendingDataStore`, the phone sensors' `PhoneSensors` and the timer widgets'
 `activity_timers`) are left out of cloud backup but move with a direct device transfer on Android 12 and
 newer. The last two hold their settings as well, so after a cloud restore the phone sensors are off until
@@ -781,7 +824,9 @@ are stored every five seconds, so they survive the system killing the service.
 The Live screen, also with Bluetooth off, keeps a note for a day for each session of a minute or more
 of movement that was not logged because the switch was off, until **Log it** logs it through the same
 queue or **Dismiss** removes the note. A logged session is confirmed by a note too, which the next
-session's end, **Dismiss** or a day removes.
+session's end, **Dismiss** or a day removes. A note names the account its session belongs to and is
+shown to, and logged for, that one only. One an older version left goes to the account signed in, or
+that last was.
 
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
@@ -798,6 +843,16 @@ Treadmill readings go to the backend only: writing the speed to Health Connect w
 `WRITE_SPEED` permission, which has to be declared in the Play Console first, so its card has no
 **Enable HC**.
 
+**Whose a sample is.** One run of the service belongs to one account, the one signed in when it started, or
+that last was, and sends only while the app is signed in to it. When another account signs in, the service ends
+as at a stop, except that what it has not sent is not sent any more, and starts anew with the same sensors
+(`SensorService.restart`). So the samples not yet sent, the beats an HRV is computed from, the charts, the step
+counts and the account's open treadmill session never go over to the next one. A sign-out alone, or the same account signing in
+again, leaves the service running; while signed out nothing goes to the backend and nothing is kept for later, but heart
+rate, HRV and steps still go to Health Connect. A stored treadmill session of another account, left by a process the
+system killed, ends when the service starts. The sensors, their auto-reconnect and **Log activity
+automatically** are the phone's, whoever is signed in.
+
 A sensor with auto-reconnect on is reconnected with backoff after a drop, and after a reboot or
 when Bluetooth comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect**, **Stop All
 Sensors** and the notification's stop action pause that: the sensor stays disconnected, through
@@ -809,7 +864,7 @@ keeps its setting throughout.
 The Sync tab's **Phone sensors** card (`ui/screens/PhoneSensorsCard.kt`) turns on recording of the
 phone's own light, pressure, temperature and humidity sensors, and the sound level through the
 microphone, as metrics, every 5 to 60 minutes. The
-settings and the queue of readings are per device, in `SharedPreferences` (`PhoneSensorStore.kt`).
+settings and the queue of readings are kept in `SharedPreferences` (`PhoneSensorStore.kt`).
 A foreground service of type `health` (`phonesensors/PhoneSensorService.kt`), woken by an inexact
 `AlarmManager` alarm (`PhoneSensorAlarmReceiver`), takes one reading per sensor
 (`PhoneSensorSampler.kt`) and sends the queue to `POST /metrics/bulk` (`PhoneSensorUpload.kt`);
@@ -819,6 +874,15 @@ only while the app is visible, so it falls back to `health` alone otherwise and 
 `PhoneSensorService.ensureRunning` on every resume to win the microphone back (a resume takes no
 reading of its own). It is separate from
 the BLE `SensorService`. See [phone-sensors.md](phone-sensors.md).
+
+**Whose a reading is.** The settings are the phone's: recording goes on through a sign-out, and when another account
+signs in. A reading is the account's that is signed in when it is taken, or that last was
+(`CredentialsManager.lastAccount`), and only that one is sent it and shown it on the card. So each account has its own
+queue, of up to 5000 readings, and its own latest readings, under `<server>/<user>/queue` and `<server>/<user>/latest` in
+the same preferences. What waits for an account goes out with the first reading after it has signed in again; until then
+**Account & server** counts it ("Whose an entry is" under [Navigation](#navigation)). What an older version kept, and what
+was read before any account was known, is under `queue` and `latest` alone. The next reading gives it to the account
+signed in, or that last was, and with neither the next sign-in does.
 
 ## Home-screen widgets
 
@@ -956,6 +1020,20 @@ Both refresh like the Challenge widget: a WorkManager worker (unique,
 `APPEND_OR_REPLACE`) enqueued by the provider's `onUpdate`/resize, hourly
 (`updatePeriodMillis`) and after every sync, so a sync that brings a new night
 refreshes Last night.
+
+**Whose data a widget shows.** That of the account that is signed in. When the app is signed out (by **Log Out**, by a
+change of server or because the server refused its token), and when an account signs in, `CredentialsManager` has Goals,
+Challenge, Metric and Last night load again at once (`refreshDataWidgets`). Signed out they show no values: "Sign in to
+Aurboda to see …", with the name of the metric or challenge above it, and Goals "No goals to show. Tap to open Aurboda."
+Such a refresh does not wait for one under way (`REPLACE`), but for Goals, whose list the launcher loads: there one
+under way, which gives up after a minute without an answer, ends first. What a refresh has loaded is drawn, and the
+challenge a widget moves on to stored, only through `CredentialsManager.whileSignedInTo`, so one that was under way
+for an account leaves nothing on the widgets afterwards.
+Which metric or challenge a widget shows is each account's own choice: when another account signs in, the first one's is
+put away under its name in the same preferences (`metric_widget`, `challenge_widget`), as the timers are ("Whose a timer
+is" under [Activity timer widgets](#activity-timer-widgets)), and a widget the new one has not set up says "Tap to pick a
+metric" or "Tap to choose a challenge". After a change of the server's address the same person is another account too:
+**Account & server** then offers **Move to this account** (see "Whose an entry is" under [Navigation](#navigation)).
 
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they
@@ -1097,8 +1175,22 @@ place on the chronometer ("Next gong at 4:00", "Ends at 12:00"), a counting chro
 (its types and switches), `timers` (the records the server does not have in their final state yet),
 `last_<widgetId>` (the widget's latest finished record, for the Saved, Logged and Undo display) and `totals`.
 Every read-modify-write holds one lock and commits. Removing a widget drops its config and last result and
-discards its running timer; its finished runs still waiting to be sent are still sent. The timers do not use the
+discards the running timer of the account that is signed in; its finished runs still waiting to be sent are still sent. The timers do not use the
 Add tab's pending queue.
+
+**Whose a timer is.** All of that is one account's, the one signed in or that last was (`account` in the same file). A
+sign-out changes nothing: the widgets go on, and what they log is sent after the account's next sign-in. When
+another account signs in, `showWidgetsOf` (`WidgetAccount.kt`) puts it all away under the first one's name
+(`<server>/<user>/timers` and so on) and that of the new one in place, so each account has its own widget settings,
+timers and totals: a widget it has not set up says "Tap to choose an activity". The sounds stop, and a broadcast draws
+the widgets and the notifications again (`changeWidgetAccount`, called by `CredentialsManager.saveCredentials`). A timer
+that was running goes on without them, on the server too when that has it; when its account is back, so are the widget and
+the notification, not the sounds, and what was not sent is sent. If the widget was removed meanwhile, the timer runs on
+at the server, and the next widget set up for its type takes it over. A sync under way for the first account stores what it learns
+with that account. **Account & server** counts what is still to be sent (see "Whose an entry is" under
+[Navigation](#navigation)); **Delete** there also deletes on the server what already is there, once its account signs in
+again, and **Move to this account** there brings the settings of all widgets too, except for a widget already set up
+again. What an older version stored is the account's that is signed in at the update, or last was.
 
 ## Update channels
 
@@ -1170,11 +1262,14 @@ for a branch (_Actions → Android emulator → Run workflow_). It is not a requ
 The job builds the backend image from the same commit, starts it with a throwaway PostGIS
 (`tryouts/docker-compose.yml`) on port 8080 and signs up the user `emulator`. It then builds the
 `github` debug APK and its tests, boots an API 34 `google_apis` x86_64 emulator (Pixel 6 profile,
-AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the server, user and
+made anew for each run: a cached one saved no time and took 2.3 GB per pull request) and runs
+`connectedGithubDebugAndroidTest` with the server, user and
 password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`,
 so the login screenshots show the "Not encrypted" line under the server URL
 ([Server URL and unencrypted servers](#server-url-and-unencrypted-servers)).
 That server carries no app, so no update prompt covers the screens; `UpdateTest` has a run of its own at the end.
+Each test makes its Compose rule with `effectsOnTheMainThread()` and waits with `waitUntil`, `settle` or `letRun`, not with
+a plain sleep, in which the app's effects stand still.
 
 `SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
 `example.invalid` to show the no-provider sentence (`login-no-provider`), then the username
@@ -1187,7 +1282,8 @@ that the app renewed its session after the login, presses **Sign out everywhere*
 **Strength** in the place of Home on it (`tabs-chosen`; the bar must follow without the page being left), opens that tab
 (`chosen-tab`) and puts the usual tabs back over the API, and
 then stores a token the server refuses and brings the app
-back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
+back to the front, which lands on the login screen with the signed-out message (`signed-out`) and takes a
+notification out of the shade, but not an ongoing one such as a running timer's, with
 a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
 Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
@@ -1216,8 +1312,8 @@ origin.
 passkey with the software authenticator (the server refuses to turn passwords off for an admin
 without another way in), signs up a fresh password-only `pw…` account and turns the switch off
 (`PATCH /admin/sign-in-settings`). In the app the `pw…` account logs in with its password and lands
-on Settings with the notice to add another way in (`add-method`); after **Log Out** on
-**More → Account & server**, the admin's password is turned away with the server's sentence and the
+on Settings with the notice to add another way in (`add-method`). **More → Account & server** says that an
+entry the test queued for the admin waits (`another-account-waits`); after **Log Out** there, the admin's password is turned away with the server's sentence and the
 app stays signed out (`refused`; its screenshots are prefixed `password-off-`). The switch is turned
 back on in a `finally`, and the test fails when that does not work, so the other tests find it on.
 

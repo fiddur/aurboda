@@ -49,9 +49,10 @@ No password is involved at any point.
 Behind the scenes, the backend creates the Postgres role with a random
 internal password the user never sees, and marks the password as not a way
 in (`password_login = false`). Login is always passkey-only for these users,
-so deleting the account's last passkey is refused while it has no provider
-link (see [the last login method](sso.md#the-last-login-method)) and no
-password set through the emailed [password reset](account-recovery.md).
+so deleting the account's last passkey is refused while it has no link to a
+provider that is turned on (see
+[the last login method](sso.md#the-last-login-method)) and no password set
+through the emailed [password reset](account-recovery.md).
 Accounts that signed up with a passkey before this was recorded still count
 the unknown password as a way in: that cannot be told apart from a real
 password after the fact, so they are not backfilled.
@@ -84,6 +85,13 @@ against the server's domain (its **Relying Party ID**).
 A user can register multiple passkeys (e.g. one in 1Password and one
 device-bound on Android), and we recommend doing so for resilience —
 see Recovery below.
+
+Each time a passkey is added this way, a mail about it goes to the account's
+verified email address, and the audit log records "Passkey added" with its
+nickname. Deleting one is recorded there too, without a mail. A passkey keeps
+working after the password is changed or reset, so delete one you do not
+recognise, and then choose **Sign out everywhere**: deleting it does not end a
+session made with it.
 
 ### Creating passkeys in the Android app
 

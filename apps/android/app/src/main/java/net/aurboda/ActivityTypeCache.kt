@@ -24,6 +24,22 @@ val defaultActivityTypes = listOf(
     ActivityTypeDefinition(name = "rest", displayName = "Rest", isBuiltin = true),
 )
 
+/** Keeps [items] unless another account, or nobody, is signed in by now, or the store that says so cannot be read. */
+private inline fun <reified T> cacheList(context: Context, credentials: CredentialsManager.Credentials, key: String, items: List<T>) {
+    val json = appJson.encodeToString(items)
+    try {
+        CredentialsManager.whileSignedInTo(context, credentials) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(key, json).apply()
+            Log.d(TAG, "Cached ${items.size} $key")
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Not caching $key", e)
+    }
+}
+
+fun hasCachedActivityTypes(context: Context): Boolean =
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(TYPES_KEY)
+
 fun getCachedActivityTypes(context: Context): List<ActivityTypeDefinition> {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val json = prefs.getString(TYPES_KEY, null) ?: return defaultActivityTypes
@@ -35,11 +51,8 @@ fun getCachedActivityTypes(context: Context): List<ActivityTypeDefinition> {
     }
 }
 
-fun cacheActivityTypes(context: Context, types: List<ActivityTypeDefinition>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putString(TYPES_KEY, appJson.encodeToString(types)).apply()
-    Log.d(TAG, "Cached ${types.size} activity types")
-}
+fun cacheActivityTypes(context: Context, credentials: CredentialsManager.Credentials, types: List<ActivityTypeDefinition>) =
+    cacheList(context, credentials, TYPES_KEY, types)
 
 fun getCachedCustomMetrics(context: Context): List<CustomMetricDefinition> {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -52,11 +65,8 @@ fun getCachedCustomMetrics(context: Context): List<CustomMetricDefinition> {
     }
 }
 
-fun cacheCustomMetrics(context: Context, metrics: List<CustomMetricDefinition>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putString(CUSTOM_METRICS_KEY, appJson.encodeToString(metrics)).apply()
-    Log.d(TAG, "Cached ${metrics.size} custom metrics")
-}
+fun cacheCustomMetrics(context: Context, credentials: CredentialsManager.Credentials, metrics: List<CustomMetricDefinition>) =
+    cacheList(context, credentials, CUSTOM_METRICS_KEY, metrics)
 
 fun getCachedActivityTypeCatalog(context: Context): List<CatalogActivityType> {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -69,11 +79,8 @@ fun getCachedActivityTypeCatalog(context: Context): List<CatalogActivityType> {
     }
 }
 
-fun cacheActivityTypeCatalog(context: Context, entries: List<CatalogActivityType>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putString(ACTIVITY_TYPE_CATALOG_KEY, appJson.encodeToString(entries)).apply()
-    Log.d(TAG, "Cached ${entries.size} activity type catalogue entries")
-}
+fun cacheActivityTypeCatalog(context: Context, credentials: CredentialsManager.Credentials, entries: List<CatalogActivityType>) =
+    cacheList(context, credentials, ACTIVITY_TYPE_CATALOG_KEY, entries)
 
 fun getCachedMetricCatalog(context: Context): List<CatalogMetric> {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -86,11 +93,8 @@ fun getCachedMetricCatalog(context: Context): List<CatalogMetric> {
     }
 }
 
-fun cacheMetricCatalog(context: Context, entries: List<CatalogMetric>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putString(METRIC_CATALOG_KEY, appJson.encodeToString(entries)).apply()
-    Log.d(TAG, "Cached ${entries.size} metric catalogue entries")
-}
+fun cacheMetricCatalog(context: Context, credentials: CredentialsManager.Credentials, entries: List<CatalogMetric>) =
+    cacheList(context, credentials, METRIC_CATALOG_KEY, entries)
 
 fun getCachedPeople(context: Context): List<PersonOption> {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -105,12 +109,16 @@ fun getCachedPeople(context: Context): List<PersonOption> {
 
 private val peopleVersion = MutableStateFlow(0)
 
-/** Moves on with every [cachePeople], so an open screen can read the cache again. */
+/** Moves on with every [cachePeople] and [clearCachedLists], so an open screen can read the cache again. */
 val cachedPeopleVersion: StateFlow<Int> = peopleVersion.asStateFlow()
 
-fun cachePeople(context: Context, people: List<PersonOption>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putString(PEOPLE_KEY, appJson.encodeToString(people)).apply()
+fun cachePeople(context: Context, credentials: CredentialsManager.Credentials, people: List<PersonOption>) {
+    cacheList(context, credentials, PEOPLE_KEY, people)
     peopleVersion.update { it + 1 }
-    Log.d(TAG, "Cached ${people.size} people")
+}
+
+/** The lists are those of the account signed in now, or that last was (see [CredentialsManager.saveCredentials]). */
+fun clearCachedLists(context: Context) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+    peopleVersion.update { it + 1 }
 }

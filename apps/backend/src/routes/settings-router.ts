@@ -1,6 +1,9 @@
 import {
   type BaseResponse,
   goalHistoryQuerySchema,
+  type GoalPreviewBody,
+  goalPreviewBodySchema,
+  type GoalPreviewResponse,
   type GoalHistoryQuery,
   type GoalHistoryResponse,
   type GoalsProgressResponse,
@@ -17,7 +20,7 @@ import {
 
 import { getGoalHistory } from '../services/goal-history.ts'
 import { getGoalStreaks, getWidgetGoalsProgress } from '../services/goal-streaks.ts'
-import { getGoalsProgress } from '../services/goals.ts'
+import { getGoalPreview, getGoalsProgress } from '../services/goals.ts'
 import {
   getMenuSettings,
   getSettingsResponse,
@@ -77,6 +80,15 @@ export const createSettingsRouter = (
     async (req, res) => {
       const mapping = await setTagMapping(req.user!, req.params.tag_key, req.body.name, req.body.icon)
       res.json({ mapping, success: true })
+    },
+  )
+
+  router.post<Record<string, never>, GoalPreviewResponse, GoalPreviewBody>(
+    '/goals/preview',
+    authMiddleware,
+    validateBody(goalPreviewBodySchema),
+    async (req, res) => {
+      res.json({ ...(await getGoalPreview(req.user!, req.body)), success: true })
     },
   )
 

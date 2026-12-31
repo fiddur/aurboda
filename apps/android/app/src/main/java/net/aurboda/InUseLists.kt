@@ -13,8 +13,7 @@ import io.ktor.client.HttpClient
 suspend fun refreshInUseLists(
     context: Context,
     httpClient: HttpClient,
-    apiUrl: String,
-    authToken: String,
+    credentials: CredentialsManager.Credentials,
     sent: List<PendingPayload>,
     activityTypes: List<ActivityTypeDefinition>,
 ): Boolean {
@@ -25,28 +24,34 @@ suspend fun refreshInUseLists(
         getCachedActivityTypeCatalog(context),
         getCachedMetricCatalog(context),
     )
-    if (adoptions.activityTypes) {
-        val types = fetchActivityTypes(httpClient, apiUrl, authToken)
-        if (types is DataResult.Success) cacheActivityTypes(context, types.data)
-        val typeCatalog = fetchActivityTypeCatalog(httpClient, apiUrl, authToken)
-        if (typeCatalog is DataResult.Success) cacheActivityTypeCatalog(context, typeCatalog.data)
-    }
+    if (adoptions.activityTypes) refreshActivityTypes(context, httpClient, credentials)
     if (adoptions.metrics) {
-        val metrics = fetchCustomMetrics(httpClient, apiUrl, authToken)
-        if (metrics is DataResult.Success) cacheCustomMetrics(context, metrics.data)
-        val metricCatalog = fetchMetricCatalog(httpClient, apiUrl, authToken)
-        if (metricCatalog is DataResult.Success) cacheMetricCatalog(context, metricCatalog.data)
+        val metrics = fetchCustomMetrics(httpClient, credentials.apiUrl, credentials.authToken)
+        if (metrics is DataResult.Success) cacheCustomMetrics(context, credentials, metrics.data)
+        val metricCatalog = fetchMetricCatalog(httpClient, credentials.apiUrl, credentials.authToken)
+        if (metricCatalog is DataResult.Success) cacheMetricCatalog(context, credentials, metricCatalog.data)
     }
     return adoptions.activityTypes || adoptions.metrics
+}
+
+private suspend fun refreshActivityTypes(context: Context, httpClient: HttpClient, credentials: CredentialsManager.Credentials) {
+    val types = fetchActivityTypes(httpClient, credentials.apiUrl, credentials.authToken)
+    if (types is DataResult.Success) cacheActivityTypes(context, credentials, types.data)
+    val typeCatalog = fetchActivityTypeCatalog(httpClient, credentials.apiUrl, credentials.authToken)
+    if (typeCatalog is DataResult.Success) cacheActivityTypeCatalog(context, credentials, typeCatalog.data)
+}
+
+/** Fetch the activity types when none are kept, as after [clearCachedLists]: the timer widgets only read them. */
+suspend fun refillActivityTypes(context: Context, httpClient: HttpClient, credentials: CredentialsManager.Credentials) {
+    if (!hasCachedActivityTypes(context)) refreshActivityTypes(context, httpClient, credentials)
 }
 
 /** Refetch the people the With picker offers. A failed fetch keeps the cache as it is. */
 suspend fun refreshCachedPeople(
     context: Context,
     httpClient: HttpClient,
-    apiUrl: String,
-    authToken: String,
+    credentials: CredentialsManager.Credentials,
 ) {
-    val people = fetchPeople(httpClient, apiUrl, authToken)
-    if (people is DataResult.Success) cachePeople(context, people.data)
+    val people = fetchPeople(httpClient, credentials.apiUrl, credentials.authToken)
+    if (people is DataResult.Success) cachePeople(context, credentials, people.data)
 }

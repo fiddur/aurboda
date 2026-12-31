@@ -455,6 +455,10 @@ export const oidcLinkSchema = z
     id: z.uuid(),
     last_login_at: iso8601DateTimeSchema.nullable(),
     provider_display_name: z.string(),
+    provider_enabled: z.boolean().meta({
+      description:
+        'Whether the provider is turned on. While it is off the link cannot be used to log in, and login_methods does not count it',
+    }),
     provider_id: oidcProviderIdSchema,
   })
   .meta({ description: "A sign-in provider identity linked to the user's account", id: 'OidcLink' })
@@ -466,7 +470,7 @@ export const oidcLinksResponseSchema = baseResponseSchema
     links: z.array(oidcLinkSchema),
     login_methods: z.number().int().meta({
       description:
-        'How many ways the user can log in: the password (unless the account was created through a provider), each passkey and each link. The last one cannot be removed',
+        'How many ways the user can log in: the password (unless the account was created through a provider), each passkey and each link to a provider that is turned on. The last one cannot be removed',
     }),
   })
   .meta({ id: 'OidcLinksResponse' })

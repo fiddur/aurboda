@@ -8,6 +8,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import net.aurboda.AccountName
 import net.aurboda.PendingActivityPayload
 import java.time.Instant
 import java.time.ZoneId
@@ -27,7 +28,8 @@ const val TREADMILL_WALK_TYPE = "walking"
 /**
  * [last_active_millis] is the last moving reading, or the first zero right after one. The activity
  * ends there, so the pause that ends a session is never part of it. A zero that follows a dropout
- * does not count: the belt may have stopped at any time in the gap.
+ * does not count: the belt may have stopped at any time in the gap. [account] is the one signed in
+ * when the belt started: null with nobody signed in, and in a session an older version stored.
  */
 @Serializable
 data class TreadmillSession(
@@ -38,6 +40,7 @@ data class TreadmillSession(
   val moving_millis: Long = 0,
   val fast_millis: Long = 0,
   val distance_meters: Double = 0.0,
+  val account: AccountName? = null,
 )
 
 data class FinishedTreadmillSession(
@@ -46,9 +49,13 @@ data class FinishedTreadmillSession(
   val moving_millis: Long,
   val fast_millis: Long,
   val distance_meters: Double,
+  val account: AccountName?,
 )
 
-/** What was done with a session that qualified for an activity. [logged] means queued, not yet sent. */
+/**
+ * What was done with a session that qualified for an activity. [logged] means queued, not yet sent. [account] is the
+ * only one it is shown to and logged for: null in one an older version stored, until [TreadmillAutoLogPrefs.moveOutcomes].
+ */
 @Serializable
 data class TreadmillSessionOutcome(
   val start_millis: Long,
@@ -57,6 +64,7 @@ data class TreadmillSessionOutcome(
   val fast_millis: Long,
   val distance_meters: Double,
   val logged: Boolean,
+  val account: AccountName? = null,
 )
 
 data class AutoLogStep(
@@ -77,6 +85,7 @@ private fun TreadmillSession.finish() =
     moving_millis = moving_millis,
     fast_millis = fast_millis,
     distance_meters = distance_meters,
+    account = account,
   )
 
 private fun TreadmillSession.next(
@@ -101,6 +110,7 @@ private fun TreadmillSession.next(
 private fun startedSession(
   timestampMillis: Long,
   kmh: Float,
+  account: () -> AccountName?,
 ): TreadmillSession? =
   if (kmh > 0f) {
     TreadmillSession(
@@ -108,18 +118,21 @@ private fun startedSession(
       last_active_millis = timestampMillis,
       last_reading_millis = timestampMillis,
       last_speed_kmh = kmh,
+      account = account(),
     )
   } else {
     null
   }
 
+/** [account] is asked for only when the reading starts a session. */
 fun onTreadmillSpeed(
   session: TreadmillSession?,
   timestampMillis: Long,
   kmh: Float,
+  account: () -> AccountName?,
 ): AutoLogStep {
   val ticked = onTreadmillTick(session, timestampMillis)
-  val next = ticked.session?.next(timestampMillis, kmh) ?: startedSession(timestampMillis, kmh)
+  val next = ticked.session?.next(timestampMillis, kmh) ?: startedSession(timestampMillis, kmh, account)
   return AutoLogStep(next, ticked.finished)
 }
 
@@ -154,7 +167,8 @@ fun onTreadmillSpeed(
   address: String,
   timestampMillis: Long,
   kmh: Float,
-): AutoLogSteps = sessions.after(address, onTreadmillSpeed(sessions[address], timestampMillis, kmh))
+  account: () -> AccountName?,
+): AutoLogSteps = sessions.after(address, onTreadmillSpeed(sessions[address], timestampMillis, kmh, account))
 
 fun onTreadmillsTick(
   sessions: Map<String, TreadmillSession>,
@@ -167,6 +181,12 @@ fun onTreadmillGone(
 ): AutoLogSteps = sessions.after(address, onTreadmillGone(sessions[address]))
 
 fun onTreadmillsGone(sessions: Map<String, TreadmillSession>): AutoLogSteps = sessions.eachAfter { onTreadmillGone(it) }
+
+/** Ends the stored sessions of others than [account], whose belt would carry them on. */
+fun onTreadmillsRestored(
+  sessions: Map<String, TreadmillSession>,
+  account: AccountName?,
+): AutoLogSteps = sessions.eachAfter { if (it.account == null || it.account == account) AutoLogStep(it) else onTreadmillGone(it) }
 
 fun earliestStart(sessions: Map<String, TreadmillSession>): Long? = sessions.values.minOfOrNull { it.start_millis }
 
@@ -204,6 +224,7 @@ fun treadmillSessionOutcome(
       fast_millis = finished.fast_millis,
       distance_meters = finished.distance_meters,
       logged = logged,
+      account = finished.account,
     )
   }
 
@@ -214,6 +235,7 @@ fun TreadmillSessionOutcome.finished() =
     moving_millis = moving_millis,
     fast_millis = fast_millis,
     distance_meters = distance_meters,
+    account = account,
   )
 
 /** The outcome once the user logs it, with the activity to queue. Null when it is logged already. */
@@ -232,12 +254,12 @@ fun shownOutcomes(
     .filter { nowMillis - it.end_millis <= AUTO_LOG_OUTCOME_SHOWN_MS }
     .sortedBy { it.end_millis }
 
-/** Sessions still to log are kept, while only the latest logged one is confirmed. */
+/** Sessions still to log are kept, while of each account's logged ones only the latest is confirmed. */
 fun outcomesAfterSession(
   outcomes: List<TreadmillSessionOutcome>,
   ended: TreadmillSessionOutcome,
   nowMillis: Long,
-): List<TreadmillSessionOutcome> = shownOutcomes(outcomes, nowMillis).filterNot { it.logged } + ended
+): List<TreadmillSessionOutcome> = shownOutcomes(outcomes, nowMillis).filterNot { it.logged && it.account == ended.account } + ended
 
 /** Null when [missed] is logged already or no longer in [outcomes], so a second tap logs nothing. */
 fun outcomesAfterLogging(
@@ -371,6 +393,16 @@ object TreadmillAutoLogPrefs {
     val shown = shownOutcomes(stored, nowMillis)
     if (shown.size != stored.size) saveOutcomes(context, shown)
     return shown
+  }
+
+  /** Gives [to] the outcomes of [from] or, with null, those that name no account. */
+  fun moveOutcomes(
+    context: Context,
+    from: AccountName?,
+    to: AccountName,
+  ) {
+    val stored = outcomes(context)
+    if (stored.any { it.account == from }) saveOutcomes(context, stored.map { if (it.account == from) it.copy(account = to) else it })
   }
 
   /** Returns the call that stops it, which holds the listener: SharedPreferences keeps listeners only weakly. */

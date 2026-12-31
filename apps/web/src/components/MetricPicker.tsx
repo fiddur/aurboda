@@ -52,6 +52,7 @@ interface MetricPickerProps {
   exclude?: readonly string[]
   /** Offer a button that clears the value (`onChange('')`), where no metric is a valid choice. */
   clearable?: boolean
+  id?: string
 }
 
 const showClear = (clearable: boolean | undefined, value: string, isOpen: boolean): boolean =>
@@ -113,6 +114,7 @@ export function MetricPicker({
   writable,
   exclude,
   clearable,
+  id,
 }: MetricPickerProps) {
   const [inputValue, setInputValue] = useState('')
   const [isOpen, setIsOpen] = useState(false)
@@ -161,9 +163,10 @@ export function MetricPicker({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setHighlightedIndex((i) => Math.max(i - 1, 0))
-    } else if (e.key === 'Enter' && isOpen && flatFiltered.length > 0) {
+    } else if (e.key === 'Enter' && isOpen && (flatFiltered.length > 0 || inputValue.trim())) {
       e.preventDefault()
-      selectMetric(flatFiltered[highlightedIndex].value)
+      const chosen = flatFiltered[highlightedIndex]
+      if (chosen) selectMetric(chosen.value)
     } else if (e.key === 'Escape') {
       if (isOpen) {
         e.stopPropagation()
@@ -181,6 +184,7 @@ export function MetricPicker({
       <input
         ref={inputRef}
         type="text"
+        id={id}
         class="metric-picker-input"
         value={shownValue}
         onInput={(e) => {

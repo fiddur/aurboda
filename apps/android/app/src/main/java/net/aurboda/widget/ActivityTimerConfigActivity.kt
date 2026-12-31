@@ -60,12 +60,12 @@ class ActivityTimerConfigActivity : ComponentActivity() {
                             val fetchedTypes = fetchActivityTypes(client, credentials.apiUrl, credentials.authToken)
                             if (fetchedTypes is DataResult.Success) {
                                 types = fetchedTypes.data
-                                cacheActivityTypes(applicationContext, fetchedTypes.data)
+                                cacheActivityTypes(applicationContext, credentials, fetchedTypes.data)
                             }
                             val fetchedCatalog = fetchActivityTypeCatalog(client, credentials.apiUrl, credentials.authToken)
                             if (fetchedCatalog is DataResult.Success) {
                                 catalog = fetchedCatalog.data
-                                cacheActivityTypeCatalog(applicationContext, fetchedCatalog.data)
+                                cacheActivityTypeCatalog(applicationContext, credentials, fetchedCatalog.data)
                             }
                         } finally {
                             client.close()

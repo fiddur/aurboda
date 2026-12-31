@@ -53,6 +53,8 @@ data class PendingEntry(
     val last_error: String? = null,
     /** The server refused the entry itself (see [isPermanentRefusal]): a sync no longer sends it until it is edited. */
     val refused: Boolean = false,
+    /** The only account it is shown to and sent for. Null in one an older version queued, until [claimUnnamedEntries]. */
+    val account: AccountName?,
 )
 
 /** Guards every read-modify-write of the queue, and [claimedEntryIds]: the UI, the sync worker and the sensor service all write. */
@@ -109,6 +111,16 @@ fun getPendingEntries(context: Context): List<PendingEntry> {
     }
 }
 
+fun getPendingEntries(context: Context, account: AccountName): List<PendingEntry> =
+    getPendingEntries(context).filter { it.account == account }
+
+/** Gives the entries of a version that did not name the account to [account], which is asked for only when there are any. */
+fun claimUnnamedEntries(context: Context, account: () -> AccountName?) {
+    if (getPendingEntries(context).none { it.account == null }) return
+    val owner = account() ?: return
+    changePendingEntries(context) { queued -> queued.map { if (it.account == null) it.copy(account = owner) else it } }
+}
+
 /**
  * Calls [onChange] on the main thread whenever the queue is written (a submit, Retry, a sync in
  * this process); returns the call that stops it. The returned lambda holds the listener:
@@ -124,6 +136,57 @@ fun observePendingEntries(context: Context, onChange: () -> Unit): () -> Unit {
 fun removePendingEntry(context: Context, id: String) {
     val entries = changePendingEntries(context) { queued -> queued.filter { it.id != id } }
     Log.d(TAG, "Removed pending entry $id, remaining: ${entries.size}")
+}
+
+/**
+ * What waits on this phone for an account that is not signed in; [count] is of the Add tab's entries and the timers. With
+ * nothing that waits there are only settings of home-screen widgets.
+ */
+data class WaitingEntries(val account: AccountName, val count: Int, val sensorReadings: Int = 0) {
+    val total: Int get() = count + sensorReadings
+}
+
+/** [timers] names an account for each timer that waits. */
+fun waitingForOthers(
+    entries: List<PendingEntry>,
+    timers: List<AccountName>,
+    sensorReadings: Map<AccountName, Int>,
+    account: AccountName,
+): List<WaitingEntries> {
+    val counts = (entries.mapNotNull { it.account } + timers).groupingBy { it }.eachCount()
+    return (counts.keys + sensorReadings.keys - account).map { WaitingEntries(it, counts[it] ?: 0, sensorReadings[it] ?: 0) }
+}
+
+fun waitingEntriesText(waiting: WaitingEntries): String {
+    val username = waiting.account.username
+    val owner = "$username on ${waiting.account.server_url.removePrefix("https://")}"
+    val what = listOfNotNull(
+        countText(waiting.count, "entry", "entries"),
+        countText(waiting.sensorReadings, "sensor reading", "sensor readings"),
+    ).joinToString(" and ")
+    return when (waiting.total) {
+        0 -> "The widget settings of $owner are still on this phone."
+        1 -> "$what waits for $owner. It can be sent once $username signs in there on this phone."
+        else -> "$what wait for $owner. They can be sent once $username signs in there on this phone."
+    }
+}
+
+private fun countText(count: Int, one: String, many: String): String? =
+    when (count) {
+        0 -> null
+        1 -> "1 $one"
+        else -> "$count $many"
+    }
+
+/** For an account whose server got another address. One being sent stays with the account it is sent for. */
+fun movePendingEntries(context: Context, from: AccountName, to: AccountName) {
+    changePendingEntries(context) { queued ->
+        queued.map { if (it.account == from && it.id !in claimedEntryIds) it.copy(account = to) else it }
+    }
+}
+
+fun removePendingEntriesOf(context: Context, account: AccountName) {
+    changePendingEntries(context) { queued -> queued.filter { it.account != account } }
 }
 
 fun PendingEntry.hasCreatedActivity(): Boolean =
@@ -181,8 +244,6 @@ fun markPendingEntryFailed(context: Context, id: String, error: String, statusCo
     }
     Log.d(TAG, "Marked pending entry $id as failed (error: $error, status: $statusCode)")
 }
-
-fun pendingEntryCount(context: Context): Int = getPendingEntries(context).size
 
 /** The entries a sync sends, and how many it leaves for the user because the server refused them. */
 data class PendingQueue(val toSend: List<PendingEntry>, val refused: Int)

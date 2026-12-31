@@ -79,6 +79,7 @@ import net.aurboda.ui.screens.unreadBadgeTab
 import net.aurboda.ui.theme.AurbodaAppTheme
 import net.aurboda.update.SelfUpdate
 import net.aurboda.widget.challengeWidgetUrls
+import net.aurboda.widget.refreshDataWidgets
 import net.aurboda.writableRecordTypes
 import java.time.Instant
 import java.time.LocalDate
@@ -557,6 +558,7 @@ fun AurbodaApp(
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun HealthConnectScreen(
+  account: AccountName,
   apiUrl: String,
   username: String,
   authToken: String,
@@ -896,14 +898,7 @@ fun HealthConnectScreen(
               } finally {
                 reporter.end()
               }
-              net.aurboda.widget.HrZoneWidgetProvider
-                .triggerUpdate(context)
-              net.aurboda.widget.ChallengeWidgetProvider
-                .triggerUpdate(context)
-              net.aurboda.widget.MetricWidgetProvider
-                .triggerUpdate(context)
-              net.aurboda.widget.LastSleepWidgetProvider
-                .triggerUpdate(context)
+              refreshDataWidgets(context)
             }
           }
         }
@@ -1238,7 +1233,7 @@ fun HealthConnectScreen(
     }
 
     item {
-      PhoneSensorsCard()
+      PhoneSensorsCard(account)
     }
 
     items(categoryStatuses.size) { index ->
@@ -1359,6 +1354,7 @@ fun HealthConnectScreen(
 fun HealthConnectScreenPreview() {
   AurbodaAppTheme {
     HealthConnectScreen(
+      account = accountName("https://example.com", "preview"),
       apiUrl = "https://example.com/api",
       username = "preview",
       authToken = "preview-token",

@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                                    | 17         |
 | `webhook`    | Data providers and devices pushing data, and connected apps publishing with a token of their own | 24         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header              | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 536        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token                        | 537        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users                        | 30         |
 
 ## How URLs map
@@ -605,6 +605,7 @@ Which endpoints each client calls, found in its source.
 | PUT    | `/api/food-items/{id}/reference`                            | `user`   | Set food item reference                               |
 | POST   | `/api/food-items/{id}/resnapshot-meals`                     | `user`   | Re-snapshot meals for food item                       |
 | PUT    | `/api/food-items/{id}/sensitivities`                        | `user`   | Set food item sensitivities                           |
+| POST   | `/api/goals/preview`                                        | `user`   | Preview the value of a goal                           |
 | GET    | `/api/goals/progress`                                       | `user`   | Get goal progress                                     |
 | GET    | `/api/goals/streaks`                                        | `user`   | Get goal streaks                                      |
 | GET    | `/api/goals/{id}/history`                                   | `user`   | Get goal history                                      |
@@ -1058,6 +1059,7 @@ bearer token, so a proxy sees only that path.
 | `get_goals`                         | GET    | `/api/goals/progress`                                       | Get goal progress                                     |
 | `get_goals`                         | GET    | `/api/goals/streaks`                                        | Get goal streaks                                      |
 | `get_goals`                         | GET    | `/api/goals/{id}/history`                                   | Get goal history                                      |
+| `get_goals`                         | POST   | `/api/goals/preview`                                        | Preview the value of a goal                           |
 | `get_hrv_activities_correlation`    | GET    | `/api/correlations/hrv-activities`                          | Correlate HRV with activities                         |
 | `get_item_value_identity`           | GET    | `/api/activity-types/{name}/item-values/identity`           | Get item value identity                               |
 | `get_journal_context`               | GET    | `/api/journal-context`                                      | Get the journal context line for a day                |
@@ -1506,6 +1508,7 @@ several endpoints needs the scopes of all of them, and one whose endpoint takes 
 | GET    | `/api/food-items/{id}/merge-preview`                        | `preview_food_item_merge`               | Preview food item merge                    |
 | GET    | `/api/food-items/{id}/override`                             |                                         | Get shared food item override              |
 | GET    | `/api/food-items/{id}/portions`                             | `list_food_item_portions`               | List food item portions                    |
+| POST   | `/api/goals/preview`                                        | `get_goals`                             | Preview the value of a goal                |
 | GET    | `/api/goals/progress`                                       | `get_goals`                             | Get goal progress                          |
 | GET    | `/api/goals/progress/widget`                                |                                         | Get goal progress for widgets              |
 | GET    | `/api/goals/streaks`                                        | `get_goals`                             | Get goal streaks                           |

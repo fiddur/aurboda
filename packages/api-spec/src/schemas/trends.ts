@@ -88,6 +88,11 @@ export const trendMeasureShape = {
 const TREND_INCLUDE_FLAGGED =
   'Metric trends: keep the samples inside activities flagged exclude_from_baseline, which are left out by default (a day left without samples is then skipped, not counted as zero). Trends of the heart-rate zones always keep them'
 
+/** Ten years: a measure's trend is worked out over three half-lives of days, and a trend that slow stands still. */
+export const MAX_HALF_LIFE_DAYS = 3650
+
+export const halfLifeDaysSchema = z.number().int().positive().max(MAX_HALF_LIFE_DAYS)
+
 export const getTrendQuerySchema = z
   .object({
     aggregation: z
@@ -99,7 +104,7 @@ export const getTrendQuerySchema = z
     display_period: trendDisplayPeriodSchema
       .default('monthly')
       .meta({ description: 'Period to normalize the rate to (daily, weekly, monthly)' }),
-    half_life_days: z.number().positive().default(15).meta({
+    half_life_days: halfLifeDaysSchema.default(15).meta({
       description:
         'Half-life in days. EMA: 7 (quick), 15 (responsive), 30 (stable); a measure trend decays slower, and the UI uses 120 for one',
     }),
@@ -202,7 +207,13 @@ export const trendQuerySchema = z
         description: `count: occurrences / samples per period (entries for the journal); sum: total (words for the journal); mean: average. Defaults to count for activity types and the journal, mean for metrics. ${timeWeightedAveragesNote}`,
       }),
     display_period: trendDisplayPeriodSchema.optional(),
-    half_life_days: z.string().optional().meta({ description: 'EMA half-life in days', example: '15' }),
+    half_life_days: z
+      .string()
+      .refine((value) => halfLifeDaysSchema.safeParse(Number(value)).success, {
+        message: `The half-life must be in whole days, at most ${MAX_HALF_LIFE_DAYS}`,
+      })
+      .optional()
+      .meta({ description: `EMA half-life in whole days, at most ${MAX_HALF_LIFE_DAYS}`, example: '15' }),
     lookback_days: z
       .string()
       .optional()

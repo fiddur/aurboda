@@ -1,5 +1,6 @@
 package net.aurboda
 
+import java.time.Duration
 import java.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -50,29 +51,37 @@ data class NotificationTypesList(
 data class CentralDecision(
     /** Notifications to show, oldest first. */
     val toNotify: List<ServerNotification>,
-    val newHighWater: Instant?,
+    val newHighWater: Instant,
 )
-
-/**
- * The first run ([highWater] null) shows nothing and only records a mark. The query it answers
- * returns every unread push notification, so an empty first answer means anything later is new:
- * the mark then becomes [Instant.EPOCH] rather than staying unset.
- */
-fun decideCentralNotifications(notifications: List<ServerNotification>, highWater: Instant?): CentralDecision {
-    val dated = notifications.mapNotNull { n -> parsePublishedAt(n.createdAt)?.let { n to it } }
-    val maxSeen = dated.maxOfOrNull { it.second }
-    if (highWater == null) {
-        return CentralDecision(toNotify = emptyList(), newHighWater = maxSeen ?: Instant.EPOCH)
-    }
-    val toNotify = dated
-        .filter { (_, createdAt) -> createdAt.isAfter(highWater) }
-        .sortedBy { it.second }
-        .map { it.first }
-    return CentralDecision(toNotify = toNotify, newHighWater = listOfNotNull(highWater, maxSeen).maxOrNull())
-}
 
 /** Someone asked to go on without confirming who they are. The account has three days to stop it. */
 private const val CONFIRM_WAIT = "confirm_wait"
+private val CONFIRM_WAIT_LASTS = Duration.ofDays(3)
+
+/**
+ * An account's first run on this phone ([highWater] null) shows only a [CONFIRM_WAIT] that may still run and records a
+ * mark. The query it answers returns every unread push notification, so an empty first answer means anything later is
+ * new: the mark then becomes [Instant.EPOCH] rather than staying unset.
+ */
+fun decideCentralNotifications(
+    notifications: List<ServerNotification>,
+    highWater: Instant?,
+    now: Instant = Instant.now(),
+): CentralDecision {
+    val dated = notifications.mapNotNull { n -> parsePublishedAt(n.createdAt)?.let { n to it } }
+    val maxSeen = dated.maxOfOrNull { it.second }
+    val toNotify = dated
+        .filter { (n, createdAt) ->
+            if (highWater != null) {
+                createdAt.isAfter(highWater)
+            } else {
+                n.type == CONFIRM_WAIT && createdAt.isAfter(now - CONFIRM_WAIT_LASTS)
+            }
+        }
+        .sortedBy { it.second }
+        .map { it.first }
+    return CentralDecision(toNotify = toNotify, newHighWater = listOfNotNull(highWater, maxSeen).maxOrNull() ?: Instant.EPOCH)
+}
 
 /**
  * Of the new ones, oldest first, those one poll shows: the newest [max], and every [CONFIRM_WAIT] before them, since the

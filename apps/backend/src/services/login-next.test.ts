@@ -35,6 +35,7 @@ const link = (username: string, providerId: string, n: number): OidcLinkRecord =
   issuer: `https://${providerId}.example`,
   last_login_at: null,
   provider_display_name: providerId,
+  provider_enabled: true,
   provider_id: providerId,
   subject: `sub-${n}`,
   username,

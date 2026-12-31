@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { goalFromQuery, goalsHref } from './goalPrefill'
+import { goalFromHref, goalFromQuery, goalsHref } from './goalPrefill'
 
 const ID = 'a0000001-0000-4000-8000-000000000001'
 
@@ -195,6 +195,25 @@ describe('goalFromQuery', () => {
     expect(notAGroup).not.toHaveProperty('filter_field')
   })
 
+  test('a metric goal keeps its metric and window', () => {
+    const href = goalsHref({ metric: 'steps', new: 'metric', window: '1d' })
+    expect(href).toBe('/goals?metric=steps&new=metric&window=1d')
+    expect(goalFromQuery(queryOf(href), ID)).toEqual({
+      goal_type: 'metric',
+      id: ID,
+      metric: 'steps',
+      window: '1d',
+    })
+  })
+
+  test('a metric goal takes only a built-in metric, and 7 days for a missing or invalid window', () => {
+    expect(goalFromQuery({ metric: 'my_metric', new: 'metric', window: '1d' }, ID)).toBeUndefined()
+    expect(goalFromQuery({ metric: 'steps', new: 'metric', window: 'week' }, ID)).toMatchObject({
+      window: '7d',
+    })
+    expect(goalFromQuery({ metric: 'steps', new: 'metric' }, ID)).toMatchObject({ window: '7d' })
+  })
+
   test('nothing for anything else', () => {
     expect(goalFromQuery({}, ID)).toBeUndefined()
     expect(goalFromQuery({ new: 'metric' }, ID)).toBeUndefined()
@@ -202,5 +221,21 @@ describe('goalFromQuery', () => {
     expect(goalFromQuery({ new: 'trend', pattern: 'coffee', source_type: 'bogus' }, ID)).toBeUndefined()
     expect(goalFromQuery({ new: 'measure', activity_type: 'strength_training' }, ID)).toBeUndefined()
     expect(goalFromQuery({ measure: 'e1rm', new: 'measure' }, ID)).toBeUndefined()
+  })
+})
+
+describe('goalFromHref', () => {
+  test('the goal of a link made by goalsHref', () => {
+    expect(
+      goalFromHref(goalsHref({ metric: 'hr_zone_2_sec', new: 'metric', window: '7d' }), ID),
+    ).toMatchObject({ goal_type: 'metric', id: ID, metric: 'hr_zone_2_sec' })
+    expect(
+      goalFromHref(goalsHref({ new: 'trend', pattern: 'a&b c', source_type: 'activity_type' }), ID),
+    ).toMatchObject({ goal_type: 'trend', pattern: 'a&b c' })
+  })
+
+  test('nothing for a link without one', () => {
+    expect(goalFromHref('/goals', ID)).toBeUndefined()
+    expect(goalFromHref('/goals?history=g1', ID)).toBeUndefined()
   })
 })

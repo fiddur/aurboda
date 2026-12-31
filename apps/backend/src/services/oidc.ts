@@ -23,6 +23,7 @@ import type {
 import type { InvitationAuth } from './invitation.ts'
 import type { LoginMethodCounter } from './login-methods.ts'
 import type { OidcIdentity, OidcProviderClient } from './oidc-client.ts'
+import type { WayInNotifier } from './way-in-notices.ts'
 
 import { emailRecoveryHoldEnd } from './account-email.ts'
 import { isValidUsername, signupGateRefusal } from './account-signup.ts'
@@ -137,6 +138,7 @@ export interface OidcServiceDeps {
   ) => Promise<void>
   usernameTaken: (username: string) => Promise<boolean>
   loginMethods: LoginMethodCounter
+  wayInChanged: WayInNotifier
   createSessionToken: (username: string, issuedAt: Date) => Promise<string>
   startEmailVerification?: (username: string) => void
   redirectUri: string
@@ -230,6 +232,7 @@ const serializeLink = (link: OidcLinkRecord): OidcLink => ({
   id: link.id,
   last_login_at: link.last_login_at?.toISOString() ?? null,
   provider_display_name: link.provider_display_name,
+  provider_enabled: link.provider_enabled,
   provider_id: link.provider_id,
 })
 
@@ -451,7 +454,9 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         subject: record.subject,
         username,
       })
-      return inserted ? { ok: true } : alreadyLinked
+      if (!inserted) return alreadyLinked
+      await deps.wayInChanged(username, 'provider_linked', provider.display_name)
+      return { ok: true }
     },
 
     exchange: async (code, verifier) => {
@@ -646,14 +651,15 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     },
 
     unlink: async (username, id) => {
-      const links = await store.listOidcLinksForUser(username)
-      if (!links.some((link) => link.id === id)) return { error: 'Link not found', ok: false, status: 404 }
-      if ((await deps.loginMethods(username)) <= 1) {
+      const link = (await store.listOidcLinksForUser(username)).find((candidate) => candidate.id === id)
+      if (!link) return { error: 'Link not found', ok: false, status: 404 }
+      if ((await deps.loginMethods(username)) - (link.provider_enabled ? 1 : 0) <= 0) {
         return { error: LAST_LOGIN_METHOD_ERROR, ok: false, status: 409 }
       }
       if (!(await store.deleteOidcLink(username, id))) {
         return { error: 'Link not found', ok: false, status: 404 }
       }
+      await deps.wayInChanged(username, 'provider_unlinked', link.provider_display_name)
       return { ok: true }
     },
   }

@@ -109,8 +109,8 @@ new accounts still apply.
 
 The server sends a little account mail: the link that verifies a user's email address, password
 reset and passkey recovery links, notices about the safety of the account (after a recovery, a changed
-or removed password or address, and when a session [waits](account-recovery.md#logged-in-but-unable-to-confirm)
-instead of confirming), and reminders before a trial ends (see
+or removed password or address, an added passkey or linked sign-in provider, and when a session
+[waits](account-recovery.md#logged-in-but-unable-to-confirm) instead of confirming), and reminders before a trial ends (see
 [account-recovery.md](account-recovery.md) and [plans and billing](#plans-and-billing)). It is **off by default**: until the admin sets an SMTP
 host and a From address under Admin Settings → **Email (SMTP)**, nothing is sent, addresses stay
 unverified, and no recovery link is offered anywhere (the public `/status` answers
@@ -142,7 +142,8 @@ settings it has no MCP tool. Settings are read at every send, so a change applie
 connection gives up after a few seconds. The backend logs only "Sent <kind> mail" or the SMTP error
 class, never a recipient, a link or a token.
 
-A password reset or change, or **Sign out everywhere**, ends the account's other session tokens; API tokens, MCP sign-ins and
+A password reset or change, or **Sign out everywhere**, ends the account's other session tokens; passkeys, linked
+sign-in providers, API tokens, MCP sign-ins and
 Health Bridge devices keep working (see [account-recovery.md](account-recovery.md#existing-sessions)).
 
 ## Sign-in

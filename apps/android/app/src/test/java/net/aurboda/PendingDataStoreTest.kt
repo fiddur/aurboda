@@ -41,6 +41,59 @@ class PendingDataStoreTest {
     }
 
     @Test
+    fun `an entry queued before accounts were named decodes without one`() {
+        val stored = """
+            [{"id":"e6","data":{"type":"metric","payload":{"metric":"weight","value":72.5,"time":"2026-11-01T08:00:00Z"}},
+              "created_at":"2026-11-01T08:00:00Z","fail_count":0,"refused":false}]
+        """.trimIndent()
+        assertNull(appJson.decodeFromString<List<PendingEntry>>(stored).single().account)
+    }
+
+    @Test
+    fun `other accounts are named with how much waits for them, not with what`() {
+        val metric = PendingPayload.Metric(PendingMetricPayload(metric = "weight", value = 72.5, time = "2026-11-01T08:00:00Z"))
+        val aliceAtHome = accountName("http://192.168.1.5:8080", "alice")
+        val queue = listOf(alice.account, carol.account, aliceAtHome, alice.account)
+            .map { PendingEntry(data = metric, created_at = "2026-11-01T08:00:00Z", account = it) }
+
+        assertEquals(
+            listOf(WaitingEntries(alice.account, 2), WaitingEntries(aliceAtHome, 1)),
+            waitingForOthers(queue, emptyList(), emptyMap(), carol.account),
+        )
+        val dave = accountName("https://aurboda.example", "dave")
+        val erin = accountName("https://aurboda.example", "erin")
+        assertEquals(
+            listOf(WaitingEntries(alice.account, 3, 40), WaitingEntries(aliceAtHome, 1), WaitingEntries(dave, 1), WaitingEntries(erin, 0, 2)),
+            waitingForOthers(
+                queue,
+                listOf(alice.account, dave, carol.account),
+                mapOf(erin to 2, alice.account to 40, carol.account to 7),
+                carol.account,
+            ),
+        )
+        assertEquals(
+            "2 entries wait for alice on aurboda.example. They can be sent once alice signs in there on this phone.",
+            waitingEntriesText(WaitingEntries(alice.account, 2)),
+        )
+        assertEquals(
+            "1 entry waits for alice on http://192.168.1.5:8080. It can be sent once alice signs in there on this phone.",
+            waitingEntriesText(WaitingEntries(aliceAtHome, 1)),
+        )
+        assertEquals(
+            "The widget settings of alice on http://192.168.1.5:8080 are still on this phone.",
+            waitingEntriesText(WaitingEntries(aliceAtHome, 0)),
+        )
+        assertEquals(
+            "1 entry and 40 sensor readings wait for alice on aurboda.example. They can be sent once alice signs in there on this phone.",
+            waitingEntriesText(WaitingEntries(alice.account, 1, 40)),
+        )
+        assertEquals(
+            "1 sensor reading waits for alice on aurboda.example. It can be sent once alice signs in there on this phone.",
+            waitingEntriesText(WaitingEntries(alice.account, 0, 1)),
+        )
+    }
+
+    @Test
     fun `a refused entry survives the queue`() {
         val entry = PendingEntry(
             id = "e5",
@@ -49,6 +102,7 @@ class PendingDataStoreTest {
             fail_count = 1,
             last_error = "\"strength_score\" is calculated by Aurboda and cannot be written.",
             refused = true,
+            account = alice.account,
         )
         assertEquals(entry, appJson.decodeFromString<List<PendingEntry>>(appJson.encodeToString(listOf(entry))).single())
     }
@@ -56,9 +110,9 @@ class PendingDataStoreTest {
     @Test
     fun `a sync sends only the entries the server has not refused`() {
         val metric = PendingPayload.Metric(PendingMetricPayload(metric = "weight", value = 72.5, time = "2026-11-01T08:00:00Z"))
-        val failed = PendingEntry(id = "a", data = metric, created_at = "2026-11-01T08:00:00Z", fail_count = 2)
-        val refused = PendingEntry(id = "b", data = metric, created_at = "2026-11-01T08:00:00Z", fail_count = 1, refused = true)
-        val fresh = PendingEntry(id = "c", data = metric, created_at = "2026-11-01T08:00:00Z")
+        val failed = PendingEntry(id = "a", data = metric, created_at = "2026-11-01T08:00:00Z", fail_count = 2, account = alice.account)
+        val refused = PendingEntry(id = "b", data = metric, created_at = "2026-11-01T08:00:00Z", fail_count = 1, refused = true, account = alice.account)
+        val fresh = PendingEntry(id = "c", data = metric, created_at = "2026-11-01T08:00:00Z", account = alice.account)
         assertEquals(PendingQueue(toSend = listOf(failed, fresh), refused = 1), pendingQueueOf(listOf(failed, refused, fresh)))
         assertEquals(PendingQueue(toSend = emptyList(), refused = 0), pendingQueueOf(emptyList()))
     }
@@ -66,7 +120,7 @@ class PendingDataStoreTest {
     @Test
     fun `a failed attempt records the server's verdict on the entry`() {
         val metric = PendingPayload.Metric(PendingMetricPayload(metric = "weight", value = 72.5, time = "2026-11-01T08:00:00Z"))
-        val fresh = PendingEntry(id = "a", data = metric, created_at = "2026-11-01T08:00:00Z")
+        val fresh = PendingEntry(id = "a", data = metric, created_at = "2026-11-01T08:00:00Z", account = alice.account)
 
         val refused = fresh.failedWith("Out of range", 400)
         assertEquals(fresh.copy(fail_count = 1, last_error = "Out of range", refused = true), refused)
@@ -92,6 +146,7 @@ class PendingDataStoreTest {
             id = "e2",
             data = PendingPayload.Metric(PendingMetricPayload(metric = "ldl", value = 120.0, time = "2026-11-01T08:00:00Z", unit = "mg/dL")),
             created_at = "2026-11-01T08:00:00Z",
+            account = alice.account,
         )
         val decoded = appJson.decodeFromString<List<PendingEntry>>(appJson.encodeToString(listOf(entry))).single()
         assertEquals(entry, decoded)
@@ -103,6 +158,7 @@ class PendingDataStoreTest {
             id = "e3",
             data = PendingPayload.Metric(PendingMetricPayload(metric = "weight", value = 72.5, time = "2026-11-01T08:00:00Z")),
             created_at = "2026-11-01T08:00:00Z",
+            account = alice.account,
         )
         assertFalse(appJson.encodeToString(listOf(entry)).contains("\"unit\""))
     }

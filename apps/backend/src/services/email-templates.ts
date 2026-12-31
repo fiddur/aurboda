@@ -55,7 +55,7 @@ export const verificationEmail = ({ username, link }: { username: string; link: 
 })
 
 const RESET_SIGNS_OUT =
-  'Setting a new password signs you out on every other device and browser, the Android app included. API tokens and MCP connections keep working.'
+  'Setting a new password signs you out on every other device and browser, the Android app included. Passkeys, linked sign-in providers, API tokens and MCP connections keep working.'
 
 export const recoveryEmail = ({ username, link }: { username: string; link: string }): MailMessage => ({
   html: page(
@@ -103,7 +103,7 @@ const noticeSentence = (kind: RecoveryNoticeKind, username: string): string =>
   })[kind]
 
 const SIGNED_OUT_NOTICE =
-  'Every other device and browser that was signed in, the Android app included, has been signed out. API tokens and MCP connections were kept: revoke any you do not recognise under Settings.'
+  'Every other device and browser that was signed in, the Android app included, has been signed out. Passkeys, linked sign-in providers, API tokens and MCP connections were kept: remove any you do not recognise under Settings, and then choose Sign out everywhere there.'
 
 export const recoveryNoticeEmail = ({
   username,
@@ -120,6 +120,42 @@ export const recoveryNoticeEmail = ({
     text: [noticeSentence(kind, username), ...signedOut.flatMap((line) => ['', line]), '', closing].join(
       '\n',
     ),
+  }
+}
+
+/** Signing out comes last: removing a passkey or a provider does not end a session made with it. */
+const ifNotYou = (steps: string): string =>
+  `If that was not you, sign in and go to Settings. There, change your password if you sign in with one, ${steps}, and last choose Sign out everywhere. Remove any API token or MCP connection you do not recognise too, and tell the server admin.`
+
+const ADDED_WAYS_IN = {
+  passkey_added: {
+    remove: 'delete the passkey',
+    sentence: (username: string) => `A passkey was just added to the Aurboda account ${username}.`,
+    subject: 'A passkey was added to your Aurboda account',
+  },
+  provider_linked: {
+    remove: 'unlink the provider',
+    sentence: (username: string) => `A sign-in provider was just linked to the Aurboda account ${username}.`,
+    subject: 'A sign-in provider was linked to your Aurboda account',
+  },
+}
+
+export const wayInAddedEmail = ({
+  username,
+  change,
+}: {
+  username: string
+  change: keyof typeof ADDED_WAYS_IN
+}): MailMessage => {
+  const { remove, sentence, subject } = ADDED_WAYS_IN[change]
+  const lines = [
+    `${sentence(username)} It can be used to sign in, also after the password is changed or reset.`,
+    ifNotYou(remove),
+  ]
+  return {
+    html: page(paragraphs(lines.map(escapeHtml))),
+    subject,
+    text: lines.join('\n\n'),
   }
 }
 
@@ -146,7 +182,7 @@ export const emailChangedNoticeEmail = ({
     kind === 'changed'
       ? `The new address cannot be used to recover the account before ${date}.`
       : `An address added now cannot be used to recover the account before ${date}.`,
-    'If that was not you, sign in, change the password (which signs out every other device) and set the address back under Settings, and tell the server admin.',
+    ifNotYou('remove any passkey or sign-in provider you do not recognise, set the address back'),
   ]
   return {
     html: page(paragraphs(lines.map(escapeHtml))),

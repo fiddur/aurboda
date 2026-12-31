@@ -41,6 +41,7 @@ const link = (username: string): OidcLinkRecord => ({
   issuer: 'https://accounts.google.com',
   last_login_at: null,
   provider_display_name: 'Google',
+  provider_enabled: true,
   provider_id: 'google',
   subject: `sub-${username}`,
   username,
@@ -193,6 +194,12 @@ describe('OIDC provider admin', () => {
     expect(await admin.remove('google', false)).toEqual({ ok: true, removed_links: 1, stranded_users: 0 })
     expect(await admin.remove('nope', false)).toMatchObject({ ok: false, status: 404 })
   })
+
+  test('delete of a provider that is turned off counts only who has nothing else', async () => {
+    const off = (username: string) => ({ ...link(username), provider_enabled: false })
+    const { admin } = setup({ links: [off('ada'), off('bob')], methods: { ada: 0, bob: 1 } })
+    expect(await admin.remove('google', false)).toMatchObject({ ok: false, status: 409, stranded_users: 1 })
+  })
 })
 
 describe('OIDC provider admin, providers found from an email', () => {
@@ -285,7 +292,7 @@ describe('OIDC provider admin, providers found from an email', () => {
 describe('createLoginMethodCounter', () => {
   test('counts a usable password, the passkeys and the links', async () => {
     const count = createLoginMethodCounter({
-      countOidcLinks: async () => 1,
+      countEnabledOidcLinks: async () => 1,
       countPasskeys: async () => 2,
       getPasswordLogin: async (u) => u === 'ada',
     })

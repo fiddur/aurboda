@@ -19,6 +19,7 @@ class PendingEntriesObserverTest {
         id = "e1",
         data = PendingPayload.Metric(PendingMetricPayload(metric = "weight", value = 72.5, time = "2026-11-01T08:00:00Z")),
         created_at = "2026-11-01T08:00:00Z",
+        account = alice.account,
     )
 
     @Before

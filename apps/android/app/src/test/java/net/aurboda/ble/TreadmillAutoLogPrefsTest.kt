@@ -5,6 +5,8 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import net.aurboda.alice
+import net.aurboda.carol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,7 +57,7 @@ class TreadmillAutoLogPrefsTest {
 
   @Test
   fun `the open sessions are kept until they are cleared`() {
-    val sessions = mapOf("AA:01" to session, "AA:02" to session.copy(start_millis = 5_000))
+    val sessions = mapOf("AA:01" to session, "AA:02" to session.copy(start_millis = 5_000, account = alice.account))
 
     TreadmillAutoLogPrefs.saveOpenSessions(context, sessions)
     assertEquals(sessions, TreadmillAutoLogPrefs.openSessions(context))
@@ -105,6 +107,17 @@ class TreadmillAutoLogPrefsTest {
     TreadmillAutoLogPrefs.saveOutcomes(context, emptyList())
     assertEquals(emptyList<TreadmillSessionOutcome>(), TreadmillAutoLogPrefs.outcomes(context))
     assertFalse(stored.contains("outcomes"))
+  }
+
+  @Test
+  fun `an outcome that names no account is given to one, the others keep theirs`() {
+    val older = """{"start_millis":1,"end_millis":2,"moving_millis":1,"fast_millis":0,"distance_meters":5.0,"logged":false}"""
+    stored.edit().putString("outcomes", "[$older]").commit()
+    TreadmillAutoLogPrefs.saveOutcomes(context, TreadmillAutoLogPrefs.outcomes(context) + outcome.copy(account = carol.account))
+
+    TreadmillAutoLogPrefs.moveOutcomes(context, from = null, to = alice.account)
+
+    assertEquals(listOf(alice.account, carol.account), TreadmillAutoLogPrefs.outcomes(context).map { it.account })
   }
 
   @Test

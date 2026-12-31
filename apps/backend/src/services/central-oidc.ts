@@ -158,6 +158,7 @@ export interface OidcLinkRecord {
   id: string
   provider_id: string
   provider_display_name: string
+  provider_enabled: boolean
   issuer: string
   subject: string
   username: string
@@ -226,7 +227,8 @@ export interface OidcApi {
   getOidcLinkBySubject: (issuer: string, subject: string) => Promise<OidcLinkRecord | null>
   listOidcLinksForUser: (username: string) => Promise<OidcLinkRecord[]>
   listOidcLinksForProvider: (providerId: string) => Promise<OidcLinkRecord[]>
-  countOidcLinks: (username: string) => Promise<number>
+  /** A link to a provider that is turned off signs nobody in, and is not counted. */
+  countEnabledOidcLinks: (username: string) => Promise<number>
   deleteOidcLink: (username: string, id: string) => Promise<boolean>
   recordOidcLogin: (id: string, email: string | null, at: Date) => Promise<void>
   saveOidcFlow: (flow: OidcFlowRecord) => Promise<void>
@@ -261,7 +263,7 @@ const PROVIDER_COLUMNS =
   'id, display_name, issuer, client_id, client_secret, allowed_email_domains, allow_signup, preset, enabled, dynamic, client_secret_expires_at, token_endpoint_auth_method, discovered_domains, last_used_at, show_on_login, created_at, updated_at'
 
 const LINK_COLUMNS =
-  'l.id, l.provider_id, p.display_name AS provider_display_name, l.issuer, l.subject, l.username, l.email, l.created_at, l.last_login_at'
+  'l.id, l.provider_id, p.display_name AS provider_display_name, p.enabled AS provider_enabled, l.issuer, l.subject, l.username, l.email, l.created_at, l.last_login_at'
 
 const FLOW_COLUMNS =
   'state_hash, provider_id, nonce, code_verifier, intent, username, invitation, verifier_hash, client, created_at'
@@ -288,10 +290,10 @@ export const createOidcApi = (
   getClient: () => Promise<Queryable>,
   withTransaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>,
 ): OidcApi => ({
-  countOidcLinks: async (username) => {
+  countEnabledOidcLinks: async (username) => {
     const client = await getClient()
     const result = await client.query<{ count: number }>(
-      'SELECT COUNT(*)::integer AS count FROM oidc_links WHERE username = $1',
+      'SELECT COUNT(*)::integer AS count FROM oidc_links l JOIN oidc_providers p ON p.id = l.provider_id WHERE l.username = $1 AND p.enabled',
       [username],
     )
     return result.rows[0].count

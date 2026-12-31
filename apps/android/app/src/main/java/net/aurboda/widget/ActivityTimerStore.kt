@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import kotlinx.serialization.encodeToString
+import net.aurboda.AccountName
+import net.aurboda.accountOf
 import net.aurboda.appJson
+import net.aurboda.nameOf
 
 private const val TAG = "ActivityTimerStore"
 private const val PREFS_NAME = "activity_timers"
@@ -25,11 +28,64 @@ data class TimerStoreState(
  * The timer widgets' state in the `activity_timers` SharedPreferences: `config_<widgetId>`, the `timers` list,
  * `last_<widgetId>` and the cached `totals`, all JSON. The receiver, the trampoline and the worker run in one
  * process; every read-modify-write holds [lock] and commits.
+ *
+ * All of it is one account's, the one `account` names. Another account's is under `<its name>/<the same key>`, put away
+ * by [showAccount] until that account is back; only a sync, which may outlive a change of account, says whose it means.
  */
 object ActivityTimerStore {
     private val lock = Any()
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** See [SharedPreferences.showAccount]. */
+    fun showAccount(context: Context, account: AccountName): Boolean = synchronized(lock) { prefs(context).showAccount(account) }
+
+    /** The other accounts with timers still to be sent, once for each such timer. */
+    fun waitingFor(context: Context): List<AccountName> =
+        synchronized(lock) {
+            val prefs = prefs(context)
+            prefs.all.keys
+                .filter { it.endsWith("/$TIMERS_KEY") }
+                .flatMap { key ->
+                    val name = key.substringBeforeLast('/')
+                    readRecords(prefs, "$name/").filter { it.waitsToBeSent }.map { accountOf(name) }
+                }
+        }
+
+    /** See [SharedPreferences.accountsWithSettingsFor]. */
+    fun accountsWithSettingsFor(context: Context, widgetIds: List<Int>): Set<AccountName> =
+        synchronized(lock) { prefs(context).accountsWithSettingsFor(CONFIG_PREFIX, widgetIds) }
+
+    /** See [SharedPreferences.takeOver]. The timers of both are kept. */
+    fun takeOver(context: Context, from: AccountName) {
+        synchronized(lock) {
+            val prefs = prefs(context)
+            val timers = readRecords(prefs) + readRecords(prefs, "${nameOf(from)}/")
+            prefs.takeOver(from) { putString(TIMERS_KEY, appJson.encodeToString(timers)) }
+        }
+    }
+
+    /**
+     * Discards the timers of [account] that [waitingFor] counts. One the server may have, with only its end or the
+     * answer missing, is deleted there when the account is back: forgotten here, it would run on there for ever. The
+     * widgets stay as the account has set them up.
+     */
+    fun removeTimersOf(context: Context, account: AccountName) =
+        edit(context, account) { records, _, _ ->
+            records.mapNotNull {
+                when {
+                    !it.waitsToBeSent -> it
+                    it.create_attempted -> it.copy(discarded = true)
+                    else -> null
+                }
+            } to Unit
+        }
+
+    /** What goes before the keys of [account]: nothing for the one shown. */
+    private fun prefixOf(prefs: SharedPreferences, account: AccountName): String {
+        val shown = prefs.getString(ACCOUNT_KEY, null)
+        return if (shown == null || shown == nameOf(account)) "" else "${nameOf(account)}/"
+    }
 
     fun read(context: Context): TimerStoreState =
         synchronized(lock) {
@@ -39,8 +95,14 @@ object ActivityTimerStore {
 
     fun records(context: Context): List<TimerRecord> = synchronized(lock) { readRecords(prefs(context)) }
 
+    fun recordsOf(context: Context, account: AccountName): List<TimerRecord> =
+        synchronized(lock) { prefs(context).let { readRecords(it, prefixOf(it, account)) } }
+
     fun config(context: Context, widgetId: Int): TimerWidgetConfig? =
         decode<TimerWidgetConfig>(prefs(context).getString(CONFIG_PREFIX + widgetId, null))
+
+    fun configOf(context: Context, account: AccountName, widgetId: Int): TimerWidgetConfig? =
+        synchronized(lock) { prefs(context).let { decode<TimerWidgetConfig>(it.getString(prefixOf(it, account) + CONFIG_PREFIX + widgetId, null)) } }
 
     fun saveConfig(context: Context, config: TimerWidgetConfig) {
         synchronized(lock) {
@@ -48,8 +110,11 @@ object ActivityTimerStore {
         }
     }
 
-    fun saveTotals(context: Context, totals: TimerTotals) {
-        synchronized(lock) { prefs(context).edit().putString(TOTALS_KEY, appJson.encodeToString(totals)).commit() }
+    fun saveTotals(context: Context, account: AccountName, totals: TimerTotals) {
+        synchronized(lock) {
+            val prefs = prefs(context)
+            prefs.edit().putString(prefixOf(prefs, account) + TOTALS_KEY, appJson.encodeToString(totals)).commit()
+        }
     }
 
     /** The record [id] in the list or among the last results. */
@@ -67,9 +132,9 @@ object ActivityTimerStore {
             tap.records to tap
         }
 
-    /** Stores one step of a sync pass onto the current records. */
-    fun applySyncStep(context: Context, step: TimerSyncStep) {
-        edit(context) { records, lasts, setLast ->
+    /** Stores one step of [account]'s sync pass onto its current records. */
+    fun applySyncStep(context: Context, account: AccountName, step: TimerSyncStep) {
+        edit(context, account) { records, lasts, setLast ->
             when (step) {
                 is TimerSyncStep.Saved ->
                     records.map { if (it.id == step.record.id) mergeSyncedFields(it, step.record) else it } to Unit
@@ -87,9 +152,13 @@ object ActivityTimerStore {
         }
     }
 
-    /** Applies [reconcile] (computed under the lock from the current state); cleared records become last results. */
-    fun applyReconcile(context: Context, reconcile: (records: List<TimerRecord>, lasts: Map<Int, TimerRecord>) -> TimerReconcile): TimerReconcile =
-        edit(context) { records, lasts, setLast ->
+    /** Applies [reconcile] (computed under the lock from [account]'s current state); cleared records become last results. */
+    fun applyReconcile(
+        context: Context,
+        account: AccountName,
+        reconcile: (records: List<TimerRecord>, lasts: Map<Int, TimerRecord>) -> TimerReconcile,
+    ): TimerReconcile =
+        edit(context, account) { records, lasts, setLast ->
             val result = reconcile(records, lasts)
             for (cleared in result.cleared) setLast(cleared.widget_id, newerLast(lasts[cleared.widget_id], cleared))
             result.records to result
@@ -109,32 +178,35 @@ object ActivityTimerStore {
 
     private fun <T> edit(
         context: Context,
+        account: AccountName? = null,
         change: (records: List<TimerRecord>, lasts: Map<Int, TimerRecord>, setLast: (Int, TimerRecord?) -> Unit) -> Pair<List<TimerRecord>, T>,
     ): T =
         synchronized(lock) {
             val prefs = prefs(context)
-            val lasts = readLasts(prefs)
+            val prefix = account?.let { prefixOf(prefs, it) } ?: ""
+            val lasts = readLasts(prefs, prefix)
             val lastChanges = mutableMapOf<Int, TimerRecord?>()
-            val (records, result) = change(readRecords(prefs), lasts) { widgetId, last -> lastChanges[widgetId] = last }
-            val editor = prefs.edit().putString(TIMERS_KEY, appJson.encodeToString(records))
+            val (records, result) = change(readRecords(prefs, prefix), lasts) { widgetId, last -> lastChanges[widgetId] = last }
+            val editor = prefs.edit().putString(prefix + TIMERS_KEY, appJson.encodeToString(records))
             for ((widgetId, last) in lastChanges) {
                 when {
-                    last == null -> editor.remove(LAST_PREFIX + widgetId)
+                    last == null -> editor.remove(prefix + LAST_PREFIX + widgetId)
                     // A removed widget's runs still finish; it keeps no last result.
-                    prefs.contains(CONFIG_PREFIX + widgetId) -> editor.putString(LAST_PREFIX + widgetId, appJson.encodeToString(last))
+                    prefs.contains(prefix + CONFIG_PREFIX + widgetId) -> editor.putString(prefix + LAST_PREFIX + widgetId, appJson.encodeToString(last))
                 }
             }
             if (!editor.commit()) Log.w(TAG, "Saving the timers failed")
             result
         }
 
-    private fun readRecords(prefs: SharedPreferences): List<TimerRecord> = decode<List<TimerRecord>>(prefs.getString(TIMERS_KEY, null)) ?: emptyList()
+    private fun readRecords(prefs: SharedPreferences, prefix: String = ""): List<TimerRecord> =
+        decode<List<TimerRecord>>(prefs.getString(prefix + TIMERS_KEY, null)) ?: emptyList()
 
-    private fun readLasts(prefs: SharedPreferences): Map<Int, TimerRecord> =
+    private fun readLasts(prefs: SharedPreferences, prefix: String = ""): Map<Int, TimerRecord> =
         prefs.all.keys
-            .filter { it.startsWith(LAST_PREFIX) }
+            .filter { it.startsWith(prefix + LAST_PREFIX) }
             .mapNotNull { key ->
-                val widgetId = key.removePrefix(LAST_PREFIX).toIntOrNull() ?: return@mapNotNull null
+                val widgetId = key.removePrefix(prefix + LAST_PREFIX).toIntOrNull() ?: return@mapNotNull null
                 decode<TimerRecord>(prefs.getString(key, null))?.let { widgetId to it }
             }.toMap()
 

@@ -921,6 +921,9 @@ shared_inbox_uri, handle, display_name, avatar_url, accepted, created_at, notify
 - The create form is under the header in `.create-panel-body`, always in the DOM and `hidden` until
   `.create-panel-header button` (`aria-expanded`) opens it. `/goals` has the same panel, whose form is
   only in the DOM while it is open.
+- On `/goals` each goal is `.goal-item` (id `goal-<goal id>`). `button.goal-edit` (id `goal-<goal id>-edit`) opens
+  its editor, `form.goal-editor`, which saves on submit only. **Reorder** in the header, shown with two goals or
+  more, swaps the cards for rows whose buttons are `goal-<goal id>-up` and `-down`, each press saving at once.
 - Hosted row `li.challenge-row` (walking up from `.btn-danger` overshoots into the group);
   discovery rows live under `.challenge-group-discover` > `li.challenge-row` with badge "Open to
   join", meta `<host label> · <pattern> · <aggregation>`, actions `a.btn-secondary` View and
@@ -1594,7 +1597,8 @@ Robolectric against the tryout server.
 - Gotchas, each of which cost a round trip:
   - `CredentialsManager` uses EncryptedSharedPreferences → `KeyStoreException` under Robolectric.
     `mockkObject(CredentialsManager)` + `every { getCredentials(any()) } returns Credentials(...)`
-    (mockk is already a test dependency); read the bearer from `$TRYOUT_DIR/token.txt`.
+    (mockk is already a test dependency); read the bearer from `$TRYOUT_DIR/token.txt`. Or call
+    `installFakeAndroidKeyStore()` (`src/test`), with which the real one works.
   - `ShadowAppWidgetManager.createWidget()` fires `onUpdate` → "WorkManager is not initialized".
     `WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().setWorkerFactory(<noop factory>).build())`
     — the noop factory also stops the provider's own enqueued refresh from re-applying RemoteViews

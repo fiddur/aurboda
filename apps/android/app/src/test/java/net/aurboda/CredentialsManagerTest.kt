@@ -3,10 +3,7 @@ package net.aurboda
 import org.junit.Test
 import org.junit.Assert.*
 
-/**
- * Note: Full CredentialsManager tests with EncryptedSharedPreferences
- * require instrumented tests (androidTest) due to Android Context dependency.
- */
+/** The stored credentials are tested with [installFakeAndroidKeyStore], in [AccountNotificationsTest]. */
 class CredentialsManagerTest {
 
     @Test

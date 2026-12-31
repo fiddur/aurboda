@@ -26,6 +26,18 @@ class CentralNotificationsTest {
     }
 
     @Test
+    fun `first run shows a confirm_wait of the last three days and nothing else`() {
+        val wait = notification("wait", "2026-11-11T12:00:00Z").copy(type = "confirm_wait")
+        val decision = decideCentralNotifications(
+            listOf(wait, notification("new", "2026-11-13T11:00:00Z"), wait.copy(id = "over", createdAt = "2026-11-10T11:00:00Z")),
+            highWater = null,
+            now = Instant.parse("2026-11-13T12:00:00Z"),
+        )
+        assertEquals(listOf("wait"), decision.toNotify.map { it.id })
+        assertEquals(Instant.parse("2026-11-13T11:00:00Z"), decision.newHighWater)
+    }
+
+    @Test
     fun `first run with an empty answer sets the mark to the epoch`() {
         val decision = decideCentralNotifications(emptyList(), highWater = null)
         assertTrue(decision.toNotify.isEmpty())

@@ -1143,8 +1143,11 @@ export {
 } from './first-day.ts'
 
 export {
+  getHealthConnectStreams,
   getLastSourceData,
   getRecentSourceActivity,
+  type HealthConnectStream,
+  type HealthConnectStreams,
   type RecentSourceActivity,
 } from './data-source-activity.ts'
 

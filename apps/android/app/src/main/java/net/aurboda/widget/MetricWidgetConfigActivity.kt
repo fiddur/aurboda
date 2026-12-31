@@ -77,7 +77,7 @@ suspend fun loadMetricPicks(context: Context): MetricWidgetConfigState {
     try {
         val custom =
             when (val fetched = fetchCustomMetrics(httpClient, credentials.apiUrl, credentials.authToken)) {
-                is DataResult.Success -> fetched.data.also { cacheCustomMetrics(context, it) }
+                is DataResult.Success -> fetched.data.also { cacheCustomMetrics(context, credentials, it) }
                 is DataResult.Error -> getCachedCustomMetrics(context)
             }
         return MetricWidgetConfigState.Ready(metricPickEntries(custom))

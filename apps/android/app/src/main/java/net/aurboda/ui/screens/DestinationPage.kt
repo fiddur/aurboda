@@ -33,21 +33,21 @@ fun DestinationPage(
 
         MoreDestination.Add ->
             AddDataScreen(
-                apiUrl = credentials.apiUrl,
-                authToken = credentials.authToken,
+                credentials = credentials,
                 modifier = modifier,
                 onOpenWebPage = onOpenWebPage,
             )
 
         MoreDestination.Sync ->
             HealthConnectScreen(
+                account = credentials.account,
                 apiUrl = credentials.apiUrl,
                 username = credentials.username,
                 authToken = credentials.authToken,
                 modifier = modifier,
             )
 
-        MoreDestination.Live -> LiveScreen(modifier = modifier)
+        MoreDestination.Live -> LiveScreen(account = credentials.account, modifier = modifier)
 
         MoreDestination.Account ->
             AccountScreen(

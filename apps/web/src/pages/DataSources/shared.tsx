@@ -335,7 +335,7 @@ export function SyncIntervalField({
   )
 }
 
-export function StaleAlertField({ sourceId }: { sourceId: StaleAlertSourceId }) {
+export function StaleAlertField({ note, sourceId }: { note?: string; sourceId: StaleAlertSourceId }) {
   const queryClient = useQueryClient()
   const { data: userSettings } = useQuery({ queryFn: fetchUserSettings, queryKey: ['userSettings'] })
   const current = userSettings?.sync_stale_days?.[sourceId] ?? defaultSyncStaleDays(sourceId)
@@ -390,6 +390,7 @@ export function StaleAlertField({ sourceId }: { sourceId: StaleAlertSourceId }) 
           for every source, switch off &lsquo;No new data&rsquo; under{' '}
           <a href="/settings#notifications">Settings → Notifications</a>.
         </p>
+        {note && <p class="field-description">{note}</p>}
       </div>
     </section>
   )

@@ -21,6 +21,7 @@ import type { SignupBudget } from '../services/rate-limit.ts'
 import type { ConfirmationWays, SessionConfirmations } from '../services/session-confirmations.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
+import type { WayInNotifier } from '../services/way-in-notices.ts'
 import type { WaysIn } from '../services/ways-in.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
@@ -105,6 +106,7 @@ const build = () => {
       confirmations: none<SessionConfirmations>(),
       invitationAuth: none<InvitationAuth>(),
       userDb: none<Client>(),
+      wayInChanged: none<WayInNotifier>(),
       waysIn: none<WaysIn>(),
       webAuthn: none<WebAuthnService>(),
     }),

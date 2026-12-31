@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import net.aurboda.R
+import net.aurboda.alice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,11 +39,11 @@ class ActivityTimerStoreTest {
         assertEquals(TimerTapStatus.Started, tap.status)
         assertEquals(tap.records, ActivityTimerStore.records(context))
 
-        ActivityTimerStore.applySyncStep(context, TimerSyncStep.Saved(tap.records.single().copy(create_attempted = true, server_id = "s1")))
+        ActivityTimerStore.applySyncStep(context, alice.account, TimerSyncStep.Saved(tap.records.single().copy(create_attempted = true, server_id = "s1")))
         assertEquals("s1", ActivityTimerStore.records(context).single().server_id)
 
         val settled = ActivityTimerStore.records(context).single().copy(end_millis = t0 + 60_000, server_done = true)
-        ActivityTimerStore.applySyncStep(context, TimerSyncStep.Finished(settled))
+        ActivityTimerStore.applySyncStep(context, alice.account, TimerSyncStep.Finished(settled))
         val state = ActivityTimerStore.read(context)
         assertTrue(state.records.isEmpty())
         assertEquals(settled, state.lasts[7])
@@ -50,7 +51,7 @@ class ActivityTimerStoreTest {
         assertEquals(mapOf(7 to config), state.configs)
 
         val totals = TimerTotals("2026-12-06", mapOf("reading" to TimerDayTotals(today_millis = 60_000)))
-        ActivityTimerStore.saveTotals(context, totals)
+        ActivityTimerStore.saveTotals(context, alice.account, totals)
         assertEquals(totals, ActivityTimerStore.read(context).totals)
     }
 
@@ -60,6 +61,7 @@ class ActivityTimerStoreTest {
         ActivityTimerStore.tap(context) { records, _ -> tapTimer(records, 7, "reading", t0 + 60_000, "r2") }
         ActivityTimerStore.applySyncStep(
             context,
+            alice.account,
             TimerSyncStep.Saved(TimerRecord(id = "r1", widget_id = 7, activity_type = "reading", start_millis = t0, create_attempted = true, server_id = "s1")),
         )
         val stored = ActivityTimerStore.records(context).single()
@@ -70,7 +72,7 @@ class ActivityTimerStoreTest {
     @Test
     fun `an undone log from the last result goes back into the list`() {
         val log = TimerRecord(id = "p1", widget_id = 7, activity_type = "reading", start_millis = t0, single_tap = true)
-        ActivityTimerStore.applySyncStep(context, TimerSyncStep.Finished(log.copy(server_id = "s1", server_done = true)))
+        ActivityTimerStore.applySyncStep(context, alice.account, TimerSyncStep.Finished(log.copy(server_id = "s1", server_done = true)))
         val tap = ActivityTimerStore.tap(context) { records, lasts -> undoLog(records, lasts[7], 7, t0 + 60_000) }
         assertEquals(TimerTapStatus.Undone, tap.status)
         val state = ActivityTimerStore.read(context)
@@ -82,7 +84,7 @@ class ActivityTimerStoreTest {
     fun `removing a widget clears its config and last result and discards its running timer`() {
         ActivityTimerStore.tap(context) { records, _ -> tapTimer(records, 7, "reading", t0, "r1") }
         val earlier = TimerRecord(id = "r0", widget_id = 7, activity_type = "reading", start_millis = t0 - 3_600_000, end_millis = t0 - 60_000)
-        ActivityTimerStore.applySyncStep(context, TimerSyncStep.Finished(earlier.copy(server_done = true)))
+        ActivityTimerStore.applySyncStep(context, alice.account, TimerSyncStep.Finished(earlier.copy(server_done = true)))
         assertNotNull(ActivityTimerStore.read(context).lasts[7])
 
         ActivityTimerStore.clearWidget(context, 7)
@@ -92,7 +94,7 @@ class ActivityTimerStoreTest {
         assertTrue(state.records.single().discarded)
 
         // Once the widget is gone its finished runs leave no last result behind.
-        ActivityTimerStore.applySyncStep(context, TimerSyncStep.Finished(state.records.single()))
+        ActivityTimerStore.applySyncStep(context, alice.account, TimerSyncStep.Finished(state.records.single()))
         val after = ActivityTimerStore.read(context)
         assertTrue(after.records.isEmpty())
         assertNull(after.lasts[7])
@@ -103,7 +105,7 @@ class ActivityTimerStoreTest {
         val started = TimerRecord(id = "r1", widget_id = 7, activity_type = "reading", start_millis = t0, create_attempted = true, server_id = "s1")
         ActivityTimerStore.tap(context) { _, _ -> TimerTap(listOf(started), TimerTapStatus.Started, started) }
         val result =
-            ActivityTimerStore.applyReconcile(context) { records, lasts -> reconcileTimers(records, lasts.values, listOf(config), emptyList()) }
+            ActivityTimerStore.applyReconcile(context, alice.account) { records, lasts -> reconcileTimers(records, lasts.values, listOf(config), emptyList()) }
         assertEquals(1, result.cleared.size)
         val state = ActivityTimerStore.read(context)
         assertTrue(state.records.isEmpty())

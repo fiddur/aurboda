@@ -64,16 +64,16 @@ class MetricWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_UPDATE_WIDGETS) MetricWidgetWorker.enqueue(context)
+        if (intent.action == ACTION_UPDATE_WIDGETS) MetricWidgetWorker.enqueue(context, intent.refreshPolicy())
     }
 
     companion object {
         const val ACTION_UPDATE_WIDGETS = "net.aurboda.ACTION_UPDATE_METRIC_WIDGETS"
 
         /** Refresh every metric widget — called after a sync lands new data. */
-        fun triggerUpdate(context: Context) {
+        fun triggerUpdate(context: Context, atOnce: Boolean = false) {
             val intent = Intent(context, MetricWidgetProvider::class.java).apply { action = ACTION_UPDATE_WIDGETS }
-            context.sendBroadcast(intent)
+            context.sendBroadcast(intent.atOnce(atOnce))
         }
     }
 }
@@ -117,9 +117,9 @@ class MetricWidgetWorker(
     companion object {
         private const val WORK_NAME = "metric_widget_refresh"
 
-        fun enqueue(context: Context) {
+        fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
             val request = OneTimeWorkRequestBuilder<MetricWidgetWorker>().build()
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
         }
     }
 }
@@ -131,7 +131,7 @@ private suspend fun loadCustomMetrics(
     credentials: CredentialsManager.Credentials,
 ): List<CustomMetricDefinition> =
     when (val fetched = fetchCustomMetrics(httpClient, credentials.apiUrl, credentials.authToken)) {
-        is DataResult.Success -> fetched.data.also { cacheCustomMetrics(context, it) }
+        is DataResult.Success -> fetched.data.also { cacheCustomMetrics(context, credentials, it) }
         is DataResult.Error -> getCachedCustomMetrics(context)
     }
 
@@ -269,7 +269,7 @@ suspend fun renderMetricWidget(
                 }
             }
         }
-    appWidgetManager.updateAppWidget(appWidgetId, views)
+    CredentialsManager.whileSignedInTo(context, credentials) { appWidgetManager.updateAppWidget(appWidgetId, views) }
 }
 
 private fun metricConfigureIntent(context: Context, appWidgetId: Int): PendingIntent {

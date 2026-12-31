@@ -305,7 +305,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       invitationAuth: { validateInvitationToken: async () => ({ valid: true }) } as never,
       log: { error: vi.fn(), warn: vi.fn() },
       loginMethods: createLoginMethodCounter({
-        countOidcLinks: oidcStore.countOidcLinks,
+        countEnabledOidcLinks: oidcStore.countEnabledOidcLinks,
         countPasskeys: async () => 0,
         getPasswordLogin: accounts.getPasswordLogin,
       }),
@@ -316,6 +316,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       store,
       usernameTaken: async () => false,
       vouchesFor: discovery.vouchesFor,
+      wayInChanged: async () => {},
       webHost: WEB,
     })
     const authMiddleware: AnyMiddleware = (req, _res, next) => {
