@@ -8,6 +8,7 @@ import format from 'pg-format'
 import { httpError } from '../http-error.ts'
 import { createTableStatements, schemaFingerprint, tableCreationOrder } from '../schema.ts'
 import { normalizeStructuredActivity } from '../services/activitypub/quant-wire.ts'
+import { createConnectionBudget, userConnectionsMax } from './connection-budget.ts'
 import { rekeyStoredItemIcons } from './item-icons-migration.ts'
 import { createRolePool, type MakePool, type Queryable, type UserDb, withTransaction } from './pool.ts'
 import { repairGarminSleepStages } from './repair-garmin-sleep-stages.ts'
@@ -34,11 +35,19 @@ const CONNECT_TIMEOUT_MS = 10_000
 /**
  * Per-user pool sizing. pg-pool applies `connectionTimeoutMillis` both to
  * connecting and to waiting for a free slot, hence longer than a bare connect.
- * Idle pools drain to zero, so only active users hold connections.
+ * Idle pools drain to zero, but the scheduled jobs visit every user within one
+ * idle timeout, so `userConnections` caps what all the pools hold together.
  */
 const USER_POOL_MAX = 5
 const POOL_IDLE_TIMEOUT_MS = 30_000
 const POOL_CONNECTION_TIMEOUT_MS = 30_000
+
+/** Without it, a query waiting on a host that is gone never ends, and keeps its place in `userConnections`. */
+const POOL_KEEPALIVE_DELAY_MS = 60_000
+
+const userConnections = createConnectionBudget(
+  userConnectionsMax(process.env.USER_DB_CONNECTIONS_MAX, USER_POOL_MAX),
+)
 
 /**
  * Postgres SQLSTATEs that mean "the credentials are wrong", as opposed to
@@ -397,10 +406,12 @@ export const getDbForUser = (
           connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS,
           database: userDbName(user),
           idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
+          keepAlive: true,
+          keepAliveInitialDelayMillis: POOL_KEEPALIVE_DELAY_MS,
           max: USER_POOL_MAX,
         },
         user,
-        makePool,
+        makePool ?? userConnections.makePool,
         () => {
           if (dbByUser.get(user) === db) dbByUser.delete(user)
         },

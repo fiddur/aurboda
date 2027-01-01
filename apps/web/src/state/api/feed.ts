@@ -175,7 +175,9 @@ export const createArticle = async (body: CreateArticleBody): Promise<FeedPost> 
       headers: authHeaders(),
     })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t publish the article. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t publish the article. Please try again.'), {
+      cause: error,
+    })
   }
   if (!response.data.post) throw new Error('Create failed: no post returned')
   return response.data.post
@@ -188,7 +190,7 @@ export const updateArticle = async (postId: string, body: UpdateArticleBody): Pr
       headers: authHeaders(),
     })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t save the article. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t save the article. Please try again.'), { cause: error })
   }
   if (!response.data.post) throw new Error('Update failed: no post returned')
   return response.data.post
@@ -213,7 +215,7 @@ export const createArticleDraft = async (body: Partial<CreateArticleDraftBody>):
       headers: authHeaders(),
     })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t save the draft. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t save the draft. Please try again.'), { cause: error })
   }
   return draftOrThrow(response.data)
 }
@@ -225,7 +227,7 @@ export const updateArticleDraft = async (id: string, body: UpdateArticleDraftBod
       headers: authHeaders(),
     })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t save the draft. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t save the draft. Please try again.'), { cause: error })
   }
   return draftOrThrow(response.data)
 }
@@ -244,7 +246,9 @@ export const publishArticleDraft = async (id: string, visibility?: FeedVisibilit
       { headers: authHeaders() },
     )
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t publish the article. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t publish the article. Please try again.'), {
+      cause: error,
+    })
   }
   if (!response.data.post) throw new Error('Publish failed: no post returned')
   return response.data.post
@@ -267,7 +271,9 @@ export const fetchArticleExport = async (postId: string): Promise<string> => {
       headers: authHeaders(),
     })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t export this article. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t export this article. Please try again.'), {
+      cause: error,
+    })
   }
   if (!response.data.markdown) throw new Error('Export failed: no markdown returned')
   return response.data.markdown
@@ -303,7 +309,9 @@ export const followActor = async (handle: string): Promise<FollowingActor> => {
       { headers: authHeaders() },
     )
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t follow that handle. Check it and try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t follow that handle. Check it and try again.'), {
+      cause: error,
+    })
   }
   if (!response.data.actor) throw new Error('Follow failed: no actor returned')
   return response.data.actor
@@ -318,7 +326,7 @@ export const resolveFediverseUrl = async (uri: string): Promise<ResolveFediverse
     })
     return response.data
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t open that address. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t open that address. Please try again.'), { cause: error })
   }
 }
 
@@ -356,7 +364,9 @@ export const followTag = async (tag: string): Promise<FollowedTag> => {
       { headers: authHeaders() },
     )
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t follow that tag. Check it and try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t follow that tag. Check it and try again.'), {
+      cause: error,
+    })
   }
   if (!response.data.followed_tag) throw new Error('Follow failed: no tag returned')
   return response.data.followed_tag
@@ -443,7 +453,7 @@ const toggleReaction = async (
       ? await axios.post<TimelineEntryResponse>(url, {}, { headers: authHeaders() })
       : await axios.delete<TimelineEntryResponse>(url, { headers: authHeaders() })
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t save that. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t save that. Please try again.'), { cause: error })
   }
   if (!response.data.entry) throw new Error('No entry returned')
   return response.data.entry
@@ -478,7 +488,7 @@ export const replyToTimelineEntry = async (entryId: string, body: ReplyToPostBod
       { headers: authHeaders() },
     )
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t post that reply. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t post that reply. Please try again.'), { cause: error })
   }
   if (!response.data.post) throw new Error('Reply failed: no post returned')
   return response.data.post

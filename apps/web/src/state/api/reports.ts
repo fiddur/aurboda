@@ -71,7 +71,7 @@ export const deleteReport = async (id: string): Promise<void> => {
 
 const serverError = (error: unknown): Error => {
   if (axios.isAxiosError<{ error?: string }>(error) && error.response?.data?.error) {
-    return new Error(error.response.data.error)
+    return new Error(error.response.data.error, { cause: error })
   }
   return error instanceof Error ? error : new Error(String(error))
 }

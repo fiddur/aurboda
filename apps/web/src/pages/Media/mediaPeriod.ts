@@ -77,6 +77,10 @@ export const windowOf = (period: MediaPeriod, now: Date): MediaWindow | null => 
 
 export const isAllTime = (period: MediaPeriod): boolean => 'preset' in period && period.preset === 'all'
 
+/** What a media query is kept as for when the server cannot be reached: a preset's window moves with today. */
+export const keptMediaPeriod = (period: MediaPeriod, ...rest: readonly unknown[]): { kept_as?: unknown[] } =>
+  'preset' in period ? { kept_as: ['media-summary', period.preset, ...rest] } : {}
+
 /** Whether the window already reaches today, so there is nothing later to step to. */
 export const reachesToday = (period: MediaPeriod, now: Date): boolean => {
   const window = windowOf(period, now)

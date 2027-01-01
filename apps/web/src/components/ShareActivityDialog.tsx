@@ -21,6 +21,7 @@ import {
   shareActivity,
   updateFeedPost,
 } from '../state/api'
+import { useHeldPage } from '../state/page-hold'
 import {
   buildShareBody,
   defaultsFromChart,
@@ -145,6 +146,7 @@ export function ShareActivityDialog({
   const queryClient = useQueryClient()
   const defaults = defaultsFromChart(chartMetrics)
   const mirroredFromChart = !post && (chartMetrics?.length ?? 0) > 0
+  useHeldPage()
   const [summary, setSummary] = useState<Set<string>>(
     () => new Set(post ? post.included_metrics : defaults.summary),
   )

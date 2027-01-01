@@ -7,6 +7,7 @@ import type { Activity } from '../../state/api/types'
 
 import { useWeightUnit } from '../../components/useWeightUnit'
 import { fetchActivityById, fetchMetricTimeSeries, fetchStrengthScore } from '../../state/api'
+import { retryUpTo } from '../../state/server-reach'
 import { usePageTitle } from '../../utils/pageTitle'
 import { detailUrl, sessionUrl, SETS_PATH, STRENGTH_TYPE } from './constants'
 import { useSessionHistory } from './queries'
@@ -21,7 +22,7 @@ const useScoreAt = (at: string | undefined) =>
     enabled: at !== undefined,
     queryFn: () => fetchStrengthScore(STRENGTH_TYPE, SETS_PATH, at),
     queryKey: ['strength-score', STRENGTH_TYPE, SETS_PATH, at],
-    retry: 1,
+    retry: retryUpTo(1),
     staleTime: FIVE_MIN,
   })
 
@@ -37,7 +38,7 @@ const useActiveCalories = (id: string, start: Date | undefined, end: Date | unde
       start?.toISOString(),
       end?.toISOString(),
     ],
-    retry: 1,
+    retry: retryUpTo(1),
     select: (points) => points.reduce((sum, [, v]) => sum + v, 0),
     staleTime: FIVE_MIN,
   })
@@ -129,7 +130,7 @@ export function StrengthSessionSummary() {
   const query = useQuery({
     queryFn: () => fetchActivityById(id),
     queryKey: ['entity-detail', 'activity', id, 'strength'],
-    retry: 1,
+    retry: retryUpTo(1),
   })
   const activity = query.data?.activity
   usePageTitle(activity?.title)

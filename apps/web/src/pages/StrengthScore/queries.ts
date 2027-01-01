@@ -17,6 +17,7 @@ export const useStrengthScoreHistory = (name: string, field: string, days: numbe
   const period = useMemo(() => scoreChartPeriod(days, new Date()), [days])
   return useQuery({
     placeholderData: keepPreviousData,
+    meta: { kept_as: ['strength-score-history', name, field, days] },
     queryFn: () => fetchStrengthScoreHistory(name, { field, ...period }),
     queryKey: ['strength-score-history', name, field, period.start, period.end, period.step_days],
     staleTime: FIVE_MIN,

@@ -137,6 +137,7 @@ const History = ({
   const groupName = exerciseMuscleInfo[group].name
   const period = useMemo(() => muscleGroupPeriod(periodDays, new Date()), [periodDays])
   const query = useQuery({
+    meta: { kept_as: ['muscle-group-history', name, field, group, periodDays] },
     queryFn: () => fetchMuscleGroupHistory(name, group, { end: period.end, field, start: period.start }),
     queryKey: ['muscle-group-history', name, field, group, period.start, period.end],
     staleTime: 5 * 60 * 1000,

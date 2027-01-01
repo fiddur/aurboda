@@ -58,6 +58,6 @@ export const previewAutoshareRule = async (
     )
     return response.data
   } catch (error) {
-    throw new Error(apiErrorMessage(error, 'Couldn’t preview the rule. Please try again.'))
+    throw new Error(apiErrorMessage(error, 'Couldn’t preview the rule. Please try again.'), { cause: error })
   }
 }

@@ -123,7 +123,11 @@ describe('the owner of a dashboard', () => {
     await open('/u/maja/abc?edit=1')
     expect(strip()).not.toBeNull()
     await press(label)
-    expect(mocks.updateSharedDashboard).toHaveBeenCalledExactlyOnceWith('one', { config })
+    expect(mocks.updateSharedDashboard).toHaveBeenCalledExactlyOnceWith(
+      'one',
+      { config },
+      { from_page: expect.any(Function) },
+    )
     expect(cached().config).toEqual(config)
     expect(strip()).toBeNull()
     expect(board.current?.isEditing).toBe(true)

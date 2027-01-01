@@ -26,14 +26,19 @@ afterEach(() => {
 })
 
 test('offline, the standings are said not to be loaded, instead of an empty leaderboard', async () => {
+  fetchStandings.mockRejectedValueOnce(new Error('Network Error'))
   fetchStandings.mockResolvedValue([] satisfies ChallengeStanding[])
   onlineManager.setOnline(false)
+  // As in state/queryClient.ts.
+  const client = new QueryClient({
+    defaultOptions: { queries: { networkMode: 'always', refetchOnReconnect: true, retry: false } },
+  })
   const challenge = {
     share_url: 'https://home.example/u/freja/steps',
     spec: { aggregation: 'sum', pattern: 'steps', source_type: 'metric', unit: 'steps' },
   } as PublicChallengeData
   const page = h(PublicChallenge, { challenge, slug: 'steps', username: 'freja' })
-  act(() => render(h(QueryClientProvider, { client: new QueryClient() }, page), root))
+  act(() => render(h(QueryClientProvider, { client }, page), root))
   await settle()
   expect(root.textContent).toContain('failed')
 

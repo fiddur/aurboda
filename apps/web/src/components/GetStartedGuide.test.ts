@@ -38,6 +38,7 @@ let root: HTMLElement
 let client: QueryClient
 
 /** An answer can start the next request, so it is over once a few rounds in a row have none under way. */
+const savedPatches = () => mocks.updateUserSettings.mock.calls.map(([patch]) => patch)
 const settle = async () => {
   for (let idle = 0; idle < 3; idle = client.isFetching() + client.isMutating() > 0 ? 0 : idle + 1) {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))))
@@ -137,9 +138,7 @@ describe('GetStartedGuide', () => {
     await act(() => button('Everything')?.click())
     await act(() => button('Tailor my menu')?.click())
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([
-      [{ hidden_pages: [], onboarding_manual_done: ['ask_ai', 'focus'] }],
-    ])
+    expect(savedPatches()).toEqual([{ hidden_pages: [], onboarding_manual_done: ['ask_ai', 'focus'] }])
     expect(steps()[0]).toBe('✓ Your menu is tailored')
     expect(steps()).toHaveLength(7)
   })
@@ -311,9 +310,9 @@ describe('GetStartedGuide', () => {
     await act(() => button('Hide this guide')?.click())
     expect(root.textContent).toBe('')
     await settle()
-    expect(mocks.updateUserSettings.mock.calls).toEqual([
-      [{ onboarding_manual_done: ['ask_ai'] }],
-      [{ onboarding_dismissed_at: expect.any(String) }],
+    expect(savedPatches()).toEqual([
+      { onboarding_manual_done: ['ask_ai'] },
+      { onboarding_dismissed_at: expect.any(String) },
     ])
   })
 })

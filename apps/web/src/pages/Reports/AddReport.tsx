@@ -7,6 +7,7 @@ import { useCallback, useState } from 'preact/hooks'
 
 import { MetricPicker } from '../../components/MetricPicker'
 import { createReport, fetchReports } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import '../AddData/style.css'
 import './AddReport.css'
 
@@ -46,7 +47,9 @@ export function AddReport() {
   const [date, setDate] = useState(nowLocal())
   const [location, setLocation] = useState('')
   const [notes, setNotes] = useState('')
-  const [entries, setEntries] = useState<EntryDraft[]>([newEntry()])
+  const [initialEntries] = useState<EntryDraft[]>(() => [newEntry()])
+  const [entries, setEntries] = useState(initialEntries)
+  useHeldPage(entries !== initialEntries || reportType !== '')
   const [error, setError] = useState('')
   const [showTypeSuggestions, setShowTypeSuggestions] = useState(false)
 

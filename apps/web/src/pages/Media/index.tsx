@@ -13,7 +13,14 @@ import { useLocation } from 'preact-iso'
 import { apiErrorMessage, fetchMediaSummary } from '../../state/api'
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY } from '../../theme'
-import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
+import {
+  isAllTime,
+  keptMediaPeriod,
+  type MediaWindow,
+  periodFromQuery,
+  periodQuery,
+  windowOf,
+} from './mediaPeriod'
 import {
   formatChange,
   hrefWithQuery,
@@ -240,6 +247,7 @@ export function Media() {
   const summary = useQuery({
     enabled: isLoggedIn && note === null && summaryZone.ready,
     placeholderData: keepPreviousData,
+    meta: keptMediaPeriod(period, kindsParam, fetchLimit.limit),
     queryFn: () => fetchMediaSummary({ end, kinds: kindsParam, limit: fetchLimit.limit, start }),
     queryKey: ['media-summary', start, end, kindsParam, fetchLimit.limit],
   })

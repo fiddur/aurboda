@@ -119,12 +119,14 @@ const Records = ({
 
 const MeasureChartBody = ({
   item,
+  lookback,
   lookbackDays,
   measure,
   range,
   withLine,
 }: {
   item: ItemRef
+  lookback: number
   lookbackDays: number
   measure: ActivityMeasure
   range: { end: string; start: string }
@@ -132,6 +134,7 @@ const MeasureChartBody = ({
 }) => {
   const aggregation = defaultAggregation(measure)
   const query = useQuery({
+    meta: { kept_as: ['chart-data', 'item-per-week', item, measure, lookback] },
     queryFn: () =>
       fetchChartData({
         aggregation,
@@ -149,6 +152,7 @@ const MeasureChartBody = ({
   })
   const trendQuery = useQuery({
     enabled: withLine,
+    meta: { kept_as: ['trend', 'item-best', item, measure, lookback] },
     queryFn: () =>
       fetchTrend({
         filter_field: item.field,
@@ -285,6 +289,7 @@ const MeasureChart = ({
       </div>
       <MeasureChartBody
         item={item}
+        lookback={lookback}
         lookbackDays={lookbackDays}
         measure={measure}
         range={range}

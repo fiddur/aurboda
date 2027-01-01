@@ -505,12 +505,14 @@ export function Sleep() {
   const start = startOfDay(subDays(new Date(), daysBack.value))
 
   const sleepScoresQuery = useQuery({
+    meta: { kept_as: ['sleepScores', daysBack.value] },
     queryFn: () => fetchSleepScores(start, end),
     queryKey: ['sleepScores', formatISO(start, { representation: 'date' }), daysBack.value],
     staleTime: 5 * 60 * 1000,
   })
 
   const periodSummaryQuery = useQuery({
+    meta: { kept_as: ['sleepPeriodSummary', daysBack.value] },
     queryFn: () =>
       fetchPeriodSummary(start, end, [
         'sleep_score',
@@ -527,12 +529,14 @@ export function Sleep() {
   })
 
   const activitiesQuery = useQuery({
+    meta: { kept_as: ['sleepActivities', daysBack.value] },
     queryFn: () => fetchActivities(start, end, ['sleep']),
     queryKey: ['sleepActivities', formatISO(start, { representation: 'date' }), daysBack.value],
     staleTime: 5 * 60 * 1000,
   })
 
   const sleepDebtQuery = useQuery({
+    meta: { kept_as: ['sleepDebt', daysBack.value] },
     queryFn: () =>
       fetchSleepDebt({
         end: formatISO(end, { representation: 'date' }),

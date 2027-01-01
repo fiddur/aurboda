@@ -6,6 +6,7 @@ import {
   type TrendGoal,
 } from '@aurboda/api-spec'
 
+import { NOT_SAVED } from '../state/page-renewal'
 import { EMA_HALF_LIFE_DEFAULT } from '../utils/half-life'
 
 export type GoalField = 'min' | 'max' | 'window'
@@ -106,6 +107,17 @@ export const withGoal = (goals: Goal[], goal: Goal): Goal[] => [
 
 export const replaceGoal = (goals: Goal[], goal: Goal): Goal[] =>
   goals.map((g) => (g.id === goal.id ? goal : g))
+
+/**
+ * Puts an edited goal in the list as the server has it. The edit began from `original`; where the server has the goal
+ * otherwise by now, `ask` tells whether to replace that.
+ */
+export const replaceSaved = (goals: Goal[], goal: Goal, original: Goal, ask: () => boolean): Goal[] => {
+  const current = goals.find((g) => g.id === goal.id)
+  if (!current) throw new Error('Not saved: this goal has been deleted in the meantime')
+  if (!sameGoal(current, original) && !sameGoal(current, goal) && !ask()) throw new Error(NOT_SAVED)
+  return replaceGoal(goals, goal)
+}
 
 export interface EditedGoal {
   goal: Goal

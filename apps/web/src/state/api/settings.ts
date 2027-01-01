@@ -8,6 +8,8 @@ import type {
 
 import axios from 'axios'
 
+import type { SaveOptions } from '../replacing'
+
 import { API_URL } from '../../config'
 import { auth } from '../auth'
 
@@ -20,10 +22,14 @@ export const fetchUserSettings = async (): Promise<UserSettingsResponse> => {
   return response.data
 }
 
-export const updateUserSettings = async (params: UpdateSettingsInput): Promise<UserSettingsResponse> => {
+export const updateUserSettings = async (
+  params: UpdateSettingsInput,
+  options?: SaveOptions,
+): Promise<UserSettingsResponse> => {
   const { token } = auth.value
   const response = await axios.patch<UserSettingsResponse>(`${API_URL}/user/settings`, params, {
     headers: { Authorization: `Bearer ${token}` },
+    ...options,
   })
 
   return response.data

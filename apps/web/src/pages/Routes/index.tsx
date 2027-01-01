@@ -6,6 +6,7 @@ import { useLocation } from 'preact-iso'
 
 import { fetchActivityTypeDefinitions, fetchRoutes } from '../../state/api'
 import { auth } from '../../state/auth'
+import { keptUnlessSearched } from '../../state/kept-queries'
 import { formatDistance } from '../EntityDetail/format-utils'
 import { ActivityTypeName } from './ActivityTypeName'
 import { routesQueryFromParams, searchFromRoutesQuery, typeDisplayName } from './format'
@@ -27,6 +28,7 @@ export function Routes() {
 
   const { data: routes = [], isLoading } = useQuery({
     enabled,
+    meta: keptUnlessSearched(search),
     queryFn: () => fetchRoutes(routesQuery),
     queryKey: search ? ['routes', search] : ['routes'],
   })

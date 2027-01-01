@@ -3,6 +3,7 @@ import type { AddTestRunBody, ReactionInput, TestRun, TestRunResponse } from '@a
 import { REACTION_V1 } from '@aurboda/api-spec'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+import { useHeldPage } from '../../state/page-hold'
 import { keepScreenAwake } from '../../utils/keepAwake'
 import { useAddTestRun } from './queries'
 import {
@@ -38,6 +39,7 @@ const feedbackText = (feedback: ReactionFeedback | null): string => {
 const eventTime = (event: Event): number => (event.timeStamp > 0 ? event.timeStamp : performance.now())
 
 export function ReactionRun({ input, onClose }: Props) {
+  useHeldPage()
   const [stage, setStage] = useState<RunStage>('ready')
   const [response, setResponse] = useState<TestRunResponse | null>(null)
   const [error, setError] = useState<string | null>(null)

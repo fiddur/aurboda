@@ -80,6 +80,7 @@ const ScoreCard = ({ history, score }: { history?: StrengthScoreHistory | null; 
 const useSetWindows = () => {
   const period = useMemo(() => setsPeriod(new Date()), [])
   const chart = useQuery({
+    meta: { kept_as: ['chart-data', 'strength-muscles', STRENGTH_TYPE, SETS_PATH] },
     queryFn: () =>
       fetchChartData({
         aggregation: 'sum',

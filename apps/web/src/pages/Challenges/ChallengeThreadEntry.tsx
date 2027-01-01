@@ -212,7 +212,7 @@ function EntryActionsRow({
             onConfirm={() =>
               run(() =>
                 deleteFeedPost(postId).catch((cause: unknown) => {
-                  throw new Error(apiErrorMessage(cause, 'Couldn’t delete the comment.'))
+                  throw new Error(apiErrorMessage(cause, 'Couldn’t delete the comment.'), { cause: cause })
                 }),
               )
             }

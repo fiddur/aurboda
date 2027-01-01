@@ -12,6 +12,7 @@ import { type AuthState, clearKeptData } from './auth'
 export const separateAccounts = (
   auth: ReadonlySignal<AuthState>,
   queries: Pick<QueryClient, 'clear'>,
+  dropKept: () => void,
 ): (() => void) => {
   let user: string | undefined
   return auth.subscribe((next) => {
@@ -21,6 +22,7 @@ export const separateAccounts = (
     if (hadAccount) {
       clearKeptData()
       queries.clear()
+      dropKept()
     }
     if (user) claimUnnamedKeys(user)
   })

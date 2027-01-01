@@ -17,6 +17,8 @@ export interface EntryDraft {
   form: EntryForm
   /** When it was last changed, ms since the epoch. */
   edited_at: number
+  /** The `updated_at` of the version it was made from, where that was known. */
+  based_on?: string
 }
 
 const storageKey = (key: string) => `aurboda.journal.draft.${key}`
@@ -58,6 +60,7 @@ export const loadDraft = (storage: DraftStorage | undefined, key: string): Entry
     const parsed = JSON.parse(raw) as Partial<EntryDraft>
     if (parsed.key !== key || typeof parsed.edited_at !== 'number' || !isForm(parsed.form)) return undefined
     return {
+      ...(typeof parsed.based_on === 'string' ? { based_on: parsed.based_on } : {}),
       edited_at: parsed.edited_at,
       form: settled({ ...parsed.form, related: parsed.form.related ?? [] }),
       key,
@@ -73,14 +76,20 @@ export const saveDraft = (storage: DraftStorage | undefined, draft: EntryDraft):
 export const removeDraft = (storage: DraftStorage | undefined, key: string): void =>
   attempt(() => storage?.removeItem(storageKey(key)), undefined)
 
-/** Clear the draft only when it holds exactly what the server confirmed; newer typing stays. */
+/**
+ * Clear the draft only when it holds exactly what the server confirmed; newer typing stays, as made from the
+ * version that was confirmed.
+ */
 export const clearDraftIfConfirmed = (
   storage: DraftStorage | undefined,
   key: string,
   confirmed: EntryForm,
+  updatedAt?: string,
 ): void => {
   const draft = loadDraft(storage, key)
-  if (draft && sameEntry(draft.form, confirmed)) removeDraft(storage, key)
+  if (!draft) return
+  if (sameEntry(draft.form, confirmed)) removeDraft(storage, key)
+  else if (updatedAt) saveDraft(storage, { ...draft, based_on: updatedAt })
 }
 
 /** The first save gave the entry an id: its draft follows it there. */
@@ -92,8 +101,9 @@ export const moveDraft = (storage: DraftStorage | undefined, from: string, to: s
 }
 
 /**
- * A draft worth offering when opening an entry: it says something the server's version does not,
- * and it was written after the server's version was saved (or there is no server version yet).
+ * A draft worth offering when opening an entry: it says something the server's version does not. Where it is not
+ * known which version it was made from, it must also have been written after the server's was saved: an older one
+ * is most likely what that one was saved from.
  */
 export const draftToOffer = (
   draft: EntryDraft | undefined,
@@ -102,6 +112,7 @@ export const draftToOffer = (
   if (!draft) return undefined
   if (!server) return draft.form.content.trim() || draft.form.title.trim() ? draft : undefined
   if (sameEntry(draft.form, server.form)) return undefined
+  if (draft.based_on) return draft
   const savedAt = server.updated_at ? new Date(server.updated_at).getTime() : 0
   return draft.edited_at > savedAt ? draft : undefined
 }

@@ -6,7 +6,7 @@ export function Privacy() {
     <div class="page static-page">
       <h1>Privacy Policy</h1>
       <p>
-        <em>Last updated: 2026-12-10</em>
+        <em>Last updated: 2026-12-31</em>
       </p>
 
       <section>
@@ -72,6 +72,11 @@ export function Privacy() {
         <p>
           All data is stored in a PostgreSQL database on the server running the Aurboda instance. Data
           retention and backups are managed by whoever administers the server.
+        </p>
+        <p>
+          While you are signed in, your browser or the app keeps copies of the pages you open, so that it can
+          show them when the server cannot be reached. They stay on your device, for at most 60 days, and are
+          deleted when you sign out.
         </p>
       </section>
 

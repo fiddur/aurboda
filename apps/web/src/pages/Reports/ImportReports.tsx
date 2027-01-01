@@ -6,6 +6,7 @@ import { Fragment } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 
 import { fetchUserSettings, importReports } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import {
   ACCEPTED_FILE_TYPES,
   type ColumnRole,
@@ -382,6 +383,7 @@ export function ImportReports() {
     text: '',
   })
   const [stepMapping, setStepMapping] = useState<StepMapping | undefined>()
+  useHeldPage(step !== 'input' || source.text !== '')
   const mapping = stepMapping?.mapping
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<ImportReportsResult | undefined>()

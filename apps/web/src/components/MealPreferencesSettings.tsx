@@ -1,3 +1,5 @@
+import type { UpdateSettingsInput } from '@aurboda/api-spec'
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
@@ -47,7 +49,7 @@ export function MealPreferencesSettings() {
   // Save immediately on any change (settings — meal slots only now; flags
   // are managed via the dedicated /sensitivity-flags endpoint).
   const saveMutation = useMutation({
-    mutationFn: updateUserSettings,
+    mutationFn: (changes: UpdateSettingsInput) => updateUserSettings(changes),
     onSuccess: (result) => {
       queryClient.setQueryData(['userSettings'], result)
       setSaveStatus({ status: 'saved', time: new Date() })

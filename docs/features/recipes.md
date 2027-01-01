@@ -180,8 +180,8 @@ When nothing that was shared looks like a web address, the page says so and has 
 The site has a web app manifest (`apps/web/public/manifest.webmanifest`), so a browser that supports it can
 install Aurboda from its menu (**Install app** or **Add to home screen**), where it opens in a window of its
 own. It works the same on a self-hosted instance, which has to be reached over `https://`. The manifest is
-what declares the share target; it needs no service worker, and installing changes nothing else: Aurboda
-still needs a connection.
+what declares the share target; it needs no service worker, and installing changes nothing else: what works
+[without a connection](offline.md) is the same as in a tab.
 
 ### Recent recipes
 

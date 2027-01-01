@@ -13,8 +13,10 @@ export const useSaveGoals = () => {
   return useMutation({
     mutationFn: async (change: (goals: Goal[]) => Goal[]) => {
       const { goals } = await fetchUserSettings()
-      return updateUserSettings({ goals: change(goals ?? []) })
+      return updateUserSettings({ goals: change(goals ?? []) }, { replaces_knowingly: true })
     },
+    // It may have failed because the goals have changed since they were loaded.
+    onError: () => void queryClient.invalidateQueries({ queryKey: ['userSettings'] }),
     onSuccess: (data) => {
       queryClient.setQueryData(['userSettings'], data)
       void queryClient.invalidateQueries({ queryKey: ['userSettings'] })

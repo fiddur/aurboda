@@ -18,6 +18,7 @@ export function OwnTracksSource() {
 
   const ownTracksQuery = useQuery({
     enabled: !!isLoggedIn,
+    meta: { kept_as: ['ownTracksLocations7days'] },
     queryFn: () => hasLocationsFromSource('owntracks', start7days, end),
     queryKey: ['ownTracksLocations7days', formatISO(start7days, { representation: 'date' })],
     staleTime: 5 * 60 * 1000,

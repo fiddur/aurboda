@@ -48,6 +48,7 @@ import {
   stopActivity,
   updateActivity,
 } from '../../state/api'
+import { useHeldPage } from '../../state/page-hold'
 import { HR_ZONE_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
@@ -725,6 +726,7 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
   const [isEditing, setIsEditing] = useState(false)
   const [focusField, setFocusField] = useState<string | undefined>(undefined)
   const [isMerging, setIsMerging] = useState(false)
+  useHeldPage(isEditing || isMerging)
   // Metrics currently shown on the chart, mirrored into the share dialog defaults.
   const [chartMetrics, setChartMetrics] = useState<string[]>([])
   const emptyDraft: ActivityDraft = {

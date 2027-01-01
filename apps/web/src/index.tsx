@@ -6,10 +6,13 @@ import { render } from 'preact'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 
 import { askToConfirm, ConfirmDialog } from './components/ConfirmDialog/index.jsx'
+import { ErrorBoundary } from './components/ErrorBoundary.jsx'
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
 import { MobileBottomBar } from './components/MobileBottomBar.jsx'
+import { OfflineNotice } from './components/OfflineNotice.jsx'
+import { PageMain } from './components/PageMain.jsx'
 import { PlanBanner } from './components/PlanBanner.jsx'
 import { Sidebar } from './components/Sidebar.jsx'
 import { useBrowserTimezoneDefault } from './components/useBrowserTimezoneDefault.js'
@@ -19,14 +22,25 @@ import { usePushReconcile } from './components/usePushReconcile.js'
 import { API_URL } from './config.js'
 import { handBackAuthToNative, isEmbedded, readNativeAuth } from './embed.js'
 import { lazyPage } from './lazyPage.js'
+import { watchStyles } from './missedStyles.js'
 import { NotFound } from './pages/_404.jsx'
-import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
+import {
+  shouldShowGuestBar,
+  shouldShowNav,
+  shouldShowOfflineNotice,
+  shouldShowPlanBanner,
+  shouldShowSiteFooter,
+} from './shell.js'
 import { separateAccounts } from './state/account-change.js'
 import { renewSessionToken } from './state/api/sessions.js'
-import { auth, storedAuth } from './state/auth.js'
+import { auth, refreshStatus, setStatusKeeper, storedAuth } from './state/auth.js'
 import { createConfirmRetry, markSessionUser } from './state/confirm.js'
+import { dropKept, keptQueries, lookAfterKept, pageRenewal } from './state/kept.js'
 import { followOtherTabs, leaveEndedSession, reloadStaleRestoredPages } from './state/leave-session.js'
+import { keepShellOffline } from './state/offline-shell.js'
 import { queryClient } from './state/queryClient.js'
+import { guardReplacing } from './state/replacing.js'
+import { reportAnswers, serverReach, watchConnection } from './state/server-reach.js'
 import { createSessionCheck } from './state/session-check.js'
 import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
 import { useInAppHistory } from './utils/inAppHistory.js'
@@ -210,135 +224,138 @@ function AppShell() {
       {showNav && <Sidebar />}
       <div class="app-content">
         {showGuestBar && <GuestBar />}
+        {shouldShowOfflineNotice(path, isLoggedIn) && <OfflineNotice path={path} />}
         {showPlanBanner && <PlanBanner />}
-        <main>
-          <Router>
-            <Route path="/u/:username/posts/:postId" component={PublicPost} />
-            <Route path="/u/:username/articles" component={PublicArticles} />
-            <Route path="/u/:username/:slug" component={PublicResource} />
-            <Route path="/u/:username" component={PublicProfile} />
-            <Route path="/dashboards" component={Dashboards} />
-            <Route path="/shared-dashboards" component={Dashboards} />
-            <Route path="/challenges/join" component={ChallengeJoin} />
-            <Route path="/challenges/joined/:id" component={JoinedChallenge} />
-            <Route path="/challenges" component={Challenges} />
-            <Route path="/" component={Home} />
-            <Route path="/blog" component={OfficialFeed} />
-            <Route path="/tags/:tag" component={PublicTag} />
-            <Route path="/login" component={Login} />
-            <Route path="/signup" component={Signup} />
-            <Route path="/login/oidc" component={LoginOidc} />
-            <Route path="/oauth/authorize" component={OAuthAuthorize} />
-            <Route path="/signup/oidc" component={SignupOidc} />
-            <Route path="/settings/oidc-link" component={LinkOidc} />
-            <Route path="/confirm/oidc" component={ConfirmOidc} />
-            <Route path="/recover-request" component={RecoverRequest} />
-            <Route path="/recover" component={Recover} />
-            <Route path="/verify-email" component={VerifyEmail} />
-            <Route path="/privacy" component={Privacy} />
-            <Route path="/terms" component={Terms} />
-            <Route path="/goals" component={Goals} />
-            <Route path="/timeline" component={Timeline} />
-            <Route path="/media" component={Media} />
-            <Route path="/media/artist/:name" component={MediaArtist} />
-            <Route path="/media/kinds" component={MediaKinds} />
-            <Route path="/data" component={Data} />
-            <Route path="/add" component={AddData} />
-            <Route path="/food-items/:id" component={FoodItemDetail} />
-            <Route path="/food-items" component={FoodItems} />
-            <Route path="/recipe-sites" component={RecipeSites} />
-            <Route path="/meals/share" component={SharedRecipe} />
-            <Route path="/meals/:id/add" component={AddFood} />
-            <Route path="/meals/:id" component={MealDetail} />
-            <Route path="/meals" component={Meals} />
-            <Route path="/meal-type/:name" component={MealTypeMeta} />
-            <Route path="/reports/add" component={AddReport} />
-            <Route path="/reports/import" component={ImportReports} />
-            <Route path="/reports/:id" component={ReportDetail} />
-            <Route path="/reports" component={Reports} />
-            <Route path="/detail/:type/:id" component={EntityDetail} />
-            <Route path="/feed" component={Feed} />
-            <Route path="/authorize_interaction" component={AuthorizeInteraction} />
-            <Route path="/activity-type/:name/item/:field/:value" component={ActivityTypeItem} />
-            <Route path="/activity-type/:name/muscle/:field/:group" component={MuscleGroup} />
-            <Route path="/activity-type/:name/strength-score/:field" component={StrengthScore} />
-            <Route path="/activity-type/:name" component={ActivityTypeMeta} />
-            <Route path="/metric/:metricName" component={MetricMeta} />
-            <Route path="/strength/session/:id/summary" component={StrengthSessionSummary} />
-            <Route path="/strength/session/:id" component={StrengthSession} />
-            <Route path="/strength/live" component={StrengthSession} />
-            <Route path="/strength/log" component={StrengthLog} />
-            <Route path="/strength/hold" component={StrengthHold} />
-            <Route path="/strength/plan/new" component={StrengthPlanEditor} />
-            <Route path="/strength/plan/:id" component={StrengthPlanEditor} />
-            <Route path="/strength/progress" component={StrengthProgress} />
-            <Route path="/strength/exercises" component={StrengthExercises} />
-            <Route path="/strength/workouts" component={StrengthWorkouts} />
-            <Route path="/strength/muscles" component={StrengthMusclesRedirect} />
-            <Route path="/strength" component={StrengthMuscles} />
-            <Route path="/sleep" component={Sleep} />
-            <Route path="/fitness/edit" component={FitnessEdit} />
-            <Route path="/fitness/test/new" component={FitnessTestEditor} />
-            <Route path="/fitness/test/:id" component={FitnessTestEditor} />
-            <Route path="/fitness" component={Fitness} />
-            <Route path="/training-load" component={TrainingLoad} />
-            <Route path="/correlations" component={Correlations} />
-            <Route path="/chart" component={Chart} />
-            <Route path="/places" component={Places} />
-            <Route path="/routes/:id" component={RouteDetailPage} />
-            <Route path="/routes" component={RoutesPage} />
-            <Route path="/segments/:id" component={SegmentDetailPage} />
-            <Route path="/segments" component={SegmentsPage} />
-            <Route path="/data-sources" component={DataSources} />
-            <Route path="/data-sources/aurboda" component={AurbodaSource} />
-            <Route path="/data-sources/android-app" component={AndroidAppSource} />
-            <Route path="/data-sources/health-bridge" component={HealthBridgeSource} />
-            <Route path="/data-sources/oura" component={OuraSource} />
-            <Route path="/data-sources/garmin" component={GarminSource} />
-            <Route path="/data-sources/strava" component={StravaSource} />
-            <Route path="/data-sources/gravl" component={GravlSource} />
-            <Route path="/data-sources/dropbox" component={DropboxSource} />
-            <Route path="/data-sources/withings" component={WithingsSource} />
-            <Route path="/data-sources/wahoo" component={WahooSource} />
-            <Route path="/data-sources/activitywatch-desktop" component={ActivityWatchDesktopSource} />
-            <Route path="/data-sources/activitywatch-android" component={ActivityWatchAndroidSource} />
-            <Route path="/data-sources/rescue-time" component={RescueTimeSource} />
-            <Route path="/data-sources/lastfm" component={LastFmSource} />
-            <Route path="/data-sources/owntracks" component={OwnTracksSource} />
-            <Route path="/data-sources/home-assistant" component={HomeAssistantSource} />
-            <Route path="/data-sources/weather" component={WeatherSource} />
-            <Route path="/data-sources/calendars" component={CalendarsSource} />
-            <Route path="/data-sources/nextcloud" component={NextcloudSource} />
-            <Route path="/data-sources/import" component={ImportIndex} />
-            <Route path="/data-sources/import/cronometer" component={CronometerImport} />
-            <Route path="/data-sources/import/:source" component={ArchiveImport} />
-            <Route path="/activity-types" component={ActivityTypes} />
-            <Route path="/metric-types" component={MetricTypes} />
-            <Route path="/deduction-rules/:id" component={DeductionRuleDetail} />
-            <Route path="/deduction-rules" component={DeductionRules} />
-            <Route path="/screentime-categories/:id" component={CategoryDetail} />
-            <Route path="/screentime-categories" component={ScreentimeCategories} />
-            <Route path="/settings" component={Settings} />
-            <Route path="/notifications" component={Notifications} />
-            <Route path="/reminders" component={Reminders} />
-            <Route path="/check-ins/new" component={CheckInEditor} />
-            <Route path="/check-ins/:id/edit" component={CheckInEditor} />
-            <Route path="/check-ins/:id" component={CheckInFill} />
-            <Route path="/check-ins" component={CheckIns} />
-            <Route path="/tests" component={Tests} />
-            <Route path="/journal" component={Journal} />
-            <Route path="/journal/:id" component={Journal} />
-            <Route path="/people" component={People} />
-            <Route path="/people/:id" component={People} />
-            <Route path="/audit-log" component={AuditLog} />
-            <Route path="/admin" component={AdminSettings} />
-            <Route path="/admin/users" component={AdminUsers} />
-            <Route path="/admin/users/:username" component={AdminUserDetail} />
-            <Route path="/help" component={Help} />
-            <Route path="/changelog" component={Changelog} />
-            <Route default component={NotFound} />
-          </Router>
-        </main>
+        <PageMain path={path}>
+          <ErrorBoundary path={path}>
+            <Router>
+              <Route path="/u/:username/posts/:postId" component={PublicPost} />
+              <Route path="/u/:username/articles" component={PublicArticles} />
+              <Route path="/u/:username/:slug" component={PublicResource} />
+              <Route path="/u/:username" component={PublicProfile} />
+              <Route path="/dashboards" component={Dashboards} />
+              <Route path="/shared-dashboards" component={Dashboards} />
+              <Route path="/challenges/join" component={ChallengeJoin} />
+              <Route path="/challenges/joined/:id" component={JoinedChallenge} />
+              <Route path="/challenges" component={Challenges} />
+              <Route path="/" component={Home} />
+              <Route path="/blog" component={OfficialFeed} />
+              <Route path="/tags/:tag" component={PublicTag} />
+              <Route path="/login" component={Login} />
+              <Route path="/signup" component={Signup} />
+              <Route path="/login/oidc" component={LoginOidc} />
+              <Route path="/oauth/authorize" component={OAuthAuthorize} />
+              <Route path="/signup/oidc" component={SignupOidc} />
+              <Route path="/settings/oidc-link" component={LinkOidc} />
+              <Route path="/confirm/oidc" component={ConfirmOidc} />
+              <Route path="/recover-request" component={RecoverRequest} />
+              <Route path="/recover" component={Recover} />
+              <Route path="/verify-email" component={VerifyEmail} />
+              <Route path="/privacy" component={Privacy} />
+              <Route path="/terms" component={Terms} />
+              <Route path="/goals" component={Goals} />
+              <Route path="/timeline" component={Timeline} />
+              <Route path="/media" component={Media} />
+              <Route path="/media/artist/:name" component={MediaArtist} />
+              <Route path="/media/kinds" component={MediaKinds} />
+              <Route path="/data" component={Data} />
+              <Route path="/add" component={AddData} />
+              <Route path="/food-items/:id" component={FoodItemDetail} />
+              <Route path="/food-items" component={FoodItems} />
+              <Route path="/recipe-sites" component={RecipeSites} />
+              <Route path="/meals/share" component={SharedRecipe} />
+              <Route path="/meals/:id/add" component={AddFood} />
+              <Route path="/meals/:id" component={MealDetail} />
+              <Route path="/meals" component={Meals} />
+              <Route path="/meal-type/:name" component={MealTypeMeta} />
+              <Route path="/reports/add" component={AddReport} />
+              <Route path="/reports/import" component={ImportReports} />
+              <Route path="/reports/:id" component={ReportDetail} />
+              <Route path="/reports" component={Reports} />
+              <Route path="/detail/:type/:id" component={EntityDetail} />
+              <Route path="/feed" component={Feed} />
+              <Route path="/authorize_interaction" component={AuthorizeInteraction} />
+              <Route path="/activity-type/:name/item/:field/:value" component={ActivityTypeItem} />
+              <Route path="/activity-type/:name/muscle/:field/:group" component={MuscleGroup} />
+              <Route path="/activity-type/:name/strength-score/:field" component={StrengthScore} />
+              <Route path="/activity-type/:name" component={ActivityTypeMeta} />
+              <Route path="/metric/:metricName" component={MetricMeta} />
+              <Route path="/strength/session/:id/summary" component={StrengthSessionSummary} />
+              <Route path="/strength/session/:id" component={StrengthSession} />
+              <Route path="/strength/live" component={StrengthSession} />
+              <Route path="/strength/log" component={StrengthLog} />
+              <Route path="/strength/hold" component={StrengthHold} />
+              <Route path="/strength/plan/new" component={StrengthPlanEditor} />
+              <Route path="/strength/plan/:id" component={StrengthPlanEditor} />
+              <Route path="/strength/progress" component={StrengthProgress} />
+              <Route path="/strength/exercises" component={StrengthExercises} />
+              <Route path="/strength/workouts" component={StrengthWorkouts} />
+              <Route path="/strength/muscles" component={StrengthMusclesRedirect} />
+              <Route path="/strength" component={StrengthMuscles} />
+              <Route path="/sleep" component={Sleep} />
+              <Route path="/fitness/edit" component={FitnessEdit} />
+              <Route path="/fitness/test/new" component={FitnessTestEditor} />
+              <Route path="/fitness/test/:id" component={FitnessTestEditor} />
+              <Route path="/fitness" component={Fitness} />
+              <Route path="/training-load" component={TrainingLoad} />
+              <Route path="/correlations" component={Correlations} />
+              <Route path="/chart" component={Chart} />
+              <Route path="/places" component={Places} />
+              <Route path="/routes/:id" component={RouteDetailPage} />
+              <Route path="/routes" component={RoutesPage} />
+              <Route path="/segments/:id" component={SegmentDetailPage} />
+              <Route path="/segments" component={SegmentsPage} />
+              <Route path="/data-sources" component={DataSources} />
+              <Route path="/data-sources/aurboda" component={AurbodaSource} />
+              <Route path="/data-sources/android-app" component={AndroidAppSource} />
+              <Route path="/data-sources/health-bridge" component={HealthBridgeSource} />
+              <Route path="/data-sources/oura" component={OuraSource} />
+              <Route path="/data-sources/garmin" component={GarminSource} />
+              <Route path="/data-sources/strava" component={StravaSource} />
+              <Route path="/data-sources/gravl" component={GravlSource} />
+              <Route path="/data-sources/dropbox" component={DropboxSource} />
+              <Route path="/data-sources/withings" component={WithingsSource} />
+              <Route path="/data-sources/wahoo" component={WahooSource} />
+              <Route path="/data-sources/activitywatch-desktop" component={ActivityWatchDesktopSource} />
+              <Route path="/data-sources/activitywatch-android" component={ActivityWatchAndroidSource} />
+              <Route path="/data-sources/rescue-time" component={RescueTimeSource} />
+              <Route path="/data-sources/lastfm" component={LastFmSource} />
+              <Route path="/data-sources/owntracks" component={OwnTracksSource} />
+              <Route path="/data-sources/home-assistant" component={HomeAssistantSource} />
+              <Route path="/data-sources/weather" component={WeatherSource} />
+              <Route path="/data-sources/calendars" component={CalendarsSource} />
+              <Route path="/data-sources/nextcloud" component={NextcloudSource} />
+              <Route path="/data-sources/import" component={ImportIndex} />
+              <Route path="/data-sources/import/cronometer" component={CronometerImport} />
+              <Route path="/data-sources/import/:source" component={ArchiveImport} />
+              <Route path="/activity-types" component={ActivityTypes} />
+              <Route path="/metric-types" component={MetricTypes} />
+              <Route path="/deduction-rules/:id" component={DeductionRuleDetail} />
+              <Route path="/deduction-rules" component={DeductionRules} />
+              <Route path="/screentime-categories/:id" component={CategoryDetail} />
+              <Route path="/screentime-categories" component={ScreentimeCategories} />
+              <Route path="/settings" component={Settings} />
+              <Route path="/notifications" component={Notifications} />
+              <Route path="/reminders" component={Reminders} />
+              <Route path="/check-ins/new" component={CheckInEditor} />
+              <Route path="/check-ins/:id/edit" component={CheckInEditor} />
+              <Route path="/check-ins/:id" component={CheckInFill} />
+              <Route path="/check-ins" component={CheckIns} />
+              <Route path="/tests" component={Tests} />
+              <Route path="/journal" component={Journal} />
+              <Route path="/journal/:id" component={Journal} />
+              <Route path="/people" component={People} />
+              <Route path="/people/:id" component={People} />
+              <Route path="/audit-log" component={AuditLog} />
+              <Route path="/admin" component={AdminSettings} />
+              <Route path="/admin/users" component={AdminUsers} />
+              <Route path="/admin/users/:username" component={AdminUserDetail} />
+              <Route path="/help" component={Help} />
+              <Route path="/changelog" component={Changelog} />
+              <Route default component={NotFound} />
+            </Router>
+          </ErrorBoundary>
+        </PageMain>
         {!embedded && shouldShowSiteFooter(path, isLoggedIn) && <Footer />}
       </div>
       <MobileBottomBar />
@@ -351,7 +368,9 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <LocationProvider>
-        <AppShell />
+        <ErrorBoundary>
+          <AppShell />
+        </ErrorBoundary>
         <ReactQueryDevtools initialIsOpen={false} />
       </LocationProvider>
     </QueryClientProvider>
@@ -360,9 +379,21 @@ export function App() {
 
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
 
-separateAccounts(auth, queryClient)
+separateAccounts(auth, queryClient, dropKept)
 reloadStaleRestoredPages()
 followOtherTabs()
+
+// Before the interceptor that sends a request again once confirmed: every answer is reported as it came.
+reportAnswers(axios, serverReach)
+watchStyles()
+watchConnection(serverReach)
+keptQueries.follow(queryClient)
+pageRenewal.follow(queryClient)
+guardReplacing(axios, pageRenewal)
+setStatusKeeper((ask) => keptQueries.withKept(['status'], ask))
+serverReach.onBack(() => void refreshStatus())
+lookAfterKept()
+if (import.meta.env.PROD) keepShellOffline()
 
 const checkSession = createSessionCheck({
   adopt: (state) => {

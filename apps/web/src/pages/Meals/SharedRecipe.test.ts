@@ -166,7 +166,11 @@ describe('SharedRecipe', () => {
     const entries = history.length
     await open(SHARE)
     await click(button('Add to Lunch'))
-    expect(mocks.updateMealApi).toHaveBeenCalledExactlyOnceWith('late', { food_items: [appleRow, bunRow] })
+    expect(mocks.updateMealApi).toHaveBeenCalledExactlyOnceWith(
+      'late',
+      { food_items: [appleRow, bunRow] },
+      { replaces_knowingly: true },
+    )
     expect(mocks.addMealApi).not.toHaveBeenCalled()
     expect(location.pathname).toBe('/meals/late')
     expect(history.length).toBe(entries)

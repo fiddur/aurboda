@@ -79,6 +79,12 @@ describe('nginx.conf', () => {
     ])
   })
 
+  test('the list of files kept for use without a connection is checked each time, as the service worker is', () => {
+    const bodyOf = (path: string) => locations.find(({ name }) => name === `= ${path}`)?.body
+    expect(bodyOf('/offline-files.json')).toContain('add_header Cache-Control "no-cache";')
+    expect(bodyOf('/offline-files.json')).toBe(bodyOf('/sw.js'))
+  })
+
   test('the web app manifest has its own type, and never falls back to the page', () => {
     const manifest = locations.find(({ name }) => name === '= /manifest.webmanifest')
     expect(manifest?.body.trim()).toBe('default_type application/manifest+json;')

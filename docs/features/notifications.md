@@ -190,7 +190,7 @@ failed browsers only. A subscription that fails 20 times in a row is deleted. A 
 marked read elsewhere is not withdrawn from the browser.
 
 **Service worker.** `apps/web/public/sw.js` (served at `/sw.js` with `Cache-Control: no-cache`)
-does only this: no caching, no offline. On `push` it shows the notification, tagged with its id;
+does this, and [opens the app without a connection](offline.md#the-app-itself). On `push` it shows the notification, tagged with its id;
 a click focuses an open Aurboda tab and navigates it (or opens one) to the notification's `link`,
 or `/notifications` without one, with `?notification_read=<id>`. The page then marks it read, as a
 click in the bell does, and drops the parameter from the address.
