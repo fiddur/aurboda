@@ -61,7 +61,7 @@
     "@types/pg": "^8.11.10",
     "@types/pg-format": "^1.0.5",
     "@types/sanitize-html": "^2.16.1",
-    "@types/supertest": "^6.0.3",
+    "@types/supertest": "^7.2.1",
     "@types/web-push": "^3.6.4",
     "ajv": "8.18.0",
     "supertest": "^7.2.2",
